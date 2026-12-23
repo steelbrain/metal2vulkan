@@ -22,7 +22,7 @@ use crate::ir::TypeTable;
 use crate::ir::{Arena, Body, Const, ConstId, ConstTable, FuncId, GlobalId, Idx, ModuleParts};
 
 use super::renumber::{inst_refs, Renumber, Syms};
-use super::rewrite::{filled, invariant, scoped};
+use super::rewrite::{filled, hold, invariant, scoped};
 
 /// The pruned module's parts and the renumbering of the kept globals and functions.
 pub(super) struct Pruned {
@@ -98,9 +98,7 @@ fn prune_in(
         let k = consts
             .get(c)
             .ok_or_else(|| invariant("constant out of range"))?;
-        let bytes = std::mem::size_of_val(k.value.children());
-        m.charge(bytes)?;
-        *held += bytes;
+        hold(m, held, std::mem::size_of_val(k.value.children()))?;
         stack.extend(k.value.children().iter().rev());
         match k.value {
             Const::GlobalAddr(g) => {

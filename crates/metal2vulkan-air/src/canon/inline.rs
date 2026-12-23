@@ -37,7 +37,7 @@ use crate::ir::{Arena, Block, BlockId, Body, Callee, Const, ConstTable, Constant
 use crate::ir::{Call, FastMath, ModuleParts, TailKind, Value};
 use crate::ir::{Function, Idx, Inst, InstId, InstKind, Symbols, Type, TypeId, TypeTable};
 
-use super::rewrite::{filled, invariant, scoped};
+use super::rewrite::{filled, hold, invariant, scoped};
 
 #[cfg(test)]
 thread_local! {
@@ -281,9 +281,7 @@ impl Sizes {
                 if let Some(s) = state.get_mut(g.index()) {
                     *s = 1;
                 }
-                let bytes = std::mem::size_of::<(FuncId, u32)>();
-                m.charge(bytes)?;
-                *held = held.saturating_add(bytes);
+                hold(m, held, std::mem::size_of::<(FuncId, u32)>())?;
                 stack.push((g, 0));
                 continue;
             }

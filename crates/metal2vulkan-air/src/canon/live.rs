@@ -29,7 +29,7 @@ use crate::ir::{Function, GlobalId, Idx, InstId, InstKind, ModuleParts, Type, Ty
 use super::erase;
 use super::fold::Folder;
 use super::link::{Candidate, Stubs};
-use super::rewrite::{apply, filled, invariant, scoped, BodyEdit};
+use super::rewrite::{apply, filled, hold, invariant, scoped, BodyEdit};
 use super::sccp::{self, Demand, FcState, Lat, Returns};
 
 /// The functions' direct calls, and the entry and every function whose address is taken as the
@@ -132,10 +132,12 @@ impl Named {
             k.value.children().iter().for_each(|&c| self.name(c));
         }
         // Each constant is listed once at most, each function by one constant.
-        let bytes = self.work.capacity() * std::mem::size_of::<ConstId>()
-            + self.funcs.capacity() * std::mem::size_of::<FuncId>();
-        m.charge(bytes)?;
-        *held += bytes;
+        hold(
+            m,
+            held,
+            self.work.capacity() * std::mem::size_of::<ConstId>()
+                + self.funcs.capacity() * std::mem::size_of::<FuncId>(),
+        )?;
         Ok(self.funcs)
     }
 }
@@ -533,9 +535,11 @@ fn rewrite(
     m: &mut Meter,
     held: &mut usize,
 ) -> Result<(), Error> {
-    let bytes = std::mem::size_of::<(InstId, InstKind)>() + kind.heap_bytes();
-    m.charge(bytes)?;
-    *held = held.saturating_add(bytes);
+    hold(
+        m,
+        held,
+        std::mem::size_of::<(InstId, InstKind)>() + kind.heap_bytes(),
+    )?;
     edit.rewrite.insert(i, kind);
     Ok(())
 }

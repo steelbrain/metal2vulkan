@@ -101,7 +101,7 @@ use crate::graph::{Graph, Sccs};
 use super::devirt::{declare, FunctionWords};
 use super::inline;
 use super::link::{Candidate, Stubs};
-use super::rewrite::{filled, invariant, scoped};
+use super::rewrite::{filled, hold, invariant, scoped};
 
 /// The frames of a stack at `maxCallStackDepth` `k`, the activations it holds: Metal's stack, `k`
 /// times the pipeline's linked frames `linked`, holds that many of the component's `smallest`
@@ -285,8 +285,7 @@ fn graph_node(
     if let Some(slot) = node.get_mut(h.index()) {
         *slot = Some(n);
     }
-    m.charge(std::mem::size_of::<(FuncId, Vec<u32>)>())?;
-    *held += std::mem::size_of::<(FuncId, Vec<u32>)>();
+    hold(m, held, std::mem::size_of::<(FuncId, Vec<u32>)>())?;
     g.funcs.push(h);
     g.edges.push(Vec::new());
     Ok(n)
@@ -310,16 +309,14 @@ fn addressed(
         if !seen.insert(c) {
             continue;
         }
-        m.charge(std::mem::size_of::<ConstId>() * 3)?;
-        *held += std::mem::size_of::<ConstId>() * 3;
+        hold(m, held, std::mem::size_of::<ConstId>() * 3)?;
         let Some(k) = parts.consts.get(c) else {
             continue;
         };
         if let Const::FuncAddr(f) = k.value {
             let def = stubs.target(f);
             if parts.funcs.get(def).is_some_and(|d| d.body.is_some()) || stubs.get(def).is_some() {
-                m.charge(std::mem::size_of::<FuncId>())?;
-                *held += std::mem::size_of::<FuncId>();
+                hold(m, held, std::mem::size_of::<FuncId>())?;
                 found.push(def);
             }
         }
@@ -369,8 +366,7 @@ fn prepare_in(
         m.tick(1)?;
         if let Ok(g) = c.def {
             if parts.funcs.get(g).is_some_and(|f| f.body.is_some()) {
-                m.charge(std::mem::size_of::<(u32, FuncId)>() * 2)?;
-                *held += std::mem::size_of::<(u32, FuncId)>() * 2;
+                hold(m, held, std::mem::size_of::<(u32, FuncId)>() * 2)?;
                 held_by
                     .entry(fn_ty(parts, g)?)
                     .or_default()
@@ -447,8 +443,7 @@ fn prepare_in(
                             if indirect.insert(fn_ty) {
                                 targets.extend(taken.get(&fn_ty).into_iter().flatten().copied());
                             }
-                            m.charge(std::mem::size_of::<(u32, TypeId)>() * 2)?;
-                            *held += std::mem::size_of::<(u32, TypeId)>() * 2;
+                            hold(m, held, std::mem::size_of::<(u32, TypeId)>() * 2)?;
                             through.push((at, fn_ty));
                         }
                     }
@@ -458,8 +453,7 @@ fn prepare_in(
         }
         for h in found {
             if parts.funcs.get(h).is_none_or(|f| f.body.is_none()) {
-                m.charge(std::mem::size_of::<FuncId>() * 2)?;
-                *held += std::mem::size_of::<FuncId>() * 2;
+                hold(m, held, std::mem::size_of::<FuncId>() * 2)?;
                 taken_stubs.insert(h);
                 continue;
             }
@@ -467,16 +461,14 @@ fn prepare_in(
                 continue;
             }
             let ty = fn_ty(parts, h)?;
-            m.charge(std::mem::size_of::<FuncId>() * 3)?;
-            *held += std::mem::size_of::<FuncId>() * 3;
+            hold(m, held, std::mem::size_of::<FuncId>() * 3)?;
             taken.entry(ty).or_default().push(h);
             if indirect.contains(&ty) {
                 targets.push(h);
             }
         }
         let mut edges = Vec::with_capacity(out.len());
-        m.charge(out.len() * std::mem::size_of::<u32>())?;
-        *held += out.len() * std::mem::size_of::<u32>();
+        hold(m, held, out.len() * std::mem::size_of::<u32>())?;
         for h in out {
             edges.push(graph_node(&mut g, &mut node, h, m, held)?);
         }
@@ -498,8 +490,7 @@ fn prepare_in(
                 .copied()
                 .flatten()
                 .ok_or_else(|| invariant("a taken function without a node"))?;
-            m.charge(std::mem::size_of::<u32>())?;
-            *held += std::mem::size_of::<u32>();
+            hold(m, held, std::mem::size_of::<u32>())?;
             if let Some(edges) = g.edges.get_mut(at as usize) {
                 edges.push(n);
             }
@@ -511,11 +502,9 @@ fn prepare_in(
         .filter_map(|c| c.def.as_ref().ok().copied())
         .chain(stubs.resolved())
         .collect();
-    m.charge(linked.len() * std::mem::size_of::<FuncId>() * 2)?;
-    *held += linked.len() * std::mem::size_of::<FuncId>() * 2;
+    hold(m, held, linked.len() * std::mem::size_of::<FuncId>() * 2)?;
     let addressed: BTreeSet<FuncId> = taken_any.union(&taken_stubs).copied().collect();
-    m.charge(addressed.len() * std::mem::size_of::<FuncId>() * 2)?;
-    *held += addressed.len() * std::mem::size_of::<FuncId>() * 2;
+    hold(m, held, addressed.len() * std::mem::size_of::<FuncId>() * 2)?;
     let words = FunctionWords::new(parts, candidates, &addressed, first_own, m)?;
     let sccs = Sccs::compute(&g, m)?;
     let ledger = sccs.ledger_bytes();
@@ -576,8 +565,11 @@ fn prepare_in(
                 r.groups.insert(member, marker);
             }
         }
-        m.charge(comp.members.len() * std::mem::size_of::<(FuncId, FuncId, Marker)>() * 3)?;
-        *held += comp.members.len() * std::mem::size_of::<(FuncId, FuncId, Marker)>() * 3;
+        hold(
+            m,
+            held,
+            comp.members.len() * std::mem::size_of::<(FuncId, FuncId, Marker)>() * 3,
+        )?;
     }
     // Every direct call to a member, and every call through its constant address, calls its
     // enter marker.
@@ -645,8 +637,11 @@ fn components(
             continue;
         }
         let nodes: BTreeSet<u32> = sccs.members(c).collect();
-        m.charge(nodes.len() * std::mem::size_of::<(u32, FuncId)>() * 3)?;
-        *held += nodes.len() * std::mem::size_of::<(u32, FuncId)>() * 3;
+        hold(
+            m,
+            held,
+            nodes.len() * std::mem::size_of::<(u32, FuncId)>() * 3,
+        )?;
         let mut members = Vec::new();
         for &n in &nodes {
             members.push(*g.funcs.get(n as usize).ok_or_else(|| invariant("node"))?);
@@ -668,8 +663,7 @@ fn components(
             let Some(w) = words.word(f) else {
                 continue;
             };
-            m.charge(std::mem::size_of::<(TypeId, (u32, FuncId))>() * 2)?;
-            *held += std::mem::size_of::<(TypeId, (u32, FuncId))>() * 2;
+            hold(m, held, std::mem::size_of::<(TypeId, (u32, FuncId))>() * 2)?;
             comp.words.entry(fn_ty(parts, f)?).or_default().push((w, f));
         }
         // In word order: a table's candidates in the order the pipeline numbers them.
@@ -709,8 +703,7 @@ fn folds(
         } else if reached.taken.contains(&f) {
             return Ok(false);
         } else {
-            m.charge(std::mem::size_of::<(u32, FuncId)>() * 3)?;
-            *held += std::mem::size_of::<(u32, FuncId)>() * 3;
+            hold(m, held, std::mem::size_of::<(u32, FuncId)>() * 3)?;
             helpers.insert(n);
             helper_funcs.insert(f);
         }
@@ -757,8 +750,7 @@ fn acyclic(
         if done.contains_key(&start) {
             continue;
         }
-        m.charge(std::mem::size_of::<(u32, bool, u32, usize)>() * 3)?;
-        *held += std::mem::size_of::<(u32, bool, u32, usize)>() * 3;
+        hold(m, held, std::mem::size_of::<(u32, bool, u32, usize)>() * 3)?;
         done.insert(start, false);
         path.push((start, 0));
         while let Some(&(n, i)) = path.last() {
@@ -778,8 +770,7 @@ fn acyclic(
                 Some(false) => return Ok(false),
                 Some(true) => {}
                 None => {
-                    m.charge(std::mem::size_of::<(u32, bool, u32, usize)>() * 3)?;
-                    *held += std::mem::size_of::<(u32, bool, u32, usize)>() * 3;
+                    hold(m, held, std::mem::size_of::<(u32, bool, u32, usize)>() * 3)?;
                     done.insert(s, false);
                     path.push((s, 0));
                 }
@@ -889,8 +880,7 @@ fn calls_out(
                 Callee::Direct(h)
                     if parts.funcs.get(h).is_some_and(|h| h.body.is_some()) && seen.insert(h) =>
                 {
-                    m.charge(std::mem::size_of::<FuncId>() * 2)?;
-                    *held += std::mem::size_of::<FuncId>() * 2;
+                    hold(m, held, std::mem::size_of::<FuncId>() * 2)?;
                     work.push(h);
                 }
                 _ => {}
@@ -975,11 +965,13 @@ fn recursive_calls(
                 .iter()
                 .map(|&a| through_noop(parts, g, body, a))
                 .collect();
-            let bytes = std::mem::size_of::<Value>() * args.len()
-                + std::mem::size_of::<FuncId>() * callees.len()
-                + std::mem::size_of::<RecursiveCall>();
-            m.charge(bytes)?;
-            *held += bytes;
+            hold(
+                m,
+                held,
+                std::mem::size_of::<Value>() * args.len()
+                    + std::mem::size_of::<FuncId>() * callees.len()
+                    + std::mem::size_of::<RecursiveCall>(),
+            )?;
             out.push(RecursiveCall {
                 caller: g,
                 callees,
@@ -1197,9 +1189,11 @@ impl Recursion {
                 state.insert((f, i), Held::Unknown);
             }
         }
-        let bytes = state.len() * std::mem::size_of::<((FuncId, u32), Held)>() * 2;
-        m.charge(bytes)?;
-        *held += bytes;
+        hold(
+            m,
+            held,
+            state.len() * std::mem::size_of::<((FuncId, u32), Held)>() * 2,
+        )?;
         for &f in entered {
             for i in 0..arity(f)? {
                 m.tick(1)?;
@@ -1505,16 +1499,14 @@ impl Draft {
     fn block(&mut self, m: &mut Meter, held: &mut usize) -> Result<BlockId, Error> {
         let b = BlockId::from_index(self.blocks.len()).ok_or_else(|| invariant("block ids"))?;
         let bytes = std::mem::size_of::<(Vec<u32>, Option<Sym>)>();
-        m.charge(bytes)?;
-        *held += bytes;
+        hold(m, held, bytes)?;
         self.blocks.push(Vec::new());
         self.names.push(None);
         Ok(b)
     }
 
     fn place(&mut self, b: BlockId, id: u32, m: &mut Meter, held: &mut usize) -> Result<(), Error> {
-        m.charge(std::mem::size_of::<u32>())?;
-        *held += std::mem::size_of::<u32>();
+        hold(m, held, std::mem::size_of::<u32>())?;
         self.blocks
             .get_mut(b.index())
             .ok_or_else(|| invariant("draft block"))?
@@ -1530,9 +1522,7 @@ impl Draft {
         held: &mut usize,
     ) -> Result<Value, Error> {
         let id = u32::try_from(self.insts.len()).map_err(|_| invariant("instruction ids"))?;
-        let bytes = std::mem::size_of::<Inst>() + kind.heap_bytes();
-        m.charge(bytes)?;
-        *held += bytes;
+        hold(m, held, std::mem::size_of::<Inst>() + kind.heap_bytes())?;
         self.insts.push(Inst { ty, kind });
         self.place(b, id, m, held)?;
         Ok(Value::Inst(InstId::new(id)))
@@ -1868,8 +1858,11 @@ impl Recursion {
                         return Err(invariant("an address chain without an end"));
                     }
                 };
-                m.charge(chain.len() * std::mem::size_of::<(InstId, bool)>() * 2)?;
-                *held += chain.len() * std::mem::size_of::<(InstId, bool)>() * 2;
+                hold(
+                    m,
+                    held,
+                    chain.len() * std::mem::size_of::<(InstId, bool)>() * 2,
+                )?;
                 for c in chain {
                     remat.insert(c, found);
                 }
@@ -1912,8 +1905,7 @@ impl Recursion {
             }
         }
         let bytes = values.len() * std::mem::size_of::<(InstId, u32)>() * 3;
-        m.charge(bytes)?;
-        *held += bytes;
+        hold(m, held, bytes)?;
         // The values a use at an operand needs: the value, or an address's indices.
         let effective = |v: Value, out: &mut Vec<u32>| {
             let mut v = v;
@@ -2036,9 +2028,7 @@ impl Recursion {
             })
             .collect();
         let words = values.len().div_ceil(64);
-        let bytes = segs.len().saturating_mul(words * 8 + 64);
-        m.charge(bytes)?;
-        *held += bytes;
+        hold(m, held, segs.len().saturating_mul(words * 8 + 64))?;
         let mut live: Vec<Bits> = vec![Bits::new(values.len()); segs.len()];
         loop {
             let mut changed = false;
@@ -2163,8 +2153,7 @@ impl Recursion {
         m.reserve(&mut insts, body.insts.len())?;
         *held += body.insts.len() * std::mem::size_of::<Inst>();
         for inst in body.insts.values() {
-            m.charge(inst.kind.heap_bytes())?;
-            *held += inst.kind.heap_bytes();
+            hold(m, held, inst.kind.heap_bytes())?;
             insts.push(inst.clone());
         }
         let mut a = Asm {
@@ -2259,8 +2248,7 @@ impl Recursion {
                 };
                 for (k, &(v, p)) in incoming.iter().enumerate() {
                     if a.needs(v, owner.get(b.index()).copied().flatten()) {
-                        m.charge(std::mem::size_of::<(InstId, usize, Value)>())?;
-                        *held += std::mem::size_of::<(InstId, usize, Value)>();
+                        hold(m, held, std::mem::size_of::<(InstId, usize, Value)>())?;
                         a.edges.entry(p).or_default().push((x, k, v));
                     }
                 }
@@ -2283,8 +2271,7 @@ impl Asm<'_> {
     ) -> Result<u32, Error> {
         let id = u32::try_from(self.d.insts.len()).map_err(|_| invariant("instruction ids"))?;
         let bytes = std::mem::size_of::<Inst>() + kind.heap_bytes();
-        m.charge(bytes)?;
-        *held += bytes;
+        hold(m, held, bytes)?;
         self.d.insts.push(Inst { ty, kind });
         Ok(id)
     }
@@ -2710,9 +2697,7 @@ impl Asm<'_> {
         let Some(list) = self.edges.remove(&b) else {
             return Ok(());
         };
-        let bytes = list.len() * std::mem::size_of::<(Value, Value)>();
-        m.charge(bytes)?;
-        *held += bytes;
+        hold(m, held, list.len() * std::mem::size_of::<(Value, Value)>())?;
         let mut made: BTreeMap<Value, Value> = BTreeMap::new();
         for (phi, k, v) in list {
             let fixed = match made.get(&v) {
@@ -2807,8 +2792,7 @@ impl Asm<'_> {
             }
         }
         for (param, v) in edges {
-            m.charge(std::mem::size_of::<(Value, BlockId)>())?;
-            *held += std::mem::size_of::<(Value, BlockId)>();
+            hold(m, held, std::mem::size_of::<(Value, BlockId)>())?;
             self.params.entry(param).or_default().push((v, b));
         }
         self.push(b, self.w.void, kind, m, held)?;

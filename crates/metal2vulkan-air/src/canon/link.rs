@@ -73,7 +73,7 @@ use super::adapt;
 use super::fc;
 use super::fold::Folder;
 use super::renumber::{bodies, inst_refs, isomorphism, Bodies, Renumber, Syms};
-use super::rewrite::{filled, invariant, scoped};
+use super::rewrite::{filled, hold, invariant, scoped};
 use super::sccp::{self, FcState, Undefined};
 use super::static_init::{self, Unevaluable};
 use super::ConstValue;
@@ -749,8 +749,7 @@ fn unimported_samplers(
             for s in &code.abi.static_samplers {
                 m.tick(1)?;
                 if plan.keep_g.get(s.global.index()).copied().unwrap_or(false) {
-                    m.charge(std::mem::size_of::<SamplerState>())?;
-                    *held += std::mem::size_of::<SamplerState>();
+                    hold(m, held, std::mem::size_of::<SamplerState>())?;
                     states.push(s.state);
                 }
             }
@@ -1174,9 +1173,7 @@ fn reach(
                 .consts
                 .get(c)
                 .ok_or_else(|| invariant("constant out of range"))?;
-            let bytes = std::mem::size_of_val(k.value.children());
-            m.charge(bytes)?;
-            *held += bytes;
+            hold(m, held, std::mem::size_of_val(k.value.children()))?;
             cstack.extend_from_slice(k.value.children());
             match k.value {
                 Const::GlobalAddr(g) => {
@@ -1352,8 +1349,11 @@ fn places(
         }
         match libs.vars.get(name) {
             None => {
-                m.charge(std::mem::size_of::<(GlobalId, Box<[u8]>)>() + name.len())?;
-                *held += std::mem::size_of::<(GlobalId, Box<[u8]>)>() + name.len();
+                hold(
+                    m,
+                    held,
+                    std::mem::size_of::<(GlobalId, Box<[u8]>)>() + name.len(),
+                )?;
                 found.push((g, name.into()));
             }
             Some(&v) => match globals.get(v) {
@@ -1438,8 +1438,7 @@ fn bring(
                 }),
             ) => {
                 let n = 1 + params.len().min(want_params.len());
-                m.charge(n * std::mem::size_of::<(TypeId, TypeId)>())?;
-                *held += n * std::mem::size_of::<(TypeId, TypeId)>();
+                hold(m, held, n * std::mem::size_of::<(TypeId, TypeId)>())?;
                 pairs.push((*ret, *want_ret));
                 pairs.extend(params.iter().copied().zip(want_params.iter().copied()));
             }
@@ -1454,8 +1453,7 @@ fn bring(
             let (Some(src), Some(dst)) = (src, dst) else {
                 return Err(invariant("a placed variable out of range"));
             };
-            m.charge(std::mem::size_of::<(TypeId, TypeId)>())?;
-            *held += std::mem::size_of::<(TypeId, TypeId)>();
+            hold(m, held, std::mem::size_of::<(TypeId, TypeId)>())?;
             pairs.push((src, dst));
         }
     }
@@ -1484,8 +1482,7 @@ fn bring(
                 continue;
             };
             let g = GlobalId::from_index(k).ok_or_else(|| invariant("ids"))?;
-            m.charge(copied)?;
-            *held += copied;
+            hold(m, held, copied)?;
             libs.copies.insert((i, Item::Global(g)), Item::Global(*d));
         }
         for (k, d) in fmap.iter().enumerate() {
@@ -1494,15 +1491,13 @@ fn bring(
                 continue;
             };
             let f = FuncId::from_index(k).ok_or_else(|| invariant("ids"))?;
-            m.charge(copied)?;
-            *held += copied;
+            hold(m, held, copied)?;
             libs.copies.insert((i, Item::Func(f)), Item::Func(*d));
         }
     }
     for (g, name) in places.found {
         if let Some(Some(d)) = gmap.get(g.index()) {
-            m.charge(std::mem::size_of::<(Box<[u8]>, GlobalId)>() * 2)?;
-            *held += std::mem::size_of::<(Box<[u8]>, GlobalId)>() * 2;
+            hold(m, held, std::mem::size_of::<(Box<[u8]>, GlobalId)>() * 2)?;
             libs.vars.insert(name, *d);
         }
     }
@@ -1601,10 +1596,12 @@ fn import(
     ),
     Error,
 > {
-    let bytes = plan.keep_g.len() * std::mem::size_of::<Option<GlobalId>>()
-        + plan.keep_f.len() * std::mem::size_of::<Option<FuncId>>();
-    m.charge(bytes)?;
-    *held += bytes;
+    hold(
+        m,
+        held,
+        plan.keep_g.len() * std::mem::size_of::<Option<GlobalId>>()
+            + plan.keep_f.len() * std::mem::size_of::<Option<FuncId>>(),
+    )?;
     let (gmap, fmap): Maps = (
         number(&plan.keep_g, &places.globals, globals.len())?,
         number(&plan.keep_f, &places.funcs, funcs.len())?,
@@ -1761,8 +1758,7 @@ impl<'a> Libraries<'a> {
     fn new(links: &'a DynamicLinks, m: &mut Meter, held: &mut usize) -> Result<Self, Error> {
         let n = links.libraries.len();
         let bytes = n * std::mem::size_of::<Option<Exports<'a>>>();
-        m.charge(bytes)?;
-        *held += bytes;
+        hold(m, held, bytes)?;
         Ok(Libraries {
             links,
             exports: (0..n).map(|_| None).collect(),
@@ -1796,15 +1792,16 @@ impl<'a> Libraries<'a> {
         m.charge(std::mem::size_of::<Item>() * 2)?;
         stubs.imports.insert(item);
         if self.links.searchable() {
-            m.charge(std::mem::size_of::<Item>())?;
-            *held += std::mem::size_of::<Item>();
+            hold(m, held, std::mem::size_of::<Item>())?;
             self.queue.push_back(item);
         }
         if let Item::Global(g) = item {
             if !self.vars.contains_key(name) {
-                let bytes = std::mem::size_of::<(Box<[u8]>, GlobalId)>() * 2 + name.len();
-                m.charge(bytes)?;
-                *held += bytes;
+                hold(
+                    m,
+                    held,
+                    std::mem::size_of::<(Box<[u8]>, GlobalId)>() * 2 + name.len(),
+                )?;
                 self.vars.insert(name.into(), g);
             }
         }
@@ -1865,8 +1862,7 @@ fn exports<'a>(
             continue;
         }
         if let Some(name) = parts.symbols.get(f.name) {
-            m.charge(entry)?;
-            *held += entry;
+            hold(m, held, entry)?;
             by_name.insert(name, (Item::Func(id), f.visibility));
         }
     }
@@ -1876,8 +1872,7 @@ fn exports<'a>(
             continue;
         }
         if let Some(name) = parts.symbols.get(g.name) {
-            m.charge(entry)?;
-            *held += entry;
+            hold(m, held, entry)?;
             by_name.insert(name, (Item::Global(id), g.visibility));
         }
     }
@@ -1938,8 +1933,7 @@ fn resolve(
         .get(sym)
         .ok_or_else(|| invariant("an import without its name"))?
         .into();
-    m.charge(name.len())?;
-    *held += name.len();
+    hold(m, held, name.len())?;
     let (i, def) = match libs.search(&name, layout, m, held)? {
         Found::Nowhere => return Ok(tables),
         Found::Refused(e) => return refuse_import(stubs, item, e, tables, m),

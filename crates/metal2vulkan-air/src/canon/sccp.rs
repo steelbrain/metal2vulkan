@@ -72,7 +72,7 @@ use crate::ir::{
 
 use super::const_loads;
 use super::fold::{FloatClass, Folder, Parts};
-use super::rewrite::{apply, filled, invariant, scoped, BodyEdit};
+use super::rewrite::{apply, filled, hold, invariant, scoped, BodyEdit};
 
 /// What an undefined value is undefined by: the unsupplied function constant of this index, or
 /// an operation the IR leaves undefined (a static initializer's integer division or remainder by
@@ -195,9 +195,7 @@ impl Sets {
                 if let Some(&k) = self.index.get(&set) {
                     return Ok(Lat::Set(k));
                 }
-                let bytes = std::mem::size_of::<(Members, Members, u32)>() * 2;
-                m.charge(bytes)?;
-                *held = held.saturating_add(bytes);
+                hold(m, held, std::mem::size_of::<(Members, Members, u32)>() * 2)?;
                 let k = u32::try_from(self.list.len()).map_err(|_| invariant("sets past u32"))?;
                 self.list.push(set);
                 self.index.insert(set, k);
@@ -943,9 +941,11 @@ impl Phis {
                 let e = match edge_of.get(&(pred, b)) {
                     Some(&e) => e,
                     None => {
-                        let bytes = std::mem::size_of::<((BlockId, BlockId), u32)>() * 2;
-                        m.charge(bytes)?;
-                        *held = held.saturating_add(bytes);
+                        hold(
+                            m,
+                            held,
+                            std::mem::size_of::<((BlockId, BlockId), u32)>() * 2,
+                        )?;
                         edge_of.insert((pred, b), edges);
                         edges += 1;
                         edges - 1
@@ -1256,8 +1256,7 @@ impl<'b> Solver<'b> {
                     continue;
                 }
                 let bytes = std::mem::size_of::<(BlockId, BlockId)>() * 2;
-                m.charge(bytes)?;
-                *held = held.saturating_add(bytes);
+                hold(m, held, bytes)?;
                 // The PHIs of `to` meet the values the edge brings before any of them is visited.
                 self.phis.open(
                     (from, to),
@@ -1881,9 +1880,11 @@ impl<'b> Solver<'b> {
             return Ok(None);
         };
         // The rewritten call is the edit's until the body is rebuilt.
-        let bytes = std::mem::size_of::<Call>().saturating_add(call.heap_bytes());
-        m.charge(bytes)?;
-        *held = held.saturating_add(bytes);
+        hold(
+            m,
+            held,
+            std::mem::size_of::<Call>().saturating_add(call.heap_bytes()),
+        )?;
         let mut args = call.args.clone();
         for a in args.iter_mut() {
             if let Lat::Const(c) = self.lat(*a) {

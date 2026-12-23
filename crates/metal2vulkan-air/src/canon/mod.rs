@@ -188,7 +188,7 @@ pub use link::{imports_dynamically, DynamicLinks, DynamicModule};
 use link::{Item, Stub, Stubs};
 pub use link::{LinkedCode, LinkedModule, LinkedName};
 pub use reads::{constants_read, ConstantRead};
-use rewrite::{entry_params, invariant, scoped};
+use rewrite::{entry_params, hold, invariant, scoped};
 
 /// One function-constant value: its Metal data type and its packed little-endian bytes (a
 /// `float3` is 12 bytes), as `MTLFunctionConstantValues` takes them.
@@ -1570,9 +1570,11 @@ fn declared_imports(
             let Some(k) = parts.consts.get(c) else {
                 continue;
             };
-            let bytes = std::mem::size_of::<crate::ir::ConstId>() * (k.value.children().len() + 3);
-            m.charge(bytes)?;
-            *held += bytes;
+            hold(
+                m,
+                held,
+                std::mem::size_of::<crate::ir::ConstId>() * (k.value.children().len() + 3),
+            )?;
             if let Const::GlobalAddr(g) = k.value {
                 let declared = parts.globals.get(g).filter(|g| g.init.is_none());
                 if let Some(global) = declared {

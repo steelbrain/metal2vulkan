@@ -61,7 +61,7 @@ use super::fold::Folder;
 use super::function_table::{FIRST_ENTRY_WORD, SIZE_WORD};
 use super::link::{self, Candidate, Stub, Stubs};
 use super::renumber::isomorphism;
-use super::rewrite::{filled, invariant, scoped};
+use super::rewrite::{filled, hold, invariant, scoped};
 use super::sccp::{self, Fact, FcState};
 
 /// An entry parameter that is a visible-function table.
@@ -418,8 +418,7 @@ impl Escapes {
             .get(u)
             .ok_or_else(|| invariant("a user out of range"))?;
         let charge = std::mem::size_of::<InstId>() * 4;
-        m.charge(charge)?;
-        *held += charge;
+        hold(m, held, charge)?;
         self.users.insert(u);
         let decl = match self.decl {
             Some(d) => d,
@@ -447,8 +446,7 @@ impl Escapes {
                     value: Const::Poison,
                 };
                 let c = parts.consts.intern(poison, m)?;
-                m.charge(std::mem::size_of::<(TypeId, ConstId)>() * 2)?;
-                *held += std::mem::size_of::<(TypeId, ConstId)>() * 2;
+                hold(m, held, std::mem::size_of::<(TypeId, ConstId)>() * 2)?;
                 slot.insert(c);
             }
         }
@@ -492,8 +490,7 @@ impl Escapes {
         let decls = self.markers.entry(at).or_default();
         if !decls.contains(&decl) {
             let charge = std::mem::size_of::<(InstId, FuncId)>() * 2;
-            m.charge(charge)?;
-            *held += charge;
+            hold(m, held, charge)?;
             decls.push(decl);
         }
         Ok(())
@@ -521,8 +518,7 @@ impl Escapes {
                     }
                 };
                 let d = refused_marker(parts, stubs, b"visible function reference", e, m)?;
-                m.charge(std::mem::size_of::<(FuncId, FuncId)>() * 2)?;
-                *held += std::mem::size_of::<(FuncId, FuncId)>() * 2;
+                hold(m, held, std::mem::size_of::<(FuncId, FuncId)>() * 2)?;
                 self.missing.insert(stub, d);
                 d
             }
@@ -725,8 +721,7 @@ fn ids(
     let mut work: Vec<InstId> = Vec::new();
     let mut carried = Vec::new();
     let push = |work: &mut Vec<InstId>, i: InstId, m: &mut Meter, held: &mut usize| {
-        m.charge(std::mem::size_of::<InstId>())?;
-        *held += std::mem::size_of::<InstId>();
+        hold(m, held, std::mem::size_of::<InstId>())?;
         work.push(i);
         Ok::<(), Error>(())
     };
@@ -740,8 +735,7 @@ fn ids(
         if seen.contains(&v) {
             continue;
         }
-        m.charge(one)?;
-        *held += one;
+        hold(m, held, one)?;
         seen.insert(v);
         let inst = body
             .insts
@@ -751,8 +745,7 @@ fn ids(
         let Some(plan) = id_plan((body, parts, cx), inst, &mut carried) else {
             continue;
         };
-        m.charge(entry)?;
-        *held += entry;
+        hold(m, held, entry)?;
         members.insert(v, plan);
         for &x in &carried {
             if let Value::Inst(i) = x {
@@ -784,8 +777,7 @@ fn ids(
         }
     }
     let mut check: Vec<InstId> = members.keys().copied().collect();
-    m.charge(check.len() * std::mem::size_of::<InstId>())?;
-    *held += check.len() * std::mem::size_of::<InstId>();
+    hold(m, held, check.len() * std::mem::size_of::<InstId>())?;
     while let Some(v) = check.pop() {
         m.tick(1)?;
         if !members.contains_key(&v) {
@@ -805,8 +797,7 @@ fn ids(
             members.remove(&v);
             for &u in users.of(v) {
                 if members.contains_key(&u) {
-                    m.charge(std::mem::size_of::<InstId>())?;
-                    *held += std::mem::size_of::<InstId>();
+                    hold(m, held, std::mem::size_of::<InstId>())?;
                     check.push(u);
                 }
             }
@@ -914,8 +905,7 @@ fn reach(
         m.tick(1)?;
         let Value::Inst(i) = v else {
             if let Some((f, _)) = addr_word(parts, stubs, cx, v) {
-                m.charge(std::mem::size_of::<FuncId>() * 2)?;
-                *held += std::mem::size_of::<FuncId>() * 2;
+                hold(m, held, std::mem::size_of::<FuncId>() * 2)?;
                 r.funcs.insert(f);
             }
             continue;
@@ -923,16 +913,14 @@ fn reach(
         if !seen.insert(i) {
             continue;
         }
-        m.charge(std::mem::size_of::<InstId>() * 3)?;
-        *held += std::mem::size_of::<InstId>() * 3;
+        hold(m, held, std::mem::size_of::<InstId>() * 3)?;
         let inst = body
             .insts
             .get(i)
             .ok_or_else(|| invariant("a word out of range"))?;
         ops.clear();
         if carried(&inst.kind, &mut ops) {
-            m.charge(ops.len() * std::mem::size_of::<Value>())?;
-            *held += ops.len() * std::mem::size_of::<Value>();
+            hold(m, held, ops.len() * std::mem::size_of::<Value>())?;
             stack.extend(ops.iter().copied());
             continue;
         }
@@ -989,8 +977,7 @@ fn analyze(
             };
             if let Some((_, w)) = addr_word(parts, stubs, cx, v) {
                 if read.insert(c) {
-                    m.charge(std::mem::size_of::<(ConstId, ConstId)>() * 3)?;
-                    *held += std::mem::size_of::<(ConstId, ConstId)>() * 3;
+                    hold(m, held, std::mem::size_of::<(ConstId, ConstId)>() * 3)?;
                     let i32t = parts.types.intern(Type::Int(32), m)?;
                     let word = Constant {
                         ty: i32t,
@@ -1023,8 +1010,7 @@ fn analyze(
                 } else {
                     u64::from(w) & ((1u64 << bits) - 1)
                 };
-                m.charge(std::mem::size_of::<(ConstId, ConstId)>() * 3)?;
-                *held += std::mem::size_of::<(ConstId, ConstId)>() * 3;
+                hold(m, held, std::mem::size_of::<(ConstId, ConstId)>() * 3)?;
                 let word = parts.consts.intern(
                     Constant {
                         ty,
@@ -1036,8 +1022,7 @@ fn analyze(
             }
         }
         if converts {
-            m.charge(std::mem::size_of::<InstId>())?;
-            *held += std::mem::size_of::<InstId>();
+            hold(m, held, std::mem::size_of::<InstId>())?;
             const_users.push(i);
         }
         let is_addr = |v: Value| addr_word(parts, stubs, cx, v).is_some();
@@ -1049,8 +1034,7 @@ fn analyze(
             } => {
                 for (x, y) in [(*a, *b), (*b, *a)] {
                     if let (true, Value::Inst(y)) = (is_addr(x), y) {
-                        m.charge(std::mem::size_of::<InstId>())?;
-                        *held += std::mem::size_of::<InstId>();
+                        hold(m, held, std::mem::size_of::<InstId>())?;
                         demand.push(y);
                     }
                 }
@@ -1058,15 +1042,13 @@ fn analyze(
             InstKind::Store { val, ptr, .. }
                 if is_addr(*val) && !is_addr(*ptr) && holds_fn_ptrs(body, parts, cx, *ptr) =>
             {
-                m.charge(std::mem::size_of::<InstId>())?;
-                *held += std::mem::size_of::<InstId>();
+                hold(m, held, std::mem::size_of::<InstId>())?;
                 addr_stores.push(i);
             }
             kind if is_ptr(parts, inst.ty) => {
                 operands.clear();
                 if carried(kind, &mut operands) && operands.iter().any(|&v| is_addr(v)) {
-                    m.charge(std::mem::size_of::<InstId>())?;
-                    *held += std::mem::size_of::<InstId>();
+                    hold(m, held, std::mem::size_of::<InstId>())?;
                     demand.push(i);
                 }
             }
@@ -1099,8 +1081,7 @@ fn analyze(
                     _ => None,
                 };
                 let Value::Arg(a) = table else {
-                    m.charge(std::mem::size_of::<IdOp>())?;
-                    *held += std::mem::size_of::<IdOp>();
+                    hold(m, held, std::mem::size_of::<IdOp>())?;
                     id_ops.push(IdOp {
                         at: i,
                         op: *op,
@@ -1116,8 +1097,7 @@ fn analyze(
                     None if *op == FunctionTable::Size => Plan::Size(TableRef::Param(table)),
                     None => Plan::IsNull(TableRef::Param(table)),
                     Some(index) => {
-                        m.charge(charge)?;
-                        *held += charge;
+                        hold(m, held, charge)?;
                         web.insert(i);
                         seeds.push(i);
                         Plan::Lookup {
@@ -1126,14 +1106,12 @@ fn analyze(
                         }
                     }
                 };
-                m.charge(charge)?;
-                *held += charge;
+                hold(m, held, charge)?;
                 plans.insert(i, plan);
             }
             Callee::Indirect { callee, fn_ty } => {
                 if let Some(target) = constant_target(parts, stubs, *callee, *fn_ty) {
-                    m.charge(charge)?;
-                    *held += charge;
+                    hold(m, held, charge)?;
                     match cx.enters.get(&target) {
                         Some(&enter) => {
                             plans.insert(i, Plan::Direct(enter));
@@ -1144,8 +1122,7 @@ fn analyze(
                         }
                     }
                 } else if let Value::Inst(c) = callee {
-                    m.charge(std::mem::size_of::<(InstId, InstId, TypeId)>())?;
-                    *held += std::mem::size_of::<(InstId, InstId, TypeId)>();
+                    hold(m, held, std::mem::size_of::<(InstId, InstId, TypeId)>())?;
                     indirect.push((i, *c, *fn_ty));
                 }
             }
@@ -1184,13 +1161,11 @@ fn analyze(
                 };
                 match (fact, target) {
                     (Fact::Settled, _) => {
-                        m.charge(std::mem::size_of::<InstId>() * 3)?;
-                        *held += std::mem::size_of::<InstId>() * 3;
+                        hold(m, held, std::mem::size_of::<InstId>() * 3)?;
                         settled.insert(call);
                     }
                     (_, Some(target)) => {
-                        m.charge(charge)?;
-                        *held += charge;
+                        hold(m, held, charge)?;
                         match cx.enters.get(&target) {
                             Some(&enter) => {
                                 plans.insert(call, Plan::Direct(enter));
@@ -1202,8 +1177,7 @@ fn analyze(
                         }
                     }
                     (_, None) => {
-                        m.charge(std::mem::size_of::<InstId>())?;
-                        *held += std::mem::size_of::<InstId>();
+                        hold(m, held, std::mem::size_of::<InstId>())?;
                         demand.push(callee);
                     }
                 }
@@ -1221,8 +1195,7 @@ fn analyze(
     let mut word = None;
     if let (Some(users), false) = (&users, id_ops.is_empty()) {
         let operands: Vec<Value> = id_ops.iter().map(|o| o.table).collect();
-        m.charge(operands.len() * std::mem::size_of::<Value>())?;
-        *held += operands.len() * std::mem::size_of::<Value>();
+        hold(m, held, operands.len() * std::mem::size_of::<Value>())?;
         idweb = ids((body, parts, cx), &operands, users, m, held)?;
         for o in &id_ops {
             let read = match o.table {
@@ -1237,24 +1210,21 @@ fn analyze(
                 (FunctionTable::Size, _) => Plan::Size(table),
                 (FunctionTable::IsNull, _) => Plan::IsNull(table),
                 (_, Some(index)) => {
-                    m.charge(charge)?;
-                    *held += charge;
+                    hold(m, held, charge)?;
                     web.insert(o.at);
                     seeds.push(o.at);
                     Plan::Lookup { table, index }
                 }
                 (_, None) => return Err(invariant("a table lookup without an index")),
             };
-            m.charge(charge)?;
-            *held += charge;
+            hold(m, held, charge)?;
             plans.insert(o.at, plan);
             if word.is_none() {
                 word = Some(word_decl(parts, m)?);
             }
         }
         for (&v, &plan) in &idweb {
-            m.charge(charge)?;
-            *held += charge;
+            hold(m, held, charge)?;
             plans.insert(v, plan);
         }
     }
@@ -1273,8 +1243,7 @@ fn analyze(
             .copied()
             .chain(demand.iter().copied())
             .collect();
-        m.charge(work.len() * std::mem::size_of::<InstId>())?;
-        *held += work.len() * std::mem::size_of::<InstId>();
+        hold(m, held, work.len() * std::mem::size_of::<InstId>())?;
         let mut tried: BTreeSet<InstId> = BTreeSet::new();
         let mut ops = Vec::new();
         while let Some(v) = work.pop() {
@@ -1282,8 +1251,7 @@ fn analyze(
             if !tried.insert(v) {
                 continue;
             }
-            m.charge(std::mem::size_of::<InstId>() * 3)?;
-            *held += std::mem::size_of::<InstId>() * 3;
+            hold(m, held, std::mem::size_of::<InstId>() * 3)?;
             let inst = body
                 .insts
                 .get(v)
@@ -1293,8 +1261,7 @@ fn analyze(
             let member = if web.contains(&v) {
                 true
             } else if is_ptr(parts, inst.ty) && carried(&inst.kind, &mut ops) {
-                m.charge(ops.len() * std::mem::size_of::<InstId>() + charge)?;
-                *held += ops.len() * std::mem::size_of::<InstId>() + charge;
+                hold(m, held, ops.len() * std::mem::size_of::<InstId>() + charge)?;
                 work.extend(ops.iter().filter_map(|&x| match x {
                     Value::Inst(x) => Some(x),
                     _ => None,
@@ -1327,8 +1294,7 @@ fn analyze(
                 };
                 match plan {
                     Some(plan) => {
-                        m.charge(charge * 2)?;
-                        *held += charge * 2;
+                        hold(m, held, charge * 2)?;
                         plans.insert(v, plan);
                         web.insert(v);
                         true
@@ -1361,8 +1327,7 @@ fn analyze(
                         for x in [*a, *b] {
                             if let Value::Inst(x) = x {
                                 if x != v {
-                                    m.charge(std::mem::size_of::<InstId>())?;
-                                    *held += std::mem::size_of::<InstId>();
+                                    hold(m, held, std::mem::size_of::<InstId>())?;
                                     work.push(x);
                                 }
                             }
@@ -1372,8 +1337,7 @@ fn analyze(
                     _ => false,
                 };
                 if carries && is_ptr(parts, user.ty) {
-                    m.charge(std::mem::size_of::<InstId>())?;
-                    *held += std::mem::size_of::<InstId>();
+                    hold(m, held, std::mem::size_of::<InstId>())?;
                     work.push(u);
                 }
             }
@@ -1382,8 +1346,7 @@ fn analyze(
         // pointer from an argument) is no word either, and neither is what it carries on: it
         // stays a pointer, and the words it takes are escapes.
         let mut check: Vec<InstId> = web.iter().copied().collect();
-        m.charge(check.len() * std::mem::size_of::<InstId>())?;
-        *held += check.len() * std::mem::size_of::<InstId>();
+        hold(m, held, check.len() * std::mem::size_of::<InstId>())?;
         while let Some(v) = check.pop() {
             m.tick(1)?;
             if !web.contains(&v) {
@@ -1408,8 +1371,7 @@ fn analyze(
                 web.remove(&v);
                 for &u in users.of(v) {
                     if web.contains(&u) {
-                        m.charge(std::mem::size_of::<InstId>())?;
-                        *held += std::mem::size_of::<InstId>();
+                        hold(m, held, std::mem::size_of::<InstId>())?;
                         check.push(u);
                     }
                 }
@@ -1420,8 +1382,7 @@ fn analyze(
         // The refused declaration of each return type a settled call has.
         let mut unfolded: BTreeMap<TypeId, FuncId> = BTreeMap::new();
         let members: Vec<InstId> = web.iter().copied().collect();
-        m.charge(members.len() * std::mem::size_of::<InstId>())?;
-        *held += members.len() * std::mem::size_of::<InstId>();
+        hold(m, held, members.len() * std::mem::size_of::<InstId>())?;
         for &v in &members {
             let inst = body
                 .insts
@@ -1432,8 +1393,7 @@ fn analyze(
                     InstKind::Cast { v: x, .. } => Plan::Forward(*x),
                     _ => Plan::Retype,
                 };
-                m.charge(charge)?;
-                *held += charge;
+                hold(m, held, charge)?;
                 slot.insert(plan);
             }
             let word = Value::Inst(v);
@@ -1495,8 +1455,11 @@ fn analyze(
                                         Some(&d) => d,
                                         None => {
                                             let d = unfolded_decl(parts, stubs, user.ty, m)?;
-                                            m.charge(std::mem::size_of::<(TypeId, FuncId)>() * 2)?;
-                                            *held += std::mem::size_of::<(TypeId, FuncId)>() * 2;
+                                            hold(
+                                                m,
+                                                held,
+                                                std::mem::size_of::<(TypeId, FuncId)>() * 2,
+                                            )?;
                                             unfolded.insert(user.ty, d);
                                             d
                                         }
@@ -1521,8 +1484,7 @@ fn analyze(
                                                     .is_some_and(|f| f.body.is_some())
                                             });
                                             let bytes = s.bytes();
-                                            m.charge(bytes)?;
-                                            *held += bytes;
+                                            hold(m, held, bytes)?;
                                             sites.push(s);
                                             Plan::Site(sites.len() - 1)
                                         }
@@ -1538,8 +1500,7 @@ fn analyze(
                 match plan {
                     Some(plan) => {
                         if let std::collections::btree_map::Entry::Vacant(slot) = plans.entry(u) {
-                            m.charge(charge)?;
-                            *held += charge;
+                            hold(m, held, charge)?;
                             slot.insert(plan);
                         }
                     }
@@ -1554,8 +1515,7 @@ fn analyze(
     // A function's address stored to memory: its word's 8 bytes.
     for &u in &addr_stores {
         if let std::collections::btree_map::Entry::Vacant(slot) = plans.entry(u) {
-            m.charge(charge)?;
-            *held += charge;
+            hold(m, held, charge)?;
             slot.insert(Plan::WordStore);
         }
     }
@@ -1573,8 +1533,7 @@ fn analyze(
                 if let InstKind::Store { val, ptr, .. } = &user.kind {
                     if *val == Value::Inst(v) && *ptr != Value::Inst(v) {
                         if let std::collections::btree_map::Entry::Vacant(slot) = plans.entry(u) {
-                            m.charge(charge)?;
-                            *held += charge;
+                            hold(m, held, charge)?;
                             slot.insert(Plan::IdStore);
                         }
                         continue;
@@ -1624,8 +1583,7 @@ fn analyze(
         .map(|(&u, _)| u)
         .chain(const_users.iter().copied())
         .collect::<Vec<_>>();
-    m.charge(word_users.len() * std::mem::size_of::<InstId>())?;
-    *held += word_users.len() * std::mem::size_of::<InstId>();
+    hold(m, held, word_users.len() * std::mem::size_of::<InstId>())?;
     for u in word_users {
         m.tick(1)?;
         let user = body
@@ -1656,8 +1614,7 @@ fn analyze(
         return Ok(None);
     }
     let words: BTreeSet<InstId> = web.iter().chain(idweb.keys()).copied().collect();
-    m.charge(words.len() * std::mem::size_of::<InstId>() * 2)?;
-    *held += words.len() * std::mem::size_of::<InstId>() * 2;
+    hold(m, held, words.len() * std::mem::size_of::<InstId>() * 2)?;
     Ok(Some(Analysis {
         plans,
         sites,

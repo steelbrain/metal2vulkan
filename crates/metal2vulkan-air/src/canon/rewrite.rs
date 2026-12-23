@@ -120,6 +120,13 @@ pub(super) fn append_params(
     Ok(n)
 }
 
+/// Charge `bytes` to the ledger, recorded in `held` so the pass can return them ([`scoped`]).
+pub(super) fn hold(m: &mut Meter, held: &mut usize, bytes: usize) -> Result<(), Error> {
+    m.charge(bytes)?;
+    *held = held.saturating_add(bytes);
+    Ok(())
+}
+
 /// A vector of `n` copies of `v`, charged to the ledger and recorded in `held` so the pass can
 /// return it when the vector is dropped.
 pub(super) fn filled<T: Clone>(
