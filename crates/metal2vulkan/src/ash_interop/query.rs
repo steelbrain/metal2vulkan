@@ -85,106 +85,6 @@ unsafe impl avk::TaggedStructure for Maintenance8Features {
 // SAFETY: the registry lists `VkPhysicalDeviceFeatures2` in the structure's `structextends`.
 unsafe impl avk::ExtendsPhysicalDeviceFeatures2 for Maintenance8Features {}
 
-/// `VkPhysicalDeviceShaderFmaFeaturesKHR`, which `ash 0.38` predates, laid out as the registry
-/// defines it (`vk.xml`: `sType`, `pNext`, `VkBool32 shaderFmaFloat16`, `shaderFmaFloat32`,
-/// `shaderFmaFloat64`; extension number 580, so its structure type is
-/// `1000000000 + 579 * 1000`). It extends `VkPhysicalDeviceFeatures2`.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct ShaderFmaFeatures {
-    s_type: avk::StructureType,
-    p_next: *mut std::ffi::c_void,
-    shader_fma_float16: avk::Bool32,
-    shader_fma_float32: avk::Bool32,
-    shader_fma_float64: avk::Bool32,
-}
-
-impl Default for ShaderFmaFeatures {
-    fn default() -> Self {
-        ShaderFmaFeatures {
-            s_type: <Self as avk::TaggedStructure>::STRUCTURE_TYPE,
-            p_next: std::ptr::null_mut(),
-            shader_fma_float16: avk::FALSE,
-            shader_fma_float32: avk::FALSE,
-            shader_fma_float64: avk::FALSE,
-        }
-    }
-}
-
-// SAFETY: the layout is the registry's `VkPhysicalDeviceShaderFmaFeaturesKHR`, which begins with
-// `sType` and `pNext` as every chained structure must, and this is its structure type.
-unsafe impl avk::TaggedStructure for ShaderFmaFeatures {
-    const STRUCTURE_TYPE: avk::StructureType = avk::StructureType::from_raw(1_000_579_000);
-}
-
-// SAFETY: the registry lists `VkPhysicalDeviceFeatures2` in the structure's `structextends`.
-unsafe impl avk::ExtendsPhysicalDeviceFeatures2 for ShaderFmaFeatures {}
-
-/// `VkPhysicalDeviceShaderFloat8FeaturesEXT`, which `ash 0.38` predates, laid out as the registry
-/// defines it (`vk.xml`: `sType`, `pNext`, `VkBool32 shaderFloat8`,
-/// `shaderFloat8CooperativeMatrix`; its structure type is
-/// `VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT8_FEATURES_EXT`, 1000567000). It extends
-/// `VkPhysicalDeviceFeatures2`.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct ShaderFloat8Features {
-    s_type: avk::StructureType,
-    p_next: *mut std::ffi::c_void,
-    shader_float8: avk::Bool32,
-    shader_float8_cooperative_matrix: avk::Bool32,
-}
-
-impl Default for ShaderFloat8Features {
-    fn default() -> Self {
-        ShaderFloat8Features {
-            s_type: <Self as avk::TaggedStructure>::STRUCTURE_TYPE,
-            p_next: std::ptr::null_mut(),
-            shader_float8: avk::FALSE,
-            shader_float8_cooperative_matrix: avk::FALSE,
-        }
-    }
-}
-
-// SAFETY: the layout is the registry's `VkPhysicalDeviceShaderFloat8FeaturesEXT`, which begins
-// with `sType` and `pNext` as every chained structure must, and this is its structure type.
-unsafe impl avk::TaggedStructure for ShaderFloat8Features {
-    const STRUCTURE_TYPE: avk::StructureType = avk::StructureType::from_raw(1_000_567_000);
-}
-
-// SAFETY: the registry lists `VkPhysicalDeviceFeatures2` in the structure's `structextends`.
-unsafe impl avk::ExtendsPhysicalDeviceFeatures2 for ShaderFloat8Features {}
-
-/// `VkPhysicalDeviceDepthClampControlFeaturesEXT`, which `ash 0.38` predates, laid out as the
-/// registry defines it (`vk.xml`: `sType`, `pNext`, `VkBool32 depthClampControl`; extension
-/// number 583, so its structure type is `1000000000 + 582 * 1000`). It extends
-/// `VkPhysicalDeviceFeatures2`.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(crate) struct DepthClampControlFeatures {
-    s_type: avk::StructureType,
-    p_next: *mut std::ffi::c_void,
-    depth_clamp_control: avk::Bool32,
-}
-
-impl Default for DepthClampControlFeatures {
-    fn default() -> Self {
-        DepthClampControlFeatures {
-            s_type: <Self as avk::TaggedStructure>::STRUCTURE_TYPE,
-            p_next: std::ptr::null_mut(),
-            depth_clamp_control: avk::FALSE,
-        }
-    }
-}
-
-// SAFETY: the layout is the registry's `VkPhysicalDeviceDepthClampControlFeaturesEXT`, which
-// begins with `sType` and `pNext` as every chained structure must, and this is its structure type.
-unsafe impl avk::TaggedStructure for DepthClampControlFeatures {
-    const STRUCTURE_TYPE: avk::StructureType = avk::StructureType::from_raw(1_000_582_000);
-}
-
-// SAFETY: the registry lists `VkPhysicalDeviceFeatures2` in the structure's `structextends`.
-unsafe impl avk::ExtendsPhysicalDeviceFeatures2 for DepthClampControlFeatures {}
-
 /// Every feature structure the core reads. Structures that were not chained stay zeroed.
 #[derive(Default)]
 struct FeatureChain {
@@ -201,7 +101,6 @@ struct FeatureChain {
     sync2: avk::PhysicalDeviceSynchronization2Features<'static>,
     maintenance4: avk::PhysicalDeviceMaintenance4Features<'static>,
     // Promoted to 1.4 (no `Vulkan14Features` in `ash 0.38`): read through their own structures.
-    rotate: avk::PhysicalDeviceShaderSubgroupRotateFeaturesKHR<'static>,
     local_read: avk::PhysicalDeviceDynamicRenderingLocalReadFeaturesKHR<'static>,
     divisor: avk::PhysicalDeviceVertexAttributeDivisorFeaturesKHR<'static>,
     maintenance5: avk::PhysicalDeviceMaintenance5FeaturesKHR<'static>,
@@ -211,7 +110,6 @@ struct FeatureChain {
     atomic_float: avk::PhysicalDeviceShaderAtomicFloatFeaturesEXT<'static>,
     atomic_float2: avk::PhysicalDeviceShaderAtomicFloat2FeaturesEXT<'static>,
     image_atomic_int64: avk::PhysicalDeviceShaderImageAtomicInt64FeaturesEXT<'static>,
-    explicit_layout: avk::PhysicalDeviceWorkgroupMemoryExplicitLayoutFeaturesKHR<'static>,
     maximal_reconvergence: avk::PhysicalDeviceShaderMaximalReconvergenceFeaturesKHR<'static>,
     quad_control: avk::PhysicalDeviceShaderQuadControlFeaturesKHR<'static>,
     uniform_control_flow: avk::PhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR<'static>,
@@ -221,20 +119,11 @@ struct FeatureChain {
     raster_order: avk::PhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT<'static>,
     dynamic_state: avk::PhysicalDeviceExtendedDynamicStateFeaturesEXT<'static>,
     dynamic_state2: avk::PhysicalDeviceExtendedDynamicState2FeaturesEXT<'static>,
-    dynamic_state3: avk::PhysicalDeviceExtendedDynamicState3FeaturesEXT<'static>,
     feedback_loop: avk::PhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT<'static>,
     tile_image: avk::PhysicalDeviceShaderTileImageFeaturesEXT<'static>,
     maintenance8: Maintenance8Features,
-    shader_fma: ShaderFmaFeatures,
-    shader_float8: ShaderFloat8Features,
     border_color_swizzle: avk::PhysicalDeviceBorderColorSwizzleFeaturesEXT<'static>,
-    depth_bias_control: avk::PhysicalDeviceDepthBiasControlFeaturesEXT<'static>,
-    depth_clip_enable: avk::PhysicalDeviceDepthClipEnableFeaturesEXT<'static>,
-    depth_clamp_control: DepthClampControlFeatures,
-    list_restart: avk::PhysicalDevicePrimitiveTopologyListRestartFeaturesEXT<'static>,
-    provoking_vertex: avk::PhysicalDeviceProvokingVertexFeaturesEXT<'static>,
     line_rasterization: avk::PhysicalDeviceLineRasterizationFeaturesEXT<'static>,
-    multi_draw: avk::PhysicalDeviceMultiDrawFeaturesEXT<'static>,
     ray_query: avk::PhysicalDeviceRayQueryFeaturesKHR<'static>,
     acceleration_structure: avk::PhysicalDeviceAccelerationStructureFeaturesKHR<'static>,
     portability_subset: avk::PhysicalDevicePortabilitySubsetFeaturesKHR<'static>,
@@ -248,7 +137,6 @@ const EXT_TERMINATE: &[&str] = &["VK_KHR_shader_terminate_invocation"];
 const EXT_ZERO_INIT: &[&str] = &["VK_KHR_zero_initialize_workgroup_memory"];
 const EXT_SYNC2: &[&str] = &["VK_KHR_synchronization2"];
 const EXT_MAINTENANCE4: &[&str] = &["VK_KHR_maintenance4"];
-const EXT_ROTATE: &[&str] = &["VK_KHR_shader_subgroup_rotate"];
 const EXT_LOCAL_READ: &[&str] = &["VK_KHR_dynamic_rendering_local_read"];
 const EXT_MAINTENANCE5: &[&str] = &["VK_KHR_maintenance5"];
 const EXT_PIPELINE_ROBUSTNESS: &[&str] = &["VK_EXT_pipeline_robustness"];
@@ -260,7 +148,6 @@ const EXT_ROBUSTNESS2: &[&str] = &["VK_EXT_robustness2", "VK_KHR_robustness2"];
 const EXT_ATOMIC_FLOAT: &[&str] = &["VK_EXT_shader_atomic_float"];
 const EXT_ATOMIC_FLOAT2: &[&str] = &["VK_EXT_shader_atomic_float2"];
 const EXT_IMAGE_ATOMIC_INT64: &[&str] = &["VK_EXT_shader_image_atomic_int64"];
-const EXT_EXPLICIT_LAYOUT: &[&str] = &["VK_KHR_workgroup_memory_explicit_layout"];
 const EXT_MAXIMAL_RECONVERGENCE: &[&str] = &["VK_KHR_shader_maximal_reconvergence"];
 const EXT_QUAD_CONTROL: &[&str] = &["VK_KHR_shader_quad_control"];
 const EXT_UNIFORM_CONTROL_FLOW: &[&str] = &["VK_KHR_shader_subgroup_uniform_control_flow"];
@@ -276,19 +163,10 @@ const EXT_RASTER_ORDER: &[&str] = &[
 ];
 const EXT_DYNAMIC_STATE: &[&str] = &["VK_EXT_extended_dynamic_state"];
 const EXT_DYNAMIC_STATE2: &[&str] = &["VK_EXT_extended_dynamic_state2"];
-const EXT_DYNAMIC_STATE3: &[&str] = &["VK_EXT_extended_dynamic_state3"];
 const EXT_FEEDBACK_LOOP: &[&str] = &["VK_EXT_attachment_feedback_loop_layout"];
 const EXT_MAINTENANCE8: &[&str] = &["VK_KHR_maintenance8"];
-const EXT_SHADER_FMA: &[&str] = &["VK_KHR_shader_fma"];
-const EXT_SHADER_FLOAT8: &[&str] = &["VK_EXT_shader_float8"];
 const EXT_BORDER_COLOR_SWIZZLE: &[&str] = &["VK_EXT_border_color_swizzle"];
-const EXT_DEPTH_BIAS_CONTROL: &[&str] = &["VK_EXT_depth_bias_control"];
-const EXT_DEPTH_CLIP_ENABLE: &[&str] = &["VK_EXT_depth_clip_enable"];
-const EXT_DEPTH_CLAMP_CONTROL: &[&str] = &["VK_EXT_depth_clamp_control"];
-const EXT_LIST_RESTART: &[&str] = &["VK_EXT_primitive_topology_list_restart"];
-const EXT_PROVOKING_VERTEX: &[&str] = &["VK_EXT_provoking_vertex"];
 const EXT_LINE_RASTERIZATION: &[&str] = &["VK_EXT_line_rasterization", "VK_KHR_line_rasterization"];
-const EXT_MULTI_DRAW: &[&str] = &["VK_EXT_multi_draw"];
 const EXT_RAY_QUERY: &[&str] = &["VK_KHR_ray_query"];
 const EXT_ACCELERATION_STRUCTURE: &[&str] = &["VK_KHR_acceleration_structure"];
 const EXT_PORTABILITY_SUBSET: &[&str] = &["VK_KHR_portability_subset"];
@@ -306,7 +184,6 @@ pub(crate) struct Chained {
     zero_init: bool,
     sync2: bool,
     maintenance4: bool,
-    rotate: bool,
     local_read: bool,
     divisor: bool,
     maintenance5: bool,
@@ -315,7 +192,6 @@ pub(crate) struct Chained {
     atomic_float: bool,
     atomic_float2: bool,
     image_atomic_int64: bool,
-    explicit_layout: bool,
     maximal_reconvergence: bool,
     quad_control: bool,
     uniform_control_flow: bool,
@@ -325,20 +201,11 @@ pub(crate) struct Chained {
     raster_order: bool,
     dynamic_state: bool,
     dynamic_state2: bool,
-    dynamic_state3: bool,
     feedback_loop: bool,
     tile_image: bool,
     maintenance8: bool,
-    shader_fma: bool,
-    shader_float8: bool,
     border_color_swizzle: bool,
-    depth_bias_control: bool,
-    depth_clip_enable: bool,
-    depth_clamp_control: bool,
-    list_restart: bool,
-    provoking_vertex: bool,
     line_rasterization: bool,
-    multi_draw: bool,
     ray_query: bool,
     acceleration_structure: bool,
     portability_subset: bool,
@@ -358,7 +225,6 @@ impl Chained {
             zero_init: pre13(EXT_ZERO_INIT),
             sync2: pre13(EXT_SYNC2),
             maintenance4: pre13(EXT_MAINTENANCE4),
-            rotate: x.promoted(EXT_ROTATE, Some(4)),
             local_read: x.promoted(EXT_LOCAL_READ, Some(4)),
             divisor: x.promoted(EXT_DIVISOR, Some(4)),
             maintenance5: x.promoted(EXT_MAINTENANCE5, Some(4)),
@@ -367,7 +233,6 @@ impl Chained {
             atomic_float: x.ext(EXT_ATOMIC_FLOAT),
             atomic_float2: x.ext(EXT_ATOMIC_FLOAT2),
             image_atomic_int64: x.ext(EXT_IMAGE_ATOMIC_INT64),
-            explicit_layout: x.ext(EXT_EXPLICIT_LAYOUT),
             maximal_reconvergence: x.ext(EXT_MAXIMAL_RECONVERGENCE),
             quad_control: x.ext(EXT_QUAD_CONTROL),
             uniform_control_flow: x.ext(EXT_UNIFORM_CONTROL_FLOW),
@@ -378,19 +243,10 @@ impl Chained {
             // Core in 1.3 without a feature bit.
             dynamic_state: !v13 && x.ext(EXT_DYNAMIC_STATE),
             dynamic_state2: !v13 && x.ext(EXT_DYNAMIC_STATE2),
-            dynamic_state3: x.ext(EXT_DYNAMIC_STATE3),
             feedback_loop: x.ext(EXT_FEEDBACK_LOOP),
             maintenance8: x.ext(EXT_MAINTENANCE8),
-            shader_fma: x.ext(EXT_SHADER_FMA),
-            shader_float8: x.ext(EXT_SHADER_FLOAT8),
             border_color_swizzle: x.ext(EXT_BORDER_COLOR_SWIZZLE),
-            depth_bias_control: x.ext(EXT_DEPTH_BIAS_CONTROL),
-            depth_clip_enable: x.ext(EXT_DEPTH_CLIP_ENABLE),
-            depth_clamp_control: x.ext(EXT_DEPTH_CLAMP_CONTROL),
-            list_restart: x.ext(EXT_LIST_RESTART),
-            provoking_vertex: x.ext(EXT_PROVOKING_VERTEX),
             line_rasterization: x.ext(EXT_LINE_RASTERIZATION),
-            multi_draw: x.ext(EXT_MULTI_DRAW),
             ray_query: x.ext(EXT_RAY_QUERY),
             acceleration_structure: x.ext(EXT_ACCELERATION_STRUCTURE),
             portability_subset: x.ext(EXT_PORTABILITY_SUBSET),
@@ -432,7 +288,6 @@ impl FeatureChain {
                 zero_init,
                 sync2,
                 maintenance4,
-                rotate,
                 local_read,
                 divisor,
                 maintenance5,
@@ -441,7 +296,6 @@ impl FeatureChain {
                 atomic_float,
                 atomic_float2,
                 image_atomic_int64,
-                explicit_layout,
                 maximal_reconvergence,
                 quad_control,
                 uniform_control_flow,
@@ -451,20 +305,11 @@ impl FeatureChain {
                 raster_order,
                 dynamic_state,
                 dynamic_state2,
-                dynamic_state3,
                 feedback_loop,
                 tile_image,
                 maintenance8,
-                shader_fma,
-                shader_float8,
                 border_color_swizzle,
-                depth_bias_control,
-                depth_clip_enable,
-                depth_clamp_control,
-                list_restart,
-                provoking_vertex,
                 line_rasterization,
-                multi_draw,
                 ray_query,
                 acceleration_structure,
                 portability_subset,
@@ -524,24 +369,13 @@ feature_sources! { c, x;
     ShaderSharedInt64Atomics => on(c.v12.shader_shared_int64_atomics);
     ShaderImageInt64Atomics => on(c.image_atomic_int64.shader_image_int64_atomics);
     ShaderBufferFloat32Atomics => on(c.atomic_float.shader_buffer_float32_atomics);
-    ShaderBufferFloat32AtomicAdd => on(c.atomic_float.shader_buffer_float32_atomic_add);
-    ShaderBufferFloat32AtomicMinMax => on(c.atomic_float2.shader_buffer_float32_atomic_min_max);
     ShaderSharedFloat32Atomics => on(c.atomic_float.shader_shared_float32_atomics);
-    ShaderSharedFloat32AtomicAdd => on(c.atomic_float.shader_shared_float32_atomic_add);
-    ShaderSharedFloat32AtomicMinMax => on(c.atomic_float2.shader_shared_float32_atomic_min_max);
     ShaderImageFloat32Atomics => on(c.atomic_float.shader_image_float32_atomics);
-    ShaderImageFloat32AtomicAdd => on(c.atomic_float.shader_image_float32_atomic_add);
-    ShaderImageFloat32AtomicMinMax => on(c.atomic_float2.shader_image_float32_atomic_min_max);
     BufferDeviceAddress => on(c.v12.buffer_device_address);
     ScalarBlockLayout => on(c.v12.scalar_block_layout);
     UniformBufferStandardLayout => on(c.v12.uniform_buffer_standard_layout);
     VulkanMemoryModel => on(c.v12.vulkan_memory_model);
     VulkanMemoryModelDeviceScope => on(c.v12.vulkan_memory_model_device_scope);
-    WorkgroupMemoryExplicitLayout => on(c.explicit_layout.workgroup_memory_explicit_layout);
-    WorkgroupMemoryExplicitLayout8BitAccess =>
-        on(c.explicit_layout.workgroup_memory_explicit_layout8_bit_access);
-    WorkgroupMemoryExplicitLayout16BitAccess =>
-        on(c.explicit_layout.workgroup_memory_explicit_layout16_bit_access);
     ShaderZeroInitializeWorkgroupMemory => v13_or!(
         c.shader_zero_initialize_workgroup_memory,
         zero_init.shader_zero_initialize_workgroup_memory
@@ -564,10 +398,8 @@ feature_sources! { c, x;
     ShaderOutputViewportIndex => on(c.v12.shader_output_viewport_index);
     Multiview => on(c.v11.multiview);
     MultiviewTessellationShader => on(c.v11.multiview_tessellation_shader);
-    MultiviewGeometryShader => on(c.v11.multiview_geometry_shader);
     FragmentShaderBarycentric => on(c.barycentric.fragment_shader_barycentric);
     FragmentShaderPixelInterlock => on(c.interlock.fragment_shader_pixel_interlock);
-    FragmentShaderSampleInterlock => on(c.interlock.fragment_shader_sample_interlock);
     ShaderDemoteToHelperInvocation => v13_or!(
         c.shader_demote_to_helper_invocation,
         demote.shader_demote_to_helper_invocation
@@ -579,13 +411,7 @@ feature_sources! { c, x;
     DynamicRenderingLocalRead => on(c.local_read.dynamic_rendering_local_read);
     RasterizationOrderColorAttachmentAccess =>
         on(c.raster_order.rasterization_order_color_attachment_access);
-    RasterizationOrderDepthAttachmentAccess =>
-        on(c.raster_order.rasterization_order_depth_attachment_access);
-    RasterizationOrderStencilAttachmentAccess =>
-        on(c.raster_order.rasterization_order_stencil_attachment_access);
     VertexAttributeInstanceRateDivisor => on(c.divisor.vertex_attribute_instance_rate_divisor);
-    VertexAttributeInstanceRateZeroDivisor =>
-        on(c.divisor.vertex_attribute_instance_rate_zero_divisor);
     DrawIndirectFirstInstance => on(c.core.draw_indirect_first_instance);
     MultiDrawIndirect => on(c.core.multi_draw_indirect);
     DepthClamp => on(c.core.depth_clamp);
@@ -594,9 +420,7 @@ feature_sources! { c, x;
     ImageCubeArray => on(c.core.image_cube_array);
     ShaderImageGatherExtended => on(c.core.shader_image_gather_extended);
     ShaderResourceMinLod => on(c.core.shader_resource_min_lod);
-    ShaderResourceResidency => on(c.core.shader_resource_residency);
     SamplerAnisotropy => on(c.core.sampler_anisotropy);
-    SamplerFilterMinmax => on(c.v12.sampler_filter_minmax);
     DrawIndirectCount => on(c.v12.draw_indirect_count);
     SamplerMirrorClampToEdge => on(c.v12.sampler_mirror_clamp_to_edge);
     ShaderStorageImageMultisample => on(c.core.shader_storage_image_multisample);
@@ -607,14 +431,10 @@ feature_sources! { c, x;
     FullDrawIndexUint32 => on(c.core.full_draw_index_uint32);
     RuntimeDescriptorArray => on(c.v12.runtime_descriptor_array);
     DescriptorBindingPartiallyBound => on(c.v12.descriptor_binding_partially_bound);
-    DescriptorBindingVariableDescriptorCount =>
-        on(c.v12.descriptor_binding_variable_descriptor_count);
     DescriptorBindingSampledImageUpdateAfterBind =>
         on(c.v12.descriptor_binding_sampled_image_update_after_bind);
     DescriptorBindingStorageImageUpdateAfterBind =>
         on(c.v12.descriptor_binding_storage_image_update_after_bind);
-    DescriptorBindingStorageBufferUpdateAfterBind =>
-        on(c.v12.descriptor_binding_storage_buffer_update_after_bind);
     DescriptorBindingUniformTexelBufferUpdateAfterBind =>
         on(c.v12.descriptor_binding_uniform_texel_buffer_update_after_bind);
     DescriptorBindingStorageTexelBufferUpdateAfterBind =>
@@ -640,15 +460,12 @@ feature_sources! { c, x;
     ShaderQuadControl => on(c.quad_control.shader_quad_control);
     ShaderSubgroupUniformControlFlow =>
         on(c.uniform_control_flow.shader_subgroup_uniform_control_flow);
-    ComputeDerivativeGroupQuads => on(c.derivatives.compute_derivative_group_quads);
     ComputeDerivativeGroupLinear => on(c.derivatives.compute_derivative_group_linear);
     Maintenance4 => v13_or!(c.maintenance4, maintenance4.maintenance4);
     Synchronization2 => v13_or!(c.synchronization2, sync2.synchronization2);
     // Core in 1.3 without a feature bit; the extension's own bit below 1.3.
     ExtendedDynamicState => x.core(3) || on(c.dynamic_state.extended_dynamic_state);
     ExtendedDynamicState2 => x.core(3) || on(c.dynamic_state2.extended_dynamic_state2);
-    ExtendedDynamicState3ColorWriteMask =>
-        on(c.dynamic_state3.extended_dynamic_state3_color_write_mask);
     AttachmentFeedbackLoopLayout => on(c.feedback_loop.attachment_feedback_loop_layout);
     ShaderUniformBufferArrayDynamicIndexing =>
         on(c.core.shader_uniform_buffer_array_dynamic_indexing);
@@ -665,37 +482,14 @@ feature_sources! { c, x;
     ShaderInputAttachmentArrayDynamicIndexing =>
         on(c.v12.shader_input_attachment_array_dynamic_indexing);
     ShaderBufferFloat16Atomics => on(c.atomic_float2.shader_buffer_float16_atomics);
-    ShaderBufferFloat16AtomicAdd => on(c.atomic_float2.shader_buffer_float16_atomic_add);
-    ShaderBufferFloat16AtomicMinMax => on(c.atomic_float2.shader_buffer_float16_atomic_min_max);
     ShaderSharedFloat16Atomics => on(c.atomic_float2.shader_shared_float16_atomics);
-    ShaderSharedFloat16AtomicAdd => on(c.atomic_float2.shader_shared_float16_atomic_add);
-    ShaderSharedFloat16AtomicMinMax => on(c.atomic_float2.shader_shared_float16_atomic_min_max);
     ShaderBufferFloat64Atomics => on(c.atomic_float.shader_buffer_float64_atomics);
-    ShaderBufferFloat64AtomicAdd => on(c.atomic_float.shader_buffer_float64_atomic_add);
-    ShaderBufferFloat64AtomicMinMax => on(c.atomic_float2.shader_buffer_float64_atomic_min_max);
     ShaderSharedFloat64Atomics => on(c.atomic_float.shader_shared_float64_atomics);
-    ShaderSharedFloat64AtomicAdd => on(c.atomic_float.shader_shared_float64_atomic_add);
-    ShaderSharedFloat64AtomicMinMax => on(c.atomic_float2.shader_shared_float64_atomic_min_max);
-    WorkgroupMemoryExplicitLayoutScalarBlockLayout =>
-        on(c.explicit_layout.workgroup_memory_explicit_layout_scalar_block_layout);
-    ShaderSubgroupRotate => on(c.rotate.shader_subgroup_rotate);
-    ShaderSubgroupRotateClustered => on(c.rotate.shader_subgroup_rotate_clustered);
     MultiViewport => on(c.core.multi_viewport);
-    WideLines => on(c.core.wide_lines);
     Maintenance8 => on(c.maintenance8.maintenance8);
     BorderColorSwizzle => on(c.border_color_swizzle.border_color_swizzle);
     BorderColorSwizzleFromImage => on(c.border_color_swizzle.border_color_swizzle_from_image);
-    DepthBiasControl => on(c.depth_bias_control.depth_bias_control);
-    FloatRepresentation => on(c.depth_bias_control.float_representation);
-    DepthBiasExact => on(c.depth_bias_control.depth_bias_exact);
-    DepthClipEnable => on(c.depth_clip_enable.depth_clip_enable);
-    DepthClampControl => on(c.depth_clamp_control.depth_clamp_control);
-    PrimitiveTopologyListRestart => on(c.list_restart.primitive_topology_list_restart);
-    PrimitiveTopologyPatchListRestart =>
-        on(c.list_restart.primitive_topology_patch_list_restart);
-    ProvokingVertexLast => on(c.provoking_vertex.provoking_vertex_last);
     BresenhamLines => on(c.line_rasterization.bresenham_lines);
-    MultiDraw => on(c.multi_draw.multi_draw);
     RayQuery => on(c.ray_query.ray_query);
     AccelerationStructure => on(c.acceleration_structure.acceleration_structure);
     ConstantAlphaColorBlendFactors =>
@@ -711,9 +505,6 @@ feature_sources! { c, x;
     SeparateStencilMaskRef => on(c.portability_subset.separate_stencil_mask_ref);
     ImageViewFormatSwizzle => on(c.portability_subset.image_view_format_swizzle);
     PointPolygons => on(c.portability_subset.point_polygons);
-    ShaderFmaFloat16 => on(c.shader_fma.shader_fma_float16);
-    ShaderFmaFloat32 => on(c.shader_fma.shader_fma_float32);
-    ShaderFloat8 => on(c.shader_float8.shader_float8);
     Maintenance5 => on(c.maintenance5.maintenance5);
     PipelineRobustness => on(c.pipeline_robustness.pipeline_robustness);
     TaskShader => on(c.mesh_shader.task_shader);
@@ -730,7 +521,6 @@ struct PropertyChain {
     v13: avk::PhysicalDeviceVulkan13Properties<'static>,
     subgroup_size_control: avk::PhysicalDeviceSubgroupSizeControlProperties<'static>,
     maintenance4: avk::PhysicalDeviceMaintenance4Properties<'static>,
-    push_descriptor: avk::PhysicalDevicePushDescriptorPropertiesKHR<'static>,
     divisor_khr: avk::PhysicalDeviceVertexAttributeDivisorPropertiesKHR<'static>,
     divisor_ext: avk::PhysicalDeviceVertexAttributeDivisorPropertiesEXT<'static>,
     portability: avk::PhysicalDevicePortabilitySubsetPropertiesKHR<'static>,
@@ -746,7 +536,6 @@ struct PropertiesChained {
     v13: bool,
     subgroup_size_control: bool,
     maintenance4: bool,
-    push_descriptor: bool,
     divisor_khr: bool,
     divisor_ext: bool,
     portability: bool,
@@ -764,7 +553,6 @@ impl PropertiesChained {
             v13,
             subgroup_size_control: !v13 && x.ext(EXT_SUBGROUP_SIZE_CONTROL),
             maintenance4: !v13 && x.ext(EXT_MAINTENANCE4),
-            push_descriptor: x.promoted(&["VK_KHR_push_descriptor"], Some(4)),
             divisor_khr,
             divisor_ext: !divisor_khr && x.ext(&["VK_EXT_vertex_attribute_divisor"]),
             portability: x.ext(&["VK_KHR_portability_subset"]),
@@ -802,7 +590,6 @@ impl PropertyChain {
                 v13,
                 subgroup_size_control,
                 maintenance4,
-                push_descriptor,
                 divisor_khr,
                 divisor_ext,
                 portability,
@@ -911,8 +698,6 @@ impl DeviceDescription {
         desc.allocation = allocation(&properties, &PropertiesChained::of(&exposure));
         desc.subgroup = subgroup(&properties, &PropertiesChained::of(&exposure));
         desc.float_controls = float_controls(&properties.v12);
-        desc.filter_minmax_single_component_formats =
-            on(properties.v12.filter_minmax_single_component_formats);
         // No query reports where a driver departs from the specifications, and translation reads
         // no driver identity (`Device::from_queries`). `VkFormatProperties3` where the effective
         // version or an available extension has it, whose storage-without-format bits decide per
@@ -1034,15 +819,9 @@ fn limits(l: &avk::PhysicalDeviceLimits, p: &PropertyChain, chained: &Properties
     let v12 = &p.v12;
     Limits {
         max_compute_work_group_size: l.max_compute_work_group_size,
-        max_compute_work_group_count: l.max_compute_work_group_count,
         max_compute_work_group_invocations: l.max_compute_work_group_invocations,
         max_compute_shared_memory_size: l.max_compute_shared_memory_size,
         max_push_constants_size: l.max_push_constants_size,
-        max_push_descriptors: if chained.push_descriptor {
-            p.push_descriptor.max_push_descriptors
-        } else {
-            0
-        },
         max_bound_descriptor_sets: l.max_bound_descriptor_sets,
         max_per_stage_descriptor_samplers: l.max_per_stage_descriptor_samplers,
         max_per_stage_descriptor_uniform_buffers: l.max_per_stage_descriptor_uniform_buffers,
@@ -1055,18 +834,10 @@ fn limits(l: &avk::PhysicalDeviceLimits, p: &PropertyChain, chained: &Properties
         max_descriptor_set_storage_buffers: l.max_descriptor_set_storage_buffers,
         max_descriptor_set_sampled_images: l.max_descriptor_set_sampled_images,
         max_descriptor_set_storage_images: l.max_descriptor_set_storage_images,
-        max_descriptor_set_update_after_bind_samplers: v12
-            .max_descriptor_set_update_after_bind_samplers,
         max_descriptor_set_update_after_bind_sampled_images: v12
             .max_descriptor_set_update_after_bind_sampled_images,
-        max_descriptor_set_update_after_bind_storage_images: v12
-            .max_descriptor_set_update_after_bind_storage_images,
-        max_per_stage_descriptor_update_after_bind_samplers: v12
-            .max_per_stage_descriptor_update_after_bind_samplers,
         max_per_stage_descriptor_update_after_bind_sampled_images: v12
             .max_per_stage_descriptor_update_after_bind_sampled_images,
-        max_per_stage_descriptor_update_after_bind_storage_images: v12
-            .max_per_stage_descriptor_update_after_bind_storage_images,
         max_per_stage_update_after_bind_resources: v12.max_per_stage_update_after_bind_resources,
         max_update_after_bind_descriptors_in_all_pools: v12
             .max_update_after_bind_descriptors_in_all_pools,
@@ -1074,8 +845,6 @@ fn limits(l: &avk::PhysicalDeviceLimits, p: &PropertyChain, chained: &Properties
         max_uniform_buffer_range: l.max_uniform_buffer_range,
         min_storage_buffer_offset_alignment: l.min_storage_buffer_offset_alignment,
         min_uniform_buffer_offset_alignment: l.min_uniform_buffer_offset_alignment,
-        min_texel_buffer_offset_alignment: l.min_texel_buffer_offset_alignment,
-        max_texel_buffer_elements: l.max_texel_buffer_elements,
         max_sampler_lod_bias_bits: l.max_sampler_lod_bias.to_bits(),
         max_sampler_anisotropy_bits: l.max_sampler_anisotropy.to_bits(),
         min_texel_offset: l.min_texel_offset,
@@ -1088,7 +857,6 @@ fn limits(l: &avk::PhysicalDeviceLimits, p: &PropertyChain, chained: &Properties
         max_image_dimension_2d: l.max_image_dimension2_d,
         max_image_dimension_3d: l.max_image_dimension3_d,
         max_image_dimension_cube: l.max_image_dimension_cube,
-        max_image_array_layers: l.max_image_array_layers,
         max_vertex_input_attributes: l.max_vertex_input_attributes,
         max_vertex_input_bindings: l.max_vertex_input_bindings,
         max_vertex_input_attribute_offset: l.max_vertex_input_attribute_offset,
@@ -1100,7 +868,6 @@ fn limits(l: &avk::PhysicalDeviceLimits, p: &PropertyChain, chained: &Properties
         max_fragment_input_components: l.max_fragment_input_components,
         max_fragment_output_attachments: l.max_fragment_output_attachments,
         max_fragment_dual_src_attachments: l.max_fragment_dual_src_attachments,
-        max_fragment_combined_output_resources: l.max_fragment_combined_output_resources,
         max_color_attachments: l.max_color_attachments,
         max_clip_distances: l.max_clip_distances,
         max_cull_distances: l.max_cull_distances,
@@ -1138,7 +905,6 @@ fn limits(l: &avk::PhysicalDeviceLimits, p: &PropertyChain, chained: &Properties
             l.framebuffer_depth_sample_counts.as_raw(),
         ),
         max_multiview_view_count: p.v11.max_multiview_view_count,
-        max_multiview_instance_index: p.v11.max_multiview_instance_index,
         framebuffer_integer_color_sample_counts: vk::SampleCountFlags::from_raw(
             p.v12.framebuffer_integer_color_sample_counts.as_raw(),
         ),
@@ -1148,25 +914,6 @@ fn limits(l: &avk::PhysicalDeviceLimits, p: &PropertyChain, chained: &Properties
         framebuffer_no_attachments_sample_counts: vk::SampleCountFlags::from_raw(
             l.framebuffer_no_attachments_sample_counts.as_raw(),
         ),
-        storage_image_sample_counts: vk::SampleCountFlags::from_raw(
-            l.storage_image_sample_counts.as_raw(),
-        ),
-        max_framebuffer_width: l.max_framebuffer_width,
-        max_framebuffer_height: l.max_framebuffer_height,
-        max_framebuffer_layers: l.max_framebuffer_layers,
-        max_draw_indexed_index_value: l.max_draw_indexed_index_value,
-        max_tessellation_patch_size: l.max_tessellation_patch_size,
-        max_geometry_input_components: l.max_geometry_input_components,
-        max_geometry_output_components: l.max_geometry_output_components,
-        max_geometry_total_output_components: l.max_geometry_total_output_components,
-        supported_depth_resolve_modes: vk::ResolveModeFlags::from_raw(
-            v12.supported_depth_resolve_modes.as_raw(),
-        ),
-        supported_stencil_resolve_modes: vk::ResolveModeFlags::from_raw(
-            v12.supported_stencil_resolve_modes.as_raw(),
-        ),
-        independent_resolve_none: on(v12.independent_resolve_none),
-        independent_resolve: on(v12.independent_resolve),
         // Zero where `VK_EXT_mesh_shader` is not listed (the structure is not chained).
         mesh: mesh_limits(&p.mesh_shader),
         max_point_size: crate::device::whole_point_size(l.point_size_range[1]),

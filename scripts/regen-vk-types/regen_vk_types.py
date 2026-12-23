@@ -70,7 +70,6 @@ FLAGS = [
     "VkPipelineShaderStageCreateFlags",
     "VkPipelineStageFlags",
     "VkPipelineStageFlags2",
-    "VkResolveModeFlags",
     "VkSampleCountFlags",
     "VkShaderStageFlags",
     "VkSubgroupFeatureFlags",

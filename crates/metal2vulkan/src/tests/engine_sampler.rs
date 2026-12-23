@@ -362,12 +362,6 @@ fn a_constexpr_reduction_compiles_as_the_weighted_average() {
                         assert_eq!(a.facts, b.facts, "{at}");
                         assert_eq!(a.precision, b.precision, "{at}");
                         assert_eq!(a.requirements, b.requirements, "{at}");
-                        assert!(
-                            !a.requirements
-                                .features
-                                .contains(&VkFeature::SamplerFilterMinmax),
-                            "{name} on {stem}"
-                        );
                     }
                     (Err(a), Err(b)) => {
                         assert_eq!(a.to_string(), b.to_string(), "{name} {reduction} on {stem}")

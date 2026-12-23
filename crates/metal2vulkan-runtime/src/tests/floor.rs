@@ -1625,9 +1625,6 @@ fn the_pixel_interlock_is_enabled_where_reported() {
     assert!(enables
         .features
         .contains(&VkFeature::FragmentShaderPixelInterlock));
-    assert!(!enables
-        .features
-        .contains(&VkFeature::FragmentShaderSampleInterlock));
     assert!(enables
         .extensions
         .contains(&VkExtension::ExtFragmentShaderInterlock));

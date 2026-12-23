@@ -16,8 +16,8 @@ use crate::device::profile::{
     ImageCaps, Independence, LeafCaps, ProfileFields,
 };
 use crate::device::requirements::{
-    ApiVersion, FloatControl, FloatWidth, FormatUsage, ResolveMode, SubgroupOp, VkExtension,
-    VkFeature, VkLimit, VkProperty,
+    ApiVersion, FloatControl, FloatWidth, FormatUsage, SubgroupOp, VkExtension, VkFeature, VkLimit,
+    VkProperty,
 };
 use crate::device::subgroup::{OpBits, StageSubgroup, SubgroupModel, SubgroupSizes};
 use crate::error::{Capability, Error, Feature, Unsupported};
@@ -514,15 +514,12 @@ fn enabled_caps(desc: &DeviceDescription) -> EnabledCaps {
             properties.insert(all);
         }
     }
-    if desc.filter_minmax_single_component_formats {
-        properties.insert(VkProperty::FilterMinmaxSingleComponentFormats);
-    }
     // `InterpolateAtOffset` reads from the pixel's center, as GLSL.std.450 states, and the device
     // samples natively.
     properties.insert(VkProperty::InterpolateAtOffsetCentered);
     properties.insert(VkProperty::DeviceSampling);
     let l = &desc.limits;
-    let sample_counts: [(vk::SampleCountFlags, fn(u32) -> VkProperty); 6] = [
+    let sample_counts: [(vk::SampleCountFlags, fn(u32) -> VkProperty); 5] = [
         (
             l.framebuffer_color_sample_counts,
             VkProperty::FramebufferColorSampleCount,
@@ -543,10 +540,6 @@ fn enabled_caps(desc: &DeviceDescription) -> EnabledCaps {
             l.framebuffer_no_attachments_sample_counts,
             VkProperty::FramebufferNoAttachmentsSampleCount,
         ),
-        (
-            l.storage_image_sample_counts,
-            VkProperty::StorageImageSampleCount,
-        ),
     ];
     for (flags, property) in sample_counts {
         for count in (0..7).map(|shift| 1u32 << shift) {
@@ -564,21 +557,6 @@ fn enabled_caps(desc: &DeviceDescription) -> EnabledCaps {
                 properties.insert(VkProperty::ColorAttachmentSampleCount(format, count));
             }
         }
-    }
-    // The depth/stencil resolve properties (Vulkan 1.2).
-    for mode in ResolveMode::ALL {
-        if l.supported_depth_resolve_modes.contains(mode.flag()) {
-            properties.insert(VkProperty::DepthResolveMode(mode));
-        }
-        if l.supported_stencil_resolve_modes.contains(mode.flag()) {
-            properties.insert(VkProperty::StencilResolveMode(mode));
-        }
-    }
-    if l.independent_resolve_none {
-        properties.insert(VkProperty::IndependentResolveNone);
-    }
-    if l.independent_resolve {
-        properties.insert(VkProperty::IndependentResolve);
     }
     EnabledCaps {
         features: desc.features.clone(),

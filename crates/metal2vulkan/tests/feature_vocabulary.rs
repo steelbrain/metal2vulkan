@@ -114,7 +114,7 @@ fn vocabulary() -> BTreeSet<String> {
 #[test]
 fn every_member_table_covers_the_vocabulary() {
     let expected = vocabulary();
-    assert!(expected.len() > 150, "{} features read", expected.len());
+    assert!(expected.len() > 100, "{} features read", expected.len());
 
     let khronos = "crates/metal2vulkan/src/device/khronos.rs";
     let text = source(khronos);

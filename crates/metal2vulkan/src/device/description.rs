@@ -43,8 +43,6 @@ pub struct DeviceDescription {
     pub limits: Limits,
     pub subgroup: SubgroupProperties,
     pub float_controls: FloatControls,
-    /// `filterMinmaxSingleComponentFormats`.
-    pub filter_minmax_single_component_formats: bool,
     pub formats: FormatSupport,
     /// The device lists `VK_KHR_format_feature_flags2`, which, like Vulkan 1.3, reports
     /// `VkFormatProperties3` ([`DeviceDescription::has_format_feature_flags2`]): a fact of the
@@ -101,7 +99,6 @@ impl DeviceDescription {
             limits: Limits::default(),
             subgroup: SubgroupProperties::default(),
             float_controls: FloatControls::default(),
-            filter_minmax_single_component_formats: false,
             formats: FormatSupport::default(),
             khr_format_feature_flags2: false,
             allocation: AllocationLimits::default(),

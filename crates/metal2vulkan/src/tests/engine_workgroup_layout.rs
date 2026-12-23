@@ -6,22 +6,21 @@
 //! device needs the extension.
 //!
 //! [`assert_no_explicit_layout`] holds a compiled module to that: it declares none of the three
-//! capabilities, and its requirements name neither the extension (Vulkan's or SPIR-V's) nor its
-//! features. The engine inventory (`public_fixtures_engine`) calls it on every module it compiles,
-//! every fixture's on every committed profile as the profile's description states it. The parts here
-//! call it on the profiles no other sweep compiles every fixture for: each committed one without
-//! its pipeline-robustness feature (`identity_profiles`, whose kernels reach their buffer arguments
-//! through their device addresses). They compile every entry of each fixture of
-//! `validation/fixtures/public/` and its `engine/` directory whose text reaches threadgroup memory,
-//! a SIMD-group or quad function, or a mesh or object stage (`addrspace(3)`, `@air.simd_`,
-//! `@air.quad_`, `air.mesh`, `air.object`), and each part compiles modules that declare `Workgroup`
-//! variables. A part compiles every fixture on its share of those profiles (every eighth, by
-//! position), so the parts together compile each fixture on each profile once
-//! and no fixture's compiles fall to one part. Each part counts the modules whose threadgroup
-//! arena is sized at run time (a `Workgroup` array whose length is a specialization constant: the
-//! `[[threadgroup(n)]]` regions the binder sizes from the encoder's threadgroup memory lengths)
-//! apart from those with only fixed-size `Workgroup` variables. A refusal is the fixture's on that
-//! profile and is counted.
+//! capabilities, and its requirements do not name the SPIR-V extension. The engine inventory
+//! (`public_fixtures_engine`) calls it on every module it compiles, every fixture's on every
+//! committed profile as the profile's description states it. The parts here call it on the profiles
+//! no other sweep compiles every fixture for: each committed one without its pipeline-robustness
+//! feature (`identity_profiles`, whose kernels reach their buffer arguments through their device
+//! addresses). They compile every entry of each fixture of `validation/fixtures/public/` and its
+//! `engine/` directory whose text reaches threadgroup memory, a SIMD-group or quad function, or a
+//! mesh or object stage (`addrspace(3)`, `@air.simd_`, `@air.quad_`, `air.mesh`, `air.object`), and
+//! each part compiles modules that declare `Workgroup` variables. A part compiles every fixture on
+//! its share of those profiles (every eighth, by position), so the parts together compile each
+//! fixture on each profile once and no fixture's compiles fall to one part. Each part counts the
+//! modules whose threadgroup arena is sized at run time (a `Workgroup` array whose length is a
+//! specialization constant: the `[[threadgroup(n)]]` regions the binder sizes from the encoder's
+//! threadgroup memory lengths) apart from those with only fixed-size `Workgroup` variables. A
+//! refusal is the fixture's on that profile and is counted.
 //!
 //! `llvm-as` assembles the fixtures, `xcrun metal-as` the typed-pointer `.air.ll` ones (skipped
 //! visibly off macOS); without `llvm-as` the parts skip visibly.
@@ -30,7 +29,7 @@ use std::path::{Path, PathBuf};
 
 use super::engine_word_phases::identity_profiles;
 use super::public_fixtures_engine::refusal;
-use crate::device::{SpirvExtension, VkExtension, VkFeature};
+use crate::device::SpirvExtension;
 use crate::library::FunctionArtifact;
 use crate::pipeline::testing::{
     compile, engine_dir, fixtures_dir, llvm_assemble, metal_assemble, AssembleError,
@@ -45,16 +44,8 @@ const EXPLICIT_LAYOUT: [Capability; 3] = [
     Capability::WorkgroupMemoryExplicitLayout16BitAccessKHR,
 ];
 
-/// The extension's features, which no module may require.
-const EXPLICIT_LAYOUT_FEATURES: [VkFeature; 4] = [
-    VkFeature::WorkgroupMemoryExplicitLayout,
-    VkFeature::WorkgroupMemoryExplicitLayoutScalarBlockLayout,
-    VkFeature::WorkgroupMemoryExplicitLayout8BitAccess,
-    VkFeature::WorkgroupMemoryExplicitLayout16BitAccess,
-];
-
-/// Artifact `a`, compiled as `label` says, declares none of [`EXPLICIT_LAYOUT`] and requires neither
-/// the extension nor one of [`EXPLICIT_LAYOUT_FEATURES`].
+/// Artifact `a`, compiled as `label` says, declares none of [`EXPLICIT_LAYOUT`] and does not
+/// require the extension.
 pub(super) fn assert_no_explicit_layout(label: &str, a: &FunctionArtifact) {
     // The capabilities are a module's first instructions, two words each.
     let declared: Vec<u32> = (a.module.words[5..].as_chunks::<2>().0.iter())
@@ -70,15 +61,8 @@ pub(super) fn assert_no_explicit_layout(label: &str, a: &FunctionArtifact) {
         );
     }
     let r = &a.module.requirements;
-    for feature in EXPLICIT_LAYOUT_FEATURES {
-        assert!(
-            !r.features.contains(&feature),
-            "{label} requires {feature:?}"
-        );
-    }
     assert!(
-        !(r.extensions).contains(&VkExtension::KhrWorkgroupMemoryExplicitLayout)
-            && !(r.spirv_extensions).contains(&SpirvExtension::KhrWorkgroupMemoryExplicitLayout),
+        !(r.spirv_extensions).contains(&SpirvExtension::KhrWorkgroupMemoryExplicitLayout),
         "{label} requires the explicit layout's extension"
     );
 }

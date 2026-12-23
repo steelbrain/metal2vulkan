@@ -151,11 +151,7 @@ fn amplification_builtins_are_the_view_index_and_a_specialized_count() {
 #[test]
 fn amplification_id_needs_multiview() {
     let Some(bc) = fixture() else { return };
-    let dev = nvidia_without(&[
-        F::Multiview,
-        F::MultiviewGeometryShader,
-        F::MultiviewTessellationShader,
-    ]);
+    let dev = nvidia_without(&[F::Multiview, F::MultiviewTessellationShader]);
     let p = dev.profile();
     for entry in ["amp_vertex", "amp_fragment", "amp_post_tessellation"] {
         match compile(&bc, entry, p) {
@@ -190,11 +186,7 @@ fn a_vertex_function_writing_its_slice_reads_amplification_id_zero() {
         }
         Err(AssembleError::Rejected(why)) => panic!("llvm-as: {why}"),
     };
-    let without = nvidia_without(&[
-        F::Multiview,
-        F::MultiviewGeometryShader,
-        F::MultiviewTessellationShader,
-    ]);
+    let without = nvidia_without(&[F::Multiview, F::MultiviewTessellationShader]);
     let cases = [
         (&bc, "amp_vertex_layer"),
         (&public, "vertex_amplification_id_layer"),

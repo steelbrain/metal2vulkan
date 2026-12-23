@@ -195,7 +195,7 @@ fn a_member_the_vocabulary_does_not_name_carries_its_registry_name() {
             }
         }
     }
-    assert_eq!(unnamed, 12, "members the vocabulary does not name");
+    assert_eq!(unnamed, 11, "members the vocabulary does not name");
     // Every one of them is a name some committed capture states: a misspelled name would read as
     // a device that does not support the member, on every device.
     let captures: Vec<Capture> = committed_profiles()
@@ -649,8 +649,7 @@ fn a_disagreeing_description_is_refused() {
 
 /// The executor's MoltenVK device (the Q1 refusals): its context enables subgroup size control
 /// and the memory model, so the opened kernel stage can require full subgroups, and the opened
-/// profile carries them; it enables no `fragmentShaderSampleInterlock`, which MoltenVK states and
-/// the runtime never enables.
+/// profile carries them.
 #[test]
 fn the_moltenvk_context_opens_full_subgroups_and_the_memory_model() {
     let description = at_1_2(load_description("moltenvk-m3").unwrap());
@@ -666,8 +665,6 @@ fn the_moltenvk_context_opens_full_subgroups_and_the_memory_model() {
     ] {
         assert!(set.features.contains(&feature), "{feature:?}");
     }
-    assert!(description.has(F::FragmentShaderSampleInterlock));
-    assert!(!set.features.contains(&F::FragmentShaderSampleInterlock));
     assert!(set
         .extensions
         .contains(&VkExtension::ExtSubgroupSizeControl));
@@ -716,23 +713,6 @@ fn the_opened_contexts_enable_their_lists() {
             "{feature:?}"
         );
     }
-}
-
-/// Where the device lists `VK_KHR_shader_fma` (moltenvk-m3), the context enables neither it nor
-/// `shaderFmaFloat32` (the runtime never does), and the opened description states neither, so a
-/// `float` `fma` compiles to the device's `Fma` as on the runtime.
-#[test]
-fn shader_fma_is_not_enabled_where_the_device_lists_it() {
-    let description = at_1_2(load_description("moltenvk-m3").unwrap());
-    assert!(description.extensions.contains(&VkExtension::KhrShaderFma));
-    let (supported, available) = modelled("moltenvk-m3", &description, ApiVersion::V1_2);
-    let enables = engine_list(&description, &supported, &available).unwrap();
-    assert_eq!(enables.chain.shader_fma.shader_fma_float32, vk::FALSE);
-    assert!(!enables.extensions.contains(c"VK_KHR_shader_fma"));
-    let set = enabled_set(&enables);
-    let opened = opened_description(description, &set).unwrap();
-    assert!(!opened.features.contains(&F::ShaderFmaFloat32));
-    assert!(!opened.extensions.contains(&VkExtension::KhrShaderFma));
 }
 
 /// No engine context enables `VK_EXT_depth_range_unrestricted`, which the runtime never enables,
@@ -1150,7 +1130,6 @@ fn promoted_structure_type(structure: Structure) -> vk::StructureType {
         Structure::Maintenance4 => chain.maintenance4.s_type,
         Structure::ImageRobustness => chain.image_robustness.s_type,
         Structure::AstcHdr => chain.astc_hdr.s_type,
-        Structure::SubgroupRotate => chain.subgroup_rotate.s_type,
         Structure::LocalRead => chain.local_read.s_type,
         Structure::Divisor => chain.divisor.s_type,
         Structure::Maintenance5 => chain.maintenance5.s_type,

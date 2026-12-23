@@ -257,7 +257,6 @@ surface! {
         enum FloatWidth N;
         enum FormatUsage N;
         struct Requirements N;
-        enum ResolveMode N;
         struct SpirvCapability O;
         enum SpirvExtension N;
         enum StageCreateFlag N;
@@ -667,7 +666,6 @@ surface! {
         struct PipelineStageFlags2 O;
         struct PolygonMode O;
         struct PrimitiveTopology O;
-        struct ResolveModeFlags O;
         struct SampleCountFlags O;
         struct SamplerAddressMode O;
         struct SamplerMipmapMode O;

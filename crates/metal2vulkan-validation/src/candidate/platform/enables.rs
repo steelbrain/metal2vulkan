@@ -63,114 +63,6 @@ unsafe impl vk::ExtendsPhysicalDeviceFeatures2 for Maintenance8Features {}
 // SAFETY: as above.
 unsafe impl vk::ExtendsDeviceCreateInfo for Maintenance8Features {}
 
-/// `VkPhysicalDeviceShaderFmaFeaturesKHR`, which `ash 0.38` predates, laid out as the registry
-/// defines it (`sType`, `pNext`, `VkBool32 shaderFmaFloat16`, `shaderFmaFloat32`,
-/// `shaderFmaFloat64`; extension number 580, so its structure type is `1000000000 + 579 * 1000`).
-/// The product's query reads the same structure (`ash_interop::query`).
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(super) struct ShaderFmaFeatures {
-    s_type: vk::StructureType,
-    p_next: *mut std::ffi::c_void,
-    shader_fma_float16: vk::Bool32,
-    shader_fma_float32: vk::Bool32,
-    shader_fma_float64: vk::Bool32,
-}
-
-impl Default for ShaderFmaFeatures {
-    fn default() -> Self {
-        ShaderFmaFeatures {
-            s_type: <Self as vk::TaggedStructure>::STRUCTURE_TYPE,
-            p_next: std::ptr::null_mut(),
-            shader_fma_float16: vk::FALSE,
-            shader_fma_float32: vk::FALSE,
-            shader_fma_float64: vk::FALSE,
-        }
-    }
-}
-
-// SAFETY: the layout is the registry's `VkPhysicalDeviceShaderFmaFeaturesKHR`, which begins with
-// `sType` and `pNext` as every chained structure must, and this is its structure type.
-unsafe impl vk::TaggedStructure for ShaderFmaFeatures {
-    const STRUCTURE_TYPE: vk::StructureType = vk::StructureType::from_raw(1_000_579_000);
-}
-
-// SAFETY: the registry lists `VkPhysicalDeviceFeatures2` and `VkDeviceCreateInfo` in the
-// structure's `structextends`.
-unsafe impl vk::ExtendsPhysicalDeviceFeatures2 for ShaderFmaFeatures {}
-// SAFETY: as above.
-unsafe impl vk::ExtendsDeviceCreateInfo for ShaderFmaFeatures {}
-
-/// `VkPhysicalDeviceShaderFloat8FeaturesEXT`, which `ash 0.38` predates, laid out as the registry
-/// defines it (`sType`, `pNext`, `VkBool32 shaderFloat8`, `shaderFloat8CooperativeMatrix`;
-/// structure type 1000567000). The product's query reads the same structure
-/// (`ash_interop::query`).
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(super) struct ShaderFloat8Features {
-    s_type: vk::StructureType,
-    p_next: *mut std::ffi::c_void,
-    shader_float8: vk::Bool32,
-    shader_float8_cooperative_matrix: vk::Bool32,
-}
-
-impl Default for ShaderFloat8Features {
-    fn default() -> Self {
-        ShaderFloat8Features {
-            s_type: <Self as vk::TaggedStructure>::STRUCTURE_TYPE,
-            p_next: std::ptr::null_mut(),
-            shader_float8: vk::FALSE,
-            shader_float8_cooperative_matrix: vk::FALSE,
-        }
-    }
-}
-
-// SAFETY: the layout is the registry's `VkPhysicalDeviceShaderFloat8FeaturesEXT`, which begins
-// with `sType` and `pNext` as every chained structure must, and this is its structure type.
-unsafe impl vk::TaggedStructure for ShaderFloat8Features {
-    const STRUCTURE_TYPE: vk::StructureType = vk::StructureType::from_raw(1_000_567_000);
-}
-
-// SAFETY: the registry lists `VkPhysicalDeviceFeatures2` and `VkDeviceCreateInfo` in the
-// structure's `structextends`.
-unsafe impl vk::ExtendsPhysicalDeviceFeatures2 for ShaderFloat8Features {}
-// SAFETY: as above.
-unsafe impl vk::ExtendsDeviceCreateInfo for ShaderFloat8Features {}
-
-/// `VkPhysicalDeviceDepthClampControlFeaturesEXT`, which `ash 0.38` predates, laid out as the
-/// registry defines it (`sType`, `pNext`, `VkBool32 depthClampControl`; extension number 583, so
-/// its structure type is `1000000000 + 582 * 1000`). The product's query reads the same structure
-/// (`ash_interop::query`).
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub(super) struct DepthClampControlFeatures {
-    s_type: vk::StructureType,
-    p_next: *mut std::ffi::c_void,
-    depth_clamp_control: vk::Bool32,
-}
-
-impl Default for DepthClampControlFeatures {
-    fn default() -> Self {
-        DepthClampControlFeatures {
-            s_type: <Self as vk::TaggedStructure>::STRUCTURE_TYPE,
-            p_next: std::ptr::null_mut(),
-            depth_clamp_control: vk::FALSE,
-        }
-    }
-}
-
-// SAFETY: the layout is the registry's `VkPhysicalDeviceDepthClampControlFeaturesEXT`, which
-// begins with `sType` and `pNext` as every chained structure must, and this is its structure type.
-unsafe impl vk::TaggedStructure for DepthClampControlFeatures {
-    const STRUCTURE_TYPE: vk::StructureType = vk::StructureType::from_raw(1_000_582_000);
-}
-
-// SAFETY: the registry lists `VkPhysicalDeviceFeatures2` and `VkDeviceCreateInfo` in the
-// structure's `structextends`.
-unsafe impl vk::ExtendsPhysicalDeviceFeatures2 for DepthClampControlFeatures {}
-// SAFETY: as above.
-unsafe impl vk::ExtendsDeviceCreateInfo for DepthClampControlFeatures {}
-
 /// One feature structure a context can chain at API 1.2.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum Structure {
@@ -184,13 +76,11 @@ pub(super) enum Structure {
     ZeroInitialize,
     Synchronization2,
     Maintenance4,
-    SubgroupRotate,
     LocalRead,
     Divisor,
     AtomicFloat,
     AtomicFloat2,
     ImageAtomicInt64,
-    ExplicitLayout,
     MaximalReconvergence,
     /// `VkPhysicalDeviceShaderQuadControlFeaturesKHR`.
     QuadControl,
@@ -200,27 +90,11 @@ pub(super) enum Structure {
     Interlock,
     RasterOrder,
     Maintenance8,
-    /// `VkPhysicalDeviceShaderFmaFeaturesKHR`.
-    ShaderFma,
-    /// `VkPhysicalDeviceShaderFloat8FeaturesEXT`.
-    ShaderFloat8,
     FloatControls2,
     Maintenance5,
     BorderColorSwizzle,
-    /// `VkPhysicalDeviceDepthBiasControlFeaturesEXT`.
-    DepthBiasControl,
-    /// `VkPhysicalDeviceDepthClipEnableFeaturesEXT`.
-    DepthClipEnable,
-    /// `VkPhysicalDeviceDepthClampControlFeaturesEXT`.
-    DepthClampControl,
-    /// `VkPhysicalDevicePrimitiveTopologyListRestartFeaturesEXT`.
-    ListRestart,
-    /// `VkPhysicalDeviceProvokingVertexFeaturesEXT`.
-    ProvokingVertex,
     /// `VkPhysicalDeviceLineRasterizationFeaturesEXT`.
     LineRasterization,
-    /// `VkPhysicalDeviceMultiDrawFeaturesEXT`.
-    MultiDraw,
     /// `VkPhysicalDeviceMeshShaderFeaturesEXT`.
     MeshShader,
     AstcHdr,
@@ -231,8 +105,6 @@ pub(super) enum Structure {
     ExtendedDynamicState,
     /// `VkPhysicalDeviceExtendedDynamicState2FeaturesEXT`.
     ExtendedDynamicState2,
-    /// `VkPhysicalDeviceExtendedDynamicState3FeaturesEXT`.
-    ExtendedDynamicState3,
     /// `VkPhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT`.
     FeedbackLoop,
     /// `VkPhysicalDeviceRobustness2FeaturesEXT` (`robustBufferAccess2`, `robustImageAccess2`).
@@ -248,20 +120,18 @@ pub(super) enum Structure {
 
 impl Structure {
     /// Every extension structure, in chain order.
-    const EXTENSIONS: [Structure; 46] = [
+    const EXTENSIONS: [Structure; 35] = [
         Structure::SubgroupSizeControl,
         Structure::Demote,
         Structure::Terminate,
         Structure::ZeroInitialize,
         Structure::Synchronization2,
         Structure::Maintenance4,
-        Structure::SubgroupRotate,
         Structure::LocalRead,
         Structure::Divisor,
         Structure::AtomicFloat,
         Structure::AtomicFloat2,
         Structure::ImageAtomicInt64,
-        Structure::ExplicitLayout,
         Structure::MaximalReconvergence,
         Structure::QuadControl,
         Structure::UniformControlFlow,
@@ -270,25 +140,16 @@ impl Structure {
         Structure::Interlock,
         Structure::RasterOrder,
         Structure::Maintenance8,
-        Structure::ShaderFma,
-        Structure::ShaderFloat8,
         Structure::FloatControls2,
         Structure::Maintenance5,
         Structure::BorderColorSwizzle,
-        Structure::DepthBiasControl,
-        Structure::DepthClipEnable,
-        Structure::DepthClampControl,
-        Structure::ListRestart,
-        Structure::ProvokingVertex,
         Structure::LineRasterization,
-        Structure::MultiDraw,
         Structure::MeshShader,
         Structure::AstcHdr,
         Structure::RayQuery,
         Structure::Acceleration,
         Structure::ExtendedDynamicState,
         Structure::ExtendedDynamicState2,
-        Structure::ExtendedDynamicState3,
         Structure::FeedbackLoop,
         Structure::Robustness2,
         Structure::ImageRobustness,
@@ -309,7 +170,6 @@ impl Structure {
             Structure::ZeroInitialize => &[c"VK_KHR_zero_initialize_workgroup_memory"],
             Structure::Synchronization2 => &[c"VK_KHR_synchronization2"],
             Structure::Maintenance4 => &[c"VK_KHR_maintenance4"],
-            Structure::SubgroupRotate => &[c"VK_KHR_shader_subgroup_rotate"],
             Structure::LocalRead => &[c"VK_KHR_dynamic_rendering_local_read"],
             Structure::Divisor => &[
                 c"VK_KHR_vertex_attribute_divisor",
@@ -318,7 +178,6 @@ impl Structure {
             Structure::AtomicFloat => &[c"VK_EXT_shader_atomic_float"],
             Structure::AtomicFloat2 => &[c"VK_EXT_shader_atomic_float2"],
             Structure::ImageAtomicInt64 => &[c"VK_EXT_shader_image_atomic_int64"],
-            Structure::ExplicitLayout => &[c"VK_KHR_workgroup_memory_explicit_layout"],
             Structure::MaximalReconvergence => &[c"VK_KHR_shader_maximal_reconvergence"],
             Structure::QuadControl => &[c"VK_KHR_shader_quad_control"],
             Structure::UniformControlFlow => &[c"VK_KHR_shader_subgroup_uniform_control_flow"],
@@ -333,18 +192,10 @@ impl Structure {
                 c"VK_ARM_rasterization_order_attachment_access",
             ],
             Structure::Maintenance8 => &[c"VK_KHR_maintenance8"],
-            Structure::ShaderFma => &[c"VK_KHR_shader_fma"],
-            Structure::ShaderFloat8 => &[c"VK_EXT_shader_float8"],
             Structure::FloatControls2 => &[c"VK_KHR_shader_float_controls2"],
             Structure::Maintenance5 => &[c"VK_KHR_maintenance5"],
             Structure::BorderColorSwizzle => &[c"VK_EXT_border_color_swizzle"],
-            Structure::DepthBiasControl => &[c"VK_EXT_depth_bias_control"],
-            Structure::DepthClipEnable => &[c"VK_EXT_depth_clip_enable"],
-            Structure::DepthClampControl => &[c"VK_EXT_depth_clamp_control"],
-            Structure::ListRestart => &[c"VK_EXT_primitive_topology_list_restart"],
-            Structure::ProvokingVertex => &[c"VK_EXT_provoking_vertex"],
             Structure::LineRasterization => &[c"VK_EXT_line_rasterization"],
-            Structure::MultiDraw => &[c"VK_EXT_multi_draw"],
             // `VK_KHR_spirv_1_4`, which it requires, is core at the 1.2 floor.
             Structure::MeshShader => &[c"VK_EXT_mesh_shader"],
             Structure::AstcHdr => &[c"VK_EXT_texture_compression_astc_hdr"],
@@ -352,7 +203,6 @@ impl Structure {
             Structure::Acceleration => &[c"VK_KHR_acceleration_structure"],
             Structure::ExtendedDynamicState => &[c"VK_EXT_extended_dynamic_state"],
             Structure::ExtendedDynamicState2 => &[c"VK_EXT_extended_dynamic_state2"],
-            Structure::ExtendedDynamicState3 => &[c"VK_EXT_extended_dynamic_state3"],
             Structure::FeedbackLoop => &[c"VK_EXT_attachment_feedback_loop_layout"],
             // One structure type serves both (vk.xml aliases the `EXT` type to the `KHR` one).
             Structure::Robustness2 => &[c"VK_EXT_robustness2", c"VK_KHR_robustness2"],
@@ -396,8 +246,7 @@ impl Structure {
             | Structure::Maintenance4
             | Structure::ImageRobustness
             | Structure::AstcHdr => Some(ApiVersion::V1_3),
-            Structure::SubgroupRotate
-            | Structure::LocalRead
+            Structure::LocalRead
             | Structure::Divisor
             | Structure::Maintenance5
             | Structure::FloatControls2
@@ -531,7 +380,6 @@ pub(super) struct FeatureChain {
     pub(super) zero_initialize: vk::PhysicalDeviceZeroInitializeWorkgroupMemoryFeatures<'static>,
     pub(super) synchronization2: vk::PhysicalDeviceSynchronization2Features<'static>,
     pub(super) maintenance4: vk::PhysicalDeviceMaintenance4Features<'static>,
-    pub(super) subgroup_rotate: vk::PhysicalDeviceShaderSubgroupRotateFeaturesKHR<'static>,
     pub(super) local_read: vk::PhysicalDeviceDynamicRenderingLocalReadFeaturesKHR<'static>,
     // One structure type serves `VK_KHR_` and `VK_EXT_vertex_attribute_divisor` (vk.xml aliases
     // the `EXT` type to the `KHR` one).
@@ -539,7 +387,6 @@ pub(super) struct FeatureChain {
     pub(super) atomic_float: vk::PhysicalDeviceShaderAtomicFloatFeaturesEXT<'static>,
     pub(super) atomic_float2: vk::PhysicalDeviceShaderAtomicFloat2FeaturesEXT<'static>,
     pub(super) image_atomic_int64: vk::PhysicalDeviceShaderImageAtomicInt64FeaturesEXT<'static>,
-    pub(super) explicit_layout: vk::PhysicalDeviceWorkgroupMemoryExplicitLayoutFeaturesKHR<'static>,
     pub(super) maximal_reconvergence:
         vk::PhysicalDeviceShaderMaximalReconvergenceFeaturesKHR<'static>,
     pub(super) quad_control: vk::PhysicalDeviceShaderQuadControlFeaturesKHR<'static>,
@@ -552,25 +399,16 @@ pub(super) struct FeatureChain {
     pub(super) raster_order:
         vk::PhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT<'static>,
     pub(super) maintenance8: Maintenance8Features,
-    pub(super) shader_fma: ShaderFmaFeatures,
-    pub(super) shader_float8: ShaderFloat8Features,
     pub(super) float_controls2: vk::PhysicalDeviceShaderFloatControls2FeaturesKHR<'static>,
     pub(super) maintenance5: vk::PhysicalDeviceMaintenance5FeaturesKHR<'static>,
     pub(super) border_color_swizzle: vk::PhysicalDeviceBorderColorSwizzleFeaturesEXT<'static>,
-    pub(super) depth_bias_control: vk::PhysicalDeviceDepthBiasControlFeaturesEXT<'static>,
-    pub(super) depth_clip_enable: vk::PhysicalDeviceDepthClipEnableFeaturesEXT<'static>,
-    pub(super) depth_clamp_control: DepthClampControlFeatures,
-    pub(super) list_restart: vk::PhysicalDevicePrimitiveTopologyListRestartFeaturesEXT<'static>,
-    pub(super) provoking_vertex: vk::PhysicalDeviceProvokingVertexFeaturesEXT<'static>,
     pub(super) line_rasterization: vk::PhysicalDeviceLineRasterizationFeaturesEXT<'static>,
-    pub(super) multi_draw: vk::PhysicalDeviceMultiDrawFeaturesEXT<'static>,
     pub(super) mesh_shader: vk::PhysicalDeviceMeshShaderFeaturesEXT<'static>,
     pub(super) astc_hdr: vk::PhysicalDeviceTextureCompressionASTCHDRFeatures<'static>,
     pub(super) ray_query: vk::PhysicalDeviceRayQueryFeaturesKHR<'static>,
     pub(super) acceleration_structure: vk::PhysicalDeviceAccelerationStructureFeaturesKHR<'static>,
     pub(super) extended_dynamic_state: vk::PhysicalDeviceExtendedDynamicStateFeaturesEXT<'static>,
     pub(super) extended_dynamic_state2: vk::PhysicalDeviceExtendedDynamicState2FeaturesEXT<'static>,
-    pub(super) extended_dynamic_state3: vk::PhysicalDeviceExtendedDynamicState3FeaturesEXT<'static>,
     pub(super) feedback_loop: vk::PhysicalDeviceAttachmentFeedbackLoopLayoutFeaturesEXT<'static>,
     pub(super) robustness2: vk::PhysicalDeviceRobustness2FeaturesEXT<'static>,
     pub(super) image_robustness: vk::PhysicalDeviceImageRobustnessFeatures<'static>,
@@ -593,13 +431,11 @@ macro_rules! link_extensions {
             ZeroInitialize => zero_initialize,
             Synchronization2 => synchronization2,
             Maintenance4 => maintenance4,
-            SubgroupRotate => subgroup_rotate,
             LocalRead => local_read,
             Divisor => divisor,
             AtomicFloat => atomic_float,
             AtomicFloat2 => atomic_float2,
             ImageAtomicInt64 => image_atomic_int64,
-            ExplicitLayout => explicit_layout,
             MaximalReconvergence => maximal_reconvergence,
             QuadControl => quad_control,
             UniformControlFlow => uniform_control_flow,
@@ -608,25 +444,16 @@ macro_rules! link_extensions {
             Interlock => interlock,
             RasterOrder => raster_order,
             Maintenance8 => maintenance8,
-            ShaderFma => shader_fma,
-            ShaderFloat8 => shader_float8,
             FloatControls2 => float_controls2,
             Maintenance5 => maintenance5,
             BorderColorSwizzle => border_color_swizzle,
-            DepthBiasControl => depth_bias_control,
-            DepthClipEnable => depth_clip_enable,
-            DepthClampControl => depth_clamp_control,
-            ListRestart => list_restart,
-            ProvokingVertex => provoking_vertex,
             LineRasterization => line_rasterization,
-            MultiDraw => multi_draw,
             MeshShader => mesh_shader,
             AstcHdr => astc_hdr,
             RayQuery => ray_query,
             Acceleration => acceleration_structure,
             ExtendedDynamicState => extended_dynamic_state,
             ExtendedDynamicState2 => extended_dynamic_state2,
-            ExtendedDynamicState3 => extended_dynamic_state3,
             FeedbackLoop => feedback_loop,
             Robustness2 => robustness2,
             ImageRobustness => image_robustness,
@@ -661,13 +488,11 @@ impl FeatureChain {
             zero_initialize,
             synchronization2,
             maintenance4,
-            subgroup_rotate,
             local_read,
             divisor,
             atomic_float,
             atomic_float2,
             image_atomic_int64,
-            explicit_layout,
             maximal_reconvergence,
             quad_control,
             uniform_control_flow,
@@ -676,25 +501,16 @@ impl FeatureChain {
             interlock,
             raster_order,
             maintenance8,
-            shader_fma,
-            shader_float8,
             float_controls2,
             maintenance5,
             border_color_swizzle,
-            depth_bias_control,
-            depth_clip_enable,
-            depth_clamp_control,
-            list_restart,
-            provoking_vertex,
             line_rasterization,
-            multi_draw,
             mesh_shader,
             astc_hdr,
             ray_query,
             acceleration_structure,
             extended_dynamic_state,
             extended_dynamic_state2,
-            extended_dynamic_state3,
             feedback_loop,
             robustness2,
             image_robustness,
@@ -910,7 +726,6 @@ members! {
     Core.core.tessellation_shader => Some(F::TessellationShader);
     Core.core.sample_rate_shading => Some(F::SampleRateShading);
     Core.core.alpha_to_one => Some(F::AlphaToOne);
-    Core.core.wide_lines => Some(F::WideLines);
     Core.core.dual_src_blend => Some(F::DualSrcBlend);
     Core.core.logic_op => Some(F::LogicOp);
     Core.core.independent_blend => Some(F::IndependentBlend);
@@ -924,7 +739,6 @@ members! {
     Core.core.image_cube_array => Some(F::ImageCubeArray);
     Core.core.shader_image_gather_extended => Some(F::ShaderImageGatherExtended);
     Core.core.shader_resource_min_lod => Some(F::ShaderResourceMinLod);
-    Core.core.shader_resource_residency => Some(F::ShaderResourceResidency);
     Core.core.sampler_anisotropy => Some(F::SamplerAnisotropy);
     Core.core.shader_storage_image_multisample => Some(F::ShaderStorageImageMultisample);
     Core.core.shader_storage_image_extended_formats => Some(F::ShaderStorageImageExtendedFormats);
@@ -951,7 +765,6 @@ members! {
     V11.v11.storage_input_output16 => Some(F::StorageInputOutput16);
     V11.v11.multiview => Some(F::Multiview);
     V11.v11.multiview_tessellation_shader => Some(F::MultiviewTessellationShader);
-    V11.v11.multiview_geometry_shader => Some(F::MultiviewGeometryShader);
     V11.v11.shader_draw_parameters => Some(F::ShaderDrawParameters);
     V11.v11.variable_pointers => None, registry = "variablePointers";
     V11.v11.variable_pointers_storage_buffer => None,
@@ -984,8 +797,6 @@ members! {
         Some(F::DescriptorBindingSampledImageUpdateAfterBind);
     V12.v12.descriptor_binding_storage_image_update_after_bind =>
         Some(F::DescriptorBindingStorageImageUpdateAfterBind);
-    V12.v12.descriptor_binding_storage_buffer_update_after_bind =>
-        Some(F::DescriptorBindingStorageBufferUpdateAfterBind);
     V12.v12.descriptor_binding_uniform_texel_buffer_update_after_bind =>
         Some(F::DescriptorBindingUniformTexelBufferUpdateAfterBind);
     V12.v12.descriptor_binding_storage_texel_buffer_update_after_bind =>
@@ -993,10 +804,7 @@ members! {
     V12.v12.descriptor_binding_update_unused_while_pending =>
         Some(F::DescriptorBindingUpdateUnusedWhilePending);
     V12.v12.descriptor_binding_partially_bound => Some(F::DescriptorBindingPartiallyBound);
-    V12.v12.descriptor_binding_variable_descriptor_count =>
-        Some(F::DescriptorBindingVariableDescriptorCount);
     V12.v12.runtime_descriptor_array => Some(F::RuntimeDescriptorArray);
-    V12.v12.sampler_filter_minmax => Some(F::SamplerFilterMinmax);
     V12.v12.draw_indirect_count => Some(F::DrawIndirectCount);
     V12.v12.scalar_block_layout => Some(F::ScalarBlockLayout);
     V12.v12.uniform_buffer_standard_layout => Some(F::UniformBufferStandardLayout);
@@ -1015,98 +823,36 @@ members! {
         Some(F::ShaderZeroInitializeWorkgroupMemory);
     Synchronization2.synchronization2.synchronization2 => Some(F::Synchronization2);
     Maintenance4.maintenance4.maintenance4 => Some(F::Maintenance4);
-    SubgroupRotate.subgroup_rotate.shader_subgroup_rotate => Some(F::ShaderSubgroupRotate);
-    SubgroupRotate.subgroup_rotate.shader_subgroup_rotate_clustered =>
-        Some(F::ShaderSubgroupRotateClustered);
     LocalRead.local_read.dynamic_rendering_local_read => Some(F::DynamicRenderingLocalRead);
     Divisor.divisor.vertex_attribute_instance_rate_divisor =>
         Some(F::VertexAttributeInstanceRateDivisor);
-    Divisor.divisor.vertex_attribute_instance_rate_zero_divisor =>
-        Some(F::VertexAttributeInstanceRateZeroDivisor);
     AtomicFloat.atomic_float.shader_buffer_float32_atomics => Some(F::ShaderBufferFloat32Atomics);
-    AtomicFloat.atomic_float.shader_buffer_float32_atomic_add =>
-        Some(F::ShaderBufferFloat32AtomicAdd);
     AtomicFloat.atomic_float.shader_buffer_float64_atomics => Some(F::ShaderBufferFloat64Atomics);
-    AtomicFloat.atomic_float.shader_buffer_float64_atomic_add =>
-        Some(F::ShaderBufferFloat64AtomicAdd);
     AtomicFloat.atomic_float.shader_shared_float32_atomics => Some(F::ShaderSharedFloat32Atomics);
-    AtomicFloat.atomic_float.shader_shared_float32_atomic_add =>
-        Some(F::ShaderSharedFloat32AtomicAdd);
     AtomicFloat.atomic_float.shader_shared_float64_atomics => Some(F::ShaderSharedFloat64Atomics);
-    AtomicFloat.atomic_float.shader_shared_float64_atomic_add =>
-        Some(F::ShaderSharedFloat64AtomicAdd);
     AtomicFloat.atomic_float.shader_image_float32_atomics => Some(F::ShaderImageFloat32Atomics);
-    AtomicFloat.atomic_float.shader_image_float32_atomic_add =>
-        Some(F::ShaderImageFloat32AtomicAdd);
     AtomicFloat2.atomic_float2.shader_buffer_float16_atomics => Some(F::ShaderBufferFloat16Atomics);
-    AtomicFloat2.atomic_float2.shader_buffer_float16_atomic_add =>
-        Some(F::ShaderBufferFloat16AtomicAdd);
-    AtomicFloat2.atomic_float2.shader_buffer_float16_atomic_min_max =>
-        Some(F::ShaderBufferFloat16AtomicMinMax);
-    AtomicFloat2.atomic_float2.shader_buffer_float32_atomic_min_max =>
-        Some(F::ShaderBufferFloat32AtomicMinMax);
-    AtomicFloat2.atomic_float2.shader_buffer_float64_atomic_min_max =>
-        Some(F::ShaderBufferFloat64AtomicMinMax);
     AtomicFloat2.atomic_float2.shader_shared_float16_atomics => Some(F::ShaderSharedFloat16Atomics);
-    AtomicFloat2.atomic_float2.shader_shared_float16_atomic_add =>
-        Some(F::ShaderSharedFloat16AtomicAdd);
-    AtomicFloat2.atomic_float2.shader_shared_float16_atomic_min_max =>
-        Some(F::ShaderSharedFloat16AtomicMinMax);
-    AtomicFloat2.atomic_float2.shader_shared_float32_atomic_min_max =>
-        Some(F::ShaderSharedFloat32AtomicMinMax);
-    AtomicFloat2.atomic_float2.shader_shared_float64_atomic_min_max =>
-        Some(F::ShaderSharedFloat64AtomicMinMax);
-    AtomicFloat2.atomic_float2.shader_image_float32_atomic_min_max =>
-        Some(F::ShaderImageFloat32AtomicMinMax);
     ImageAtomicInt64.image_atomic_int64.shader_image_int64_atomics =>
         Some(F::ShaderImageInt64Atomics);
-    ExplicitLayout.explicit_layout.workgroup_memory_explicit_layout =>
-        Some(F::WorkgroupMemoryExplicitLayout);
-    ExplicitLayout.explicit_layout.workgroup_memory_explicit_layout_scalar_block_layout =>
-        Some(F::WorkgroupMemoryExplicitLayoutScalarBlockLayout);
-    ExplicitLayout.explicit_layout.workgroup_memory_explicit_layout8_bit_access =>
-        Some(F::WorkgroupMemoryExplicitLayout8BitAccess);
-    ExplicitLayout.explicit_layout.workgroup_memory_explicit_layout16_bit_access =>
-        Some(F::WorkgroupMemoryExplicitLayout16BitAccess);
     MaximalReconvergence.maximal_reconvergence.shader_maximal_reconvergence =>
         Some(F::ShaderMaximalReconvergence);
     QuadControl.quad_control.shader_quad_control => Some(F::ShaderQuadControl);
     UniformControlFlow.uniform_control_flow.shader_subgroup_uniform_control_flow =>
         Some(F::ShaderSubgroupUniformControlFlow);
-    Derivatives.derivatives.compute_derivative_group_quads => Some(F::ComputeDerivativeGroupQuads);
     Derivatives.derivatives.compute_derivative_group_linear =>
         Some(F::ComputeDerivativeGroupLinear);
     Barycentric.barycentric.fragment_shader_barycentric => Some(F::FragmentShaderBarycentric);
     Interlock.interlock.fragment_shader_pixel_interlock => Some(F::FragmentShaderPixelInterlock);
-    Interlock.interlock.fragment_shader_sample_interlock => Some(F::FragmentShaderSampleInterlock);
     RasterOrder.raster_order.rasterization_order_color_attachment_access =>
         Some(F::RasterizationOrderColorAttachmentAccess);
-    RasterOrder.raster_order.rasterization_order_depth_attachment_access =>
-        Some(F::RasterizationOrderDepthAttachmentAccess);
-    RasterOrder.raster_order.rasterization_order_stencil_attachment_access =>
-        Some(F::RasterizationOrderStencilAttachmentAccess);
     Maintenance8.maintenance8.maintenance8 => Some(F::Maintenance8);
-    ShaderFma.shader_fma.shader_fma_float16 => Some(F::ShaderFmaFloat16);
-    ShaderFma.shader_fma.shader_fma_float32 => Some(F::ShaderFmaFloat32);
-    ShaderFloat8.shader_float8.shader_float8 => Some(F::ShaderFloat8);
     FloatControls2.float_controls2.shader_float_controls2 => None,
         registry = "shaderFloatControls2";
     Maintenance5.maintenance5.maintenance5 => Some(F::Maintenance5);
     BorderColorSwizzle.border_color_swizzle.border_color_swizzle => Some(F::BorderColorSwizzle);
     BorderColorSwizzle.border_color_swizzle.border_color_swizzle_from_image =>
         Some(F::BorderColorSwizzleFromImage);
-    DepthBiasControl.depth_bias_control.depth_bias_control => Some(F::DepthBiasControl);
-    DepthBiasControl.depth_bias_control.float_representation => Some(F::FloatRepresentation);
-    DepthBiasControl.depth_bias_control.depth_bias_exact => Some(F::DepthBiasExact);
-    DepthClipEnable.depth_clip_enable.depth_clip_enable => Some(F::DepthClipEnable);
-    DepthClampControl.depth_clamp_control.depth_clamp_control => Some(F::DepthClampControl);
-    ListRestart.list_restart.primitive_topology_list_restart =>
-        Some(F::PrimitiveTopologyListRestart);
-    ListRestart.list_restart.primitive_topology_patch_list_restart =>
-        Some(F::PrimitiveTopologyPatchListRestart);
-    ProvokingVertex.provoking_vertex.provoking_vertex_last => Some(F::ProvokingVertexLast);
-    ProvokingVertex.provoking_vertex.transform_feedback_preserves_provoking_vertex => None,
-        registry = "transformFeedbackPreservesProvokingVertex";
     LineRasterization.line_rasterization.bresenham_lines => Some(F::BresenhamLines);
     LineRasterization.line_rasterization.rectangular_lines => None,
         registry = "rectangularLines";
@@ -1117,7 +863,6 @@ members! {
         registry = "stippledRectangularLines";
     LineRasterization.line_rasterization.stippled_smooth_lines => None,
         registry = "stippledSmoothLines";
-    MultiDraw.multi_draw.multi_draw => Some(F::MultiDraw);
     MeshShader.mesh_shader.task_shader => Some(F::TaskShader);
     MeshShader.mesh_shader.mesh_shader => Some(F::MeshShader);
     AstcHdr.astc_hdr.texture_compression_astc_hdr => None,
@@ -1128,8 +873,6 @@ members! {
         Some(F::ExtendedDynamicState);
     ExtendedDynamicState2.extended_dynamic_state2.extended_dynamic_state2 =>
         Some(F::ExtendedDynamicState2);
-    ExtendedDynamicState3.extended_dynamic_state3.extended_dynamic_state3_color_write_mask =>
-        Some(F::ExtendedDynamicState3ColorWriteMask);
     FeedbackLoop.feedback_loop.attachment_feedback_loop_layout =>
         Some(F::AttachmentFeedbackLoopLayout);
     Robustness2.robustness2.robust_buffer_access2 => None, registry = "robustBufferAccess2";
@@ -1196,10 +939,6 @@ const EXTENSIONS: &[ExtensionName] = {
         e(c"VK_KHR_synchronization2", Some(X::KhrSynchronization2)),
         e(c"VK_KHR_maintenance4", Some(X::KhrMaintenance4)),
         e(
-            c"VK_KHR_shader_subgroup_rotate",
-            Some(X::KhrShaderSubgroupRotate),
-        ),
-        e(
             c"VK_KHR_dynamic_rendering_local_read",
             Some(X::KhrDynamicRenderingLocalRead),
         ),
@@ -1219,10 +958,6 @@ const EXTENSIONS: &[ExtensionName] = {
         e(
             c"VK_EXT_shader_image_atomic_int64",
             Some(X::ExtShaderImageAtomicInt64),
-        ),
-        e(
-            c"VK_KHR_workgroup_memory_explicit_layout",
-            Some(X::KhrWorkgroupMemoryExplicitLayout),
         ),
         e(
             c"VK_KHR_shader_maximal_reconvergence",
@@ -1258,7 +993,6 @@ const EXTENSIONS: &[ExtensionName] = {
             Some(X::ExtRasterizationOrderAttachmentAccess),
         ),
         e(c"VK_KHR_maintenance8", Some(X::KhrMaintenance8)),
-        e(c"VK_KHR_shader_fma", Some(X::KhrShaderFma)),
         // The product recommends it where the device lists it: the executor's copies into a depth
         // aspect then keep Metal's texels outside `[0, 1]`.
         e(
@@ -1286,10 +1020,6 @@ const EXTENSIONS: &[ExtensionName] = {
             Some(X::ExtExtendedDynamicState2),
         ),
         e(
-            c"VK_EXT_extended_dynamic_state3",
-            Some(X::ExtExtendedDynamicState3),
-        ),
-        e(
             c"VK_EXT_attachment_feedback_loop_layout",
             Some(X::ExtAttachmentFeedbackLoopLayout),
         ),
@@ -1305,18 +1035,8 @@ const EXTENSIONS: &[ExtensionName] = {
             Some(X::ExtBorderColorSwizzle),
         ),
         e(c"VK_EXT_custom_border_color", Some(X::ExtCustomBorderColor)),
-        e(c"VK_EXT_depth_bias_control", Some(X::ExtDepthBiasControl)),
-        e(c"VK_EXT_depth_clip_enable", Some(X::ExtDepthClipEnable)),
-        e(c"VK_EXT_depth_clamp_control", Some(X::ExtDepthClampControl)),
         e(c"VK_EXT_sample_locations", Some(X::ExtSampleLocations)),
-        e(
-            c"VK_EXT_primitive_topology_list_restart",
-            Some(X::ExtPrimitiveTopologyListRestart),
-        ),
-        e(c"VK_EXT_provoking_vertex", Some(X::ExtProvokingVertex)),
         e(c"VK_EXT_line_rasterization", Some(X::ExtLineRasterization)),
-        e(c"VK_EXT_multi_draw", Some(X::ExtMultiDraw)),
-        e(c"VK_EXT_shader_float8", Some(X::ExtShaderFloat8)),
         e(c"VK_EXT_post_depth_coverage", Some(X::ExtPostDepthCoverage)),
         e(c"VK_EXT_mesh_shader", Some(X::ExtMeshShader)),
         e(c"VK_KHR_shader_float_controls2", None),

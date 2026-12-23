@@ -160,14 +160,13 @@
 //!   stores, `ARGB8Unorm`, `A8Unorm` held in red) the function writes Metal's alpha as one itself
 //!   (`StageIo::opaque_color`), the state stays off and the pipeline needs no feature.
 //! - **Vertex amplification**: `maxVertexAmplificationCount` above 1 makes a pipeline whose draws
-//!   may be multiview, which needs `multiview`; a draw of more amplifications than the device's
-//!   `maxMultiviewViewCount` is the binder's to refuse. A count of 0 is an invalid
+//!   may be multiview, which needs `multiview`, and which the runtime refuses as a state
+//!   (`RenderPipelineKind::VertexAmplification`). A count of 0 is an invalid
 //!   descriptor. `GraphicsState::declares_layer` states whether a stage declares `Layer` (a vertex
 //!   function that chooses its render target slice, or a fragment function that reads it), which a
-//!   multiview pipeline cannot (`VUID-VkGraphicsPipelineCreateInfo-renderPass-06050`, `-06059`):
-//!   the binder refuses such a pipeline's amplified draws, and its draws at a count of 1 are
-//!   ordinary layered rendering. A mesh pipeline keeps its count and needs no `multiview`: its
-//!   draws of more than one amplification are refused at the draw (`bind::graphics`).
+//!   multiview pipeline cannot (`VUID-VkGraphicsPipelineCreateInfo-renderPass-06050`, `-06059`);
+//!   its draws at a count of 1 are ordinary layered rendering. A mesh pipeline keeps its count and
+//!   needs no `multiview`.
 
 use std::collections::BTreeSet;
 

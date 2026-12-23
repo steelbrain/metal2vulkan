@@ -71,7 +71,7 @@ pub use profile::{
 // subgroup model and simdgroup tiers, and the Function storage a thread holds.
 pub use profile::{DescriptorCaps, FunctionStorage};
 pub use requirements::{
-    ApiVersion, FloatControl, FloatWidth, FormatUsage, Requirements, ResolveMode, SpirvCapability,
+    ApiVersion, FloatControl, FloatWidth, FormatUsage, Requirements, SpirvCapability,
     SpirvExtension, StageCreateFlag, SubgroupOp, VkExtension, VkFeature, VkLimit, VkProperty,
 };
 pub use subgroup::OpBits;

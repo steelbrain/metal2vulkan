@@ -466,7 +466,7 @@ fn doc(api: &str, caps: &str, blocks: &str) -> String {
 
 #[test]
 fn extension_structures_need_their_extension_or_promotion() {
-    let atomic_float = r#""VkPhysicalDeviceShaderAtomicFloatFeaturesEXT": {"shaderBufferFloat32AtomicAdd": true},
+    let atomic_float = r#""VkPhysicalDeviceShaderAtomicFloatFeaturesEXT": {"shaderBufferFloat32Atomics": true},
         "VkPhysicalDeviceScalarBlockLayoutFeaturesEXT": {"scalarBlockLayout": true}"#;
     let without = doc(
         "1.1.0",
@@ -474,7 +474,7 @@ fn extension_structures_need_their_extension_or_promotion() {
         &format!(r#""a": {{"features": {{{atomic_float}}}}}"#),
     );
     let d = DeviceDescription::from_khronos_json(&without, None).unwrap();
-    assert!(!d.has(VkFeature::ShaderBufferFloat32AtomicAdd));
+    assert!(!d.has(VkFeature::ShaderBufferFloat32Atomics));
     assert!(!d.has(VkFeature::ScalarBlockLayout));
     let with = doc(
         "1.1.0",
@@ -485,7 +485,7 @@ fn extension_structures_need_their_extension_or_promotion() {
         ),
     );
     let d = DeviceDescription::from_khronos_json(&with, None).unwrap();
-    assert!(d.has(VkFeature::ShaderBufferFloat32AtomicAdd));
+    assert!(d.has(VkFeature::ShaderBufferFloat32Atomics));
     assert!(d.has(VkFeature::ScalarBlockLayout));
     // Promoted to 1.2: the extension structure counts on a 1.2 device without the extension.
     let promoted = doc(
@@ -495,7 +495,7 @@ fn extension_structures_need_their_extension_or_promotion() {
     );
     let d = DeviceDescription::from_khronos_json(&promoted, None).unwrap();
     assert!(d.has(VkFeature::ScalarBlockLayout));
-    assert!(!d.has(VkFeature::ShaderBufferFloat32AtomicAdd));
+    assert!(!d.has(VkFeature::ShaderBufferFloat32Atomics));
     // A 1.3 structure on a 1.2 device is not exposed.
     let early = doc(
         "1.2.0",
@@ -504,34 +504,6 @@ fn extension_structures_need_their_extension_or_promotion() {
     );
     let d = DeviceDescription::from_khronos_json(&early, None).unwrap();
     assert!(!d.has(VkFeature::ComputeFullSubgroups));
-}
-
-#[test]
-fn subgroup_rotate_reads_its_extension_structure_and_the_1_4_block() {
-    let rotate = r#""VkPhysicalDeviceShaderSubgroupRotateFeaturesKHR":
-        {"shaderSubgroupRotate": true, "shaderSubgroupRotateClustered": true}"#;
-    let without = doc(
-        "1.3.0",
-        r#""a""#,
-        &format!(r#""a": {{"features": {{{rotate}}}}}"#),
-    );
-    let d = DeviceDescription::from_khronos_json(&without, None).unwrap();
-    assert!(!d.has(VkFeature::ShaderSubgroupRotate));
-    let with = doc(
-        "1.3.0",
-        r#""a""#,
-        &format!(
-            r#""a": {{"extensions": {{"VK_KHR_shader_subgroup_rotate": 1}},
-                       "features": {{{rotate}}}}}"#
-        ),
-    );
-    let d = DeviceDescription::from_khronos_json(&with, None).unwrap();
-    assert!(d.has(VkFeature::ShaderSubgroupRotate));
-    assert!(d.has(VkFeature::ShaderSubgroupRotateClustered));
-    // Core in 1.4: the committed 1.4 profiles enable it through `VkPhysicalDeviceVulkan14Features`.
-    let d = profile("moltenvk-m3");
-    assert!(d.has(VkFeature::ShaderSubgroupRotate));
-    assert!(d.has(VkFeature::ShaderSubgroupRotateClustered));
 }
 
 /// `maintenance8` is read from its extension structure only when `VK_KHR_maintenance8` is listed
@@ -672,7 +644,6 @@ fn blocks_merge_to_the_more_capable_value() {
     // Omitted core limits are the version's required values; other omitted maxima are zero.
     assert_eq!(d.limits.min_uniform_buffer_offset_alignment, 256);
     assert_eq!(d.limits.max_uniform_buffer_range, 16384);
-    assert_eq!(d.limits.max_push_descriptors, 0);
     assert_eq!(d.allocation.max_buffer_size, 0);
 }
 

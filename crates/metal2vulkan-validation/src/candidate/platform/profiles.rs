@@ -957,15 +957,15 @@ fn bound(path: &[String]) -> Option<Bound> {
         ["subgroup", "quad_operations_in_all_stages"] => Bound::Implies,
         ["float_controls", "f16" | "f32" | "f64", _] => Bound::Implies,
         ["float_controls", "denorm_independence" | "rounding_independence"] => Bound::Independence,
-        ["filter_minmax_single_component_formats" | "khr_format_feature_flags2"] => Bound::Implies,
+        ["khr_format_feature_flags2"] => Bound::Implies,
         _ => return None,
     })
 }
 
 /// A limit's [`Bound`], from Vulkan's naming: `max*` limits are maxima, `min*Alignment` limits,
 /// the negative minimum offsets and the robust storage buffer access granule are minima, sample
-/// counts and resolve modes are flags, and the boolean properties (the robust buffer access 2
-/// features the profile reads as limits among them) are implications.
+/// counts are flags, and the boolean properties (the robust buffer access 2 features the profile
+/// reads as limits among them) are implications.
 fn limit_bound(name: &str) -> Option<Bound> {
     Some(match name {
         "min_interpolation_offset_bits" => Bound::FloatAtLeast,
@@ -977,8 +977,6 @@ fn limit_bound(name: &str) -> Option<Bound> {
         | "sub_pixel_precision_bits" => Bound::Execution,
         "min_texel_offset" | "min_texel_gather_offset" => Bound::AtLeast,
         "supports_non_zero_first_instance"
-        | "independent_resolve_none"
-        | "independent_resolve"
         | "robust_buffer_access2"
         | "robust_buffer_access_update_after_bind" => Bound::Implies,
         // The granule robust buffer access 2 rounds a storage buffer's range up to: like an
@@ -989,10 +987,7 @@ fn limit_bound(name: &str) -> Option<Bound> {
         | "framebuffer_depth_sample_counts"
         | "framebuffer_integer_color_sample_counts"
         | "framebuffer_stencil_sample_counts"
-        | "framebuffer_no_attachments_sample_counts"
-        | "storage_image_sample_counts"
-        | "supported_depth_resolve_modes"
-        | "supported_stencil_resolve_modes" => Bound::Flags,
+        | "framebuffer_no_attachments_sample_counts" => Bound::Flags,
         name if name.starts_with("max_") && name.ends_with("_bits") => Bound::FloatAtMost,
         name if name.starts_with("min_") && name.ends_with("_alignment") => Bound::AtLeast,
         name if name.starts_with("max_") => Bound::AtMost,

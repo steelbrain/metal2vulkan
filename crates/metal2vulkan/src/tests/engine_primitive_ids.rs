@@ -43,7 +43,6 @@ fn withholding(colors: u32, more: &[VkFeature]) -> Device {
         VkFeature::GeometryShader,
         VkFeature::TessellationShader,
         VkFeature::ShaderTessellationAndGeometryPointSize,
-        VkFeature::MultiviewGeometryShader,
         VkFeature::MultiviewTessellationShader,
     ]
     .iter()

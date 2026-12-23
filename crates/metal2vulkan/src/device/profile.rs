@@ -28,23 +28,18 @@ pub struct SpirvValidation {
     pub target_envs: Vec<&'static str>,
     /// The `spirv-val` arguments that relax a rule a feature the device enables lifts:
     /// `--scalar-block-layout` (`scalarBlockLayout`), `--uniform-buffer-standard-layout`
-    /// (`uniformBufferStandardLayout`), `--workgroup-scalar-block-layout`
-    /// (`workgroupMemoryExplicitLayoutScalarBlockLayout`), `--allow-localsizeid` (`maintenance4`)
-    /// and `--allow-offset-texture-operand` (`maintenance8`), in that order.
+    /// (`uniformBufferStandardLayout`), `--allow-localsizeid` (`maintenance4`) and
+    /// `--allow-offset-texture-operand` (`maintenance8`), in that order.
     pub relaxations: Vec<&'static str>,
 }
 
 /// The `spirv-val` relaxations, each after the feature whose enablement lifts its rule
 /// ([`SpirvValidation::relaxations`]).
-const SPIRV_VAL_RELAXATIONS: [(VkFeature, &str); 5] = [
+const SPIRV_VAL_RELAXATIONS: [(VkFeature, &str); 4] = [
     (VkFeature::ScalarBlockLayout, "--scalar-block-layout"),
     (
         VkFeature::UniformBufferStandardLayout,
         "--uniform-buffer-standard-layout",
-    ),
-    (
-        VkFeature::WorkgroupMemoryExplicitLayoutScalarBlockLayout,
-        "--workgroup-scalar-block-layout",
     ),
     (VkFeature::Maintenance4, "--allow-localsizeid"),
     (VkFeature::Maintenance8, "--allow-offset-texture-operand"),
@@ -717,11 +712,9 @@ pub struct FloatControls {
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct Limits {
     pub max_compute_work_group_size: [u32; 3],
-    pub max_compute_work_group_count: [u32; 3],
     pub max_compute_work_group_invocations: u32,
     pub max_compute_shared_memory_size: u32,
     pub max_push_constants_size: u32,
-    pub max_push_descriptors: u32,
     pub max_bound_descriptor_sets: u32,
     pub max_per_stage_descriptor_samplers: u32,
     pub max_per_stage_descriptor_uniform_buffers: u32,
@@ -734,12 +727,8 @@ pub struct Limits {
     pub max_descriptor_set_storage_buffers: u32,
     pub max_descriptor_set_sampled_images: u32,
     pub max_descriptor_set_storage_images: u32,
-    pub max_descriptor_set_update_after_bind_samplers: u32,
     pub max_descriptor_set_update_after_bind_sampled_images: u32,
-    pub max_descriptor_set_update_after_bind_storage_images: u32,
-    pub max_per_stage_descriptor_update_after_bind_samplers: u32,
     pub max_per_stage_descriptor_update_after_bind_sampled_images: u32,
-    pub max_per_stage_descriptor_update_after_bind_storage_images: u32,
     pub max_per_stage_update_after_bind_resources: u32,
     /// `maxUpdateAfterBindDescriptorsInAllPools`: the descriptors of every update-after-bind pool,
     /// which sets 1 and 2 count against ([`DeviceProfile::second_planes`]).
@@ -748,8 +737,6 @@ pub struct Limits {
     pub max_uniform_buffer_range: u32,
     pub min_storage_buffer_offset_alignment: u64,
     pub min_uniform_buffer_offset_alignment: u64,
-    pub min_texel_buffer_offset_alignment: u64,
-    pub max_texel_buffer_elements: u32,
     /// `maxSamplerLodBias`, as the IEEE-754 bits of the `f32` limit (keeps the struct `Eq + Hash`).
     pub max_sampler_lod_bias_bits: u32,
     /// `maxSamplerAnisotropy`, as the IEEE-754 bits of the `f32` limit.
@@ -766,7 +753,6 @@ pub struct Limits {
     pub max_image_dimension_2d: u32,
     pub max_image_dimension_3d: u32,
     pub max_image_dimension_cube: u32,
-    pub max_image_array_layers: u32,
     pub max_vertex_input_attributes: u32,
     pub max_vertex_input_bindings: u32,
     pub max_vertex_input_attribute_offset: u32,
@@ -779,7 +765,6 @@ pub struct Limits {
     pub max_fragment_input_components: u32,
     pub max_fragment_output_attachments: u32,
     pub max_fragment_dual_src_attachments: u32,
-    pub max_fragment_combined_output_resources: u32,
     pub max_color_attachments: u32,
     pub max_clip_distances: u32,
     pub max_cull_distances: u32,
@@ -809,9 +794,6 @@ pub struct Limits {
     /// `maxMultiviewViewCount` (Vulkan 1.1; at least 6 where `multiview` is supported): the
     /// largest view count of a multiview render pass instance, and so of a vertex amplification.
     pub max_multiview_view_count: u32,
-    /// `maxMultiviewInstanceIndex` (Vulkan 1.1; at least 2^27 - 1 where `multiview` is
-    /// supported): the largest instance index of a draw in a multiview render pass instance.
-    pub max_multiview_instance_index: u32,
     /// `framebufferIntegerColorSampleCounts` (Vulkan 1.2): the sample counts every integer color
     /// attachment supports (`framebufferColorSampleCounts` covers the float and fixed-point ones).
     pub framebuffer_integer_color_sample_counts: vk::SampleCountFlags,
@@ -820,39 +802,6 @@ pub struct Limits {
     /// `framebufferNoAttachmentsSampleCounts`: the rasterization sample counts a subpass without
     /// attachments supports.
     pub framebuffer_no_attachments_sample_counts: vk::SampleCountFlags,
-    /// `storageImageSampleCounts`: the sample counts every 2D optimal-tiling storage image
-    /// supports (a multisampled shadow of the stencil).
-    pub storage_image_sample_counts: vk::SampleCountFlags,
-    /// `maxFramebufferWidth`: the widest framebuffer.
-    pub max_framebuffer_width: u32,
-    /// `maxFramebufferHeight`: the tallest framebuffer.
-    pub max_framebuffer_height: u32,
-    /// `maxFramebufferLayers`: the most layers a framebuffer may have.
-    pub max_framebuffer_layers: u32,
-    /// `maxDrawIndexedIndexValue`: the largest index an indexed draw may fetch (`2^32 - 1` with
-    /// `fullDrawIndexUint32`, at least `2^24 - 1` otherwise).
-    pub max_draw_indexed_index_value: u32,
-    /// `maxTessellationPatchSize`: the most control points a patch may have (0 without
-    /// `tessellationShader`).
-    pub max_tessellation_patch_size: u32,
-    /// `maxGeometryInputComponents`: the scalar components of a geometry stage's user inputs per
-    /// vertex (0 without `geometryShader`).
-    pub max_geometry_input_components: u32,
-    /// `maxGeometryOutputComponents`: the scalar components of a geometry stage's user outputs
-    /// per vertex (0 without `geometryShader`).
-    pub max_geometry_output_components: u32,
-    /// `maxGeometryTotalOutputComponents`: the scalar components of every vertex a geometry stage
-    /// emits for one input primitive, together (0 without `geometryShader`).
-    pub max_geometry_total_output_components: u32,
-    /// `supportedDepthResolveModes` (`VkPhysicalDeviceDepthStencilResolveProperties`, Vulkan
-    /// 1.2): the modes a depth attachment may resolve by.
-    pub supported_depth_resolve_modes: vk::ResolveModeFlags,
-    /// `supportedStencilResolveModes`: the modes a stencil attachment may resolve by.
-    pub supported_stencil_resolve_modes: vk::ResolveModeFlags,
-    /// `independentResolveNone`: one aspect may resolve while the other does not.
-    pub independent_resolve_none: bool,
-    /// `independentResolve`: the two aspects may resolve by different modes.
-    pub independent_resolve: bool,
     /// `VkPhysicalDeviceMeshShaderPropertiesEXT`: every limit 0 where `VK_EXT_mesh_shader` is not
     /// exposed.
     pub mesh: MeshLimits,

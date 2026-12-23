@@ -43,23 +43,14 @@ pub enum VkFeature {
     ShaderSharedInt64Atomics,
     ShaderImageInt64Atomics,
     ShaderBufferFloat32Atomics,
-    ShaderBufferFloat32AtomicAdd,
-    ShaderBufferFloat32AtomicMinMax,
     ShaderSharedFloat32Atomics,
-    ShaderSharedFloat32AtomicAdd,
-    ShaderSharedFloat32AtomicMinMax,
     ShaderImageFloat32Atomics,
-    ShaderImageFloat32AtomicAdd,
-    ShaderImageFloat32AtomicMinMax,
     // Memory model and addressing.
     BufferDeviceAddress,
     ScalarBlockLayout,
     UniformBufferStandardLayout,
     VulkanMemoryModel,
     VulkanMemoryModelDeviceScope,
-    WorkgroupMemoryExplicitLayout,
-    WorkgroupMemoryExplicitLayout8BitAccess,
-    WorkgroupMemoryExplicitLayout16BitAccess,
     ShaderZeroInitializeWorkgroupMemory,
     // Stage stores.
     VertexPipelineStoresAndAtomics,
@@ -78,15 +69,11 @@ pub enum VkFeature {
     Multiview,
     FragmentShaderBarycentric,
     FragmentShaderPixelInterlock,
-    FragmentShaderSampleInterlock,
     ShaderDemoteToHelperInvocation,
     ShaderTerminateInvocation,
     DynamicRenderingLocalRead,
     RasterizationOrderColorAttachmentAccess,
-    RasterizationOrderDepthAttachmentAccess,
-    RasterizationOrderStencilAttachmentAccess,
     VertexAttributeInstanceRateDivisor,
-    VertexAttributeInstanceRateZeroDivisor,
     DrawIndirectFirstInstance,
     MultiDrawIndirect,
     /// `drawIndirectCount` (Vulkan 1.2, or `VK_KHR_draw_indirect_count`): an indirect draw whose
@@ -99,7 +86,6 @@ pub enum VkFeature {
     ShaderImageGatherExtended,
     ShaderResourceMinLod,
     SamplerAnisotropy,
-    SamplerFilterMinmax,
     SamplerMirrorClampToEdge,
     ShaderStorageImageMultisample,
     ShaderStorageImageExtendedFormats,
@@ -108,10 +94,8 @@ pub enum VkFeature {
     // Descriptor indexing.
     RuntimeDescriptorArray,
     DescriptorBindingPartiallyBound,
-    DescriptorBindingVariableDescriptorCount,
     DescriptorBindingSampledImageUpdateAfterBind,
     DescriptorBindingStorageImageUpdateAfterBind,
-    DescriptorBindingStorageBufferUpdateAfterBind,
     DescriptorBindingUniformTexelBufferUpdateAfterBind,
     DescriptorBindingStorageTexelBufferUpdateAfterBind,
     ShaderSampledImageArrayNonUniformIndexing,
@@ -125,7 +109,6 @@ pub enum VkFeature {
     ShaderSubgroupExtendedTypes,
     ShaderMaximalReconvergence,
     ShaderSubgroupUniformControlFlow,
-    ComputeDerivativeGroupQuads,
     ComputeDerivativeGroupLinear,
     // Pipeline construction.
     Maintenance4,
@@ -142,20 +125,9 @@ pub enum VkFeature {
     ShaderStorageTexelBufferArrayDynamicIndexing,
     ShaderInputAttachmentArrayDynamicIndexing,
     ShaderBufferFloat16Atomics,
-    ShaderBufferFloat16AtomicAdd,
-    ShaderBufferFloat16AtomicMinMax,
     ShaderSharedFloat16Atomics,
-    ShaderSharedFloat16AtomicAdd,
-    ShaderSharedFloat16AtomicMinMax,
     ShaderBufferFloat64Atomics,
-    ShaderBufferFloat64AtomicAdd,
-    ShaderBufferFloat64AtomicMinMax,
     ShaderSharedFloat64Atomics,
-    ShaderSharedFloat64AtomicAdd,
-    ShaderSharedFloat64AtomicMinMax,
-    WorkgroupMemoryExplicitLayoutScalarBlockLayout,
-    ShaderSubgroupRotate,
-    ShaderSubgroupRotateClustered,
     MultiViewport,
     // Appended.
     /// `VK_KHR_maintenance8`'s `maintenance8`: among others, the `Offset` image operand on
@@ -173,7 +145,8 @@ pub enum VkFeature {
     RayQuery,
     /// `VK_KHR_acceleration_structure`'s `accelerationStructure`: acceleration structures and
     /// their descriptors.
-    AccelerationStructure, // Appended.
+    AccelerationStructure,
+    // Appended.
     /// `multiviewTessellationShader` (Vulkan 1.1): a multiview pipeline with tessellation stages.
     MultiviewTessellationShader,
     // Appended.
@@ -203,16 +176,6 @@ pub enum VkFeature {
     /// (`VUID-RuntimeSpirv-shaderSampleRateInterpolationFunctions-06325`).
     ShaderSampleRateInterpolationFunctions,
     // Appended.
-    /// `shaderResourceResidency` (Vulkan 1.0): the `SparseResidency` capability, the
-    /// `OpImageSparse*` accesses that return a residency code, and
-    /// `OpImageSparseTexelsResident`.
-    ShaderResourceResidency,
-    // Appended.
-    /// `VK_KHR_shader_fma`'s `shaderFmaFloat32`: `OpFmaKHR` on 32-bit floats
-    /// (`VUID-RuntimeSpirv-shaderFmaFloat32-10978`), which Vulkan's precision table makes correctly
-    /// rounded, where `GLSL.std.450` `Fma` may round twice.
-    ShaderFmaFloat32,
-    // Appended.
     /// `maintenance5` (`VK_KHR_maintenance5`, core in 1.4): among others, a buffer view's usage
     /// narrowed by `VkBufferUsageFlags2CreateInfo` (`VkBufferViewCreateInfo`'s `pNext`). The
     /// vocabulary names it; nothing the translation emits requires it.
@@ -222,18 +185,6 @@ pub enum VkFeature {
     /// it may answer any nonzero count for some. Named for the runtime's counting visibility
     /// results; nothing the translation emits requires it.
     OcclusionQueryPrecise,
-    /// `VK_EXT_depth_bias_control`'s `depthBiasControl`: a depth bias may state its
-    /// representation (`VkDepthBiasRepresentationInfoEXT`) and is set by `vkCmdSetDepthBias2EXT`.
-    /// Named for the runtime's depth bias (Metal's exact bias on unorm depth formats); nothing the
-    /// translation emits requires it, nor either of the two that follow.
-    DepthBiasControl,
-    /// `VK_EXT_depth_bias_control`'s `floatRepresentation`: the representation
-    /// `VK_DEPTH_BIAS_REPRESENTATION_FLOAT_EXT`.
-    FloatRepresentation,
-    /// `VK_EXT_depth_bias_control`'s `depthBiasExact`: `VkDepthBiasRepresentationInfoEXT`'s
-    /// `depthBiasExact`, a depth bias the implementation applies without scaling it to ensure a
-    /// minimum resolvable difference.
-    DepthBiasExact,
     // The render runtime's vocabulary: nothing the translation emits requires any of these.
     /// `multisampleArrayImage` (a `VkPhysicalDevicePortabilitySubsetFeaturesKHR` member): a
     /// multisampled image with more than one array layer
@@ -253,23 +204,8 @@ pub enum VkFeature {
     SeparateStencilMaskRef,
     /// `fullDrawIndexUint32` (`VkPhysicalDeviceFeatures`, Vulkan 1.0): an indexed draw may fetch
     /// any 32-bit index (`maxDrawIndexedIndexValue` is `2^32 - 1`); without it, only indices up to
-    /// [`VkLimit::MaxDrawIndexedIndexValue`]. Named for the runtime's index clamp.
+    /// `maxDrawIndexedIndexValue`. Named for the runtime's index clamp.
     FullDrawIndexUint32,
-    /// `VK_EXT_depth_clip_enable`'s `depthClipEnable`: a pipeline may clip at the near and far
-    /// planes independently of `depthClampEnable`, so a depth clamped as Metal clamps a viewport
-    /// depth range past `[0, 1]` is still clipped as Metal clips it.
-    DepthClipEnable,
-    /// `VK_EXT_depth_clamp_control`'s `depthClampControl`: a pipeline may clamp depth to a range
-    /// it states (`VkPipelineViewportDepthClampControlCreateInfoEXT`), `[0, 1]` for Metal, instead
-    /// of the viewport's depth range.
-    DepthClampControl,
-    /// `VK_EXT_primitive_topology_list_restart`'s `primitiveTopologyListRestart`: primitive
-    /// restart on a point, line or triangle list. Named for the runtime's primitive restart on
-    /// list topologies, once an authored case measures Metal's.
-    PrimitiveTopologyListRestart,
-    /// `VK_EXT_primitive_topology_list_restart`'s `primitiveTopologyPatchListRestart`: primitive
-    /// restart on a patch list.
-    PrimitiveTopologyPatchListRestart,
     // Appended.
     /// `imageViewFormatSwizzle` (a portability-subset member): an image view whose component
     /// mapping is not the identity (`VUID-VkImageViewCreateInfo-imageViewFormatSwizzle-04465`),
@@ -304,8 +240,6 @@ pub enum VkFeature {
     /// `shaderTessellationAndGeometryPointSize` (Vulkan 1.0): a geometry stage's `PointSize` (the
     /// `GeometryPointSize` capability). A geometry stage without it draws points of size 1.
     ShaderTessellationAndGeometryPointSize,
-    /// `multiviewGeometryShader` (Vulkan 1.1): a multiview pipeline with a geometry stage.
-    MultiviewGeometryShader,
     // Appended.
     /// `VK_EXT_attachment_feedback_loop_layout`'s `attachmentFeedbackLoopLayout`: the layout
     /// `VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT`, the image usage
@@ -313,22 +247,7 @@ pub enum VkFeature {
     /// `VK_PIPELINE_CREATE_COLOR_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT`, under which a draw samples a
     /// color attachment of its own subpass (a feedback loop).
     AttachmentFeedbackLoopLayout,
-    /// `VK_EXT_extended_dynamic_state3`'s `extendedDynamicState3ColorWriteMask`: the dynamic
-    /// state `VK_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT`, set by `vkCmdSetColorWriteMaskEXT`.
-    ExtendedDynamicState3ColorWriteMask,
     // Appended.
-    /// `VK_KHR_shader_fma`'s `shaderFmaFloat16`: `OpFmaKHR` on 16-bit floats
-    /// (`VUID-RuntimeSpirv-shaderFmaFloat16-10977`), which Vulkan's precision table makes correctly
-    /// rounded: a `half` fused multiply-add in one instruction under the 16-bit float controls.
-    ShaderFmaFloat16,
-    // Appended.
-    /// `VK_EXT_provoking_vertex`'s `provokingVertexLast`: a pipeline whose rasterization state
-    /// chains `VkPipelineRasterizationProvokingVertexStateCreateInfoEXT` with
-    /// `VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT`
-    /// (`VUID-VkPipelineRasterizationProvokingVertexStateCreateInfoEXT-provokingVertexMode-04883`),
-    /// under which a primitive's flat inputs read its last vertex, as Metal's
-    /// `setProvokingVertexMode:` of 1 draws.
-    ProvokingVertexLast,
     /// `logicOp` (Vulkan 1.0): `VkPipelineColorBlendStateCreateInfo::logicOpEnable`, a logical
     /// operation on the codes of each normalized and integer color attachment. A render pipeline
     /// whose private `logicOperation` the device applies requires it (`GraphicsState::logic_op`).
@@ -350,25 +269,6 @@ pub enum VkFeature {
     /// covers every pixel the line's rectangle contains and so covers pixels Metal leaves
     /// untouched (`pipeline/graphics.rs`).
     BresenhamLines,
-    /// `wideLines` (Vulkan 1.0): a line width other than 1
-    /// (`VUID-VkGraphicsPipelineCreateInfo-pDynamicStates-00749`), within `lineWidthRange`. The
-    /// runtime draws Apple's `setLineWidth:` widths through it where the device's own lines are
-    /// its route (`render/line_width.rs`).
-    WideLines,
-    // Appended.
-    /// `VK_EXT_multi_draw`'s `multiDraw`: `vkCmdDrawMultiEXT` and `vkCmdDrawMultiIndexedEXT`, one
-    /// command of several draws, each draw's `DrawIndex` its index in the command ("if
-    /// vkCmdDrawMultiEXT or vkCmdDrawMultiIndexedEXT is used, this variable contains the integer
-    /// value corresponding to the zero-based index of the draw", the specification's `DrawIndex`).
-    /// The runtime draws a rate-mapped pass's regions through it, several in one command, each
-    /// region's viewport selected by its draw's index (`LoweringInputs::region_viewports`).
-    MultiDraw,
-    // Appended.
-    /// `VK_EXT_shader_float8`'s `shaderFloat8`: the SPIR-V capability `Float8EXT`, 8-bit floats of
-    /// the encodings `Float8E4M3EXT` and `Float8E5M2EXT` (`SPV_EXT_float8`), which Vulkan requires
-    /// of every device that lists the extension. No module requires it: an 8-bit float widens by
-    /// integer arithmetic on its fields on every device.
-    ShaderFloat8,
     // Appended.
     /// `pointPolygons` (a portability-subset member): `VK_POLYGON_MODE_POINT` with rasterization
     /// on (`VUID-VkPipelineRasterizationStateCreateInfo-pointPolygons-04458`), as the render
@@ -415,7 +315,6 @@ pub enum VkExtension {
     KhrShaderSubgroupUniformControlFlow,
     KhrFragmentShaderBarycentric,
     KhrComputeShaderDerivatives,
-    KhrWorkgroupMemoryExplicitLayout,
     KhrZeroInitializeWorkgroupMemory,
     KhrDynamicRenderingLocalRead,
     KhrVertexAttributeDivisor,
@@ -427,7 +326,6 @@ pub enum VkExtension {
     KhrShaderBfloat16,
     KhrRayQuery,
     QcomTileShading,
-    KhrShaderSubgroupRotate,
     KhrMaintenance8,
     // Appended.
     /// `VK_KHR_maintenance5` (core in 1.4): among others, `VK_FORMAT_A8_UNORM`.
@@ -451,31 +349,16 @@ pub enum VkExtension {
     /// `VK_KHR_deferred_host_operations`, which `VK_KHR_acceleration_structure` requires.
     KhrDeferredHostOperations,
     // Appended.
-    /// `VK_KHR_shader_fma` (never promoted): `OpFmaKHR` (`SPV_KHR_fma`).
-    KhrShaderFma,
-    // Appended.
     /// `VK_EXT_depth_range_unrestricted` (never promoted): among others, a copy into a depth
     /// aspect keeps a value outside `[0, 1]`, which Metal's `Depth32Float` textures hold. No
     /// module requires it and the translator reads it nowhere: a module whose depth comparisons
     /// the device makes records `PrecisionNote::RestrictedDepthRange` on every device, and the
     /// consumer announces an upload into a depth image (`restricted-depth-upload`).
     ExtDepthRangeUnrestricted,
-    // Appended.
-    /// `VK_EXT_depth_bias_control` (never promoted): a depth bias's representation and exactness.
-    /// No module requires it.
-    ExtDepthBiasControl,
     // No module requires any of these.
-    /// `VK_EXT_depth_clip_enable` (never promoted): [`VkFeature::DepthClipEnable`].
-    ExtDepthClipEnable,
-    /// `VK_EXT_depth_clamp_control` (never promoted): [`VkFeature::DepthClampControl`].
-    ExtDepthClampControl,
     /// `VK_EXT_sample_locations` (never promoted, no feature member): programmable sample
     /// locations, as Metal's `setSamplePositions:count:` sets. The translator reads none of it.
     ExtSampleLocations,
-    /// `VK_EXT_primitive_topology_list_restart` (never promoted):
-    /// [`VkFeature::PrimitiveTopologyListRestart`] and
-    /// [`VkFeature::PrimitiveTopologyPatchListRestart`].
-    ExtPrimitiveTopologyListRestart,
     // Appended.
     /// `VK_EXT_extended_dynamic_state2` (core in 1.3): [`VkFeature::ExtendedDynamicState2`].
     ExtExtendedDynamicState2,
@@ -486,9 +369,6 @@ pub enum VkExtension {
     /// `VK_EXT_attachment_feedback_loop_layout` (never promoted):
     /// [`VkFeature::AttachmentFeedbackLoopLayout`].
     ExtAttachmentFeedbackLoopLayout,
-    /// `VK_EXT_extended_dynamic_state3` (never promoted):
-    /// [`VkFeature::ExtendedDynamicState3ColorWriteMask`].
-    ExtExtendedDynamicState3,
     // Appended.
     /// `VK_KHR_format_feature_flags2` (core in 1.3, no feature member): with it a storage image or
     /// storage texel buffer is read or written through a declaration without a format where its
@@ -497,8 +377,6 @@ pub enum VkExtension {
     /// capabilities `StorageImageReadWithoutFormat` and `StorageImageWriteWithoutFormat` allow.
     KhrFormatFeatureFlags2,
     // Appended.
-    /// `VK_EXT_provoking_vertex` (never promoted): [`VkFeature::ProvokingVertexLast`].
-    ExtProvokingVertex,
     /// `VK_EXT_post_depth_coverage` (never promoted, no feature member): a fragment shader's
     /// `SampleMask` input read after the early depth and stencil tests. The translator reads it
     /// nowhere: `Feature::PostDepthCoverage` is refused on every device.
@@ -512,13 +390,6 @@ pub enum VkExtension {
     /// `VK_FORMAT_A4R4G4B4_UNORM_PACK16` and `VK_FORMAT_A4B4G4R4_UNORM_PACK16`, which hold
     /// `MTLPixelFormatBGRA4Unorm`'s word.
     Ext4444Formats,
-    // Appended.
-    /// `VK_EXT_multi_draw` (never promoted): [`VkFeature::MultiDraw`].
-    ExtMultiDraw,
-    // Appended.
-    /// `VK_EXT_shader_float8` (never promoted): the 8-bit float types of `SPV_EXT_float8`, whose
-    /// `shaderFloat8` Vulkan requires of every device that lists it. The core reads none of it.
-    ExtShaderFloat8,
     // Appended.
     /// `VK_EXT_pipeline_robustness` (core in 1.4): [`VkFeature::PipelineRobustness`].
     ExtPipelineRobustness,
@@ -575,8 +446,6 @@ pub enum VkProperty {
     RequiredSubgroupSizeStage(Stage),
     /// A float-controls property for one width.
     FloatControl(FloatControl, FloatWidth),
-    /// `filterMinmaxSingleComponentFormats`.
-    FilterMinmaxSingleComponentFormats,
     /// `denormBehaviorIndependence` is at least `32_BIT_ONLY`.
     DenormIndependence32BitOnly,
     /// `denormBehaviorIndependence` is `ALL`.
@@ -600,20 +469,6 @@ pub enum VkProperty {
     /// GLSL.std.450 states. No Vulkan query reports it: every device has it. A module that uses the
     /// instruction requires it.
     InterpolateAtOffsetCentered,
-    /// `storageImageSampleCounts` has this sample count: a multisampled shadow of the stencil.
-    StorageImageSampleCount(u32),
-    /// `supportedDepthResolveModes` (`VkPhysicalDeviceDepthStencilResolveProperties`, Vulkan 1.2)
-    /// has this mode: a render pass may resolve a multisampled depth attachment by it, as Metal's
-    /// `MTLMultisampleDepthResolveFilter` asks (sample 0, the minimum, or the maximum).
-    DepthResolveMode(ResolveMode),
-    /// `supportedStencilResolveModes` has this mode (Metal's `Sample0`; its `DepthResolvedSample`
-    /// has no resolve mode).
-    StencilResolveMode(ResolveMode),
-    /// `independentResolveNone`: one aspect of a depth/stencil attachment may resolve while the
-    /// other does not.
-    IndependentResolveNone,
-    /// `independentResolve`: the depth and stencil aspects may resolve by different modes.
-    IndependentResolve,
     /// A color attachment of this format takes this sample count
     /// (`FormatProperties::color_attachment_sample_counts`): a 2D, optimal-tiling image of the
     /// format with `COLOR_ATTACHMENT` usage has it among its `sampleCounts`. A device's
@@ -627,54 +482,16 @@ pub enum VkProperty {
     DeviceSampling,
 }
 
-/// One depth or stencil resolve mode (`VkResolveModeFlagBits`), named by
-/// [`VkProperty::DepthResolveMode`] and [`VkProperty::StencilResolveMode`].
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum ResolveMode {
-    /// `VK_RESOLVE_MODE_SAMPLE_ZERO_BIT`: the value of sample 0.
-    SampleZero,
-    /// `VK_RESOLVE_MODE_AVERAGE_BIT`: the average of the samples.
-    Average,
-    /// `VK_RESOLVE_MODE_MIN_BIT`: the smallest sample.
-    Min,
-    /// `VK_RESOLVE_MODE_MAX_BIT`: the largest sample.
-    Max,
-}
-
-impl ResolveMode {
-    /// Every mode, in `VkResolveModeFlagBits` order.
-    pub const ALL: [ResolveMode; 4] = [
-        ResolveMode::SampleZero,
-        ResolveMode::Average,
-        ResolveMode::Min,
-        ResolveMode::Max,
-    ];
-
-    /// The mode's `VkResolveModeFlagBits` bit.
-    pub fn flag(self) -> vk::ResolveModeFlags {
-        match self {
-            ResolveMode::SampleZero => vk::ResolveModeFlags::SAMPLE_ZERO,
-            ResolveMode::Average => vk::ResolveModeFlags::AVERAGE,
-            ResolveMode::Min => vk::ResolveModeFlags::MIN,
-            ResolveMode::Max => vk::ResolveModeFlags::MAX,
-        }
-    }
-}
-
 /// A numeric device limit the new core checks (`VkPhysicalDeviceLimits` and extension properties).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum VkLimit {
     MaxComputeWorkGroupSize(u8),
-    MaxComputeWorkGroupCount(u8),
     MaxComputeWorkGroupInvocations,
     MaxComputeSharedMemorySize,
-    MaxComputeWorkgroupSubgroups,
     MinSubgroupSize,
     MaxSubgroupSize,
     MaxPushConstantsSize,
-    MaxPushDescriptors,
     MaxBoundDescriptorSets,
     MaxPerStageDescriptorSamplers,
     MaxPerStageDescriptorUniformBuffers,
@@ -687,44 +504,23 @@ pub enum VkLimit {
     MaxDescriptorSetStorageBuffers,
     MaxDescriptorSetSampledImages,
     MaxDescriptorSetStorageImages,
-    MaxDescriptorSetUpdateAfterBindSamplers,
     MaxDescriptorSetUpdateAfterBindSampledImages,
-    MaxDescriptorSetUpdateAfterBindStorageImages,
-    MaxPerStageDescriptorUpdateAfterBindSamplers,
     MaxPerStageDescriptorUpdateAfterBindSampledImages,
-    MaxPerStageDescriptorUpdateAfterBindStorageImages,
     MaxPerStageUpdateAfterBindResources,
     MaxUpdateAfterBindDescriptorsInAllPools,
-    MaxStorageBufferRange,
-    MaxUniformBufferRange,
-    MinStorageBufferOffsetAlignment,
-    MinUniformBufferOffsetAlignment,
-    MinTexelBufferOffsetAlignment,
-    MaxTexelBufferElements,
     MaxSamplerLodBias,
-    MaxSamplerAnisotropy,
     MinTexelOffset,
     MaxTexelOffset,
     MinTexelGatherOffset,
     MaxTexelGatherOffset,
-    MinInterpolationOffset,
-    MaxInterpolationOffset,
-    MaxImageDimension1D,
-    MaxImageDimension2D,
-    MaxImageDimension3D,
-    MaxImageDimensionCube,
-    MaxImageArrayLayers,
     MaxVertexInputAttributes,
     MaxVertexInputBindings,
-    MaxVertexInputAttributeOffset,
-    MaxVertexInputBindingStride,
     MaxVertexOutputComponents,
     MaxTessellationGenerationLevel,
     MaxTessellationEvaluationOutputComponents,
     MaxFragmentInputComponents,
     MaxFragmentOutputAttachments,
     MaxFragmentDualSrcAttachments,
-    MaxFragmentCombinedOutputResources,
     MaxColorAttachments,
     MaxClipDistances,
     MaxCullDistances,
@@ -733,31 +529,10 @@ pub enum VkLimit {
     /// `maxMultiviewViewCount` (Vulkan 1.1): the views of a multiview render pass instance, so
     /// the largest vertex amplification count a render pipeline may declare.
     MaxMultiviewViewCount,
-    /// `maxMultiviewInstanceIndex` (Vulkan 1.1): the largest instance index of a draw in a
-    /// multiview render pass instance (`VUID-vkCmdDraw-maxMultiviewInstanceIndex-02688`).
-    MaxMultiviewInstanceIndex,
     // Appended.
     MaxPerStageDescriptorAccelerationStructures,
     MaxDescriptorSetAccelerationStructures,
     // Appended.
-    /// `maxFramebufferWidth` (`VkPhysicalDeviceLimits`): the widest framebuffer a render pass
-    /// instance may have. Named for the runtime's refusals; nothing the translation emits
-    /// requires it.
-    MaxFramebufferWidth,
-    /// `maxFramebufferHeight` (`VkPhysicalDeviceLimits`): the tallest framebuffer a render pass
-    /// instance may have.
-    MaxFramebufferHeight,
-    /// `maxFramebufferLayers` (`VkPhysicalDeviceLimits`): the most layers a framebuffer may have.
-    MaxFramebufferLayers,
-    // Appended.
-    /// `maxDrawIndexedIndexValue` (`VkPhysicalDeviceLimits`): the largest index an indexed draw
-    /// may fetch, `2^32 - 1` with [`VkFeature::FullDrawIndexUint32`] and at least `2^24 - 1`
-    /// otherwise. Named for the runtime's index clamp; nothing the translation emits requires it.
-    MaxDrawIndexedIndexValue,
-    /// `maxTessellationPatchSize` (`VkPhysicalDeviceLimits`): the most control points a patch
-    /// may have (at least 32 with `tessellationShader`, Metal's own maximum). Named for the
-    /// runtime's patch draws.
-    MaxTessellationPatchSize,
     /// The Function storage a thread may hold, in bytes: measured on each device, since no Vulkan
     /// property states it (a driver backs Function storage with scratch memory, and past it can
     /// answer wrongly or hang with no error). The call stack of a recursion through visible
@@ -781,27 +556,9 @@ pub enum VkLimit {
     /// `maxMeshSharedMemorySize`: the same for a mesh function's entry, its threadgroup memory and
     /// its primitive count.
     MaxMeshSharedMemorySize,
-    /// `maxMeshWorkGroupCount[axis]`: the mesh threadgroups a mesh draw may launch along an axis.
-    /// Named for the binder's mesh draws; nothing the translation emits requires it.
-    MaxMeshWorkGroupCount(u8),
-    /// `maxMeshWorkGroupTotalCount`: the mesh threadgroups a mesh draw may launch in all.
-    MaxMeshWorkGroupTotalCount,
-    /// `maxMeshWorkGroupSize[axis]`: the threads of a mesh threadgroup along an axis.
-    MaxMeshWorkGroupSize(u8),
-    /// `maxMeshWorkGroupInvocations`: the threads of a mesh threadgroup.
-    MaxMeshWorkGroupInvocations,
     /// `maxMeshOutputLayers`: one more than the largest `Layer` a mesh entry may write, so the
     /// layers of a pass a mesh function chooses its slice in.
     MaxMeshOutputLayers,
-    /// `maxTaskWorkGroupCount[axis]`: the object threadgroups a mesh draw may launch along an
-    /// axis. Named for the binder's mesh draws.
-    MaxTaskWorkGroupCount(u8),
-    /// `maxTaskWorkGroupTotalCount`: the object threadgroups a mesh draw may launch in all.
-    MaxTaskWorkGroupTotalCount,
-    /// `maxTaskWorkGroupSize[axis]`: the threads of an object threadgroup along an axis.
-    MaxTaskWorkGroupSize(u8),
-    /// `maxTaskWorkGroupInvocations`: the threads of an object threadgroup.
-    MaxTaskWorkGroupInvocations,
     /// `maxTaskPayloadSize`: the bytes of an object function's payload, as an object or a mesh
     /// entry declares it.
     MaxTaskPayloadSize,
@@ -810,16 +567,6 @@ pub enum VkLimit {
     MaxTaskPayloadAndSharedMemorySize,
     /// `maxMeshPayloadAndSharedMemorySize`: a mesh entry's payload and workgroup memory together.
     MaxMeshPayloadAndSharedMemorySize,
-    // Appended.
-    /// `maxGeometryInputComponents` (`VkPhysicalDeviceLimits`): the scalar components of a
-    /// geometry stage's user inputs, per vertex.
-    MaxGeometryInputComponents,
-    /// `maxGeometryOutputComponents`: the scalar components of a geometry stage's user outputs,
-    /// per vertex.
-    MaxGeometryOutputComponents,
-    /// `maxGeometryTotalOutputComponents`: the scalar components of the user outputs of every
-    /// vertex a geometry stage emits for an input primitive, together.
-    MaxGeometryTotalOutputComponents,
 }
 
 /// What a format must support for a use (`VkFormatFeatureFlags2`: optimal-tiling features for

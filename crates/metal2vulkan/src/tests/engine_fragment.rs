@@ -1241,7 +1241,7 @@ fn raster_order_groups_run_the_body_inside_the_interlock() {
 /// A raster order group that holds only a color output the function does not read (`rog_output`)
 /// needs no interlock: Vulkan already orders a fragment's color writes and blending per sample in
 /// rasterization order, as Metal does. It compiles without an interlock mode or instruction on
-/// every committed profile, and on a device with neither interlock, and passes L3. (A group on a
+/// every committed profile, and on a device without the interlock, and passes L3. (A group on a
 /// color input orders only the input attachment's read, between draws:
 /// `framebuffer_fetch_reads_an_input_attachment_ordered_between_draws`.)
 #[test]
@@ -1249,14 +1249,11 @@ fn a_group_of_color_outputs_alone_needs_no_interlock() {
     let Some(bc) = fixture("fragment_rog") else {
         return;
     };
-    let neither = moltenvk_without(&[
-        VkFeature::FragmentShaderPixelInterlock,
-        VkFeature::FragmentShaderSampleInterlock,
-    ]);
+    let below = moltenvk_without(&[VkFeature::FragmentShaderPixelInterlock]);
     let profiles = committed_profiles()
         .expect("profiles")
         .into_iter()
-        .chain([("moltenvk-m3 without interlock".to_string(), neither)]);
+        .chain([("moltenvk-m3 without interlock".to_string(), below)]);
     let mut without = 0;
     for (stem, p) in profiles {
         let what = format!("rog_output on {stem}");

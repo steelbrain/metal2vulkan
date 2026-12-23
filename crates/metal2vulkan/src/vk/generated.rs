@@ -1543,27 +1543,6 @@ vk_flags! {
 }
 
 vk_flags! {
-    /// `VkResolveModeFlags` (bits: `VkResolveModeFlagBits`).
-    ResolveModeFlags(u32) = "VkResolveModeFlags" {
-        NONE = 0x00000000, "VK_RESOLVE_MODE_NONE";
-        SAMPLE_ZERO = 0x00000001, "VK_RESOLVE_MODE_SAMPLE_ZERO_BIT";
-        AVERAGE = 0x00000002, "VK_RESOLVE_MODE_AVERAGE_BIT";
-        MIN = 0x00000004, "VK_RESOLVE_MODE_MIN_BIT";
-        MAX = 0x00000008, "VK_RESOLVE_MODE_MAX_BIT";
-        EXTERNAL_FORMAT_DOWNSAMPLE_ANDROID = 0x00000010, "VK_RESOLVE_MODE_EXTERNAL_FORMAT_DOWNSAMPLE_BIT_ANDROID";
-        CUSTOM_EXT = 0x00000020, "VK_RESOLVE_MODE_CUSTOM_BIT_EXT";
-    }
-    aliases {
-        "VK_RESOLVE_MODE_AVERAGE_BIT_KHR" => AVERAGE;
-        "VK_RESOLVE_MODE_EXTERNAL_FORMAT_DOWNSAMPLE_ANDROID" => EXTERNAL_FORMAT_DOWNSAMPLE_ANDROID;
-        "VK_RESOLVE_MODE_MAX_BIT_KHR" => MAX;
-        "VK_RESOLVE_MODE_MIN_BIT_KHR" => MIN;
-        "VK_RESOLVE_MODE_NONE_KHR" => NONE;
-        "VK_RESOLVE_MODE_SAMPLE_ZERO_BIT_KHR" => SAMPLE_ZERO;
-    }
-}
-
-vk_flags! {
     /// `VkSampleCountFlags` (bits: `VkSampleCountFlagBits`).
     SampleCountFlags(u32) = "VkSampleCountFlags" {
         COUNT_1 = 0x00000001, "VK_SAMPLE_COUNT_1_BIT";

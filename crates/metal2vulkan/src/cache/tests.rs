@@ -320,38 +320,22 @@ fn earlier_format_versions_are_stale() {
     }
 }
 
-/// The members format version 178 appends encode and decode, and each decodes as itself:
-/// `VkFeature::Maintenance5` and the three framebuffer `VkLimit`s.
+/// The member format version 178 appends encodes and decodes as itself:
+/// `VkFeature::Maintenance5`.
 #[test]
 fn the_version_178_members_round_trip() {
-    use crate::device::requirements::{VkFeature, VkLimit};
+    use crate::device::requirements::VkFeature;
     let feature = VkFeature::Maintenance5;
     assert_eq!(decode::<VkFeature>(&encode(&feature)), Ok(feature));
-    for limit in [
-        VkLimit::MaxFramebufferWidth,
-        VkLimit::MaxFramebufferHeight,
-        VkLimit::MaxFramebufferLayers,
-    ] {
-        assert_eq!(decode::<VkLimit>(&encode(&limit)), Ok(limit));
-    }
 }
 
-/// The members format version 179 appends encode and decode, and each decodes as itself:
-/// `VkFeature::{OcclusionQueryPrecise, DepthBiasControl, FloatRepresentation, DepthBiasExact}`,
-/// and `VkExtension::ExtDepthBiasControl`.
+/// The member format version 179 appends encodes and decodes as itself:
+/// `VkFeature::OcclusionQueryPrecise`.
 #[test]
 fn the_version_179_members_round_trip() {
-    use crate::device::requirements::{VkExtension, VkFeature};
-    for feature in [
-        VkFeature::OcclusionQueryPrecise,
-        VkFeature::DepthBiasControl,
-        VkFeature::FloatRepresentation,
-        VkFeature::DepthBiasExact,
-    ] {
-        assert_eq!(decode::<VkFeature>(&encode(&feature)), Ok(feature));
-    }
-    let extension = VkExtension::ExtDepthBiasControl;
-    assert_eq!(decode::<VkExtension>(&encode(&extension)), Ok(extension));
+    use crate::device::requirements::VkFeature;
+    let feature = VkFeature::OcclusionQueryPrecise;
+    assert_eq!(decode::<VkFeature>(&encode(&feature)), Ok(feature));
 }
 
 /// The member format version 197 appends encodes and decodes as itself:
@@ -434,56 +418,29 @@ fn the_version_191_member_round_trips() {
     }
 }
 
-/// The members format version 180 appends encode and decode, and each decodes as itself: the eight
-/// `VkFeature`s, the four `VkExtension`s, the six `VkProperty`s with every `ResolveMode`, and the
-/// two `VkLimit`s; and `VkFeature::ImageViewFormatSwizzle`, which version 204 appends after them.
+/// The members format version 180 appends encode and decode, and each decodes as itself: four
+/// `VkFeature`s and a `VkExtension`; and `VkFeature::ImageViewFormatSwizzle` and the mesh stage's
+/// `VkLimit`s, which later versions append.
 #[test]
 fn the_version_180_members_round_trip() {
-    use crate::device::requirements::{ResolveMode, VkExtension, VkFeature, VkLimit, VkProperty};
+    use crate::device::requirements::{VkExtension, VkFeature, VkLimit};
     for feature in [
         VkFeature::MultisampleArrayImage,
         VkFeature::ImageView2DOn3DImage,
         VkFeature::SeparateStencilMaskRef,
         VkFeature::FullDrawIndexUint32,
-        VkFeature::DepthClipEnable,
-        VkFeature::DepthClampControl,
-        VkFeature::PrimitiveTopologyListRestart,
-        VkFeature::PrimitiveTopologyPatchListRestart,
         VkFeature::ImageViewFormatSwizzle,
     ] {
         assert_eq!(decode::<VkFeature>(&encode(&feature)), Ok(feature));
     }
-    for extension in [
-        VkExtension::ExtDepthClipEnable,
-        VkExtension::ExtDepthClampControl,
-        VkExtension::ExtSampleLocations,
-        VkExtension::ExtPrimitiveTopologyListRestart,
-    ] {
-        assert_eq!(decode::<VkExtension>(&encode(&extension)), Ok(extension));
-    }
-    let mut properties = vec![
-        VkProperty::IndependentResolveNone,
-        VkProperty::IndependentResolve,
-    ];
-    for mode in ResolveMode::ALL {
-        properties.push(VkProperty::DepthResolveMode(mode));
-        properties.push(VkProperty::StencilResolveMode(mode));
-    }
-    for property in properties {
-        assert_eq!(decode::<VkProperty>(&encode(&property)), Ok(property));
-    }
+    let extension = VkExtension::ExtSampleLocations;
+    assert_eq!(decode::<VkExtension>(&encode(&extension)), Ok(extension));
     for limit in [
-        VkLimit::MaxDrawIndexedIndexValue,
-        VkLimit::MaxTessellationPatchSize,
         VkLimit::MaxMeshOutputVertices,
         VkLimit::MaxMeshOutputPrimitives,
         VkLimit::MaxMeshOutputComponents,
         VkLimit::MaxTaskSharedMemorySize,
         VkLimit::MaxMeshSharedMemorySize,
-        VkLimit::MaxMeshWorkGroupCount(2),
-        VkLimit::MaxMeshWorkGroupTotalCount,
-        VkLimit::MaxMeshWorkGroupSize(1),
-        VkLimit::MaxMeshWorkGroupInvocations,
         VkLimit::MaxMeshOutputLayers,
     ] {
         assert_eq!(decode::<VkLimit>(&encode(&limit)), Ok(limit));
@@ -526,10 +483,6 @@ fn the_version_234_members_round_trip() {
         assert_eq!(decode::<SpecKey>(&encode(&key)), Ok(key));
     }
     for limit in [
-        VkLimit::MaxTaskWorkGroupCount(1),
-        VkLimit::MaxTaskWorkGroupTotalCount,
-        VkLimit::MaxTaskWorkGroupSize(2),
-        VkLimit::MaxTaskWorkGroupInvocations,
         VkLimit::MaxTaskPayloadSize,
         VkLimit::MaxTaskPayloadAndSharedMemorySize,
         VkLimit::MaxMeshPayloadAndSharedMemorySize,

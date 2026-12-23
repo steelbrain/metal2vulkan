@@ -64,79 +64,6 @@ fn occlusion_query_precise_follows_each_source() {
     }
 }
 
-/// `VK_EXT_depth_bias_control`'s three named features are read from each committed profile that
-/// lists the extension, member by member as its source states them, and enabled there with the
-/// extension; a profile whose source does not list it has none.
-#[test]
-fn depth_bias_control_follows_each_source() {
-    use crate::device::requirements::VkExtension;
-    let features = [
-        ("depthBiasControl", VkFeature::DepthBiasControl),
-        ("floatRepresentation", VkFeature::FloatRepresentation),
-        ("depthBiasExact", VkFeature::DepthBiasExact),
-    ];
-    let mut listed = 0;
-    for (stem, text) in committed_profiles() {
-        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
-        let mut stated = None;
-        find_structure(
-            &json,
-            "VkPhysicalDeviceDepthBiasControlFeaturesEXT",
-            &mut stated,
-        );
-        let desc = DeviceDescription::from_khronos_json(&text, None).unwrap();
-        let has_extension = desc.extensions.contains(&VkExtension::ExtDepthBiasControl);
-        assert_eq!(has_extension, stated.is_some(), "{stem}");
-        let dev = Device::from_queries(desc.clone()).unwrap();
-        let enabled = &dev.profile().fields().enabled;
-        for (member, feature) in features {
-            let want = stated
-                .as_ref()
-                .is_some_and(|s| s.get(member) == Some(&serde_json::Value::Bool(true)));
-            assert_eq!(desc.features.contains(&feature), want, "{stem} {member}");
-            assert_eq!(enabled.features.contains(&feature), want, "{stem} {member}");
-        }
-        assert_eq!(
-            enabled
-                .extensions
-                .contains(&VkExtension::ExtDepthBiasControl),
-            has_extension,
-            "{stem}"
-        );
-        listed += usize::from(has_extension);
-    }
-    // RADV, ANV, NVIDIA and lavapipe list it; MoltenVK, SwiftShader and the requirements
-    // documents do not.
-    assert!(
-        listed >= 10,
-        "{listed} profiles list VK_EXT_depth_bias_control"
-    );
-}
-
-/// The first object named `name` in `v`, depth first.
-fn find_structure(v: &serde_json::Value, name: &str, out: &mut Option<serde_json::Value>) {
-    if out.is_some() {
-        return;
-    }
-    match v {
-        serde_json::Value::Object(map) => {
-            for (k, child) in map {
-                if k == name {
-                    *out = Some(child.clone());
-                    return;
-                }
-                find_structure(child, name, out);
-            }
-        }
-        serde_json::Value::Array(items) => {
-            for child in items {
-                find_structure(child, name, out);
-            }
-        }
-        _ => {}
-    }
-}
-
 /// `runtime-floor` derives the profile of a device at the runtime's floor: stores and atomics in
 /// every stage, and the formats the Vulkan 1.2 Required Format Support tables require of it.
 #[test]
@@ -418,8 +345,9 @@ fn check_reports_the_first_missing_capability() {
             available: 16384
         })
     );
-    assert_eq!(limit(VkLimit::MinStorageBufferOffsetAlignment, 256), Ok(()));
-    assert!(limit(VkLimit::MinStorageBufferOffsetAlignment, 64).is_err());
+    let smallest = u64::from(p.fields().subgroup.pinnable_sizes().min);
+    assert_eq!(limit(VkLimit::MinSubgroupSize, smallest), Ok(()));
+    assert!(limit(VkLimit::MinSubgroupSize, smallest - 1).is_err());
     assert_eq!(limit(VkLimit::MinTexelOffset, 8), Ok(()));
     assert!(limit(VkLimit::MinTexelOffset, 9).is_err());
     assert_eq!(limit(VkLimit::MaxComputeWorkGroupSize(2), 64), Ok(()));

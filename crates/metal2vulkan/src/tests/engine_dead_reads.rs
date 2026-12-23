@@ -65,16 +65,12 @@ fn device_without(stem: &str, features: &[VkFeature]) -> Device {
 
 /// The devices of the raster order tests, each with whether it has the pixel interlock.
 fn devices() -> Vec<(&'static str, Device, bool)> {
-    let neither = [
-        VkFeature::FragmentShaderPixelInterlock,
-        VkFeature::FragmentShaderSampleInterlock,
-    ];
     vec![
         ("lavapipe", device_without("lavapipe", &[]), true),
         ("moltenvk-m3", device_without("moltenvk-m3", &[]), true),
         (
             "moltenvk-m3 without interlock",
-            device_without("moltenvk-m3", &neither),
+            device_without("moltenvk-m3", &[VkFeature::FragmentShaderPixelInterlock]),
             false,
         ),
     ]

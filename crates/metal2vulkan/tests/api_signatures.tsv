@@ -78,7 +78,6 @@ assoc-const	metal2vulkan::device::OpBits::QUAD	pub const QUAD: OpBits
 assoc-const	metal2vulkan::device::OpBits::SHUFFLE	pub const SHUFFLE: OpBits
 assoc-const	metal2vulkan::device::OpBits::SHUFFLE_RELATIVE	pub const SHUFFLE_RELATIVE: OpBits
 assoc-const	metal2vulkan::device::OpBits::VOTE	pub const VOTE: OpBits
-assoc-const	metal2vulkan::device::ResolveMode::ALL	pub const ALL: [ResolveMode; 4]
 assoc-const	metal2vulkan::metal::TextureSwizzleChannels::DEFAULT	pub const DEFAULT: TextureSwizzleChannels
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::BORDER_TEXELS	pub const BORDER_TEXELS: u32
 assoc-const	metal2vulkan::metal::resource_word::TextureWord::OUT_OF_BOUNDS_ALPHA_ONE	pub const OUT_OF_BOUNDS_ALPHA_ONE: u32
@@ -261,7 +260,6 @@ assoc-const-value	metal2vulkan::device::OpBits::QUAD	OpBits(1 <<7)
 assoc-const-value	metal2vulkan::device::OpBits::SHUFFLE	OpBits(1 <<4)
 assoc-const-value	metal2vulkan::device::OpBits::SHUFFLE_RELATIVE	OpBits(1 <<5)
 assoc-const-value	metal2vulkan::device::OpBits::VOTE	OpBits(1 <<1)
-assoc-const-value	metal2vulkan::device::ResolveMode::ALL	[ResolveMode::SampleZero, ResolveMode::Average, ResolveMode::Min, ResolveMode::Max]
 assoc-const-value	metal2vulkan::metal::TextureSwizzleChannels::DEFAULT	TextureSwizzleChannels
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::BORDER_TEXELS	0xfff
 assoc-const-value	metal2vulkan::metal::resource_word::TextureWord::OUT_OF_BOUNDS_ALPHA_ONE	1 <<12
@@ -748,7 +746,6 @@ enum	metal2vulkan::device::FloatWidth	#[derive(Clone, Copy, Debug, PartialEq, Eq
 enum	metal2vulkan::device::FormatUsage	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum FormatUsage
 enum	metal2vulkan::device::FunctionStorage	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum FunctionStorage
 enum	metal2vulkan::device::Independence	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum Independence
-enum	metal2vulkan::device::ResolveMode	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum ResolveMode
 enum	metal2vulkan::device::SimdClass	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum SimdClass
 enum	metal2vulkan::device::SpirvExtension	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum SpirvExtension
 enum	metal2vulkan::device::StageCreateFlag	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum StageCreateFlag
@@ -2360,7 +2357,6 @@ field	metal2vulkan::device::DeviceDescription.driver_id	pub driver_id: Option<vk
 field	metal2vulkan::device::DeviceDescription.driver_version	pub driver_version: u32
 field	metal2vulkan::device::DeviceDescription.extensions	pub extensions: BTreeSet<VkExtension>
 field	metal2vulkan::device::DeviceDescription.features	pub features: BTreeSet<VkFeature>
-field	metal2vulkan::device::DeviceDescription.filter_minmax_single_component_formats	pub filter_minmax_single_component_formats: bool
 field	metal2vulkan::device::DeviceDescription.float_controls	pub float_controls: FloatControls
 field	metal2vulkan::device::DeviceDescription.formats	pub formats: FormatSupport
 field	metal2vulkan::device::DeviceDescription.khr_format_feature_flags2	pub khr_format_feature_flags2: bool
@@ -2418,8 +2414,6 @@ field	metal2vulkan::device::Limits.framebuffer_depth_sample_counts	pub framebuff
 field	metal2vulkan::device::Limits.framebuffer_integer_color_sample_counts	pub framebuffer_integer_color_sample_counts: vk::SampleCountFlags
 field	metal2vulkan::device::Limits.framebuffer_no_attachments_sample_counts	pub framebuffer_no_attachments_sample_counts: vk::SampleCountFlags
 field	metal2vulkan::device::Limits.framebuffer_stencil_sample_counts	pub framebuffer_stencil_sample_counts: vk::SampleCountFlags
-field	metal2vulkan::device::Limits.independent_resolve	pub independent_resolve: bool
-field	metal2vulkan::device::Limits.independent_resolve_none	pub independent_resolve_none: bool
 field	metal2vulkan::device::Limits.line_width_granularity_bits	pub line_width_granularity_bits: u32
 field	metal2vulkan::device::Limits.line_width_range_bits	pub line_width_range_bits: [u32; 2]
 field	metal2vulkan::device::Limits.max_bound_descriptor_sets	pub max_bound_descriptor_sets: u32
@@ -2427,7 +2421,6 @@ field	metal2vulkan::device::Limits.max_clip_distances	pub max_clip_distances: u3
 field	metal2vulkan::device::Limits.max_color_attachments	pub max_color_attachments: u32
 field	metal2vulkan::device::Limits.max_combined_clip_and_cull_distances	pub max_combined_clip_and_cull_distances: u32
 field	metal2vulkan::device::Limits.max_compute_shared_memory_size	pub max_compute_shared_memory_size: u32
-field	metal2vulkan::device::Limits.max_compute_work_group_count	pub max_compute_work_group_count: [u32; 3]
 field	metal2vulkan::device::Limits.max_compute_work_group_invocations	pub max_compute_work_group_invocations: u32
 field	metal2vulkan::device::Limits.max_compute_work_group_size	pub max_compute_work_group_size: [u32; 3]
 field	metal2vulkan::device::Limits.max_cull_distances	pub max_cull_distances: u32
@@ -2438,28 +2431,16 @@ field	metal2vulkan::device::Limits.max_descriptor_set_storage_buffers	pub max_de
 field	metal2vulkan::device::Limits.max_descriptor_set_storage_images	pub max_descriptor_set_storage_images: u32
 field	metal2vulkan::device::Limits.max_descriptor_set_uniform_buffers	pub max_descriptor_set_uniform_buffers: u32
 field	metal2vulkan::device::Limits.max_descriptor_set_update_after_bind_sampled_images	pub max_descriptor_set_update_after_bind_sampled_images: u32
-field	metal2vulkan::device::Limits.max_descriptor_set_update_after_bind_samplers	pub max_descriptor_set_update_after_bind_samplers: u32
 field	metal2vulkan::device::Limits.max_descriptor_set_update_after_bind_storage_buffers	pub max_descriptor_set_update_after_bind_storage_buffers: u32
-field	metal2vulkan::device::Limits.max_descriptor_set_update_after_bind_storage_images	pub max_descriptor_set_update_after_bind_storage_images: u32
 field	metal2vulkan::device::Limits.max_descriptor_set_update_after_bind_uniform_buffers	pub max_descriptor_set_update_after_bind_uniform_buffers: u32
-field	metal2vulkan::device::Limits.max_draw_indexed_index_value	pub max_draw_indexed_index_value: u32
-field	metal2vulkan::device::Limits.max_fragment_combined_output_resources	pub max_fragment_combined_output_resources: u32
 field	metal2vulkan::device::Limits.max_fragment_dual_src_attachments	pub max_fragment_dual_src_attachments: u32
 field	metal2vulkan::device::Limits.max_fragment_input_components	pub max_fragment_input_components: u32
 field	metal2vulkan::device::Limits.max_fragment_output_attachments	pub max_fragment_output_attachments: u32
-field	metal2vulkan::device::Limits.max_framebuffer_height	pub max_framebuffer_height: u32
-field	metal2vulkan::device::Limits.max_framebuffer_layers	pub max_framebuffer_layers: u32
-field	metal2vulkan::device::Limits.max_framebuffer_width	pub max_framebuffer_width: u32
-field	metal2vulkan::device::Limits.max_geometry_input_components	pub max_geometry_input_components: u32
-field	metal2vulkan::device::Limits.max_geometry_output_components	pub max_geometry_output_components: u32
-field	metal2vulkan::device::Limits.max_geometry_total_output_components	pub max_geometry_total_output_components: u32
-field	metal2vulkan::device::Limits.max_image_array_layers	pub max_image_array_layers: u32
 field	metal2vulkan::device::Limits.max_image_dimension_1d	pub max_image_dimension_1d: u32
 field	metal2vulkan::device::Limits.max_image_dimension_2d	pub max_image_dimension_2d: u32
 field	metal2vulkan::device::Limits.max_image_dimension_3d	pub max_image_dimension_3d: u32
 field	metal2vulkan::device::Limits.max_image_dimension_cube	pub max_image_dimension_cube: u32
 field	metal2vulkan::device::Limits.max_interpolation_offset_bits	pub max_interpolation_offset_bits: u32
-field	metal2vulkan::device::Limits.max_multiview_instance_index	pub max_multiview_instance_index: u32
 field	metal2vulkan::device::Limits.max_multiview_view_count	pub max_multiview_view_count: u32
 field	metal2vulkan::device::Limits.max_per_stage_descriptor_acceleration_structures	pub max_per_stage_descriptor_acceleration_structures: u32
 field	metal2vulkan::device::Limits.max_per_stage_descriptor_sampled_images	pub max_per_stage_descriptor_sampled_images: u32
@@ -2468,22 +2449,17 @@ field	metal2vulkan::device::Limits.max_per_stage_descriptor_storage_buffers	pub 
 field	metal2vulkan::device::Limits.max_per_stage_descriptor_storage_images	pub max_per_stage_descriptor_storage_images: u32
 field	metal2vulkan::device::Limits.max_per_stage_descriptor_uniform_buffers	pub max_per_stage_descriptor_uniform_buffers: u32
 field	metal2vulkan::device::Limits.max_per_stage_descriptor_update_after_bind_sampled_images	pub max_per_stage_descriptor_update_after_bind_sampled_images: u32
-field	metal2vulkan::device::Limits.max_per_stage_descriptor_update_after_bind_samplers	pub max_per_stage_descriptor_update_after_bind_samplers: u32
 field	metal2vulkan::device::Limits.max_per_stage_descriptor_update_after_bind_storage_buffers	pub max_per_stage_descriptor_update_after_bind_storage_buffers: u32
-field	metal2vulkan::device::Limits.max_per_stage_descriptor_update_after_bind_storage_images	pub max_per_stage_descriptor_update_after_bind_storage_images: u32
 field	metal2vulkan::device::Limits.max_per_stage_descriptor_update_after_bind_uniform_buffers	pub max_per_stage_descriptor_update_after_bind_uniform_buffers: u32
 field	metal2vulkan::device::Limits.max_per_stage_resources	pub max_per_stage_resources: u32
 field	metal2vulkan::device::Limits.max_per_stage_update_after_bind_resources	pub max_per_stage_update_after_bind_resources: u32
 field	metal2vulkan::device::Limits.max_point_size	pub max_point_size: u32
 field	metal2vulkan::device::Limits.max_push_constants_size	pub max_push_constants_size: u32
-field	metal2vulkan::device::Limits.max_push_descriptors	pub max_push_descriptors: u32
 field	metal2vulkan::device::Limits.max_sampler_anisotropy_bits	pub max_sampler_anisotropy_bits: u32
 field	metal2vulkan::device::Limits.max_sampler_lod_bias_bits	pub max_sampler_lod_bias_bits: u32
 field	metal2vulkan::device::Limits.max_storage_buffer_range	pub max_storage_buffer_range: u32
 field	metal2vulkan::device::Limits.max_tessellation_evaluation_output_components	pub max_tessellation_evaluation_output_components: u32
 field	metal2vulkan::device::Limits.max_tessellation_generation_level	pub max_tessellation_generation_level: u32
-field	metal2vulkan::device::Limits.max_tessellation_patch_size	pub max_tessellation_patch_size: u32
-field	metal2vulkan::device::Limits.max_texel_buffer_elements	pub max_texel_buffer_elements: u32
 field	metal2vulkan::device::Limits.max_texel_gather_offset	pub max_texel_gather_offset: u32
 field	metal2vulkan::device::Limits.max_texel_offset	pub max_texel_offset: u32
 field	metal2vulkan::device::Limits.max_uniform_buffer_range	pub max_uniform_buffer_range: u32
@@ -2497,7 +2473,6 @@ field	metal2vulkan::device::Limits.max_vertex_output_components	pub max_vertex_o
 field	metal2vulkan::device::Limits.mesh	pub mesh: MeshLimits
 field	metal2vulkan::device::Limits.min_interpolation_offset_bits	pub min_interpolation_offset_bits: u32
 field	metal2vulkan::device::Limits.min_storage_buffer_offset_alignment	pub min_storage_buffer_offset_alignment: u64
-field	metal2vulkan::device::Limits.min_texel_buffer_offset_alignment	pub min_texel_buffer_offset_alignment: u64
 field	metal2vulkan::device::Limits.min_texel_gather_offset	pub min_texel_gather_offset: i32
 field	metal2vulkan::device::Limits.min_texel_offset	pub min_texel_offset: i32
 field	metal2vulkan::device::Limits.min_uniform_buffer_offset_alignment	pub min_uniform_buffer_offset_alignment: u64
@@ -2507,11 +2482,8 @@ field	metal2vulkan::device::Limits.robust_buffer_access2	pub robust_buffer_acces
 field	metal2vulkan::device::Limits.robust_buffer_access_update_after_bind	pub robust_buffer_access_update_after_bind: bool
 field	metal2vulkan::device::Limits.robust_storage_buffer_access_size_alignment	pub robust_storage_buffer_access_size_alignment: u64
 field	metal2vulkan::device::Limits.robust_uniform_buffer_access_size_alignment	pub robust_uniform_buffer_access_size_alignment: u64
-field	metal2vulkan::device::Limits.storage_image_sample_counts	pub storage_image_sample_counts: vk::SampleCountFlags
 field	metal2vulkan::device::Limits.strict_lines	pub strict_lines: bool
 field	metal2vulkan::device::Limits.sub_pixel_precision_bits	pub sub_pixel_precision_bits: u32
-field	metal2vulkan::device::Limits.supported_depth_resolve_modes	pub supported_depth_resolve_modes: vk::ResolveModeFlags
-field	metal2vulkan::device::Limits.supported_stencil_resolve_modes	pub supported_stencil_resolve_modes: vk::ResolveModeFlags
 field	metal2vulkan::device::Limits.supports_non_zero_first_instance	pub supports_non_zero_first_instance: bool
 field	metal2vulkan::device::MeshLimits.max_mesh_output_components	pub max_mesh_output_components: u32
 field	metal2vulkan::device::MeshLimits.max_mesh_output_layers	pub max_mesh_output_layers: u32
@@ -3330,7 +3302,6 @@ macro-decl	metal2vulkan::vk::PipelineStageFlags	vk_flags! PipelineStageFlags
 macro-decl	metal2vulkan::vk::PipelineStageFlags2	vk_flags! PipelineStageFlags2
 macro-decl	metal2vulkan::vk::PolygonMode	vk_enum! PolygonMode
 macro-decl	metal2vulkan::vk::PrimitiveTopology	vk_enum! PrimitiveTopology
-macro-decl	metal2vulkan::vk::ResolveModeFlags	vk_flags! ResolveModeFlags
 macro-decl	metal2vulkan::vk::SampleCountFlags	vk_flags! SampleCountFlags
 macro-decl	metal2vulkan::vk::SamplerAddressMode	vk_enum! SamplerAddressMode
 macro-decl	metal2vulkan::vk::SamplerMipmapMode	vk_enum! SamplerMipmapMode
@@ -5699,15 +5670,6 @@ macro-member	metal2vulkan::vk::PrimitiveTopology::TRIANGLE_LIST_WITH_ADJACENCY	T
 macro-member	metal2vulkan::vk::PrimitiveTopology::TRIANGLE_STRIP	TRIANGLE_STRIP = 4, "VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP";
 macro-member	metal2vulkan::vk::PrimitiveTopology::TRIANGLE_STRIP_WITH_ADJACENCY	TRIANGLE_STRIP_WITH_ADJACENCY = 9, "VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP_WITH_ADJACENCY";
 macro-member	metal2vulkan::vk::PrimitiveTopology::aliases	aliases
-macro-member	metal2vulkan::vk::ResolveModeFlags::AVERAGE	AVERAGE = 0x00000002, "VK_RESOLVE_MODE_AVERAGE_BIT";
-macro-member	metal2vulkan::vk::ResolveModeFlags::CUSTOM_EXT	CUSTOM_EXT = 0x00000020, "VK_RESOLVE_MODE_CUSTOM_BIT_EXT";
-macro-member	metal2vulkan::vk::ResolveModeFlags::EXTERNAL_FORMAT_DOWNSAMPLE_ANDROID	EXTERNAL_FORMAT_DOWNSAMPLE_ANDROID = 0x00000010, "VK_RESOLVE_MODE_EXTERNAL_FORMAT_DOWNSAMPLE_BIT_ANDROID";
-macro-member	metal2vulkan::vk::ResolveModeFlags::MAX	MAX = 0x00000008, "VK_RESOLVE_MODE_MAX_BIT";
-macro-member	metal2vulkan::vk::ResolveModeFlags::MIN	MIN = 0x00000004, "VK_RESOLVE_MODE_MIN_BIT";
-macro-member	metal2vulkan::vk::ResolveModeFlags::NONE	NONE = 0x00000000, "VK_RESOLVE_MODE_NONE";
-macro-member	metal2vulkan::vk::ResolveModeFlags::ResolveModeFlags	ResolveModeFlags(u32) = "VkResolveModeFlags"
-macro-member	metal2vulkan::vk::ResolveModeFlags::SAMPLE_ZERO	SAMPLE_ZERO = 0x00000001, "VK_RESOLVE_MODE_SAMPLE_ZERO_BIT";
-macro-member	metal2vulkan::vk::ResolveModeFlags::aliases	aliases
 macro-member	metal2vulkan::vk::SampleCountFlags::COUNT_1	COUNT_1 = 0x00000001, "VK_SAMPLE_COUNT_1_BIT";
 macro-member	metal2vulkan::vk::SampleCountFlags::COUNT_16	COUNT_16 = 0x00000010, "VK_SAMPLE_COUNT_16_BIT";
 macro-member	metal2vulkan::vk::SampleCountFlags::COUNT_2	COUNT_2 = 0x00000002, "VK_SAMPLE_COUNT_2_BIT";
@@ -6744,7 +6706,6 @@ method	metal2vulkan::device::Limits::portable_vertex_stride	pub fn portable_vert
 method	metal2vulkan::device::OpBits::contains	pub const fn contains(self, other: OpBits) -> bool
 method	metal2vulkan::device::OpBits::of	pub const fn of(op: SubgroupOp) -> OpBits
 method	metal2vulkan::device::OpBits::union	pub const fn union(self, other: OpBits) -> OpBits
-method	metal2vulkan::device::ResolveMode::flag	pub fn flag(self) -> vk::ResolveModeFlags
 method	metal2vulkan::device::SpirvCapability::as_raw	pub const fn as_raw(self) -> u32
 method	metal2vulkan::device::SpirvCapability::from_raw	pub const fn from_raw(raw: u32) -> SpirvCapability
 method	metal2vulkan::device::StageSubgroup::fits	pub fn fits(&self, s: u32) -> bool
@@ -9497,10 +9458,6 @@ variant	metal2vulkan::device::FunctionStorage::Measured	Measured(u64)
 variant	metal2vulkan::device::Independence::All	All
 variant	metal2vulkan::device::Independence::None	None
 variant	metal2vulkan::device::Independence::Only32Bit	Only32Bit
-variant	metal2vulkan::device::ResolveMode::Average	Average
-variant	metal2vulkan::device::ResolveMode::Max	Max
-variant	metal2vulkan::device::ResolveMode::Min	Min
-variant	metal2vulkan::device::ResolveMode::SampleZero	SampleZero
 variant	metal2vulkan::device::SimdClass::CrossLane	CrossLane(OpBits)
 variant	metal2vulkan::device::SimdClass::LaneArithmetic	LaneArithmetic
 variant	metal2vulkan::device::SimdClass::Matrix	Matrix
@@ -9553,32 +9510,24 @@ variant	metal2vulkan::device::VkExtension::Ext4444Formats	Ext4444Formats
 variant	metal2vulkan::device::VkExtension::ExtAttachmentFeedbackLoopLayout	ExtAttachmentFeedbackLoopLayout
 variant	metal2vulkan::device::VkExtension::ExtBorderColorSwizzle	ExtBorderColorSwizzle
 variant	metal2vulkan::device::VkExtension::ExtCustomBorderColor	ExtCustomBorderColor
-variant	metal2vulkan::device::VkExtension::ExtDepthBiasControl	ExtDepthBiasControl
-variant	metal2vulkan::device::VkExtension::ExtDepthClampControl	ExtDepthClampControl
-variant	metal2vulkan::device::VkExtension::ExtDepthClipEnable	ExtDepthClipEnable
 variant	metal2vulkan::device::VkExtension::ExtDepthRangeUnrestricted	ExtDepthRangeUnrestricted
 variant	metal2vulkan::device::VkExtension::ExtDescriptorBuffer	ExtDescriptorBuffer
 variant	metal2vulkan::device::VkExtension::ExtExtendedDynamicState	ExtExtendedDynamicState
 variant	metal2vulkan::device::VkExtension::ExtExtendedDynamicState2	ExtExtendedDynamicState2
-variant	metal2vulkan::device::VkExtension::ExtExtendedDynamicState3	ExtExtendedDynamicState3
 variant	metal2vulkan::device::VkExtension::ExtExternalMemoryHost	ExtExternalMemoryHost
 variant	metal2vulkan::device::VkExtension::ExtFragmentShaderInterlock	ExtFragmentShaderInterlock
 variant	metal2vulkan::device::VkExtension::ExtImageRobustness	ExtImageRobustness
 variant	metal2vulkan::device::VkExtension::ExtLineRasterization	ExtLineRasterization
 variant	metal2vulkan::device::VkExtension::ExtMeshShader	ExtMeshShader
-variant	metal2vulkan::device::VkExtension::ExtMultiDraw	ExtMultiDraw
 variant	metal2vulkan::device::VkExtension::ExtMutableDescriptorType	ExtMutableDescriptorType
 variant	metal2vulkan::device::VkExtension::ExtPipelineRobustness	ExtPipelineRobustness
 variant	metal2vulkan::device::VkExtension::ExtPostDepthCoverage	ExtPostDepthCoverage
-variant	metal2vulkan::device::VkExtension::ExtPrimitiveTopologyListRestart	ExtPrimitiveTopologyListRestart
-variant	metal2vulkan::device::VkExtension::ExtProvokingVertex	ExtProvokingVertex
 variant	metal2vulkan::device::VkExtension::ExtRasterizationOrderAttachmentAccess	ExtRasterizationOrderAttachmentAccess
 variant	metal2vulkan::device::VkExtension::ExtRobustness2	ExtRobustness2
 variant	metal2vulkan::device::VkExtension::ExtSampleLocations	ExtSampleLocations
 variant	metal2vulkan::device::VkExtension::ExtShaderAtomicFloat	ExtShaderAtomicFloat
 variant	metal2vulkan::device::VkExtension::ExtShaderAtomicFloat2	ExtShaderAtomicFloat2
 variant	metal2vulkan::device::VkExtension::ExtShaderDemoteToHelperInvocation	ExtShaderDemoteToHelperInvocation
-variant	metal2vulkan::device::VkExtension::ExtShaderFloat8	ExtShaderFloat8
 variant	metal2vulkan::device::VkExtension::ExtShaderImageAtomicInt64	ExtShaderImageAtomicInt64
 variant	metal2vulkan::device::VkExtension::ExtShaderStencilExport	ExtShaderStencilExport
 variant	metal2vulkan::device::VkExtension::ExtShaderTileImage	ExtShaderTileImage
@@ -9602,16 +9551,13 @@ variant	metal2vulkan::device::VkExtension::KhrPortabilitySubset	KhrPortabilitySu
 variant	metal2vulkan::device::VkExtension::KhrPushDescriptor	KhrPushDescriptor
 variant	metal2vulkan::device::VkExtension::KhrRayQuery	KhrRayQuery
 variant	metal2vulkan::device::VkExtension::KhrShaderBfloat16	KhrShaderBfloat16
-variant	metal2vulkan::device::VkExtension::KhrShaderFma	KhrShaderFma
 variant	metal2vulkan::device::VkExtension::KhrShaderMaximalReconvergence	KhrShaderMaximalReconvergence
 variant	metal2vulkan::device::VkExtension::KhrShaderQuadControl	KhrShaderQuadControl
-variant	metal2vulkan::device::VkExtension::KhrShaderSubgroupRotate	KhrShaderSubgroupRotate
 variant	metal2vulkan::device::VkExtension::KhrShaderSubgroupUniformControlFlow	KhrShaderSubgroupUniformControlFlow
 variant	metal2vulkan::device::VkExtension::KhrShaderTerminateInvocation	KhrShaderTerminateInvocation
 variant	metal2vulkan::device::VkExtension::KhrShaderUntypedPointers	KhrShaderUntypedPointers
 variant	metal2vulkan::device::VkExtension::KhrSynchronization2	KhrSynchronization2
 variant	metal2vulkan::device::VkExtension::KhrVertexAttributeDivisor	KhrVertexAttributeDivisor
-variant	metal2vulkan::device::VkExtension::KhrWorkgroupMemoryExplicitLayout	KhrWorkgroupMemoryExplicitLayout
 variant	metal2vulkan::device::VkExtension::KhrZeroInitializeWorkgroupMemory	KhrZeroInitializeWorkgroupMemory
 variant	metal2vulkan::device::VkExtension::QcomTileShading	QcomTileShading
 variant	metal2vulkan::device::VkFeature::AccelerationStructure	AccelerationStructure
@@ -9622,35 +9568,25 @@ variant	metal2vulkan::device::VkFeature::BorderColorSwizzleFromImage	BorderColor
 variant	metal2vulkan::device::VkFeature::BresenhamLines	BresenhamLines
 variant	metal2vulkan::device::VkFeature::BufferDeviceAddress	BufferDeviceAddress
 variant	metal2vulkan::device::VkFeature::ComputeDerivativeGroupLinear	ComputeDerivativeGroupLinear
-variant	metal2vulkan::device::VkFeature::ComputeDerivativeGroupQuads	ComputeDerivativeGroupQuads
 variant	metal2vulkan::device::VkFeature::ComputeFullSubgroups	ComputeFullSubgroups
 variant	metal2vulkan::device::VkFeature::ConstantAlphaColorBlendFactors	ConstantAlphaColorBlendFactors
 variant	metal2vulkan::device::VkFeature::DepthBiasClamp	DepthBiasClamp
-variant	metal2vulkan::device::VkFeature::DepthBiasControl	DepthBiasControl
-variant	metal2vulkan::device::VkFeature::DepthBiasExact	DepthBiasExact
 variant	metal2vulkan::device::VkFeature::DepthClamp	DepthClamp
-variant	metal2vulkan::device::VkFeature::DepthClampControl	DepthClampControl
-variant	metal2vulkan::device::VkFeature::DepthClipEnable	DepthClipEnable
 variant	metal2vulkan::device::VkFeature::DescriptorBindingPartiallyBound	DescriptorBindingPartiallyBound
 variant	metal2vulkan::device::VkFeature::DescriptorBindingSampledImageUpdateAfterBind	DescriptorBindingSampledImageUpdateAfterBind
-variant	metal2vulkan::device::VkFeature::DescriptorBindingStorageBufferUpdateAfterBind	DescriptorBindingStorageBufferUpdateAfterBind
 variant	metal2vulkan::device::VkFeature::DescriptorBindingStorageImageUpdateAfterBind	DescriptorBindingStorageImageUpdateAfterBind
 variant	metal2vulkan::device::VkFeature::DescriptorBindingStorageTexelBufferUpdateAfterBind	DescriptorBindingStorageTexelBufferUpdateAfterBind
 variant	metal2vulkan::device::VkFeature::DescriptorBindingUniformTexelBufferUpdateAfterBind	DescriptorBindingUniformTexelBufferUpdateAfterBind
 variant	metal2vulkan::device::VkFeature::DescriptorBindingUpdateUnusedWhilePending	DescriptorBindingUpdateUnusedWhilePending
-variant	metal2vulkan::device::VkFeature::DescriptorBindingVariableDescriptorCount	DescriptorBindingVariableDescriptorCount
 variant	metal2vulkan::device::VkFeature::DrawIndirectCount	DrawIndirectCount
 variant	metal2vulkan::device::VkFeature::DrawIndirectFirstInstance	DrawIndirectFirstInstance
 variant	metal2vulkan::device::VkFeature::DualSrcBlend	DualSrcBlend
 variant	metal2vulkan::device::VkFeature::DynamicRenderingLocalRead	DynamicRenderingLocalRead
 variant	metal2vulkan::device::VkFeature::ExtendedDynamicState	ExtendedDynamicState
 variant	metal2vulkan::device::VkFeature::ExtendedDynamicState2	ExtendedDynamicState2
-variant	metal2vulkan::device::VkFeature::ExtendedDynamicState3ColorWriteMask	ExtendedDynamicState3ColorWriteMask
 variant	metal2vulkan::device::VkFeature::FillModeNonSolid	FillModeNonSolid
-variant	metal2vulkan::device::VkFeature::FloatRepresentation	FloatRepresentation
 variant	metal2vulkan::device::VkFeature::FragmentShaderBarycentric	FragmentShaderBarycentric
 variant	metal2vulkan::device::VkFeature::FragmentShaderPixelInterlock	FragmentShaderPixelInterlock
-variant	metal2vulkan::device::VkFeature::FragmentShaderSampleInterlock	FragmentShaderSampleInterlock
 variant	metal2vulkan::device::VkFeature::FragmentStoresAndAtomics	FragmentStoresAndAtomics
 variant	metal2vulkan::device::VkFeature::FullDrawIndexUint32	FullDrawIndexUint32
 variant	metal2vulkan::device::VkFeature::GeometryShader	GeometryShader
@@ -9663,43 +9599,29 @@ variant	metal2vulkan::device::VkFeature::Maintenance4	Maintenance4
 variant	metal2vulkan::device::VkFeature::Maintenance5	Maintenance5
 variant	metal2vulkan::device::VkFeature::Maintenance8	Maintenance8
 variant	metal2vulkan::device::VkFeature::MeshShader	MeshShader
-variant	metal2vulkan::device::VkFeature::MultiDraw	MultiDraw
 variant	metal2vulkan::device::VkFeature::MultiDrawIndirect	MultiDrawIndirect
 variant	metal2vulkan::device::VkFeature::MultiViewport	MultiViewport
 variant	metal2vulkan::device::VkFeature::MultisampleArrayImage	MultisampleArrayImage
 variant	metal2vulkan::device::VkFeature::Multiview	Multiview
-variant	metal2vulkan::device::VkFeature::MultiviewGeometryShader	MultiviewGeometryShader
 variant	metal2vulkan::device::VkFeature::MultiviewTessellationShader	MultiviewTessellationShader
 variant	metal2vulkan::device::VkFeature::MutableComparisonSamplers	MutableComparisonSamplers
 variant	metal2vulkan::device::VkFeature::NullDescriptor	NullDescriptor
 variant	metal2vulkan::device::VkFeature::OcclusionQueryPrecise	OcclusionQueryPrecise
 variant	metal2vulkan::device::VkFeature::PipelineRobustness	PipelineRobustness
 variant	metal2vulkan::device::VkFeature::PointPolygons	PointPolygons
-variant	metal2vulkan::device::VkFeature::PrimitiveTopologyListRestart	PrimitiveTopologyListRestart
-variant	metal2vulkan::device::VkFeature::PrimitiveTopologyPatchListRestart	PrimitiveTopologyPatchListRestart
-variant	metal2vulkan::device::VkFeature::ProvokingVertexLast	ProvokingVertexLast
 variant	metal2vulkan::device::VkFeature::RasterizationOrderColorAttachmentAccess	RasterizationOrderColorAttachmentAccess
-variant	metal2vulkan::device::VkFeature::RasterizationOrderDepthAttachmentAccess	RasterizationOrderDepthAttachmentAccess
-variant	metal2vulkan::device::VkFeature::RasterizationOrderStencilAttachmentAccess	RasterizationOrderStencilAttachmentAccess
 variant	metal2vulkan::device::VkFeature::RayQuery	RayQuery
 variant	metal2vulkan::device::VkFeature::RobustImageAccess	RobustImageAccess
 variant	metal2vulkan::device::VkFeature::RobustImageAccess2	RobustImageAccess2
 variant	metal2vulkan::device::VkFeature::RuntimeDescriptorArray	RuntimeDescriptorArray
 variant	metal2vulkan::device::VkFeature::SampleRateShading	SampleRateShading
 variant	metal2vulkan::device::VkFeature::SamplerAnisotropy	SamplerAnisotropy
-variant	metal2vulkan::device::VkFeature::SamplerFilterMinmax	SamplerFilterMinmax
 variant	metal2vulkan::device::VkFeature::SamplerMipLodBias	SamplerMipLodBias
 variant	metal2vulkan::device::VkFeature::SamplerMirrorClampToEdge	SamplerMirrorClampToEdge
 variant	metal2vulkan::device::VkFeature::ScalarBlockLayout	ScalarBlockLayout
 variant	metal2vulkan::device::VkFeature::SeparateStencilMaskRef	SeparateStencilMaskRef
-variant	metal2vulkan::device::VkFeature::ShaderBufferFloat16AtomicAdd	ShaderBufferFloat16AtomicAdd
-variant	metal2vulkan::device::VkFeature::ShaderBufferFloat16AtomicMinMax	ShaderBufferFloat16AtomicMinMax
 variant	metal2vulkan::device::VkFeature::ShaderBufferFloat16Atomics	ShaderBufferFloat16Atomics
-variant	metal2vulkan::device::VkFeature::ShaderBufferFloat32AtomicAdd	ShaderBufferFloat32AtomicAdd
-variant	metal2vulkan::device::VkFeature::ShaderBufferFloat32AtomicMinMax	ShaderBufferFloat32AtomicMinMax
 variant	metal2vulkan::device::VkFeature::ShaderBufferFloat32Atomics	ShaderBufferFloat32Atomics
-variant	metal2vulkan::device::VkFeature::ShaderBufferFloat64AtomicAdd	ShaderBufferFloat64AtomicAdd
-variant	metal2vulkan::device::VkFeature::ShaderBufferFloat64AtomicMinMax	ShaderBufferFloat64AtomicMinMax
 variant	metal2vulkan::device::VkFeature::ShaderBufferFloat64Atomics	ShaderBufferFloat64Atomics
 variant	metal2vulkan::device::VkFeature::ShaderBufferInt64Atomics	ShaderBufferInt64Atomics
 variant	metal2vulkan::device::VkFeature::ShaderClipDistance	ShaderClipDistance
@@ -9708,11 +9630,6 @@ variant	metal2vulkan::device::VkFeature::ShaderDemoteToHelperInvocation	ShaderDe
 variant	metal2vulkan::device::VkFeature::ShaderDrawParameters	ShaderDrawParameters
 variant	metal2vulkan::device::VkFeature::ShaderFloat16	ShaderFloat16
 variant	metal2vulkan::device::VkFeature::ShaderFloat64	ShaderFloat64
-variant	metal2vulkan::device::VkFeature::ShaderFloat8	ShaderFloat8
-variant	metal2vulkan::device::VkFeature::ShaderFmaFloat16	ShaderFmaFloat16
-variant	metal2vulkan::device::VkFeature::ShaderFmaFloat32	ShaderFmaFloat32
-variant	metal2vulkan::device::VkFeature::ShaderImageFloat32AtomicAdd	ShaderImageFloat32AtomicAdd
-variant	metal2vulkan::device::VkFeature::ShaderImageFloat32AtomicMinMax	ShaderImageFloat32AtomicMinMax
 variant	metal2vulkan::device::VkFeature::ShaderImageFloat32Atomics	ShaderImageFloat32Atomics
 variant	metal2vulkan::device::VkFeature::ShaderImageGatherExtended	ShaderImageGatherExtended
 variant	metal2vulkan::device::VkFeature::ShaderImageInt64Atomics	ShaderImageInt64Atomics
@@ -9725,18 +9642,11 @@ variant	metal2vulkan::device::VkFeature::ShaderOutputLayer	ShaderOutputLayer
 variant	metal2vulkan::device::VkFeature::ShaderOutputViewportIndex	ShaderOutputViewportIndex
 variant	metal2vulkan::device::VkFeature::ShaderQuadControl	ShaderQuadControl
 variant	metal2vulkan::device::VkFeature::ShaderResourceMinLod	ShaderResourceMinLod
-variant	metal2vulkan::device::VkFeature::ShaderResourceResidency	ShaderResourceResidency
 variant	metal2vulkan::device::VkFeature::ShaderSampleRateInterpolationFunctions	ShaderSampleRateInterpolationFunctions
 variant	metal2vulkan::device::VkFeature::ShaderSampledImageArrayDynamicIndexing	ShaderSampledImageArrayDynamicIndexing
 variant	metal2vulkan::device::VkFeature::ShaderSampledImageArrayNonUniformIndexing	ShaderSampledImageArrayNonUniformIndexing
-variant	metal2vulkan::device::VkFeature::ShaderSharedFloat16AtomicAdd	ShaderSharedFloat16AtomicAdd
-variant	metal2vulkan::device::VkFeature::ShaderSharedFloat16AtomicMinMax	ShaderSharedFloat16AtomicMinMax
 variant	metal2vulkan::device::VkFeature::ShaderSharedFloat16Atomics	ShaderSharedFloat16Atomics
-variant	metal2vulkan::device::VkFeature::ShaderSharedFloat32AtomicAdd	ShaderSharedFloat32AtomicAdd
-variant	metal2vulkan::device::VkFeature::ShaderSharedFloat32AtomicMinMax	ShaderSharedFloat32AtomicMinMax
 variant	metal2vulkan::device::VkFeature::ShaderSharedFloat32Atomics	ShaderSharedFloat32Atomics
-variant	metal2vulkan::device::VkFeature::ShaderSharedFloat64AtomicAdd	ShaderSharedFloat64AtomicAdd
-variant	metal2vulkan::device::VkFeature::ShaderSharedFloat64AtomicMinMax	ShaderSharedFloat64AtomicMinMax
 variant	metal2vulkan::device::VkFeature::ShaderSharedFloat64Atomics	ShaderSharedFloat64Atomics
 variant	metal2vulkan::device::VkFeature::ShaderSharedInt64Atomics	ShaderSharedInt64Atomics
 variant	metal2vulkan::device::VkFeature::ShaderStorageBufferArrayDynamicIndexing	ShaderStorageBufferArrayDynamicIndexing
@@ -9750,8 +9660,6 @@ variant	metal2vulkan::device::VkFeature::ShaderStorageImageWriteWithoutFormat	Sh
 variant	metal2vulkan::device::VkFeature::ShaderStorageTexelBufferArrayDynamicIndexing	ShaderStorageTexelBufferArrayDynamicIndexing
 variant	metal2vulkan::device::VkFeature::ShaderStorageTexelBufferArrayNonUniformIndexing	ShaderStorageTexelBufferArrayNonUniformIndexing
 variant	metal2vulkan::device::VkFeature::ShaderSubgroupExtendedTypes	ShaderSubgroupExtendedTypes
-variant	metal2vulkan::device::VkFeature::ShaderSubgroupRotate	ShaderSubgroupRotate
-variant	metal2vulkan::device::VkFeature::ShaderSubgroupRotateClustered	ShaderSubgroupRotateClustered
 variant	metal2vulkan::device::VkFeature::ShaderSubgroupUniformControlFlow	ShaderSubgroupUniformControlFlow
 variant	metal2vulkan::device::VkFeature::ShaderTerminateInvocation	ShaderTerminateInvocation
 variant	metal2vulkan::device::VkFeature::ShaderTessellationAndGeometryPointSize	ShaderTessellationAndGeometryPointSize
@@ -9774,25 +9682,17 @@ variant	metal2vulkan::device::VkFeature::UniformAndStorageBuffer8BitAccess	Unifo
 variant	metal2vulkan::device::VkFeature::UniformBufferStandardLayout	UniformBufferStandardLayout
 variant	metal2vulkan::device::VkFeature::VertexAttributeAccessBeyondStride	VertexAttributeAccessBeyondStride
 variant	metal2vulkan::device::VkFeature::VertexAttributeInstanceRateDivisor	VertexAttributeInstanceRateDivisor
-variant	metal2vulkan::device::VkFeature::VertexAttributeInstanceRateZeroDivisor	VertexAttributeInstanceRateZeroDivisor
 variant	metal2vulkan::device::VkFeature::VertexPipelineStoresAndAtomics	VertexPipelineStoresAndAtomics
 variant	metal2vulkan::device::VkFeature::VulkanMemoryModel	VulkanMemoryModel
 variant	metal2vulkan::device::VkFeature::VulkanMemoryModelDeviceScope	VulkanMemoryModelDeviceScope
-variant	metal2vulkan::device::VkFeature::WideLines	WideLines
-variant	metal2vulkan::device::VkFeature::WorkgroupMemoryExplicitLayout	WorkgroupMemoryExplicitLayout
-variant	metal2vulkan::device::VkFeature::WorkgroupMemoryExplicitLayout16BitAccess	WorkgroupMemoryExplicitLayout16BitAccess
-variant	metal2vulkan::device::VkFeature::WorkgroupMemoryExplicitLayout8BitAccess	WorkgroupMemoryExplicitLayout8BitAccess
-variant	metal2vulkan::device::VkFeature::WorkgroupMemoryExplicitLayoutScalarBlockLayout	WorkgroupMemoryExplicitLayoutScalarBlockLayout
 variant	metal2vulkan::device::VkLimit::FunctionStorageBytesPerThread	FunctionStorageBytesPerThread
 variant	metal2vulkan::device::VkLimit::MaxBoundDescriptorSets	MaxBoundDescriptorSets
 variant	metal2vulkan::device::VkLimit::MaxClipDistances	MaxClipDistances
 variant	metal2vulkan::device::VkLimit::MaxColorAttachments	MaxColorAttachments
 variant	metal2vulkan::device::VkLimit::MaxCombinedClipAndCullDistances	MaxCombinedClipAndCullDistances
 variant	metal2vulkan::device::VkLimit::MaxComputeSharedMemorySize	MaxComputeSharedMemorySize
-variant	metal2vulkan::device::VkLimit::MaxComputeWorkGroupCount	MaxComputeWorkGroupCount(u8)
 variant	metal2vulkan::device::VkLimit::MaxComputeWorkGroupInvocations	MaxComputeWorkGroupInvocations
 variant	metal2vulkan::device::VkLimit::MaxComputeWorkGroupSize	MaxComputeWorkGroupSize(u8)
-variant	metal2vulkan::device::VkLimit::MaxComputeWorkgroupSubgroups	MaxComputeWorkgroupSubgroups
 variant	metal2vulkan::device::VkLimit::MaxCullDistances	MaxCullDistances
 variant	metal2vulkan::device::VkLimit::MaxDescriptorSetAccelerationStructures	MaxDescriptorSetAccelerationStructures
 variant	metal2vulkan::device::VkLimit::MaxDescriptorSetSampledImages	MaxDescriptorSetSampledImages
@@ -9801,36 +9701,15 @@ variant	metal2vulkan::device::VkLimit::MaxDescriptorSetStorageBuffers	MaxDescrip
 variant	metal2vulkan::device::VkLimit::MaxDescriptorSetStorageImages	MaxDescriptorSetStorageImages
 variant	metal2vulkan::device::VkLimit::MaxDescriptorSetUniformBuffers	MaxDescriptorSetUniformBuffers
 variant	metal2vulkan::device::VkLimit::MaxDescriptorSetUpdateAfterBindSampledImages	MaxDescriptorSetUpdateAfterBindSampledImages
-variant	metal2vulkan::device::VkLimit::MaxDescriptorSetUpdateAfterBindSamplers	MaxDescriptorSetUpdateAfterBindSamplers
-variant	metal2vulkan::device::VkLimit::MaxDescriptorSetUpdateAfterBindStorageImages	MaxDescriptorSetUpdateAfterBindStorageImages
-variant	metal2vulkan::device::VkLimit::MaxDrawIndexedIndexValue	MaxDrawIndexedIndexValue
-variant	metal2vulkan::device::VkLimit::MaxFragmentCombinedOutputResources	MaxFragmentCombinedOutputResources
 variant	metal2vulkan::device::VkLimit::MaxFragmentDualSrcAttachments	MaxFragmentDualSrcAttachments
 variant	metal2vulkan::device::VkLimit::MaxFragmentInputComponents	MaxFragmentInputComponents
 variant	metal2vulkan::device::VkLimit::MaxFragmentOutputAttachments	MaxFragmentOutputAttachments
-variant	metal2vulkan::device::VkLimit::MaxFramebufferHeight	MaxFramebufferHeight
-variant	metal2vulkan::device::VkLimit::MaxFramebufferLayers	MaxFramebufferLayers
-variant	metal2vulkan::device::VkLimit::MaxFramebufferWidth	MaxFramebufferWidth
-variant	metal2vulkan::device::VkLimit::MaxGeometryInputComponents	MaxGeometryInputComponents
-variant	metal2vulkan::device::VkLimit::MaxGeometryOutputComponents	MaxGeometryOutputComponents
-variant	metal2vulkan::device::VkLimit::MaxGeometryTotalOutputComponents	MaxGeometryTotalOutputComponents
-variant	metal2vulkan::device::VkLimit::MaxImageArrayLayers	MaxImageArrayLayers
-variant	metal2vulkan::device::VkLimit::MaxImageDimension1D	MaxImageDimension1D
-variant	metal2vulkan::device::VkLimit::MaxImageDimension2D	MaxImageDimension2D
-variant	metal2vulkan::device::VkLimit::MaxImageDimension3D	MaxImageDimension3D
-variant	metal2vulkan::device::VkLimit::MaxImageDimensionCube	MaxImageDimensionCube
-variant	metal2vulkan::device::VkLimit::MaxInterpolationOffset	MaxInterpolationOffset
 variant	metal2vulkan::device::VkLimit::MaxMeshOutputComponents	MaxMeshOutputComponents
 variant	metal2vulkan::device::VkLimit::MaxMeshOutputLayers	MaxMeshOutputLayers
 variant	metal2vulkan::device::VkLimit::MaxMeshOutputPrimitives	MaxMeshOutputPrimitives
 variant	metal2vulkan::device::VkLimit::MaxMeshOutputVertices	MaxMeshOutputVertices
 variant	metal2vulkan::device::VkLimit::MaxMeshPayloadAndSharedMemorySize	MaxMeshPayloadAndSharedMemorySize
 variant	metal2vulkan::device::VkLimit::MaxMeshSharedMemorySize	MaxMeshSharedMemorySize
-variant	metal2vulkan::device::VkLimit::MaxMeshWorkGroupCount	MaxMeshWorkGroupCount(u8)
-variant	metal2vulkan::device::VkLimit::MaxMeshWorkGroupInvocations	MaxMeshWorkGroupInvocations
-variant	metal2vulkan::device::VkLimit::MaxMeshWorkGroupSize	MaxMeshWorkGroupSize(u8)
-variant	metal2vulkan::device::VkLimit::MaxMeshWorkGroupTotalCount	MaxMeshWorkGroupTotalCount
-variant	metal2vulkan::device::VkLimit::MaxMultiviewInstanceIndex	MaxMultiviewInstanceIndex
 variant	metal2vulkan::device::VkLimit::MaxMultiviewViewCount	MaxMultiviewViewCount
 variant	metal2vulkan::device::VkLimit::MaxPerStageDescriptorAccelerationStructures	MaxPerStageDescriptorAccelerationStructures
 variant	metal2vulkan::device::VkLimit::MaxPerStageDescriptorSampledImages	MaxPerStageDescriptorSampledImages
@@ -9839,64 +9718,40 @@ variant	metal2vulkan::device::VkLimit::MaxPerStageDescriptorStorageBuffers	MaxPe
 variant	metal2vulkan::device::VkLimit::MaxPerStageDescriptorStorageImages	MaxPerStageDescriptorStorageImages
 variant	metal2vulkan::device::VkLimit::MaxPerStageDescriptorUniformBuffers	MaxPerStageDescriptorUniformBuffers
 variant	metal2vulkan::device::VkLimit::MaxPerStageDescriptorUpdateAfterBindSampledImages	MaxPerStageDescriptorUpdateAfterBindSampledImages
-variant	metal2vulkan::device::VkLimit::MaxPerStageDescriptorUpdateAfterBindSamplers	MaxPerStageDescriptorUpdateAfterBindSamplers
-variant	metal2vulkan::device::VkLimit::MaxPerStageDescriptorUpdateAfterBindStorageImages	MaxPerStageDescriptorUpdateAfterBindStorageImages
 variant	metal2vulkan::device::VkLimit::MaxPerStageResources	MaxPerStageResources
 variant	metal2vulkan::device::VkLimit::MaxPerStageUpdateAfterBindResources	MaxPerStageUpdateAfterBindResources
 variant	metal2vulkan::device::VkLimit::MaxPushConstantsSize	MaxPushConstantsSize
-variant	metal2vulkan::device::VkLimit::MaxPushDescriptors	MaxPushDescriptors
-variant	metal2vulkan::device::VkLimit::MaxSamplerAnisotropy	MaxSamplerAnisotropy
 variant	metal2vulkan::device::VkLimit::MaxSamplerLodBias	MaxSamplerLodBias
-variant	metal2vulkan::device::VkLimit::MaxStorageBufferRange	MaxStorageBufferRange
 variant	metal2vulkan::device::VkLimit::MaxSubgroupSize	MaxSubgroupSize
 variant	metal2vulkan::device::VkLimit::MaxTaskPayloadAndSharedMemorySize	MaxTaskPayloadAndSharedMemorySize
 variant	metal2vulkan::device::VkLimit::MaxTaskPayloadSize	MaxTaskPayloadSize
 variant	metal2vulkan::device::VkLimit::MaxTaskSharedMemorySize	MaxTaskSharedMemorySize
-variant	metal2vulkan::device::VkLimit::MaxTaskWorkGroupCount	MaxTaskWorkGroupCount(u8)
-variant	metal2vulkan::device::VkLimit::MaxTaskWorkGroupInvocations	MaxTaskWorkGroupInvocations
-variant	metal2vulkan::device::VkLimit::MaxTaskWorkGroupSize	MaxTaskWorkGroupSize(u8)
-variant	metal2vulkan::device::VkLimit::MaxTaskWorkGroupTotalCount	MaxTaskWorkGroupTotalCount
 variant	metal2vulkan::device::VkLimit::MaxTessellationEvaluationOutputComponents	MaxTessellationEvaluationOutputComponents
 variant	metal2vulkan::device::VkLimit::MaxTessellationGenerationLevel	MaxTessellationGenerationLevel
-variant	metal2vulkan::device::VkLimit::MaxTessellationPatchSize	MaxTessellationPatchSize
-variant	metal2vulkan::device::VkLimit::MaxTexelBufferElements	MaxTexelBufferElements
 variant	metal2vulkan::device::VkLimit::MaxTexelGatherOffset	MaxTexelGatherOffset
 variant	metal2vulkan::device::VkLimit::MaxTexelOffset	MaxTexelOffset
-variant	metal2vulkan::device::VkLimit::MaxUniformBufferRange	MaxUniformBufferRange
 variant	metal2vulkan::device::VkLimit::MaxUpdateAfterBindDescriptorsInAllPools	MaxUpdateAfterBindDescriptorsInAllPools
 variant	metal2vulkan::device::VkLimit::MaxVertexAttribDivisor	MaxVertexAttribDivisor
-variant	metal2vulkan::device::VkLimit::MaxVertexInputAttributeOffset	MaxVertexInputAttributeOffset
 variant	metal2vulkan::device::VkLimit::MaxVertexInputAttributes	MaxVertexInputAttributes
-variant	metal2vulkan::device::VkLimit::MaxVertexInputBindingStride	MaxVertexInputBindingStride
 variant	metal2vulkan::device::VkLimit::MaxVertexInputBindings	MaxVertexInputBindings
 variant	metal2vulkan::device::VkLimit::MaxVertexOutputComponents	MaxVertexOutputComponents
-variant	metal2vulkan::device::VkLimit::MinInterpolationOffset	MinInterpolationOffset
-variant	metal2vulkan::device::VkLimit::MinStorageBufferOffsetAlignment	MinStorageBufferOffsetAlignment
 variant	metal2vulkan::device::VkLimit::MinSubgroupSize	MinSubgroupSize
-variant	metal2vulkan::device::VkLimit::MinTexelBufferOffsetAlignment	MinTexelBufferOffsetAlignment
 variant	metal2vulkan::device::VkLimit::MinTexelGatherOffset	MinTexelGatherOffset
 variant	metal2vulkan::device::VkLimit::MinTexelOffset	MinTexelOffset
-variant	metal2vulkan::device::VkLimit::MinUniformBufferOffsetAlignment	MinUniformBufferOffsetAlignment
 variant	metal2vulkan::device::VkProperty::ColorAttachmentSampleCount	ColorAttachmentSampleCount(vk::Format, u32)
 variant	metal2vulkan::device::VkProperty::DenormIndependence32BitOnly	DenormIndependence32BitOnly
 variant	metal2vulkan::device::VkProperty::DenormIndependenceAll	DenormIndependenceAll
-variant	metal2vulkan::device::VkProperty::DepthResolveMode	DepthResolveMode(ResolveMode)
 variant	metal2vulkan::device::VkProperty::DeviceSampling	DeviceSampling
-variant	metal2vulkan::device::VkProperty::FilterMinmaxSingleComponentFormats	FilterMinmaxSingleComponentFormats
 variant	metal2vulkan::device::VkProperty::FloatControl	FloatControl(FloatControl, FloatWidth)
 variant	metal2vulkan::device::VkProperty::FramebufferColorSampleCount	FramebufferColorSampleCount(u32)
 variant	metal2vulkan::device::VkProperty::FramebufferDepthSampleCount	FramebufferDepthSampleCount(u32)
 variant	metal2vulkan::device::VkProperty::FramebufferIntegerColorSampleCount	FramebufferIntegerColorSampleCount(u32)
 variant	metal2vulkan::device::VkProperty::FramebufferNoAttachmentsSampleCount	FramebufferNoAttachmentsSampleCount(u32)
 variant	metal2vulkan::device::VkProperty::FramebufferStencilSampleCount	FramebufferStencilSampleCount(u32)
-variant	metal2vulkan::device::VkProperty::IndependentResolve	IndependentResolve
-variant	metal2vulkan::device::VkProperty::IndependentResolveNone	IndependentResolveNone
 variant	metal2vulkan::device::VkProperty::InterpolateAtOffsetCentered	InterpolateAtOffsetCentered
 variant	metal2vulkan::device::VkProperty::RequiredSubgroupSizeStage	RequiredSubgroupSizeStage(Stage)
 variant	metal2vulkan::device::VkProperty::RoundingIndependence32BitOnly	RoundingIndependence32BitOnly
 variant	metal2vulkan::device::VkProperty::RoundingIndependenceAll	RoundingIndependenceAll
-variant	metal2vulkan::device::VkProperty::StencilResolveMode	StencilResolveMode(ResolveMode)
-variant	metal2vulkan::device::VkProperty::StorageImageSampleCount	StorageImageSampleCount(u32)
 variant	metal2vulkan::device::VkProperty::SubgroupOperation	SubgroupOperation(SubgroupOp)
 variant	metal2vulkan::device::VkProperty::SubgroupQuadOperationsInAllStages	SubgroupQuadOperationsInAllStages
 variant	metal2vulkan::device::VkProperty::SubgroupStage	SubgroupStage(Stage)

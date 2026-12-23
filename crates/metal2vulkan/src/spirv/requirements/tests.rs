@@ -247,7 +247,7 @@ fn extension_only_features_name_their_extension() {
     let mut r = Requirements::default();
     r.features.extend([
         VkFeature::FragmentShaderPixelInterlock,
-        VkFeature::ComputeDerivativeGroupQuads,
+        VkFeature::ComputeDerivativeGroupLinear,
         VkFeature::Maintenance8,
         VkFeature::ShaderSubgroupUniformControlFlow,
         VkFeature::ShaderMaximalReconvergence,
