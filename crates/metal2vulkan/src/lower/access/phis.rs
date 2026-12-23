@@ -34,8 +34,9 @@ pub struct PhiFacts {
 pub(super) struct Incoming {
     /// Some incoming value is a constant.
     pub(super) constant: bool,
-    /// Every constant names a global with a known offset in the threadgroup arena.
-    pub(super) tg_globals_only: bool,
+    /// Every constant names a place with a known offset, a global of the threadgroup arena or a
+    /// constant of the blob, whose offset the incoming edge's copy stores.
+    pub(super) placed_only: bool,
     /// Some incoming value is a constant other than the null pointer (or an undefined one),
     /// whatever its space.
     pub(super) not_null: bool,
@@ -89,7 +90,7 @@ fn fill(cx: &mut SelectCx<'_>, facts: &mut PhiFacts, m: &mut Meter) -> Result<()
         }
         m.tick(1)?;
         let mut constant = false;
-        let mut tg_globals_only = true;
+        let mut placed_only = true;
         let mut not_null = false;
         let mut fat = None;
         let mut not_wide = false;
@@ -100,7 +101,7 @@ fn fill(cx: &mut SelectCx<'_>, facts: &mut PhiFacts, m: &mut Meter) -> Result<()
             // (`pointer::phi_incoming`).
             let null = pointer::null_constant(cx, *x) || pointer::null_load(cx, *x);
             if let Value::Const(c) = *x {
-                tg_globals_only &= local::plan_phi_offset(cx, c, m)?;
+                placed_only &= local::plan_phi_offset(cx, c, m)?;
             }
             constant |= is_const;
             not_null |= is_const && !pointer::null_pointer_constant(cx, *x);
@@ -124,7 +125,7 @@ fn fill(cx: &mut SelectCx<'_>, facts: &mut PhiFacts, m: &mut Meter) -> Result<()
             id,
             Incoming {
                 constant,
-                tg_globals_only,
+                placed_only,
                 not_null,
                 fat: fat.unwrap_or(Fat::Plain),
                 not_wide,

@@ -11,7 +11,7 @@
 //!
 //! The blob is constant: a store through a blob pointer is refused, as is a root set that mixes
 //! the blob with a parameter slot or null (not implemented: it needs the blob's root in the
-//! switch-at-use of `access`), and a phi with a constant pointer operand.
+//! switch-at-use of `access`).
 
 use crate::air::ir::{CastOp, Const, ConstId, Inst, InstId, InstKind, Value, ValueId};
 use crate::error::{AccessCause, Error};
@@ -122,7 +122,7 @@ fn set_facts<'c>(cx: &'c SelectCx<'_>, roots: RootSetId) -> Result<&'c SetFacts,
 }
 
 /// The lowered representation of blob pointer `v` (`DemoteTy::ArenaOffset`), `None` for any other
-/// pointer. A phi with a constant incoming pointer is refused.
+/// pointer. A phi's constant incoming pointer is its blob offset (`local::plan_phi_offset`).
 pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<Option<DemoteTy>, Error> {
     if mixed(cx, v)? {
         // A static fat pointer (`access::lowered_pointer`); the blob in a wide root set is not
@@ -135,7 +135,7 @@ pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<Option<DemoteTy>, 
     if !is_blob(cx, v)? {
         return Ok(None);
     }
-    if super::phis::incoming(cx, v)?.is_some_and(|i| i.constant) {
+    if super::phis::incoming(cx, v)?.is_some_and(|i| i.constant && !i.placed_only) {
         return Err(refuse(AccessCause::ConstantOperand));
     }
     Ok(Some(DemoteTy::ArenaOffset))

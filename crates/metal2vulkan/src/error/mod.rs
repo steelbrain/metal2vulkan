@@ -1336,9 +1336,9 @@ pub enum AccessCause {
     ConstantCondition,
     /// A constant operand the lowering does not materialize: a pointer constant other than null
     /// or a constant global's address, a phi's incoming pointer constant other than a handle, a
-    /// constant handle of no single candidate of its class, a constant pointer held in a memory
-    /// cell, an integer cast to a threadgroup pointer that is not a literal, or another constant
-    /// of no lowered form.
+    /// threadgroup global's address or a place in the constant blob, a constant handle of no
+    /// single candidate of its class, a constant pointer held in a memory cell, an integer cast
+    /// to a threadgroup pointer that is not a literal, or another constant of no lowered form.
     ConstantOperand,
     /// A pointer whose displacement into its object is not one constant where the lowering needs
     /// one: into a typed private or threadgroup object, or an arena.

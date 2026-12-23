@@ -1154,26 +1154,28 @@ fn arena_null(cx: &SelectCx<'_>, arena: Arena) -> bool {
     arena == Arena::Private && cx.memory.priv_arena.null_word
 }
 
-/// Whether a pointer phi's incoming constant names a global in the threadgroup arena. Keep
-/// each such global's offset for the incoming edge's copy, which runs after selection.
+/// Whether a pointer phi's incoming constant names a global in the threadgroup arena or a place in
+/// the constant blob. Keep each such place's offset for the incoming edge's copy, which runs after
+/// selection.
 pub(super) fn plan_phi_offset(
     cx: &mut SelectCx<'_>,
     c: ConstId,
     m: &mut Meter,
 ) -> Result<bool, Error> {
-    let Some(Const::GlobalAddr(g)) = cx.entry.module.consts().get(c).map(|k| &k.value) else {
-        return Ok(false);
-    };
-    if let std::collections::btree_map::Entry::Vacant(slot) =
-        cx.families.access.local.phi_offsets.entry(c)
-    {
-        let Some(e) = cx.memory.tg_arena.entry(ArenaObject::Global(*g)) else {
-            return Ok(false);
-        };
-        let offset = offset32(e.offset)?;
-        m.charge(tree_bytes(1, std::mem::size_of::<(ConstId, u32)>()))?;
-        slot.insert(offset);
+    if cx.families.access.local.phi_offsets.contains_key(&c) {
+        return Ok(true);
     }
+    let shared = match cx.entry.module.consts().get(c).map(|k| &k.value) {
+        Some(Const::GlobalAddr(g)) => cx.memory.tg_arena.entry(ArenaObject::Global(*g)),
+        _ => None,
+    };
+    let offset = match (shared, super::blob::constant_offset(cx, c)) {
+        (Some(e), _) => offset32(e.offset)?,
+        (None, Some(offset)) => offset,
+        (None, None) => return Ok(false),
+    };
+    m.charge(tree_bytes(1, std::mem::size_of::<(ConstId, u32)>()))?;
+    cx.families.access.local.phi_offsets.insert(c, offset);
     Ok(true)
 }
 
@@ -1186,7 +1188,7 @@ pub fn lowered_pointer(cx: &SelectCx<'_>, v: Value) -> Result<Option<DemoteTy>, 
     };
     if let Some(i) = super::phis::incoming(cx, v)? {
         let accepted = match home {
-            Home::Arena(Arena::Threadgroup) => i.tg_globals_only,
+            Home::Arena(Arena::Threadgroup) => i.placed_only,
             Home::Arena(arena) => arena_null(cx, arena) && !i.not_null,
             _ => false,
         };

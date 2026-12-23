@@ -12,6 +12,8 @@
 //!   holds a constant larger than the floor.
 //! - At the floor nothing is pushed: the table is the module's `Private` variable, or where it is
 //!   read through another type the module's words.
+//! - A pointer that walks a table (`*w++`, a run-time count) and a pointer a `switch` takes to one
+//!   of three tables read what Metal's do, on small tables and past the floor.
 //!
 //! `llvm-as` assembles the functions; without it the tests skip visibly.
 
@@ -281,5 +283,83 @@ fn tables_that_pass_the_floor_together_are_one_block() {
         assert_eq!(data, Some(2 * n as usize * 4 + 16), "{stem}");
         assert_eq!(held(&m), 0, "{stem}: the module holds a table");
         assert_eq!(output(&plan, &m, threads, &[0]), want, "{stem}");
+    }
+}
+
+/// `for (uint i = 0; i < n; ++i) sum += *w++;` over a constant table, `n` read of `b1`, and a
+/// `switch` that takes a pointer to one of three tables: each phi's incoming constant address is
+/// its place, in the module's words and in the pipeline's.
+#[test]
+fn a_pointer_phi_of_constant_tables_reads_them() {
+    let walk = "  %g = zext i32 %t to i64
+  %ip = getelementptr inbounds i32, ptr addrspace(1) %b1, i64 %g
+  %n = load i32, ptr addrspace(1) %ip, align 4
+  %none = icmp eq i32 %n, 0
+  br i1 %none, label %exit, label %loop
+loop:
+  %w = phi ptr addrspace(2) [ @table, %entry ], [ %next, %loop ]
+  %i = phi i32 [ 0, %entry ], [ %i1, %loop ]
+  %s = phi i32 [ 0, %entry ], [ %s1, %loop ]
+  %x = load i32, ptr addrspace(2) %w, align 4
+  %s1 = add i32 %s, %x
+  %next = getelementptr inbounds i32, ptr addrspace(2) %w, i64 1
+  %i1 = add i32 %i, 1
+  %done = icmp eq i32 %i1, %n
+  br i1 %done, label %exit, label %loop
+exit:
+  %r = phi i32 [ 0, %entry ], [ %s1, %loop ]
+  %o = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 %g
+  store i32 %r, ptr addrspace(1) %o, align 4
+";
+    let pick = "  %c = urem i32 %t, 3
+  switch i32 %c, label %third [ i32 0, label %first
+                                i32 1, label %second ]
+first:
+  br label %join
+second:
+  br label %join
+third:
+  br label %join
+join:
+  %p = phi ptr addrspace(2) [ @one, %first ], [ @two, %second ], [ @table, %third ]
+  %g = zext i32 %t to i64
+  %ip = getelementptr inbounds i32, ptr addrspace(1) %b1, i64 %g
+  %n = load i32, ptr addrspace(1) %ip, align 4
+  %q = getelementptr inbounds i32, ptr addrspace(2) %p, i32 %n
+  %x = load i32, ptr addrspace(2) %q, align 4
+  %o = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 %g
+  store i32 %x, ptr addrspace(1) %o, align 4
+";
+    for n in [16, 5000] {
+        let decls = [
+            table("table", 0, n),
+            table("one", 6000, 16),
+            table("two", 7000, 16),
+        ]
+        .concat();
+        let (Some(walks), Some(picks)) = (
+            assemble("walk", &kernel("walk", 2, walk, &decls)),
+            assemble("pick", &kernel("pick", 2, pick, &decls)),
+        ) else {
+            return;
+        };
+        let at: Vec<u32> = (0..12).collect();
+        let sums: Vec<u32> = (at.iter())
+            .map(|&k| (0..k).fold(0u32, |s, i| s.wrapping_add(element(i))))
+            .collect();
+        let picked: Vec<u32> = (at.iter())
+            .map(|&t| element([6000, 7000, 0][t as usize % 3] + t))
+            .collect();
+        for stem in PROFILES {
+            let p = profile(stem).expect("profile");
+            for (bc, entry, want) in [(&walks, "walk", &sums), (&picks, "pick", &picked)] {
+                let what = format!("{stem} {entry}: {n} words");
+                let (a, plan, m) =
+                    compile_kept(bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+                link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+                assert_eq!(pushed(&plan), n == 5000, "{what}");
+                assert_eq!(&output(&plan, &m, at.len() as u32, &at), want, "{what}");
+            }
+        }
     }
 }
