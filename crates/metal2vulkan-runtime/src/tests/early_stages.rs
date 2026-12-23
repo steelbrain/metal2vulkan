@@ -243,7 +243,8 @@ mod on_device {
     /// The same read behind a draw of another state: the pass began with its vertex stage ahead, so
     /// its rendering ends once for the draw, in one of plain attachments and in a multisampled
     /// memoryless one that resolves. The next pass that starts with the same state begins with
-    /// every stage waiting, and its rendering ends for nothing.
+    /// every stage waiting, and its rendering ends for nothing; one that starts with another state
+    /// still runs ahead.
     #[test]
     fn every_device_ends_a_rendering_once_for_a_later_draw_that_reads_before_the_fragments() {
         let Some(library) = library(&engine_dir().join("var_reads.ll")) else {
@@ -310,6 +311,17 @@ mod on_device {
                     assert_eq!(ahead, ahead_expected, "{what}: its first barrier");
                     assert_eq!(interrupted, ended, "{what}: renderings ended for its draws");
                 }
+                // What that state remembers is its own: a pass that starts with another runs ahead.
+                let before = fragment_barriers(handle);
+                let cb = queue.command_buffer().expect("a command buffer");
+                long(name, &cb, &fresh, &long_state, None);
+                long(name, &cb, &seen[0], &long_state, None);
+                run(name, &cb);
+                assert_eq!(
+                    fragment_barriers(handle) - before,
+                    ahead_of(&device, 2),
+                    "{name}: {samples} samples: a pass that starts with another state"
+                );
             }
         });
     }
