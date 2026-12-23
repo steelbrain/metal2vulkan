@@ -168,9 +168,8 @@ woken it takes every job queued. The device memory of a texture's allocation of 
 plane's import goes from the reaper to the block-maker, so every free of device memory but a call's
 undo of what it made and did not use, and the teardown's, is the block-maker's, and a submission
 waits behind at most one. The reaper
-also lowers the compute pipeline states' variants an encoding call waits for (the
-emulated-SIMD-group and the partial-threadgroups ones), and makes the device's pipeline cache when
-it starts and writes it to the cache directory once pipeline creation is quiet. While an old
+also makes the device's pipeline cache when it starts, writes it to the cache directory once
+pipeline creation is quiet, and writes the lowerings handed to it there. While an old
 generation of the cache directory is removed, a thread of the store's own does it, and ends with
 the removal; the teardown waits for it. `Gauges::threads` holds the OS id of each of these threads while it runs, so a tool
 can tell the runtime's own work from the threads a driver starts for itself.
