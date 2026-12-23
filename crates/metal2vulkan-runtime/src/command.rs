@@ -1727,8 +1727,7 @@ impl CommandBuffer {
     /// on every device, but for a span longer than the host time from the earliest its kernel times
     /// let it begin to that completion, which no run between the two takes on the host's clock: its
     /// end is the completion. The uploads and copy-ins the runtime submits ahead of it are not in
-    /// it
-    /// ([`Metrics::runtime_command_buffer_gpu_nanos`](crate::Metrics::runtime_command_buffer_gpu_nanos)).
+    /// it ([`Metrics::runtime_command_buffers`](crate::Metrics::runtime_command_buffers)).
     /// 0 until it completes; for one that ended with an error, its run's end where the GPU ran it,
     /// and 0 where no timestamp was read, as [`gpu_start_time`](Self::gpu_start_time); its start
     /// time for one that writes no timestamp.
@@ -3804,7 +3803,7 @@ pub(crate) fn retire(
         }
         // Its stages are those of the times it reports, an error's included. One whose
         // submission was a copy-in it took counts no stages: the copy's GPU run is the runtime's
-        // own (`Metrics::runtime_command_buffer_gpu_nanos`), and its handlers wait for that run,
+        // own (`Metrics::runtime_command_buffers`), and its handlers wait for that run,
         // not for a GPU end of its own.
         let stages = (gpu_times.filter(|_| !gpu.copy_in_only))
             .map(|(start, end)| (state.times.kernel_end, start, end));

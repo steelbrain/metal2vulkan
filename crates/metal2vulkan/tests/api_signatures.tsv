@@ -1890,7 +1890,6 @@ field	metal2vulkan-runtime::Metrics.rows_content_nanos	pub rows_content_nanos: u
 field	metal2vulkan-runtime::Metrics.rows_contents	pub rows_contents: u64
 field	metal2vulkan-runtime::Metrics.rows_contents_unrun	pub rows_contents_unrun: u64
 field	metal2vulkan-runtime::Metrics.rows_dispatches	pub rows_dispatches: u64
-field	metal2vulkan-runtime::Metrics.runtime_command_buffer_gpu_nanos	pub runtime_command_buffer_gpu_nanos: u64
 field	metal2vulkan-runtime::Metrics.runtime_command_buffers	pub runtime_command_buffers: u64
 field	metal2vulkan-runtime::Metrics.sample_copies	pub sample_copies: u64
 field	metal2vulkan-runtime::Metrics.sample_interpolating_states	pub sample_interpolating_states: u64

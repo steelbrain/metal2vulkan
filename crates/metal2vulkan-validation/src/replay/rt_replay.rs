@@ -1236,7 +1236,6 @@ fn a_play_reports_the_runtime_s_command_buffer_stages() {
         "held_starts",
         "held_start_gap_nanos",
         "runtime_command_buffers",
-        "runtime_command_buffer_gpu_nanos",
         "untimed_command_buffers",
         "scheduled_to_gpu_start_behind_nanos",
         "gpu_end_to_handler_tail",

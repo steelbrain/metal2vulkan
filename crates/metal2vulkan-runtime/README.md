@@ -255,7 +255,7 @@ times, one that ended with an error included, but not one with nothing for
 the GPU whose submission is a Managed buffer's copy-in, which is the runtime's own GPU run), each
 beside its spans' sum in nanoseconds
 (`commit_to_scheduled_nanos` and the three like it); of scheduled to GPU start, the part under the
-GPU spans of other command buffers retired before it, the runtime's own included
+GPU spans of the program's other command buffers retired before it
 (`scheduled_to_gpu_start_behind_nanos`); GPU end to handlers split at the completion thread's six
 steps, for all and for those of 1,024 us or more (`gpu_end_to_handler_steps_nanos`,
 `gpu_end_to_handler_tail` and its steps); the clock
@@ -267,8 +267,7 @@ the same buckets); the groups a queue held without room that went once a complet
 end of the command buffers submitted before each to the start of its first, on their timestamps
 (`held_start_gap_nanos`); the command buffers scheduled while their queue held them for room,
 not yet in a group (`held_for_room`); the command buffers of the runtime's own it submitted, the uploads and
-the Managed buffers' copy-ins (`runtime_command_buffers`), and the GPU's time they ran, on
-timestamps of their own (`runtime_command_buffer_gpu_nanos`);
+the Managed buffers' copy-ins, which write no timestamps (`runtime_command_buffers`);
 the copies of textures over a buffer that no linear image holds are split by cause
 (`over_copies_pitch` and the rest, in Textures below), and their runs between one pair of barriers
 (`over_copy_batches`); such textures' images made (`textures_copied_over_made`), and those gone by
@@ -454,7 +453,7 @@ in its memory.
   reset only where one was recorded or where the first pool's reset releases memory. A submission's
   hand-overs of memory another API shares (its making's release, each part's acquire and release)
   record in one recorder for them all, taken at the first and reset once the submission
-  completes, each still a command buffer of its own with its own pair of timestamps. A recorder
+  completes, each still a command buffer of its own. A recorder
   whose work completed goes idle for the next. The device keeps at most 64 idle, and destroys one given back
   past them. While fewer than 48 idle recorders kept their pools' memory, the reset that idles
   one keeps its pool's memory and its table for its next use; past them the reset releases both,
@@ -5011,7 +5010,7 @@ same colour with the larger mantissas.
   queries are reset, and its parameter ring chunks, occlusion query pools and descriptor sets go
   back. A wait for its completion (`wait_until_completed`) returns after that, before the later
   ones' handlers begin. The runtime's own uploads and copy-ins of the round reset their command
-  pools and timestamp queries once the round's last handler and listener returned. Completed
+  pools once the round's last handler and listener returned. Completed
   handlers and listeners run on it, in
   turn, so a slow completed handler delays the later command buffers' retirement, status and
   handlers, in that order, and the held work their completions would send (above). A wait in one for what that thread has not yet done is `Refusal::WaitOnOwnThread`, and one
@@ -5110,10 +5109,8 @@ same colour with the larger mantissas.
   read (the device lost, out of memory, or ended before its work was submitted) has GPU times of 0.
   The runtime's own command buffers, which no Metal
   command buffer is (the uploads that lead a submission or go alone, and the Managed buffers'
-  copy-ins), take a pair each from the same pools, written as their first command and their
-  last, and read as they retire: `Metrics::runtime_command_buffers` counts them and
-  `Metrics::runtime_command_buffer_gpu_nanos` sums their spans, which no Metal command buffer's
-  GPU times hold.
+  copy-ins), write no timestamps, and no Metal command buffer's GPU times hold their run:
+  `Metrics::runtime_command_buffers` counts them.
 - `Event` and `SharedEvent` are timeline semaphores that count the event's signals: the k-th GPU
   signal submitted signals the semaphore to k, and the event keeps each pending signal's count
   with its Metal value, so every signal moves the semaphore by one however far Metal's value
@@ -5431,8 +5428,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   compute and blit work before its first render pass: one with no render pass reports
   `gpu_start_time` equal to its `gpu_end_time`, a length of zero, and one that dispatches before
   its first render pass reports a start after those dispatches. Its `gpu_end_time` is its
-  work's end. An upload or a copy-in holds no render pass, so there its span, in
-  `Metrics::runtime_command_buffer_gpu_nanos`, is 0. Measured on an M3 Max with Mesa 26.3.1, in Vulkan alone, around a 16 ms dispatch:
+  work's end. Measured on an M3 Max with Mesa 26.3.1, in Vulkan alone, around a 16 ms dispatch:
   two timestamps read one value with a pipeline barrier or a buffer fill between them too, 43-56
   µs apart with an empty render pass after the dispatch, and the end one came 51-213 µs before
   the host's calibration after its fence wait. Vulkan allows it: a timestamp may be latched at

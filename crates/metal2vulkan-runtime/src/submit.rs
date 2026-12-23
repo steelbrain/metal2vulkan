@@ -481,9 +481,6 @@ pub(crate) struct Upload {
     /// first, which a fill of an upload before it in the same submission may meet
     /// ([`order_fills`]).
     leading: Option<Vec<Filled>>,
-    /// Its pair of timestamp queries, its start written as it began and its end as it ends
-    /// ([`times::begin_own`]); None where it runs untimed.
-    stamps: Option<times::Pair>,
     /// The binary semaphores the submit info it heads waits for, each an exported surface's
     /// release point imported (`crate::release`, on Linux), destroyed once it retires
     /// ([`answer`](Self::answer)).
@@ -574,7 +571,7 @@ impl Upload {
     fn begin(core: &Core, number: u64) -> Result<Upload, Error> {
         let mut recorder = core.recorders.take(&core.device)?;
         match record::next_own(core, &mut recorder) {
-            Ok(command) => Ok(Upload::recording(core, number, command, Some(recorder))),
+            Ok(command) => Ok(Upload::recording(number, command, Some(recorder))),
             Err(error) => {
                 core.recorders.give_back(core, recorder);
                 Err(error)
@@ -583,13 +580,8 @@ impl Upload {
     }
 
     /// An upload for the calls before the commit numbered `number`, `command` recording, from
-    /// `recorder` where it is the upload's own, its start timestamp written.
-    fn recording(
-        core: &Core,
-        number: u64,
-        command: vk::CommandBuffer,
-        recorder: Option<Recorder>,
-    ) -> Upload {
+    /// `recorder` where it is the upload's own.
+    fn recording(number: u64, command: vk::CommandBuffer, recorder: Option<Recorder>) -> Upload {
         Upload {
             recorder,
             command,
@@ -608,15 +600,12 @@ impl Upload {
             restores: Vec::new(),
             filled: Vec::new(),
             leading: None,
-            stamps: times::begin_own(core, command),
             waits: Vec::new(),
         }
     }
 
-    /// Ends the upload's command buffer, its end timestamp the last command
-    /// ([`times::end_own`], [`record::end_own`]).
+    /// Ends the upload's command buffer ([`record::end_own`]).
     fn end(&self, core: &Core) -> Result<(), vk::Result> {
-        times::end_own(&core.device, self.command, self.stamps);
         record::end_own(core, self.command)
     }
 
@@ -627,7 +616,7 @@ impl Upload {
         match self.end(core) {
             Ok(()) => Ok(self),
             Err(result) => {
-                self.retire(core, times::OwnEnd::Unsent);
+                self.retire(core);
                 Err(Error::Vulkan {
                     call: "vkEndCommandBuffer",
                     result,
@@ -800,10 +789,9 @@ impl Upload {
     ///
     /// Its command buffer is the next of `hands`, the recorder of all of its submission's
     /// hand-overs, taken at the first of them: one command pool for them all, taken and reset
-    /// once a submission, each still a command buffer of its own with its own pair of
-    /// timestamps. The upload holds no recorder; the submission gives `hands` to its last upload
-    /// ([`submit`]). A command buffer whose recording failed stays spent in that pool until its
-    /// reset.
+    /// once a submission, each still a command buffer of its own. The upload holds no recorder;
+    /// the submission gives `hands` to its last upload ([`submit`]). A command buffer whose
+    /// recording failed stays spent in that pool until its reset.
     fn hand_over(
         core: &Core,
         handed: &[Handed],
@@ -826,7 +814,7 @@ impl Upload {
             None => core.recorders.take(&core.device)?,
         };
         let command = record::next_own(core, hands.insert(recorder))?;
-        let upload = Upload::recording(core, 0, command, None);
+        let upload = Upload::recording(0, command, None);
         let device = &core.device;
         let acquire = hand == Hand::Acquire;
         let mut barriers = 0;
@@ -3442,7 +3430,7 @@ pub(crate) fn run(core: Arc<Core>) {
             state.ended = true;
             drop(state);
             for upload in uploads {
-                upload.retire(&core, times::OwnEnd::Unsent);
+                upload.retire(&core);
             }
             core.done.end_all(&core, ended);
             state = work.lock();
@@ -3460,10 +3448,10 @@ pub(crate) fn run(core: Arc<Core>) {
             let captured = state.changes.clear();
             drop(state);
             for upload in uploads {
-                upload.retire(&core, times::OwnEnd::Unsent);
+                upload.retire(&core);
             }
             for copy_in in captured {
-                copy_in.retire(&core, times::OwnEnd::Unsent);
+                copy_in.retire(&core);
             }
             core.done.end_all(&core, ended);
             // The last command buffers this thread ends went to the completion thread first, so
@@ -3822,7 +3810,7 @@ fn submit(
         match upload.entries {
             0 => {
                 if let Some(earlier) = empty.replace(upload) {
-                    earlier.retire(core, times::OwnEnd::Unsent);
+                    earlier.retire(core);
                 }
             }
             _ => kept.push(upload),
@@ -3835,7 +3823,7 @@ fn submit(
             Err(loss) => ok = ok.and(Err(loss)),
         },
         (false, Some(upload)) => {
-            upload.retire(core, times::OwnEnd::Unsent);
+            upload.retire(core);
         }
         (false, None) => {}
     }
@@ -4557,37 +4545,21 @@ fn withdraw(
 }
 
 impl Upload {
-    /// Recycles the upload's recorder and gives up what it holds, and its pair of timestamp
-    /// queries, read where its submission completed (`end`, [`times::read_own`]): where it never
-    /// went. Answers its two timestamps where it completed and both read.
-    pub(crate) fn retire(self, core: &Core, end: times::OwnEnd) -> Option<(u64, u64)> {
-        let (read, recycle) = self.answer(core, end);
-        recycle.run(core);
-        read
+    /// Recycles the upload's recorder and gives up what it holds: where it never went.
+    pub(crate) fn retire(self, core: &Core) {
+        self.answer().run(core);
     }
 
-    /// Gives up what the upload holds and reads its pair of timestamp queries where its submission
-    /// completed (`end`, [`times::read_own`]): once its submission completed, or ended at a loss.
-    /// Answers its two timestamps where it completed and both read, and its recorder and pair,
-    /// which go back once the completion thread's round ran its handlers
+    /// Gives up what the upload holds, once its submission completed, or ended at a loss. Answers
+    /// its recorder, which goes back once the completion thread's round ran its handlers
     /// ([`Recycle`](crate::complete::Recycle)).
-    pub(crate) fn answer(
-        self,
-        core: &Core,
-        end: times::OwnEnd,
-    ) -> (Option<(u64, u64)>, crate::complete::Recycle) {
+    pub(crate) fn answer(self) -> crate::complete::Recycle {
         let Upload {
-            recorder,
-            stamps,
-            waits,
-            ..
+            recorder, waits, ..
         } = self;
-        let (read, stamps) = times::read_own(core, stamps, end);
-        let recycle = crate::complete::Recycle {
+        crate::complete::Recycle {
             recorder,
-            stamps,
             semaphores: waits,
-        };
-        (read, recycle)
+        }
     }
 }

@@ -6,9 +6,7 @@
 //! begin; its last segment writes the second as its last command, after the copies back of the
 //! images its commands wrote and its end barrier, so the pair spans all the GPU work done for it.
 //! One that finds no pair runs untimed. The runtime's own command buffers, which no Metal command
-//! buffer is (the uploads and the Managed buffers' copy-ins), take a pair each too, written first
-//! and last ([`begin_own`], [`end_own`]), and their spans are summed as they retire
-//! (`Metrics::runtime_command_buffer_gpu_nanos`).
+//! buffer is (the uploads and the Managed buffers' copy-ins), take none.
 //! The GPU times are the two timestamps placed on the host clock by the device's last pairing of a
 //! GPU tick with a host time ([`Calibration`]), the pairing moved earlier where it would place a
 //! command buffer's end after the host time the completion thread saw it complete, and later where
@@ -179,9 +177,6 @@ impl Ticks {
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Stamped {
-    /// Whether the pair is the runtime's own command buffer's (an upload or a Managed buffer's
-    /// copy-in) rather than a Metal command buffer's.
-    pub(crate) own: bool,
     pub(crate) start: u64,
     pub(crate) end: u64,
 }
@@ -364,23 +359,20 @@ impl Calibration {
         (start, (start + span).min(seen.max(start)))
     }
 
-    /// The host time of timestamp `tick` by this calibration as it stands, which moves nothing:
-    /// for the spans of the runtime's own command buffers ([`Spans`]). To the nearest whole
-    /// nanosecond.
+    /// The host time of timestamp `tick` by this calibration as it stands, which moves nothing. To
+    /// the nearest whole nanosecond.
     pub(crate) fn at(&self, ticks: &Ticks, tick: u64) -> u64 {
         (self.host as f64 + ticks.nanos(self.tick, tick)).round() as u64
     }
 }
 
 /// How many of the latest GPU spans the completion thread keeps ([`Spans`]): more than the
-/// command buffers, uploads and copy-ins of a queue's three submissions in flight at sixteen
-/// command buffers each.
+/// command buffers of a queue's three submissions in flight at sixteen each.
 pub(crate) const SPANS_KEPT: usize = 128;
 
 /// The completion thread's latest GPU spans on the host clock, of the command buffers it retired
-/// with both timestamps, the program's and the runtime's own, those that meet merged into one: in
-/// order, apart from each other, the latest [`SPANS_KEPT`] of them, in one allocation made with
-/// it.
+/// with both timestamps, those that meet merged into one: in order, apart from each other, the
+/// latest [`SPANS_KEPT`] of them, in one allocation made with it.
 pub(crate) struct Spans(VecDeque<(u64, u64)>);
 
 impl Spans {
@@ -605,72 +597,6 @@ pub(crate) fn write_end(
             first + 1,
         )
     };
-}
-
-/// Takes the pair of one of the runtime's own command buffers, which no Metal command buffer is
-/// (an upload or a Managed buffer's copy-in), and writes its start into `command`, which has just
-/// begun recording: None, counted (`Metrics::untimed_command_buffers`), where every pair is taken
-/// and the device makes no new pool.
-pub(crate) fn begin_own(core: &Core, command: vk::CommandBuffer) -> Option<Pair> {
-    let pair = core.stamps.take(&core.device, &core.counters);
-    match pair {
-        Some(pair) => write_start(&core.device, command, pair.pool, pair.first),
-        None => core.counters.count(Metric::UntimedCommandBuffers),
-    }
-    pair
-}
-
-/// Writes the end of `pair` ([`begin_own`]) into `command`: its last command, after its last
-/// barrier, so the pair spans every command of it.
-pub(crate) fn end_own(device: &ash::Device, command: vk::CommandBuffer, pair: Option<Pair>) {
-    if let Some(pair) = pair {
-        write_end(device, command, pair.pool, pair.first);
-    }
-}
-
-/// How one of the runtime's own command buffers retires.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum OwnEnd {
-    /// It never went to `vkQueueSubmit2`: its queries are still reset.
-    Unsent,
-    /// Its submission completed.
-    Completed,
-    /// Its submission was in flight at a loss, the device now idle: nothing of it is read.
-    Lost,
-}
-
-/// A retired command buffer's pair ([`begin_own`]), with how many of its queries its recycling
-/// resets ([`recycle`]).
-pub(crate) type Spent = (Pair, u32);
-
-/// Reads `pair` ([`begin_own`]) as its command buffer retires (`end`). Where it completed, its
-/// span is added to `Metrics::runtime_command_buffer_gpu_nanos` where both timestamps read, and one
-/// that reads as not available is counted ([`Pair::times`]). Answers the two timestamps where it
-/// completed and both read, for the completion thread's spans ([`Spans`]), and the pair with how
-/// many of its queries its recycling resets ([`recycle`]): both where it was submitted, none where
-/// not.
-pub(crate) fn read_own(
-    core: &Core,
-    pair: Option<Pair>,
-    end: OwnEnd,
-) -> (Option<(u64, u64)>, Option<Spent>) {
-    let Some(pair) = pair else {
-        return (None, None);
-    };
-    let mut read = None;
-    if end == OwnEnd::Completed {
-        // SAFETY: the pair's pool is the device's, and only its recycling resets its two queries,
-        // after this read.
-        read = unsafe { pair.times(&core.device, &core.counters) };
-        if let Some((start, stop)) = read {
-            (core.counters).runtime_command_buffer_ran(core.ticks.span(start, stop));
-        }
-    }
-    let count = match end {
-        OwnEnd::Unsent => 0,
-        OwnEnd::Completed | OwnEnd::Lost => 2,
-    };
-    (read, Some((pair, count)))
 }
 
 /// Gives back `pair`, the first `count` of its queries reset first ([`reset`]): a retired command

@@ -1190,7 +1190,9 @@ mod on_device {
     /// copy, the copy-in of the range `didModifyRange:` named: two, or one on a device of unified
     /// memory. Then a `get_bytes` of the texture, whose upload goes alone, counts one more. None of
     /// them takes a pair of timestamps: beside them the device carves the one pair of the command
-    /// buffer they go with, which the later one takes again.
+    /// buffer they go with, which the later one takes again. Each of the two holds only a blit
+    /// encoder's commands and reports its own GPU times: a start that is not zero, no earlier than
+    /// its commit, and an end no earlier than its start.
     #[test]
     fn every_device_counts_its_own_command_buffers_and_times_none() {
         use crate::tests::managed::on_device::new_managed;
@@ -1212,6 +1214,19 @@ mod on_device {
                     counters.metrics().runtime_command_buffers,
                     device.core().stamps.carved(),
                 )
+            };
+            // The GPU times of a command buffer of blits alone, which the consumer reads.
+            let timed = |what: &str, command_buffer: &CommandBuffer| {
+                let committed = command_buffer.kernel_start_time();
+                let (start, end) = (
+                    command_buffer.gpu_start_time(),
+                    command_buffer.gpu_end_time(),
+                );
+                println!("own command buffers: {name}: {what}: GPU times {start} {end}");
+                assert!(
+                    0 < committed && committed <= start && start <= end,
+                    "{name}: {what}: GPU times {start} {end}, committed at {committed}"
+                );
             };
             let before = own();
 
@@ -1243,6 +1258,7 @@ mod on_device {
                 1,
                 "{name}: the pairs of timestamps carved, the command buffer's alone"
             );
+            timed("the blits beside the upload", &command_buffer);
 
             let mut bytes = vec![0u8; (side * side * 4) as usize];
             (texture.get_bytes(&mut bytes, u64::from(side * 4), 0, whole(side), 0, 0))
@@ -1262,6 +1278,7 @@ mod on_device {
             println!("own command buffers: {name}: the flush {committed:?} -> {flushed:?}");
             assert_eq!(flushed.0 - committed.0, 1, "{name}: the upload alone");
             assert_eq!(flushed.1, committed.1, "{name}: no pair for it");
+            timed("the blits after it", &after);
             drop((command_buffer, after, queue, texture, managed, out));
             (device.release_block(out_block)).unwrap_or_else(|error| panic!("{name}: {error}"));
             (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));

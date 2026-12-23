@@ -354,8 +354,7 @@ mod on_device {
                 ended(name, what, &command_buffer, fails);
                 let handled = lock(&handled).expect("its completed handler ran");
                 let stamped = lock(&core.stamped).clone();
-                let pairs: Vec<_> = stamped.iter().filter(|pair| !pair.own).collect();
-                let [pair] = pairs.as_slice() else {
+                let [pair] = stamped.as_slice() else {
                     panic!("{name}: {what}: its one pair of timestamps read: {stamped:?}");
                 };
                 let (start, end) = (
@@ -425,7 +424,7 @@ mod on_device {
             assert_eq!(submissions, 0, "{name}: it took no submission");
             let stamped = lock(&core.stamped).clone();
             assert!(
-                stamped.iter().all(|pair| pair.own),
+                stamped.is_empty(),
                 "{name}: it had no timestamp read: {stamped:?}"
             );
             let (start, end) = (failed.gpu_start_time(), failed.gpu_end_time());

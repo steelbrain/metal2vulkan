@@ -3836,10 +3836,6 @@ impl Backend for NewRuntime {
             ("held_starts", metrics.held_starts),
             ("held_start_gap_nanos", metrics.held_start_gap_nanos),
             ("runtime_command_buffers", metrics.runtime_command_buffers),
-            (
-                "runtime_command_buffer_gpu_nanos",
-                metrics.runtime_command_buffer_gpu_nanos,
-            ),
             ("waits_behind_counter", metrics.waits_behind_counter),
             ("external_acquires", metrics.external_acquires),
             ("external_releases", metrics.external_releases),

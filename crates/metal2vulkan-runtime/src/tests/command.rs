@@ -2088,7 +2088,6 @@ pub(crate) mod on_device {
             );
             // The two timestamps of each command buffer with commands, in retirement order.
             let mut spans = (lock(&core.stamped).iter())
-                .filter(|pair| !pair.own)
                 .map(|pair| core.ticks.span(pair.start, pair.end))
                 .collect::<Vec<_>>()
                 .into_iter();
@@ -2190,8 +2189,7 @@ pub(crate) mod on_device {
                 "{name}: kernel {kernel_start}..{kernel_end}, GPU {start}..{end}, handler {at}"
             );
             let stamped = lock(&core.stamped).clone();
-            let pairs: Vec<_> = stamped.iter().filter(|pair| !pair.own).collect();
-            let [pair] = pairs.as_slice() else {
+            let [pair] = stamped.as_slice() else {
                 panic!("{name}: one command buffer's pair of timestamps: {stamped:?}");
             };
             assert_eq!(end - start, core.ticks.span(pair.start, pair.end), "{name}");
@@ -2246,7 +2244,6 @@ pub(crate) mod on_device {
             }
             let ends = lock(&ends).clone();
             let spans: Vec<u64> = (lock(&core.stamped).iter())
-                .filter(|pair| !pair.own)
                 .map(|pair| core.ticks.span(pair.start, pair.end))
                 .collect();
             assert_eq!(
@@ -2329,10 +2326,7 @@ pub(crate) mod on_device {
                 finished(name, command_buffer);
             }
             assert_eq!(pairings() - paired, 1, "{name}: one round, one pairing");
-            let pairs: Vec<_> = (lock(&core.stamped).iter())
-                .filter(|pair| !pair.own)
-                .copied()
-                .collect();
+            let pairs = lock(&core.stamped).clone();
             let placed: Vec<(u64, u64)> = (round.iter())
                 .map(|cb| (cb.gpu_start_time(), cb.gpu_end_time()))
                 .collect();
@@ -2401,7 +2395,6 @@ pub(crate) mod on_device {
             }
             let ends = lock(&ends).clone();
             let spans: Vec<u64> = (lock(&core.stamped).iter())
-                .filter(|pair| !pair.own)
                 .map(|pair| core.ticks.span(pair.start, pair.end))
                 .collect();
             assert_eq!(
@@ -4229,8 +4222,7 @@ pub(crate) mod on_device {
                 }
                 // The last three command buffers retired with timestamps: the ended one has none.
                 let core = device.core();
-                let stamped = lock(&core.stamped).clone();
-                let pairs: Vec<_> = stamped.into_iter().filter(|pair| !pair.own).collect();
+                let pairs = lock(&core.stamped).clone();
                 let pairs = &pairs[pairs.len() - times.len()..];
                 for (pair, &(start, end)) in pairs.iter().zip(&times) {
                     let span = core.ticks.span(pair.start, pair.end);

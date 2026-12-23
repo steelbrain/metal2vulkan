@@ -42,7 +42,7 @@ use crate::fault::{self, FaultRange, LossTiming, Timed};
 use crate::queue::QueueInner;
 use crate::record::Recorder;
 use crate::submit::{Ended, Finished, Unsignalled, Upload};
-use crate::times::{self, Calibration, OwnEnd, Spans, Spent};
+use crate::times::{self, Calibration, Spans};
 use ash::vk;
 use std::collections::VecDeque;
 use std::sync::atomic::{fence, AtomicU64, Ordering};
@@ -163,8 +163,6 @@ struct Retiree {
     /// before it, at a value of its own, feeds its queue's expected run only as that value
     /// retires, as it would with one signal for the group ([`Completion::expects`]).
     last: u64,
-    /// In flight at a loss ([`Retiree::lost`]): nothing of it is read.
-    lost: bool,
     item: Item,
 }
 
@@ -565,7 +563,6 @@ impl Done {
                 value,
                 held,
                 last,
-                lost: false,
                 item: Item::Part,
             });
         }
@@ -574,7 +571,6 @@ impl Done {
                 value,
                 held,
                 last,
-                lost: false,
                 item: Item::Upload(Box::new(upload)),
             });
         }
@@ -583,7 +579,6 @@ impl Done {
                 value,
                 held,
                 last,
-                lost: false,
                 item: Item::CopyIn(copy_in),
             });
         }
@@ -604,7 +599,6 @@ impl Done {
                     value,
                     held,
                     last,
-                    lost: false,
                     item: Item::Command {
                         cb,
                         gpu,
@@ -644,7 +638,6 @@ impl Done {
                 value,
                 held: None,
                 last: value,
-                lost: false,
                 item: Item::Command {
                     cb,
                     gpu,
@@ -738,14 +731,11 @@ impl DoneState {
 
 /// What an upload's or a copy-in's retirement gives back once its round's handlers and listeners
 /// returned ([`run`](Self::run)), so no handler waits for it: its recorder, whose command pool is
-/// reset (`vkResetCommandPool`), and its pair of timestamp queries, the queries its submission
-/// wrote reset first (`vkResetQueryPool`). A command buffer gives back what it used once its own
-/// handlers returned, before its wait returns (`command::retire`).
+/// reset (`vkResetCommandPool`). A command buffer gives back what it used once its own handlers
+/// returned, before its wait returns (`command::retire`).
 #[derive(Default)]
 pub(crate) struct Recycle {
     pub(crate) recorder: Option<Recorder>,
-    /// The pair, with how many of its queries are reset ([`times::recycle`]).
-    pub(crate) stamps: Option<Spent>,
     /// An upload's semaphores of release points, whose waits completed or were never submitted
     /// (`crate::release`), destroyed.
     pub(crate) semaphores: Vec<vk::Semaphore>,
@@ -757,9 +747,6 @@ impl Recycle {
         if let Some(recorder) = self.recorder {
             core.recorders.give_back(core, recorder);
         }
-        if let Some((pair, count)) = self.stamps {
-            times::recycle(core, pair, count);
-        }
         for semaphore in self.semaphores {
             // SAFETY: the upload that waited for it retired: its wait completed, or its
             // submission never went.
@@ -769,26 +756,20 @@ impl Recycle {
 }
 
 impl Retiree {
-    /// Retires it, a command buffer by its `completion`; an upload or a copy-in with its
-    /// timestamps read where it completed (`times::read_own`), which it answers where both
-    /// read. Answers too what it gives back once the round's handlers returned.
-    fn retire(self, core: &Core, completion: Completion<'_>) -> (Option<(u64, u64)>, Recycle) {
+    /// Retires it, a command buffer by its `completion`. Answers what it gives back once the
+    /// round's handlers returned.
+    fn retire(self, core: &Core, completion: Completion<'_>) -> Recycle {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         core.done.enter(format!(
-            "retiring {} of progress {}{}",
+            "retiring {} of progress {}",
             match self.item {
                 Item::Command { .. } => "a command buffer",
                 Item::Upload(_) => "an upload",
                 Item::CopyIn(_) => "a copy-in",
                 Item::Part => "a command buffer's part",
             },
-            self.value,
-            if self.lost { ", lost" } else { "" }
+            self.value
         ));
-        let end = match self.lost {
-            true => OwnEnd::Lost,
-            false => OwnEnd::Completed,
-        };
         match self.item {
             Item::Command {
                 cb,
@@ -798,11 +779,11 @@ impl Retiree {
                 written,
             } => {
                 command::retire(core, cb, gpu, handlers, error, written, completion);
-                (None, Recycle::default())
+                Recycle::default()
             }
-            Item::Upload(upload) => upload.answer(core, end),
-            Item::CopyIn(copy_in) => copy_in.answer(core, end),
-            Item::Part => (None, Recycle::default()),
+            Item::Upload(upload) => upload.answer(),
+            Item::CopyIn(copy_in) => copy_in.answer(),
+            Item::Part => Recycle::default(),
         }
     }
 
@@ -854,9 +835,8 @@ impl Retiree {
         )
     }
 
-    /// In flight at a loss.
+    /// In flight at a loss: a command buffer ends with it, so nothing of it is read.
     fn lost(mut self) -> Retiree {
-        self.lost = true;
         if let Item::Command { error, .. } = &mut self.item {
             error.get_or_insert(CommandBufferError::DeviceLost { in_flight: true });
         }
@@ -1216,8 +1196,7 @@ pub(crate) fn run(core: Arc<Core>) {
             for (retiree, stamps) in retire.into_iter().zip(stamps) {
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 if let Some((start, end)) = stamps {
-                    let own = false;
-                    lock(&core.stamped).push(times::Stamped { own, start, end });
+                    lock(&core.stamped).push(times::Stamped { start, end });
                 }
                 if let Some((start, end)) = stamps {
                     // Retirees come in submission order: the first of a held group's command
@@ -1255,27 +1234,9 @@ pub(crate) fn run(core: Arc<Core>) {
                     spans: &spans,
                     expects: !early,
                 };
-                // Its GPU span joins those the later ones' spans lie under: a command buffer's as
-                // placed, an upload's or a copy-in's by the calibration as it stands.
-                let (own, recycle) = retiree.retire(&core, completion);
-                recycles.push(recycle);
-                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                if let Some((start, end)) = own {
-                    lock(&core.stamped).push(times::Stamped {
-                        own: true,
-                        start,
-                        end,
-                    });
-                }
-                let own = own
-                    .zip(calibration.as_ref())
-                    .map(|((start, end), calibration)| {
-                        (
-                            calibration.at(&core.ticks, start),
-                            calibration.at(&core.ticks, end),
-                        )
-                    });
-                if let Some(span) = own.or(times) {
+                recycles.push(retiree.retire(&core, completion));
+                // A command buffer's GPU span joins those the later ones' spans lie under.
+                if let Some(span) = times {
                     spans.push(span);
                 }
             }
@@ -1296,8 +1257,7 @@ pub(crate) fn run(core: Arc<Core>) {
             done.enter("dropping the round's fired events".to_owned());
             drop(fired);
             // What the round's uploads and copy-ins used goes back once its handlers and listeners
-            // returned, so none of them waited for it: their command pools and timestamp queries
-            // reset.
+            // returned, so none of them waited for it: their command pools reset.
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             done.enter(format!("recycling {} retirees", recycles.len()));
             for recycle in recycles {

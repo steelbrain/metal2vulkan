@@ -73,7 +73,6 @@ use crate::memory::Block;
 use crate::over::{self, Back, ManagedOvers};
 use crate::record::{self, Reach, Recorder};
 use crate::texture::{Image, OverCopy, TextureInner, TextureObject};
-use crate::times;
 use ash::vk;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Weak};
@@ -393,9 +392,6 @@ pub(crate) struct CopyIn {
     pub(crate) command: vk::CommandBuffer,
     pub(crate) modified: Vec<Modified>,
     pub(crate) images: Vec<Arc<Image>>,
-    /// Its pair of timestamp queries, its start written first and its end last
-    /// ([`times::begin_own`]); None where it runs untimed.
-    pub(crate) stamps: Option<times::Pair>,
 }
 
 impl CopyIn {
@@ -426,37 +422,19 @@ impl CopyIn {
         })
     }
 
-    /// Gives its recorder back and drops what it holds, and its pair of timestamp queries
-    /// ([`times::read_own`]): where it never went.
-    pub(crate) fn retire(self, core: &Core, end: times::OwnEnd) {
-        let (_, recycle) = self.answer(core, end);
-        recycle.run(core);
+    /// Gives its recorder back and drops what it holds: where it never went.
+    pub(crate) fn retire(self, core: &Core) {
+        self.answer().run(core);
     }
 
-    /// Drops what it holds and reads its pair of timestamp queries where its submission completed
-    /// (`end`, [`times::read_own`]): once what took it retired, or ended at a loss. Answers its two
-    /// timestamps where it completed and both read, and its recorder and pair, which go back once
-    /// the completion thread's round ran its handlers ([`Recycle`](crate::complete::Recycle)).
-    pub(crate) fn answer(
-        self,
-        core: &Core,
-        end: times::OwnEnd,
-    ) -> (Option<(u64, u64)>, crate::complete::Recycle) {
-        let CopyIn {
-            recorder,
-            modified,
-            images,
-            stamps,
-            ..
-        } = self;
-        let (read, stamps) = times::read_own(core, stamps, end);
-        drop((modified, images));
-        let recycle = crate::complete::Recycle {
-            recorder: Some(recorder),
-            stamps,
+    /// Drops what it holds, once what took it retired, or ended at a loss. Answers its recorder,
+    /// which goes back once the completion thread's round ran its handlers
+    /// ([`Recycle`](crate::complete::Recycle)).
+    pub(crate) fn answer(self) -> crate::complete::Recycle {
+        crate::complete::Recycle {
+            recorder: Some(self.recorder),
             semaphores: Vec::new(),
-        };
-        (read, recycle)
+        }
     }
 }
 
@@ -466,8 +444,7 @@ impl CopyIn {
 /// ranges in images of their own take, or a barrier that makes the copies visible to every later
 /// command. It begins with no barrier of its own: the one ending each earlier command buffer on the
 /// queue, the upload that leads its submission among them, with the copies back owed ahead of it
-/// ([`CopyIn::backs`]), puts every earlier command first (`record::end`). Its timestamps are its
-/// first command and its last ([`times::begin_own`]).
+/// ([`CopyIn::backs`]), puts every earlier command first (`record::end`).
 ///
 /// Err: [`Error::Vulkan`] where a command pool or buffer cannot be made or ended, with `named`
 /// given back, boxed, as it is made only on a failure.
@@ -488,7 +465,6 @@ pub(crate) fn copy_in(
             return Err(Box::new((error, named)));
         }
     };
-    let stamps = times::begin_own(core, command);
     let into = copies_in(&named, number);
     let into_copies: Vec<OverCopy> = into.iter().map(|(copy, _)| *copy).collect();
     // SAFETY: the command buffer is recording, and only this thread has it; the consumers'
@@ -525,12 +501,8 @@ pub(crate) fn copy_in(
             }
         }
     }
-    times::end_own(device, command, stamps);
     // SAFETY: the command buffer is recording, and only this thread has it.
     if let Err(result) = unsafe { device.end_command_buffer(command) } {
-        if let Some(pair) = stamps {
-            times::recycle(core, pair, 0);
-        }
         core.recorders.give_back(core, recorder);
         let error = Error::Vulkan {
             call: "vkEndCommandBuffer",
@@ -543,7 +515,6 @@ pub(crate) fn copy_in(
         command,
         modified: named,
         images: into.into_iter().map(|(_, image)| image).collect(),
-        stamps,
     })
 }
 

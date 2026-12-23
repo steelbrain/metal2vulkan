@@ -5,34 +5,26 @@
 
 use crate::times::{Stamped, Ticks};
 
-/// Whether the pair of `later`, a command buffer, starts at or after that of `earlier`, a copy-in
-/// or another command buffer, ends, on the GPU's counter and across its wrap ([`Ticks::nanos`]):
-/// equal stamps count as after.
+/// Whether the pair of `later`, a command buffer, starts at or after that of `earlier`, another
+/// one, ends, on the GPU's counter and across its wrap ([`Ticks::nanos`]): equal stamps count as
+/// after.
 pub(crate) fn starts_after(ticks: &Ticks, earlier: Stamped, later: Stamped) -> bool {
     ticks.nanos(earlier.end, later.start) >= 0.0
 }
 
-/// [`starts_after`] holds for a start after the copy-in's end, at it, and past the counter's wrap,
-/// and fails for a start before it, the case the device test exists to catch.
+/// [`starts_after`] holds for a start after the earlier one's end, at it, and past the counter's
+/// wrap, and fails for a start before it, the case the device test exists to catch.
 #[test]
-fn a_start_before_the_copy_in_s_end_fails_the_ordering() {
+fn a_start_before_the_earlier_end_fails_the_ordering() {
     let ticks = Ticks::new(52.083_332, 36);
     let top = (1u64 << 36) - 1;
-    let pair = |own, start, end| Stamped { own, start, end };
-    let copy_in = pair(true, 900, 1000);
-    assert!(starts_after(&ticks, copy_in, pair(false, 1053, 1100)));
-    assert!(starts_after(&ticks, copy_in, pair(false, 1000, 1100)));
-    assert!(!starts_after(&ticks, copy_in, pair(false, 999, 1100)));
-    assert!(starts_after(
-        &ticks,
-        pair(true, top - 20, top - 10),
-        pair(false, 5, 9)
-    ));
-    assert!(!starts_after(
-        &ticks,
-        pair(true, 0, 5),
-        pair(false, top - 10, top - 5)
-    ));
+    let pair = |start, end| Stamped { start, end };
+    let earlier = pair(900, 1000);
+    assert!(starts_after(&ticks, earlier, pair(1053, 1100)));
+    assert!(starts_after(&ticks, earlier, pair(1000, 1100)));
+    assert!(!starts_after(&ticks, earlier, pair(999, 1100)));
+    assert!(starts_after(&ticks, pair(top - 20, top - 10), pair(5, 9)));
+    assert!(!starts_after(&ticks, pair(0, 5), pair(top - 10, top - 5)));
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -63,6 +55,10 @@ pub(crate) mod on_device {
     /// The bytes of the Managed range named ahead of the short command buffer: 256 MiB, which a
     /// Thunderbolt link copies in about 130 ms.
     const NAMED: u64 = 256 << 20;
+
+    /// Nanoseconds a copy of [`NAMED`] bytes takes at least: 268 GB each second, more than a
+    /// device's link or a unified device's memory copies.
+    const LEAST_COPY: u64 = 1_000_000;
 
     /// A Private buffer of [`WORDS`] words.
     pub(crate) fn words(device: &Device) -> Buffer {
@@ -124,13 +120,12 @@ pub(crate) mod on_device {
 
     /// A Managed buffer's copy-in is outside the GPU span of the command buffer it goes ahead of:
     /// a command buffer of one small dispatch over a Managed buffer whose [`NAMED`] bytes were
-    /// named before its commit starts, on the GPU's own counter, at or after its copy-in ends
-    /// ([`starts_after`](super::starts_after), over the pairs the completion thread read,
-    /// `Core::stamped`). A start written before the copy-in ends puts the upload inside it. The
-    /// spans' lengths are not compared: beside other work on the GPU a short command buffer's span
-    /// stretches past its copy-in's while its start stays after the copy-in's end. Equal stamps
-    /// pass, as a driver that samples at encoder boundaries gives them (the runtime README's known
-    /// gaps, "Mesa's Apple-GPU driver"). Only where the Managed buffer has a device copy.
+    /// named before its commit starts at least [`LEAST_COPY`] after the host time its submission
+    /// was made (its kernel end), the copy lying between the two. A start written before the
+    /// copy-in puts the copy inside the span and lies next to the kernel end. The span's length is
+    /// printed and not compared: beside other work on the GPU a short command buffer's span
+    /// stretches past its copy-in's while its start stays after the copy-in's end. Only where the
+    /// Managed buffer has a device copy.
     #[test]
     fn every_device_leaves_a_copy_in_out_of_the_gpu_span_it_goes_ahead_of() {
         each_device_in_both_forms(Label::CopyInOutsideTheSpan, |name, _, device| {
@@ -138,7 +133,6 @@ pub(crate) mod on_device {
                 println!("copy-in outside the span: {name}: unified, no copy-in");
                 return;
             }
-            let core = device.core();
             let cpu = (device.take_block(MemoryClass::Shared, NAMED))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let managed = (new_managed(&device, cpu.id, 0, NAMED, 0))
@@ -149,30 +143,22 @@ pub(crate) mod on_device {
             let warm = long(&queue, &state, &managed, 1, 64);
             warm.commit().expect("a commit");
             finished(name, &warm);
-            lock(&core.stamped).clear();
             (managed.did_modify_range(0, NAMED)).unwrap_or_else(|error| panic!("{name}: {error}"));
             let short = long(&queue, &state, &managed, 1, 64);
             short.commit().expect("a commit");
             finished(name, &short);
             assert_eq!(short.error(), None, "{name}");
-            let pairs = lock(&core.stamped).clone();
-            assert_eq!(
-                pairs.iter().map(|pair| pair.own).collect::<Vec<_>>(),
-                [true, false],
-                "{name}: the copy-in's pair, then the command buffer's, both read: {pairs:?}"
-            );
-            let (copy_in, command_buffer) = (pairs[0], pairs[1]);
-            let after = core.ticks.nanos(copy_in.end, command_buffer.start);
+            let after = (short.gpu_start_time()).saturating_sub(short.kernel_end_time());
             println!(
-                "copy-in outside the span: {name}: copy-in {} us, command buffer {} us, its start \
-                 {after} ns after the copy-in's end ({pairs:?})",
-                core.ticks.span(copy_in.start, copy_in.end) / 1000,
-                core.ticks.span(command_buffer.start, command_buffer.end) / 1000,
+                "copy-in outside the span: {name}: command buffer {} us, its start {} us after \
+                 its kernel end, the copy-in between them",
+                (short.gpu_end_time() - short.gpu_start_time()) / 1000,
+                after / 1000,
             );
             assert!(
-                super::starts_after(&core.ticks, copy_in, command_buffer),
-                "{name}: the command buffer starts {} ns before its copy-in ends",
-                -after
+                after >= LEAST_COPY,
+                "{name}: the command buffer starts {after} ns after its kernel end, less than its \
+                 copy-in of {NAMED} bytes takes"
             );
             drop((warm, short, managed, queue));
             (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -199,8 +185,7 @@ pub(crate) mod on_device {
             finished(name, &first);
             finished(name, &second);
             let core = device.core();
-            let stamped = lock(&core.stamped).clone();
-            let pairs: Vec<_> = stamped.into_iter().filter(|pair| !pair.own).collect();
+            let pairs = lock(&core.stamped).clone();
             let &[.., earlier, later] = pairs.as_slice() else {
                 panic!("{name}: two command buffers' timestamps: {pairs:?}");
             };
