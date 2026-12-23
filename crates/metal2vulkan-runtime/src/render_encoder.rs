@@ -190,6 +190,7 @@ use crate::render::{
 use crate::ring::Placed;
 use crate::sampler::SamplerState;
 use crate::shadow::{self, Area, Copied, Held, Planned};
+use crate::tables::{Bound, Tables};
 use crate::texture::{live_padded_plane, TexelBytes, Texture, TextureInner, TextureObject};
 use crate::unordered::{Early, Unordered};
 use crate::visibility::Results;
@@ -737,273 +738,6 @@ fn update_offset(bound: &mut u64, offset: u64, dirty: &mut u32, slot: usize) {
     if *bound != offset {
         *bound = offset;
         *dirty |= 1 << slot;
-    }
-}
-
-/// What a buffer slot holds. A binding carries the stride its call bound it with, the
-/// `attributeStride` (0 for a plain bind, as plain Metal reads a vertex layout of
-/// `MTLBufferLayoutStrideDynamic` bound so), which such a layout at the slot fetches at.
-#[derive(Clone, Default)]
-pub(crate) enum Bound {
-    #[default]
-    Empty,
-    Buffer {
-        buffer: Lent<Buffer>,
-        offset: u64,
-        stride: u64,
-    },
-    /// A `set_*_bytes` copy in the parameter ring, its length, and its stride.
-    Bytes(Placed, u32, u64),
-}
-
-/// One function's argument tables: their objects borrowed from what the command buffer keeps
-/// (`crate::kept`). A binding only replaces a slot.
-pub(crate) struct Tables {
-    pub(crate) buffers: [Bound; BUFFER_SLOTS as usize],
-    pub(crate) textures: [Option<Lent<Texture>>; TEXTURE_SLOTS as usize],
-    pub(crate) samplers: [Option<Lent<SamplerState>>; SAMPLER_SLOTS as usize],
-    /// The slots of each kind that may hold something, bit `i` slot `i`: every slot a binding
-    /// filled since the last [`clear`](Self::clear), one unbound since among them.
-    filled: Filled,
-    /// The textures bound that are over a buffer in an image of their own (`crate::over`).
-    pub(crate) copied: u32,
-    /// The textures bound whose images a draw that samples them moves from home first
-    /// (`crate::away`).
-    samples_away: u32,
-    /// The texture slots that hold a texture of `Memoryless` storage, bit `i` slot `i`: a draw
-    /// whose function uses one fails its command buffer, as plain Metal's does.
-    pub(crate) memoryless: u128,
-    /// The texture slots that hold a texture a draw may have to ask more of than its ID, bit `i`
-    /// slot `i`: one not known plain ([`TextureObject::plain`]), or of an image the encoder's pass
-    /// renders. A new kind of texture is one until its maker says otherwise.
-    odd: u128,
-}
-
-/// The slots of a function's [`Tables`] that may hold something.
-#[derive(Clone, Copy, Default)]
-struct Filled {
-    buffers: u32,
-    textures: u128,
-    samplers: u16,
-}
-
-const _: () =
-    assert!(BUFFER_SLOTS <= u32::BITS && TEXTURE_SLOTS <= u128::BITS && SAMPLER_SLOTS <= u16::BITS);
-
-impl Default for Tables {
-    /// Tables that bind nothing.
-    fn default() -> Tables {
-        Tables {
-            buffers: [const { Bound::Empty }; BUFFER_SLOTS as usize],
-            textures: [const { None }; TEXTURE_SLOTS as usize],
-            samplers: [const { None }; SAMPLER_SLOTS as usize],
-            filled: Filled::default(),
-            copied: 0,
-            samples_away: 0,
-            memoryless: 0,
-            odd: 0,
-        }
-    }
-}
-
-/// The argument tables of a render encoder's functions, by function, in one allocation: from an
-/// encoder of a command buffer to its next, and from a retired command buffer to the queue's next
-/// (`crate::kept::ByKind::render_tables`), binding nothing between two encoders.
-pub(crate) type ArgumentTables = Box<[Tables; TABLES]>;
-
-/// What [`crate::kept::KEPT_BOUND`] counts of them.
-const _: () = assert!(size_of::<[Tables; TABLES]>() <= 12 << 10);
-
-impl Tables {
-    /// Drops every binding, visiting the slots a binding filled alone.
-    pub(crate) fn clear(&mut self) {
-        let Filled {
-            mut buffers,
-            mut textures,
-            mut samplers,
-        } = self.filled;
-        self.filled = Filled::default();
-        while buffers != 0 {
-            self.buffers[buffers.trailing_zeros() as usize] = Bound::Empty;
-            buffers &= buffers - 1;
-        }
-        while textures != 0 {
-            self.textures[textures.trailing_zeros() as usize] = None;
-            textures &= textures - 1;
-        }
-        while samplers != 0 {
-            self.samplers[samplers.trailing_zeros() as usize] = None;
-            samplers &= samplers - 1;
-        }
-        self.copied = 0;
-        self.samples_away = 0;
-        self.memoryless = 0;
-        self.odd = 0;
-    }
-
-    /// Binds what `from`, tables of an encoder of another recording, binds, lent by `building`:
-    /// whether a slot of it holds bytes in the other recording's part of the ring.
-    ///
-    /// # Safety
-    ///
-    /// As [`Building::lend_buffer`]: the tables are of an encoder of `building`'s command buffer.
-    unsafe fn carry(&mut self, from: &Tables, building: &mut Building) -> bool {
-        let Filled {
-            mut buffers,
-            mut textures,
-            mut samplers,
-        } = from.filled;
-        let mut bytes = false;
-        while buffers != 0 {
-            let slot = buffers.trailing_zeros() as usize;
-            buffers &= buffers - 1;
-            let bound = match &from.buffers[slot] {
-                Bound::Buffer {
-                    buffer,
-                    offset,
-                    stride,
-                } => Bound::Buffer {
-                    // SAFETY: the caller's.
-                    buffer: unsafe { building.lend_buffer_object(buffer) },
-                    offset: *offset,
-                    stride: *stride,
-                },
-                &Bound::Bytes(placed, length, stride) => {
-                    bytes = true;
-                    Bound::Bytes(placed, length, stride)
-                }
-                Bound::Empty => continue,
-            };
-            self.set_buffer(slot, bound);
-        }
-        while textures != 0 {
-            let slot = textures.trailing_zeros();
-            textures &= textures - 1;
-            if let Some(texture) = &from.textures[slot as usize] {
-                // SAFETY: the caller's.
-                let lent = unsafe { building.lend_texture_object(texture) };
-                self.set_texture(slot, Some(lent), true);
-            }
-        }
-        while samplers != 0 {
-            let slot = samplers.trailing_zeros();
-            samplers &= samplers - 1;
-            if let Some(sampler) = &from.samplers[slot as usize] {
-                // SAFETY: the caller's.
-                let lent = unsafe { building.gpu_kept().samplers.keep_object(sampler) };
-                self.set_sampler(slot, Some(lent));
-            }
-        }
-        bytes
-    }
-
-    /// For the tests: the slots marked [`odd`](Self::odd).
-    #[cfg(test)]
-    pub(crate) fn odd_for_test(&self) -> u128 {
-        self.odd
-    }
-
-    /// For the tests: the slots that hold something.
-    #[cfg(test)]
-    pub(crate) fn bound(&self) -> usize {
-        let buffers = (self.buffers.iter()).filter(|slot| !matches!(slot, Bound::Empty));
-        buffers.count()
-            + self.textures.iter().flatten().count()
-            + self.samplers.iter().flatten().count()
-    }
-
-    /// Fills buffer slot `slot` with `bound`.
-    pub(crate) fn set_buffer(&mut self, slot: usize, bound: Bound) {
-        self.filled.buffers |= 1 << slot;
-        self.buffers[slot] = bound;
-    }
-
-    /// Binds `sampler` at `slot`.
-    pub(crate) fn set_sampler(&mut self, slot: u32, sampler: Option<Lent<SamplerState>>) {
-        self.filled.samplers |= 1 << slot;
-        self.samplers[slot as usize] = sampler;
-    }
-
-    /// Binds `texture` at `slot`, counting it where it is over a buffer in an image of its own,
-    /// and marking the slot where it is of `Memoryless` storage, and where it is `odd`.
-    pub(crate) fn set_texture(&mut self, slot: u32, texture: Option<Lent<Texture>>, odd: bool) {
-        self.filled.textures |= 1 << slot;
-        let held = &mut self.textures[slot as usize];
-        self.copied =
-            self.copied - over::copied(held.as_deref()) + over::copied(texture.as_deref());
-        self.samples_away =
-            self.samples_away - away::moves(held.as_deref()) + away::moves(texture.as_deref());
-        let bit = 1u128 << slot;
-        self.memoryless = match texture.as_deref().is_some_and(|t| t.memoryless()) {
-            true => self.memoryless | bit,
-            false => self.memoryless & !bit,
-        };
-        self.odd = match odd {
-            true => self.odd | bit,
-            false => self.odd & !bit,
-        };
-        *held = texture;
-    }
-
-    /// Binds `texture` at `slot`: neither it nor what the slot holds is of a kind the tables count
-    /// or mark ([`odd`](Self::odd)).
-    fn replace_plain(&mut self, slot: u32, texture: Option<Lent<Texture>>) {
-        let held = &mut self.textures[slot as usize];
-        if held.is_none() {
-            self.filled.textures |= 1 << slot;
-        }
-        *held = texture;
-    }
-
-    /// Whether `slot` is marked [`odd`](Self::odd).
-    fn is_odd(&self, slot: u32) -> bool {
-        self.odd != 0 && self.odd >> slot & 1 == 1
-    }
-
-    /// The buffer bound at `slot`, where a buffer is.
-    fn buffer(&self, slot: u32) -> Option<&Arc<BufferInner>> {
-        match self.buffers.get(slot as usize) {
-            Some(Bound::Buffer { buffer, .. }) => Some(buffer),
-            _ => None,
-        }
-    }
-
-    /// The stride buffer slot `slot`'s binding carries, 0 where nothing is bound.
-    fn stride(&self, slot: u32) -> u64 {
-        match self.buffers.get(slot as usize) {
-            Some(Bound::Buffer { stride, .. } | Bound::Bytes(_, _, stride)) => *stride,
-            Some(Bound::Empty) | None => 0,
-        }
-    }
-
-    /// The texture bound at `slot`, where one is.
-    fn texture(&self, slot: u32) -> Option<&Arc<TextureInner>> {
-        self.textures.get(slot as usize)?.as_deref()
-    }
-
-    /// The address of buffer slot `slot`: the buffer's plus its offset, or the bytes' copy; `nil`
-    /// where none is bound.
-    fn address(&self, slot: u32, nil: u64) -> u64 {
-        match self.buffers.get(slot as usize) {
-            Some(Bound::Buffer { buffer, offset, .. }) => {
-                buffer.gpu_address().wrapping_add(*offset)
-            }
-            Some(Bound::Bytes(placed, ..)) => placed.address,
-            Some(Bound::Empty) | None => nil,
-        }
-    }
-
-    /// Buffer slot `slot`'s bounds (`FieldValue::BufferBounds`): its buffer's bytes before the
-    /// bind offset and its length; 0 and the bytes' length for a copy, 0 and 0 where none is
-    /// bound.
-    fn bounds(&self, slot: u32) -> [u8; 8] {
-        match self.buffers.get(slot as usize) {
-            Some(Bound::Buffer { buffer, offset, .. }) => {
-                crate::encoder::bounds(buffer.length(), *offset)
-            }
-            Some(Bound::Bytes(_, length, _)) => crate::encoder::bounds(u64::from(*length), 0),
-            Some(Bound::Empty) | None => [0; 8],
-        }
     }
 }
 
@@ -1632,7 +1366,7 @@ impl CommandBuffer {
             ..Raster::default()
         };
         let early = visibility.is_some().then_some(Early::Visibility);
-        let tables = Loan::new(building.gpu_kept().render_tables.take().unwrap_or_default());
+        let tables = Loan::new(building.gpu_kept().tables.take().unwrap_or_default());
         let DrawLists { vertex, push } = building.gpu_kept().draw_lists.take().unwrap_or_default();
         Ok(RenderCommandEncoder {
             command_buffer: self.clone(),
@@ -8381,7 +8115,7 @@ impl RenderCommandEncoder {
         });
         // SAFETY: an encoder ends once, `building` taken above, and uses neither after it.
         unsafe {
-            kept.render_tables = Some(self.tables.give_back());
+            kept.tables = Some(self.tables.give_back());
             kept.pass = Some(self.pass.give_back());
         }
         self.command_buffer.close_encoder(building);

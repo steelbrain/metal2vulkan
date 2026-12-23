@@ -82,6 +82,7 @@ mod staging;
 mod submit;
 mod submit_calls;
 mod surface;
+mod tables;
 #[cfg(test)]
 mod tests;
 mod texture;

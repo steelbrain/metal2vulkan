@@ -18,7 +18,7 @@ use crate::floor;
 use crate::function_table::VisibleFunctionTable;
 use crate::hazard::{Access, Dependency, Hazards, Marked, OVER};
 use crate::indirect::IndirectCommandBuffer;
-use crate::kept::{Handle, Lent, Uncounted};
+use crate::kept::{Handle, Lent, Loan, Uncounted};
 use crate::kernel_map::{Aliases, Chroma, Kinds};
 use crate::memory::BlockId;
 use crate::over::{self, Reached, Span, Through};
@@ -27,8 +27,10 @@ use crate::pipeline::{
     Place, VariantRefusal, WordsRun, PUSH_STAGES, SQUARE,
 };
 use crate::record::Reach;
-use crate::ring::{Placed, CHUNK};
+use crate::render::TABLES;
+use crate::ring::CHUNK;
 use crate::sampler::SamplerState;
+use crate::tables::{Bound, Tables};
 use crate::texture::{live_padded_plane, Region, Texture, TextureInner, TextureObject};
 use ash::vk;
 use metal2vulkan::device::DeviceProfile;
@@ -105,32 +107,6 @@ pub enum Resource<'a> {
     /// An `MTLIndirectCommandBuffer`: its records, which a function reaches through its
     /// `gpuResourceID` ([`IndirectCommandBuffer::gpu_resource_id`]).
     IndirectCommandBuffer(&'a IndirectCommandBuffer),
-}
-
-/// What a buffer slot holds. A binding carries the stride its call bound it with, the low 32 bits
-/// of the `attributeStride` (0 for a plain bind), which a `[[stage_in]]` layout of
-/// `MTLBufferLayoutStrideDynamic` at the slot fetches at ([`FieldValue::StageInStride`]).
-#[derive(Clone, Default)]
-enum Slot {
-    #[default]
-    Empty,
-    Buffer {
-        buffer: Lent<Buffer>,
-        offset: u64,
-        stride: u32,
-    },
-    /// Where a `set_bytes` copy lies in the parameter ring, its length, and its stride.
-    Bytes(Placed, u32, u32),
-}
-
-impl Slot {
-    /// The stride the slot's binding carries, 0 where nothing is bound.
-    fn stride(&self) -> u32 {
-        match self {
-            Slot::Buffer { stride, .. } | Slot::Bytes(_, _, stride) => *stride,
-            Slot::Empty => 0,
-        }
-    }
 }
 
 /// The stride a slot keeps of an `attributeStride` argument: its low 32 bits, as Metal's fetch
@@ -312,25 +288,12 @@ pub struct ComputeCommandEncoder {
     /// What the command buffer records, held while the encoder is open.
     building: Option<Box<Building>>,
     serial: bool,
-    /// The state set, and the objects of the argument tables below, borrowed from what the
-    /// command buffer keeps (`crate::kept`).
+    /// The state set, borrowed from what the command buffer keeps (`crate::kept`).
     pipeline: Option<Lent<ComputePipelineState>>,
-    slots: Vec<Slot>,
-    /// The texture argument table.
-    textures: Vec<Option<Lent<Texture>>>,
-    /// The textures bound or declared that are over a buffer in an image of their own
-    /// (`crate::over`).
-    copied: u32,
-    /// The textures bound or declared whose images a dispatch that samples them moves from home
-    /// first (`crate::away`).
-    samples_away: u32,
+    /// The argument tables (`crate::tables`), of which the kernel's is the first.
+    tables: Loan<[Tables; TABLES]>,
     /// The images the encoder's dispatches moved so, which its end moves home.
     away: Away,
-    /// The texture slots that hold a texture of `Memoryless` storage, bit `i` slot `i`: a
-    /// dispatch whose kernel uses one fails its command buffer, as plain Metal's does.
-    memoryless: u128,
-    /// The sampler argument table.
-    samplers: Vec<Option<Lent<SamplerState>>>,
     /// Threadgroup memory lengths by index, as set.
     threadgroup_lengths: Vec<(u32, u32)>,
     /// The imageblock size set ([`ComputeCommandEncoder::set_imageblock_size`]): 1 by 1 until a
@@ -452,19 +415,19 @@ impl DispatchFacts {
         self.filled = false;
     }
 
-    /// At a dispatch that finds [`aligned`](Self::aligned) unset: takes the slots of `slots` that
+    /// At a dispatch that finds [`aligned`](Self::aligned) unset: takes the slots of `table` that
     /// moved since the facts were found, and whether the facts hold, `aligned` set again: where some
     /// moved and nothing else changed, the state's own module, of `interface`, having taken every
     /// buffer before, and it and the content that runs take each now. Any other move may change the
     /// variant that runs.
-    fn take_moved(&mut self, slots: &[Slot], interface: &Interface, bases: Bases) -> bool {
+    fn take_moved(&mut self, table: &Tables, interface: &Interface, bases: Bases) -> bool {
         let moved = match self.moved {
             0 => return false,
             SEVERAL_MOVED => u32::MAX,
             one => 1 << (one - 1),
         };
         self.moved = 0;
-        let off = |interface: &Interface| moved_off_place(slots, interface, bases, moved);
+        let off = |interface: &Interface| moved_off_place(table, interface, bases, moved);
         self.aligned = !off(interface)
             && !(self.variant.as_ref()).is_some_and(|ran| off(&ran.whole.interface));
         self.aligned
@@ -644,19 +607,15 @@ impl CommandBuffer {
             // or wrote is ordered before its first dispatch.
             building.owe_if_touched();
         }
+        let tables = Loan::new(building.gpu_kept().tables.take().unwrap_or_default());
         Ok(ComputeCommandEncoder {
             command_buffer: self.clone(),
             core,
             building: Some(building),
             serial: dispatch_type == DispatchType::Serial,
             pipeline: None,
-            slots: vec![Slot::Empty; BUFFER_SLOTS as usize],
-            textures: vec![None; TEXTURE_SLOTS as usize],
-            copied: 0,
-            samples_away: 0,
+            tables,
             away: Away::default(),
-            memoryless: 0,
-            samplers: vec![None; SAMPLER_SLOTS as usize],
             threadgroup_lengths: Vec::new(),
             imageblock: [1, 1],
             declared: DeclaredResources::default(),
@@ -675,6 +634,11 @@ impl CommandBuffer {
 impl ComputeCommandEncoder {
     fn building(&mut self) -> &mut Building {
         recording(&mut self.building)
+    }
+
+    /// The kernel's argument table.
+    fn table(&self) -> &Tables {
+        &self.tables[0]
     }
 
     /// The pipeline state, a binding or a declaration changed: the next dispatch finds its facts
@@ -743,7 +707,7 @@ impl ComputeCommandEncoder {
         stride: u64,
         index: u32,
     ) -> Result<(), Error> {
-        self.bind_buffer(buffer, offset, attribute_stride(stride), index)
+        self.bind_buffer(buffer, offset, stride, index)
     }
 
     /// Binds `buffer` at `offset` with `stride` at slot `index`
@@ -752,13 +716,13 @@ impl ComputeCommandEncoder {
         &mut self,
         buffer: Option<&Buffer>,
         offset: u64,
-        stride: u32,
+        stride: u64,
         index: u32,
     ) -> Result<(), Error> {
         let slot = self.slot(index)?;
         let bound = match buffer {
             Some(buffer) => {
-                if matches!(&self.slots[slot], Slot::Buffer { buffer: held, .. }
+                if matches!(&self.table().buffers[slot], Bound::Buffer { buffer: held, .. }
                     if held.address() == buffer.address())
                 {
                     self.move_buffer(slot, offset, stride);
@@ -774,28 +738,28 @@ impl ComputeCommandEncoder {
                 if buffer.used() {
                     self.over = true;
                 }
-                Slot::Buffer {
+                Bound::Buffer {
                     buffer: lent,
                     offset,
                     stride,
                 }
             }
-            None if matches!(self.slots[slot], Slot::Empty) => return Ok(()),
-            None => Slot::Empty,
+            None if matches!(self.table().buffers[slot], Bound::Empty) => return Ok(()),
+            None => Bound::Empty,
         };
-        self.slots[slot] = bound;
+        self.tables[0].set_buffer(slot, bound);
         self.changed();
         Ok(())
     }
 
     /// Moves the buffer bound at slot `slot` to `offset`, with `stride`. Returns whether one is
     /// bound there.
-    fn move_buffer(&mut self, slot: usize, offset: u64, stride: u32) -> bool {
-        let Slot::Buffer {
+    fn move_buffer(&mut self, slot: usize, offset: u64, stride: u64) -> bool {
+        let Bound::Buffer {
             offset: bound,
             stride: kept,
             ..
-        } = &mut self.slots[slot]
+        } = &mut self.tables[0].buffers[slot]
         else {
             return false;
         };
@@ -845,7 +809,7 @@ impl ComputeCommandEncoder {
         if index >= TEXTURE_SLOTS {
             return Err(Error::Refused(Refusal::TextureArgumentIndex { index }));
         }
-        let held = &self.textures[index as usize];
+        let held = &self.table().textures[index as usize];
         if held.as_ref().map(Lent::address) == texture.map(Handle::address) {
             return Ok(());
         }
@@ -868,16 +832,8 @@ impl ComputeCommandEncoder {
             }
             None => None,
         };
-        let held = &mut self.textures[index as usize];
-        self.copied = self.copied - over::copied(held.as_deref()) + over::copied(lent.as_deref());
-        self.samples_away =
-            self.samples_away - away::moves(held.as_deref()) + away::moves(lent.as_deref());
-        let bit = 1u128 << index;
-        self.memoryless = match lent.as_deref().is_some_and(|t| t.memoryless()) {
-            true => self.memoryless | bit,
-            false => self.memoryless & !bit,
-        };
-        *held = lent;
+        let odd = lent.as_deref().is_some_and(|texture| !texture.plain());
+        self.tables[0].set_texture(index, lent, odd);
         self.changed();
         Ok(())
     }
@@ -932,7 +888,7 @@ impl ComputeCommandEncoder {
         if index >= SAMPLER_SLOTS {
             return Err(Error::Refused(Refusal::SamplerArgumentIndex { index }));
         }
-        let held = &self.samplers[index as usize];
+        let held = &self.table().samplers[index as usize];
         if clamps.is_none() && held.as_ref().map(Lent::address) == sampler.map(Handle::address) {
             return Ok(());
         }
@@ -951,7 +907,7 @@ impl ComputeCommandEncoder {
             }
             None => None,
         };
-        self.samplers[index as usize] = lent;
+        self.tables[0].set_sampler(index, lent);
         self.facts.filled = false;
         // The content that runs filters a `BGR10_XR_sRGB` texture's texels as the samplers that
         // were bound ask: another state takes another content.
@@ -978,15 +934,16 @@ impl ComputeCommandEncoder {
     /// The state the `BGR10_XR_sRGB` textures bound at the texture slots `slots` of the kernel of
     /// `interface` are sampled under (`LoweringInputs::xr_srgb_state`).
     fn xr_srgb_state(&self, slots: u128, interface: &Interface) -> XrSrgbState {
+        let table = self.table();
         crate::kernel_map::xr_srgb_state(
             slots,
-            |slot| Some(&**self.textures.get(slot as usize)?.as_ref()?),
+            |slot| table.texture(slot),
             interface
                 .fields
                 .iter()
                 .filter_map(|field| match field.value {
                     FieldValue::SamplerId(slot) => {
-                        Some(self.samplers.get(slot as usize).and_then(Option::as_ref))
+                        Some(table.samplers.get(slot as usize).and_then(Option::as_ref))
                     }
                     _ => None,
                 }),
@@ -1048,12 +1005,12 @@ impl ComputeCommandEncoder {
         stride: u64,
         index: u32,
     ) -> Result<(), Error> {
-        self.offset_buffer(offset, attribute_stride(stride), index)
+        self.offset_buffer(offset, stride, index)
     }
 
     /// Moves the buffer bound at slot `index` to `offset`, with `stride`
     /// ([`set_buffer_offset_with_attribute_stride`](Self::set_buffer_offset_with_attribute_stride)).
-    fn offset_buffer(&mut self, offset: u64, stride: u32, index: u32) -> Result<(), Error> {
+    fn offset_buffer(&mut self, offset: u64, stride: u64, index: u32) -> Result<(), Error> {
         let slot = self.slot(index)?;
         match self.move_buffer(slot, offset, stride) {
             true => Ok(()),
@@ -1089,12 +1046,12 @@ impl ComputeCommandEncoder {
         stride: u64,
         index: u32,
     ) -> Result<(), Error> {
-        self.bind_bytes(bytes, attribute_stride(stride), index)
+        self.bind_bytes(bytes, stride, index)
     }
 
     /// Copies `bytes` and binds the copy with `stride` at slot `index`
     /// ([`set_bytes_with_attribute_stride`](Self::set_bytes_with_attribute_stride)).
-    fn bind_bytes(&mut self, bytes: &[u8], stride: u32, index: u32) -> Result<(), Error> {
+    fn bind_bytes(&mut self, bytes: &[u8], stride: u64, index: u32) -> Result<(), Error> {
         let slot = self.slot(index)?;
         let length = bytes_length(bytes)?;
         // At the ring's alignment, which a storage buffer of set 0 over the copy starts at
@@ -1104,8 +1061,8 @@ impl ComputeCommandEncoder {
         let placed = self.building().write_ring_constant(bytes)?;
         // Bytes are aligned, of no Managed or Shared buffer: a dispatch's facts change where the
         // slot held a buffer, or as the copy's views change.
-        let changes = match self.slots[slot] {
-            Slot::Bytes(_, held, _) => {
+        let changes = match self.table().buffers[slot] {
+            Bound::Bytes(_, held, _) => {
                 (self.core.bases).copy_changes_facts(held, bytes.len() as u64)
             }
             _ => true,
@@ -1113,7 +1070,7 @@ impl ComputeCommandEncoder {
         if changes {
             self.changed();
         }
-        self.slots[slot] = Slot::Bytes(placed, length, stride);
+        self.tables[0].set_buffer(slot, Bound::Bytes(placed, length, stride));
         self.facts.filled = false;
         Ok(())
     }
@@ -1201,8 +1158,8 @@ impl ComputeCommandEncoder {
         let Some(added) = (unsafe { self.declared.add(building, resource, usage) })? else {
             return Ok(());
         };
-        self.copied += added.counts[0];
-        self.samples_away += added.counts[1];
+        self.tables[0].copied += added.counts[0];
+        self.tables[0].samples_away += added.counts[1];
         let older = self.declared.add_older(resource, added.resource.1);
         // A declaration that adds nothing to those made leaves the next dispatch's facts as they
         // are.
@@ -1356,6 +1313,14 @@ impl ComputeCommandEncoder {
         self.dispatch(Grid::Indirect(buffer, offset), threads_per_threadgroup)
     }
 
+    /// For the device tests: the slots of the encoder's argument table that hold something, and
+    /// where the tables lie.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn tables_for_test(&self) -> (usize, usize) {
+        let tables: &[Tables; TABLES] = &self.tables;
+        (self.table().bound(), std::ptr::from_ref(tables) as usize)
+    }
+
     /// `endEncoding`: an encoder that wrote anything owes one barrier, which the next command or
     /// the segment's end records.
     pub fn end_encoding(mut self) {
@@ -1372,6 +1337,9 @@ impl ComputeCommandEncoder {
             // that dispatch answered the error, and nothing can record here either.
             let back: Vec<_> = self.away.back().collect();
             let _ = building.move_images(&back);
+            self.tables[0].clear();
+            // SAFETY: an encoder ends once, `building` taken above, and uses none after it.
+            building.gpu_kept().tables = Some(unsafe { self.tables.give_back() });
             self.command_buffer.close_encoder(building);
         }
     }
@@ -1389,15 +1357,16 @@ impl ComputeCommandEncoder {
         let Some(pipeline) = &self.pipeline else {
             return Err(Error::Refused(Refusal::NoPipeline));
         };
+        let table = &self.tables[0];
         let state = &pipeline.inner;
         let inner = &state.compiled;
         let max = inner.whole.interface.max_total_threads;
         size_checked(&inner.whole.interface, size)?;
         // A kernel that uses a texture slot holding a texture of `Memoryless` storage: plain
         // Metal fails the command buffer, and the dispatch records nothing.
-        if self.memoryless != 0
+        if table.memoryless != 0
             && (inner.whole.interface.usages.iter())
-                .any(|&(slot, _)| self.memoryless >> slot & 1 == 1)
+                .any(|&(slot, _)| table.memoryless >> slot & 1 == 1)
         {
             recording(&mut self.building).invalid_resource();
             return Ok(());
@@ -1422,12 +1391,8 @@ impl ComputeCommandEncoder {
         // module that runs answers for itself below, where it is another; a buffer bound at a
         // multiple of 4 below its argument's alignment is the variant's below. Where buffers moved
         // to another offset alone, the facts may hold as they are.
-        if !self.facts.aligned
-            && !self
-                .facts
-                .take_moved(&self.slots, interface, self.core.bases)
-        {
-            if let Some(facts) = facts_without_textures(&self.core, &self.slots, state)? {
+        if !self.facts.aligned && !self.facts.take_moved(table, interface, self.core.bases) {
+            if let Some(facts) = facts_without_textures(&self.core, table, state)? {
                 self.facts = facts;
             }
         }
@@ -1435,17 +1400,16 @@ impl ComputeCommandEncoder {
             // The content that runs is chosen again, so the facts of its module, and with them
             // what the last dispatch left, are found again below.
             self.facts.module = None;
-            let (nil, words) =
-                check_alignments(&self.core, &self.slots, &inner.whole.interface, true)?;
+            let (nil, words) = check_alignments(&self.core, table, &inner.whole.interface, true)?;
             self.facts.nil = nil;
             for &slot in &inner.whole.interface.storage_reads {
-                if let Some(Some(texture)) = self.textures.get(slot as usize) {
+                if let Some(texture) = table.texture(slot) {
                     check_read_write(slot, texture)?;
                 }
             }
             // Each texture the kernel's slots reach, of the usage its access there asks.
             for &(slot, asked) in &inner.whole.interface.usages {
-                if let Some(Some(texture)) = self.textures.get(slot as usize) {
+                if let Some(texture) = table.texture(slot) {
                     check_usage(Stage::Kernel, slot, asked, texture)?;
                 }
             }
@@ -1454,7 +1418,7 @@ impl ComputeCommandEncoder {
             // texture Apple's OpenCL binds for it and never a 1D one.
             if interface.open_cl_mode {
                 for &(slot, _) in &interface.textures {
-                    if let Some(Some(texture)) = self.textures.get(slot as usize) {
+                    if let Some(texture) = table.texture(slot) {
                         let line = matches!(
                             texture.descriptor().texture_type,
                             crate::TextureType::Type1D | crate::TextureType::Type1DArray
@@ -1468,7 +1432,7 @@ impl ComputeCommandEncoder {
             // A bicubic sample's texture, of a format the filter's treatment is known for.
             for field in &interface.fields {
                 if let FieldValue::BicubicTexels(slot) = field.value {
-                    if let Some(Some(texture)) = self.textures.get(slot as usize) {
+                    if let Some(texture) = table.texture(slot) {
                         check_bicubic(slot, texture)?;
                     }
                 }
@@ -1483,8 +1447,8 @@ impl ComputeCommandEncoder {
                 let stored = access != Access::Read || read;
                 // Its format's own answers, for the writes and reads declared without a format.
                 let formatless = interface.formatless.contains(&slot);
-                let unstored = match self.textures.get(slot as usize) {
-                    Some(Some(texture)) if stored => match texture.alias() {
+                let unstored = match table.texture(slot) {
+                    Some(texture) if stored => match texture.alias() {
                         Some(alias) => {
                             aliases.push((slot, alias.form));
                             first = first.or_else(|| {
@@ -1497,7 +1461,7 @@ impl ComputeCommandEncoder {
                             texture.storage_gap(formatless && access.writes(), formatless && read)
                         }
                     },
-                    Some(Some(texture)) => {
+                    Some(texture) => {
                         if let Some(codes) = texture.sampled_codes() {
                             aliases.push((slot, codes));
                             first.get_or_insert_with(|| texture.conversion_gap());
@@ -1518,7 +1482,7 @@ impl ComputeCommandEncoder {
             let (mut slots, mut planes) = (0u128, 0u128);
             let mut extended = state.extended() || kinds.maps();
             for &(slot, _) in &interface.textures {
-                if let Some(Some(t)) = self.textures.get(slot as usize) {
+                if let Some(t) = table.texture(slot) {
                     let srgb = t.xr_srgb();
                     slots |= u128::from(srgb || t.chroma_pairs()) << slot;
                     planes |= u128::from(srgb || t.two_plane()) << slot;
@@ -1545,7 +1509,7 @@ impl ComputeCommandEncoder {
             // range holds, which the variant reaches through storage buffers
             // (`LoweringInputs::storage_constant_buffers`), but those bound below their argument's
             // alignment, which the variant reaches at their addresses.
-            let constants = storage_constants(&self.slots, interface, self.core.bases) & !words;
+            let constants = storage_constants(table, interface, self.core.bases) & !words;
             let off_place = words | constants != 0;
             let words = u64::from(words) | u64::from(constants) << 32;
             // The texture slots that take their textures' rows, which the content lowered for
@@ -1574,11 +1538,11 @@ impl ComputeCommandEncoder {
                 true => match found {
                     Some(variant) => {
                         let variant = variant?;
-                        check_alignments(&self.core, &self.slots, &variant.whole.interface, false)?;
+                        check_alignments(&self.core, table, &variant.whole.interface, false)?;
                         Some(variant)
                     }
                     None => {
-                        check_alignments(&self.core, &self.slots, interface, false)?;
+                        check_alignments(&self.core, table, interface, false)?;
                         if chroma.four_two_two() {
                             return Err(Error::Unsupported(Gap::ChromaPairsUse {
                                 cause: ChromaPairsGap::CompiledFunction,
@@ -1625,7 +1589,7 @@ impl ComputeCommandEncoder {
             // (`Building::lend_slot_texture`).
             let mut imaged = 0u128;
             for &(slot, _) in &interface.textures {
-                if let Some(Some(t)) = self.textures.get(slot as usize) {
+                if let Some(t) = table.texture(slot) {
                     let managed = t.texel_rows().is_some() && t.managed_over().is_some();
                     imaged |= u128::from(managed && self.facts.rows >> slot & 1 == 0) << slot;
                 }
@@ -1635,7 +1599,7 @@ impl ComputeCommandEncoder {
             for field in &ran.fields {
                 match field.value {
                     FieldValue::TextureLevelBase(slot) => {
-                        if let Some(Some(texture)) = self.textures.get(slot as usize) {
+                        if let Some(texture) = table.texture(slot) {
                             texture.hold_levels()?;
                         }
                         levels = true;
@@ -1646,8 +1610,7 @@ impl ComputeCommandEncoder {
             }
             self.facts.levels = levels;
             self.facts.extended = (interface.textures.iter()).any(|&(slot, access)| {
-                access.writes()
-                    && matches!(self.textures.get(slot as usize), Some(Some(t)) if t.extended_view())
+                access.writes() && table.texture(slot).is_some_and(|t| t.extended_view())
             });
             // A variant's content runs in place of the state's, kept by the command buffer.
             if let Some(variant) = &self.facts.variant {
@@ -1664,10 +1627,10 @@ impl ComputeCommandEncoder {
         // take the copies in their events owe them (`crate::over::ManagedOvers`).
         let mut imaged = self.facts.imaged;
         while imaged != 0 {
-            let slot = imaged.trailing_zeros() as usize;
+            let slot = imaged.trailing_zeros();
             imaged &= imaged - 1;
-            if let Some(Some(texture)) = self.textures.get(slot) {
-                recording(&mut self.building).imaged_managed(&**texture);
+            if let Some(texture) = table.texture(slot) {
+                recording(&mut self.building).imaged_managed(texture);
             }
         }
         let inner: &Compiled = variant.unwrap_or(inner);
@@ -1731,12 +1694,9 @@ impl ComputeCommandEncoder {
         let ragged = direct.is_some_and(|(_, _, ragged)| ragged);
         // The module's words twin where a texture buffer held as words is bound where it reaches
         // one, and both where only a heap may come to hold one and the grid is stated.
-        let textures = &self.textures;
-        let run = kernel.binds_words(
-            core,
-            self.heaps,
-            |slot| matches!(textures.get(slot as usize), Some(Some(t)) if t.held_as_words()),
-        );
+        let run = kernel.binds_words(core, self.heaps, |slot| {
+            table.texture(slot).is_some_and(|t| t.held_as_words())
+        });
         let words = run.twin(direct.is_some());
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         if words {
@@ -1792,7 +1752,7 @@ impl ComputeCommandEncoder {
             // The nil buffer and the zero range where the module that runs reads them, which the
             // facts hold for the state's own module: each is one address, whichever asked.
             if !std::ptr::eq(interface, &state.compiled.whole.interface) {
-                let ((nil, zero), _) = check_alignments(core, &self.slots, interface, false)?;
+                let ((nil, zero), _) = check_alignments(core, table, interface, false)?;
                 let held = &mut self.facts.nil;
                 *held = (held.0.max(nil), held.1.max(zero));
             }
@@ -1800,7 +1760,7 @@ impl ComputeCommandEncoder {
             if let (true, Some(indirect)) = (interface.copies_commands, &core.indirect) {
                 indirect.no_command_copies()?;
             }
-            let through = through(&self.slots, &self.textures, self.facts.rows, interface);
+            let through = through(table, self.facts.rows, interface);
             self.facts.managed = self.declared.managed || over::reaches_managed(through.clone());
             self.facts.host = interface.writes_unbound
                 || self.declared.host_write
@@ -1826,8 +1786,7 @@ impl ComputeCommandEncoder {
             }
         }
         let accesses = Accesses {
-            slots: &self.slots,
-            textures: &self.textures,
+            table,
             declared: &self.declared.each,
             rows: self.facts.rows,
             indirect: match grid {
@@ -1866,7 +1825,7 @@ impl ComputeCommandEncoder {
             // taken back where the kernel reaches memory outside its resources.
             let unbound = interface.reads_unbound || interface.writes_unbound;
             let ahead = building.overs_ahead();
-            let looks = building.copies_over() && (self.copied > 0 || ahead);
+            let looks = building.copies_over() && (table.copied > 0 || ahead);
             #[cfg(debug_assertions)]
             assert!(
                 looks
@@ -1896,7 +1855,7 @@ impl ComputeCommandEncoder {
                 // first, and one that writes it owes them their copies in; one that writes such a
                 // texture's image owes its copy back (`crate::over::ManagedOvers`). So does a
                 // resource declared, as the kernel reaches those past its slots.
-                let through = through(&self.slots, &self.textures, self.facts.rows, interface);
+                let through = through(table, self.facts.rows, interface);
                 let past = [
                     interface.reads_unbound,
                     interface.writes_unbound,
@@ -1907,7 +1866,7 @@ impl ComputeCommandEncoder {
                 building.managed_backs(backs)?;
             }
             // The images it samples out of their home layout move first (`crate::away`).
-            if self.samples_away > 0 {
+            if table.samples_away > 0 {
                 let sampled = accesses
                     .overs(interface, false, false)
                     .filter(|(_, access)| access.reads());
@@ -1970,12 +1929,11 @@ impl ComputeCommandEncoder {
                     let count =
                         std::array::from_fn(|axis| limit[axis].min(groups[axis] - base[axis]));
                     let region = region(base, threads, ragged)?;
-                    let bound = (&self.slots[..], &self.textures[..], &self.samplers[..]);
                     let address = arena.map_or(0, |(address, _)| address);
                     let regions = (&region, self.stage_in_region.as_ref(), address);
                     self.parameters.fill(
                         (interface, self.facts.filled),
-                        (bound, self.facts.nil, align, self.facts.rows),
+                        (table, self.facts.nil, align, self.facts.rows),
                         ids,
                         regions,
                     );
@@ -2018,9 +1976,8 @@ impl ComputeCommandEncoder {
             }
             (None, Grid::Indirect(buffer, offset)) => {
                 let region = region([0; 3], [0; 3], false)?;
-                let bound = (&self.slots[..], &self.textures[..], &self.samplers[..]);
                 let regions = (&region, self.stage_in_region.as_ref(), 0);
-                let facts = (bound, self.facts.nil, align, self.facts.rows);
+                let facts = (table, self.facts.nil, align, self.facts.rows);
                 self.parameters
                     .fill((interface, self.facts.filled), facts, ids, regions);
                 self.facts.filled = true;
@@ -2069,7 +2026,7 @@ impl ComputeCommandEncoder {
         if interface.rows == 0 {
             return 0;
         }
-        let texture = |slot: u32| self.textures.get(slot as usize).and_then(Option::as_deref);
+        let texture = |slot: u32| self.table().texture(slot);
         let mut taken = 0u128;
         for &(slot, access) in &interface.textures {
             let storage = interface.storage >> slot & 1 == 1;
@@ -2350,14 +2307,14 @@ pub(crate) fn check_arguments(
 /// (`LoweringInputs::word_bound_buffers`).
 fn check_alignments(
     core: &Core,
-    slots: &[Slot],
+    table: &Tables,
     interface: &Interface,
     words: bool,
 ) -> Result<((u64, u64), u32), Error> {
     let (mut nil, mut zero, mut bound) = (0, 0, 0);
     let mut check = |slot: u32, mask: u64| -> Result<(), Error> {
-        match slots.get(slot as usize) {
-            Some(Slot::Buffer { buffer, offset, .. }) => {
+        match table.buffers.get(slot as usize) {
+            Some(Bound::Buffer { buffer, offset, .. }) => {
                 let at = buffer.gpu_address().wrapping_add(*offset);
                 if words && mask > 3 && at & mask != 0 && at & 3 == 0 {
                     bound |= 1 << slot;
@@ -2365,14 +2322,14 @@ fn check_alignments(
                     check_alignment(slot, mask, buffer, *offset)?;
                 }
             }
-            Some(Slot::Bytes(..)) => {}
-            Some(Slot::Empty) | None => nil = core.ring.nil(core)?,
+            Some(Bound::Bytes(..)) => {}
+            Some(Bound::Empty) | None => nil = core.ring.nil(core)?,
         }
         Ok(())
     };
     // A slot of set 0's, a storage view's pushed bind offset or a uniform view's mask: its
     // address is checked as a pushed one's, and nothing bound there is a null descriptor.
-    let set0 = |slot: u32| matches!(slots.get(slot as usize), Some(Slot::Buffer { .. }));
+    let set0 = |slot: u32| table.buffer(slot).is_some();
     for field in &interface.fields {
         match field.value {
             FieldValue::BufferAddress { slot, mask } => check(slot, mask)?,
@@ -2434,16 +2391,9 @@ pub(crate) fn next_piece(
     None
 }
 
-/// A compute encoder's argument tables: buffer slots, textures and samplers.
-type Bound<'a> = (
-    &'a [Slot],
-    &'a [Option<Lent<Texture>>],
-    &'a [Option<Lent<SamplerState>>],
-);
-
 impl Parameters {
-    /// Fills the push window and the ring block of one launch of `kernel` with `bound`, the
-    /// encoder's argument tables, whose regions are `region`, the `DispatchRegion` push field's
+    /// Fills the push window and the ring block of one launch of `kernel` with `table`, the
+    /// encoder's argument table, whose regions are `region`, the `DispatchRegion` push field's
     /// bytes, and `stage_in`, the `StageInRegion` field's where the encoder set a region (a
     /// kernel that reads it has one: the dispatch checked first), and whose state gave its
     /// numbered samplers `sampler_ids`. Only a kernel that reads the stage-in region copies it.
@@ -2461,7 +2411,7 @@ impl Parameters {
     fn fill(
         &mut self,
         (interface, filled): (&Interface, bool),
-        facts: (Bound<'_>, (u64, u64), Bases, u128),
+        facts: (&Tables, (u64, u64), Bases, u128),
         sampler_ids: &[u32],
         regions: (&[u8; 32], Option<&[u8; 32]>, u64),
     ) {
@@ -2477,7 +2427,7 @@ impl Parameters {
             self.check_kept(interface, facts, sampler_ids, regions);
             return;
         }
-        let ((slots, ..), _, align, _) = facts;
+        let (table, _, align, _) = facts;
         self.push.clear();
         self.push
             .resize(interface.push_len.next_multiple_of(4) as usize, 0);
@@ -2485,7 +2435,7 @@ impl Parameters {
         self.block.resize(interface.block_len as usize, 0);
         self.views.clear();
         self.views.extend(
-            (interface.views.iter()).map(|&(slot, uniform)| view(slots, slot, align, uniform).0),
+            (interface.views.iter()).map(|&(slot, uniform)| view(table, slot, align, uniform).0),
         );
         self.block_address = (interface.block_len > 0).then_some(interface.block_address);
         self.write(&interface.fields, interface, facts, sampler_ids, regions);
@@ -2497,7 +2447,7 @@ impl Parameters {
     fn check_kept(
         &self,
         interface: &Interface,
-        facts: (Bound<'_>, (u64, u64), Bases, u128),
+        facts: (&Tables, (u64, u64), Bases, u128),
         sampler_ids: &[u32],
         regions: (&[u8; 32], Option<&[u8; 32]>, u64),
     ) {
@@ -2518,11 +2468,10 @@ impl Parameters {
         &mut self,
         fields: &[Field],
         interface: &Interface,
-        (bound, (nil, zero), align, rows): (Bound<'_>, (u64, u64), Bases, u128),
+        (table, (nil, zero), align, rows): (&Tables, (u64, u64), Bases, u128),
         sampler_ids: &[u32],
         (region, stage_in, arena): (&[u8; 32], Option<&[u8; 32]>, u64),
     ) {
-        let (slots, textures, samplers) = bound;
         for field in fields {
             let (bytes, at) = match field.place {
                 Place::Push(offset) => (&mut self.push, offset as usize),
@@ -2533,78 +2482,64 @@ impl Parameters {
             };
             match field.value {
                 FieldValue::BufferAddress { slot, .. } => {
-                    let address = match slots.get(slot as usize) {
-                        Some(Slot::Buffer { buffer, offset, .. }) => {
-                            buffer.gpu_address().wrapping_add(*offset)
-                        }
-                        Some(Slot::Bytes(placed, ..)) => placed.address,
-                        Some(Slot::Empty) | None => nil,
-                    };
-                    let word = address_word(address);
+                    let word = address_word(table.address(slot, nil));
                     bytes[at..at + 8].copy_from_slice(&word.to_le_bytes());
                 }
                 // A storage view's: a uniform view pushes no word.
                 FieldValue::BindOffset { slot, .. } => {
-                    let word = view(slots, slot, align, false).1;
+                    let word = view(table, slot, align, false).1;
                     bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
                 }
                 FieldValue::BufferBounds(slot) => {
-                    let bounds = match slots.get(slot as usize) {
-                        Some(Slot::Buffer { buffer, offset, .. }) => {
-                            bounds(buffer.length(), *offset)
-                        }
-                        Some(Slot::Bytes(_, length, _)) => {
+                    let bounds = match table.buffers.get(slot as usize) {
+                        Some(Bound::Bytes(_, length, _)) => {
                             bounds(align.copy_bound(u64::from(*length)), 0)
                         }
-                        Some(Slot::Empty) | None => [0; 8],
+                        _ => table.bounds(slot),
                     };
                     bytes[at..at + 8].copy_from_slice(&bounds);
                 }
                 FieldValue::ZeroAddress => bytes[at..at + 8].copy_from_slice(&zero.to_le_bytes()),
                 FieldValue::TextureId(slot) => {
-                    let id = match textures.get(slot as usize) {
-                        Some(Some(texture)) => texture.gpu_resource_id().to_bits(),
+                    let id = match table.texture(slot) {
+                        Some(texture) => texture.gpu_resource_id().to_bits(),
                         _ => 0,
                     };
                     bytes[at..at + 8].copy_from_slice(&id.to_le_bytes());
                 }
                 FieldValue::SamplerId(slot) => {
-                    let id = match samplers.get(slot as usize) {
+                    let id = match table.samplers.get(slot as usize) {
                         Some(Some(sampler)) => sampler.gpu_resource_id().to_bits(),
                         _ => 0,
                     };
                     bytes[at..at + 8].copy_from_slice(&id.to_le_bytes());
                 }
                 FieldValue::IntegerChannels(slot) => {
-                    let word = match textures.get(slot as usize) {
-                        Some(Some(texture)) => {
-                            integer_channels_word(texture.descriptor().pixel_format)
-                        }
+                    let word = match table.texture(slot) {
+                        Some(texture) => integer_channels_word(texture.descriptor().pixel_format),
                         _ => 0,
                     };
                     bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
                 }
                 // A texture of no bicubic treatment was refused at the dispatch's checks.
                 FieldValue::BicubicTexels(slot) => {
-                    let word = match textures.get(slot as usize) {
-                        Some(Some(texture)) => {
-                            texture.bicubic_texels().unwrap_or(BICUBIC_TEXELS_UNBOUND)
-                        }
+                    let word = match table.texture(slot) {
+                        Some(texture) => texture.bicubic_texels().unwrap_or(BICUBIC_TEXELS_UNBOUND),
                         _ => BICUBIC_TEXELS_UNBOUND,
                     };
                     bytes[at..at + 4].copy_from_slice(&word.to_le_bytes());
                 }
                 FieldValue::TextureLevels(slot) => {
-                    let count = match textures.get(slot as usize) {
-                        Some(Some(texture)) => texture.level_count(),
+                    let count = match table.texture(slot) {
+                        Some(texture) => texture.level_count(),
                         _ => 0,
                     };
                     bytes[at..at + 4].copy_from_slice(&count.to_le_bytes());
                 }
                 // A texture of several levels holds its run: the dispatch's checks took it.
                 FieldValue::TextureLevelBase(slot) => {
-                    let first = match textures.get(slot as usize) {
-                        Some(Some(texture)) => texture.level_base(),
+                    let first = match table.texture(slot) {
+                        Some(texture) => texture.level_base(),
                         _ => 0,
                     };
                     bytes[at..at + 4].copy_from_slice(&first.to_le_bytes());
@@ -2625,14 +2560,14 @@ impl Parameters {
                     }
                 }
                 FieldValue::StageInStride(slot) => {
-                    let stride = slots.get(slot as usize).map_or(0, Slot::stride);
+                    let stride = attribute_stride(table.stride(slot));
                     bytes[at..at + 4].copy_from_slice(&stride.to_le_bytes());
                 }
                 // A slot that takes its texture's rows pushes their word; any other pushes 0, and
                 // reaches its texture's image.
                 FieldValue::TextureRows(slot) => {
-                    let word = match textures.get(slot as usize) {
-                        Some(Some(texture)) if rows >> slot & 1 == 1 => {
+                    let word = match table.texture(slot) {
+                        Some(texture) if rows >> slot & 1 == 1 => {
                             texture.texel_rows().map_or([0; 2], |(rows, _)| rows.word)
                         }
                         _ => [0; 2],
@@ -2762,13 +2697,13 @@ struct Parameters {
 /// whose range from there would pass `maxUniformBufferRange`, or that lies in memory of a length
 /// off that alignment runs the variant that reaches it through a storage view
 /// ([`storage_constants`]).
-fn view(slots: &[Slot], slot: u32, bases: Bases, uniform: bool) -> (Descriptor, u32) {
+fn view(table: &Tables, slot: u32, bases: Bases, uniform: bool) -> (Descriptor, u32) {
     let align = match uniform {
         true => bases.uniform,
         false => bases.storage,
     };
-    match slots.get(slot as usize) {
-        Some(Slot::Buffer { buffer, offset, .. }) if uniform => {
+    match table.buffers.get(slot as usize) {
+        Some(Bound::Buffer { buffer, offset, .. }) if uniform => {
             match buffer
                 .length()
                 .checked_sub(*offset)
@@ -2782,7 +2717,7 @@ fn view(slots: &[Slot], slot: u32, bases: Bases, uniform: bool) -> (Descriptor, 
                 None => (null(true), 0),
             }
         }
-        Some(Slot::Buffer { buffer, offset, .. }) if buffer.length() > 0 => {
+        Some(Bound::Buffer { buffer, offset, .. }) if buffer.length() > 0 => {
             let (reached, at) = buffer.device_range();
             let start = at & !(align - 1);
             let ahead = at - start;
@@ -2790,7 +2725,7 @@ fn view(slots: &[Slot], slot: u32, bases: Bases, uniform: bool) -> (Descriptor, 
             let word = u32::try_from(ahead + offset).unwrap_or(u32::MAX);
             ((reached, start, ahead + buffer.length(), uniform), word)
         }
-        Some(Slot::Bytes(placed, length, _)) if *length > 0 => {
+        Some(Bound::Bytes(placed, length, _)) if *length > 0 => {
             debug_assert!(placed.address % align == 0);
             let bound = bases.copy_bound(u64::from(*length));
             ((placed.buffer, placed.offset, bound, uniform), 0)
@@ -2878,18 +2813,18 @@ fn rounded_up(length: u64, align: u64) -> u64 {
 /// to the device's `robustUniformBufferAccessSizeAlignment` passes that range or a ring chunk.
 /// Their dispatch runs the variant that reaches them through storage views
 /// (`LoweringInputs::storage_constant_buffers`).
-fn storage_constants(slots: &[Slot], interface: &Interface, bases: Bases) -> u32 {
+fn storage_constants(table: &Tables, interface: &Interface, bases: Bases) -> u32 {
     let mut mask = 0;
     for &(slot, uniform) in &interface.views {
         let held = !uniform
-            || match slots.get(slot as usize) {
-                Some(Slot::Buffer { buffer, offset, .. }) if buffer.length() > *offset => {
+            || match table.buffers.get(slot as usize) {
+                Some(Bound::Buffer { buffer, offset, .. }) if buffer.length() > *offset => {
                     let (_, at) = buffer.device_range();
                     (at + offset) & (bases.uniform - 1) == 0
                         && buffer.length() - offset <= bases.range
                         && !buffer.unpadded()
                 }
-                Some(Slot::Bytes(_, length, _)) => bases.holds_copy(u64::from(*length)),
+                Some(Bound::Bytes(_, length, _)) => bases.holds_copy(u64::from(*length)),
                 _ => true,
             };
         if !held {
@@ -2903,10 +2838,10 @@ fn storage_constants(slots: &[Slot], interface: &Interface, bases: Bases) -> u32
 /// `interface` does not take it: at an address off the alignment the module takes it to have
 /// ([`check_alignments`]), or where no uniform view the module reads it through holds it
 /// ([`storage_constants`]).
-fn moved_off_place(slots: &[Slot], interface: &Interface, bases: Bases, moved: u32) -> bool {
+fn moved_off_place(table: &Tables, interface: &Interface, bases: Bases, moved: u32) -> bool {
     let off = |slot: u32, mask: u64| {
         moved >> slot & 1 == 1
-            && matches!(slots.get(slot as usize), Some(Slot::Buffer { buffer, offset, .. })
+            && matches!(table.buffers.get(slot as usize), Some(Bound::Buffer { buffer, offset, .. })
                 if buffer.gpu_address().wrapping_add(*offset) & mask != 0)
     };
     interface.fields.iter().any(|field| match field.value {
@@ -2915,7 +2850,7 @@ fn moved_off_place(slots: &[Slot], interface: &Interface, bases: Bases, moved: u
         }
         _ => false,
     }) || (interface.uniform_masks.iter()).any(|&(slot, mask)| off(slot, mask))
-        || storage_constants(slots, interface, bases) & moved != 0
+        || storage_constants(table, interface, bases) & moved != 0
 }
 
 /// The facts of a dispatch of `state` over `slots` where its kernel can reach no texture
@@ -2926,15 +2861,15 @@ fn moved_off_place(slots: &[Slot], interface: &Interface, bases: Bases, moved: u
 /// Err: as [`check_alignments`].
 fn facts_without_textures(
     core: &Core,
-    slots: &[Slot],
+    table: &Tables,
     state: &crate::pipeline::PipelineInner,
 ) -> Result<Option<DispatchFacts>, Error> {
     let interface = &state.compiled.whole.interface;
     if interface.reaches_textures {
         return Ok(None);
     }
-    let (nil, words) = check_alignments(core, slots, interface, true)?;
-    if words != 0 || storage_constants(slots, interface, core.bases) != 0 {
+    let (nil, words) = check_alignments(core, table, interface, true)?;
+    if words != 0 || storage_constants(table, interface, core.bases) != 0 {
         return Ok(None);
     }
     Ok(Some(DispatchFacts {
@@ -2956,25 +2891,18 @@ impl Drop for ComputeCommandEncoder {
 /// heap.
 type Arguments<'a> = ([u32; 2], &'a [u32], Span, Option<&'a Arc<Placement>>);
 
-/// What a dispatch of a kernel of `interface` reaches through its buffer and texture slots `slots`
-/// and `textures`, with its access, the texture slots `rows` (bit `i` slot `i`) by their textures'
-/// rows (`DispatchFacts::rows`).
+/// What a dispatch of a kernel of `interface` reaches through its argument table `table`, with its
+/// access, the texture slots `rows` (bit `i` slot `i`) by their textures' rows
+/// (`DispatchFacts::rows`).
 fn through<'a>(
-    slots: &'a [Slot],
-    textures: &'a [Option<Lent<Texture>>],
+    table: &'a Tables,
     rows: u128,
     interface: &'a Interface,
 ) -> impl Iterator<Item = (Through<'a>, Access)> + Clone + 'a {
-    let buffers = (interface.buffers.iter()).filter_map(move |&(slot, access)| {
-        match slots.get(slot as usize) {
-            Some(Slot::Buffer { buffer, .. }) => {
-                Some((Through::Buffer(BufferObject::object(&**buffer)), access))
-            }
-            _ => None,
-        }
-    });
+    let buffers = (interface.buffers.iter())
+        .filter_map(move |&(slot, access)| Some((Through::Buffer(table.buffer(slot)?), access)));
     let textures = (interface.textures.iter()).filter_map(move |&(slot, access)| {
-        let texture = TextureObject::object(textures.get(slot as usize)?.as_deref()?);
+        let texture = table.texture(slot)?;
         Some(match rows >> slot & 1 == 1 {
             true => (Through::Rows(texture), access),
             false => (Through::Texture(texture), access),
@@ -2985,8 +2913,7 @@ fn through<'a>(
 
 /// What a dispatch touches besides its pipeline's own facts.
 pub(crate) struct Accesses<'a> {
-    slots: &'a [Slot],
-    textures: &'a [Option<Lent<Texture>>],
+    table: &'a Tables,
     declared: &'a [Declared],
     /// The texture slots that take their textures' rows (`DispatchFacts::rows`): each reaches its
     /// texture's bytes in the buffer, as a buffer slot does, and not its image.
@@ -3008,18 +2935,14 @@ impl Accesses<'_> {
         interface: &'b Interface,
     ) -> impl Iterator<Item = ([u32; 2], Access)> + 'b {
         let slots = interface.buffers.iter().filter_map(move |&(slot, access)| {
-            match self.slots.get(slot as usize) {
-                Some(Slot::Buffer { buffer, .. }) => {
-                    Some(([buffer.tracked_id(), buffer.id()], access))
-                }
-                _ => None,
-            }
+            let buffer = self.table.buffer(slot)?;
+            Some(([buffer.tracked_id(), buffer.id()], access))
         });
         let textures = interface
             .textures
             .iter()
             .filter_map(move |&(slot, access)| {
-                let texture = self.textures.get(slot as usize)?.as_ref()?;
+                let texture = self.table.texture(slot)?;
                 match (self.rows >> slot & 1 == 1, texture.texel_rows()) {
                     (true, Some((_, buffer))) => Some(([buffer.tracked_id(), buffer.id()], access)),
                     _ => Some(([texture.tracked_id(), texture.hazard_id()], access)),
@@ -3042,14 +2965,10 @@ impl Accesses<'_> {
         &'b self,
         interface: &'b Interface,
     ) -> impl Iterator<Item = ([u32; 2], Access)> + 'b {
-        let slots = (interface.buffers.iter()).filter_map(move |&(slot, access)| {
-            match self.slots.get(slot as usize) {
-                Some(Slot::Buffer { buffer, .. }) => Some((buffer.older(), access)),
-                _ => None,
-            }
-        });
+        let slots = (interface.buffers.iter())
+            .filter_map(move |&(slot, access)| Some((self.table.buffer(slot)?.older(), access)));
         let textures = (interface.textures.iter()).filter_map(move |&(slot, access)| {
-            let texture = self.textures.get(slot as usize)?.as_deref()?;
+            let texture = self.table.texture(slot)?;
             match (self.rows >> slot & 1 == 1, texture.texel_rows()) {
                 (true, Some((_, buffer))) => Some((buffer.older(), access)),
                 _ => Some((texture.older(), access)),
@@ -3074,14 +2993,14 @@ impl Accesses<'_> {
         let kept = move |access: Access| !written || access.writes();
         let slots = (interface.buffers.iter())
             .filter(move |&&(_, access)| buffers && kept(access))
-            .filter_map(move |&(slot, access)| match self.slots.get(slot as usize) {
-                Some(Slot::Buffer { buffer, .. }) => Some((Reached::Buffer(buffer.span()), access)),
-                _ => None,
+            .filter_map(move |&(slot, access)| {
+                let buffer = self.table.buffer(slot)?;
+                Some((Reached::Buffer(buffer.span()), access))
             });
         let textures = (interface.textures.iter())
             .filter(move |&&(_, access)| kept(access))
             .filter_map(move |&(slot, access)| {
-                let texture = self.textures.get(slot as usize)?.as_deref()?;
+                let texture = self.table.texture(slot)?;
                 match (self.rows >> slot & 1 == 1, texture.texel_rows()) {
                     (true, Some((rows, _))) => Some((Reached::Buffer(rows.span), access)),
                     _ => Some((Reached::Texture(texture), access)),
@@ -3108,15 +3027,11 @@ impl Accesses<'_> {
         declared: &'b [Declared],
     ) -> impl Iterator<Item = (Option<&'b Arc<Placement>>, Access)> + 'b {
         let slots = (interface.buffers.iter()).filter_map(move |&(slot, access)| {
-            match self.slots.get(slot as usize) {
-                Some(Slot::Buffer { buffer, .. }) => {
-                    Some((BufferObject::object(&**buffer).placement(), access))
-                }
-                _ => None,
-            }
+            let buffer = self.table.buffer(slot)?;
+            Some((BufferObject::object(buffer).placement(), access))
         });
         let textures = (interface.textures.iter()).filter_map(move |&(slot, access)| {
-            let texture = self.textures.get(slot as usize)?.as_deref()?;
+            let texture = self.table.texture(slot)?;
             match (self.rows >> slot & 1 == 1, texture.texel_rows()) {
                 (true, Some((_, buffer))) => {
                     Some((BufferObject::object(buffer).placement(), access))
@@ -3143,16 +3058,15 @@ impl Accesses<'_> {
             tracked != own && own != OVER && to(tracked, place.map(|place| place.bytes()), access)
         };
         for &(slot, access) in &interface.buffers {
-            if let Some(Slot::Buffer { buffer, .. }) = self.slots.get(slot as usize) {
-                let place = BufferObject::object(&**buffer).placement();
+            if let Some(buffer) = self.table.buffer(slot) {
+                let place = BufferObject::object(buffer).placement();
                 if one(buffer.tracked_id(), buffer.id(), place, access) {
                     return true;
                 }
             }
         }
         for &(slot, access) in &interface.textures {
-            let Some(texture) = (self.textures.get(slot as usize)).and_then(|t| t.as_deref())
-            else {
+            let Some(texture) = self.table.texture(slot) else {
                 continue;
             };
             let found = match (self.rows >> slot & 1 == 1, texture.texel_rows()) {

@@ -22,9 +22,10 @@ use crate::memory::Block;
 use crate::pass::Pass;
 use crate::pipeline::{Compiled, ComputePipelineState, Listed};
 use crate::render::RenderPipelineState;
-use crate::render_encoder::{ArgumentTables, DrawLists};
+use crate::render_encoder::DrawLists;
 use crate::render_pass::BegunHeld;
 use crate::sampler::SamplerState;
+use crate::tables::ArgumentTables;
 use crate::texture::{AttachmentView, Texture};
 use std::hash::Hasher;
 use std::mem::ManuallyDrop;
@@ -158,10 +159,10 @@ impl<T> Deref for Uncounted<T> {
 /// At most, then, a queue keeps in each record of a retired command buffer (`crate::command::Gpu`)
 /// eleven lists at the bound, each 128 handles (1 KiB) and an address set of 256 places (2 KiB), the
 /// set of blocks written ([`ByKind::wrote_blocks`]) of 256 places (2 KiB) and the notes of memory
-/// another API shares ([`ByKind::handed`]), 128 of 24 bytes (3 KiB): 38 KiB; however many render
-/// encoders it had, one's argument tables ([`ByKind::render_tables`], at most 12 KiB), vertex
-/// buffers and push bytes ([`ByKind::draw_lists`], at most 2 KiB) and checked pass with its lists'
-/// room ([`ByKind::pass`], at most 8 KiB); and the record's own lists
+/// another API shares ([`ByKind::handed`]), 128 of 24 bytes (3 KiB): 38 KiB; however many encoders
+/// it had, one's argument tables ([`ByKind::tables`], at most 12 KiB), vertex buffers and push
+/// bytes ([`ByKind::draw_lists`], at most 2 KiB) and checked pass with its lists' room
+/// ([`ByKind::pass`], at most 8 KiB); and the record's own lists
 /// (`crate::command::Gpu::clear`, at most 10 KiB): 70 KiB, so 4.4 MiB for the 64 records a queue
 /// keeps at most (`crate::queue`).
 pub(crate) const KEPT_BOUND: usize = 128;
@@ -348,7 +349,7 @@ impl<T: Handle> Kept<T> {
 }
 
 /// An allocation an encoder holds from its making to its end, where it goes back to the lists its
-/// command buffer keeps for the next encoder ([`ByKind::render_tables`], [`ByKind::pass`]).
+/// command buffer keeps for the next encoder ([`ByKind::tables`], [`ByKind::pass`]).
 pub(crate) struct Loan<T>(ManuallyDrop<Box<T>>);
 
 impl<T> Loan<T> {
@@ -424,9 +425,9 @@ pub(crate) struct ByKind {
     /// (`crate::command`). Past [`KEPT_BOUND`] it is freed at the command buffer's retirement, as
     /// a list past the bound is.
     pub(crate) handed: Vec<(Noted, usize)>,
-    /// The argument tables the recording's render encoders took in turn, binding nothing while
-    /// they lie here; `None` before the first and while one holds them.
-    pub(crate) render_tables: Option<ArgumentTables>,
+    /// The argument tables the recording's compute and render encoders took in turn, binding
+    /// nothing while they lie here; `None` before the first and while one holds them.
+    pub(crate) tables: Option<ArgumentTables>,
     /// The room the draws of the recording's render encoders in turn took for their vertex buffers
     /// and push bytes, likewise.
     pub(crate) draw_lists: Option<DrawLists>,
