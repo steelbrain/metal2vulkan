@@ -2945,7 +2945,7 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   in dedicated lazily allocated memory (`VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT`, without
   `HOST_VISIBLE` or `PROTECTED`) where the device offers such a memory type and its image format
   query takes the usage: depth and stencil targets on every such device, and colour targets whose
-  format is read in place where the device reads colours in place (through input attachments
+  format is read in place (`BGR10_XR`, `BGR10_XR_sRGB` and `BGRA10_XR` among them) where the device reads colours in place (through input attachments
   without the feedback loop, or through coherent tile-image colour reads for single-sample 2D
   targets), with no `TRANSFER_DST` home clear. Where a pass attaches a transient colour target at
   colour 4 or past, or in a pass without the own inputs form, the texture lazily creates a

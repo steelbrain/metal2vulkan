@@ -7006,6 +7006,27 @@ impl RenderCommandEncoder {
                 && target.attachment.aspects == vk::ImageAspectFlags::COLOR)
     }
 
+    /// Whether a draw of `draws` reads colour `color` of the pass, `target`, which its fragment
+    /// function fetches, in place. Without the loop, a colour the pass renders as its own input
+    /// attachment, which the function reads through that input where its word says so, is read
+    /// so: where its image holds the format itself, so the input, an attachment view, reads what
+    /// the element reads. The shader moves an alpha held in red, or exchanges red and blue when
+    /// decoding single-plane XR codes, keeping alpha on `BGRA10_XR` and supplying one on either
+    /// `BGR10_XR` format. A two-plane XR10 fetch decodes the colour codes and may take alpha from
+    /// its own input. A tile image is read so too, which needs no usage and no layout of its
+    /// image, but where the fetch reads a second plane.
+    fn fetches_in_place(&self, draws: &Draws, color: u32, target: &Target) -> bool {
+        let format = target.texture.descriptor().pixel_format;
+        let held = target.texture.emulation();
+        self.reads_in_place(target)
+            && (self.own_inputs() || draws.planes_fetched.binary_search(&color).is_err())
+            && draws.in_place_colors.binary_search(&color).is_ok()
+            && (crate::texture::fetched_in_place(format, held)
+                || (self.own_inputs()
+                    && held == FormatEmulation::ExtendedRangeUnorm
+                    && format == crate::PixelFormat::RGB10A82PXR10))
+    }
+
     /// What a draw of `draws` reads of its pass's attachments through textures. A texture of the
     /// pass's depth or stencil attachment reads it in a rendering that attaches the aspect
     /// read-only ([`render_still`](Self::render_still)). Of a colour one, a texture whose image the
@@ -7209,31 +7230,7 @@ impl RenderCommandEncoder {
             let Some(target) = color_of(color) else {
                 return fetched();
             };
-            // Without the loop, a colour the pass renders as its own input attachment, which the
-            // function reads through that input where its word says so, is read in place: where
-            // its image holds the format itself, so the input, an attachment view, reads what the
-            // element reads. The shader moves an alpha held in red, or exchanges red and blue
-            // when decoding single-plane XR codes, keeping alpha on `BGRA10_XR`
-            // and supplying one on either `BGR10_XR` format. A two-plane XR10
-            // fetch decodes the colour codes and may take alpha from its own input. A tile image
-            // is read so too, which needs no usage and no layout of its image, but where the
-            // fetch reads a second plane.
-            let held = target.texture.emulation();
-            if self.reads_in_place(target)
-                && (self.own_inputs() || draws.planes_fetched.binary_search(&color).is_err())
-                && draws.in_place_colors.binary_search(&color).is_ok()
-                && (matches!(held, FormatEmulation::Direct | FormatEmulation::AlphaInRed)
-                    || (self.own_inputs()
-                        && held == FormatEmulation::ExtendedRangeUnorm
-                        && target.texture.descriptor().pixel_format
-                            == crate::PixelFormat::RGB10A82PXR10)
-                    || matches!(
-                        target.texture.descriptor().pixel_format,
-                        crate::PixelFormat::BGR10XR
-                            | crate::PixelFormat::BGR10XRSRGB
-                            | crate::PixelFormat::BGRA10XR
-                    ))
-            {
+            if self.fetches_in_place(draws, color, target) {
                 found.in_place.read_color(color);
                 // A tile image's read is in rasterization order with the attachment's writes.
                 if !self.core.capabilities.tile_image_color_read {

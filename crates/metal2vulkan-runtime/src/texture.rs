@@ -5975,6 +5975,20 @@ fn effective_lazily_allocated(core: &Core) -> u32 {
     core.lazily_allocated
 }
 
+/// Whether a fragment function's in-place read of a colour attachment of `pf`, held as
+/// `emulation`, answers what a read through its texture's element does: the image holds the format
+/// itself, an alpha in red, or the codes of a single-plane extended-range format, whose alpha and
+/// channel order the shader gives.
+pub(crate) fn fetched_in_place(pf: PixelFormat, emulation: FormatEmulation) -> bool {
+    matches!(
+        emulation,
+        FormatEmulation::Direct | FormatEmulation::AlphaInRed
+    ) || matches!(
+        pf,
+        PixelFormat::BGR10XR | PixelFormat::BGR10XRSRGB | PixelFormat::BGRA10XR
+    )
+}
+
 /// Candidate `(usage, home)` pairs for backing a standalone `Memoryless` render-target texture as
 /// a transient attachment in lazily allocated memory, in preference order.
 pub(crate) fn transient_usage_candidates(
@@ -6005,10 +6019,7 @@ pub(crate) fn transient_usage_candidates(
     if plan.aspects != vk::ImageAspectFlags::COLOR {
         return [None, None];
     }
-    let in_place = matches!(
-        plan.emulation,
-        FormatEmulation::Direct | FormatEmulation::AlphaInRed
-    );
+    let in_place = fetched_in_place(d.pixel_format, plan.emulation);
     let color = vk::ImageUsageFlags::COLOR_ATTACHMENT | transient;
     if feedback_loop {
         let ok = !plan.attachment_reads

@@ -90,12 +90,20 @@ fn transient_usage_and_candidates_enforce_vuid_and_backing_guards() {
     let mut swizzled = color;
     swizzled.swizzle.red = TextureSwizzle::Blue;
     none(&swizzled);
-    for pixel_format in [PF::RGB10A82PXR10, PF::BGRA10XR, PF::BGR10XR] {
-        none(&TextureDescriptor {
+    // A single-plane extended-range format's codes are read in place; two planes stay pooled.
+    for pixel_format in [PF::BGRA10XR, PF::BGR10XR, PF::BGR10XRSRGB] {
+        let extended = TextureDescriptor {
             pixel_format,
             ..color
-        });
+        };
+        assert!(c(&extended, (false, false)) == [Some((ci, L::GENERAL)), None]);
+        assert!(c(&extended, (true, true)) == [Some((co, ao)), None]);
+        assert!(c(&extended, (true, false)) == [None, None]);
     }
+    none(&TextureDescriptor {
+        pixel_format: PF::RGB10A82PXR10,
+        ..color
+    });
 }
 
 #[test]

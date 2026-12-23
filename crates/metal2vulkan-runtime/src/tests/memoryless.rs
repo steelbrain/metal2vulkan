@@ -724,8 +724,8 @@ mod on_device {
         };
         use crate::{
             ClearColor, ColorAttachmentDescriptor, Device, DeviceOptions, FunctionDescriptor,
-            Library, LoadAction, PrimitiveType, RenderPassDescriptor, StageSource, StoreAction,
-            Texture,
+            Library, LoadAction, PrimitiveType, RenderPassDescriptor, RenderPipelineState,
+            StageSource, StoreAction, Texture,
         };
         use ash::vk::ImageUsageFlags;
         use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
@@ -753,7 +753,17 @@ define <{ <4 x i32> }> @fold_c4(<4 x i32> noundef %0) local_unnamed_addr {
   %2 = insertvalue <{ <4 x i32> }> undef, <4 x i32> %0, 0
   ret <{ <4 x i32> }> %2
 }
-!air.fragment = !{!0, !5, !9, !14}
+define <{ <4 x float> }> @step_x1(<4 x float> noundef %0) local_unnamed_addr {
+  %2 = fadd <4 x float> %0, <float 0x3FC99999A0000000, float 0x3FD99999A0000000, float 0xBFC99999A0000000, float 0.000000e+00>
+  %3 = insertvalue <{ <4 x float> }> undef, <4 x float> %2, 0
+  ret <{ <4 x float> }> %3
+}
+define <{ <4 x i32> }> @fold_x1(<4 x float> noundef %0) local_unnamed_addr {
+  %2 = bitcast <4 x float> %0 to <4 x i32>
+  %3 = insertvalue <{ <4 x i32> }> undef, <4 x i32> %2, 0
+  ret <{ <4 x i32> }> %3
+}
+!air.fragment = !{!0, !5, !9, !14, !21, !26}
 !air.compile_options = !{!18}
 !air.version = !{!19}
 !air.language_version = !{!20}
@@ -773,7 +783,13 @@ define <{ <4 x i32> }> @fold_c4(<4 x i32> noundef %0) local_unnamed_addr {
 !14 = !{ptr @fold_c4, !6, !12}
 !18 = !{!"air.compile.framebuffer_fetch_enable"}
 !19 = !{i32 2, i32 8, i32 0}
-!20 = !{!"Metal", i32 4, i32 0, i32 0}"#,
+!20 = !{!"Metal", i32 4, i32 0, i32 0}
+!21 = !{ptr @step_x1, !22, !24}
+!22 = !{!23}
+!23 = !{!"air.render_target", i32 1, i32 0, !"air.arg_type_name", !"float4", !"air.arg_name", !"tag"}
+!24 = !{!25}
+!25 = !{i32 0, !"air.render_target", i32 1, !"air.arg_type_name", !"float4", !"air.arg_name", !"tag"}
+!26 = !{ptr @fold_x1, !6, !24}"#,
         ) {
             Ok(bitcode) => bitcode,
             Err(AssembleError::Missing(why)) => return eprintln!("SKIPPED: {why}"),
@@ -781,19 +797,21 @@ define <{ <4 x i32> }> @fold_c4(<4 x i32> noundef %0) local_unnamed_addr {
         };
         let lib = Library::from_air(&bitcode).expect("transient fetch library");
         let format = PixelFormat::RGBA32Uint;
+        let extended = [PixelFormat::BGR10XR, PixelFormat::BGRA10XR];
+        let described = |e: &str, s: usize, scratch: PixelFormat| {
+            let mut d = descriptor(&vertex, "colored_fragment", format);
+            let fn_desc = FunctionDescriptor::new(lib.function(e).unwrap());
+            d.fragment = Some(StageSource::Function(fn_desc));
+            d.color_attachments[s] = Some(ColorAttachmentDescriptor::new(scratch));
+            d
+        };
         let descs = [
             ("step_c1", 1),
             ("fold_c1", 1),
             ("step_c4", 4),
             ("fold_c4", 4),
         ]
-        .map(|(e, s)| {
-            let mut d = descriptor(&vertex, "colored_fragment", format);
-            let fn_desc = FunctionDescriptor::new(lib.function(e).unwrap());
-            d.fragment = Some(StageSource::Function(fn_desc));
-            d.color_attachments[s] = Some(ColorAttachmentDescriptor::new(format));
-            d
-        });
+        .map(|(e, s)| described(e, s, format));
         let expected = [2u32, 4, 6, 8]
             .map(u32::to_le_bytes)
             .concat()
@@ -804,7 +822,7 @@ define <{ <4 x i32> }> @fold_c4(<4 x i32> noundef %0) local_unnamed_addr {
             core.stands
                 .simulate_lazily_allocated
                 .store(true, Ordering::Relaxed);
-            device.grant_indices(IndexClass::Texture, 4096, 6).unwrap();
+            device.grant_indices(IndexClass::Texture, 4096, 7).unwrap();
             let output = readable(&device, format, 1, 4096);
             let mut td = TextureDescriptor::new(TextureType::Type2D, format, SIDE, SIDE);
             td.usage = TextureUsage::RENDER_TARGET;
@@ -814,18 +832,17 @@ define <{ <4 x i32> }> @fold_c4(<4 x i32> noundef %0) local_unnamed_addr {
             let colors = buffers.of(&device, &floats(&[0.0; 12]));
             let [sc1, fc1, sc4, fc4] = std::array::from_fn(|i| state(name, &device, &descs[i]));
             let queue = device.new_command_queue(4).unwrap();
-            let run_fetch = |out: &Texture, slot: usize, target: Texture| {
+            let run_pair = |out: &Texture,
+                            slot: usize,
+                            target: Texture,
+                            step: &RenderPipelineState,
+                            fold: &RenderPipelineState| {
                 let mut p = RenderPassDescriptor::default();
                 p.color_attachments[0].texture = Some(out.clone());
                 p.color_attachments[slot].texture = Some(target);
                 p.color_attachments[slot].load_action = LoadAction::Clear;
                 p.color_attachments[slot].clear_color = ClearColor::new(0.0, 0.0, 0.0, 0.0);
                 p.color_attachments[slot].store_action = StoreAction::DontCare;
-                let (step, fold) = if slot == 1 {
-                    (&sc1, &fc1)
-                } else {
-                    (&sc4, &fc4)
-                };
                 let cmd = queue.command_buffer().unwrap();
                 let mut enc = cmd.render_command_encoder(&p).unwrap();
                 enc.set_vertex_buffer(Some(&positions), 0, 0).unwrap();
@@ -840,6 +857,10 @@ define <{ <4 x i32> }> @fold_c4(<4 x i32> noundef %0) local_unnamed_addr {
                 enc.end_encoding();
                 drop(p);
                 run(name, &cmd);
+            };
+            let run_fetch = |out: &Texture, slot: usize, target: Texture| match slot {
+                1 => run_pair(out, slot, target, &sc1, &fc1),
+                _ => run_pair(out, slot, target, &sc4, &fc4),
             };
             let tr_bit = ImageUsageFlags::TRANSIENT_ATTACHMENT;
             let is_tr = |t: &Texture| t.object().image_usage().contains(tr_bit);
@@ -933,6 +954,31 @@ define <{ <4 x i32> }> @fold_c4(<4 x i32> noundef %0) local_unnamed_addr {
             run_fetch(&output, 1, scratch.clone());
             assert_eq!(read(&output, 16), expected, "{name}: slot 1 in-place");
             assert!(!scratch.has_transient_fallback());
+
+            // Two draws add 0.2, 0.4 and -0.2 to an extended-range target through their reads of
+            // it, in place in transient memory, and a third reads the sum: a value below 0 and
+            // one past a step of the codes among them.
+            for pixel_format in extended {
+                let what = format!("{name}: {pixel_format:?}");
+                let xd = TextureDescriptor { pixel_format, ..td };
+                let target = device.new_texture(&xd, Some(4102)).unwrap();
+                assert_eq!(is_tr(&target), scratch_is_tr, "{what}: transient backing");
+                let [step, fold] = ["step_x1", "fold_x1"]
+                    .map(|e| state(&what, &device, &described(e, 1, pixel_format)));
+                run_pair(&output, 1, target.clone(), &step, &fold);
+                assert!(!target.has_transient_fallback(), "{what}");
+                let sums = read(&output, 16);
+                for texel in sums.as_chunks::<16>().0 {
+                    let got = [0, 4, 8].map(|at| {
+                        f32::from_le_bytes(texel[at..at + 4].try_into().expect("a float"))
+                    });
+                    assert!(
+                        (got.iter().zip([0.4, 0.8, -0.4]))
+                            .all(|(got, want)| (got - want).abs() <= 1.0 / 510.0),
+                        "{what}: {got:?}"
+                    );
+                }
+            }
 
             run_fetch(&output, 4, scratch.clone());
             assert_eq!(read(&output, 16), expected, "{name}: slot 4 fallback");
