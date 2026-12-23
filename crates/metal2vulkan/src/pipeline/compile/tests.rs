@@ -2517,7 +2517,7 @@ fn each_stage_carries_its_own_constant_blob() {
 /// which refuses it only at a surviving call.
 #[test]
 fn linked_functions_decode_once_per_module_and_defer_their_errors() {
-    use super::{linked_modules, LinkedSource};
+    use super::{linked_modules, LinkedSource, Shared};
     let (Some(caller), Some(functions)) = (
         fixture("linked_visible_caller"),
         fixture("linked_visible_functions"),
@@ -2542,7 +2542,7 @@ fn linked_functions_decode_once_per_module_and_defer_their_errors() {
         // Nothing references it: never decoded.
         LinkedSource::new("unreferenced", &garbage, &none),
     ];
-    let modules = linked_modules(&abi, &linked, m).expect("linked modules");
+    let modules = linked_modules(&abi, &linked, Shared::Nothing, m).expect("linked modules");
     let names = |i: usize| {
         modules[i]
             .functions
@@ -2558,7 +2558,7 @@ fn linked_functions_decode_once_per_module_and_defer_their_errors() {
     assert_eq!(modules[0].functions[1].constants, Ok(Default::default()));
     // A referenced function whose module does not decode is recorded too.
     let broken = [LinkedSource::new("linked_scale", &garbage, &none)];
-    let modules = linked_modules(&abi, &broken, m).expect("linked modules");
+    let modules = linked_modules(&abi, &broken, Shared::Nothing, m).expect("linked modules");
     assert_eq!(modules.len(), 1);
     assert!(matches!(
         modules[0].code,

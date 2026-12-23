@@ -31,7 +31,7 @@ use std::sync::Arc;
 
 use crate::air::abi::{AbiInt, AirAbi, OutputRole, ParamRole, Stage as AbiStage};
 use crate::air::container::{self, LibraryFunction};
-use crate::air::{self, ConstValue, LinkedCode, LinkedModule, LinkedName, SpecRequest};
+use crate::air::{self, ConstValue, LinkedModule, LinkedName, SpecRequest};
 use crate::bind::argument_buffer::{self, EntryLayout};
 use crate::bind::{ArgumentBufferLayout, ArgumentLayoutError};
 use crate::budget::{Meter, Spent, SPIRV_WORDS};
@@ -474,15 +474,7 @@ fn dynamic_links(
     let mut libraries = Vec::with_capacity(order.libraries.len());
     for library in &order.libraries {
         m.tick(1)?;
-        let code = match air::decode(library.module(), m) {
-            Ok(air::Decoded { module, abi, .. }) => Ok(LinkedCode { module, abi }),
-            Err(
-                e @ (air::error::Error::Budget(_)
-                | air::error::Error::Cancelled
-                | air::error::Error::Internal(_)),
-            ) => return Err(e.into()),
-            Err(e) => Err(e),
-        };
+        let code = linked_code(air::decode(library.module(), m).map(Arc::new))?;
         m.charge(std::mem::size_of::<air::DynamicModule>() + library.install_name().len())?;
         libraries.push(air::DynamicModule {
             install_name: library.install_name().as_bytes().into(),
@@ -507,7 +499,7 @@ fn specialize_request(
     r: &Request<'_>,
     m: &mut Meter,
 ) -> Result<air::Entry, Error> {
-    let linked = linked_modules(&decoded.abi, r.linked, m)?;
+    let linked = linked_modules(&decoded.abi, r.linked, r.shared, m)?;
     let dynamic = dynamic_links(&decoded.module, &linked, &r.dynamic, m)?;
     Ok(air::specialize_dynamic(
         decoded,
@@ -876,10 +868,10 @@ pub(crate) const KEPT_ENTRIES: usize = 32;
 /// an object shared between creations holds a fraction of one attempt's room.
 pub(crate) const KEPT_ENTRY_BYTES: u64 = 64 << 20;
 
-/// The most module decodes one [`StageEntries`] keeps, whatever their sizes: enough for a shared
-/// device's concurrent compile workers across several metallibs while remaining bounded by
-/// [`KEPT_DECODE_BYTES`] (32 MiB).
-pub(crate) const KEPT_DECODES: usize = 16;
+/// The most module decodes one [`StageEntries`] keeps, whatever their sizes: enough for the modules
+/// a few kernels link (a machine-learning kernel links up to 18 functions, each of a small module of
+/// its own) beside those of the stages themselves, while [`KEPT_DECODE_BYTES`] bounds their bytes.
+pub(crate) const KEPT_DECODES: usize = 64;
 
 /// The most bytes of module decodes one [`StageEntries`] keeps: 32 MiB, each decode counted as
 /// the ledger bytes decoding it held. Half the entries' room, and a sixteenth of one
@@ -952,13 +944,13 @@ impl<K, V: Clone> KeptList<K, V> {
     /// The value whose key `is` names, `key` its owned form: the one an earlier ask made, charged
     /// to `m` what making it charged, else one `make` makes now under `m`, and kept. A refusal is
     /// not kept: the next ask makes it again.
-    fn get_or_make(
+    fn get_or_make<E: From<air::error::Error>>(
         &self,
         is: impl Fn(&K) -> bool,
         key: impl FnOnce() -> K,
         m: &mut Meter,
-        make: impl FnOnce(&mut Meter) -> Result<V, Error>,
-    ) -> Result<V, Error> {
+        make: impl FnOnce(&mut Meter) -> Result<V, E>,
+    ) -> Result<V, E> {
         let found = self.lock().take(&is);
         if let Some((value, spent)) = found {
             m.spend(spent)?;
@@ -1152,7 +1144,7 @@ impl StageEntries {
         air_hash: &Hash256,
         bitcode: &[u8],
         m: &mut Meter,
-    ) -> Result<Arc<air::Decoded>, Error> {
+    ) -> Result<Arc<air::Decoded>, air::error::Error> {
         self.decodes.get_or_make(
             |hash| hash == air_hash,
             || *air_hash,
@@ -1409,7 +1401,7 @@ pub(crate) fn stage_needs_specialization(
     let air_hash = fd.function.info().air_hash;
     let constants = fd
         .function
-        .constants_dictionary_with(|bitcode, m| entries.module(&air_hash, bitcode, m), m)?;
+        .constants_dictionary_with(|bitcode, m| Ok(entries.module(&air_hash, bitcode, m)?), m)?;
     Ok(!constants.is_empty())
 }
 
@@ -1917,6 +1909,22 @@ enum Shared<'a> {
     Decode(&'a StageEntries),
 }
 
+impl Shared<'_> {
+    /// The decode of the module `bitcode`, whose AIR hash is `air_hash`: the creation's
+    /// ([`StageEntries::module`]), else one read now and not kept.
+    fn decode(
+        self,
+        air_hash: &Hash256,
+        bitcode: &[u8],
+        m: &mut Meter,
+    ) -> Result<Arc<air::Decoded>, air::error::Error> {
+        match self {
+            Shared::Decode(entries) => entries.module(air_hash, bitcode, m),
+            Shared::Entry(..) | Shared::Nothing => Ok(Arc::new(air::decode(bitcode, m)?)),
+        }
+    }
+}
+
 /// One per-function compile request.
 struct Request<'a> {
     /// A wrapped or raw bitcode module.
@@ -2029,9 +2037,10 @@ fn constant_values(
 /// declares, the others ignored (`constant_values`). A module that does not decode, or values it
 /// refuses (two for one constant), are recorded rather than returned: canonicalization refuses them
 /// only at a surviving call. Budget stops, cancellation, and internal errors return at once.
-pub(crate) fn linked_modules(
+fn linked_modules(
     abi: &AirAbi,
     linked: &[LinkedSource<'_>],
+    shared: Shared<'_>,
     m: &mut Meter,
 ) -> Result<Vec<LinkedModule>, Error> {
     if linked.is_empty() {
@@ -2095,18 +2104,10 @@ pub(crate) fn linked_modules(
             let at = match out.iter().position(|(h, _)| *h == key.air_hash) {
                 Some(at) => at,
                 None => {
-                    let code = match air::decode(s.bitcode, m) {
-                        Ok(air::Decoded { module, abi, .. }) => {
-                            refs(&abi, &mut queue, m)?;
-                            Ok(LinkedCode { module, abi })
-                        }
-                        Err(
-                            e @ (air::error::Error::Budget(_)
-                            | air::error::Error::Cancelled
-                            | air::error::Error::Internal(_)),
-                        ) => return Err(e.into()),
-                        Err(e) => Err(e),
-                    };
+                    let code = linked_code(shared.decode(&key.air_hash, s.bitcode, m))?;
+                    if let Ok(code) = &code {
+                        refs(&code.abi, &mut queue, m)?;
+                    }
                     let functions = Vec::new();
                     out.push((key.air_hash, LinkedModule { functions, code }));
                     out.len() - 1
@@ -2148,22 +2149,13 @@ pub(crate) fn linked_modules(
         }
         let at = match out.iter().position(|(h, _)| *h == key.air_hash) {
             Some(at) => at,
-            None => match air::decode(s.bitcode, m) {
-                Ok(air::Decoded { module, abi, .. }) => {
-                    if abi.static_samplers.is_empty() {
-                        continue;
-                    }
-                    let code = Ok(LinkedCode { module, abi });
-                    let functions = Vec::new();
+            None => match linked_code(shared.decode(&key.air_hash, s.bitcode, m))? {
+                Ok(code) if !code.abi.static_samplers.is_empty() => {
+                    let (functions, code) = (Vec::new(), Ok(code));
                     out.push((key.air_hash, LinkedModule { functions, code }));
                     out.len() - 1
                 }
-                Err(
-                    e @ (air::error::Error::Budget(_)
-                    | air::error::Error::Cancelled
-                    | air::error::Error::Internal(_)),
-                ) => return Err(e.into()),
-                Err(_) => continue,
+                _ => continue,
             },
         };
         let Some((_, l)) = out.get_mut(at) else {
@@ -2189,6 +2181,18 @@ pub(crate) fn linked_modules(
         });
     }
     Ok(out.into_iter().map(|(_, l)| l).collect())
+}
+
+/// The decode of a linked module or a dynamic library as canonicalization takes it: why it does not
+/// decode is recorded, but a budget stop, a cancellation or an internal error returns at once.
+fn linked_code(
+    decode: Result<Arc<air::Decoded>, air::error::Error>,
+) -> Result<Result<Arc<air::Decoded>, air::error::Error>, Error> {
+    use air::error::Error::{Budget, Cancelled, Internal};
+    match decode {
+        Err(e @ (Budget(_) | Cancelled | Internal(_))) => Err(e.into()),
+        code => Ok(code),
+    }
 }
 
 /// What reaches a linked function in [`linked_modules`]: a visible-function reference to a name,

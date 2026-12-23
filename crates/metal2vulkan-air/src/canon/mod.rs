@@ -186,7 +186,7 @@ use crate::metal::DataType;
 pub use command_writes::CommandWrites;
 pub use link::{imports_dynamically, DynamicLinks, DynamicModule};
 use link::{Item, Stub, Stubs};
-pub use link::{LinkedCode, LinkedModule, LinkedName};
+pub use link::{LinkedModule, LinkedName};
 pub use reads::{constants_read, ConstantRead};
 use rewrite::{entry_params, hold, invariant, scoped};
 

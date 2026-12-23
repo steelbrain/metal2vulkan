@@ -62,6 +62,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 
 use crate::abi::{AirAbi, SamplerState, StaticSampler, VisibleSymbol};
+use crate::bitcode::Decoded;
 use crate::budget::{vec_bytes, Meter};
 use crate::error::{DiagName, Limit, Location};
 use crate::error::{Error, Feature, LinkProblem, MissingInput, RequestError, Unsupported};
@@ -86,7 +87,7 @@ pub struct LinkedModule {
     pub functions: Vec<LinkedName>,
     /// The decoded module, or why its bitcode does not decode: refused only at a surviving call
     /// to one of `functions` (a module nothing calls may be anything).
-    pub code: Result<LinkedCode, Error>,
+    pub code: Result<Arc<Decoded>, Error>,
 }
 
 /// One function the pipeline links: the name it links it under (its Metal function name, which a
@@ -141,15 +142,6 @@ pub(super) struct Unimported {
     pub ty: Option<(usize, TypeId)>,
 }
 
-/// A decoded linked module and its ABI.
-#[derive(Clone, Debug)]
-pub struct LinkedCode {
-    /// The decoded, verified module.
-    pub module: Module,
-    /// Its metadata ABI, cross-checked against `module`.
-    pub abi: AirAbi,
-}
-
 /// One dynamic library a pipeline stage links (`MTLDynamicLibrary`): its install name and its
 /// decoded module.
 #[derive(Clone, Debug)]
@@ -158,7 +150,7 @@ pub struct DynamicModule {
     pub install_name: Box<[u8]>,
     /// The decoded module, or why its bitcode does not decode: refused at a surviving use of an
     /// import whose search reaches it (whether it exports the symbol is unknown).
-    pub code: Result<LinkedCode, Error>,
+    pub code: Result<Arc<Decoded>, Error>,
 }
 
 /// The dynamic libraries a pipeline stage's imports resolve against.
@@ -840,12 +832,12 @@ struct Plan {
 /// The code an import of a linked function reads: its module as decoded, or a copy of it
 /// specialized with the function's values ([`specialize`]), with the ledger bytes the copy holds.
 enum Source<'c> {
-    Module(&'c LinkedCode),
-    Specialized(Box<LinkedCode>, usize),
+    Module(&'c Decoded),
+    Specialized(Box<Decoded>, usize),
 }
 
 impl Source<'_> {
-    fn code(&self) -> &LinkedCode {
+    fn code(&self) -> &Decoded {
         match self {
             Source::Module(code) => code,
             Source::Specialized(code, _) => code,
@@ -881,7 +873,7 @@ fn refusal<T>(e: Error) -> Result<Result<T, Error>, Error> {
 /// initializer is specialized for `f` first ([`specialize`]). The destination ids are assigned by
 /// [`import`].
 fn plan<'c>(
-    l: &'c LinkedCode,
+    l: &'c Decoded,
     f: &LinkedName,
     imports: &[Item],
     layout: &DataLayout,
@@ -928,7 +920,7 @@ fn plan<'c>(
 }
 
 /// Whether `l` defines a static initializer.
-fn static_initializer(l: &LinkedCode) -> bool {
+fn static_initializer(l: &Decoded) -> bool {
     l.module
         .parts()
         .funcs
@@ -958,7 +950,7 @@ fn static_initializer(l: &LinkedCode) -> bool {
 /// ([`LinkProblem::UnresolvedConstant`], the lowest index). The copy's ids are the module's, so
 /// the plan's marks name the module's globals and functions too.
 fn specialize<'c>(
-    (l, f, constants, func): (&LinkedCode, &LinkedName, &BTreeMap<u32, ConstValue>, FuncId),
+    (l, f, constants, func): (&Decoded, &LinkedName, &BTreeMap<u32, ConstValue>, FuncId),
     imports: &[Item],
     m: &mut Meter,
     held: &mut usize,
@@ -995,7 +987,7 @@ fn specialize<'c>(
 /// added to `charged`.
 fn specialized_copy(
     (l, f, pending, fcs): (
-        &LinkedCode,
+        &Decoded,
         &LinkedName,
         &[fc::Pending<'_>],
         &mut HashMap<GlobalId, FcState>,
@@ -1005,7 +997,7 @@ fn specialized_copy(
     charged: &mut usize,
     m: &mut Meter,
     held: &mut usize,
-) -> Result<Result<(LinkedCode, Plan), Error>, Error> {
+) -> Result<Result<(Decoded, Plan), Error>, Error> {
     let mut parts = l.module.parts().clone();
     if let Err(e) = fc::bind(
         &parts.types,
@@ -1092,8 +1084,7 @@ fn specialized_copy(
         Ok(module) => module,
         Err(e) => return refusal(e),
     };
-    let abi = l.abi.clone();
-    Ok(Ok((LinkedCode { module, abi }, plan)))
+    Ok(Ok((Decoded::of(module, l.abi.clone()), plan)))
 }
 
 /// The ledger bytes a copy of `parts` holds: its function bodies
@@ -1263,7 +1254,7 @@ struct Places {
 /// destination global (it replaces the symbol's declaration), so the library's own references and
 /// every import of the symbol are one object.
 fn places(
-    (code, plan, library, imports): (&LinkedCode, &Plan, Option<usize>, &[Item]),
+    (code, plan, library, imports): (&Decoded, &Plan, Option<usize>, &[Item]),
     (globals, types): (&Arena<GlobalId, Global>, &TypeTable),
     libs: &mut Libraries<'_>,
     layout: &DataLayout,
@@ -1386,13 +1377,7 @@ fn places(
 /// `imports`), its root at the type `want` a reference has: the root's copy. The imports it
 /// brings are recorded and searched for in turn, and a linked function's stubs are queued.
 fn bring(
-    (code, plan, want, library, imports): (
-        &LinkedCode,
-        &Plan,
-        Option<TypeId>,
-        Option<usize>,
-        &[Item],
-    ),
+    (code, plan, want, library, imports): (&Decoded, &Plan, Option<TypeId>, Option<usize>, &[Item]),
     tables: Tables,
     (globals, funcs): (&mut Arena<GlobalId, Global>, &mut Arena<FuncId, Function>),
     brought: Brought<'_, '_>,
@@ -1581,7 +1566,7 @@ type Maps = (Vec<Option<GlobalId>>, Vec<Option<FuncId>>);
 /// Returns the tables, the destination id of each global and function of `l` that the import
 /// kept, and the constexpr samplers of the globals it brought.
 fn import(
-    (l, plan, pairs): (&LinkedCode, &Plan, &[(TypeId, TypeId)]),
+    (l, plan, pairs): (&Decoded, &Plan, &[(TypeId, TypeId)]),
     places: &Places,
     tables: Tables,
     (globals, funcs): (&mut Arena<GlobalId, Global>, &mut Arena<FuncId, Function>),
@@ -1769,12 +1754,12 @@ impl<'a> Libraries<'a> {
     }
 
     /// The decoded module of library `i`, which a search found a definition in.
-    fn code(&self, i: usize) -> Result<&'a LinkedCode, Error> {
+    fn code(&self, i: usize) -> Result<&'a Decoded, Error> {
         let links: &'a DynamicLinks = self.links;
         links
             .libraries
             .get(i)
-            .and_then(|l| l.code.as_ref().ok())
+            .and_then(|l| l.code.as_deref().ok())
             .ok_or_else(|| invariant("a found library without its module"))
     }
 
@@ -1848,7 +1833,7 @@ impl<'a> Libraries<'a> {
 /// Index what `code` exports, and whether its definitions can be imported into a module of
 /// data layout `layout`.
 fn exports<'a>(
-    code: &'a LinkedCode,
+    code: &'a Decoded,
     layout: &DataLayout,
     m: &mut Meter,
     held: &mut usize,

@@ -28,9 +28,14 @@ impl Decoded {
     /// A copy to specialize an entry from: the module's code and its ABI, without the metadata,
     /// the pointees and the uninterpreted attributes, which specialization never reads.
     pub fn code(&self) -> Decoded {
+        Decoded::of(self.module.code(), self.abi.clone())
+    }
+
+    /// `module` and its `abi` alone, with no pointees and no uninterpreted attributes.
+    pub(crate) fn of(module: Module, abi: abi::AirAbi) -> Decoded {
         Decoded {
-            module: self.module.code(),
-            abi: self.abi.clone(),
+            module,
+            abi,
             pointees: PointeeTable::default(),
             enum_attrs: EnumAttrTable::default(),
         }

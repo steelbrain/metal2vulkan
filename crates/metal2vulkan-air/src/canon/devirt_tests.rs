@@ -2,6 +2,7 @@
 //! tables and through constant function addresses.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use super::*;
 use crate::abi::{
@@ -9,6 +10,7 @@ use crate::abi::{
     Member, MemberKind, ModuleLimits, ObjectArg, ParamBinding, ParamRole, Slot, Stage, StructInfo,
     StructRef, UserKey, VisibleFunction,
 };
+use crate::bitcode::Decoded;
 use crate::budget::{Budget, Meter};
 use crate::intrinsics::{AirIntrinsic, FunctionTable};
 use crate::ir::build::{FunctionBuilder, ModuleBuilder};
@@ -241,7 +243,7 @@ fn candidates() -> LinkedModule {
                 resolves_references: true,
             })
             .collect(),
-        code: Ok(LinkedCode { module, abi }),
+        code: Ok(Arc::new(Decoded::of(module, abi))),
     }
 }
 
@@ -486,10 +488,7 @@ fn a_candidate_calling_through_its_table_recurses_on_a_call_stack() {
             handle: Some(2),
             resolves_references: true,
         }],
-        code: Ok(LinkedCode {
-            module: lmodule,
-            abi: labi,
-        }),
+        code: Ok(Arc::new(Decoded::of(lmodule, labi))),
     };
     // The kernel: `*out = t[tid](tid, t)`.
     let mut m = ModuleBuilder::new();
@@ -762,7 +761,7 @@ fn pointer_candidates() -> LinkedModule {
                 resolves_references: true,
             })
             .collect(),
-        code: Ok(LinkedCode { module, abi }),
+        code: Ok(Arc::new(Decoded::of(module, abi))),
     }
 }
 
@@ -1421,10 +1420,7 @@ fn inlining_candidates_at_every_table_call_is_capped() {
             handle: Some(2),
             resolves_references: true,
         }],
-        code: Ok(LinkedCode {
-            module: lmodule,
-            abi: labi,
-        }),
+        code: Ok(Arc::new(Decoded::of(lmodule, labi))),
     };
     let mut m = ModuleBuilder::new();
     let void = m.void();

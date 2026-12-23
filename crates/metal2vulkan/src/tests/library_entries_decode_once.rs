@@ -29,6 +29,9 @@
 //! - **Not across libraries.** Two libraries of different bytes read a decode each, however the
 //!   object is shared: the module's own AIR hash keys the decode, so nothing of one library is
 //!   taken for another ([`two_libraries_decode_their_modules_apart`]).
+//! - **A linked function's module too.** Kernels that link the same functions read each of their
+//!   modules once
+//!   ([`a_linked_function_s_module_is_decoded_once_for_the_kernels_that_link_it`]).
 //! - **The same module, word for word.** Every entry compiled from a shared decode is the module
 //!   its own unshared compile makes, word for word, and its artifact is byte for byte the same.
 //! - **The same charge, unit for unit.** Every entry compiled from a shared decode is charged the
@@ -61,7 +64,7 @@ use crate::pipeline::compile::{
     compile_stage, compile_stage_from, kernel_observes_partition, InputsFrom, StageEntries,
 };
 use crate::pipeline::testing::{fixtures_dir, llvm_assemble, AssembleError};
-use crate::pipeline::FunctionDescriptor;
+use crate::pipeline::{FunctionDescriptor, LinkedFunctions};
 
 /// The multi-entry fixture: one module of six kernels, which is the shape a library of several
 /// entries has (`reflection/encoder_types`, the fixture a translation split was recorded over).
@@ -261,6 +264,46 @@ fn the_entries_of_one_library_decode_its_module_once() {
             charged * 4 <= bound,
             "four decodes of {name} charge {} bytes, past the {bound} the object keeps",
             charged * 4
+        );
+    }
+}
+
+/// Two kernels that link the same functions through one object read each module once: the kernels'
+/// own, which one of the functions is in too, and the module of the others. Each compile is its
+/// own unshared one, word for word, byte for byte and work unit for work unit.
+#[test]
+fn a_linked_function_s_module_is_decoded_once_for_the_kernels_that_link_it() {
+    let (Some(callers), Some(functions)) = (
+        fixture("engine/linked_visible_caller"),
+        fixture("engine/linked_visible_functions"),
+    ) else {
+        return;
+    };
+    let device = device();
+    let callers = Library::from_air(&callers).expect("library");
+    let functions = Library::from_air(&functions).expect("library");
+    let mut linked = LinkedFunctions::new();
+    for name in ["linked_scale", "linked_blend", "linked_sample"] {
+        linked = linked.with_private_function(functions.function(name).expect(name));
+    }
+    linked = linked.with_private_function(callers.function("linked_offset").expect("offset"));
+    let entries = StageEntries::new();
+    for (name, decodes) in [
+        ("linked_visible_caller", (2, 1)),
+        ("linked_visible_sampling", (2, 4)),
+    ] {
+        let mut fd = FunctionDescriptor::new(callers.function(name).expect(name));
+        fd.linked = linked.clone();
+        let expected = alone(&fd, &device);
+        let work = from_entries(&fd, &device, &entries, &expected);
+        assert_eq!(
+            work, expected.2,
+            "{name}: the work units of its own compile"
+        );
+        assert_eq!(
+            entries.decodes(),
+            decodes,
+            "{name}: decodes read, and found"
         );
     }
 }

@@ -2,6 +2,7 @@
 //! through reference stubs, and linked modules define them.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use super::*;
 use crate::abi::{
@@ -9,6 +10,7 @@ use crate::abi::{
     ParamBinding, ParamRole, Slot, Stage, VisibleFunction, VisibleFunctionRef, VisibleSymbol,
     VisibleTarget,
 };
+use crate::bitcode::Decoded;
 use crate::budget::{Budget, Meter};
 use crate::error::LinkProblem;
 use crate::ir::build::{FunctionBuilder, ModuleBuilder};
@@ -244,13 +246,13 @@ fn linked(name: &str, module: Module, abi: AirAbi) -> LinkedModule {
             handle: None,
             resolves_references: true,
         }],
-        code: Ok(LinkedCode { module, abi }),
+        code: Ok(Arc::new(Decoded::of(module, abi))),
     }
 }
 
 /// The decoded module of `l`.
-fn code(l: &mut LinkedModule) -> &mut LinkedCode {
-    l.code.as_mut().expect("a decoded linked module")
+fn code(l: &mut LinkedModule) -> &mut Decoded {
+    Arc::make_mut(l.code.as_mut().expect("a decoded linked module"))
 }
 
 fn request() -> SpecRequest {
@@ -438,7 +440,7 @@ fn a_linked_function_that_cannot_resolve_the_reference_is_a_typed_descriptor_err
 #[test]
 fn a_linked_module_s_signature_is_read_as_the_entry_s() {
     use crate::abi::{LinkageSignature, LinkageSignatureKind};
-    let signed = |code: &mut LinkedCode, kind| {
+    let signed = |code: &mut Decoded, kind| {
         code.abi.linkage_signature = Some(LinkageSignature { kind, operands: 2 });
     };
     for kind in [
@@ -464,7 +466,7 @@ fn a_linked_module_s_signature_is_read_as_the_entry_s() {
                 handle: None,
                 resolves_references: true,
             }],
-            code: Ok(code),
+            code: Ok(Arc::new(code)),
         }])
     };
     let u = match constants(LinkageSignatureKind::LinkedConstants) {
@@ -515,7 +517,7 @@ fn a_linked_module_with_program_scope_bindings_is_refused() {
 /// initializer copies `c` into the internal global `c.copy`, and `<c, 5>` into `pair`, which the
 /// functions read. `reads`: `x * c`; `guarded`: `is_function_constant_defined(c) ? x * c : x + 1`;
 /// `beside`: `x * pair[1]`; `free`: `x + 5`.
-fn constant_callee() -> LinkedCode {
+fn constant_callee() -> Decoded {
     let mut m = ModuleBuilder::new();
     let i1 = m.int(1);
     let i32t = m.int(32);
@@ -649,7 +651,7 @@ fn constant_callee() -> LinkedCode {
         visible(free, "free"),
     ];
     abi.function_constants = vec![super::tests::fc_decl(0, GlobalId::new(0), i32t)];
-    LinkedCode { module, abi }
+    Decoded::of(module, abi)
 }
 
 /// The caller's reference `f` linked to `function` of [`constant_callee`], made specialized or
@@ -673,7 +675,7 @@ fn constant_link(function: &str, specialized: bool, c: Option<u32>) -> Result<En
             handle: None,
             resolves_references: true,
         }],
-        code: Ok(constant_callee()),
+        code: Ok(Arc::new(constant_callee())),
     }])
 }
 
@@ -739,7 +741,7 @@ fn an_unspecialized_linked_function_that_reaches_a_constant_is_refused() {
             handle: None,
             resolves_references: true,
         }],
-        code: Ok(constant_callee()),
+        code: Ok(Arc::new(constant_callee())),
     };
     assert!(specialize_linked(module, &abi, &request(), &[dead], &mut meter()).is_ok());
 }
@@ -801,7 +803,7 @@ fn a_linked_module_s_static_initializer_runs_before_the_import() {
             handle: None,
             resolves_references: true,
         }],
-        code: Ok(code),
+        code: Ok(Arc::new(code)),
     }])
     .unwrap_or_else(|e| panic!("{e}"));
     assert!(text(&e).contains("mul i32 %a1, i32 9"), "{}", text(&e));

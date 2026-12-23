@@ -866,7 +866,7 @@ field	metal2vulkan-air::Decoded.module	pub module: Module
 field	metal2vulkan-air::Decoded.pointees	pub pointees: PointeeTable
 field	metal2vulkan-air::DynamicLinks.libraries	pub libraries: Vec<DynamicModule>
 field	metal2vulkan-air::DynamicLinks.unloaded	pub unloaded: Option<Error>
-field	metal2vulkan-air::DynamicModule.code	pub code: Result<LinkedCode, Error>
+field	metal2vulkan-air::DynamicModule.code	pub code: Result<Arc<Decoded>, Error>
 field	metal2vulkan-air::DynamicModule.install_name	pub install_name: Box<[u8]>
 field	metal2vulkan-air::Entry.absent_handles	pub absent_handles: Vec<ParamBinding>
 field	metal2vulkan-air::Entry.call_stack	pub call_stack: Option<CallStack>
@@ -887,9 +887,7 @@ field	metal2vulkan-air::Entry.structs	pub structs: Vec<StructInfo>
 field	metal2vulkan-air::Entry.undefined_reads	pub undefined_reads: Vec<u32>
 field	metal2vulkan-air::Entry.unmeasured_speculation	pub unmeasured_speculation: bool
 field	metal2vulkan-air::Entry.unnumbered_linked_samplers	pub unnumbered_linked_samplers: bool
-field	metal2vulkan-air::LinkedCode.abi	pub abi: AirAbi
-field	metal2vulkan-air::LinkedCode.module	pub module: Module
-field	metal2vulkan-air::LinkedModule.code	pub code: Result<LinkedCode, Error>
+field	metal2vulkan-air::LinkedModule.code	pub code: Result<Arc<Decoded>, Error>
 field	metal2vulkan-air::LinkedModule.functions	pub functions: Vec<LinkedName>
 field	metal2vulkan-air::LinkedName.constants	pub constants: Result<BTreeMap<u32, ConstValue>, Error>
 field	metal2vulkan-air::LinkedName.function	pub function: Box<[u8]>
@@ -6998,7 +6996,6 @@ struct	metal2vulkan-air::Decoded	#[derive(Clone, Debug, PartialEq, Eq)] pub stru
 struct	metal2vulkan-air::DynamicLinks	#[derive(Clone, Debug, Default)] pub struct DynamicLinks
 struct	metal2vulkan-air::DynamicModule	#[derive(Clone, Debug)] pub struct DynamicModule
 struct	metal2vulkan-air::Entry	#[derive(Clone, Debug)] pub struct Entry
-struct	metal2vulkan-air::LinkedCode	#[derive(Clone, Debug)] pub struct LinkedCode
 struct	metal2vulkan-air::LinkedModule	#[derive(Clone, Debug)] pub struct LinkedModule
 struct	metal2vulkan-air::LinkedName	#[derive(Clone, Debug)] pub struct LinkedName
 struct	metal2vulkan-air::LinkedSamplerGroup	#[derive(Clone, Debug, PartialEq, Eq)] pub struct LinkedSamplerGroup

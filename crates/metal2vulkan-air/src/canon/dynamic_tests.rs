@@ -5,12 +5,14 @@
 //! every reference, the refusals of what is missing or not loaded.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use super::*;
 use crate::abi::{
     AbiInt, Access, AirAbi, ArgTypeInfo, BufferArg, CompileOptions, EntryPoint, ModuleLimits,
     ParamBinding, ParamRole, Slot, Stage,
 };
+use crate::bitcode::Decoded;
 use crate::budget::{Budget, Meter};
 use crate::ir::build::{FunctionBuilder, ModuleBuilder};
 use crate::ir::print::print;
@@ -231,10 +233,7 @@ fn library(name: &str, defs: &[Def<'_>], vars: &[(&str, u64)]) -> DynamicModule 
     flat_table(&mut m, &names.imports);
     DynamicModule {
         install_name: name.as_bytes().into(),
-        code: Ok(LinkedCode {
-            module: m.finish().unwrap(),
-            abi: abi(),
-        }),
+        code: Ok(Arc::new(Decoded::of(m.finish().unwrap(), abi()))),
     }
 }
 
@@ -604,7 +603,7 @@ fn what_the_search_cannot_answer_is_refused() {
     );
     linking(refused(vec![library("libA", &[], &[("f", 1)])]), "type");
     let mut constants = library("libA", &[def("f", 3)], &[]);
-    if let Ok(code) = constants.code.as_mut() {
+    if let Ok(code) = constants.code.as_mut().map(Arc::make_mut) {
         let i32t = code.module.types().lookup(&Type::Int(32)).unwrap();
         code.abi.function_constants = vec![crate::abi::FunctionConstantDecl {
             index: 0,
@@ -620,7 +619,7 @@ fn what_the_search_cannot_answer_is_refused() {
     // A library whose module carries program-scope bindings: what they read is the calling
     // stage's argument table, which the import does not reach.
     let mut bound = library("libA", &[def("f", 3)], &[]);
-    if let Ok(code) = bound.code.as_mut() {
+    if let Ok(code) = bound.code.as_mut().map(Arc::make_mut) {
         code.abi.global_bindings = vec![crate::abi::GlobalBinding {
             global: GlobalId::new(0),
             role: ParamRole::Sampler {
