@@ -29,6 +29,8 @@
 //!   four levels, every level read back. **The one case here whose answer is a filter's rather
 //!   than a move's**, so it is its own case: an implementation whose box filter rounds otherwise,
 //!   or weights the corners otherwise, diverges here and in none of the others.
+//! - [`generated_srgb_view_mipmaps`]: the same call over the texture's `RGBA8Unorm_sRGB` view,
+//!   whose texels decode by a curve: whether Metal averages the view's values or the texture's.
 //! - [`generated_xr_mipmaps`] and [`generated_xra_mipmaps`]: the same filter over a 64 by 64
 //!   `Shared` extended-range texture of seven levels (`BGR10_XR`, `BGRA10_XR`), as a consumer
 //!   uploads one: level 0 written with `replaceRegion:` and read back with `getBytes:` before the
@@ -264,6 +266,29 @@ impl Case for BlitEncoderCommands {
                 }
                 Resource::Fence => {
                     inputs.push(Input::bytes(format!("fence:{at}"), b"newFence"));
+                }
+                Resource::View {
+                    texture,
+                    format,
+                    level,
+                    level_count,
+                    slice,
+                    slice_count,
+                    flatten,
+                } => {
+                    let mut words = Vec::new();
+                    for word in [
+                        *texture as u64,
+                        u64::from(*format),
+                        *level,
+                        *level_count,
+                        *slice,
+                        *slice_count,
+                        u64::from(*flatten),
+                    ] {
+                        words.extend(word.to_le_bytes());
+                    }
+                    inputs.push(Input::bytes(format!("view:{at}"), &words));
                 }
                 other => {
                     return Err(format!(
@@ -567,78 +592,112 @@ fn mip_regions() -> Vec<(u64, u64)> {
         .collect()
 }
 
-/// `generateMipmapsForTexture:` of a filterable colour texture, every level read back.
-static GENERATED_MIPMAPS: Row = Row {
-    case: "blit-generated-mipmaps",
-    program: || {
-        let mut work = Work::new();
-        let spec = TextureSpec::texture_2d(PixelFormat::RGBA8Unorm.as_raw(), MIP_WIDTH, MIP_WIDTH)
-            .levels(MIP_LEVELS)
-            .used(TextureUsage::SHADER_READ.as_raw());
-        let texture = work.add(Resource::Texture { spec });
-        let level0 = (MIP_WIDTH * MIP_WIDTH * MIP_TEXEL) as usize;
-        let written = work.buffer(counting(level0));
-        // Every level is given a known byte first, so a level the filter did not write is a value
-        // the case wrote rather than fresh memory, and only then is level 0 written with the
-        // pattern the filter reads.
-        let before = work.buffer(vec![BEFORE; level0]);
-        let into = work.buffer(read_back(mip_regions().len()));
-        for (at, (width, _)) in mip_regions().into_iter().enumerate() {
-            work.step(Step::CopyBufferToTexture {
-                buffer: before,
-                offset: 0,
-                bytes_per_row: width * MIP_TEXEL,
-                bytes_per_image: 0,
-                size: [width, width, 1],
-                texture,
-                slice: 0,
-                level: at as u64,
-                origin: [0, 0, 0],
-                plane: Plane::Whole,
-            });
-        }
+/// `generateMipmapsForTexture:` of a filterable colour texture, or of its view in the format
+/// `viewed`, every level read back from the texture.
+fn mipmaps(viewed: Option<PixelFormat>) -> Work {
+    let mut work = Work::new();
+    let usage = match viewed {
+        Some(_) => TextureUsage::SHADER_READ | TextureUsage::PIXEL_FORMAT_VIEW,
+        None => TextureUsage::SHADER_READ,
+    };
+    let spec = TextureSpec::texture_2d(PixelFormat::RGBA8Unorm.as_raw(), MIP_WIDTH, MIP_WIDTH)
+        .levels(MIP_LEVELS)
+        .used(usage.as_raw());
+    let texture = work.add(Resource::Texture { spec });
+    let filtered = match viewed {
+        Some(format) => work.add(Resource::View {
+            texture,
+            format: format.as_raw(),
+            level: 0,
+            level_count: MIP_LEVELS,
+            slice: 0,
+            slice_count: 1,
+            flatten: false,
+        }),
+        None => texture,
+    };
+    let level0 = (MIP_WIDTH * MIP_WIDTH * MIP_TEXEL) as usize;
+    let written = work.buffer(counting(level0));
+    // Every level is given a known byte first, so a level the filter did not write is a value
+    // the case wrote rather than fresh memory, and only then is level 0 written with the
+    // pattern the filter reads.
+    let before = work.buffer(vec![BEFORE; level0]);
+    let into = work.buffer(read_back(mip_regions().len()));
+    for (at, (width, _)) in mip_regions().into_iter().enumerate() {
         work.step(Step::CopyBufferToTexture {
-            buffer: written,
+            buffer: before,
             offset: 0,
-            bytes_per_row: MIP_WIDTH * MIP_TEXEL,
+            bytes_per_row: width * MIP_TEXEL,
             bytes_per_image: 0,
-            size: [MIP_WIDTH, MIP_WIDTH, 1],
+            size: [width, width, 1],
             texture,
             slice: 0,
-            level: 0,
+            level: at as u64,
             origin: [0, 0, 0],
             plane: Plane::Whole,
         });
-        work.step(Step::GenerateMipmaps { texture });
-        for (at, (width, _)) in mip_regions().into_iter().enumerate() {
-            work.step(Step::CopyTextureToBuffer {
-                texture,
-                slice: 0,
-                level: at as u64,
-                origin: [0, 0, 0],
-                size: [width, width, 1],
-                buffer: into,
-                offset: slot_at(at),
-                bytes_per_row: width * MIP_TEXEL,
-                bytes_per_image: 0,
-                plane: Plane::Whole,
-            });
-        }
-        work.step(Step::Commit);
-        work.step(Step::ReadBuffer {
+    }
+    work.step(Step::CopyBufferToTexture {
+        buffer: written,
+        offset: 0,
+        bytes_per_row: MIP_WIDTH * MIP_TEXEL,
+        bytes_per_image: 0,
+        size: [MIP_WIDTH, MIP_WIDTH, 1],
+        texture,
+        slice: 0,
+        level: 0,
+        origin: [0, 0, 0],
+        plane: Plane::Whole,
+    });
+    work.step(Step::GenerateMipmaps { texture: filtered });
+    for (at, (width, _)) in mip_regions().into_iter().enumerate() {
+        work.step(Step::CopyTextureToBuffer {
+            texture,
+            slice: 0,
+            level: at as u64,
+            origin: [0, 0, 0],
+            size: [width, width, 1],
             buffer: into,
-            offset: 0,
-            length: read_back(mip_regions().len()).len(),
+            offset: slot_at(at),
+            bytes_per_row: width * MIP_TEXEL,
+            bytes_per_image: 0,
+            plane: Plane::Whole,
         });
-        work
-    },
-    sites: |done| {
-        vec![
-            bytes_site("levels", done.reads.first().cloned().unwrap_or_default()),
-            statuses_site(done.statuses.clone()),
-        ]
-    },
+    }
+    work.step(Step::Commit);
+    work.step(Step::ReadBuffer {
+        buffer: into,
+        offset: 0,
+        length: read_back(mip_regions().len()).len(),
+    });
+    work
+}
+
+/// [`mipmaps`]' sites: every level, and the statuses.
+fn mip_sites(done: &crate::work::Done) -> Vec<Node> {
+    vec![
+        bytes_site("levels", done.reads.first().cloned().unwrap_or_default()),
+        statuses_site(done.statuses.clone()),
+    ]
+}
+
+/// `generateMipmapsForTexture:` of a filterable colour texture.
+static GENERATED_MIPMAPS: Row = Row {
+    case: "blit-generated-mipmaps",
+    program: || mipmaps(None),
+    sites: mip_sites,
     parameters: || b"generateMipmapsForTexture: over 4 levels of 8x8 RGBA8Unorm".to_vec(),
+};
+
+/// `generateMipmapsForTexture:` of a view of that texture whose texels decode by the sRGB curve.
+static GENERATED_SRGB_VIEW_MIPMAPS: Row = Row {
+    case: "blit-generated-mipmaps-srgb-view",
+    program: || mipmaps(Some(PixelFormat::RGBA8UnormSRGB)),
+    sites: mip_sites,
+    parameters: || {
+        b"generateMipmapsForTexture: over the RGBA8Unorm_sRGB view of 4 levels of 8x8 RGBA8Unorm"
+            .to_vec()
+    },
 };
 
 /// The extended-range mipmap cases' texture: 64 by 64, seven levels, the size of the upload whose
@@ -1087,6 +1146,13 @@ pub fn generated_mipmaps() -> BlitEncoderCommands {
     }
 }
 
+/// [`generated_mipmaps`] over the texture's sRGB view.
+pub fn generated_srgb_view_mipmaps() -> BlitEncoderCommands {
+    BlitEncoderCommands {
+        row: &GENERATED_SRGB_VIEW_MIPMAPS,
+    }
+}
+
 /// The case of `generateMipmapsForTexture:` over a `BGR10_XR` texture, its upload's round trip
 /// first.
 pub fn generated_xr_mipmaps() -> BlitEncoderCommands {
@@ -1143,6 +1209,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Box::new(whole_cube_copies()),
         Box::new(texture_counts_of_none()),
         Box::new(generated_mipmaps()),
+        Box::new(generated_srgb_view_mipmaps()),
         Box::new(generated_xr_mipmaps()),
         Box::new(generated_xra_mipmaps()),
         Box::new(optimized_contents()),
@@ -1159,12 +1226,13 @@ mod tests {
     use std::collections::BTreeSet;
 
     /// Every row of the family, for the guards that read each one.
-    const EVERY_ROW: [&Row; 12] = [
+    const EVERY_ROW: [&Row; 13] = [
         &WHOLE_TEXTURE,
         &SLICE_COUNTS,
         &WHOLE_CUBE,
         &COUNTS_OF_NONE,
         &GENERATED_MIPMAPS,
+        &GENERATED_SRGB_VIEW_MIPMAPS,
         &GENERATED_BGR10_XR_MIPMAPS,
         &GENERATED_BGRA10_XR_MIPMAPS,
         &OPTIMIZED_CONTENTS,
