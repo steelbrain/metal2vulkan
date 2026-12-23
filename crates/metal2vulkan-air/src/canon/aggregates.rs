@@ -23,9 +23,10 @@
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::ir::Value;
-use crate::ir::{AddrSpace, Align, Body, Const, ConstId, Constant, FuncId, Idx, Inst};
+use crate::ir::{AddrSpace, Align, Body, Const, ConstTable, Constant, FuncId, Inst};
 use crate::ir::{InstId, InstKind, Layout, ModuleParts, Type, TypeId, TypeLayouts, TypeTable};
 
+use super::pieces::Bytes;
 use super::rewrite::{self, entry_params, invariant, Becomes};
 
 /// The most members an access is split into.
@@ -236,23 +237,14 @@ fn split_of(
     }))
 }
 
-/// The types and constants the split accesses are built from.
-struct Vocab<'a> {
-    i8t: TypeId,
-    void: TypeId,
-    /// Each distance's `i64` constant, sorted by distance.
-    offsets: &'a [(u64, ConstId)],
-    /// Each split load's type's `undef`, sorted by type.
-    undefs: &'a [(TypeId, ConstId)],
-}
-
 /// Emit split access `s` into `out`, its operands `(ptr, val)` mapped to the output.
 fn emit(
     out: &mut Body,
     s: &Split,
     members: &[Member],
     (ptr, val): (Value, Option<Value>),
-    v: &Vocab<'_>,
+    consts: &mut ConstTable,
+    (bytes, void): (Bytes, TypeId),
     m: &mut Meter,
 ) -> Result<(), Error> {
     let members = members
@@ -260,14 +252,12 @@ fn emit(
         .ok_or_else(|| invariant("a split's members"))?;
     let mut agg = match val {
         Some(_) => None,
-        None => Some(Value::Const(
-            v.undefs
-                .binary_search_by_key(&s.ty, |(t, _)| *t)
-                .ok()
-                .and_then(|k| v.undefs.get(k))
-                .map(|(_, c)| *c)
-                .ok_or_else(|| invariant("a split load's undef"))?,
-        )),
+        None => {
+            let value = Const::Undef;
+            Some(Value::Const(
+                consts.intern(Constant { ty: s.ty, value }, m)?,
+            ))
+        }
     };
     for p in members {
         m.tick(1)?;
@@ -292,34 +282,12 @@ fn emit(
             )?),
             None => None,
         };
-        let address = if p.at == 0 {
-            ptr
-        } else {
-            let off = v
-                .offsets
-                .binary_search_by_key(&p.at, |(a, _)| *a)
-                .ok()
-                .and_then(|k| v.offsets.get(k))
-                .map(|(_, c)| *c)
-                .ok_or_else(|| invariant("a member's distance"))?;
-            Value::Inst(out.push_inst(
-                Inst {
-                    ty: s.ptr_ty,
-                    kind: InstKind::Gep {
-                        src_ty: v.i8t,
-                        base: ptr,
-                        indices: Box::new([Value::Const(off)]),
-                        inbounds: true,
-                    },
-                },
-                m,
-            )?)
-        };
+        let address = bytes.past(out, consts, (s.ptr_ty, ptr), p.at, m)?;
         match (part, agg) {
             (Some(part), _) => {
                 out.push_inst(
                     Inst {
-                        ty: v.void,
+                        ty: void,
                         kind: InstKind::store(Value::Inst(part), address, align),
                     },
                     m,
@@ -405,7 +373,7 @@ pub(super) fn expand(
 }
 
 /// `body` with each access of `splits` (sorted by instruction) replaced by its members' accesses,
-/// in its place, interning the constants they use.
+/// in its place.
 fn rebuild(
     body: Body,
     parts: &mut ModuleParts,
@@ -413,99 +381,31 @@ fn rebuild(
     members: &[Member],
     m: &mut Meter,
 ) -> Result<Body, Error> {
-    let i8t = parts.types.intern(Type::Int(8), m)?;
-    let i64t = parts.types.intern(Type::Int(64), m)?;
-    let void = parts.types.intern(Type::Void, m)?;
-    let mut ats: Vec<u64> = Vec::new();
-    let mut tys: Vec<TypeId> = Vec::new();
-    for (_, s) in splits {
-        if s.val.is_none() {
-            m.reserve(&mut tys, 1)?;
-            tys.push(s.ty);
-        }
-        for p in members.get(s.members.0..s.members.1).unwrap_or_default() {
-            m.tick(1)?;
-            if p.at != 0 {
-                m.reserve(&mut ats, 1)?;
-                ats.push(p.at);
-            }
-        }
-    }
-    ats.sort_unstable();
-    ats.dedup();
-    tys.sort_unstable();
-    tys.dedup();
-    let mut offsets: Vec<(u64, ConstId)> = Vec::new();
-    m.reserve(&mut offsets, ats.len())?;
-    for &at in &ats {
-        let c = parts.consts.intern(
-            Constant {
-                ty: i64t,
-                value: Const::Int(at),
-            },
-            m,
-        )?;
-        offsets.push((at, c));
-    }
-    let mut undefs: Vec<(TypeId, ConstId)> = Vec::new();
-    m.reserve(&mut undefs, tys.len())?;
-    for &ty in &tys {
-        let c = parts.consts.intern(
-            Constant {
-                ty,
-                value: Const::Undef,
-            },
-            m,
-        )?;
-        undefs.push((ty, c));
-    }
-    let v = Vocab {
-        i8t,
-        void,
-        offsets: &offsets,
-        undefs: &undefs,
-    };
-    let built = rebuild_with(&body, splits, members, &v, m);
-    m.release(
-        ats.capacity() * std::mem::size_of::<u64>()
-            + tys.capacity() * std::mem::size_of::<TypeId>()
-            + offsets.capacity() * std::mem::size_of::<(u64, ConstId)>()
-            + undefs.capacity() * std::mem::size_of::<(TypeId, ConstId)>(),
+    let types = (
+        Bytes::new(&mut parts.types, m)?,
+        parts.types.intern(Type::Void, m)?,
     );
-    let built = built?;
-    // The body the splits replaced is freed.
-    body.release(m);
-    Ok(built)
-}
-
-/// [`rebuild`] over the interned vocabulary `v`.
-fn rebuild_with(
-    body: &Body,
-    splits: &[(InstId, Split)],
-    members: &[Member],
-    v: &Vocab<'_>,
-    m: &mut Meter,
-) -> Result<Body, Error> {
     let split = |i: InstId| {
-        splits
-            .binary_search_by_key(&i, |(c, _)| *c)
-            .ok()
-            .and_then(|k| splits.get(k))
-            .map(|(_, s)| s)
+        let k = splits.binary_search_by_key(&i, |(c, _)| *c).ok()?;
+        splits.get(k).map(|(_, s)| s)
     };
     let becomes = |i| split(i).map_or(Becomes::Itself, |s| Becomes::Insts(s.emitted(members)));
-    rewrite::expand(
-        body,
-        &mut (),
+    let built = rewrite::expand(
+        &body,
+        &mut parts.consts,
         |_, i, _, _| Ok(becomes(i)),
-        |_, out, (i, _), renamed, m| {
+        |consts, out, (i, _), renamed, m| {
             let Some(s) = split(i) else {
                 return Ok(false);
             };
             let stored = s.val.map(|v| renamed.value(v)).transpose()?;
-            emit(out, s, members, (renamed.value(s.ptr)?, stored), v, m)?;
+            let operands = (renamed.value(s.ptr)?, stored);
+            emit(out, s, members, operands, consts, types, m)?;
             Ok(true)
         },
         m,
-    )
+    )?;
+    // The body the splits replaced is freed.
+    body.release(m);
+    Ok(built)
 }
