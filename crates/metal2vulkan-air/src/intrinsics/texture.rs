@@ -647,7 +647,8 @@ pub(super) const OPS: &[(&str, OpName, &[&str], &[&str])] = {
             &["2d", "2d_array"],
             &[],
         ),
-        // Metal 4.1's (Apple's metal 32023.922 declares no 3D, cube, or depth array one).
+        // Metal 4.1's. Apple's compiler also declares it for 1D, buffer and cube textures and for
+        // depth array and cube ones, which are not implemented (docs/API.md, Block reads).
         ("block_read", BlockRead, &["2d", "2d_array"], &["2d"]),
     ]
 };

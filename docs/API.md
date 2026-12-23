@@ -1046,6 +1046,19 @@ through buffer arguments it reads at any index.
     (the Radeon Pro 5300M's writes the fourth too). The `half` forms widen each `half` read to
     `float` and narrow each lane stored to `half`; a store's rounding is an accepted difference
     (section 10, Conversions).
+- **Block reads.** Metal 4.1's `block_read` and `sparse_block_read` of a `texture2d`,
+  `texture2d_array` or `depth2d` compile. Of any other texture type they are refused
+  (`Unsupported` with `UnknownIntrinsic`). An M3 Max (macOS 27.0.1) answers those so:
+  - `texture1d` and `texture1d_array`: each texel is the read of its coordinate, zero outside the
+    texture, or clamped into it through a `clamp_to_edge` sampler.
+  - `texture_buffer`: the same without a sampler, but through a `clamp_to_edge` one an index past
+    the end reads the first texel.
+  - `depth2d_array`: as a `texture2d_array`'s, a sampler without a mip filter reading level 0
+    whatever the level.
+  - `texturecube`, `texturecube_array`, `depthcube` and `depthcube_array`: a texel past the edge of
+    the face is zero, never another face's, through a `clamp_to_edge` sampler too; a level outside
+    the texture reads zero, where a 2D texture's is clamped; and such a sampler without a mip filter
+    reads level 0 at a coordinate that lies in the level asked for, zero at any other.
 
 ## 4. A render pipeline
 

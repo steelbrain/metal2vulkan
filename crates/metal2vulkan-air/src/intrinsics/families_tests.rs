@@ -3954,3 +3954,26 @@ fn a_strided_tensor_initialization_has_its_air_2_9_form() {
         }
     }
 }
+
+/// Metal 4.1's block read decodes for the 2D, 2D array and 2D depth textures. The names Apple's
+/// compiler (metal 32023.928) declares for the other texture types decode as nothing, so a call of
+/// one is refused as an unknown intrinsic.
+#[test]
+fn block_reads_decode_for_the_2d_textures_alone() {
+    let decodes = |name: &str| AirIntrinsic::parse(&format!("air.block_read_{name}")).is_some();
+    for name in ["texture_2d.v4f32", "texture_2d_array.v4f32", "depth_2d.f32"] {
+        assert!(decodes(name), "{name}");
+    }
+    for name in [
+        "texture_1d.v4f32",
+        "texture_1d_array.v4f32",
+        "texture_buffer_1d.v4f32",
+        "texture_cube.v4f32",
+        "texture_cube_array.v4f32",
+        "depth_2d_array.f32",
+        "depth_cube.f32",
+        "depth_cube_array.f32",
+    ] {
+        assert!(!decodes(name), "{name}");
+    }
+}
