@@ -431,6 +431,7 @@ labels! {
     DeviceTeardown = "device_teardown",
     DeviceThreads = "device_threads",
     DisjointOvers = "disjoint_overs",
+    DisjointOversPairs = "disjoint_overs_pairs",
     DispatchTiles = "dispatch_tiles",
     DispatchTilesRequired = "dispatch_tiles_required",
     DispatchTilesVariant = "dispatch_tiles_variant",

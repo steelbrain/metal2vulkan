@@ -5,23 +5,29 @@
 //! shadow and no rendering ended for it. Where the two share a row, the read is one of the
 //! attachment, and two textures over the very same rows, both read in the pass that renders one,
 //! each give what it rendered. Under a device cfg, on every device of the cfg's kind, and once more without the
-//! feedback loop where the device has it (`Without::FeedbackLoop`).
+//! feedback loop where the device has it (`Without::FeedbackLoop`). A draw that reads two such
+//! textures at once moves the rendered image once for their copies, on every device opened without
+//! the feedback loop and without unified image layouts.
 //!
 //! `examples/runtime_examples`' `own_pixel_fragment` adds the vertices' colour to its texture's
-//! texel at the fragment's own pixel, `first_texel_fragment` to its first texel. `llvm-as`
-//! assembles them; without it the test skips visibly.
+//! texel at the fragment's own pixel, `first_texel_fragment` to its first texel;
+//! `a4_fragment_select_sample` samples one of its two textures by the pixel's x. `llvm-as`
+//! assembles them; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::blit::on_device::settled;
-    use crate::tests::command::on_device::{each_device_and_without, Without};
-    use crate::tests::draw::on_device::{descriptor, examples, floats, run, state, Buffers, BLUE};
+    use crate::tests::command::on_device::{each_device_and_without, each_device_with, Without};
+    use crate::tests::draw::on_device::{
+        descriptor, examples, floats, library, run, state, Buffers, BLUE,
+    };
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        AttachmentReadCause, ClearColor, ColorAttachmentDescriptor, DrawKind, Error, Gap,
-        IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType, RenderPassDescriptor,
-        ScissorRect, StoreAction, TextureDescriptor, TextureType, TextureUsage,
+        AttachmentReadCause, ClearColor, ColorAttachmentDescriptor, DeviceOptions, DrawKind, Error,
+        FunctionDescriptor, Gap, IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType,
+        RenderPassDescriptor, SamplerDescriptor, ScissorRect, StageSource, StoreAction,
+        TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::metal::ColorWriteMask;
 
@@ -338,5 +344,138 @@ mod on_device {
             wrong.len(),
             wrong.join("\n")
         );
+    }
+
+    /// The view of a device in which a draw reads an attachment of its pass from the image's
+    /// shadow and each image leaves its home layout for a copy.
+    fn moving_shadows() -> DeviceOptions {
+        const WITHOUT: &[&std::ffi::CStr] = &[
+            ash::ext::attachment_feedback_loop_layout::NAME,
+            crate::floor::UNIFIED_LAYOUT_EXTENSIONS[0],
+        ];
+        DeviceOptions {
+            without: WITHOUT,
+            ..DeviceOptions::default()
+        }
+    }
+
+    /// One draw samples two textures over the target's very rows, the target among them, at the
+    /// pass's first draw and after another: each is copied to its own shadow in one interruption,
+    /// and the image they share moves out of its layout and back once, not once for each, as a
+    /// move names the layout the image is in (`VUID-VkImageMemoryBarrier2-oldLayout-01197`). Every
+    /// texel stays the target's green.
+    #[test]
+    fn every_device_moves_a_target_once_for_a_draw_that_reads_it_through_two_textures() {
+        let (Some(examples), Some(select)) = (
+            examples(),
+            library(&metal2vulkan_devtools::engine_dir().join("a4_fragment_select_sample.ll")),
+        ) else {
+            return;
+        };
+        let format = PixelFormat::RGBA8Unorm;
+        let mut reading = descriptor(&examples, "own_pixel_fragment", format);
+        let function = select.function("a4_fragment_select_sample");
+        reading.fragment = Some(StageSource::Function(FunctionDescriptor::new(
+            function.expect("the function"),
+        )));
+        let test = Label::DisjointOversPairs;
+        each_device_with(test, moving_shadows, |name, _, device| {
+            let ok = |r: Result<(), Error>| r.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let indices = IndexClass::Texture.range().start;
+            let count = 3 * 2 * 4;
+            (device.grant_indices(IndexClass::Texture, indices, count))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let mut free = indices..indices + count;
+            let first = IndexClass::Sampler.range().start;
+            (device.grant_indices(IndexClass::Sampler, first, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let sampler = (device.new_sampler_state(&SamplerDescriptor::new(), first))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let len = APART + ROW * u64::from(ROWS);
+            let block = (device.take_block(MemoryClass::Shared, len))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let buffer = (device.new_buffer(block.id, 0, len, None))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let contents = buffer.contents().expect("a Shared buffer");
+            let green = [0u8, 255, 0, 255].repeat(len as usize / 4);
+            // SAFETY: the buffer holds the bytes, and no command reaches it yet.
+            unsafe {
+                std::ptr::copy_nonoverlapping(green.as_ptr(), contents.as_ptr(), green.len());
+            }
+            let mut buffers = Buffers::new(&device);
+            let positions = buffers.of(&device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
+            let colors = buffers.of(&device, &floats(&[0.0; 12]));
+            let pipeline = state(name, &device, &reading);
+            let queue = device.new_command_queue(4).expect("a queue");
+            for after_a_draw in [false, true] {
+                // The home moves, the copies and the interruptions of one pass whose draw reads,
+                // of its target, the texture over the same rows and one apart, the two named.
+                let mut counted = |slots: [usize; 2]| {
+                    let made = [0, 0, APART].map(|offset| {
+                        let mut d =
+                            TextureDescriptor::new(TextureType::Type2D, format, WIDTH, ROWS);
+                        d.usage = BOTH;
+                        (buffer.new_texture(&d, free.next(), offset, ROW))
+                            .unwrap_or_else(|error| panic!("{name}: {error}"))
+                    });
+                    if made.iter().any(|t| t.copied_over().is_some()) {
+                        return None;
+                    }
+                    let before = device.counters().metrics();
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut pass = RenderPassDescriptor::default();
+                    let c = &mut pass.color_attachments[0];
+                    c.texture = Some(made[0].clone());
+                    c.load_action = LoadAction::Load;
+                    c.store_action = StoreAction::Store;
+                    let mut encoder = (command_buffer.render_command_encoder(&pass))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    ok(encoder.set_render_pipeline_state(&pipeline));
+                    ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                    ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                    ok(encoder.set_fragment_sampler_state(Some(&sampler), 0));
+                    let apart = after_a_draw.then_some([2; 2]);
+                    for slots in apart.into_iter().chain([slots]) {
+                        ok(encoder.set_fragment_texture(Some(&made[slots[0]]), 0));
+                        ok(encoder.set_fragment_texture(Some(&made[slots[1]]), 1));
+                        ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                    }
+                    encoder.end_encoding();
+                    run(name, &command_buffer);
+                    settled(&device);
+                    let after = device.counters().metrics();
+                    Some([
+                        after.home_moves - before.home_moves,
+                        after.attachment_read_copies - before.attachment_read_copies,
+                        after.rendering_interrupts - before.rendering_interrupts,
+                    ])
+                };
+                let read = [[2, 2], [0, 0], [1, 1], [0, 1]].map(&mut counted);
+                let [Some(none), Some(target), Some(other), Some(both)] = read else {
+                    println!("disjoint_overs_pairs: {name}: not in place on this device: not run");
+                    break;
+                };
+                println!(
+                    "disjoint_overs_pairs: {name}: after a draw {after_a_draw}: home moves, copies \
+                     and interruptions {none:?} with no read of the target, {target:?} through \
+                     itself, {other:?} through the other, {both:?} through both"
+                );
+                assert_eq!(
+                    [none[1], target[1], other[1], both[1]],
+                    [0, 1, 1, 2],
+                    "{name}"
+                );
+                assert_eq!(both[2], target[2], "{name}: one interruption");
+                // Each shadow's own moves, and the target's two once.
+                let moves = (target[0] - none[0]) + (other[0] - none[0]) - 2;
+                assert_eq!(both[0] - none[0], moves, "{name}: the target moves once");
+            }
+            // SAFETY: the buffer holds the bytes, and every command that reached it completed.
+            let bytes =
+                unsafe { std::slice::from_raw_parts(contents.as_ptr().cast_const(), green.len()) };
+            assert!(bytes == green, "{name}: every texel stays green");
+            drop(buffer);
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
     }
 }
