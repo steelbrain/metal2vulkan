@@ -74,11 +74,11 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{AirIntrinsic, Elem, GroupScope, MaskVote, Math, MathFn, Sign};
 use crate::ir::{
-    BinOp, Block, Body, Call, Callee, CastOp, Const, FastMath, Idx, Inst, InstId, InstKind,
-    IntFlags, IntPredicate, ModuleParts, Type, TypeId, Value,
+    BinOp, Body, Call, Callee, CastOp, Const, FastMath, Inst, InstId, InstKind, IntFlags,
+    IntPredicate, ModuleParts, Type, TypeId, Value,
 };
 
-use super::rewrite::invariant;
+use super::rewrite::{self, invariant, Becomes};
 
 /// What a call [`expand`] replaces computes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -554,7 +554,7 @@ impl Sink<'_> {
 }
 
 /// The number of instructions call `r` becomes.
-fn routine_len(r: Routine, parts: &mut ModuleParts, m: &mut Meter) -> Result<u32, Error> {
+fn routine_len(r: Routine, parts: &mut ModuleParts, m: &mut Meter) -> Result<u64, Error> {
     let mut scratch = Body::default();
     let mut s = Sink {
         out: &mut scratch,
@@ -568,7 +568,7 @@ fn routine_len(r: Routine, parts: &mut ModuleParts, m: &mut Meter) -> Result<u32
     s.emit(r, args, m)?;
     let len = scratch.insts.len();
     scratch.release(m);
-    u32::try_from(len).map_err(|_| invariant("routine length"))
+    Ok(len as u64)
 }
 
 /// Replace every `frexp` and `ilogb` routine call, every `nextafter`, `mad`, `mul24` and `mad24`
@@ -577,98 +577,40 @@ pub(super) fn expand(body: Body, parts: &mut ModuleParts, m: &mut Meter) -> Resu
     if !body.insts.iter().any(|(_, i)| routine(&i.kind).is_some()) {
         return Ok(body);
     }
-    // Each old instruction's id in the output: a replaced call's is its expansion's last.
-    let mut lens: Vec<(Routine, u32)> = Vec::new();
-    let mut result = Vec::new();
-    m.reserve(&mut result, body.insts.len())?;
-    let mut next = 0u32;
-    for (_, inst) in body.insts.iter() {
-        m.tick(1)?;
-        let n = match routine(&inst.kind) {
-            Some((r, _)) => match lens.iter().find(|(k, _)| *k == r) {
-                Some(&(_, n)) => n,
-                None => {
-                    let n = routine_len(r, parts, m)?;
-                    m.reserve(&mut lens, 1)?;
-                    lens.push((r, n));
-                    n
-                }
-            },
-            None => 1,
-        };
-        next = next
-            .checked_add(n)
-            .ok_or_else(|| invariant("instruction ids"))?;
-        result.push(InstId::new(next - 1));
-    }
-    let map = |val: Value| -> Result<Value, Error> {
-        match val {
-            Value::Inst(i) => result
-                .get(i.index())
-                .map(|&n| Value::Inst(n))
-                .ok_or_else(|| invariant("an operand out of range")),
-            other => Ok(other),
-        }
-    };
-    let mut out = Body::default();
-    for (_, block) in body.blocks.iter() {
-        m.tick(1)?;
-        let start = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-        for i in block.inst_ids() {
-            let inst = body
-                .insts
-                .get(i)
-                .ok_or_else(|| invariant("instruction out of range"))?;
-            match routine(&inst.kind) {
-                Some((r, call)) => {
-                    let mut args = Vec::new();
-                    m.reserve(&mut args, call.args.len())?;
-                    for a in call.args.iter() {
-                        args.push(map(*a)?);
-                    }
-                    let mut s = Sink {
-                        out: &mut out,
-                        parts,
-                        lanes: r.lanes,
-                    };
-                    s.emit(r, &args, m)?;
-                    m.release(args.len() * std::mem::size_of::<Value>());
-                }
-                None => {
-                    let mut kind = inst.kind.clone();
-                    let mut failed = None;
-                    kind.for_each_value_mut(|val| match map(*val) {
-                        Ok(n) => *val = n,
-                        Err(e) => {
-                            failed.get_or_insert(e);
-                        }
-                    });
-                    if let Some(e) = failed {
-                        return Err(e);
-                    }
-                    out.push_inst(Inst { ty: inst.ty, kind }, m)?;
-                }
+    // Each routine's length, measured where it is first called.
+    let mut cx: (&mut ModuleParts, Vec<(Routine, u64)>) = (parts, Vec::new());
+    let out = rewrite::expand(
+        &body,
+        &mut cx,
+        |(parts, lens), _, inst, m| {
+            let Some((r, _)) = routine(&inst.kind) else {
+                return Ok(Becomes::Itself);
+            };
+            if let Some(&(_, n)) = lens.iter().find(|(k, _)| *k == r) {
+                return Ok(Becomes::Insts(n));
             }
-            let want = result.get(i.index()).map(|r| r.index() + 1);
-            if want != Some(out.insts.len()) {
-                return Err(invariant("a routine's length differs from its measure"));
+            let n = routine_len(r, parts, m)?;
+            m.reserve(lens, 1)?;
+            lens.push((r, n));
+            Ok(Becomes::Insts(n))
+        },
+        |(parts, _), out, (_, inst), renamed, m| {
+            let Some((r, call)) = routine(&inst.kind) else {
+                return Ok(false);
+            };
+            let mut args = Vec::new();
+            m.reserve(&mut args, call.args.len())?;
+            for a in call.args.iter() {
+                args.push(renamed.value(*a)?);
             }
-        }
-        let end = InstId::new(u32::try_from(out.insts.len()).map_err(|_| invariant("ids"))?);
-        out.blocks.push(
-            Block {
-                start,
-                end,
-                name: block.name,
-            },
-            m,
-        )?;
-    }
-    m.release(result.len().saturating_mul(std::mem::size_of::<InstId>()));
-    m.release(
-        lens.len()
-            .saturating_mul(std::mem::size_of::<(Routine, u32)>()),
-    );
+            let lanes = r.lanes;
+            Sink { out, parts, lanes }.emit(r, &args, m)?;
+            m.release(args.len() * std::mem::size_of::<Value>());
+            Ok(true)
+        },
+        m,
+    )?;
+    m.release(cx.1.len() * std::mem::size_of::<(Routine, u64)>());
     // The body the expansions replaced is freed.
     body.release(m);
     Ok(out)
