@@ -1873,6 +1873,21 @@ pub(crate) mod on_device {
                 (0, 0, 0, 0),
                 "{name}: a finish after the draw makes nothing"
             );
+            // Both states' makes are among the device's slowest, by their functions' hashes, and
+            // the unfinished one's alone hold the draw's wait.
+            let hash = |stage: &StageSource| match stage {
+                StageSource::Function(f) => Some(f.function.info().air_hash),
+                _ => None,
+            };
+            let functions = [hash(&d.vertex), d.fragment.as_ref().and_then(hash), None];
+            assert!(functions[..2].iter().all(Option::is_some), "{name}: hashes");
+            let slow = counters.slow_pipelines();
+            let waited = |waited: bool| {
+                (slow.iter())
+                    .any(|r| r.functions == functions && (r.first_use_wait_nanos > 0) == waited)
+            };
+            assert!(waited(false), "{name}: the finish's make: {slow:?}");
+            assert!(waited(true), "{name}: the draw's make: {slow:?}");
             println!(
                 "{name}: answered with no pipeline made; finished after the answer in {} ns; an \
                  unfinished state's draw made its pipeline in {} ns",

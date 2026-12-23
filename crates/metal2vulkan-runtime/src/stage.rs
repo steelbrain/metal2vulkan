@@ -59,7 +59,7 @@
 //! then the payload. A reply of another wire version is [`StageFill::Version`].
 
 use crate::cache::{checksum, frame, hex, is_stale_temp, read_whole, unframe, write_whole};
-use crate::counters::{Gauge, Metric};
+use crate::counters::{Gauge, Metric, Origin};
 use crate::device::{Core, Device, DeviceOptions};
 use crate::error::{Error, Gap, StageGap};
 use crate::instance::Instance;
@@ -482,7 +482,7 @@ fn gap(weight: u64, cause: StageGap) -> Error {
 /// create info and the creation feedback it is given chained to it: through a cache made of the
 /// pipeline's entry alone, and of a module made of `words`, `heavy`'s words specialized for this
 /// create ([`Create::specialize`]), alone, both destroyed once `make` returns (the module docs).
-/// Counted as made, and its call's time and feedback ([`timed_creation`]).
+/// Counted as made of `origin`, and its call's time and feedback ([`timed_creation`]).
 ///
 /// Err: [`Error::StageUnfilled`] where the directory holds no entry for it; [`Gap::StageSize`]
 /// where it holds a breach, where the driver answers compile-required for its data (kept as a
@@ -491,7 +491,7 @@ fn gap(weight: u64, cause: StageGap) -> Error {
 pub(crate) fn made(
     core: &Core,
     heavy: &Heavy,
-    create: &Create<'_>,
+    (create, origin): (&Create<'_>, &Origin),
     words: Vec<u32>,
     make: impl FnOnce(
         vk::PipelineCache,
@@ -565,7 +565,7 @@ pub(crate) fn made(
             });
         }
     };
-    let created = timed_creation(core, |feedback| make(cache, module, feedback));
+    let created = timed_creation(core, origin, |feedback| make(cache, module, feedback));
     // SAFETY: the cache and the module are the device's, and the create that used them has
     // returned; a module may be destroyed while pipelines made of it are in use.
     unsafe {

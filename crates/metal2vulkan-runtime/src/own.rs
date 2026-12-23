@@ -12,7 +12,7 @@
 //! A kernel that reads an image of the runtime's own, which no index of set 1 names, reads it
 //! through a set 1 of its own that holds that image alone ([`Reads`]).
 
-use crate::counters::Gauge;
+use crate::counters::{Gauge, OWN};
 use crate::device::{lock, Core};
 use crate::error::Error;
 use crate::pipeline::made_through_cache;
@@ -271,7 +271,7 @@ fn kernel_pipeline(
     let info = vk::ComputePipelineCreateInfo::default()
         .stage(stage)
         .layout(layout);
-    let pipeline = made_through_cache(core, "vkCreateComputePipelines", |cache, feedback| {
+    let pipeline = made_through_cache(core, &OWN, "vkCreateComputePipelines", |cache, feedback| {
         let info = info.push_next(feedback);
         // SAFETY: the module, the layout and the cache are the device's; the feedback is
         // Vulkan 1.3's.
@@ -364,7 +364,8 @@ fn draw_pipeline(
         .dynamic_state(&dynamic)
         .layout(states.layout)
         .push_next(&mut rendering);
-    let pipeline = made_through_cache(core, "vkCreateGraphicsPipelines", |cache, feedback| {
+    let call = "vkCreateGraphicsPipelines";
+    let pipeline = made_through_cache(core, &OWN, call, |cache, feedback| {
         let info = info.push_next(feedback);
         // SAFETY: the modules, the layout and the cache are the device's; the rendering's formats
         // are the attachments', which render the states' samples; the feedback is Vulkan 1.3's.

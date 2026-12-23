@@ -1245,6 +1245,7 @@ labels! {
     SlotAtomicRereads = "slot_atomic_rereads",
     SlotUsage = "slot_usage",
     SlotUsageDeclared = "slot_usage_declared",
+    SlowPipelines = "slow_pipelines",
     SmallDrawArguments = "small_draw_arguments",
     SmallDrawStates = "small_draw_states",
     SmallDrawDeclarations = "small_draw_declarations",

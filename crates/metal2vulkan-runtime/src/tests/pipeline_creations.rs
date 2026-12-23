@@ -1,10 +1,37 @@
 //! A pipeline's make on the driver's side, without a device: each `vkCreateComputePipelines` or
 //! `vkCreateGraphicsPipelines` call adds its time to the total and keeps the longest, and its
 //! creation feedback counts a pipeline cache hit or miss where the driver marked it valid, and
-//! nothing where the driver left it invalid or the call made no pipeline.
+//! nothing where the driver left it invalid or the call made no pipeline. The slowest calls are
+//! kept a row each, with what the pipeline was made from and who waited for it.
 
-use crate::counters::Counters;
+use crate::counters::{Counters, Origin, OWN, SLOW_PIPELINES};
+use crate::SlowPipeline;
 use ash::vk::PipelineCreationFeedbackFlags as Flags;
+
+/// One driver call of a pipeline of `origin`, from `began` for `nanos`, none other running.
+fn made(counters: &Counters, origin: &Origin, (began, nanos): (u64, u64), flags: Flags) {
+    let in_flight = counters.pipeline_creation_begins();
+    counters.pipeline_creation(origin, (began, nanos, in_flight), flags);
+}
+
+/// What a pipeline whose first function's hash is all `hash` is made from.
+fn origin(hash: u8) -> Origin {
+    Origin {
+        functions: [Some([hash; 32]), None, None],
+        nanos: u64::from(hash),
+    }
+}
+
+/// The hashes of the rows' first functions and the rows' driver times.
+fn rows(counters: &Counters) -> Vec<(u8, u64)> {
+    (counters.slow_pipelines().iter())
+        .map(|row| {
+            let hash = row.functions[0].map_or(0, |hash| hash[0]);
+            assert_eq!(row.content_nanos, u64::from(hash), "one call's row");
+            (hash, row.driver_nanos)
+        })
+        .collect()
+}
 
 /// The longest of several calls is kept beside their total, whatever their order, a call that
 /// made no pipeline included.
@@ -12,9 +39,9 @@ use ash::vk::PipelineCreationFeedbackFlags as Flags;
 fn the_longest_of_several_pipeline_creations_is_kept_beside_their_total() {
     let counters = Counters::new();
     for nanos in [3_000, 11_000, 5_000, 7_000] {
-        counters.pipeline_creation(nanos, Flags::VALID);
+        made(&counters, &OWN, (0, nanos), Flags::VALID);
     }
-    counters.pipeline_creation(2_000, Flags::empty());
+    made(&counters, &OWN, (0, 2_000), Flags::empty());
     let m = counters.metrics();
     assert_eq!(
         (m.pipeline_creation_nanos, m.pipeline_creation_max_nanos),
@@ -39,9 +66,85 @@ fn a_creation_s_valid_feedback_counts_a_cache_hit_or_a_miss() {
         Flags::empty(),
         Flags::APPLICATION_PIPELINE_CACHE_HIT,
     ] {
-        counters.pipeline_creation(1_000, flags);
+        made(&counters, &OWN, (0, 1_000), flags);
     }
     let m = counters.metrics();
     assert_eq!((m.pipeline_cache_hits, m.pipeline_cache_misses), (2, 3));
     assert_eq!(m.pipeline_creation_nanos, 7_000);
+}
+
+/// Eight rows are kept, the slowest first, each with its own functions: a ninth call slower than
+/// the shortest pushes that one out, and one no longer than it is not kept.
+#[test]
+fn a_ninth_slower_pipeline_pushes_out_the_fastest_kept() {
+    let counters = Counters::new();
+    assert_eq!(counters.slow_pipelines(), [], "none made");
+    for (hash, nanos) in (1..).zip([300, 100, 800, 500, 200, 700, 400, 600]) {
+        made(&counters, &origin(hash), (0, nanos), Flags::VALID);
+    }
+    let eight = [
+        (3, 800),
+        (6, 700),
+        (8, 600),
+        (4, 500),
+        (7, 400),
+        (1, 300),
+        (5, 200),
+        (2, 100),
+    ];
+    assert_eq!(rows(&counters), eight);
+    for nanos in [50, 100] {
+        made(&counters, &origin(9), (0, nanos), Flags::VALID);
+        assert_eq!(rows(&counters), eight, "a call of {nanos}, no longer");
+    }
+    made(&counters, &origin(10), (0, 450), Flags::VALID);
+    let mut nine = eight.to_vec();
+    nine.pop();
+    nine.insert(4, (10, 450));
+    assert_eq!(rows(&counters), nine, "the one of 100 left");
+    // The shortest row is now the one of 200: a call between the two is not kept.
+    made(&counters, &origin(11), (0, 150), Flags::VALID);
+    assert_eq!(rows(&counters), nine);
+    assert_eq!(rows(&counters).len(), SLOW_PIPELINES);
+    assert_eq!(counters.metrics().pipeline_creation_max_nanos, 800);
+}
+
+/// A row says how many other calls the driver was running when its own began: calls that ended
+/// before are none of them.
+#[test]
+fn a_slow_pipeline_s_row_counts_the_calls_already_in_flight() {
+    let counters = Counters::new();
+    let first = counters.pipeline_creation_begins();
+    let second = counters.pipeline_creation_begins();
+    counters.pipeline_creation(&origin(2), (10, 20, second), Flags::VALID);
+    let third = counters.pipeline_creation_begins();
+    counters.pipeline_creation(&origin(3), (40, 10, third), Flags::VALID);
+    counters.pipeline_creation(&origin(1), (0, 100, first), Flags::VALID);
+    made(&counters, &origin(4), (200, 5), Flags::VALID);
+    let flights: Vec<_> = (counters.slow_pipelines().iter())
+        .map(|row| (row.content_nanos, row.began, row.in_flight))
+        .collect();
+    assert_eq!(flights, [(1, 0, 0), (2, 10, 1), (3, 40, 1), (4, 200, 0)]);
+}
+
+/// A first-use wait marks the rows of its own content's calls alone, each with how much of the wait
+/// the call was, the longest of several waits kept.
+#[test]
+fn a_first_use_wait_marks_the_calls_it_waited_for() {
+    let counters = Counters::new();
+    // One content's two calls after each other, a third before the wait, and another content's.
+    made(&counters, &origin(1), (100, 50), Flags::VALID);
+    made(&counters, &origin(1), (150, 30), Flags::VALID);
+    made(&counters, &origin(1), (10, 40), Flags::VALID);
+    made(&counters, &origin(2), (100, 60), Flags::VALID);
+    let waits = || -> Vec<(u64, u64)> {
+        (counters.slow_pipelines().iter())
+            .map(|row: &SlowPipeline| (row.driver_nanos, row.first_use_wait_nanos))
+            .collect()
+    };
+    assert_eq!(waits(), [(60, 0), (50, 0), (40, 0), (30, 0)], "no wait");
+    counters.pipeline_waited(&origin(1), 120, 185);
+    assert_eq!(waits(), [(60, 0), (50, 30), (40, 0), (30, 30)]);
+    counters.pipeline_waited(&origin(1), 140, 185);
+    assert_eq!(waits(), [(60, 0), (50, 30), (40, 0), (30, 30)], "shorter");
 }

@@ -2122,6 +2122,12 @@ field	metal2vulkan-runtime::SiteAllocations.takes_ahead	pub takes_ahead: u64
 field	metal2vulkan-runtime::SiteAllocations.takes_ahead_bytes	pub takes_ahead_bytes: u64
 field	metal2vulkan-runtime::SizeAndAlign.align	pub align: u64
 field	metal2vulkan-runtime::SizeAndAlign.size	pub size: u64
+field	metal2vulkan-runtime::SlowPipeline.began	pub began: u64
+field	metal2vulkan-runtime::SlowPipeline.content_nanos	pub content_nanos: u64
+field	metal2vulkan-runtime::SlowPipeline.driver_nanos	pub driver_nanos: u64
+field	metal2vulkan-runtime::SlowPipeline.first_use_wait_nanos	pub first_use_wait_nanos: u64
+field	metal2vulkan-runtime::SlowPipeline.functions	pub functions: [Option<Hash256>; 3]
+field	metal2vulkan-runtime::SlowPipeline.in_flight	pub in_flight: u32
 field	metal2vulkan-runtime::StageSpans.compile_nanos	pub compile_nanos: u64
 field	metal2vulkan-runtime::StageSpans.device_nanos	pub device_nanos: u64
 field	metal2vulkan-runtime::StencilDescriptor.depth_failure_operation	pub depth_failure_operation: StencilOperation
@@ -6370,6 +6376,7 @@ method	metal2vulkan-runtime::ComputePipelineState::visible_function_table_size_a
 method	metal2vulkan-runtime::Counters::gauges	pub fn gauges(&self) -> Gauges
 method	metal2vulkan-runtime::Counters::metrics	pub fn metrics(&self) -> Metrics
 method	metal2vulkan-runtime::Counters::over_copy_kinds	pub fn over_copy_kinds(&self, from: usize) -> Vec<OverCopyKind>
+method	metal2vulkan-runtime::Counters::slow_pipelines	pub fn slow_pipelines(&self) -> Vec<SlowPipeline>
 method	metal2vulkan-runtime::Counters::variant_makes	pub fn variant_makes(&self, from: u64) -> Vec<VariantMake>
 method	metal2vulkan-runtime::DepthStencilState::descriptor	pub fn descriptor(&self) -> &DepthStencilDescriptor
 method	metal2vulkan-runtime::DepthStencilState::precision_note	pub fn precision_note(&self) -> Option<PrecisionNote>
@@ -7379,6 +7386,7 @@ struct	metal2vulkan-runtime::ScissorRect	#[derive(Clone, Copy, Debug, PartialEq,
 struct	metal2vulkan-runtime::SharedEvent	#[derive(Clone)] pub struct SharedEvent
 struct	metal2vulkan-runtime::SiteAllocations	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct SiteAllocations
 struct	metal2vulkan-runtime::SizeAndAlign	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct SizeAndAlign
+struct	metal2vulkan-runtime::SlowPipeline	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct SlowPipeline
 struct	metal2vulkan-runtime::StageRequest	#[derive(Clone)] pub struct StageRequest(Arc<Request>)
 struct	metal2vulkan-runtime::StageSpans	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct StageSpans
 struct	metal2vulkan-runtime::StencilDescriptor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct StencilDescriptor

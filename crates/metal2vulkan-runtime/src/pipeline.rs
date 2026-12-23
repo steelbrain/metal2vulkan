@@ -57,7 +57,7 @@
 
 use crate::arrays::BINDINGS;
 use crate::cache;
-use crate::counters::{FirstUse, Gauge, Metric, TranslatorCall, VariantMake, VariantStart};
+use crate::counters::{FirstUse, Gauge, Metric, Origin, TranslatorCall, VariantMake, VariantStart};
 use crate::device::{lock, Core};
 use crate::encoder::{
     decide, imageblock_checked, size_checked, threadgroup_memory, Dispatch, Lengths, Module, Sizes,
@@ -561,6 +561,9 @@ pub(crate) struct Kernel {
     /// The module's entry point.
     entry: CString,
     pub(crate) interface: Interface,
+    /// What it was made from, for the device's slowest pipeline makes
+    /// ([`Counters::slow_pipelines`](crate::Counters::slow_pipelines)).
+    origin: Origin,
     /// The `VkPipeline`s made so far, by their specialization.
     variants: Variants,
 }
@@ -1450,6 +1453,7 @@ impl Compiled {
         descriptor: &ComputePipelineDescriptor,
         (aliases, words, chroma, rows): (&Aliases, u64, Chroma, bool),
     ) -> Result<Compiled, Error> {
+        let began = host_time();
         let core = Arc::clone(core);
         let budget = Budget::standard();
         let translator = &core.translator;
@@ -1559,7 +1563,7 @@ impl Compiled {
                         let pipeline = compiled(variant).map_err(Error::translation)?;
                         let partial = (!grid_tiles(&pipeline)).then_some(Partial::Absent);
                         let answers = Answers::of(&pipeline, imageblock);
-                        let (whole, notes) = made(&core, pipeline, required)?;
+                        let (whole, notes) = made(&core, pipeline, (descriptor, began))?;
                         (whole, notes, partial, image_only, Some(source), answers)
                     }
                     // The kernel observes its partition, or its variant is refused: the plain
@@ -1569,13 +1573,13 @@ impl Compiled {
                         let variant = link_variant(&core, descriptor, function, &inputs, variant)
                             .map_or_else(
                                 |lowered| lowered,
-                                |(_, pipeline)| made_variant(&core, pipeline, required),
+                                |(_, pipeline)| made_variant(&core, pipeline, (descriptor, began)),
                             );
                         let plain = lower(&plain).map_err(Error::translation)?;
                         let imageblock = declares_imageblock(descriptor, &plain, &budget);
                         let plain = compiled(plain).map_err(Error::translation)?;
                         let answers = Answers::of(&plain, imageblock);
-                        let (whole, notes) = made(&core, plain, required)?;
+                        let (whole, notes) = made(&core, plain, (descriptor, began))?;
                         let variant = beside(variant, &whole.interface);
                         let partial = Some(Partial::Beside(Box::new(variant)));
                         (whole, notes, partial, false, Some(source), answers)
@@ -1604,7 +1608,7 @@ impl Compiled {
                 }
                 let imageblock = declares_imageblock(descriptor, function, &budget);
                 let answers = Answers::of(&pipeline, imageblock);
-                let (whole, notes) = made(&core, pipeline, required)?;
+                let (whole, notes) = made(&core, pipeline, (descriptor, began))?;
                 (
                     whole,
                     notes,
@@ -1825,9 +1829,9 @@ fn lower_variant(
     found: Found,
     whole: &Interface,
 ) -> Lowered {
-    let required = descriptor.required_threads_per_threadgroup;
+    let began = host_time();
     match link_variant(core, descriptor, function, inputs, found) {
-        Ok((_, pipeline)) => beside(made_variant(core, pipeline, required), whole),
+        Ok((_, pipeline)) => beside(made_variant(core, pipeline, (descriptor, began)), whole),
         Err(lowered) => lowered,
     }
 }
@@ -1885,11 +1889,15 @@ fn link_variant(
     }
 }
 
-/// A variant's `pipeline` as a module of the device, with the translator's notes of it, at a
-/// state of `required` threads per threadgroup where it has one.
-fn made_variant(core: &Core, pipeline: ComputePipeline, required: Option<[u32; 3]>) -> Lowered {
+/// A variant's `pipeline` as a module of the device, with the translator's notes of it, of a
+/// state's descriptor and its make's beginning.
+fn made_variant(
+    core: &Core,
+    pipeline: ComputePipeline,
+    of: (&ComputePipelineDescriptor, u64),
+) -> Lowered {
     let notes = pipeline.stage.precision_notes.clone();
-    match Kernel::new(core, pipeline, required) {
+    match Kernel::new(core, pipeline, of) {
         Ok(kernel) => Lowered::Made(Box::new(kernel), notes),
         Err(kind) => Lowered::Unsupplied(kind),
     }
@@ -1906,15 +1914,15 @@ fn beside(lowered: Lowered, whole: &Interface) -> Lowered {
     }
 }
 
-/// The content's module of `pipeline`, at a state of `required` threads per threadgroup where it
-/// has one, and the translator's notes of it.
+/// The content's module of `pipeline`, of a state's descriptor and its make's beginning, and the
+/// translator's notes of it.
 fn made(
     core: &Core,
     pipeline: ComputePipeline,
-    required: Option<[u32; 3]>,
+    of: (&ComputePipelineDescriptor, u64),
 ) -> Result<(Kernel, Vec<PrecisionNote>), Error> {
     let notes = pipeline.stage.precision_notes.clone();
-    Ok((Kernel::new(core, pipeline, required).map_err(gap)?, notes))
+    Ok((Kernel::new(core, pipeline, of).map_err(gap)?, notes))
 }
 
 /// The lowering of `FunctionCompileKey` digest `key` a device kept in the cache directory, where
@@ -1984,14 +1992,15 @@ pub(crate) type Created = Result<Vec<vk::Pipeline>, (Vec<vk::Pipeline>, vk::Resu
 /// The one `VkPipeline` that `create` makes through the cache it is given: the device's one
 /// `VkPipelineCache` (`crate::cache`), which a creation before the reaper made it empty waits for.
 /// `call` names `create`'s Vulkan call, whose create info chains the creation feedback `create`
-/// is given ([`timed_creation`]). Counted as made, and its call's time and feedback
+/// is given ([`timed_creation`]). Counted as made of `origin`, and its call's time and feedback
 /// (`Metrics::pipeline_creation_nanos` and the fields after it).
 pub(crate) fn made_through_cache(
     core: &Core,
+    origin: &Origin,
     call: &'static str,
     create: impl FnOnce(vk::PipelineCache, &mut vk::PipelineCreationFeedbackCreateInfo<'_>) -> Created,
 ) -> Result<vk::Pipeline, Error> {
-    let pipeline = created_through_cache(core, call, create)?;
+    let pipeline = created_through_cache(core, origin, call, create)?;
     core.counters.count(Metric::PipelinesCreated);
     core.counters.rise(Gauge::Pipelines);
     Ok(pipeline)
@@ -2001,12 +2010,13 @@ pub(crate) fn made_through_cache(
 /// library, which its caller counts as one.
 pub(crate) fn created_through_cache(
     core: &Core,
+    origin: &Origin,
     call: &'static str,
     create: impl FnOnce(vk::PipelineCache, &mut vk::PipelineCreationFeedbackCreateInfo<'_>) -> Created,
 ) -> Result<vk::Pipeline, Error> {
     let creation = cache::creation(core);
     let cache = creation.handle();
-    let made = timed_creation(core, |feedback| create(cache, feedback));
+    let made = timed_creation(core, origin, |feedback| create(cache, feedback));
     drop(creation);
     Ok(made.map_err(|(_, result)| Error::Vulkan { call, result })?[0])
 }
@@ -2015,16 +2025,19 @@ pub(crate) fn created_through_cache(
 /// create info chaining the `VkPipelineCreationFeedbackCreateInfo` it is given (Vulkan 1.3's, so
 /// every device of the floor takes it), which asks for the whole pipeline's feedback and no
 /// stage's and changes nothing the call makes. The call's time is counted
-/// (`Metrics::pipeline_creation_nanos`, `Metrics::pipeline_creation_max_nanos`), and where it
+/// (`Metrics::pipeline_creation_nanos`, `Metrics::pipeline_creation_max_nanos`), kept with `origin`
+/// where it is among the device's slowest (`Counters::slow_pipelines`), and where it
 /// made the pipeline, its feedback's flags (`Metrics::pipeline_cache_hits`,
 /// `Metrics::pipeline_cache_misses`), which count nothing where the driver left them invalid.
 pub(crate) fn timed_creation(
     core: &Core,
+    origin: &Origin,
     create: impl FnOnce(&mut vk::PipelineCreationFeedbackCreateInfo<'_>) -> Created,
 ) -> Created {
     let mut feedback = vk::PipelineCreationFeedback::default();
     let mut chained =
         vk::PipelineCreationFeedbackCreateInfo::default().pipeline_creation_feedback(&mut feedback);
+    let in_flight = core.counters.pipeline_creation_begins();
     let began = host_time();
     let made = create(&mut chained);
     let nanos = host_time().saturating_sub(began);
@@ -2032,7 +2045,8 @@ pub(crate) fn timed_creation(
         Ok(_) => feedback.flags,
         Err(_) => vk::PipelineCreationFeedbackFlags::empty(),
     };
-    core.counters.pipeline_creation(nanos, flags);
+    core.counters
+        .pipeline_creation(origin, (began, nanos, in_flight), flags);
     made
 }
 
@@ -3002,6 +3016,7 @@ impl ComputePipelineState {
             code: Code::Module(words.into()),
             entry: c"main".to_owned(),
             interface,
+            origin: crate::counters::OWN,
             variants: Variants::default(),
         };
         let form = Form::Sized {
@@ -3408,15 +3423,17 @@ impl Lowered {
 
 impl Kernel {
     /// The translator's `pipeline` as a module of the device, with its interface: its words,
-    /// kept for each make's own shader module. Err: what the kernel reads that the compute
+    /// kept for each make's own shader module, of a state of `descriptor`, its make begun at
+    /// `began`. Err: what the kernel reads that the compute
     /// encoder does not supply.
     fn new(
         core: &Core,
         pipeline: ComputePipeline,
-        required_size: Option<[u32; 3]>,
+        (descriptor, began): (&ComputePipelineDescriptor, u64),
     ) -> Result<Kernel, KernelInputKind> {
         let window = core.translator.profile().push_window();
-        let interface = interface(&pipeline, required_size, window)?;
+        let required = descriptor.required_threads_per_threadgroup;
+        let interface = interface(&pipeline, required, window)?;
         // Set 2 is in a pipeline's layout only on a device that holds its layout, whose profile
         // makes such a texture.
         if interface.planes && core.planes_layout.is_none() {
@@ -3434,6 +3451,7 @@ impl Kernel {
             code,
             entry,
             interface,
+            origin: Origin::of([Some(&descriptor.kernel), None, None], began),
             variants: Variants::default(),
         })
     }
@@ -3464,8 +3482,11 @@ impl Kernel {
             return Ok(pipeline);
         }
         let began = host_time();
-        let waited =
-            |core: &Core| (core.counters).first_use_wait(site(), host_time().saturating_sub(began));
+        let waited = |core: &Core| {
+            let ended = host_time();
+            (core.counters).first_use_wait(site(), ended.saturating_sub(began));
+            (core.counters).pipeline_waited(&self.origin, began, ended);
+        };
         let mut more = lock(&variants.more);
         let mut waits = false;
         loop {
@@ -3708,10 +3729,10 @@ impl Kernel {
                 // fixed, for the features device creation enabled.
                 let module = unsafe { core.device.create_shader_module(&info, None) }
                     .map_err(Error::vulkan("vkCreateShaderModule"))?;
-                let made =
-                    made_through_cache(core, "vkCreateComputePipelines", |cache, feedback| {
-                        create(module, cache, vk::PipelineCreateFlags::empty(), feedback)
-                    });
+                let call = "vkCreateComputePipelines";
+                let made = made_through_cache(core, &self.origin, call, |cache, feedback| {
+                    create(module, cache, vk::PipelineCreateFlags::empty(), feedback)
+                });
                 // SAFETY: the module is the device's, and the create that used it has returned; a
                 // module may be destroyed while pipelines made of it are in use.
                 unsafe { core.device.destroy_shader_module(module, None) };
@@ -3720,7 +3741,8 @@ impl Kernel {
             Code::Heavy(heavy) => {
                 // The cache is made of the pipeline's entry alone, and the module of the
                 // kernel's words for this create alone.
-                crate::stage::made(core, heavy, &stage, words, |cache, module, feedback| {
+                let stage = (&stage, &self.origin);
+                crate::stage::made(core, heavy, stage, words, |cache, module, feedback| {
                     let flags = vk::PipelineCreateFlags::FAIL_ON_PIPELINE_COMPILE_REQUIRED;
                     create(module, cache, flags, feedback)
                 })

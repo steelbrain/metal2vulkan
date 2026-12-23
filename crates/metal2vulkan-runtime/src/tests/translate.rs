@@ -894,6 +894,105 @@ mod on_device {
         });
     }
 
+    /// The device's slowest pipeline makes hold a kernel's by its function's `air_hash`: one a
+    /// `finish_pipeline` made with no wait, and one a dispatch made with the dispatch's wait, each
+    /// with the time of its content's make and its driver's call. Eight are kept, the slowest
+    /// first, and a ninth call slower than them pushes the fastest out.
+    #[test]
+    fn every_device_names_its_slowest_pipelines_by_their_functions() {
+        use crate::counters::{OWN, SLOW_PIPELINES};
+        use crate::Dispatch;
+
+        let (Some(tiling), Some(observing)) = (
+            descriptor("a1_bool_from_float"),
+            descriptor("icb_replay_grid_template"),
+        ) else {
+            return;
+        };
+        let functions = |descriptor: &ComputePipelineDescriptor| match &descriptor.kernel {
+            StageSource::Function(f) => [Some(f.function.info().air_hash), None, None],
+            _ => panic!("a function kernel"),
+        };
+        each_device(Label::SlowPipelines, |name, _, device| {
+            let counters = device.counters();
+            let of = |descriptor: &ComputePipelineDescriptor| -> Vec<crate::SlowPipeline> {
+                let functions = functions(descriptor);
+                (counters.slow_pipelines().into_iter())
+                    .filter(|row| row.functions == functions)
+                    .collect()
+            };
+            let began = crate::host_time();
+            let _tiles = state(name, &device, &tiling);
+            let finished = of(&tiling);
+            assert!(!finished.is_empty(), "{name}: the state's tiles");
+            for row in &finished {
+                assert!(
+                    row.content_nanos > 0
+                        && row.driver_nanos > 0
+                        && row.began > began
+                        && row.first_use_wait_nanos == 0,
+                    "{name}: made by finish_pipeline: {row:?}"
+                );
+            }
+
+            let state = state(name, &device, &observing);
+            assert_eq!(of(&observing), [], "{name}: a state with no main pipeline");
+            let length = |size: [u32; 3]| (4 * size.iter().product::<u32>()).next_multiple_of(16);
+            let size = [2, 2, 1];
+            grid_template_run(
+                name,
+                &device,
+                &state,
+                ([3, 2, 1], size, How::Groups),
+                length(size),
+            )
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            assert!(
+                (of(&observing).iter()).any(|row| row.first_use_wait_nanos > 0),
+                "{name}: the dispatch waited for its own make: {:?}",
+                counters.slow_pipelines()
+            );
+
+            for width in 1..=SLOW_PIPELINES as u32 {
+                let size = [width, 1, 1];
+                (state.prepare_dispatch(
+                    Dispatch::Threadgroups([1; 3]),
+                    size,
+                    &[(0, length(size))],
+                    [1, 1],
+                ))
+                .unwrap_or_else(|error| panic!("{name}: {width}: {error}"));
+            }
+            let full = counters.slow_pipelines();
+            assert_eq!(full.len(), SLOW_PIPELINES, "{name}: {full:?}");
+            assert!(
+                full.is_sorted_by(|a, b| a.driver_nanos >= b.driver_nanos),
+                "{name}: the slowest first: {full:?}"
+            );
+            assert_eq!(
+                counters.metrics().pipeline_creation_max_nanos,
+                full[0].driver_nanos,
+                "{name}: the longest"
+            );
+            // The ninth: a sleep in place of a driver's call, since no pipeline can be made to take
+            // longer than the slowest at will.
+            let longer = std::time::Duration::from_nanos(full[0].driver_nanos + 1);
+            let made = crate::pipeline::timed_creation(device.core(), &OWN, |_| {
+                std::thread::sleep(longer);
+                Err((Vec::new(), ash::vk::Result::ERROR_UNKNOWN))
+            });
+            assert!(made.is_err(), "{name}");
+            let after = counters.slow_pipelines();
+            assert_eq!(after[0].functions, OWN.functions, "{name}: the ninth");
+            assert_eq!(
+                after[1..],
+                full[..SLOW_PIPELINES - 1],
+                "{name}: the fastest left"
+            );
+            println!("{name}: slowest pipelines named; {after:?}");
+        });
+    }
+
     /// A state answers before its main pipeline is made: its creation makes no `VkPipeline` and
     /// answers what Metal's state answers, the tiles' key answered not made; every answer but
     /// that one bit is the same after the finish as before it. Its

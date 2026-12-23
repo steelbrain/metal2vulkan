@@ -97,7 +97,7 @@ pub use command::{CommandBuffer, CommandBufferError, CommandBufferStatus, Device
 pub use command_records::{CommandRecord, CommandRecords, RecordedDraw};
 pub use counters::{
     Counters, Gauges, IdleFrees, LenMakes, Metrics, OverCause, OverCopyKind, PlaneLayoutCause,
-    SiteAllocations, Timed, VariantMake, VariantStart,
+    SiteAllocations, SlowPipeline, Timed, VariantMake, VariantStart,
 };
 #[cfg(windows)]
 pub use d3d11::D3d11Plane;

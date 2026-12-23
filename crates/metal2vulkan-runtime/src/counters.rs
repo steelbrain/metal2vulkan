@@ -7,8 +7,10 @@ use crate::pipeline::DispatchVariant;
 use crate::shadow::Copied;
 use crate::{MemoryClass, PixelFormat, TextureUsage};
 use ash::vk;
+use metal2vulkan::cache::Hash256;
+use metal2vulkan::pipeline::{RenderPipelineDescriptor, StageSource};
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 /// The most threads a device runs at once: its reaper, block-maker, submit and completion
@@ -230,6 +232,87 @@ pub struct VariantMake {
     pub waits: u32,
     /// When the earliest of those waits began; 0 where none waited.
     pub first_wait: u64,
+}
+
+/// The rows [`Counters::slow_pipelines`] keeps.
+pub(crate) const SLOW_PIPELINES: usize = 8;
+
+/// No Metal counterpart: one of the slowest driver calls that made a pipeline since the device was
+/// made ([`Counters::slow_pipelines`]). One row is one `vkCreateComputePipelines` or
+/// `vkCreateGraphicsPipelines` call of the device, made or failed, not one state: a state's
+/// pipeline takes several calls where the device links it from a front and a back library, where
+/// its texture buffers may be held as words, and, for a render state on a device without the
+/// attachment feedback loop, where it is made in both render pass object forms. The time of a
+/// stage helper process ([`Device::fill_stage`](crate::Device::fill_stage)), which compiles on a
+/// device of its own, is in no row. Times are [`host_time`](crate::host_time)'s.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SlowPipeline {
+    /// The [`FunctionInfo::air_hash`](metal2vulkan::library::FunctionInfo::air_hash) of the
+    /// functions of its state, in the pipeline's order: the kernel; the vertex and the fragment
+    /// function; or the object, the mesh and the fragment function. `None` where the state has no
+    /// function or the consumer compiled it, and in every place for the runtime's own pipelines.
+    pub functions: [Option<Hash256>; 3],
+    /// The runtime's own work before the call: the make of the content the pipeline is made from,
+    /// its translation, the cache directory's lookups and, for a render state, its shader modules.
+    /// The calls of one module answer one time. 0 for the runtime's own pipelines.
+    pub content_nanos: u64,
+    /// The call's length, which orders the rows.
+    pub driver_nanos: u64,
+    /// When the call began.
+    pub began: u64,
+    /// The device's other such calls the driver was already running then.
+    pub in_flight: u32,
+    /// The longest a draw or a dispatch of the content waited while the call ran
+    /// ([`Metrics::first_use_waits`]), a call on its own thread among them. 0 where none did: only
+    /// the thread that asked for the make spent the time, in a `finish_pipeline` or a
+    /// `prepare_dispatch` call or the creation of a kernel's state past the stage bound.
+    pub first_use_wait_nanos: u64,
+}
+
+/// What a pipeline is made from, for its [`SlowPipeline`] row: the hashes of its functions and the
+/// time its content's make took.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Origin {
+    pub(crate) functions: [Option<Hash256>; 3],
+    pub(crate) nanos: u64,
+}
+
+/// The runtime's own pipelines' [`Origin`].
+pub(crate) const OWN: Origin = Origin {
+    functions: [None; 3],
+    nanos: 0,
+};
+
+impl Origin {
+    /// Of the functions `stages`, whose content's make began at `began` and ends now.
+    pub(crate) fn of(stages: [Option<&StageSource>; 3], began: u64) -> Origin {
+        Origin {
+            functions: stages.map(|stage| match stage {
+                Some(StageSource::Function(function)) => Some(function.function.info().air_hash),
+                Some(StageSource::Compiled(_)) | None => None,
+            }),
+            nanos: crate::host_time().saturating_sub(began),
+        }
+    }
+
+    /// Of `descriptor`'s functions ([`of`](Self::of)).
+    pub(crate) fn render(descriptor: &RenderPipelineDescriptor, began: u64) -> Origin {
+        let stages = [Some(&descriptor.vertex), descriptor.fragment.as_ref(), None];
+        Origin::of(stages, began)
+    }
+}
+
+/// The slowest driver calls that made a pipeline ([`Counters::slow_pipelines`]).
+#[derive(Default)]
+struct SlowPipelines {
+    /// The calls the driver is running.
+    in_flight: AtomicU32,
+    /// The shortest row's time once every row is taken, 0 before: a call no longer than it takes
+    /// no lock.
+    least: AtomicU64,
+    /// At most [`SLOW_PIPELINES`] rows, the slowest first.
+    rows: Mutex<Vec<SlowPipeline>>,
 }
 
 /// The last [`VARIANT_MAKES`] variant makes to end, oldest first, and the number of the next.
@@ -1232,6 +1315,8 @@ struct Atomics {
     failed_finishes: AtomicU64,
     /// [`Counters::variant_makes`].
     variant_makes: Mutex<VariantMakes>,
+    /// [`Counters::slow_pipelines`].
+    slow_pipelines: SlowPipelines,
     blocks_made: AtomicU64,
     block_bytes_made: AtomicU64,
     consumer_allocations: AtomicU64,
@@ -1866,6 +1951,39 @@ impl Counters {
         makes.kept.push_back(make(number));
     }
 
+    /// The driver begins a call that makes one pipeline, which
+    /// [`pipeline_creation`](Self::pipeline_creation) ends: the number it was already running.
+    pub(crate) fn pipeline_creation_begins(&self) -> u32 {
+        let slow = &self.atomics.slow_pipelines;
+        slow.in_flight.fetch_add(1, Relaxed)
+    }
+
+    /// A draw or a dispatch waited from `began` until `ended` for a pipeline of the content of
+    /// `origin`: the kept rows of its calls in that time hold how much of the wait each was
+    /// ([`SlowPipeline::first_use_wait_nanos`]).
+    pub(crate) fn pipeline_waited(&self, origin: &Origin, began: u64, ended: u64) {
+        let slow = &self.atomics.slow_pipelines;
+        let mut rows = (slow.rows.lock()).unwrap_or_else(PoisonError::into_inner);
+        for row in rows.iter_mut() {
+            if (row.functions, row.content_nanos) == (origin.functions, origin.nanos) {
+                let end = ended.min(row.began + row.driver_nanos);
+                let waited = end.saturating_sub(began.max(row.began));
+                row.first_use_wait_nanos = row.first_use_wait_nanos.max(waited);
+            }
+        }
+    }
+
+    /// No Metal counterpart: the slowest driver calls that made a pipeline since the device was
+    /// made, at most 8, the slowest first; of two of one length the earlier to end is first. One
+    /// row is one call, and the time of a stage helper process is in none ([`SlowPipeline`]).
+    /// [`Metrics::pipeline_creation_max_nanos`] is the first row's time.
+    pub fn slow_pipelines(&self) -> Vec<SlowPipeline> {
+        let slow = &self.atomics.slow_pipelines;
+        (slow.rows.lock())
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
     /// No Metal counterpart: the kept variant makes numbered `from` or later, oldest first. The
     /// device keeps the last 256 to end, so a reader that passes one past the last number it read
     /// gets each make once, and a number missing at the front was dropped before the read.
@@ -2011,19 +2129,44 @@ impl Counters {
         }
     }
 
-    /// A `vkCreateComputePipelines` or `vkCreateGraphicsPipelines` call of one pipeline that took
-    /// `nanos` nanoseconds ([`Metrics::pipeline_creation_nanos`],
-    /// [`Metrics::pipeline_creation_max_nanos`]), its creation feedback's flags `feedback`
+    /// A `vkCreateComputePipelines` or `vkCreateGraphicsPipelines` call of one pipeline of
+    /// `origin` ended, that began at `began`, `in_flight` others running then
+    /// ([`pipeline_creation_begins`](Self::pipeline_creation_begins)), and took `nanos`
+    /// nanoseconds ([`Metrics::pipeline_creation_nanos`],
+    /// [`Metrics::pipeline_creation_max_nanos`]), kept where it is among the slowest
+    /// ([`Counters::slow_pipelines`]); its creation feedback's flags `feedback`
     /// ([`Metrics::pipeline_cache_hits`], [`Metrics::pipeline_cache_misses`]): empty for a call
     /// that made no pipeline, and without the valid bit where the driver left the feedback
     /// invalid, each of which counts neither a hit nor a miss.
     pub(crate) fn pipeline_creation(
         &self,
-        nanos: u64,
+        origin: &Origin,
+        (began, nanos, in_flight): (u64, u64, u32),
         feedback: ash::vk::PipelineCreationFeedbackFlags,
     ) {
         use ash::vk::PipelineCreationFeedbackFlags as Flags;
         let a = &self.atomics;
+        let slow = &a.slow_pipelines;
+        slow.in_flight.fetch_sub(1, Relaxed);
+        if nanos > slow.least.load(Relaxed) {
+            let mut rows = (slow.rows.lock()).unwrap_or_else(PoisonError::into_inner);
+            let at = rows.partition_point(|row| row.driver_nanos >= nanos);
+            if at < SLOW_PIPELINES {
+                rows.truncate(SLOW_PIPELINES - 1);
+                let row = SlowPipeline {
+                    functions: origin.functions,
+                    content_nanos: origin.nanos,
+                    driver_nanos: nanos,
+                    began,
+                    in_flight,
+                    first_use_wait_nanos: 0,
+                };
+                rows.insert(at, row);
+                if let Some(least) = rows.get(SLOW_PIPELINES - 1) {
+                    slow.least.store(least.driver_nanos, Relaxed);
+                }
+            }
+        }
         a.pipeline_creation_nanos.fetch_add(nanos, Relaxed);
         a.pipeline_creation_max_nanos.fetch_max(nanos, Relaxed);
         if feedback.contains(Flags::VALID) {

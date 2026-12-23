@@ -103,7 +103,9 @@
 //! (`crate::mesh_draw`), and only they ([`Refusal::MeshDraw`] for a draw of primitives or patches).
 
 use crate::cache::{self, Lowerings};
-use crate::counters::{Counters, FirstUse, Gauge, LibraryPart, Metric, TranslatorCall};
+use crate::counters::{
+    Counters, FirstUse, Gauge, LibraryPart, Metric, Origin, TranslatorCall, OWN,
+};
 use crate::depth_stencil::EVERY_FRAGMENT;
 use crate::device::{lock, Core};
 use crate::encoder::{BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS};
@@ -719,6 +721,9 @@ const DYNAMIC: [vk::DynamicState; 17] = [
 /// device's map of contents until the map forgets it.
 pub(crate) struct RenderCompiled {
     core: Arc<Core>,
+    /// What it was made from, for the device's slowest pipeline makes
+    /// ([`Counters::slow_pipelines`]): its maker sets it once the content is made.
+    origin: Origin,
     /// On a device without the attachment feedback loop, the render pass object of the own inputs
     /// form of the content's attachment formats and samples that its `VkPipeline`s of
     /// [`cells`](Self::cells) are made against (`crate::render_pass`), held while they live; `None`
@@ -1313,10 +1318,11 @@ impl Main {
 
     /// The pipeline: read with no lock where it is made; else waited for where another thread is
     /// making it, and made with `make` on the calling thread where none is or that make failed. A
-    /// call that did not find it made is a first-use wait at `site`.
+    /// call that did not find it made is a first-use wait at `site`, for a pipeline of the content
+    /// of `origin`.
     pub(crate) fn pipeline(
         &self,
-        counters: &Counters,
+        (counters, origin): (&Counters, &Origin),
         site: FirstUse,
         make: impl FnOnce() -> Result<vk::Pipeline, Error>,
     ) -> Result<vk::Pipeline, Error> {
@@ -1325,7 +1331,9 @@ impl Main {
         }
         let began = host_time();
         let pipeline = self.waited(make)?;
-        counters.first_use_wait(site, host_time().saturating_sub(began));
+        let ended = host_time();
+        counters.first_use_wait(site, ended.saturating_sub(began));
+        counters.pipeline_waited(origin, began, ended);
         Ok(pipeline)
     }
 
@@ -1372,6 +1380,9 @@ impl Main {
         Ok(pipeline)
     }
 }
+
+/// The Vulkan call that makes a content's `VkPipeline`s and libraries.
+const CREATE: &str = "vkCreateGraphicsPipelines";
 
 /// The next content's [`RenderCompiled::id`].
 static CONTENT_IDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -1662,7 +1673,14 @@ impl crate::Device {
         let began = host_time();
         let compiled = RenderCompiled::of_mesh(core, descriptor, &Budget::standard());
         (core.counters).render_content_made(host_time().saturating_sub(began));
-        let compiled = Arc::new(compiled?);
+        let mut compiled = compiled?;
+        let stages = [
+            descriptor.object.as_ref(),
+            Some(&descriptor.mesh),
+            descriptor.fragment.as_ref(),
+        ];
+        compiled.origin = Origin::of(stages, began);
+        let compiled = Arc::new(compiled);
         let numbered = number_samplers(
             core,
             compiled.numbered.clone(),
@@ -1774,7 +1792,7 @@ fn render_pipeline_state(
                     }
                 };
                 let mut bared = false;
-                let compiled =
+                let mut compiled =
                     RenderCompiled::of(core, &lowered, made_for.clone(), &budget, || {
                         if let Some(bare) = bare {
                             return Ok(bare);
@@ -1796,6 +1814,7 @@ fn render_pipeline_state(
                 if own && (!kept || bared) {
                     cache::keep_record(core, content, &lowerings);
                 }
+                compiled.origin = Origin::render(descriptor, began);
                 Ok((core.kernels).keep_render(key, Arc::new(compiled), &core.counters))
             })();
             let nanos = host_time().saturating_sub(began);
@@ -3088,6 +3107,7 @@ impl RenderCompiled {
         }
         Ok(RenderCompiled {
             core: Arc::clone(core),
+            origin: OWN,
             pass,
             stages,
             fixed,
@@ -3215,7 +3235,8 @@ impl RenderCompiled {
         (core.counters).translation_at_encode(nanos);
         // The translator's refusal is kept; one that passes, and the device's errors, are not.
         let made = match made {
-            Ok(made) => {
+            Ok(mut made) => {
+                made.origin = Origin::render(descriptor, began);
                 if fold.depth() {
                     core.counters.count(Metric::DepthRangeTwins);
                 }
@@ -3374,7 +3395,7 @@ impl RenderCompiled {
     ) -> Result<vk::Pipeline, Error> {
         use vk::PrimitiveTopology as T;
         let polygons = matches!(class, T::TRIANGLE_LIST | T::PATCH_LIST);
-        let counters = &self.core.counters;
+        let counters = (&self.core.counters, &self.origin);
         if polygons && raster == Raster::default() {
             return (cells.primary).pipeline(counters, FirstUse::Unfinished, make);
         }
@@ -3737,7 +3758,7 @@ impl RenderCompiled {
             ordered_blend: false,
         });
         let began = host_time();
-        let pipeline = made_through_cache(core, "vkCreateGraphicsPipelines", |cache, feedback| {
+        let pipeline = made_through_cache(core, &self.origin, CREATE, |cache, feedback| {
             let info = info.push_next(feedback);
             // SAFETY: the libraries are the content's, live, of one form, its layout and render
             // pass, and together hold every state subset once; the feedback is Vulkan 1.3's.
@@ -3977,7 +3998,7 @@ impl RenderCompiled {
             ),
         });
         if subset.is_empty() {
-            return made_through_cache(core, "vkCreateGraphicsPipelines", |cache, feedback| {
+            return made_through_cache(core, &self.origin, CREATE, |cache, feedback| {
                 let info = info.push_next(feedback);
                 // SAFETY: the modules, the layout and the cache are the device's; each module
                 // holds its constants fixed; the formats are the attachments' the translator maps
@@ -3988,7 +4009,7 @@ impl RenderCompiled {
         }
         let mut library = vk::GraphicsPipelineLibraryCreateInfoEXT::default().flags(subset);
         let info = (info.flags(vk::PipelineCreateFlags::LIBRARY_KHR)).push_next(&mut library);
-        created_through_cache(core, "vkCreateGraphicsPipelines", |cache, feedback| {
+        created_through_cache(core, &self.origin, CREATE, |cache, feedback| {
             let info = info.push_next(feedback);
             // SAFETY: as for a whole pipeline; device creation enabled graphics pipeline
             // libraries (`Core::pipeline_libraries`), whose subset this is.
