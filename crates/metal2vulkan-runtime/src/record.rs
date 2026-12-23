@@ -226,6 +226,24 @@ pub(crate) fn next_own(core: &Core, recorder: &mut Recorder) -> Result<vk::Comma
     recorder.next(core)
 }
 
+/// [`next_own`] of `recorder`, taken here where there is none yet, for the command buffer the
+/// submit thread puts ahead of a segment it stages. A failure loses the device.
+pub(crate) fn staged(
+    core: &Core,
+    recorder: &mut Option<Recorder>,
+) -> Result<vk::CommandBuffer, DeviceLoss> {
+    let command = match recorder {
+        Some(recorder) => next_own(core, recorder),
+        None => {
+            (core.recorders.take(core)).and_then(|taken| next_own(core, recorder.insert(taken)))
+        }
+    };
+    command.map_err(|error| match error {
+        Error::Vulkan { call, result } => DeviceLoss::of(call)(result),
+        error => unreachable!("a recorder fails only in a Vulkan call: {error}"),
+    })
+}
+
 /// Ends `command`, recording, a command buffer of the runtime's own on the submit thread
 /// ([`next_own`]). A failed end leaves it invalid (Vulkan 1.4, `vkEndCommandBuffer`): only a reset
 /// of its pool makes it usable again. For the device tests, the end fails out of device memory in

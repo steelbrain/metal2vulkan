@@ -73,11 +73,10 @@
 use crate::command::DeviceLoss;
 use crate::counters::Metric;
 use crate::device::{lock, Core};
-use crate::error::Error;
 use crate::hazard::{Access, HeapId};
 use crate::memory::BlockId;
 use crate::pass::layout_barrier;
-use crate::record::{end_own, memory_barrier, next_own, Reach, Recorder};
+use crate::record::{end_own, memory_barrier, staged, Reach, Recorder};
 use crate::texture::{whole, Image};
 use ash::vk;
 use std::collections::HashMap;
@@ -743,15 +742,7 @@ pub(crate) fn stage(
     if moves.is_empty() {
         return Ok(None);
     }
-    let lost = |error: Error| match error {
-        Error::Vulkan { call, result } => DeviceLoss::of(call)(result),
-        error => unreachable!("a recorder fails only in a Vulkan call: {error}"),
-    };
-    let recorder = match recorder {
-        Some(recorder) => recorder,
-        None => recorder.insert(core.recorders.take(core).map_err(lost)?),
-    };
-    let command = next_own(core, recorder).map_err(lost)?;
+    let command = staged(core, recorder)?;
     // SAFETY: the command buffer is recording outside a rendering, and only the submit thread has
     // it; the command buffer it leads keeps, until it retires, each texture its commands name and
     // the image of each a `useHeap:` found (`Building::reads_unmoved`).

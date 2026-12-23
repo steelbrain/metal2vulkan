@@ -47,9 +47,8 @@
 use crate::command::DeviceLoss;
 use crate::counters::{home_moves, Counters, Metric};
 use crate::device::Core;
-use crate::error::Error;
 use crate::pass;
-use crate::record::{end_own, memory_barrier, next_own, Reach, Recorder};
+use crate::record::{end_own, memory_barrier, staged, Reach, Recorder};
 use crate::texture::{TextureInner, TextureObject};
 use ash::vk;
 use metal2vulkan::metal::format as formats;
@@ -339,15 +338,7 @@ pub(crate) fn stage(
     if fills.is_empty() {
         return Ok(None);
     }
-    let lost = |error: Error| match error {
-        Error::Vulkan { call, result } => DeviceLoss::of(call)(result),
-        error => unreachable!("a recorder fails only in a Vulkan call: {error}"),
-    };
-    let recorder = match recorder {
-        Some(recorder) => recorder,
-        None => recorder.insert(core.recorders.take(core).map_err(lost)?),
-    };
-    let command = next_own(core, recorder).map_err(lost)?;
+    let command = staged(core, recorder)?;
     // SAFETY: the command buffer is recording, and only the submit thread has it; the command
     // buffer it leads keeps each texture, which holds its buffer, until it retires.
     unsafe {
