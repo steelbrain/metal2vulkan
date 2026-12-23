@@ -1674,12 +1674,7 @@ impl crate::Device {
         let compiled = RenderCompiled::of_mesh(core, descriptor, &Budget::standard());
         (core.counters).render_content_made(host_time().saturating_sub(began));
         let mut compiled = compiled?;
-        let stages = [
-            descriptor.object.as_ref(),
-            Some(&descriptor.mesh),
-            descriptor.fragment.as_ref(),
-        ];
-        compiled.origin = Origin::of(stages, began);
+        compiled.origin = Origin::mesh(descriptor, began);
         let compiled = Arc::new(compiled);
         let numbered = number_samplers(
             core,

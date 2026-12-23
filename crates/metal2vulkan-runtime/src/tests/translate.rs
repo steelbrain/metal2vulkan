@@ -930,7 +930,8 @@ mod on_device {
                     row.content_nanos > 0
                         && row.driver_nanos > 0
                         && row.began > began
-                        && row.first_use_wait_nanos == 0,
+                        && row.first_use_wait_nanos == 0
+                        && row.color_formats == [None; 8],
                     "{name}: made by finish_pipeline: {row:?}"
                 );
             }
@@ -983,7 +984,18 @@ mod on_device {
             });
             assert!(made.is_err(), "{name}");
             let after = counters.slow_pipelines();
-            assert_eq!(after[0].functions, OWN.functions, "{name}: the ninth");
+            assert_eq!(
+                (after[0].functions, after[0].cache_hit),
+                (OWN.functions, None),
+                "{name}: the ninth, which made nothing"
+            );
+            // The device's counts of its driver's answers and the rows' are of one word.
+            let m = counters.metrics();
+            let hits = |hit| after.iter().filter(|r| r.cache_hit == Some(hit)).count() as u64;
+            assert!(
+                hits(true) <= m.pipeline_cache_hits && hits(false) <= m.pipeline_cache_misses,
+                "{name}: {after:?}"
+            );
             assert_eq!(
                 after[1..],
                 full[..SLOW_PIPELINES - 1],

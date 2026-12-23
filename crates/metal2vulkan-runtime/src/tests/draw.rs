@@ -1882,9 +1882,12 @@ pub(crate) mod on_device {
             let functions = [hash(&d.vertex), d.fragment.as_ref().and_then(hash), None];
             assert!(functions[..2].iter().all(Option::is_some), "{name}: hashes");
             let slow = counters.slow_pipelines();
+            let mut colors = [None; 8];
+            colors[0] = Some(PixelFormat::RGBA8Unorm);
             let waited = |waited: bool| {
                 (slow.iter())
-                    .any(|r| r.functions == functions && (r.first_use_wait_nanos > 0) == waited)
+                    .filter(|r| (r.functions, r.color_formats) == (functions, colors))
+                    .any(|r| (r.first_use_wait_nanos > 0) == waited)
             };
             assert!(waited(false), "{name}: the finish's make: {slow:?}");
             assert!(waited(true), "{name}: the draw's make: {slow:?}");

@@ -3451,7 +3451,7 @@ impl Kernel {
             code,
             entry,
             interface,
-            origin: Origin::of([Some(&descriptor.kernel), None, None], began),
+            origin: Origin::kernel(&descriptor.kernel, began),
             variants: Variants::default(),
         })
     }

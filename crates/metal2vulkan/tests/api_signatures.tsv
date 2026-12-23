@@ -2123,6 +2123,8 @@ field	metal2vulkan-runtime::SiteAllocations.takes_ahead_bytes	pub takes_ahead_by
 field	metal2vulkan-runtime::SizeAndAlign.align	pub align: u64
 field	metal2vulkan-runtime::SizeAndAlign.size	pub size: u64
 field	metal2vulkan-runtime::SlowPipeline.began	pub began: u64
+field	metal2vulkan-runtime::SlowPipeline.cache_hit	pub cache_hit: Option<bool>
+field	metal2vulkan-runtime::SlowPipeline.color_formats	pub color_formats: [Option<PixelFormat>; 8]
 field	metal2vulkan-runtime::SlowPipeline.content_nanos	pub content_nanos: u64
 field	metal2vulkan-runtime::SlowPipeline.driver_nanos	pub driver_nanos: u64
 field	metal2vulkan-runtime::SlowPipeline.first_use_wait_nanos	pub first_use_wait_nanos: u64

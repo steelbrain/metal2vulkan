@@ -8,7 +8,9 @@ use crate::shadow::Copied;
 use crate::{MemoryClass, PixelFormat, TextureUsage};
 use ash::vk;
 use metal2vulkan::cache::Hash256;
-use metal2vulkan::pipeline::{RenderPipelineDescriptor, StageSource};
+use metal2vulkan::pipeline::{
+    ColorAttachmentDescriptor, MeshPipelineDescriptor, RenderPipelineDescriptor, StageSource,
+};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -253,12 +255,21 @@ pub struct SlowPipeline {
     /// function; or the object, the mesh and the fragment function. `None` where the state has no
     /// function or the consumer compiled it, and in every place for the runtime's own pipelines.
     pub functions: [Option<Hash256>; 3],
+    /// A render state's colour attachments' pixel formats, by index, which tell apart the states of
+    /// one set of functions; all `None` for a kernel and for the runtime's own pipelines.
+    pub color_formats: [Option<PixelFormat>; 8],
     /// The runtime's own work before the call: the make of the content the pipeline is made from,
     /// its translation, the cache directory's lookups and, for a render state, its shader modules.
     /// The calls of one module answer one time. 0 for the runtime's own pipelines.
     pub content_nanos: u64,
     /// The call's length, which orders the rows.
     pub driver_nanos: u64,
+    /// Whether the driver took the pipeline from the pipeline cache the call named, by its own word
+    /// (`VkPipelineCreationFeedback`, as [`Metrics::pipeline_cache_hits`] counts it): `None` where
+    /// it left the feedback invalid or the call made no pipeline. Vulkan asks a driver to set the
+    /// hit where it can, no more, and to count the large majority of the work, not all of it: one
+    /// that caches a shader's text and compiles it after a hit answers a hit for a long call.
+    pub cache_hit: Option<bool>,
     /// When the call began.
     pub began: u64,
     /// The device's other such calls the driver was already running then.
@@ -270,36 +281,57 @@ pub struct SlowPipeline {
     pub first_use_wait_nanos: u64,
 }
 
-/// What a pipeline is made from, for its [`SlowPipeline`] row: the hashes of its functions and the
-/// time its content's make took.
+/// What a pipeline is made from, for its [`SlowPipeline`] row: the hashes of its functions,
+/// its colour formats and the time its content's make took.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Origin {
     pub(crate) functions: [Option<Hash256>; 3],
+    pub(crate) colors: [Option<PixelFormat>; 8],
     pub(crate) nanos: u64,
 }
 
 /// The runtime's own pipelines' [`Origin`].
 pub(crate) const OWN: Origin = Origin {
     functions: [None; 3],
+    colors: [None; 8],
     nanos: 0,
 };
 
 impl Origin {
-    /// Of the functions `stages`, whose content's make began at `began` and ends now.
-    pub(crate) fn of(stages: [Option<&StageSource>; 3], began: u64) -> Origin {
+    /// Of `kernel`, whose content's make began at `began` and ends now.
+    pub(crate) fn kernel(kernel: &StageSource, began: u64) -> Origin {
+        Origin::of([Some(kernel), None, None], &[None; 8], began)
+    }
+
+    /// Of `descriptor`'s functions and colours ([`kernel`](Self::kernel)).
+    pub(crate) fn render(descriptor: &RenderPipelineDescriptor, began: u64) -> Origin {
+        let stages = [Some(&descriptor.vertex), descriptor.fragment.as_ref(), None];
+        Origin::of(stages, &descriptor.color_attachments, began)
+    }
+
+    /// Of `descriptor`'s functions and colours ([`kernel`](Self::kernel)).
+    pub(crate) fn mesh(descriptor: &MeshPipelineDescriptor, began: u64) -> Origin {
+        let stages = [
+            descriptor.object.as_ref(),
+            Some(&descriptor.mesh),
+            descriptor.fragment.as_ref(),
+        ];
+        Origin::of(stages, &descriptor.color_attachments, began)
+    }
+
+    fn of(
+        stages: [Option<&StageSource>; 3],
+        colors: &[Option<ColorAttachmentDescriptor>; 8],
+        began: u64,
+    ) -> Origin {
         Origin {
             functions: stages.map(|stage| match stage {
                 Some(StageSource::Function(function)) => Some(function.function.info().air_hash),
                 Some(StageSource::Compiled(_)) | None => None,
             }),
+            colors: (colors.each_ref()).map(|color| color.as_ref().map(|c| c.pixel_format)),
             nanos: crate::host_time().saturating_sub(began),
         }
-    }
-
-    /// Of `descriptor`'s functions ([`of`](Self::of)).
-    pub(crate) fn render(descriptor: &RenderPipelineDescriptor, began: u64) -> Origin {
-        let stages = [Some(&descriptor.vertex), descriptor.fragment.as_ref(), None];
-        Origin::of(stages, began)
     }
 }
 
@@ -2146,6 +2178,8 @@ impl Counters {
     ) {
         use ash::vk::PipelineCreationFeedbackFlags as Flags;
         let a = &self.atomics;
+        let hit = (feedback.contains(Flags::VALID))
+            .then(|| feedback.contains(Flags::APPLICATION_PIPELINE_CACHE_HIT));
         let slow = &a.slow_pipelines;
         slow.in_flight.fetch_sub(1, Relaxed);
         if nanos > slow.least.load(Relaxed) {
@@ -2155,8 +2189,10 @@ impl Counters {
                 rows.truncate(SLOW_PIPELINES - 1);
                 let row = SlowPipeline {
                     functions: origin.functions,
+                    color_formats: origin.colors,
                     content_nanos: origin.nanos,
                     driver_nanos: nanos,
+                    cache_hit: hit,
                     began,
                     in_flight,
                     first_use_wait_nanos: 0,
@@ -2169,8 +2205,8 @@ impl Counters {
         }
         a.pipeline_creation_nanos.fetch_add(nanos, Relaxed);
         a.pipeline_creation_max_nanos.fetch_max(nanos, Relaxed);
-        if feedback.contains(Flags::VALID) {
-            let cache = match feedback.contains(Flags::APPLICATION_PIPELINE_CACHE_HIT) {
+        if let Some(hit) = hit {
+            let cache = match hit {
                 true => &a.pipeline_cache_hits,
                 false => &a.pipeline_cache_misses,
             };

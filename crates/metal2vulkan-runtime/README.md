@@ -6322,9 +6322,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   when the earliest began. A wait on a make another thread started found that make in flight.
   `Counters::slow_pipelines()` answers the 8 slowest driver calls that made a pipeline since the
   device was made, the slowest first, each a `SlowPipeline`: the `air_hash` of its state's
-  functions, the time of the runtime's own work before it (the translation, the cache
-  directory's lookups), the call's time and when it began, how many other such calls the driver
-  was running then, and the longest a draw or a dispatch waited for it. One row is one
+  functions, a render state's colour formats, the time of the runtime's own work before it (the
+  translation, the cache directory's lookups), the call's time and when it began, whether the
+  driver says it took the pipeline from its cache, how many other such calls the driver was
+  running then, and the longest a draw or a dispatch waited for it. One row is one
   `vkCreateComputePipelines` or `vkCreateGraphicsPipelines` call, of which a state may take
   several; the time of a stage helper process is in none.
   None of these types has a Metal counterpart.

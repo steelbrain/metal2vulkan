@@ -5,7 +5,7 @@
 //! kept a row each, with what the pipeline was made from and who waited for it.
 
 use crate::counters::{Counters, Origin, OWN, SLOW_PIPELINES};
-use crate::SlowPipeline;
+use crate::{PixelFormat, SlowPipeline};
 use ash::vk::PipelineCreationFeedbackFlags as Flags;
 
 /// One driver call of a pipeline of `origin`, from `began` for `nanos`, none other running.
@@ -14,10 +14,20 @@ fn made(counters: &Counters, origin: &Origin, (began, nanos): (u64, u64), flags:
     counters.pipeline_creation(origin, (began, nanos, in_flight), flags);
 }
 
+/// One colour, whose format is one of two by `hash`.
+fn colors(hash: u8) -> [Option<PixelFormat>; 8] {
+    let format = match hash % 2 {
+        0 => PixelFormat::BGRA8Unorm,
+        _ => PixelFormat::RGBA16Float,
+    };
+    [Some(format), None, None, None, None, None, None, None]
+}
+
 /// What a pipeline whose first function's hash is all `hash` is made from.
 fn origin(hash: u8) -> Origin {
     Origin {
         functions: [Some([hash; 32]), None, None],
+        colors: colors(hash),
         nanos: u64::from(hash),
     }
 }
@@ -28,6 +38,7 @@ fn rows(counters: &Counters) -> Vec<(u8, u64)> {
         .map(|row| {
             let hash = row.functions[0].map_or(0, |hash| hash[0]);
             assert_eq!(row.content_nanos, u64::from(hash), "one call's row");
+            assert_eq!(row.color_formats, colors(hash), "one call's row");
             (hash, row.driver_nanos)
         })
         .collect()
@@ -125,6 +136,26 @@ fn a_slow_pipeline_s_row_counts_the_calls_already_in_flight() {
         .map(|row| (row.content_nanos, row.began, row.in_flight))
         .collect();
     assert_eq!(flights, [(1, 0, 0), (2, 10, 1), (3, 40, 1), (4, 200, 0)]);
+}
+
+/// A row holds the driver's word on its cache: a hit, a miss, and none where it left the feedback
+/// invalid, a hit bit without the valid bit among them, or the call made no pipeline.
+#[test]
+fn a_slow_pipeline_s_row_holds_the_driver_s_word_on_its_cache() {
+    let counters = Counters::new();
+    let hit = Flags::APPLICATION_PIPELINE_CACHE_HIT;
+    for (nanos, flags) in [
+        (40, Flags::VALID | hit),
+        (30, Flags::VALID),
+        (20, Flags::empty()),
+        (10, hit),
+    ] {
+        made(&counters, &origin(1), (0, nanos), flags);
+    }
+    let hits: Vec<_> = (counters.slow_pipelines().iter())
+        .map(|row| row.cache_hit)
+        .collect();
+    assert_eq!(hits, [Some(true), Some(false), None, None]);
 }
 
 /// A first-use wait marks the rows of its own content's calls alone, each with how much of the wait
