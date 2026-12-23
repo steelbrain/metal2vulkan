@@ -6760,8 +6760,10 @@ heaviest such stage's weight.
   opened with, and hands the helper's two pipes to `Device::fill_stage` on a thread of its own.
   That call writes the request, reads the helper's cache data and keeps it as the entry
   (`Metrics::stage_fills`), and answers the helper's own times, from its host clock
-  (`StageSpans`: its device's creation and its one `vkCreateComputePipelines` call); the make
-  then succeeds when asked again. A request holds the module's
+  (`StageSpans`: its device's creation and its `vkCreateComputePipelines` calls); the make
+  then succeeds when asked again. A kernel that reaches a texture buffer, on a device that holds a
+  format of them as words, has a pipeline and its words twin (Textures, above), made in one make:
+  they are one request, one entry and one helper run, which compiles both. A request holds the module's
   words specialized for the pipeline (its specialization constants fixed at their values, as
   every compute pipeline's module is), the pipeline's entry point and pinned subgroup size, and the device's
   `deviceUUID`, `driverUUID`, pipeline cache header and enables, so the helper opens the same

@@ -3493,7 +3493,8 @@ impl Kernel {
         };
         let plain = self.make(core, &variant, false)?;
         // The words twin, in the same make: a dispatch that binds a texture buffer held as words
-        // makes no pipeline its plain twin would not.
+        // makes no pipeline its plain twin would not. Past the stage bound one fill gives both
+        // (`crate::stage`).
         let words = match self.interface.words {
             Some(_) => {
                 let began = host_time();
@@ -3586,14 +3587,14 @@ impl Kernel {
         self.create(&ids, &data).specialize(self.code.words())
     }
 
-    /// The `VkPipeline` of `variant`, its words twin's where `words`.
+    /// The `VkPipeline` of `variant`, its words twin's where `twin`.
     fn make(
         &self,
         core: &Core,
         variant: &DispatchVariant,
-        words: bool,
+        twin: bool,
     ) -> Result<vk::Pipeline, Error> {
-        let (ids, data) = self.specialization(variant, words);
+        let (ids, data) = self.specialization(variant, twin);
         let stage = self.create(&ids, &data);
         let words = stage.specialize(self.code.words())?;
         // The translator pins a size only for a stage the device lists in
@@ -3652,8 +3653,15 @@ impl Kernel {
             Code::Heavy(heavy) => {
                 // The cache is made of the pipeline's entry alone, and the module of the
                 // kernel's words for this create alone.
-                let stage = (&stage, &self.origin);
-                crate::stage::made(core, heavy, stage, words, |cache, module, feedback| {
+                let of = (&stage, &self.origin);
+                // The other pipeline of the variant's make, where the module has a words twin.
+                let (ids, data) = self.specialization(variant, !twin);
+                let other = self.create(&ids, &data);
+                let pair = self.interface.words.as_ref().map(|_| match twin {
+                    false => [&stage, &other],
+                    true => [&other, &stage],
+                });
+                crate::stage::made(core, heavy, of, pair, words, |cache, module, feedback| {
                     let flags = vk::PipelineCreateFlags::FAIL_ON_PIPELINE_COMPILE_REQUIRED;
                     create(module, cache, flags, feedback)
                 })

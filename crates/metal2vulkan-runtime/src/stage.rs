@@ -20,12 +20,19 @@
 //! and kills no process: the consumer owns the helper, and [`Device::record_stage_breach`] keeps
 //! what it ended one for.
 //!
-//! **The entry.** One file per pipeline under `stages/` in the cache directory, named by the hex of
-//! the pipeline's stage key: a digest of the wire version, the device's pipeline cache header, the
+//! A kernel that reaches a texture buffer on a device that holds a format of them as words has two
+//! pipelines at each specialization, the plain one and its words twin, made in one make
+//! (`crate::pipeline::Twins`). They are one entry and one request, which carries the words of both:
+//! the helper compiles both through one cache, and each of the two creates is through a cache made
+//! of that entry.
+//!
+//! **The entry.** One file per pipeline, a words twin in its plain one's, under `stages/` in the
+//! cache directory, named by the hex of the pipeline's stage key: a digest of [`KEY_VERSION`], the device's pipeline cache header, the
 //! device's enables ([`Core::enables`], which leaves out the extensions that only number a present
 //! or wait for one), the module's words, its entry point, stage flags, pinned subgroup size,
-//! whether it reads set 2 (the second-plane array, `Core::planes_layout`) and specialization. It holds, framed as the blob is (magic, length, checksum), the key again and
-//! either the pipeline's cache data, as the helper's `vkGetPipelineCacheData` gave it, or a breach:
+//! whether it reads set 2 (the second-plane array, `Core::planes_layout`), specialization and
+//! whether it has a words twin. It holds, framed as the blob is (magic, length, checksum), the key
+//! again and either the pipeline's cache data, as the helper's `vkGetPipelineCacheData` gave it, or a breach:
 //! what the helper's compile met ([`StageBreach`]). A file that does not check, names another key,
 //! or holds data that does not begin with the device's header is a miss and is removed. A hit
 //! touches the file's modification time; each write removes the entries past [`STAGE_BOUNDS`],
@@ -129,7 +136,10 @@ const STAGES: &str = "stages";
 /// The first bytes of a frame on the wire.
 const WIRE: &[u8; 8] = b"m2vstage";
 /// The wire's version: a frame of another is not read.
-const WIRE_VERSION: u32 = 4;
+const WIRE_VERSION: u32 = 5;
+/// The version of what a stage key means, which every key holds: a bump makes every entry kept
+/// before a miss, whose pipeline a helper compiles again.
+const KEY_VERSION: u32 = 4;
 /// The longest payload a frame is read with.
 const MAX_PAYLOAD: u64 = 1 << 30;
 /// An entry's kinds, after its key.
@@ -145,7 +155,7 @@ const ENABLES: u32 = 3;
 /// version is a miss and removed, so a fix of ours to a helper that ended asks the helper again.
 /// Bump it with every change to that code that changes what the helper does; a driver's fix needs
 /// none, as the stage key holds the driver's header.
-pub(crate) const HELPER_VERSION: u32 = 5;
+pub(crate) const HELPER_VERSION: u32 = 6;
 
 /// The format of the record of a breach's device lives ([`Met`]), which ends a
 /// [`StageBreach::Time`] or [`StageBreach::Ended`] entry: this version, the count of the lives and
@@ -245,8 +255,8 @@ pub(crate) fn of_the_host(result: vk::Result) -> bool {
 pub struct StageSpans {
     /// The helper's device creation ([`Device::new`]), in nanoseconds.
     pub device_nanos: u64,
-    /// The helper's compile: its one `vkCreateComputePipelines` call, through an empty
-    /// `VkPipelineCache`, in nanoseconds.
+    /// The helper's compile: its `vkCreateComputePipelines` call, or its two where the pipeline has
+    /// a words twin, through an empty `VkPipelineCache`, in nanoseconds.
     pub compile_nanos: u64,
 }
 
@@ -376,7 +386,8 @@ impl Create<'_> {
 /// No Metal counterpart: a `VkPipeline` of a kernel past the stage bound whose cache data the
 /// device's cache directory does not hold ([`Error::StageUnfilled`]): what the consumer's helper
 /// compiles ([`Device::fill_stage`]). Requests of one pipeline compare equal, so a consumer runs
-/// one helper for them.
+/// one helper for them. A make of two pipelines, a kernel's and its words twin
+/// ([`Gauges::word_pipelines`](crate::Gauges::word_pipelines)), is one request of both.
 #[derive(Clone)]
 pub struct StageRequest(Arc<Request>);
 
@@ -389,6 +400,8 @@ struct Request {
     enables: [u8; 32],
     /// The module's words specialized for the pipeline ([`Create::specialize`]).
     words: Arc<[u32]>,
+    /// Its words specialized for the pipeline's words twin; empty where it has none.
+    twin: Arc<[u32]>,
     entry: CString,
     flags: u32,
     subgroup: Option<u32>,
@@ -449,12 +462,17 @@ pub(crate) fn uuids(instance: &ash::Instance, physical: vk::PhysicalDevice) -> [
     [ids.device_uuid, ids.driver_uuid]
 }
 
-/// The stage key of a pipeline of `heavy` made with `create` on a device of `header` and
-/// `enables` (the module docs).
-fn key(header: &[u8; 32], enables: &[u8; 32], heavy: &Heavy, create: &Create<'_>) -> [u8; 32] {
+/// The stage key of a pipeline of `heavy` made with `create`, its plain one's where it has a words
+/// twin (`twin`), on a device of `header` and `enables` (the module docs).
+fn key(
+    header: &[u8; 32],
+    enables: &[u8; 32],
+    heavy: &Heavy,
+    (create, twin): (&Create<'_>, bool),
+) -> [u8; 32] {
     let mut h = Sha256::new();
     h.update(WIRE);
-    h.update(WIRE_VERSION.to_le_bytes());
+    h.update(KEY_VERSION.to_le_bytes());
     h.update(header);
     h.update(enables);
     h.update(heavy.digest);
@@ -469,6 +487,10 @@ fn key(header: &[u8; 32], enables: &[u8; 32], heavy: &Heavy, create: &Create<'_>
         h.update(id.to_le_bytes());
     }
     h.update(create.data);
+    // Nothing for a pipeline without one, so the entries kept before twins had one key hold.
+    if twin {
+        h.update(b"twin");
+    }
     h.finalize().into()
 }
 
@@ -482,7 +504,9 @@ fn gap(weight: u64, cause: StageGap) -> Error {
 /// create info and the creation feedback it is given chained to it: through a cache made of the
 /// pipeline's entry alone, and of a module made of `words`, `heavy`'s words specialized for this
 /// create ([`Create::specialize`]), alone, both destroyed once `make` returns (the module docs).
-/// Counted as made of `origin`, and its call's time and feedback ([`timed_creation`]).
+/// `pair` is what the pipeline and its words twin are created with, where it is one of the two:
+/// they share their entry, and its fill. Counted as made of `origin`, and its call's time and
+/// feedback ([`timed_creation`]).
 ///
 /// Err: [`Error::StageUnfilled`] where the directory holds no entry for it; [`Gap::StageSize`]
 /// where it holds a breach, where the driver answers compile-required for its data (kept as a
@@ -492,6 +516,7 @@ pub(crate) fn made(
     core: &Core,
     heavy: &Heavy,
     (create, origin): (&Create<'_>, &Origin),
+    pair: Option<[&Create<'_>; 2]>,
     words: Vec<u32>,
     make: impl FnOnce(
         vk::PipelineCache,
@@ -504,7 +529,8 @@ pub(crate) fn made(
     let dir = dir.join(STAGES);
     let header = (core.caches.header()).ok_or_else(|| gap(weight, StageGap::NoPipelineCache))?;
     let enables = core.enables();
-    let key = key(&header, &enables, heavy, create);
+    let of = pair.map_or((create, false), |[plain, _]| (plain, true));
+    let key = key(&header, &enables, heavy, of);
     let read = read_entry(
         &dir,
         &key,
@@ -523,6 +549,13 @@ pub(crate) fn made(
     let data = match read {
         None => {
             let (instance, physical) = (core.instance.raw().1, core.physical);
+            let (words, twin) = match pair {
+                Some([plain, twin]) => (
+                    plain.specialize(&heavy.words)?,
+                    twin.specialize(&heavy.words)?,
+                ),
+                None => (words, Vec::new()),
+            };
             return Err(Error::StageUnfilled(StageRequest(Arc::new(Request {
                 key,
                 weight,
@@ -530,6 +563,7 @@ pub(crate) fn made(
                 uuids: uuids(instance, physical),
                 enables,
                 words: words.into(),
+                twin: twin.into(),
                 entry: create.entry.to_owned(),
                 flags: create.flags.as_raw(),
                 subgroup: create.subgroup,
@@ -701,7 +735,8 @@ impl Device {
 /// stage bound for [`Device::fill_stage`]. Reads one request from `from_parent`; opens the device
 /// of `instance` whose `deviceUUID` and `driverUUID` are the request's, with `options` and no cache
 /// directory, which must be the options the parent's device was opened with (the parent's
-/// [`StageFill::Enables`] otherwise); compiles the pipeline through an empty `VkPipelineCache`; and
+/// [`StageFill::Enables`] otherwise); compiles the pipeline, and its words twin where the request
+/// holds one, through an empty `VkPipelineCache`; and
 /// writes that cache's data to `to_parent`. The consumer makes `instance` as it makes its main
 /// process's (the same loader and drivers), and caps, times and kills the process itself.
 ///
@@ -748,8 +783,8 @@ enum Served {
 }
 
 /// The helper's compile of `request` on a device of `instance` opened with `options`: the data
-/// of an empty `VkPipelineCache` the pipeline was created through, and the times of the device's
-/// creation and of the compile.
+/// of an empty `VkPipelineCache` the pipeline and its words twin were created through, and the
+/// times of the device's creation and of the compile.
 fn serve(
     instance: &Instance,
     options: DeviceOptions,
@@ -776,28 +811,53 @@ fn serve(
     Ok((data, spans))
 }
 
-/// Compiles `request`'s pipeline on `core`'s device through an empty `VkPipelineCache` and gives
-/// the cache's data and the create's nanoseconds; everything it made is destroyed.
+/// Compiles `request`'s pipeline on `core`'s device, then its words twin where it has one, through
+/// one empty `VkPipelineCache` and gives the cache's data and the creates' nanoseconds; everything
+/// it made is destroyed.
 ///
 /// # Safety
 ///
-/// `request`'s words are a valid SPIR-V module for the features `core`'s device enabled.
+/// `request`'s words, and its twin's, are valid SPIR-V modules for the features `core`'s device
+/// enabled.
 unsafe fn compile(core: &Core, request: &Request) -> Result<(Vec<u8>, u64), vk::Result> {
     let device = &core.device;
-    let info = vk::ShaderModuleCreateInfo::default().code(&request.words);
-    // SAFETY: the caller's contract.
-    let module = unsafe { device.create_shader_module(&info, None) }?;
     // SAFETY: no data.
     let cache =
-        unsafe { device.create_pipeline_cache(&vk::PipelineCacheCreateInfo::default(), None) };
-    let cache = match cache {
-        Ok(cache) => cache,
-        Err(result) => {
-            // SAFETY: the module is the device's, and nothing uses it.
-            unsafe { device.destroy_shader_module(module, None) };
-            return Err(result);
-        }
-    };
+        unsafe { device.create_pipeline_cache(&vk::PipelineCacheCreateInfo::default(), None) }?;
+    let twin = Some(&request.twin).filter(|twin| !twin.is_empty());
+    let made = [Some(&request.words), twin]
+        .into_iter()
+        .flatten()
+        .try_fold(0, |nanos, words| {
+            // SAFETY: the caller's contract, and the cache is the device's.
+            unsafe { compile_through(core, request, words, cache) }.map(|more| nanos + more)
+        });
+    let data = made.and_then(|nanos| {
+        // SAFETY: the cache is the device's.
+        unsafe { device.get_pipeline_cache_data(cache) }.map(|data| (data, nanos))
+    });
+    // SAFETY: the cache is the device's, and nothing uses it.
+    unsafe { device.destroy_pipeline_cache(cache, None) };
+    data
+}
+
+/// Compiles a pipeline of `request` whose module is `words` on `core`'s device through `cache`, and
+/// destroys it: the create's nanoseconds.
+///
+/// # Safety
+///
+/// `words` are a valid SPIR-V module for the features `core`'s device enabled, and `cache` is the
+/// device's.
+unsafe fn compile_through(
+    core: &Core,
+    request: &Request,
+    words: &[u32],
+    cache: vk::PipelineCache,
+) -> Result<u64, vk::Result> {
+    let device = &core.device;
+    let info = vk::ShaderModuleCreateInfo::default().code(words);
+    // SAFETY: the caller's contract.
+    let module = unsafe { device.create_shader_module(&info, None) }?;
     let mut required = (request.subgroup).map(|size| {
         vk::PipelineShaderStageRequiredSubgroupSizeCreateInfo::default()
             .required_subgroup_size(size)
@@ -822,21 +882,12 @@ unsafe fn compile(core: &Core, request: &Request) -> Result<(Vec<u8>, u64), vk::
     // SAFETY: the module, the layout and the cache are the device's.
     let made = unsafe { device.create_compute_pipelines(cache, &[info], None) };
     let nanos = host_time().saturating_sub(began);
-    let data = match made {
-        Ok(pipelines) => {
-            // SAFETY: the pipeline is the device's, and nothing uses it.
-            unsafe { device.destroy_pipeline(pipelines[0], None) };
-            // SAFETY: the cache is the device's.
-            unsafe { device.get_pipeline_cache_data(cache) }.map(|data| (data, nanos))
-        }
-        Err((_, result)) => Err(result),
-    };
-    // SAFETY: both are the device's, and nothing uses them.
-    unsafe {
-        device.destroy_pipeline_cache(cache, None);
-        device.destroy_shader_module(module, None);
-    }
-    data
+    // SAFETY: the module is the device's, and the create that used it has returned.
+    unsafe { device.destroy_shader_module(module, None) };
+    let pipelines = made.map_err(|(_, result)| result)?;
+    // SAFETY: the pipeline is the device's, and nothing uses it.
+    unsafe { device.destroy_pipeline(pipelines[0], None) };
+    Ok(nanos)
 }
 
 /// What an entry holds.
@@ -1108,8 +1159,10 @@ fn put_bytes(out: &mut Vec<u8>, bytes: &[u8]) {
 
 /// A request's payload.
 fn request_payload(request: &Request) -> Vec<u8> {
-    // The fixed fields' 164 bytes, then the variable ones: the payload is made once, at its size.
-    let len = 164 + request.entry.as_bytes().len() + request.words.len() * 4;
+    // The fixed fields' 172 bytes, then the variable ones: the payload is made once, at its size.
+    let modules = [&request.words, &request.twin];
+    let words = modules.iter().map(|words| words.len()).sum::<usize>();
+    let len = 172 + request.entry.as_bytes().len() + words * 4;
     let mut out = Vec::with_capacity(len);
     out.extend_from_slice(&request.key);
     out.extend(request.weight.to_le_bytes());
@@ -1121,9 +1174,11 @@ fn request_payload(request: &Request) -> Vec<u8> {
     out.extend(request.flags.to_le_bytes());
     out.extend(request.subgroup.unwrap_or(0).to_le_bytes());
     out.extend(u32::from(request.planes).to_le_bytes());
-    out.extend((request.words.len() as u64 * 4).to_le_bytes());
-    for word in request.words.iter() {
-        out.extend(word.to_le_bytes());
+    for words in modules {
+        out.extend((words.len() as u64 * 4).to_le_bytes());
+        for word in words.iter() {
+            out.extend(word.to_le_bytes());
+        }
     }
     out
 }
@@ -1144,11 +1199,13 @@ fn read_request(payload: &[u8]) -> Option<Request> {
         1 => true,
         _ => return None,
     };
-    let words = r.bytes()?;
-    let (words, []) = words.as_chunks::<4>() else {
-        return None;
+    let mut words = || -> Option<Arc<[u32]>> {
+        let (words, []) = r.bytes()?.as_chunks::<4>() else {
+            return None;
+        };
+        Some(words.iter().map(|word| u32::from_le_bytes(*word)).collect())
     };
-    let words: Arc<[u32]> = words.iter().map(|word| u32::from_le_bytes(*word)).collect();
+    let (words, twin) = (words()?, words()?);
     r.0.is_empty().then_some(Request {
         key,
         weight,
@@ -1156,6 +1213,7 @@ fn read_request(payload: &[u8]) -> Option<Request> {
         uuids,
         enables,
         words,
+        twin,
         entry,
         flags,
         subgroup,

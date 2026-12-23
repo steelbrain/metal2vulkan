@@ -847,6 +847,107 @@ mod on_device {
         });
     }
 
+    /// With the stage bound below every kernel's weight, each of `tb_word_formats`' two kernels has
+    /// its pipeline and its words twin past it, made in one make: the make asks for one fill, whose
+    /// entry gives both, and is then made, and a texture buffer held as words is read and written
+    /// through the twin as the CPU says. On a device that keeps no stage entries the make is refused
+    /// ([`Gap::StageSize`](crate::Gap::StageSize)), and one whose driver keeps nothing of a compile
+    /// makes no pipeline from a fill: neither runs the check, and each is printed.
+    #[test]
+    fn a_words_twin_past_the_stage_bound_is_filled_with_its_pipeline() {
+        use crate::tests::stage::on_device::{fill, on};
+        use crate::tests::stage::Scratch;
+        use crate::tests::{devices_of_the_cfgs_kind, keeps_a_blob, keeps_creations};
+        use crate::{Dispatch, Error, Gap};
+
+        let file = "tb_word_formats.ll";
+        let library = match llvm_assemble(&engine_dir().join(file)) {
+            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
+            Err(AssembleError::Missing(why)) => {
+                eprintln!("SKIPPED: {why}");
+                return;
+            }
+            Err(error) => panic!("{file}: {error:?}"),
+        };
+        let threads = u32::try_from(THREADS).expect("threads");
+        // The state of a kernel and the pipelines its dispatches run.
+        let make = |device: &Device, entry: &str| -> Result<ComputePipelineState, Error> {
+            let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                FunctionDescriptor::new(library.function(entry).expect("the kernel")),
+            ));
+            let state = device.new_compute_pipeline_state(&descriptor, |s| Ok(vec![0; s.len()]))?;
+            let one = Dispatch::Threadgroups([1; 3]);
+            state.prepare_dispatch(one, [threads, 1, 1], &[], [1, 1])?;
+            Ok(state)
+        };
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        let entries = ["tb_word_formats", "tb_word_formats_args"];
+        // Asked while the kernels are within the bound and compile in this process.
+        let keeps = (devices.iter())
+            .map(|(name, physical)| {
+                keeps_creations(name, physical, |device| {
+                    make(device, entries[0]).unwrap_or_else(|error| panic!("{name}: {error}"));
+                })
+            })
+            .collect::<Vec<_>>();
+        crate::stage::TEST_BOUND.store(1, std::sync::atomic::Ordering::Relaxed);
+        for ((name, physical), keeps) in devices.iter().zip(keeps) {
+            let scratch = Scratch::new("stage-twin");
+            let device = on(name, physical, Some(&scratch.0), 0);
+            if !keeps_a_blob(name, &device) || !keeps {
+                let refused = make(&device, entries[0]).err();
+                assert!(
+                    matches!(
+                        refused,
+                        Some(Error::StageUnfilled(_) | Error::Unsupported(Gap::StageSize { .. }))
+                    ),
+                    "{name}: {refused:?}"
+                );
+                println!("{name}: no fill makes a pipeline here");
+                continue;
+            }
+            let mut states = Vec::new();
+            for entry in entries {
+                let request = match make(&device, entry) {
+                    Err(Error::StageUnfilled(request)) => request,
+                    other => panic!("{name}: {entry}: {:?}", other.err()),
+                };
+                fill(name, &instance, &device, &request);
+                let state = make(&device, entry)
+                    .unwrap_or_else(|error| panic!("{name}: {entry}: filled once: {error:?}"));
+                let twin = state.inner.compiled.whole.interface.words.is_some();
+                assert!(twin, "{name}: {entry}: no words twin");
+                states.push(state);
+            }
+            let metrics = device.counters().metrics();
+            assert_eq!(
+                (
+                    metrics.stage_fills,
+                    metrics.pipelines_from_stage_fills,
+                    metrics.word_pipelines_created,
+                ),
+                (2, 4, 2),
+                "{name}: the fills, the pipelines made from them and the twins among those"
+            );
+            let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let case = (cases().into_iter())
+                .find(|case| {
+                    held_as_words(&device, case.format, TextureUsage::SHADER_READ)
+                        && !reads_none_without_format(&device, case.format)
+                })
+                .expect("a format held as words, as the kernels have twins");
+            let wrong = run(&device, &library, &case);
+            assert!(wrong.is_empty(), "{name}: {:?}: {wrong:?}", case.format);
+            println!(
+                "{name}: two kernels and their words twins made from two fills, {:?} through them",
+                case.format
+            );
+        }
+    }
+
     /// A format no device holds as words: Vulkan requires it as a uniform and a storage texel
     /// buffer.
     fn own_view() -> Case {

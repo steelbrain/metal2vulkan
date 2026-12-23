@@ -25,10 +25,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 /// A directory of its own under the OS temp dir, removed when dropped.
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Scratch {
-    fn new(test: &str) -> Scratch {
+    pub(crate) fn new(test: &str) -> Scratch {
         let dir = std::env::temp_dir().join(format!("m2v-rt-{test}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         Scratch(dir)
@@ -492,8 +492,8 @@ fn a_compile_breach_kept_with_any_result_is_dropped() {
 /// [`an_ended_breach_holds_to_its_helper_version_and_is_a_miss_below_it`] until
 /// `HELPER_VERSION` is bumped and the pair here is the new one.
 const HELPER_CODE: (u32, &str) = (
-    5,
-    "ee1277e59bab2470295baaa73b966acfb478f49ba359e9f3710a6adeb31050df",
+    6,
+    "913c326d62af64119139b8631c83b516407050cafbc264a404774f3c5b06e447",
 );
 
 /// The helper's own code as stage.rs holds it: `serve_stage` through `compile`, and
@@ -684,7 +684,7 @@ fn a_request_is_a_key_a_consumer_joins_fills_by() {
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use super::Scratch;
     use crate::tests::{devices_of_the_cfgs_kind, keeps_creations};
     use crate::{
@@ -716,7 +716,7 @@ mod on_device {
     }
 
     /// A device on `dir`, or with no cache directory, given the stage memory ceiling `ceiling`.
-    fn on(
+    pub(crate) fn on(
         name: &str,
         physical: &crate::PhysicalDevice,
         dir: Option<&Path>,
@@ -1000,7 +1000,7 @@ mod on_device {
     }
 
     /// A helper served over two pipes on a thread of the test fills `request`'s entry on `device`.
-    fn fill(
+    pub(crate) fn fill(
         name: &str,
         instance: &crate::Instance,
         device: &Device,
