@@ -11,9 +11,10 @@ use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopCtx, LoopSpec};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::ids::{BlockId, FuncId, GlobalId, TypeId, Value};
 use crate::spirv::ir::{
-    natural_layout, AtomicOp, BinOp, Block, ConstBits, Constant, ConvOp, DerivOp, ExecMode,
-    ExecModel, Inst, InstNode, IoDir, LayoutRule, MemAccess, Merge, Scope, Semantics, StorageClass,
-    Terminator, Type, TypedModule, UnOp, ValueDef, ValueOrigin,
+    natural_layout, AtomicOp, BinOp, Block, ConstBits, Constant, ConvOp, DerivOp, Dim, ExecMode,
+    ExecModel, ImageOperands, ImageType, ImageUsage, Inst, InstNode, IoDir, LayoutRule, MemAccess,
+    Merge, Scope, Semantics, StorageClass, Terminator, Type, TypedModule, UnOp, ValueDef,
+    ValueOrigin,
 };
 use crate::spirv::testing::{assert_valid, committed_profiles};
 
@@ -1136,4 +1137,86 @@ fn an_atomic_on_a_converted_address_is_not_a_place() {
         violation(&m),
         Violation::AtomicNotPlace { ptr: bare, block }
     );
+}
+
+// ---- Non-uniform results ----
+
+/// A kernel that fetches a texel of element `out[0]` of a runtime array of images, reached through a
+/// non-uniform access chain.
+fn heap_fetch() -> TypedModule {
+    let mut b = ModuleBuilder::new();
+    let t = tys(&mut b);
+    let out = ssbo(&mut b, t.u32_);
+    let image = b
+        .ty(Type::Image(ImageType {
+            sampled_type: t.u32_,
+            dim: Dim::D2,
+            depth: false,
+            arrayed: false,
+            multisampled: false,
+            usage: ImageUsage::Sampled,
+            format: crate::spv::ImageFormat::Unknown,
+        }))
+        .expect("image type");
+    let array = b
+        .ty(Type::RuntimeArray {
+            elem: image,
+            stride: None,
+        })
+        .expect("image array type");
+    let slot = ResourceSlot {
+        stage: Stage::Kernel,
+        kind: crate::spirv::testing::heap_image(),
+        index: 0,
+    };
+    let images = (b.resource(slot, StorageClass::UniformConstant, array)).expect("images");
+    let uvec2 = b
+        .ty(Type::Vector {
+            elem: t.u32_,
+            len: 2,
+        })
+        .expect("uvec2");
+    let mut f = b.function(t.void).expect("main");
+    let zero = konst(&mut f, t.u32_, 0);
+    let word = {
+        let p = f.module().global_value(out).expect("out");
+        let p = f.access_chain(p, &[zero, zero]).expect("word");
+        f.load(p, MemAccess::default()).expect("element")
+    };
+    let p = f.module().global_value(images).expect("images");
+    let p = f.access_chain_non_uniform(p, word).expect("chain");
+    let img = f.load(p, MemAccess::default()).expect("image");
+    let at = f.composite_construct(uvec2, &[zero, zero]).expect("texel");
+    let ops = ImageOperands {
+        lod: Some(zero),
+        ..ImageOperands::default()
+    };
+    let texel = f.fetch(img, at, &ops).expect("fetch");
+    let v = f.composite_extract(texel, &[0]).expect("lane");
+    store_at(&mut f, out, t, zero, v);
+    f.ret(None).expect("ret");
+    let main = f.finish().expect("main");
+    b.entry(
+        ExecModel::GLCompute,
+        main,
+        vec![ExecMode::LocalSize { x: 1, y: 1, z: 1 }],
+    )
+    .expect("entry");
+    b.finalize().expect("finalize")
+}
+
+/// Every result that carries a non-uniform descriptor element is in the set the serializer
+/// decorates `NonUniform` from: the module passes as built, and is refused with the mark of any
+/// one of them gone.
+#[test]
+fn a_result_that_carries_a_non_uniform_element_is_marked() {
+    let m = heap_fetch();
+    structure(&m).expect("the module as built");
+    let marked: Vec<Value> = m.non_uniform.iter().copied().collect();
+    assert_eq!(marked.len(), 2, "the access chain and the image");
+    for value in marked {
+        let mut m = m.clone();
+        m.non_uniform.remove(&value);
+        assert!(structure(&m).is_err(), "{value:?} without its mark passes");
+    }
 }

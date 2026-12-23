@@ -1449,12 +1449,22 @@ fn a_region_with_a_side_effect_of_its_own_is_not_rolled() {
 /// `k` regions sampling (explicit LOD 0) a sampled image of `u32` texels through one sampler at
 /// `(j / 4, 1 / 2)` and constant offset `(j - 2, 0)`, then sampling the same sampled image again
 /// at `(1 / 2, 1 / 2)` with offset `(1, 0)` in every region, and, where `in[0] != 0`, storing
-/// both first components to `out[in[1] + 2 j + 2]` and `out[in[1] + 2 j + 3]`.
-fn sample_kernel(k: u32) -> TypedModule {
+/// both first components to `out[in[1] + 2 j + 2]` and `out[in[1] + 2 j + 3]`. Where `heap`, the
+/// image is element `in[2]` of a runtime array, loaded in each region through a non-uniform access
+/// chain, as an argument buffer's texture is.
+fn sample_kernel(k: u32, heap: bool) -> TypedModule {
     let mut b = ModuleBuilder::new();
     let input = buffer(&mut b, 0);
     let out = buffer(&mut b, 1);
-    let ty = sampled_image_ty(&mut b);
+    let mut ty = sampled_image_ty(&mut b);
+    if heap {
+        ty = b
+            .ty(Type::RuntimeArray {
+                elem: ty,
+                stride: None,
+            })
+            .expect("image array type");
+    }
     let image = b
         .resource(
             slot(crate::spirv::testing::heap_image(), 0),
@@ -1484,8 +1494,12 @@ fn sample_kernel(k: u32) -> TypedModule {
         };
         let gate = load_at(f, input, 0)?;
         let obase = load_at(f, input, 1)?;
+        let element = load_at(f, input, 2)?;
         for j in 0..k {
-            let p = f.module().global_value(image)?;
+            let mut p = f.module().global_value(image)?;
+            if heap {
+                p = f.access_chain_non_uniform(p, element)?;
+            }
             let t = f.load(p, MemAccess::default())?;
             let sp = f.module().global_value(sampler)?;
             let s = f.load(sp, MemAccess::default())?;
@@ -1547,7 +1561,7 @@ fn sample_kernel(k: u32) -> TypedModule {
 #[test]
 fn regions_sampling_at_their_own_constant_offsets_roll_with_their_sampled_images() {
     let k = 6u32;
-    let orig = sample_kernel(k);
+    let orig = sample_kernel(k, false);
     let mut m = orig.clone();
     assert_eq!(roll(&mut m, 0, 1, &mut meter()).expect("roll"), 1);
     let samples = |m: &TypedModule| {
@@ -1585,10 +1599,38 @@ fn regions_sampling_at_their_own_constant_offsets_roll_with_their_sampled_images
     assert_valid(m, &moltenvk());
 }
 
+/// The sampled images the roll makes again, in the switch's arms and after it, carry the mark of the
+/// one they are made from: an image that differs between invocations keeps its sampled images
+/// `NonUniform` (VUID-RuntimeSpirv-subgroupSize-10149), and the mark is decorated from the module's
+/// set alone.
+#[test]
+fn a_sampled_image_made_again_stays_non_uniform() {
+    let k = 6u32;
+    let mut m = sample_kernel(k, true);
+    let unmarked = |m: &TypedModule| {
+        let sampled: Vec<Value> = (m.blocks().iter())
+            .flat_map(|b| &b.insts)
+            .filter(|n| matches!(n.inst, Inst::SampledImage { .. }))
+            .filter_map(|n| n.result)
+            .collect();
+        let unmarked = (sampled.iter())
+            .filter(|r| !m.non_uniform.contains(r))
+            .count();
+        (sampled.len(), unmarked)
+    };
+    assert_eq!(unmarked(&m), (k as usize, 0));
+    assert_eq!(roll(&mut m, 0, 1, &mut meter()).expect("roll"), 1);
+    assert_eq!(
+        unmarked(&m),
+        (k as usize + 1, 0),
+        "an arm per trip and the one after the switch, none without the mark"
+    );
+}
+
 /// [`switched_operand`] names the operand [`Inst::for_each_value`] visits as the `ConstOffset`.
 #[test]
 fn the_switched_operand_is_the_constant_offset() {
-    for m in [fetch_kernel(3, Fetches::Offsets), sample_kernel(2)] {
+    for m in [fetch_kernel(3, Fetches::Offsets), sample_kernel(2, false)] {
         let mut seen = 0;
         for b in m.blocks() {
             for node in &b.insts {
