@@ -6,8 +6,9 @@
 //! the three, both specialization constants, and its lane below 32. A mask, a remainder, a
 //! quotient, a shift, a sum, a product, a minimum, a maximum, a clamp, a choice and a cast are
 //! bounded by their operands' bounds. A loop's counter that starts at a bounded value and steps
-//! up by a constant is bounded by the test its back edge passes ([`merged`]). Any other
-//! integer of at most 32 bits is below two to its width.
+//! up by a constant is bounded by the test its back edge passes ([`merged`]). Where a value is
+//! read, the tests the program passed to get there bound it too, and bound a difference it knows
+//! not to go below 0 ([`guard`]). Any other integer of at most 32 bits is below two to its width.
 //!
 //! **What it never uses.** No bound comes from what the program promises and a run can break: not
 //! `inbounds`, `nuw`, `nsw` or `!range`, nor a division by a value that may be zero. A sum or a
@@ -38,6 +39,10 @@ use crate::memory::arena::Word;
 use crate::spirv::builder::ModuleBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ids::ConstId;
+
+mod guard;
+
+use guard::Guards;
 
 use super::local::{FlatIndex, LocalPtr, LocalStrategy};
 use super::{AccessStrategy, IndexForm};
@@ -79,6 +84,14 @@ impl Extent {
 
     fn mul(self, mb: &mut ModuleBuilder, o: Extent) -> BResult<Option<Extent>> {
         Extent::of(self.cap.checked_mul(o.cap), || self.most.mul(mb, o.most))
+    }
+
+    /// The bound of a value below one this bounds.
+    fn below(self) -> Option<Extent> {
+        match self.most {
+            Word::Plain(v) => Extent::plain(v.saturating_sub(1)),
+            Word::Spec(_) => Some(self),
+        }
     }
 
     /// The bound of a quotient by the constant `d`, not 0.
@@ -162,8 +175,14 @@ pub(crate) fn inside(
     }
 }
 
-/// The bounds read so far in the function being emitted, by instruction and lane.
-pub(crate) type Extents = BTreeMap<(InstId, u32), Option<Extent>>;
+/// What the walks of the function being emitted have read.
+#[derive(Debug, Default)]
+pub(crate) struct Extents {
+    /// The bounds, by instruction and lane.
+    bounds: BTreeMap<(InstId, u32), Option<Extent>>,
+    /// The tests on the way to each block, read at the first bound asked for.
+    guards: Option<Guards>,
+}
 
 /// The most an integer of `bits` bits is, where a `u32` holds it.
 fn width_max(bits: u32) -> Option<Extent> {
@@ -210,14 +229,14 @@ fn pointer_at(
         Some(Value::Inst(i)) => i,
         _ => return Ok(None),
     };
-    if let Some(e) = cx.extents.get(&(i, 0)) {
+    if let Some(e) = cx.extents.bounds.get(&(i, 0)) {
         return Ok(*e);
     }
     if depth >= DEPTH {
         return Ok(None);
     }
     // A pointer a loop carries is not bounded.
-    cx.extents.insert((i, 0), None);
+    cx.extents.bounds.insert((i, 0), None);
     let plan = cx.plan;
     let e = match plan.strategy(id) {
         Some(Strategy::Access(AccessStrategy::Local(s))) => match s {
@@ -228,7 +247,7 @@ fn pointer_at(
                 limits: None,
                 ..
             } => match pointer_at(cx, mb, *base, depth + 1)? {
-                Some(base) => sum(cx, mb, (base, *konst), terms, depth + 1)?,
+                Some(base) => sum(cx, mb, (base, *konst), (terms, Some(i)), depth + 1)?,
                 None => None,
             },
             LocalStrategy::Copy { of, .. } => pointer_at(cx, mb, *of, depth + 1)?,
@@ -254,7 +273,7 @@ fn pointer_at(
             _ => None,
         },
     };
-    cx.extents.insert((i, 0), e);
+    cx.extents.bounds.insert((i, 0), e);
     Ok(e)
 }
 
@@ -273,11 +292,12 @@ fn region(cx: &EmitCx<'_>, mb: &ModuleBuilder, param: u32) -> Option<Extent> {
     }
 }
 
-/// The bound of the leaf `fi` indexes: its constant leaf plus each operand times the leaves its
-/// stride spans.
+/// The bound of the leaf `fi`, the index of the GEP that defines `ptr`, reaches: its constant leaf
+/// plus each operand times the leaves its stride spans.
 pub(crate) fn leaf(
     cx: &mut EmitCx<'_>,
     mb: &mut ModuleBuilder,
+    ptr: LocalPtr,
     fi: &FlatIndex,
 ) -> BResult<Option<Extent>> {
     let terms: Vec<_> = fi
@@ -285,19 +305,27 @@ pub(crate) fn leaf(
         .iter()
         .map(|&(v, form, per)| (v, per, form))
         .collect();
+    let gep = match ptr {
+        LocalPtr::Value(id) => cx.plan.values.value(id),
+        LocalPtr::Offset(_) => None,
+    };
+    let gep = match gep {
+        Some(Value::Inst(i)) => Some(i),
+        _ => None,
+    };
     match Extent::plain(0) {
-        Some(none) => sum(cx, mb, (none, fi.leaf), &terms, 0),
+        Some(none) => sum(cx, mb, (none, fi.leaf), (&terms, gep), 0),
         None => Ok(None),
     }
 }
 
 /// The bound of `base + konst + Σ index · stride`, each index in its form (`lower::access`'s
-/// `gep_offset`, or a flat object's leaf index).
+/// `gep_offset`, or a flat object's leaf index), read where instruction `at` runs.
 fn sum(
     cx: &mut EmitCx<'_>,
     mb: &mut ModuleBuilder,
     (base, konst): (Extent, u32),
-    terms: &[(ValueId, u32, IndexForm)],
+    (terms, at): (&[(ValueId, u32, IndexForm)], Option<InstId>),
     depth: u32,
 ) -> BResult<Option<Extent>> {
     let mut all = match Extent::plain(u64::from(konst)) {
@@ -308,7 +336,7 @@ fn sum(
         let Some(so_far) = all else {
             return Ok(None);
         };
-        let x = index(cx, mb, *v, *form, depth)?;
+        let x = index(cx, mb, (*v, *form), at, depth)?;
         let term = match (x, Extent::plain(u64::from(*stride))) {
             (Some(x), Some(stride)) => x.mul(mb, stride)?,
             _ => None,
@@ -325,14 +353,17 @@ fn sum(
 fn index(
     cx: &mut EmitCx<'_>,
     mb: &mut ModuleBuilder,
-    v: ValueId,
-    form: IndexForm,
+    (v, form): (ValueId, IndexForm),
+    at: Option<InstId>,
     depth: u32,
 ) -> BResult<Option<Extent>> {
     let Some(v) = cx.plan.values.value(v) else {
         return Ok(None);
     };
-    let e = value(cx, mb, v, 0, depth)?;
+    let e = match at {
+        Some(at) => operand(cx, mb, v, 0, at, depth)?,
+        None => value(cx, mb, v, 0, depth)?,
+    };
     Ok(match form {
         IndexForm::Word | IndexForm::WordZero | IndexForm::Wide => e,
         IndexForm::Narrow { bits } => e.filter(|e| e.cap < 1u64 << (bits.max(1) - 1)),
@@ -362,7 +393,7 @@ fn value(
         Value::Arg(a) => return builtin(cx, mb, a.raw(), lane),
         Value::Inst(i) => i,
     };
-    if let Some(e) = cx.extents.get(&(i, lane)) {
+    if let Some(e) = cx.extents.bounds.get(&(i, lane)) {
         return Ok(*e);
     }
     let body = cx.body;
@@ -377,13 +408,13 @@ fn value(
         return Ok(whole);
     }
     // What a loop carries back to this definition is bounded by its type.
-    cx.extents.insert((i, lane), whole);
+    cx.extents.bounds.insert((i, lane), whole);
     let e = match operation(cx, mb, (i, inst), (lane, bits), depth + 1)? {
         // Past its type the value wrapped.
         Some(e) if whole.is_none_or(|w| e.cap <= w.cap) => Some(e),
         _ => whole,
     };
-    cx.extents.insert((i, lane), e);
+    cx.extents.bounds.insert((i, lane), e);
     Ok(e)
 }
 
@@ -450,13 +481,16 @@ fn operation(
     match &inst.kind {
         InstKind::BinOp { op, a, b, .. } => {
             let fixed = literal(cx, *b, lane);
-            let a = value(cx, mb, *a, lane, depth)?;
-            let b = value(cx, mb, *b, lane, depth)?;
+            if let Some(e) = difference(cx, mb, at, (*op, *a, *b), (lane, bits), depth)? {
+                return Ok(Some(e));
+            }
+            let a = operand(cx, mb, *a, lane, at, depth)?;
+            let b = operand(cx, mb, *b, lane, at, depth)?;
             binary(mb, *op, (a, b), fixed, bits)
         }
         InstKind::Cast { op, v } => {
             let from = operand_ty(cx, *v).and_then(|ty| int_bits(cx, ty));
-            let x = value(cx, mb, *v, lane, depth)?;
+            let x = operand(cx, mb, *v, lane, at, depth)?;
             Ok(match (op, from) {
                 (CastOp::ZExt | CastOp::Trunc, _) => x,
                 (CastOp::SExt, Some(from)) => x.filter(|x| positive(*x, from)),
@@ -464,18 +498,18 @@ fn operation(
             })
         }
         InstKind::Select { t, f, .. } => {
-            let t = value(cx, mb, *t, lane, depth)?;
-            let f = value(cx, mb, *f, lane, depth)?;
+            let t = operand(cx, mb, *t, lane, at, depth)?;
+            let f = operand(cx, mb, *f, lane, at, depth)?;
             either(mb, t, f)
         }
-        InstKind::Freeze(v) => value(cx, mb, *v, lane, depth),
+        InstKind::Freeze(v) => operand(cx, mb, *v, lane, at, depth),
         InstKind::ExtractElement { vec, idx } => match place(cx, *idx) {
-            Some(lane) => value(cx, mb, *vec, lane, depth),
+            Some(lane) => operand(cx, mb, *vec, lane, at, depth),
             None => Ok(None),
         },
         InstKind::InsertElement { vec, elt, idx } => match place(cx, *idx) {
-            Some(at) if at == lane => value(cx, mb, *elt, 0, depth),
-            Some(_) => value(cx, mb, *vec, lane, depth),
+            Some(put) if put == lane => operand(cx, mb, *elt, 0, at, depth),
+            Some(_) => operand(cx, mb, *vec, lane, at, depth),
             None => Ok(None),
         },
         InstKind::ShuffleVector { a, b, mask } => {
@@ -486,8 +520,8 @@ fn operation(
                 return Ok(None);
             };
             match from.checked_sub(first) {
-                None => value(cx, mb, *a, from, depth),
-                Some(from) => value(cx, mb, *b, from, depth),
+                None => operand(cx, mb, *a, from, at, depth),
+                Some(from) => operand(cx, mb, *b, from, at, depth),
             }
         }
         InstKind::Phi { incoming, .. } => merged(cx, mb, at, incoming, (lane, bits), depth),
@@ -511,7 +545,7 @@ fn operation(
             };
             let mut args = Vec::with_capacity(call.args.len());
             for v in call.args.iter() {
-                args.push(value(cx, mb, *v, lane, depth)?);
+                args.push(operand(cx, mb, *v, lane, at, depth)?);
             }
             match (f, args.as_slice()) {
                 (MathFn::IMin(s), [a, b]) => least(mb, s, (*a, *b), bits),
@@ -524,6 +558,46 @@ fn operation(
             }
         }
         _ => Ok(None),
+    }
+}
+
+/// The bound of lane `lane` of `v` where instruction `at` reads it: [`value`]'s, or less by a test
+/// the program passed to reach `at` ([`guard::read`]).
+fn operand(
+    cx: &mut EmitCx<'_>,
+    mb: &mut ModuleBuilder,
+    v: Value,
+    lane: u32,
+    at: InstId,
+    depth: u32,
+) -> BResult<Option<Extent>> {
+    let e = value(cx, mb, v, lane, depth)?;
+    guard::read(cx, mb, v, e, at, depth)
+}
+
+/// The bound of `a - b`, or of `a` plus the negative constant `b`, on integers `bits` wide, where a
+/// test on the way to instruction `at` says `a` is no less than what is taken from it: `a`'s own.
+fn difference(
+    cx: &mut EmitCx<'_>,
+    mb: &mut ModuleBuilder,
+    at: InstId,
+    (op, a, b): (BinOp, Value, Value),
+    (lane, bits): (u32, u32),
+    depth: u32,
+) -> BResult<Option<Extent>> {
+    let fixed = literal(cx, b, lane);
+    let taken = match (op, fixed) {
+        (BinOp::Sub, k) => (Some(b), k),
+        // `a - k` is `a + (2^bits - k)`.
+        (BinOp::Add, Some(k)) => match k.wrapping_neg() & (u64::MAX >> (64 - bits)) {
+            less if less > 0 && less < k => (None, Some(less)),
+            _ => return Ok(None),
+        },
+        _ => return Ok(None),
+    };
+    match guard::at_least(cx, a, taken, at) {
+        true => operand(cx, mb, a, lane, at, depth),
+        false => Ok(None),
     }
 }
 
@@ -637,7 +711,11 @@ fn merged(
         match step(cx, at, *v) {
             Some(by) => steps.push((*v, by, *block)),
             None => {
-                let e = value(cx, mb, *v, lane, depth)?;
+                let last = cx.body.blocks.get(*block).and_then(|b| b.last());
+                let e = match last {
+                    Some(last) => operand(cx, mb, *v, lane, last, depth)?,
+                    None => value(cx, mb, *v, lane, depth)?,
+                };
                 start = either(mb, start, e)?;
                 from.push(literal(cx, *v, lane));
             }
@@ -729,13 +807,9 @@ fn stepped(
     };
     // What the test bounds: `next`, or the phi, one step below it.
     let ahead = if a == next { 0 } else { by };
-    let below = match limit.most {
-        Word::Plain(v) => Extent::plain(v.saturating_sub(1)),
-        Word::Spec(_) => Some(limit),
-    };
     let half = 1u64 << (bits - 1);
     let bounded = match pred {
-        IntPredicate::Ult => below,
+        IntPredicate::Ult => limit.below(),
         IntPredicate::Ule | IntPredicate::Eq => Some(limit),
         // By induction no turn's value reaches a negative one: each is at most the start or the
         // limit, and one step past either is still positive.
@@ -743,7 +817,7 @@ fn stepped(
             if alone && start.cap.max(limit.cap).saturating_add(by) < half =>
         {
             match pred {
-                IntPredicate::Slt => below,
+                IntPredicate::Slt => limit.below(),
                 _ => Some(limit),
             }
         }

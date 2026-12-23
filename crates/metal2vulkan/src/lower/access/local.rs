@@ -2196,7 +2196,7 @@ fn flat_extent(
     stride: u32,
 ) -> BResult<Option<Extent>> {
     match &a.flat_index {
-        Some(fi) => extent::leaf(cx, mb, fi),
+        Some(fi) => extent::leaf(cx, mb, a.ptr, fi),
         None => match extent::pointer(cx, mb, a.ptr)? {
             Some(e) => e.div(mb, u64::from(stride)),
             None => Ok(None),
