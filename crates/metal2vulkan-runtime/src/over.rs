@@ -787,6 +787,7 @@ struct Entry {
     texture: u32,
     /// Its image, held while the entry lives.
     image: Arc<Image>,
+    /// Its copies, whose `range` is its bytes in the buffer: `start..end`.
     copy: OverCopy,
     /// An event named its range since its last copy in: its making, or submitted device work that
     /// wrote the buffer or another texture over a range that meets its.
