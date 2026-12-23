@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1681 |
 | distinct SDK items the Metal leg reaches, of any status | 818 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9785 |
+| ledger rows (a case whose gap is recorded) | 9787 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 31 |
 
@@ -9232,6 +9232,8 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `resolve-depth-filters-4` | Gap::RenderPass (ResolveFilter): the rt README, Known gaps of render encoders, "a depth or stencil resolve the device's resolve modes do not offer (`ResolveFilt… |
 | `resolve-stencil-depth-resolved-sample` | Gap::RenderPass (ResolveFilter): the rt README, Known gaps of render encoders, "a depth or stencil resolve the device's resolve modes do not offer (`ResolveFilt… |
 | `resolve-stencil-depth-resolved-sample` | Gap::RenderPass (ResolveFilter): the rt README, Known gaps of render encoders, "a depth or stencil resolve the device's resolve modes do not offer (`ResolveFilt… |
+| `resolve-one-aspect-of-both` | Gap::RenderPass (ResolveFilter): the rt README, Known gaps of render encoders, "two aspects paired where `independentResolve` or `independentResolveNone` does n… |
+| `resolve-one-aspect-of-both` | Gap::RenderPass (ResolveFilter): the rt README, Known gaps of render encoders, "two aspects paired where `independentResolve` or `independentResolveNone` does n… |
 | `resolve-one-aspect-of-both` | Gap::RenderPass (ResolveFilter): the rt README, Known gaps of render encoders, "two aspects paired where `independentResolve` or `independentResolveNone` does n… |
 | `resolve-one-aspect-of-both` | Gap::RenderPass (ResolveFilter): the rt README, Known gaps of render encoders, "two aspects paired where `independentResolve` or `independentResolveNone` does n… |
 | `resource-aliasing` | refused: the consumer's own (MTLHeap). rt keeps no heap object: its consumer places resources in the blocks it takes and implements MTLHeap's calls and getters,… |
