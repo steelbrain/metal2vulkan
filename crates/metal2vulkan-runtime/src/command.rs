@@ -363,8 +363,10 @@ pub(crate) struct Building {
     /// ([`CommandBuffer::writes_unbound`]).
     writes_unbound: bool,
     gpu: Box<Gpu>,
-    /// A failed secondary cannot be executed. endEncoding has no error return, so fail commit.
-    secondary_error: Option<vk::Result>,
+    /// The first failed end of a command buffer of it, a pass's secondary or a segment's own. One
+    /// so ended is executed and submitted nowhere, so the commit answers it, and every commit
+    /// after.
+    end_error: Option<vk::Result>,
     /// Whether the first command buffer began: the pair was taken, and where one was, the start
     /// timestamp recorded.
     started: bool,
@@ -938,7 +940,7 @@ impl CommandBuffer {
                         reads_unbound: false,
                         writes_unbound: false,
                         gpu,
-                        secondary_error: None,
+                        end_error: None,
                         started: false,
                         timed,
                         stamps: None,
@@ -2004,7 +2006,7 @@ impl Building {
     /// layout in its last segment's end barrier, a command buffer begun for them where the
     /// segment has none, and the segment signals their semaphores.
     fn finish(&mut self) -> Result<(), Error> {
-        if let Some(result) = self.secondary_error {
+        if let Some(result) = self.end_error {
             return Err(Error::Vulkan {
                 call: "vkEndCommandBuffer",
                 result,
@@ -2108,7 +2110,7 @@ impl Building {
         let ready = match record::end_secondary(self.device.core(), secondary) {
             Ok(()) => true,
             Err(result) => {
-                self.secondary_error.get_or_insert(result);
+                self.end_error.get_or_insert(result);
                 false
             }
         };
@@ -2130,6 +2132,9 @@ impl Building {
 
     /// Ends the last segment's commands, if it has any, `moves` in its end barrier and `end`, the
     /// command buffer's end timestamp where it is the last segment, after that barrier.
+    ///
+    /// Err: [`Error::Vulkan`] where the end fails, which the commit answers too
+    /// ([`end_error`](Self::end_error)).
     fn close(
         &mut self,
         moves: &[vk::ImageMemoryBarrier2<'static>],
@@ -2182,8 +2187,20 @@ impl Building {
                 };
                 let ended = record::end(&core.device, command, reach, images, end, &core.counters);
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                core.stands.segment_ends.fetch_add(1, Ordering::SeqCst);
-                ended
+                let ended = {
+                    core.stands.segment_ends.fetch_add(1, Ordering::SeqCst);
+                    match record::fails(&core.stands.fail_segment_ends) {
+                        true => Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY),
+                        false => ended,
+                    }
+                };
+                ended.map_err(|result| {
+                    // Invalid now: the segment holds it no more, so nothing records into it or
+                    // ends it again. What a program still encodes goes into another.
+                    self.end_error.get_or_insert(result);
+                    self.last().command = None;
+                    Error::vulkan("vkEndCommandBuffer")(result)
+                })
             }
             None => Ok(()),
         }

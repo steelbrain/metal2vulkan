@@ -259,6 +259,7 @@ labels! {
     CommandCrossQueueOrder = "command_cross_queue_order",
     CommandEmpty = "command_empty",
     CommandEmptyStream = "command_empty_stream",
+    CommandEndFailed = "command_end_failed",
     CommandEndsBeforeLock = "command_ends_before_lock",
     CommandEnqueueThreads = "command_enqueue_threads",
     CommandEnqueuedDropped = "command_enqueued_dropped",

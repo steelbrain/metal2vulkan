@@ -431,7 +431,7 @@ pub(crate) fn end(
     images: &[vk::ImageMemoryBarrier2<'_>],
     stamp: Option<Pair>,
     counters: &Counters,
-) -> Result<(), Error> {
+) -> Result<(), vk::Result> {
     debug_assert!(reach.is_some() || !images.is_empty(), "an end orders");
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     if matches!(reach, Some(Reach::Host)) {
@@ -449,7 +449,7 @@ pub(crate) fn end(
         times::write_end(device, buffer, pair.pool, pair.first);
     }
     // SAFETY: the buffer is recording.
-    unsafe { device.end_command_buffer(buffer) }.map_err(Error::vulkan("vkEndCommandBuffer"))
+    unsafe { device.end_command_buffer(buffer) }
 }
 
 /// The device's idle recorders: those whose pools kept their memory at the reset that idled them,

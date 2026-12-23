@@ -34,6 +34,8 @@ pub(crate) struct Stands {
     pub(crate) fail_secondary_ends: AtomicU32,
     /// The segments' command buffers whose commands ended (`command::Building::close`).
     pub(crate) segment_ends: AtomicU64,
+    /// How many more of those ends answer out of device memory, whatever the driver did.
+    pub(crate) fail_segment_ends: AtomicU32,
     /// How many more host waits on what the GPU has pending (the device's idle wait, an import's
     /// bind wait, a wait for a batch's progress value) fail as out of host memory, before the
     /// driver is called.

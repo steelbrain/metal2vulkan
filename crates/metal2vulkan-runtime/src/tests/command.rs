@@ -770,15 +770,18 @@ pub(crate) mod on_device {
 
     /// Records a fill of `buffer` with `word`, keeping its block.
     pub(crate) fn fill(command_buffer: &CommandBuffer, buffer: &Buffer, word: u32) {
+        try_fill(command_buffer, buffer, word).expect("a fill");
+    }
+
+    /// [`fill`], with its answer.
+    fn try_fill(command_buffer: &CommandBuffer, buffer: &Buffer, word: u32) -> Result<(), Error> {
         let (target, offset) = buffer.device_range();
         let size = buffer.length();
-        command_buffer
-            .record_for_test(&[buffer], |device, command| {
-                // SAFETY: the command buffer is recording; the range is the buffer's, in whole
-                // words.
-                unsafe { device.cmd_fill_buffer(command, target, offset, size, word) };
-            })
-            .expect("a fill");
+        command_buffer.record_for_test(&[buffer], |device, command| {
+            // SAFETY: the command buffer is recording; the range is the buffer's, in whole
+            // words.
+            unsafe { device.cmd_fill_buffer(command, target, offset, size, word) };
+        })
     }
 
     /// A buffer's first word, as the host reads it.
@@ -3759,6 +3762,60 @@ pub(crate) mod on_device {
                 "{name}: the segments a commit ended before its wait for the work lock"
             );
             drop((command_buffer, buffer, arena, queue, device));
+        });
+    }
+
+    /// The end of a segment's command buffer fails out of device memory, once at the split a
+    /// signal makes and once at the commit: every commit of the command buffer answers it, though
+    /// commands went on being encoded after, and nothing ends that `VkCommandBuffer` again. The
+    /// next command buffer runs.
+    #[test]
+    fn every_device_refuses_the_commit_of_a_command_buffer_whose_end_failed() {
+        each_device(Label::CommandEndFailed, |name, _, device| {
+            let mut arena = Arena::new(&device);
+            let (a, b) = (arena.buffer(), arena.buffer());
+            let queue = queue(&device);
+            let event = device.new_event().expect("an event");
+            let stands = &device.core().stands;
+            let ends = || stands.segment_ends.load(Ordering::SeqCst);
+            let failed = |answer: Result<(), Error>| {
+                let ended = matches!(
+                    answer,
+                    Err(Error::Vulkan {
+                        call: "vkEndCommandBuffer",
+                        result: vk::Result::ERROR_OUT_OF_DEVICE_MEMORY,
+                    })
+                );
+                assert!(ended, "{name}: {answer:?}");
+            };
+            for split in [true, false] {
+                let before = ends();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                fill(&command_buffer, &a, 1);
+                stands.fail_segment_ends.store(1, Ordering::Relaxed);
+                if split {
+                    command_buffer
+                        .encode_signal_event(&event, 1)
+                        .expect("a signal");
+                    failed(try_fill(&command_buffer, &a, 2));
+                    fill(&command_buffer, &a, 3);
+                }
+                failed(command_buffer.commit());
+                failed(command_buffer.commit());
+                assert_eq!(ends() - before, 1, "{name}: split {split}: the ends");
+                assert_eq!(
+                    command_buffer.status(),
+                    CommandBufferStatus::NotEnqueued,
+                    "{name}: split {split}"
+                );
+            }
+            let next = queue.command_buffer().expect("a command buffer");
+            fill(&next, &b, 4);
+            next.commit().expect("a commit");
+            finished(name, &next);
+            assert_eq!((word(&a), word(&b)), (0, 4), "{name}");
+            println!("command end failed: {name}: answered at every commit");
+            drop((next, event, queue, a, b, arena, device));
         });
     }
 
