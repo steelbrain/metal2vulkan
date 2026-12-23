@@ -1217,6 +1217,10 @@ fn a_result_that_carries_a_non_uniform_element_is_marked() {
     for value in marked {
         let mut m = m.clone();
         m.non_uniform.remove(&value);
-        assert!(structure(&m).is_err(), "{value:?} without its mark passes");
+        let broken = violation(&m);
+        assert!(
+            matches!(broken, Violation::NonUniformUnmarked { value: v, .. } if v == value),
+            "{value:?}: {broken:?}"
+        );
     }
 }

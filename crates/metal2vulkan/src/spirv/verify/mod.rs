@@ -33,6 +33,10 @@
 //!   chain or a texel pointer. SPIRV-Cross writes an atomic's pointer as `&expr`, which MSL accepts
 //!   only for a place, so an atomic on a converted device address is refused (the builder's
 //!   `device_place` gives the address as a place).
+//! - **Non-uniform elements.** Every result that carries a non-uniform descriptor element to its
+//!   consumer is in the module's set of them, which the serializer decorates `NonUniform` from
+//!   (VUID-RuntimeSpirv-None-10148 and VUID-RuntimeSpirv-subgroupSize-10149). A value in the set for
+//!   another reason is no violation.
 //! - **Functions.** The static call graph has no cycle.
 //! - **Stage rules.** `OpKill`/`OpTerminateInvocation` only in fragment modules, and only in the
 //!   entry function when an interlock mode is declared; every builtin variable exists in the
@@ -166,6 +170,9 @@ pub enum Violation {
     /// An atomic in `block` whose pointer operand `ptr` is not a place (a variable, an access
     /// chain, or a texel pointer).
     AtomicNotPlace { ptr: Value, block: BlockId },
+    /// A result in `block` that carries a non-uniform descriptor element and is not among the
+    /// values decorated `NonUniform`.
+    NonUniformUnmarked { value: Value, block: BlockId },
 }
 
 /// Why verification failed.
@@ -299,6 +306,7 @@ fn check_in(
         cfg::check_function(&facts, func, &mut constructs, &mut report, meter)?;
     }
     rules::check_places(m, &defs, meter)?;
+    rules::check_marks(m, meter)?;
     rules::check_stage(m)?;
     rules::check_derived(m)?;
     report.inert = effects::inert(m, meter)?;

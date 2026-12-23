@@ -2274,6 +2274,13 @@ fn push(m: &mut TypedModule, b: BlockId, ty: TypeId, inst: Inst) -> Result<Value
     Ok(r)
 }
 
+/// Mark `again`, made by the instruction that made `value`, non-uniform where `value` is.
+fn marked_as(m: &mut TypedModule, value: Value, again: Value) {
+    if m.non_uniform.contains(&value) {
+        m.non_uniform.insert(again);
+    }
+}
+
 fn push_void(m: &mut TypedModule, b: BlockId, inst: Inst) -> Result<(), Error> {
     block_mut(m, b)?.insts.push(InstNode { result: None, inst });
     Ok(())
@@ -3120,6 +3127,7 @@ fn split_by_trip(
                 result: Some(nr),
                 inst: inst.clone(),
             });
+            marked_as(m, *r, nr);
             again.insert(*r, nr);
         }
     }
@@ -3170,6 +3178,7 @@ fn split_by_trip(
         for (r, ty, si) in &sampled {
             if uses(&inst, *r) {
                 let nr = push(m, arm, *ty, si.clone())?;
+                marked_as(m, *r, nr);
                 own.insert(*r, nr);
             }
         }

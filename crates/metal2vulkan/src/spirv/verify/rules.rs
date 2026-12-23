@@ -8,7 +8,7 @@ use crate::graph::{Graph, Sccs};
 use crate::pipeline::sym::Stage;
 use crate::spirv::builder::{geometry_per_vertex, mesh_arrayed};
 use crate::spirv::error::Dangling;
-use crate::spirv::ids::{BlockId, FuncId, GlobalId};
+use crate::spirv::ids::{BlockId, FuncId, GlobalId, Value};
 use crate::spirv::ir::{
     ConstKind, Constant, ExecModel, GlobalKind, Inst, IoDir, StorageClass, Terminator, Type,
     TypedModule, ValueOrigin,
@@ -163,6 +163,32 @@ pub(super) fn check_places(
             if !place {
                 return Err(Violation::AtomicNotPlace {
                     ptr,
+                    block: BlockId::new(bi as u32),
+                }
+                .into());
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Every result that carries a non-uniform descriptor element
+/// ([`Inst::carries_non_uniform`]) is in the set the serializer decorates `NonUniform` from. One
+/// pass over the instructions, metered per block.
+pub(super) fn check_marks(m: &TypedModule, meter: &mut Meter) -> Result<(), VerifyError> {
+    for (bi, b) in m.blocks.iter().enumerate() {
+        meter.tick(1)?;
+        for n in &b.insts {
+            let Some(value) = n.result else { continue };
+            let opaque = matches!(n.inst, Inst::Load { .. })
+                && matches!(
+                    m.types.get(m.value(value)?.ty)?,
+                    Type::Image(_) | Type::Sampler | Type::SampledImage { .. }
+                );
+            let marked = |v: Value| m.non_uniform.contains(&v);
+            if n.inst.carries_non_uniform(marked, opaque) && !marked(value) {
+                return Err(Violation::NonUniformUnmarked {
+                    value,
                     block: BlockId::new(bi as u32),
                 }
                 .into());
