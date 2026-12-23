@@ -423,13 +423,16 @@ mod on_device {
             // SAFETY: the device is live, with the floor's features.
             unsafe { supported(raw, &empty, 0) }.unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut counts = layout_counts();
-            counts[crate::arrays::SAMPLED_BINDING as usize] += device.core().arrays.fetch_elements;
+            let tail = device.core().arrays.fetch_elements;
+            counts[crate::arrays::SAMPLED_BINDING as usize] += tail;
             with_arrays_layout(counts, |info| {
                 // SAFETY: the device is live, with the floor's features.
                 unsafe { supported(raw, info, 1) }
             })
             .unwrap_or_else(|error| panic!("{name}: {error}"));
-            println!("floor: {name}: set layouts 0 and 1 supported");
+            println!(
+                "floor: {name}: set layouts 0 and 1 supported, set 1 with a fetch tail of {tail}"
+            );
             if device.core().translator.profile().second_planes() {
                 with_planes_layout(|info| {
                     // SAFETY: the device is live, with the floor's features.
