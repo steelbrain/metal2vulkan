@@ -399,25 +399,6 @@ impl Users {
     }
 }
 
-/// The block holding instruction `i` (blocks tile the arena in order).
-fn block_of(body: &Body, i: InstId) -> Option<BlockId> {
-    let mut lo = 0usize;
-    let mut hi = body.blocks.len();
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let b = BlockId::from_index(mid)?;
-        let block = body.blocks.get(b)?;
-        if i < block.start {
-            hi = mid;
-        } else if i >= block.end {
-            lo = mid + 1;
-        } else {
-            return Some(b);
-        }
-    }
-    None
-}
-
 impl Escapes {
     /// Record `u`, an instruction of `body` using a word of `words` in no position a word can
     /// take.
@@ -492,7 +473,8 @@ impl Escapes {
             .ok_or_else(|| invariant("a user out of range"))?;
         let at = match inst.kind {
             InstKind::Phi { .. } => {
-                let block = block_of(body, u)
+                let block = body
+                    .block_of(u)
                     .and_then(|b| body.blocks.get(b))
                     .ok_or_else(|| invariant("a phi outside the blocks"))?;
                 block
@@ -690,15 +672,6 @@ pub(super) fn declare(
     parts.funcs.push(f, m)
 }
 
-/// The type of value `v` of `body`.
-fn value_ty(body: &Body, parts: &ModuleParts, cx: &Cx<'_>, v: Value) -> Option<TypeId> {
-    match v {
-        Value::Inst(i) => body.insts.get(i).map(|i| i.ty),
-        Value::Arg(a) => cx.params.get(a.index()).copied(),
-        Value::Const(c) => parts.consts.ty(c),
-    }
-}
-
 /// How table value `inst` is carried as its resource id, if it can be: a plain `load` reads the id
 /// from the same address, an `inttoptr` of an `i64` is that `i64`, a no-op cast is its operand's
 /// id, and a `phi`, `select`, or `freeze` merges ids. The operands whose ids it carries go to
@@ -721,7 +694,9 @@ fn id_plan(
             op: CastOp::IntToPtr,
             v,
         } => {
-            let bits = value_ty(body, parts, cx, *v).and_then(|t| parts.types.int_bits(t));
+            let bits = body
+                .value_ty(&parts.consts, cx.params, *v)
+                .and_then(|t| parts.types.int_bits(t));
             (bits == Some(64)).then_some(Plan::Forward(*v))
         }
         InstKind::Cast {
@@ -894,7 +869,8 @@ fn is_fn_ptr(parts: &ModuleParts, ty: TypeId) -> bool {
 /// in device or constant memory has no Metal meaning to keep.
 fn holds_fn_ptrs(body: &Body, parts: &ModuleParts, cx: &Cx<'_>, ptr: Value) -> bool {
     matches!(
-        value_ty(body, parts, cx, ptr).and_then(|t| parts.types.get(t)),
+        body.value_ty(&parts.consts, cx.params, ptr)
+            .and_then(|t| parts.types.get(t)),
         Some(Type::Ptr {
             space: AddrSpace::Thread | AddrSpace::Threadgroup
         })
@@ -1353,7 +1329,10 @@ fn analyze(
                         op: CastOp::IntToPtr,
                         v: x,
                     } => {
-                        match value_ty(body, parts, cx, *x).and_then(|t| parts.types.int_bits(t)) {
+                        match body
+                            .value_ty(&parts.consts, cx.params, *x)
+                            .and_then(|t| parts.types.int_bits(t))
+                        {
                             Some(32) => Some(Plan::Forward(*x)),
                             Some(bits) if bits > 32 => Some(Plan::FromInt(CastOp::Trunc)),
                             Some(_) => Some(Plan::FromInt(CastOp::ZExt)),

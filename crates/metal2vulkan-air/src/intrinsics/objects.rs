@@ -5,13 +5,9 @@
 //! operands whose meaning lowering owns (or refuses). Ray intersection (`air.intersect`) is its
 //! own family (`intersect`).
 
-use super::sig::{HandleKind, Operand, Signature};
-use super::ty::{Elem, NumTy};
+use super::sig::{num, HandleKind, Operand, Signature};
+use super::ty::Elem;
 use crate::ir::AddrSpace;
-
-fn num(elem: Elem, lanes: u32) -> Operand {
-    Operand::Num(NumTy { elem, lanes })
-}
 
 /// A byte-pointer overload token `p<space>i8`.
 fn byte_ptr(token: &str) -> Option<AddrSpace> {

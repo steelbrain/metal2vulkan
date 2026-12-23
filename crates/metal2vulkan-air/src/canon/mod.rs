@@ -188,7 +188,7 @@ pub use link::{imports_dynamically, DynamicLinks, DynamicModule};
 use link::{Item, Stub, Stubs};
 pub use link::{LinkedCode, LinkedModule, LinkedName};
 pub use reads::{constants_read, ConstantRead};
-use rewrite::{invariant, scoped};
+use rewrite::{entry_params, invariant, scoped};
 
 /// One function-constant value: its Metal data type and its packed little-endian bytes (a
 /// `float3` is 12 bytes), as `MTLFunctionConstantValues` takes them.
@@ -593,11 +593,7 @@ pub fn specialize_dynamic(
         // Each root of a recursive part gets its copies, inlined and devirtualized in turn, until
         // no root is new; then each becomes its machine.
         if let Some(rec) = recursion.as_mut() {
-            let params: Vec<TypeId> =
-                match parts.funcs.get(func).and_then(|f| parts.types.get(f.ty)) {
-                    Some(Type::Function { params, .. }) => params.to_vec(),
-                    _ => return Err(invariant("the entry's type is not a function")),
-                };
+            let params = entry_params(&parts, func)?.to_vec();
             while let Some(next) = rec.islands(&body, &mut parts, (&params, &emap), m)? {
                 body.release(m);
                 (body, rewritten) = reinline(next, &mut parts, &mut stubs, &round, m)?;
@@ -656,10 +652,7 @@ pub fn specialize_dynamic(
     // It runs over the body SCCP specialized to the constants, whose size is the variant's, not
     // the whole function's; SCCP runs again over a body it changed, to fold what the values it
     // read decide.
-    let params: Vec<TypeId> = match parts.funcs.get(func).and_then(|f| parts.types.get(f.ty)) {
-        Some(Type::Function { params, .. }) => params.to_vec(),
-        _ => return Err(invariant("the entry's type is not a function")),
-    };
+    let params = entry_params(&parts, func)?.to_vec();
     let (forwarded, changed) = forward::forward(body, &parts, &params, m)?;
     let mut body = if changed {
         let solved = solve(&forwarded, &mut parts, &fcs, &name, m)?;
@@ -746,9 +739,7 @@ pub fn specialize_dynamic(
             .funcs
             .get(func)
             .ok_or_else(|| invariant("entry out of range"))?;
-        let Some(Type::Function { params: tys, .. }) = parts.types.get(f.ty) else {
-            return Err(invariant("the entry's type is not a function"));
-        };
+        let tys = entry_params(&parts, func)?;
         speculate::expand(body, (&parts.types, &parts.consts), (tys, &f.params), m)?
     };
     // Rasterization-rate maps: each map call, `float2` or `uint2`, becomes Apple's GPU decoder of
@@ -1126,10 +1117,7 @@ fn inline_rounds(
     m: &mut Meter,
 ) -> Result<(Body, Vec<u32>), Error> {
     let defined = parts.funcs.values().filter(|f| f.body.is_some()).count();
-    let params: Vec<TypeId> = match parts.funcs.get(r.func).and_then(|f| parts.types.get(f.ty)) {
-        Some(Type::Function { params, .. }) => params.to_vec(),
-        _ => return Err(invariant("the entry's type is not a function")),
-    };
+    let params = entry_params(parts, r.func)?.to_vec();
     let cx = devirt::Cx {
         tables: r.tables,
         candidates: r.candidates,

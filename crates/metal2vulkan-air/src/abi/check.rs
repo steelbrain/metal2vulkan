@@ -112,6 +112,35 @@ const DONE_ENTRY: usize = 2 * std::mem::size_of::<(StructRef, u64)>();
 /// Ledger charge for one entry of the [`fits`] walk's stack (released when it is popped).
 const STACK_ENTRY: usize = std::mem::size_of::<(StructRef, u64, usize)>();
 
+/// The return type and parameter types of function `func`, which `mismatch` refuses unless it is
+/// defined here and `bound`, the parameters its bindings name, are each of its parameters once.
+fn signature<'m>(
+    m: &'m Module,
+    func: FuncId,
+    bound: impl ExactSizeIterator<Item = u32>,
+    mismatch: impl Fn(Option<u32>) -> Error,
+    meter: &mut Meter,
+) -> Result<(TypeId, &'m [TypeId]), Error> {
+    let f = m.func(func).ok_or_else(|| mismatch(None))?;
+    let (Some(_), Some(Type::Function { ret, params, .. })) = (&f.body, m.types().get(f.ty)) else {
+        return Err(mismatch(None));
+    };
+    if bound.len() != params.len() {
+        return Err(mismatch(None));
+    }
+    meter.charge(params.len())?;
+    let mut seen = vec![false; params.len()];
+    for p in bound {
+        meter.tick(1)?;
+        match seen.get_mut(p as usize) {
+            Some(slot) if !*slot => *slot = true,
+            _ => return Err(mismatch(Some(p))),
+        }
+    }
+    meter.release(params.len());
+    Ok((*ret, params))
+}
+
 fn entry(
     m: &Module,
     pointees: &PointeeTable,
@@ -127,28 +156,10 @@ fn entry(
             Location::metadata(site.entry.clone(), arg, None),
         )
     };
-    let f = m.func(e.func).ok_or_else(|| mismatch(None))?;
-    if f.body.is_none() {
-        return Err(mismatch(None));
-    }
-    let Some(Type::Function { ret, params, .. }) = m.types().get(f.ty) else {
-        return Err(mismatch(None));
-    };
-    // One binding per parameter.
-    if e.params.len() != params.len() {
-        return Err(mismatch(None));
-    }
-    meter.charge(params.len())?;
-    let mut seen = vec![false; params.len()];
+    let bound = e.params.iter().map(|p| p.param);
+    let (ret, params) = signature(m, e.func, bound, mismatch, meter)?;
     for p in &e.params {
         meter.tick(1)?;
-        let slot = seen
-            .get_mut(p.param as usize)
-            .ok_or_else(|| mismatch(Some(p.param)))?;
-        if *slot {
-            return Err(mismatch(Some(p.param)));
-        }
-        *slot = true;
         let ty = params
             .get(p.param as usize)
             .copied()
@@ -176,7 +187,7 @@ fn entry(
             pointee_check(abi, layouts, p, pointee, &arg_site, meter)?;
         }
     }
-    outputs(m, e, *ret, site)?;
+    outputs(m, e, ret, site)?;
     for o in &e.outputs {
         meter.tick(1)?;
         predicate(m, abi, o.predicate.as_ref(), site)?;
@@ -190,7 +201,6 @@ fn entry(
             }
         }
     }
-    meter.release(params.len());
     Ok(())
 }
 
@@ -208,30 +218,9 @@ fn visible_function(
             Location::metadata(site.entry.clone(), arg, Some("air.visible")),
         )
     };
-    let f = m.func(v.func).ok_or_else(|| mismatch(None))?;
-    if f.body.is_none() {
-        return Err(mismatch(None));
-    }
-    let Some(Type::Function { ret, params, .. }) = m.types().get(f.ty) else {
-        return Err(mismatch(None));
-    };
-    if v.params.len() != params.len() {
-        return Err(mismatch(None));
-    }
-    meter.charge(params.len())?;
-    let mut seen = vec![false; params.len()];
-    for p in &v.params {
-        meter.tick(1)?;
-        let slot = seen
-            .get_mut(p.param as usize)
-            .ok_or_else(|| mismatch(Some(p.param)))?;
-        if *slot {
-            return Err(mismatch(Some(p.param)));
-        }
-        *slot = true;
-    }
-    meter.release(params.len());
-    let returns = m.types().get(*ret) != Some(&Type::Void);
+    let bound = v.params.iter().map(|p| p.param);
+    let (ret, _) = signature(m, v.func, bound, mismatch, meter)?;
+    let returns = m.types().get(ret) != Some(&Type::Void);
     if v.outputs.len() != usize::from(returns) {
         return Err(mismatch(None));
     }
@@ -256,27 +245,10 @@ fn core_image_kernel(
         abi_error(kind, Location::metadata(site.entry.clone(), arg, key))
     };
     let mismatch = |arg: Option<u32>| at(AbiError::SignatureMismatch, arg);
-    let f = m.func(k.func).ok_or_else(|| mismatch(None))?;
-    if f.body.is_none() {
-        return Err(mismatch(None));
-    }
-    let Some(Type::Function { ret, params, .. }) = m.types().get(f.ty) else {
-        return Err(mismatch(None));
-    };
-    if k.params.len() != params.len() {
-        return Err(mismatch(None));
-    }
-    meter.charge(params.len())?;
-    let mut seen = vec![false; params.len()];
+    let bound = k.params.iter().map(|p| p.param);
+    let (ret, params) = signature(m, k.func, bound, mismatch, meter)?;
     for p in &k.params {
         meter.tick(1)?;
-        let slot = seen
-            .get_mut(p.param as usize)
-            .ok_or_else(|| mismatch(Some(p.param)))?;
-        if *slot {
-            return Err(mismatch(Some(p.param)));
-        }
-        *slot = true;
         let ty = params
             .get(p.param as usize)
             .copied()
@@ -293,11 +265,10 @@ fn core_image_kernel(
             core_image_pointee_check(layouts, p, pointee, &arg_site)?;
         }
     }
-    meter.release(params.len());
-    match (&k.output, m.types().get(*ret)) {
+    match (&k.output, m.types().get(ret)) {
         (None, Some(Type::Void)) => Ok(()),
         (None, _) | (Some(_), Some(Type::Void)) => Err(mismatch(None)),
-        (Some(_), _) if number_or_vector(m, *ret) => Ok(()),
+        (Some(_), _) if number_or_vector(m, ret) => Ok(()),
         (Some(_), _) => Err(at(AbiError::RoleTypeMismatch, None)),
     }
 }

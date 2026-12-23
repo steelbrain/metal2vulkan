@@ -26,7 +26,7 @@ use crate::ir::Value;
 use crate::ir::{AddrSpace, Align, Block, Body, Const, ConstId, Constant, FuncId, Idx, Inst};
 use crate::ir::{InstId, InstKind, Layout, ModuleParts, Type, TypeId, TypeLayouts, TypeTable};
 
-use super::rewrite::invariant;
+use super::rewrite::{entry_params, invariant};
 
 /// The most members an access is split into.
 pub(super) const MAX_MEMBERS: usize = 256;
@@ -371,10 +371,7 @@ pub(super) fn expand(
     func: FuncId,
     m: &mut Meter,
 ) -> Result<Body, Error> {
-    let params: Vec<TypeId> = match parts.funcs.get(func).and_then(|f| parts.types.get(f.ty)) {
-        Some(Type::Function { params, .. }) => params.to_vec(),
-        _ => return Err(invariant("the entry's type is not a function")),
-    };
+    let params = entry_params(parts, func)?.to_vec();
     let ty_of = |v: Value| match v {
         Value::Inst(i) => body.insts.get(i).map(|n| n.ty),
         Value::Arg(n) => params.get(n.index()).copied(),

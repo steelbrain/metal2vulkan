@@ -2,6 +2,7 @@
 //! blocks opened and closed in order, instructions pushed into the open block, and the typed
 //! helpers the expansions build plain AIR with.
 
+use crate::bitcode::mask;
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{self, AirIntrinsic, Bound, DeclClass};
@@ -118,12 +119,7 @@ impl<'p> Out<'p> {
     /// The integer constant `v` of `bits` bits (truncated to them).
     pub fn int(&mut self, bits: u8, v: u64, m: &mut Meter) -> Result<Value, Error> {
         let ty = self.int_ty(bits, m)?;
-        let v = if bits >= 64 {
-            v
-        } else {
-            v & ((1u64 << bits) - 1)
-        };
-        self.constant(ty, Const::Int(v), m)
+        self.constant(ty, Const::Int(v & mask(u32::from(bits))), m)
     }
 
     pub fn k32(&mut self, v: u32, m: &mut Meter) -> Result<Value, Error> {

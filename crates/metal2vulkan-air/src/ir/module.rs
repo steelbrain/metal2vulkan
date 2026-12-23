@@ -2,12 +2,12 @@
 
 use super::attrs::{FnAttrs, ParamAttrs};
 use super::constant::ConstTable;
-use super::id::{Arena, BlockId, ConstId, FuncId, GlobalId, InstId, MdId, Sym, TypeId};
-use super::inst::{Align, CallConv, Inst};
+use super::id::{Arena, BlockId, ConstId, FuncId, GlobalId, Idx, InstId, MdId, Sym, TypeId};
+use super::inst::{Align, CallConv, Inst, Value};
 use super::layout::DataLayout;
 use super::metadata::{Md, NamedMd};
 use super::symbols::Symbols;
-use super::types::{AddrSpace, TypeTable};
+use super::types::{AddrSpace, Type, TypeTable};
 use crate::budget::Meter;
 use crate::error::Error;
 use std::sync::Arc;
@@ -327,12 +327,36 @@ impl Body {
             .filter_map(|id| Some((id, self.insts.get(id)?)))
     }
 
-    /// The block holding instruction `id`.
+    /// The block holding instruction `id` (blocks tile the arena in order).
     pub fn block_of(&self, id: InstId) -> Option<BlockId> {
-        self.blocks
-            .iter()
-            .find(|(_, k)| k.start <= id && id < k.end)
-            .map(|(b, _)| b)
+        let (mut lo, mut hi) = (0usize, self.blocks.len());
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let b = BlockId::from_index(mid)?;
+            let block = self.blocks.get(b)?;
+            if id < block.start {
+                hi = mid;
+            } else if id >= block.end {
+                lo = mid + 1;
+            } else {
+                return Some(b);
+            }
+        }
+        None
+    }
+
+    /// The type of value `v` of the body, of a function of parameter types `params`.
+    pub(crate) fn value_ty(
+        &self,
+        consts: &ConstTable,
+        params: &[TypeId],
+        v: Value,
+    ) -> Option<TypeId> {
+        match v {
+            Value::Inst(i) => self.insts.get(i).map(|i| i.ty),
+            Value::Arg(a) => params.get(a.index()).copied(),
+            Value::Const(c) => consts.ty(c),
+        }
     }
 
     /// The terminator of `block`.
@@ -373,4 +397,14 @@ pub struct ModuleParts {
     pub source_filename: Option<Sym>,
     /// The target data layout.
     pub data_layout: DataLayout,
+}
+
+impl ModuleParts {
+    /// The parameter types of function `func`.
+    pub(crate) fn params(&self, func: FuncId) -> Option<&[TypeId]> {
+        match self.types.get(self.funcs.get(func)?.ty)? {
+            Type::Function { params, .. } => Some(params),
+            _ => None,
+        }
+    }
 }

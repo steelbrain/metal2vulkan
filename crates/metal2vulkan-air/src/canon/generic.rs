@@ -51,7 +51,7 @@ use crate::intrinsics::AirIntrinsic;
 use crate::ir::{AddrSpace, Body, Callee, CastOp, Const, ConstExpr, ConstId, Constant, FastMath};
 use crate::ir::{FuncId, Idx, InstId, InstKind, IntPredicate, ModuleParts, Type, TypeId, Value};
 
-use super::rewrite::{apply, filled, invariant, scoped, BodyEdit};
+use super::rewrite::{apply, entry_params, filled, invariant, scoped, BodyEdit};
 
 mod cells;
 mod leaves;
@@ -293,10 +293,7 @@ pub(super) fn resolve(
     name: &DiagName,
     m: &mut Meter,
 ) -> Result<(Body, bool), Error> {
-    let params: Vec<TypeId> = match parts.funcs.get(func).and_then(|f| parts.types.get(f.ty)) {
-        Some(Type::Function { params, .. }) => params.to_vec(),
-        _ => return Err(invariant("the entry's type is not a function")),
-    };
+    let params = entry_params(parts, func)?.to_vec();
     let planned = scoped(m, |m, held| {
         let cx = Cx {
             name,

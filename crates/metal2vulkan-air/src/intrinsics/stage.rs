@@ -1,14 +1,10 @@
 //! Stage-level families: derivatives, boolean vector reductions, function constants, fragment
 //! operations, and imageblocks.
 
-use super::sig::{Operand, Signature};
+use super::sig::{num, Operand, Signature};
 use super::ty::{Elem, NumTy};
 use crate::abi::Builtin;
 use crate::ir::AddrSpace;
-
-fn num(elem: Elem, lanes: u32) -> Operand {
-    Operand::Num(NumTy { elem, lanes })
-}
 
 /// A screen-space derivative.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

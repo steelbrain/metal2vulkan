@@ -71,7 +71,7 @@
 
 use super::atomic::AtomicOp;
 use super::layout::Layout;
-use super::sig::{HandleKind, ImageDim, ImageShape, ImmKind, Immediates, Operand, Signature};
+use super::sig::{num, HandleKind, ImageDim, ImageShape, ImmKind, Immediates, Operand, Signature};
 use super::ty::{Elem, NumTy, Sign};
 use crate::error::IntrinsicError;
 use crate::ir::AddrSpace;
@@ -695,10 +695,6 @@ fn coord_lanes(dim: ImageDim) -> (u32, u32) {
         // Sampling uses a direction; reads and writes address a face by (x, y) and a face index.
         ImageDim::Cube => (3, 2),
     }
-}
-
-fn num(elem: Elem, lanes: u32) -> Operand {
-    Operand::Num(NumTy { elem, lanes })
 }
 
 impl Texture {

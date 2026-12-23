@@ -173,7 +173,7 @@ impl Cx<'_> {
     }
 
     fn value_ty(&self, v: Value) -> Option<TypeId> {
-        value_ty(self.body, self.consts, self.param_tys, v)
+        self.body.value_ty(self.consts, self.param_tys, v)
     }
 
     fn is_pointer(&self, v: Value) -> bool {
@@ -559,15 +559,6 @@ impl Cx<'_> {
     }
 }
 
-/// The type of value `v` of `body`, of the entry of parameter types `param_tys`.
-fn value_ty(body: &Body, consts: &ConstTable, param_tys: &[TypeId], v: Value) -> Option<TypeId> {
-    match v {
-        Value::Inst(i) => body.insts.get(i).map(|n| n.ty),
-        Value::Arg(n) => param_tys.get(n.index()).copied(),
-        Value::Const(k) => consts.ty(k),
-    }
-}
-
 /// Whether `kind` may write memory.
 fn writes(kind: &InstKind) -> bool {
     match kind {
@@ -883,7 +874,7 @@ pub(super) fn expand(
     if outermost.is_empty() {
         return Ok((body, unmeasured));
     }
-    let value_ty = |v: Value| value_ty(&body, consts, param_tys, v);
+    let value_ty = |v: Value| body.value_ty(consts, param_tys, v);
     let next = scoped(m, |m, held| {
         let mut edit = BodyEdit::keep_all(&body, m, held)?;
         for f in &outermost {

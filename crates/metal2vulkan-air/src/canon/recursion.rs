@@ -915,17 +915,8 @@ fn through_noop(parts: &ModuleParts, f: FuncId, body: &Body, v: Value) -> Value 
         else {
             return v;
         };
-        let from_ty = match from {
-            Value::Arg(a) => parts
-                .funcs
-                .get(f)
-                .and_then(|f| match parts.types.get(f.ty) {
-                    Some(Type::Function { params, .. }) => params.get(a.index()).copied(),
-                    _ => None,
-                }),
-            Value::Inst(j) => body.insts.get(j).map(|j| j.ty),
-            Value::Const(c) => parts.consts.ty(c),
-        };
+        let params = parts.params(f).unwrap_or_default();
+        let from_ty = body.value_ty(&parts.consts, params, from);
         if from_ty != Some(inst.ty) {
             return v;
         }
@@ -1148,7 +1139,7 @@ impl Recursion {
             // A root argument defined outside every copy holds in every activation.
             let available = |v: Value| match v {
                 Value::Inst(x) => {
-                    let b = block_of(body, x);
+                    let b = body.block_of(x);
                     b.is_some_and(|b| owner.get(b.index()).copied().flatten().is_none())
                 }
                 Value::Arg(_) | Value::Const(_) => true,
@@ -1306,7 +1297,7 @@ impl Recursion {
                 fixed
                     .get(&(member, index))
                     .copied()
-                    .filter(|&a| value_ty(out, parts, entry_params, a) == Some(pty)),
+                    .filter(|&a| out.value_ty(&parts.consts, entry_params, a) == Some(pty)),
             );
         }
         // The head block: the head marker, each parameter the root does not give, then a branch
@@ -1472,34 +1463,6 @@ impl Recursion {
         m.release(new_id.len() * std::mem::size_of::<u32>());
         Ok(())
     }
-}
-
-/// The type of value `v` of `body`, whose arguments are of types `params`.
-fn value_ty(body: &Body, parts: &ModuleParts, params: &[TypeId], v: Value) -> Option<TypeId> {
-    match v {
-        Value::Inst(i) => body.insts.get(i).map(|i| i.ty),
-        Value::Const(c) => parts.consts.ty(c),
-        Value::Arg(a) => params.get(a.index()).copied(),
-    }
-}
-
-/// The block of `body` holding instruction `i` (blocks tile the arena in order).
-fn block_of(body: &Body, i: InstId) -> Option<BlockId> {
-    let mut lo = 0usize;
-    let mut hi = body.blocks.len();
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let b = BlockId::from_index(mid)?;
-        let block = body.blocks.get(b)?;
-        if i < block.start {
-            hi = mid;
-        } else if i >= block.end {
-            lo = mid + 1;
-        } else {
-            return Some(b);
-        }
-    }
-    None
 }
 
 /// What assembly keeps of one region: its frame and the places its copies' markers name.

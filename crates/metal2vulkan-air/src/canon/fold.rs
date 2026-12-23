@@ -21,6 +21,7 @@
 //! deferred form of an MSL constant expression, which the pipeline build evaluates once, before any
 //! entry runs, not the device's per-invocation arithmetic.
 
+use crate::bitcode::mask;
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::LlvmIntOp;
@@ -51,14 +52,6 @@ pub(super) struct Folder<'a> {
     pub consts: &'a mut ConstTable,
     /// Ledger bytes of the member lists the current fold holds, returned when it ends.
     pub held: usize,
-}
-
-fn mask(bits: u8) -> u64 {
-    if bits >= 64 {
-        u64::MAX
-    } else {
-        (1u64 << bits) - 1
-    }
 }
 
 fn sext(v: u64, bits: u8) -> i64 {
@@ -242,7 +235,7 @@ impl Folder<'_> {
         };
         match op {
             BinOp::And | BinOp::Mul => v == 0,
-            BinOp::Or => v == mask(w),
+            BinOp::Or => v == mask(u32::from(w)),
             _ => false,
         }
     }
@@ -255,7 +248,7 @@ impl Folder<'_> {
         let Some(w) = self.int_bits(ty) else {
             return Ok(None);
         };
-        self.mk(ty, Const::Int(v & mask(w)), m).map(Some)
+        self.mk(ty, Const::Int(v & mask(u32::from(w))), m).map(Some)
     }
 
     /// `a op b` over scalar integers.
@@ -578,11 +571,11 @@ impl Folder<'_> {
             Some(Const::Float(bits)) => *bits,
             _ => return FloatClass::Other,
         };
-        let magnitude = bits & mask(width - 1);
-        let exponent = mask(width - 1) & !mask(mant);
+        let magnitude = bits & mask(u32::from(width - 1));
+        let exponent = mask(u32::from(width - 1)) & !mask(u32::from(mant));
         if magnitude == 0 {
             FloatClass::Zero
-        } else if magnitude & exponent == exponent && magnitude & mask(mant) != 0 {
+        } else if magnitude & exponent == exponent && magnitude & mask(u32::from(mant)) != 0 {
             FloatClass::Nan
         } else {
             FloatClass::Other
@@ -985,7 +978,7 @@ impl Folder<'_> {
         let (neg, mag) = if signed && w > 1 && sext(v, w) < 0 {
             (true, sext(v, w).unsigned_abs())
         } else {
-            (false, v & mask(w))
+            (false, v & mask(u32::from(w)))
         };
         let (mant_bits, exp_bits) = match self.types.get(to) {
             Some(Type::Half) => (10u32, 5u32),
@@ -1058,10 +1051,10 @@ impl Folder<'_> {
             return Ok(None);
         };
         let r = match (dst, from) {
-            (1, _) => u64::from(v & mask(from) != 0),
+            (1, _) => u64::from(v & mask(u32::from(from)) != 0),
             (_, 1) => v & 1,
             _ if signed => sext(v, from) as u64,
-            _ => v & mask(from),
+            _ => v & mask(u32::from(from)),
         };
         self.mk_int(to, r, m)
     }

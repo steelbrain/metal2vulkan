@@ -4,12 +4,8 @@
 //! `air.mesh_grid_properties` or `air.mesh` argument) first; a slot, vertex, index or primitive
 //! operand is an `i32` value.
 
-use super::sig::{HandleKind, Operand, Signature};
+use super::sig::{num, HandleKind, Operand, Signature};
 use super::ty::{Elem, NumTy};
-
-fn num(elem: Elem, lanes: u32) -> Operand {
-    Operand::Num(NumTy { elem, lanes })
-}
 
 /// An object or mesh function's operation, named by what it sets (`air.set_<what>_mesh`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

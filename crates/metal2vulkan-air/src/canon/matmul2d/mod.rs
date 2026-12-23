@@ -44,6 +44,7 @@ use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap};
 
 use crate::abi::{ArgTypeInfo, Builtin, EntryPoint, ParamBinding, ParamRole, Stage};
+use crate::bitcode::mask;
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::error::{DiagName, Location};
@@ -56,7 +57,7 @@ use crate::tensor_ops::{Descriptor, MatMul2dFn, DESCRIPTOR_BYTES, RESERVED_INDEX
 
 use super::inline;
 use super::pieces::literal;
-use super::rewrite::{append_params, invariant};
+use super::rewrite::{append_params, entry_params, invariant};
 use synth::{Helper, Lowered, Run};
 
 /// The two builtin parameters [`expand`] added to the kernel: the lane's index in its simdgroup
@@ -173,14 +174,6 @@ fn width(parts: &ModuleParts, ty: TypeId) -> Option<u32> {
     }
 }
 
-fn mask(v: u64, bits: u32) -> u64 {
-    if bits >= 64 {
-        v
-    } else {
-        v & ((1u64 << bits) - 1)
-    }
-}
-
 fn eval_at(
     body: &Body,
     parts: &ModuleParts,
@@ -211,7 +204,7 @@ fn eval_at(
             match op {
                 CastOp::ZExt | CastOp::Trunc => x,
                 CastOp::SExt => {
-                    let from = width(parts, value_ty(body, parts, *v)?)?;
+                    let from = width(parts, body.value_ty(&parts.consts, &[], *v)?)?;
                     if from == 0 || from >= 64 {
                         x
                     } else if x >> (from - 1) & 1 == 1 {
@@ -259,16 +252,7 @@ fn eval_at(
         }
         _ => return None,
     };
-    Some(mask(value, bits))
-}
-
-/// The type of instruction or constant `v` in `body`.
-fn value_ty(body: &Body, parts: &ModuleParts, v: Value) -> Option<TypeId> {
-    match v {
-        Value::Inst(i) => body.insts.get(i).map(|i| i.ty),
-        Value::Const(c) => parts.consts.ty(c),
-        Value::Arg(_) => None,
-    }
+    Some(value & mask(bits))
 }
 
 /// The descriptor a `run`'s descriptor argument `v` points at: a constant global's initializer,
@@ -548,11 +532,7 @@ pub(super) fn expand(
 
     // One function per distinct lowering and the arguments it knows, which its body reads as the
     // constants they are (an integer [`eval`] knows, or any constant).
-    let entry_params: Vec<TypeId> = match parts.funcs.get(func).and_then(|f| parts.types.get(f.ty))
-    {
-        Some(Type::Function { params, .. }) => params.to_vec(),
-        _ => return Err(invariant("the entry's type is not a function")),
-    };
+    let entry_params = entry_params(parts, func)?.to_vec();
     // Each function's key: its lowering, and per parameter its type and the constant the body
     // reads it as.
     let mut made: HashMap<(Lowered, Vec<(TypeId, Option<Value>)>), FuncId> = HashMap::new();
@@ -576,7 +556,7 @@ pub(super) fn expand(
         for &v in call.args.iter() {
             let ty = match v {
                 Value::Arg(a) => entry_params.get(a.index()).copied(),
-                v => value_ty(&body, parts, v),
+                v => body.value_ty(&parts.consts, &[], v),
             }
             .ok_or_else(|| invariant("an untyped argument"))?;
             let known = match v {

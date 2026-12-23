@@ -47,7 +47,7 @@ use crate::ir::{AddrSpace, BlockId, Body, Callee, CastOp, FuncId, Idx, InstId, I
 use crate::ir::{Layout, ModuleParts, Type, TypeId, TypeLayouts, TypeTable, Value};
 
 use super::pieces::gep_offset;
-use super::rewrite::{apply, filled, invariant, scoped, BodyEdit};
+use super::rewrite::{apply, entry_params, filled, scoped, BodyEdit};
 
 /// The address steps a load's address is followed through to its parameter.
 const STEPS: usize = 64;
@@ -62,13 +62,7 @@ pub(super) fn expand(
     bindings: &[ParamBinding],
     m: &mut Meter,
 ) -> Result<Body, Error> {
-    let f = parts
-        .funcs
-        .get(func)
-        .ok_or_else(|| invariant("entry out of range"))?;
-    let Some(Type::Function { params: tys, .. }) = parts.types.get(f.ty) else {
-        return Err(invariant("the entry's type is not a function"));
-    };
+    let tys = entry_params(parts, func)?;
     let objects: BTreeMap<u32, u64> = bindings
         .iter()
         .filter_map(|b| reference(b, tys, &parts.types))
@@ -407,11 +401,7 @@ impl Cx<'_> {
 
     /// The type of value `v`.
     fn value_ty(&self, v: Value) -> Option<TypeId> {
-        match v {
-            Value::Inst(i) => self.body.insts.get(i).map(|n| n.ty),
-            Value::Arg(a) => self.tys.get(a.index()).copied(),
-            Value::Const(k) => self.parts.consts.ty(k),
-        }
+        self.body.value_ty(&self.parts.consts, self.tys, v)
     }
 
     /// Whether pointer `v` points into memory of one thread or threadgroup, which no device

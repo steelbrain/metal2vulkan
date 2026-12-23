@@ -41,6 +41,7 @@ mod tests;
 mod types;
 
 pub use attrs::AttrList;
+pub(crate) use constants::mask;
 pub use decoded::decode_with;
 pub use decoded::{decode, DecodeOptions, Decoded, PointeeTable};
 pub use enum_attrs::EnumAttrTable;

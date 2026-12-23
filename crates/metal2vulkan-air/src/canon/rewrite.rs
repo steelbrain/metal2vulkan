@@ -66,6 +66,13 @@ impl BodyEdit {
     }
 }
 
+/// The parameter types of the entry `func`.
+pub(super) fn entry_params(parts: &ModuleParts, func: FuncId) -> Result<&[TypeId], Error> {
+    parts
+        .params(func)
+        .ok_or_else(|| invariant("the entry's type is not a function"))
+}
+
 /// Append parameters of types `tys` to entry `func`, returning the first one's index: its function
 /// type gains them after its own, and its parameter list as many plain parameters. A pass that
 /// adds a built-in the entry reads (`matmul2d`'s lanes; a global built-in) states their bindings in

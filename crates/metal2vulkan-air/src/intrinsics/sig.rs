@@ -7,7 +7,7 @@
 //! pointee struct.
 
 use super::intersect::ResultShape;
-use super::ty::NumTy;
+use super::ty::{Elem, NumTy};
 use crate::error::IntrinsicError;
 use crate::ir::{AddrSpace, Const, ConstTable, Type, TypeId, TypeTable, Value};
 
@@ -135,6 +135,11 @@ pub enum Operand {
     Imm(ImmKind),
     /// The literal struct an `air.intersect` call returns (its fields follow from the shape).
     IntersectionResult(ResultShape),
+}
+
+/// A value of `lanes` lanes of `elem`.
+pub(super) fn num(elem: Elem, lanes: u32) -> Operand {
+    Operand::Num(NumTy { elem, lanes })
 }
 
 impl Operand {

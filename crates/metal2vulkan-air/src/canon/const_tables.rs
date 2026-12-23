@@ -130,7 +130,12 @@ fn find(
         let pointer = matches!(parts.types.get(inst.ty), Some(Type::Ptr { .. }));
         if len > ELEMENTS
             || !pointer && numbers_only(&parts.types, elem)
-            || value_ty(body, parts, func, dynamic)
+            || body
+                .value_ty(
+                    &parts.consts,
+                    parts.params(func).unwrap_or_default(),
+                    dynamic,
+                )
                 .and_then(|t| parts.types.int_bits(t))
                 .is_none()
         {
@@ -241,21 +246,6 @@ fn stepped(
     Some(f)
 }
 
-/// The type of `v` in the entry `func`'s `body`.
-fn value_ty(body: &Body, parts: &ModuleParts, func: FuncId, v: Value) -> Option<TypeId> {
-    match v {
-        Value::Inst(i) => body.insts.get(i).map(|i| i.ty),
-        Value::Const(c) => parts.consts.ty(c),
-        Value::Arg(a) => {
-            let f = parts.funcs.get(func)?;
-            match parts.types.get(f.ty)? {
-                Type::Function { params, .. } => params.get(a.index()).copied(),
-                _ => None,
-            }
-        }
-    }
-}
-
 /// `body` with each load of `found` (in instruction order) replaced, in its place, by its chain:
 /// the compares of its index with each element's position below the last, then the `select`s
 /// from the last element back, the first of them the load's value. A table of one element is
@@ -344,7 +334,12 @@ fn rebuild(
                 None if dropped.contains(&i) => {}
                 Some(c) => {
                     let index = map(c.index)?;
-                    let ty = value_ty(body, parts, func, c.index)
+                    let ty = body
+                        .value_ty(
+                            &parts.consts,
+                            parts.params(func).unwrap_or_default(),
+                            c.index,
+                        )
                         .ok_or_else(|| invariant("a table index without a type"))?;
                     let Some((&last, rest)) = c.elems.split_last() else {
                         return Err(invariant("a table without elements"));

@@ -153,21 +153,6 @@ fn named(parts: &ModuleParts, src_ty: TypeId, indices: &[Value]) -> Option<TypeI
     Some(t)
 }
 
-/// The type of `v` in the entry `func`'s `body`.
-fn value_ty(body: &Body, parts: &ModuleParts, func: FuncId, v: Value) -> Option<TypeId> {
-    match v {
-        Value::Inst(i) => body.insts.get(i).map(|i| i.ty),
-        Value::Const(c) => parts.consts.ty(c),
-        Value::Arg(a) => {
-            let f = parts.funcs.get(func)?;
-            match parts.types.get(f.ty)? {
-                Type::Function { params, .. } => params.get(a.index()).copied(),
-                _ => None,
-            }
-        }
-    }
-}
-
 /// The edits of `body`: each alloca that qualifies and its addresses, with the type it narrows to.
 fn plan(
     body: &Body,
@@ -270,7 +255,9 @@ fn plan(
                     volatile: false,
                     atomic: None,
                     ..
-                } if *ptr == v && *val != v => value_ty(body, parts, func, *val),
+                } if *ptr == v && *val != v => {
+                    body.value_ty(&parts.consts, parts.params(func).unwrap_or_default(), *val)
+                }
                 _ => None,
             };
             let allowed = if r & ADDRESS == 0 {
