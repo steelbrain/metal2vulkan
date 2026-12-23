@@ -258,7 +258,7 @@ impl ConstTable {
     pub(crate) fn signed_int(&self, types: &TypeTable, v: Value) -> Option<i64> {
         let x = self.int(types, v)?;
         let Value::Const(c) = v else { return None };
-        let shift = 64 - u32::from(types.int_bits(self.ty(c)?)?.clamp(1, 64));
+        let shift = 64 - u32::from(types.int_bits(self.ty(c)?)?);
         Some(((x << shift) as i64) >> shift)
     }
 

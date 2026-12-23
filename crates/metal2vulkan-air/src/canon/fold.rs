@@ -75,7 +75,7 @@ impl<'a> Folder<'a> {
 }
 
 fn sext(v: u64, bits: u8) -> i64 {
-    let shift = 64 - u32::from(bits.clamp(1, 64));
+    let shift = 64 - u32::from(bits);
     ((v << shift) as i64) >> shift
 }
 
@@ -1016,11 +1016,11 @@ impl Folder<'_> {
         let (Some(w), Some(v)) = (self.int_bits(ty), self.int(x)) else {
             return Ok(None);
         };
-        let shift = 64 - u32::from(w.min(64));
+        let shift = 64 - u32::from(w);
         let r = match op {
             LlvmIntOp::Ctpop => u64::from(v.count_ones()),
-            LlvmIntOp::BitReverse if w <= 64 => v.reverse_bits() >> shift,
-            LlvmIntOp::Bswap if w <= 64 && w % 16 == 0 => v.swap_bytes() >> shift,
+            LlvmIntOp::BitReverse => v.reverse_bits() >> shift,
+            LlvmIntOp::Bswap if w % 16 == 0 => v.swap_bytes() >> shift,
             _ => return Ok(None),
         };
         self.mk_int(ty, r, m)

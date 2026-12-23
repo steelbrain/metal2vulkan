@@ -230,5 +230,5 @@ pub(super) fn int(parts: &ModuleParts, v: Value) -> Option<u64> {
     };
     let bits = parts.types.int_bits(parts.consts.ty(c)?)?;
     // A negative value (its sign bit set) is no offset, length, or flag here; an `i1` is a flag.
-    ((x >> (u32::from(bits.clamp(1, 64)) - 1)) & 1 == 0 || bits == 1).then_some(x)
+    ((x >> (u32::from(bits) - 1)) & 1 == 0 || bits == 1).then_some(x)
 }
