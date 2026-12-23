@@ -11,6 +11,8 @@
 //! `dot`, `mix` and `fast::sqrt` are the device's instructions on MoltenVK too, each noted.
 //! `llvm-as` assembles the module; without it the tests skip visibly.
 
+use std::collections::BTreeSet;
+
 use crate::air::{self, SpecRequest};
 use crate::device::profile::DeviceProfile;
 use crate::lower::emit::emit_module;
@@ -163,11 +165,12 @@ fn interpret(bitcode: &[u8], entry: &str, p: &DeviceProfile, x: [f32; 3]) -> f32
         &spec,
         &memory,
         p,
-        (&LowerInputs::new(), WidestPin::Weighed),
+        (&LowerInputs::new(), &BTreeSet::new(), WidestPin::Weighed),
         &mut m,
     )
     .expect("select");
-    let module = emit_module(&spec, &plan, &mut m).expect("emit").module;
+    let mut module = emit_module(&spec, &plan, &mut m).expect("emit").module;
+    module.rederive().expect("the module's records");
     let bytes = [x[0], x[1], x[2], 0.0]
         .iter()
         .flat_map(|v| v.to_le_bytes())

@@ -300,6 +300,7 @@ fn three_regions_roll_into_one_loop_that_computes_the_same() {
     assert!(entry_insts(&m) < entry_insts(&orig));
     // The rolled loop asks `DontUnroll`, so a downstream compiler keeps it; the region's own
     // loop asks nothing.
+    m.rederive().expect("the rolled module's records");
     let spirv = assert_valid(m.clone(), &moltenvk());
     let mut controls = loop_controls(&spirv);
     controls.sort_unstable();
@@ -345,6 +346,7 @@ fn a_chain_of_regions_rolls_carrying_the_previous_trips_value() {
         assert_eq!(orig.loops().len(), k as usize);
         assert_eq!(m.loops().len(), 2, "{k} regions: one region is left");
         assert!(w1 < w0, "{k} regions: {w0} -> {w1}");
+        m.rederive().expect("the rolled module's records");
         assert_valid(m.clone(), &moltenvk());
         for (seed, seed2) in [(3u32, 4u32), (20, 0), (0, 0), (1, 30)] {
             let input = [seed, 0, seed2];
@@ -456,6 +458,7 @@ fn regions_reading_their_own_lanes_roll_through_lifted_reads() {
         assert_eq!(orig.loops().len(), k as usize);
         assert_eq!(m.loops().len(), 2, "{what}: one region is left");
         assert!(w1 < w0, "{what}: {w0} -> {w1}");
+        m.rederive().expect("the rolled module's records");
         assert_valid(m.clone(), &moltenvk());
         for (seed, lanes) in [(1u32, [1u32, 2, 3, 4]), (20, [0, 40, 0, 7]), (0, [9; 4])] {
             let input = [seed, 0, lanes[0], lanes[1], lanes[2], lanes[3]];
@@ -571,6 +574,7 @@ fn regions_writing_their_own_images_roll_through_a_switch() {
         .filter(|b| matches!(b.term, Terminator::Switch { .. }))
         .count();
     assert_eq!(switches, 1, "one switch picks the trip's image");
+    m.rederive().expect("the rolled module's records");
     assert_valid(m.clone(), &moltenvk());
     let images = || {
         (0..2)
@@ -884,6 +888,7 @@ fn a_chain_inside_two_selections_rolls_with_its_offsets_computed_before_the_loop
         assert_eq!(muls(&m), 1, "{k} regions: every region in the loop");
         assert_eq!(m.loops().len(), 1);
         assert_eq!(m.loops()[0].unrolling, Unrolling::DontUnroll);
+        m.rederive().expect("the rolled module's records");
         assert_valid(m.clone(), &moltenvk());
         for input in nested_inputs() {
             let want = nested_expected(k, false, &input);
@@ -914,6 +919,7 @@ fn a_region_whose_extra_add_reads_its_own_value_stays_out_of_the_loop() {
         2,
         "the first region, and the loop of the other five"
     );
+    m.rederive().expect("the rolled module's records");
     assert_valid(m.clone(), &moltenvk());
     for input in nested_inputs() {
         let want = nested_expected(6, true, &input);
@@ -1009,6 +1015,7 @@ fn a_switch_on_a_selector_from_before_the_run_takes_its_trips_selector() {
         1,
         "the rolled loop"
     );
+    m.rederive().expect("the rolled module's records");
     assert_valid(m.clone(), &moltenvk());
     for pattern in 0u32..81 {
         let seed = 3 + pattern;
@@ -1053,6 +1060,7 @@ fn constants_that_grow_by_a_stride_come_from_the_trip_index() {
         assert_eq!(roll(&mut m, 0, 1, &mut meter()).expect("roll"), 1);
         assert_eq!(selects(&orig), 0);
         assert_eq!(selects(&m), 0, "{k} regions: strides, no selects");
+        m.rederive().expect("the rolled module's records");
         assert_valid(m.clone(), &moltenvk());
         for (seed, seed2) in [(1u32, 2u32), (20, 0), (0, 0), (7, 30)] {
             let input = [seed, 0, seed2];
@@ -1081,6 +1089,7 @@ fn constants_off_a_stride_keep_their_selects() {
         2,
         "one select per trip but the last, for the adds alone"
     );
+    m.rederive().expect("the rolled module's records");
     assert_valid(m.clone(), &moltenvk());
     for (seed, seed2) in [(1u32, 2u32), (20, 0), (0, 0), (7, 30)] {
         let input = [seed, 0, seed2];
@@ -1374,6 +1383,7 @@ fn regions_fetching_at_their_own_constant_offsets_roll_through_a_switch() {
             offsets, want,
             "{k} regions: each arm fetches at its trip's offset"
         );
+        m.rederive().expect("the rolled module's records");
         assert_valid(m.clone(), &moltenvk());
         for (seed, gate) in [(2u32, 1u32), (5, 1), (9, 0), (13, 1)] {
             let res = || fetch_resources(&[seed, gate, 0], k as usize + 3);
@@ -1417,6 +1427,7 @@ fn a_coordinate_carried_from_the_previous_region_rolls_and_reads_what_it_read() 
         switch_arms(&m, |_| true).is_empty(),
         "nothing differs by trip but the coordinate"
     );
+    m.rederive().expect("the rolled module's records");
     assert_valid(m.clone(), &moltenvk());
     for (seed, gate) in [(0u32, 1u32), (3, 1), (7, 0), (15, 1)] {
         let res = || fetch_resources(&[seed, gate, 0], k as usize + 3);
@@ -1596,6 +1607,7 @@ fn regions_sampling_at_their_own_constant_offsets_roll_with_their_sampled_images
         k as usize,
         "each arm makes its sampled image"
     );
+    m.rederive().expect("the rolled module's records");
     assert_valid(m, &moltenvk());
 }
 

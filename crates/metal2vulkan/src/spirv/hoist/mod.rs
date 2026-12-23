@@ -78,11 +78,7 @@ pub fn hoist_uniform_loads(m: &mut TypedModule, meter: &mut Meter) -> Result<u32
     };
     let r = hoist_loops(m, any_writer, &writers, &mut scratch, meter);
     meter.release(bytes);
-    let moved = r?;
-    if moved > 0 {
-        m.rederive()?;
-    }
-    Ok(moved)
+    r
 }
 
 /// The per-block and per-value marks one loop at a time reads, each stamped with the loop's turn

@@ -3378,7 +3378,7 @@ fn lower_bounded<K>(
         Vec::new()
     };
     if half_values {
-        module.declare_modes(&modes)?;
+        module.declare_modes(&modes);
     }
     // Each control such an entry does not declare leaves its part to the device, recorded by every
     // module that holds one of those operations there and by no other: without `DenormPreserve` a
@@ -3430,6 +3430,8 @@ fn lower_bounded<K>(
         precision.push(PrecisionNote::DeviceSampling);
         precision.sort_unstable();
     }
+    // The passes since emission are done: the module records its interface and requirements.
+    module.rederive()?;
     let stats = crate::pipeline::artifact::ModuleStats {
         entry_weight,
         ..crate::spirv::verify::verify(&module, p, m)?

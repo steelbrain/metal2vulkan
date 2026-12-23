@@ -167,9 +167,6 @@ fn roll_kept(
         loops += 1;
         weight = entry_weight(m, meter)?;
     }
-    if loops > 0 {
-        m.rederive()?;
-    }
     Ok(loops)
 }
 

@@ -278,6 +278,7 @@ fn hoisted(shape: Shape) -> (u32, TypedModule, TypedModule) {
     let before = kernel(shape);
     let mut after = before.clone();
     let moved = hoist_uniform_loads(&mut after, &mut meter()).expect("hoist");
+    after.rederive().expect("the edited module's records");
     assert_valid(after.clone(), &lavapipe());
     (moved, before, after)
 }

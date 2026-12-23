@@ -2,8 +2,10 @@
 //!
 //! A transform decides *what* to change from its own analysis; the edit checks that each change
 //! names what it claims to (the right opcode on the right variable of the right function) and
-//! applies it whole, then re-derives the entry interface and requirements. Everything else, such as
-//! dominance, stays the transform's argument and the finalize verifier's check.
+//! applies it whole. The entry interface and requirements the module records are then those of the
+//! module before the edit: whoever edits a module records them again once, after its last edit
+//! ([`TypedModule::rederive`]), and the verifier refuses a module that records others. Everything
+//! else, such as dominance, stays the transform's argument and the verifier's check.
 
 use crate::spirv::error::{BResult, BuildError, Dangling, OperandRule};
 use crate::spirv::ids::{BlockId, ConstId, FuncId, TypeId, Value, VarId};
@@ -38,9 +40,7 @@ impl TypedModule {
     /// once; its store and loads must be an `OpStore`/`OpLoad` through the variable's pointer in
     /// blocks of that function; and its type must be one `OpCopyObject` accepts. The caller
     /// guarantees that each store dominates its loads; the verifier checks the result. Nothing
-    /// changes when a check fails. The entry interface and requirements are recorded again once,
-    /// from the changed module and the module's own subgroup requirement
-    /// (`requirements::recorded`), so the plan's subgroup facts survive the edit.
+    /// changes when a check fails.
     pub fn apply_promotions(&mut self, promotions: &[Promotion]) -> BResult<()> {
         let mut vars: Vec<(FuncId, VarId)> = promotions.iter().map(|p| (p.func, p.var)).collect();
         vars.sort_unstable();
@@ -128,7 +128,7 @@ impl TypedModule {
                 f.vars.retain(|v| vars.binary_search(&(func, *v)).is_err());
             }
         }
-        self.rederive()
+        Ok(())
     }
 
     /// Replace each instruction of `copies` by `OpCopyObject` of its value, then remove the
@@ -147,8 +147,7 @@ impl TypedModule {
     /// module serializes as if the function had never been built. Its parameters, variables, and
     /// results keep their values, now of origin [`ValueOrigin::Removed`]. The caller guarantees
     /// that nothing outside the removed set reads a removed result or constant; the verifier and
-    /// the serializer check the result. Nothing changes when a check fails. The entry interface
-    /// and requirements are recorded again once, as after [`TypedModule::apply_promotions`].
+    /// the serializer check the result. Nothing changes when a check fails.
     pub fn remove_dead(
         &mut self,
         insts: &[InstAt],
@@ -301,7 +300,7 @@ impl TypedModule {
         if !funcs.is_empty() {
             self.drop_functions(&funcs);
         }
-        self.rederive()
+        Ok(())
     }
 
     /// Remove the instructions at `insts`, sorted, each named once.
@@ -472,28 +471,19 @@ impl TypedModule {
         self.entry.func = func(self.entry.func);
     }
 
-    /// Declare execution modes `modes` on the entry, each one it does not declare yet, in order;
-    /// then record the entry interface and requirements again once, as after
-    /// [`TypedModule::apply_promotions`], so the modes' capabilities, properties and independence
-    /// become the module's requirements.
-    pub fn declare_modes(&mut self, modes: &[ExecMode]) -> BResult<()> {
-        let mut added = false;
+    /// Declare execution modes `modes` on the entry, each one it does not declare yet, in order.
+    pub fn declare_modes(&mut self, modes: &[ExecMode]) {
         for mode in modes {
             if !self.entry.modes.contains(mode) {
                 self.entry.modes.push(*mode);
-                added = true;
             }
         }
-        if added {
-            self.rederive()?;
-        }
-        Ok(())
     }
 
     /// Record the entry interface and requirements again from the module as it now is, and the
-    /// module's own subgroup requirement (`requirements::recorded`), as every edit does once it has
-    /// changed the module.
-    pub(in crate::spirv) fn rederive(&mut self) -> BResult<()> {
+    /// module's own subgroup requirement (`requirements::recorded`): what follows the last edit of a
+    /// module, before it is verified.
+    pub(crate) fn rederive(&mut self) -> BResult<()> {
         let view = ModuleView {
             types: &self.types,
             consts: &self.consts,

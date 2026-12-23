@@ -675,6 +675,7 @@ fn build(graphs: &[TestCfg], scheme: Scheme) -> Built {
     let before = b.finalize().unwrap();
     let mut after = before.clone();
     promote_single_store(&mut after, &mut meter).unwrap();
+    after.rederive().unwrap();
     assert_eq!(meter.ledger(), 0, "P0-P9 left ledger bytes behind");
     Built {
         before,

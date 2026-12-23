@@ -13,6 +13,8 @@
 //! narrowing (RADV's does). `llvm-as` assembles the
 //! module; without it the compiling tests skip visibly.
 
+use std::collections::BTreeSet;
+
 use crate::air::{self, SpecRequest};
 use crate::device::requirements::VkProperty;
 use crate::device::DeviceProfile;
@@ -127,11 +129,12 @@ fn interpret_bytes(bitcode: &[u8], entry: &str, p: &DeviceProfile, bytes: Vec<u8
         &spec,
         &memory,
         p,
-        (&LowerInputs::new(), WidestPin::Weighed),
+        (&LowerInputs::new(), &BTreeSet::new(), WidestPin::Weighed),
         &mut m,
     )
     .expect("select");
-    let module = emit_module(&spec, &plan, &mut m).expect("emit").module;
+    let mut module = emit_module(&spec, &plan, &mut m).expect("emit").module;
+    module.rederive().expect("the module's records");
     let res = Resources {
         buffers: vec![Buffer {
             slot: Some(ResourceSlot {

@@ -12,6 +12,8 @@
 //! `0xFF`), so nothing folds it. `llvm-as` assembles the module; without it the test skips
 //! visibly.
 
+use std::collections::BTreeSet;
+
 use crate::air::{self, SpecRequest};
 use crate::lower::emit::emit_module;
 use crate::lower::select::{select, LowerInputs};
@@ -228,11 +230,12 @@ fn interpret(bitcode: &[u8], entry: &str, p: &crate::device::DeviceProfile) -> u
         &spec,
         &memory,
         p,
-        (&LowerInputs::new(), WidestPin::Weighed),
+        (&LowerInputs::new(), &BTreeSet::new(), WidestPin::Weighed),
         &mut m,
     )
     .expect("select");
-    let module = emit_module(&spec, &plan, &mut m).expect("emit").module;
+    let mut module = emit_module(&spec, &plan, &mut m).expect("emit").module;
+    module.rederive().expect("the module's records");
     let mut bytes = vec![0u8; 16];
     bytes[8] = 0xFF;
     bytes[9] = 0xFF;

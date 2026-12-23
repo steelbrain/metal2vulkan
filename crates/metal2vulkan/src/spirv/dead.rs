@@ -229,15 +229,15 @@ enum Def {
     },
 }
 
-/// Remove every dead removable instruction, dead phi, and dead removable constant of `m`, then
-/// re-derive its interface and requirements. On error `m` is unchanged.
+/// Remove every dead removable instruction, dead phi, and dead removable constant of `m`. On error
+/// `m` is unchanged.
 #[cfg(test)]
 pub fn remove_dead(m: &mut TypedModule, meter: &mut Meter) -> Result<DeadReport, Error> {
     remove_dead_keeping(m, &[], meter)
 }
 
-/// Remove every dead removable instruction, dead phi, and dead removable constant of `m`, then
-/// re-derive its interface and requirements, after weighing `offers`: each group's instructions
+/// Remove every dead removable instruction, dead phi, and dead removable constant of `m`, after
+/// weighing `offers`: each group's instructions
 /// become copies of their offered values when what that frees outweighs what it keeps alive, in
 /// words. On error `m` is unchanged.
 pub fn remove_dead_keeping(
@@ -1329,6 +1329,7 @@ mod tests {
         let bytes = out.buffers.first().expect("buffer");
         assert_eq!(bytes.get(4..8), Some(&3.5f32.to_bits().to_le_bytes()[..]));
         assert_eq!(bytes.get(8..12), Some(&3.5f32.to_bits().to_le_bytes()[..]));
+        m.rederive().expect("the edited module's records");
         crate::spirv::serialize::serialize(m).expect("serialize");
     }
 
@@ -1428,6 +1429,7 @@ mod tests {
             let out = run(&m, &Config::default(), res).expect("run");
             let bytes = out.buffers.first().expect("buffer");
             assert_eq!(bytes.get(4..8), Some(&41u32.to_le_bytes()[..]), "{take}");
+            m.rederive().expect("the edited module's records");
             crate::spirv::serialize::serialize(m.clone()).expect("serialize");
             let mut meter = Meter::new(&crate::budget::Budget::default());
             let again = remove_dead_keeping(&mut m, &[], &mut meter).expect("dce");
@@ -1581,6 +1583,7 @@ mod tests {
             let bytes = out.buffers.first().expect("buffer");
             let want = if live_r { 3.0f32 } else { 1.5 };
             assert_eq!(bytes.get(4..8), Some(&want.to_bits().to_le_bytes()[..]));
+            m.rederive().expect("the edited module's records");
             crate::spirv::serialize::serialize(m.clone()).expect("serialize");
             let again = remove_dead(&mut m, &mut Meter::new(&crate::budget::Budget::default()))
                 .expect("dce");
@@ -1648,6 +1651,7 @@ mod tests {
             !wide,
             "the 64-bit integer or the struct type stays declared"
         );
+        m.rederive().expect("the edited module's records");
         assert!(!m.requirements.spirv_capabilities.contains(&int64));
         assert!(!m.requirements.features.contains(&VkFeature::ShaderInt64));
         let profile = committed_profiles()

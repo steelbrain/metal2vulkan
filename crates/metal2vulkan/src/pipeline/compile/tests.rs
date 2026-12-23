@@ -884,6 +884,27 @@ fn a_kernels_lowerings_read_one_memory_analysis() {
     assert_eq!(shared, forms.iter().map(alone).collect::<Vec<_>>());
 }
 
+/// A compile derives its module's interface and requirements three times whatever passes edit the
+/// module: as emission ends, after the last pass, and in the verifier's check of what is recorded.
+#[test]
+fn a_compile_records_its_modules_requirements_once_after_its_passes() {
+    use crate::spirv::requirements::DERIVED;
+    let Some(bc) = examples() else {
+        return;
+    };
+    let lib = Library::from_air(&bc).expect("library");
+    let fragment = FunctionDescriptor::new(lib.function("sampled_fragment").expect("fragment"));
+    let dev = device("lavapipe");
+    assert!(
+        dev.profile().fields().leaf.float16,
+        "it computes `half` in 16 bits"
+    );
+    let before = DERIVED.get();
+    dev.compile_function(&fragment, &LoweringInputs::new(), &Budget::standard())
+        .expect("the fragment function");
+    assert_eq!(DERIVED.get() - before, 3);
+}
+
 /// The bitcode of the owned `runtime_examples` fixture; `None` where `llvm-as` is missing.
 fn examples() -> Option<Vec<u8>> {
     let path = metal2vulkan_devtools::fixtures_dir().join("examples/runtime_examples.ll");

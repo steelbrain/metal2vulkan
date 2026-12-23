@@ -20,6 +20,8 @@
 //! for the 16-bit quotient), and takes a square root. `llvm-as` assembles the modules; without it
 //! the tests skip visibly.
 
+use std::collections::BTreeSet;
+
 use crate::air::{self, SpecRequest};
 use crate::device::DeviceProfile;
 use crate::lower::arith::narrow::quantize_form;
@@ -224,11 +226,12 @@ fn emitted_entry(bitcode: &[u8], entry: &str, p: &DeviceProfile) -> (TypedModule
         &spec,
         &memory,
         p,
-        (&LowerInputs::new(), WidestPin::Weighed),
+        (&LowerInputs::new(), &BTreeSet::new(), WidestPin::Weighed),
         &mut m,
     )
     .expect("select");
-    let module = emit_module(&spec, &plan, &mut m).expect("emit").module;
+    let mut module = emit_module(&spec, &plan, &mut m).expect("emit").module;
+    module.rederive().expect("the module's records");
     let push = plan.push.push_range.map_or(4, |(_, end)| end as usize);
     (module, push)
 }

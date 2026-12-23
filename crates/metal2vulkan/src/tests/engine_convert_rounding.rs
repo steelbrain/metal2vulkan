@@ -14,6 +14,8 @@
 //!
 //! `llvm-as` assembles the modules; without it the test skips visibly.
 
+use std::collections::BTreeSet;
+
 use crate::air::{self, SpecRequest};
 use crate::device::DeviceProfile;
 use crate::lower::emit::emit_module;
@@ -299,8 +301,16 @@ fn interpret(
     let memory = analyze_memory(&spec, p, &mut m).expect("memory");
     let mut inputs = LowerInputs::new();
     inputs.open_cl_mode = open_cl_mode;
-    let plan = select(&spec, &memory, p, (&inputs, WidestPin::Weighed), &mut m).expect("select");
-    let module = emit_module(&spec, &plan, &mut m).expect("emit").module;
+    let plan = select(
+        &spec,
+        &memory,
+        p,
+        (&inputs, &BTreeSet::new(), WidestPin::Weighed),
+        &mut m,
+    )
+    .expect("select");
+    let mut module = emit_module(&spec, &plan, &mut m).expect("emit").module;
+    module.rederive().expect("the module's records");
     let input: Vec<u8> = operands
         .iter()
         .flat_map(|v| v.to_le_bytes()[..src].to_vec())

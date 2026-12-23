@@ -983,9 +983,7 @@ fn rebuild(
 /// Hold `m`'s `half` values at 16 bits (the module docs), where it computes `half` in 16 bits;
 /// the caller asks only with `shaderFloat16` (`narrow::half_in_16_bits`): on a driver
 /// that folds the conversion's round trip (NVIDIA's) a narrowing a held value reads at 16 bits is
-/// no round trip. What no
-/// instruction reads afterwards leaves the module, and its interface and requirements are derived
-/// again.
+/// no round trip. What no instruction reads afterwards leaves the module.
 pub fn hold(m: &mut TypedModule, meter: &mut Meter) -> Result<Held, Error> {
     if !crate::lower::arith::narrow::computes_in_16_bits(m) {
         return Ok(Held::default());

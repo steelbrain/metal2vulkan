@@ -285,6 +285,7 @@ fn build_batch(graphs: &[TestCfg]) -> Batch {
     let before = b.finalize().unwrap();
     let mut after = before.clone();
     let report = promote_single_store(&mut after, &mut m).unwrap();
+    after.rederive().unwrap();
     assert_eq!(m.ledger(), 0, "P8/P9 left ledger bytes behind");
     Batch {
         before,

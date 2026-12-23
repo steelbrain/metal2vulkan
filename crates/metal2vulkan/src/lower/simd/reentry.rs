@@ -46,7 +46,7 @@ pub fn settle(simd: &SimdPlan, module: &mut TypedModule) -> BResult<Reconvergenc
                 ReconvergenceMode::UniformControlFlow => Some(ExecMode::SubgroupUniformControlFlow),
             };
             if let Some(mode) = mode {
-                module.declare_modes(&[mode])?;
+                module.declare_modes(&[mode]);
             }
             implementation_defined
         }

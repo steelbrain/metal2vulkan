@@ -357,6 +357,7 @@ fn kernel_defs(
         if let Err(e) = crate::spirv::dead::remove_dead_keeping(&mut m, &offers, &mut meter) {
             panic!("remove_dead_keeping: {e:?}");
         }
+        m.rederive()?;
     }
     Ok(m)
 }

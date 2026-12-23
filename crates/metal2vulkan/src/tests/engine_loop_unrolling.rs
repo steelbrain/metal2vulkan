@@ -8,6 +8,8 @@
 //! Each kernel sums the buffer's first four words (1 to 4) into its first. `llvm-as` assembles the
 //! module; without it each test skips visibly.
 
+use std::collections::BTreeSet;
+
 use crate::air::{self, SpecRequest};
 use crate::device::DeviceProfile;
 use crate::lower::emit::emit_module;
@@ -123,11 +125,12 @@ fn interpret(bitcode: &[u8], entry: &str, p: &DeviceProfile) -> u32 {
         &spec,
         &memory,
         p,
-        (&LowerInputs::new(), WidestPin::Weighed),
+        (&LowerInputs::new(), &BTreeSet::new(), WidestPin::Weighed),
         &mut m,
     )
     .expect("select");
-    let module = emit_module(&spec, &plan, &mut m).expect("emit").module;
+    let mut module = emit_module(&spec, &plan, &mut m).expect("emit").module;
+    module.rederive().expect("the module's records");
     let bytes = [1u32, 2, 3, 4]
         .iter()
         .flat_map(|w| w.to_le_bytes())

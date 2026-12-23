@@ -416,6 +416,7 @@ fn typed_module_of(
     crate::spirv::roll::roll_entry(&mut module, m)?;
     crate::spirv::hoist::hoist_uniform_loads(&mut module, m)?;
     crate::spirv::carry::end_dead_carries(&mut module, m)?;
+    module.rederive()?;
     crate::spirv::verify::verify(&module, p, m)?;
     Ok((plan, module))
 }

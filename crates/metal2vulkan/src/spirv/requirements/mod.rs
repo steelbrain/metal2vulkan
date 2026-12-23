@@ -174,9 +174,17 @@ pub(crate) fn reachable_functions(m: &ModuleView<'_>) -> BResult<Vec<bool>> {
     Ok(seen)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests only: the times this thread has derived a module's interface, with its requirements.
+    pub(crate) static DERIVED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// The entry point's interface: every module-scope variable referenced by a function of the
 /// entry's static call tree, in declaration (global id) order, each once (SPIR-V 1.4+).
 pub fn interface(m: &ModuleView<'_>) -> BResult<Vec<GlobalId>> {
+    #[cfg(test)]
+    DERIVED.set(DERIVED.get() + 1);
     let reachable = reachable_functions(m)?;
     let mut used = vec![false; m.globals.len()];
     for (fi, f) in m.functions.iter().enumerate() {
