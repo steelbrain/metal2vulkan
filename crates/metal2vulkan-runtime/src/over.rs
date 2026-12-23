@@ -1228,6 +1228,18 @@ impl ManagedOvers {
         }
     }
 
+    /// Whether texture `texture` owes a copy in that a capture of `ranges`, committed before the
+    /// command buffer numbered `number` that uses the texture, does not make: the texture was
+    /// made after it, and its range meets one of them.
+    pub(crate) fn owes_past(&self, texture: u32, number: u64, ranges: &[(u64, u64)]) -> bool {
+        lock(&self.entries).iter().any(|entry| {
+            entry.of(texture)
+                && entry.into
+                && entry.captured.is_none_or(|at| at > number)
+                && meets_any(ranges, entry.copy.range)
+        })
+    }
+
     /// The copy in texture `texture` owes, taken, for the upload that leads the submission of a
     /// command buffer numbered `number` that reads it, as that submission goes: after the copies
     /// back owed by submitted writes of textures whose ranges meet its, its own among them, into

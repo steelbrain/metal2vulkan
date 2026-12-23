@@ -934,11 +934,11 @@ struct Batch {
     starts: Vec<usize>,
     leads: Vec<u64>,
     /// It holds no segment: it goes ahead of its lead, its queue's head, with the first of the
-    /// copy-ins that one takes, of [`COPY_RUN`] bytes at most.
+    /// copy-ins that one takes, of [`COPY_RUN`] bytes at most ([`WorkState::step`]).
     pieces: bool,
-    /// It takes a piece of a capture cut (`crate::capture`): it goes with room alone, though a host
-    /// wait is to come for a command buffer of it, as the completions of the pieces ahead of it
-    /// send it, and it cannot run before them.
+    /// It takes a piece of a capture cut, or holds no segment (`crate::capture`): it goes with room
+    /// alone, though a host wait is to come for a command buffer of it, as the completions of the
+    /// pieces ahead of it send it, and it cannot run before them.
     by_room: bool,
     /// The copy-ins it took, which it keeps until it retires (`crate::capture`).
     copy_ins: Vec<CopyIn>,
@@ -3050,10 +3050,12 @@ impl WorkState {
             return Step::Goes(other);
         }
         // One that takes copy-ins of more than a piece has the first of them go ahead of it, a group
-        // of their own, behind the group held (`crate::capture`).
+        // of their own, behind the group held (`crate::capture`). So does one that uses a texture
+        // made over a copy-in's buffer since its capture: the texture's copy in follows them.
         let fifo = &mut self.fifos[index];
         if let Some(head) = fifo.head().filter(|head| head.next == 0) {
-            if copied(&self.changes.captured, fifo, head) > COPY_RUN {
+            let bytes = copied(&self.changes.captured, fifo, head);
+            if bytes > COPY_RUN || owes_past(&self.changes.captured, head) {
                 if fifo.group.is_some() {
                     return Step::Goes(index);
                 }
@@ -3061,7 +3063,7 @@ impl WorkState {
                     first: fifo.entries.front().map_or(0, |entry| entry.place),
                     pieces: true,
                     by_room: true,
-                    run: GROUP_RUN,
+                    run: copied_run(bytes.min(COPY_RUN)),
                     leads: vec![head.seq],
                     starts: vec![0],
                     ..Batch::default()
@@ -3687,6 +3689,18 @@ fn names(pending: &Pending) -> impl Fn(&CopyIn) -> bool + '_ {
 /// Whether `pending` takes a piece of a capture cut ([`Captured::takes_piece`]).
 fn takes_piece(captured: &Captured, pending: &Pending) -> bool {
     !captured.is_empty() && captured.takes_piece(pending.seq, names(pending))
+}
+
+/// Whether a texture over a Managed buffer that `pending` uses was made since the capture of a
+/// copy-in it takes ([`Captured::owes_past`]).
+fn owes_past(captured: &Captured, pending: &Pending) -> bool {
+    let used = &pending.gpu.managed_imaged;
+    !used.is_empty()
+        && captured.owes_past(
+            pending.seq,
+            names(pending),
+            used.iter().map(|(texture, _)| texture),
+        )
 }
 
 /// The bytes of the copy-ins that `pending`, at the head of `fifo`, takes ahead of it.

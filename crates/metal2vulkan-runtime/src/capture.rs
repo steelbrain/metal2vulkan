@@ -471,6 +471,32 @@ impl Captured {
     }
 }
 
+impl Captured {
+    /// Whether a texture of `used`, over a Managed buffer in an image of its own, owes a copy in
+    /// that has to follow a copy-in that the command buffer numbered `lead`, which uses it, takes:
+    /// one captured before the texture was made. The upload that leads a submission makes that
+    /// copy, ahead of the copy-ins, so the copy-in goes in a submission before.
+    pub(crate) fn owes_past<'a>(
+        &self,
+        lead: u64,
+        names: impl Fn(&CopyIn) -> bool,
+        used: impl Iterator<Item = &'a Arc<TextureInner>> + Clone,
+    ) -> bool {
+        (self.of(0, lead, names))
+            .flat_map(|waiting| &waiting.copy_in.modified)
+            .any(|modified| {
+                used.clone().any(|texture| {
+                    (texture.managed_over()).is_some_and(|buffer| {
+                        Weak::as_ptr(&modified.buffer) == Arc::as_ptr(buffer)
+                            && modified
+                                .overs
+                                .owes_past(texture.id(), lead, &modified.ranges)
+                    })
+                })
+            })
+    }
+}
+
 impl Modified {
     /// The bytes the copy-in copies, in all.
     pub(crate) fn bytes(&self) -> u64 {
