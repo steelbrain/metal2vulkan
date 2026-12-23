@@ -4682,7 +4682,13 @@ impl RenderCommandEncoder {
             let copied: Vec<Area> = (plan.iter()).filter(left).map(|copy| copy.area).collect();
             let sources = shadow::ranges(&copied);
             let (rendered, rest) = shadow::parted(&sources, s.rendered);
-            if rendered {
+            // Two textures over the very same rows have a shadow each of one image, which moves
+            // once.
+            let moved = |m: &vk::ImageMemoryBarrier2<'_>| {
+                let at = m.subresource_range;
+                m.image == s.image && (at.base_mip_level, at.base_array_layer) == s.rendered
+            };
+            if rendered && !away.iter().any(moved) {
                 if !self.begun {
                     loaded |= s.load_clears;
                     leaving.push((away.len(), back.len(), s));
