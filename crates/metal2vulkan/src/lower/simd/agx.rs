@@ -274,6 +274,7 @@ fn select_emask(
         path,
     };
     let end = copy::endpoint(cx, ptr, !load, m)?;
+    copy::note_displaced(cx, &end, &leaf, (true, !load))?;
     Ok(AgxStrategy::Emask(Emask {
         end,
         value: value.map(|v| value_id(cx, v)).transpose()?,

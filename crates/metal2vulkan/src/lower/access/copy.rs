@@ -365,7 +365,8 @@ pub fn arg_align(call: &crate::air::ir::Call, i: usize) -> u64 {
 }
 
 /// Resolve pointer `v` as a memory intrinsic's endpoint, written when `write`. The simd family
-/// reaches the lanes of an AGX emask access through the same endpoints.
+/// reaches the cells of a matrix block and the lanes of an AGX emask access through the same
+/// endpoints. The caller notes what it accesses from it ([`note_displaced`]).
 pub fn endpoint(
     cx: &mut SelectCx<'_>,
     v: Value,
@@ -410,9 +411,8 @@ pub fn endpoint(
     // A source may also point into the constant blob (its `BLOB_ROOT` candidate); the blob is
     // constant, so a destination may not. The targets are placed as a load's or a store's are.
     let (targets, null, blob) = super::blob_roots(cx, v, write, m)?;
-    // A copy's chunks take their own leaves when it is emitted, words among them. A chunk's
-    // offset is the endpoint's plus a constant where the copy is unrolled; a looping copy's
-    // chunks are noted apart (`select`).
+    // The accesses take their own leaves and displacements when they are emitted, words among
+    // them: the caller notes them ([`note_displaced`]).
     let at = super::constant_offset(cx, v);
     super::place_targets(cx, &targets, (write, at, false), 4)?;
     Ok(Endpoint::Buffer(Access {
@@ -426,6 +426,33 @@ pub fn endpoint(
         blob,
         speculative: false,
     }))
+}
+
+/// Note the accesses of `leaf` at displacements from endpoint `e`, stores where `write`: the unit
+/// views that hold them, and where the displacements are not translation-time constants (`fixed`),
+/// that each buffer slot is reached at such an offset. [`endpoint`] knows the pointer's own offset
+/// alone, and one that is constant leaves its slot unchecked.
+pub fn note_displaced(
+    cx: &mut SelectCx<'_>,
+    e: &Endpoint,
+    leaf: &Leaf,
+    (fixed, write): (bool, bool),
+) -> Result<(), Error> {
+    let Endpoint::Buffer(a) = e else {
+        return Ok(());
+    };
+    super::note_units(cx, &a.targets, leaf, write)?;
+    if fixed {
+        return Ok(());
+    }
+    for t in &a.targets {
+        if let Some(plan) = cx.memory.slots.get(t.slot) {
+            let slot = plan.slot;
+            super::note_variable(cx, slot, false, !write);
+            super::note_indexed(cx, slot);
+        }
+    }
+    Ok(())
 }
 
 /// A memory intrinsic's endpoint `v`: a wide pointer's allocation, else [`endpoint`]'s.
@@ -581,28 +608,15 @@ pub fn select(
         Length::Const { tail, .. } => tail > 0,
         Length::Dynamic { .. } => unit > 1,
     };
+    // A copy that loops reaches its buffers at offsets that are not translation-time constants.
+    let buffered = matches!(length, Length::Const { count, .. } if count <= unroll_units(unit));
     for leaf in [Some(unit_leaf(unit)), tail.then(|| unit_leaf(1))]
         .into_iter()
         .flatten()
     {
         for (e, write) in [(Some(&dst), true), (from.as_ref(), false)] {
-            if let Some(Endpoint::Buffer(a)) = e {
-                super::note_units(cx, &a.targets, &leaf, write)?;
-            }
-        }
-    }
-    let buffered = matches!(length, Length::Const { count, .. } if count <= unroll_units(unit));
-    // A copy that loops reaches its buffers at offsets that are not translation-time constants.
-    if !buffered {
-        for (e, write) in [(Some(&dst), true), (from.as_ref(), false)] {
-            if let Some(Endpoint::Buffer(a)) = e {
-                for t in &a.targets {
-                    if let Some(plan) = cx.memory.slots.get(t.slot) {
-                        let slot = plan.slot;
-                        super::note_variable(cx, slot, false, !write);
-                        super::note_indexed(cx, slot);
-                    }
-                }
+            if let Some(e) = e {
+                note_displaced(cx, e, &leaf, (buffered, write))?;
             }
         }
     }

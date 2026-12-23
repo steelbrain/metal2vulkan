@@ -517,6 +517,8 @@ fn select_block(
         },
     };
     let end = copy::endpoint(cx, ptr, stored.is_some(), meter)?;
+    // Each lane reaches cells of its own.
+    copy::note_displaced(cx, &end, &leaf, (false, stored.is_some()))?;
     Ok(Block {
         end,
         value: stored.map(|v| value_id(cx, v)).transpose()?,

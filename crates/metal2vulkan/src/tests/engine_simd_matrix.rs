@@ -17,7 +17,8 @@
 //!   diagonal matrices;
 //! - blocks whose leading dimension and origin are runtime values, a block and plain accesses at
 //!   constant `getelementptr`s into a threadgroup array, and the memory facts of block accesses: a
-//!   block load reads and a block store writes exactly the hull of its cells.
+//!   block load reads and a block store writes exactly the hull of its cells; and a block at its
+//!   buffer's first byte, whose cells past the buffer's end read zero and are not written.
 //!
 //! The data are small integers (or 8-bit floats that are multiples of 1/4 no larger than 4), so
 //! every product and sum is exact and the expectations do not depend on the accumulation's
@@ -47,6 +48,9 @@ use crate::pipeline::testing::{
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::committed_profiles;
+
+use super::engine_identity_contain::accesses;
+use super::engine_word_phases::ZERO_UNMAPPED;
 
 const ENTRIES: [&str; 3] = [
     "matrix_thread_elements",
@@ -134,13 +138,25 @@ fn bounded(start: i64, len: u64) -> Window {
 }
 
 /// Buffers `bufs` (bound at slots 0..) after one workgroup of `local` threads ran `m`, identical
-/// in both scheduling orders.
+/// in both scheduling orders. No access may leave its buffer.
 fn run_all(
     plan: &Plan,
     m: &TypedModule,
     local: u32,
     lanes: SubgroupSize,
     bufs: &[Vec<u8>],
+) -> Vec<Vec<u8>> {
+    run_with(plan, m, (local, lanes), bufs, &[])
+}
+
+/// [`run_all`] of `local` threads on `lanes` lanes with the zero range `zeros`, which a load outside
+/// its buffer reads, mapped at the address the tests push for it.
+fn run_with(
+    plan: &Plan,
+    m: &TypedModule,
+    (local, lanes): (u32, SubgroupSize),
+    bufs: &[Vec<u8>],
+    zeros: &[u8],
 ) -> Vec<Vec<u8>> {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([local, 1, 1]));
@@ -162,7 +178,14 @@ fn run_all(
         push,
         spec,
     };
-    let res = super::identity_harness::bind(m, res, &BTreeMap::new());
+    let mut res = super::identity_harness::bind(m, res, &BTreeMap::new());
+    if !zeros.is_empty() {
+        res.buffers.push(Buffer {
+            slot: None,
+            address: Some(ZERO_UNMAPPED),
+            bytes: zeros.to_vec(),
+        });
+    }
     let mut outs = Vec::new();
     for order in [Order::Forward, Order::Reverse] {
         let cfg = Config {
@@ -835,6 +858,67 @@ fn runtime_descriptors_address_the_formula_cells() {
             assert_eq!(read_f32(&out[1]), want, "local {l}");
         }
     }
+}
+
+/// `b0`'s block at leading dimension 16 is stored at the same place of `b1`, each buffer reached
+/// at its argument itself, so no pointer's offset varies and each lane's cells alone do.
+fn block_at_arguments_kernel(name: &str) -> String {
+    let at = "<2 x i64> <i64 8, i64 8>, <2 x i64> <i64 1, i64 16>, <2 x i64> zeroinitializer";
+    let body = format!(
+        "  %a = tail call <64 x float> @{LOAD1}(ptr addrspace(1) %b0, {at})\n  \
+         tail call void @{STORE1}(<64 x float> %a, ptr addrspace(1) %b1, {at})\n"
+    );
+    kernel(name, 2, &body, &block_decls())
+}
+
+/// A block's cells are checked against their buffer where its pointer is the argument itself: on
+/// a device-address slot each load reads through an address the check selects and each store
+/// stands in the check's true arm, so the cells past the end of a buffer that ends inside its
+/// block read zero and are not written. Without the check each lane reached a raw device address
+/// there.
+#[test]
+fn a_block_at_a_buffer_s_start_is_checked_against_its_end() {
+    let name = "block_at_arguments";
+    let Some(bc) = assemble_text(name, &block_at_arguments_kernel(name)) else {
+        return;
+    };
+    // Row `r` of the block starts at element `16 r`: 68 elements end inside row 4, 100 inside
+    // row 6.
+    let (loaded, stored) = (68, 100);
+    let input = ints(loaded, 5);
+    let sentinel = f64::from(f32::from_bits(0x7F7F_7F7F));
+    let mut want = vec![sentinel; stored];
+    for at in (0..8).flat_map(|r| (0..8).map(move |c| 16 * r + c)) {
+        if let Some(cell) = want.get_mut(at) {
+            *cell = input.get(at).copied().unwrap_or(0.0);
+        }
+    }
+    let mut ran = 0;
+    for (p, tier, lanes, locals) in tiers() {
+        if p.binds_kernel_buffers() {
+            continue;
+        }
+        let what = format!("the {tier:?} tier");
+        let (plan, module) = typed_module(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+        let ([selected, plain], [guarded, bare]) = accesses(&words);
+        assert!(
+            selected >= 2 && guarded >= 2,
+            "{what}: {selected} loads, {guarded} stores"
+        );
+        assert_eq!((plain, bare), (0, 0), "{what}: unchecked loads and stores");
+        let bufs = [f32s(&input), vec![0x7F; 4 * stored]];
+        for &l in locals {
+            let out = run_with(&plan, &module, (l, lanes), &bufs, &[0; 64]);
+            assert_eq!(read_f32(&out[1]), want, "{what}, local {l}");
+            ran += 1;
+        }
+    }
+    assert!(
+        ran > 0,
+        "no profile reaches its slots at their device addresses"
+    );
 }
 
 /// Constant `getelementptr`s with a nonzero offset into a threadgroup array address the arena at
