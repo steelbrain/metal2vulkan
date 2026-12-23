@@ -1,0 +1,2085 @@
+{
+  "format": 1,
+  "case": "layered-read-whole-images",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "layer_reads/layer_reads.ll",
+      "entry": "lrd_vertex",
+      "source_sha256": "c59e9aaff16ffe2b8d5f8e02b73dbaf3c9b0b6eea677ebcc76db1683510e6c75"
+    },
+    {
+      "fixture": "layer_reads/layer_reads.air.ll",
+      "entry": "lrd_vertex",
+      "source_sha256": "8e4a2c0c997da2b68770cf53c5cd2b0786e62c57877bdfcea8cf9173b80372da"
+    },
+    {
+      "fixture": "layer_reads/layer_reads.ll",
+      "entry": "lrd_array",
+      "source_sha256": "c59e9aaff16ffe2b8d5f8e02b73dbaf3c9b0b6eea677ebcc76db1683510e6c75"
+    },
+    {
+      "fixture": "layer_reads/layer_reads.air.ll",
+      "entry": "lrd_array",
+      "source_sha256": "8e4a2c0c997da2b68770cf53c5cd2b0786e62c57877bdfcea8cf9173b80372da"
+    },
+    {
+      "fixture": "layer_reads/layer_reads.ll",
+      "entry": "lrd_cube",
+      "source_sha256": "c59e9aaff16ffe2b8d5f8e02b73dbaf3c9b0b6eea677ebcc76db1683510e6c75"
+    },
+    {
+      "fixture": "layer_reads/layer_reads.air.ll",
+      "entry": "lrd_cube",
+      "source_sha256": "8e4a2c0c997da2b68770cf53c5cd2b0786e62c57877bdfcea8cf9173b80372da"
+    },
+    {
+      "fixture": "layer_reads/layer_reads.ll",
+      "entry": "lrd_volume",
+      "source_sha256": "c59e9aaff16ffe2b8d5f8e02b73dbaf3c9b0b6eea677ebcc76db1683510e6c75"
+    },
+    {
+      "fixture": "layer_reads/layer_reads.air.ll",
+      "entry": "lrd_volume",
+      "source_sha256": "8e4a2c0c997da2b68770cf53c5cd2b0786e62c57877bdfcea8cf9173b80372da"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "c59e9aaff16ffe2b8d5f8e02b73dbaf3c9b0b6eea677ebcc76db1683510e6c75"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8e4a2c0c997da2b68770cf53c5cd2b0786e62c57877bdfcea8cf9173b80372da"
+                        }
+                      }
+                    },
+                    {
+                      "name": "whole-array/plane-1-into-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "eefb0f4b4968d164f05c6c9f4a592dc439b00c56b46144d8a4a8dc55b1fe56bd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "whole-array/plane-0-into-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fe1ba7ea2b27ea836acb6513dc29d44e54d82b33988adc690a9b6d4a93d5eb5b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "whole-array/plane-1-into-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8021278012d4bd5eba0a0297edf0884bd2ae7bbc4a58c62f04cade29f77a4543"
+                        }
+                      }
+                    },
+                    {
+                      "name": "whole-cube/plane-1-into-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b7ca6f61d95c4bc8f3fa53e56c5b717238a6900c1b06807c4e584c070cc92bb8"
+                        }
+                      }
+                    },
+                    {
+                      "name": "whole-cube/plane-0-into-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "620b85aacbd0330b7ae392ee4c38c730e64c8528ce77c88ecd6c64d4033705fd"
+                        }
+                      }
+                    },
+                    {
+                      "name": "whole-cube/plane-1-into-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3865c04d22f017f66c80b795d105a0aa0d9256b2f7d5b039d6518a218c177111"
+                        }
+                      }
+                    },
+                    {
+                      "name": "whole-volume/plane-1-into-0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "0f4efb709d4dd4914b6db43447f7cb23c4f20ea5947c7c7c80ef4d3ffbf9870d"
+                        }
+                      }
+                    },
+                    {
+                      "name": "whole-volume/plane-0-into-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e959aeffcc01a4b142d1d77498628b0956cf3a8ed17d1c7afcfffb3fc2bfa707"
+                        }
+                      }
+                    },
+                    {
+                      "name": "whole-volume/plane-1-into-1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "939acde93a68ce94515000cb647e4089e122313f6cf03a873fa69b73e09cc59f"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-array/plane-1-into-0/target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-array/plane-1-into-0/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-array/plane-1-into-0/buffer/words",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-array/plane-1-into-0/buffer/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-array/plane-1-into-0/render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-array/plane-1-into-0/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-array/plane-1-into-0/planes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "plane-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "MIHB/zCBwf8wgcH/MIHB/xCAwP8QgMD/EIDA/xCAwP8wgcH/MIHB/zCBwf8wgcH/EIDA/xCAwP8QgMD/EIDA/zCBwf8wgcH/MIHB/zCBwf8QgMD/EIDA/xCAwP8QgMD/MIHB/zCBwf8wgcH/MIHB/xCAwP8QgMD/EIDA/xCAwP8wgcH/MIHB/zCBwf8wgcH/EIDA/xCAwP8QgMD/EIDA/zCBwf8wgcH/MIHB/zCBwf8QgMD/EIDA/xCAwP8QgMD/MIHB/zCBwf8wgcH/MIHB/xCAwP8QgMD/EIDA/xCAwP8wgcH/MIHB/zCBwf8wgcH/EIDA/xCAwP8QgMD/EIDA/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "plane-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 1,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "plane-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 2,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "whole-array/plane-0-into-1/target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-array/plane-0-into-1/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-array/plane-0-into-1/buffer/words",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-array/plane-0-into-1/buffer/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-array/plane-0-into-1/render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-array/plane-0-into-1/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-array/plane-0-into-1/planes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "plane-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "plane-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "EIDA/xCAwP8QgMD/EIDA/zCBwf8wgcH/MIHB/zCBwf8QgMD/EIDA/xCAwP8QgMD/MIHB/zCBwf8wgcH/MIHB/xCAwP8QgMD/EIDA/xCAwP8wgcH/MIHB/zCBwf8wgcH/EIDA/xCAwP8QgMD/EIDA/zCBwf8wgcH/MIHB/zCBwf8QgMD/EIDA/xCAwP8QgMD/MIHB/zCBwf8wgcH/MIHB/xCAwP8QgMD/EIDA/xCAwP8wgcH/MIHB/zCBwf8wgcH/EIDA/xCAwP8QgMD/EIDA/zCBwf8wgcH/MIHB/zCBwf8QgMD/EIDA/xCAwP8QgMD/MIHB/zCBwf8wgcH/MIHB/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 1,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "plane-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 2,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "whole-array/plane-1-into-1/target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-array/plane-1-into-1/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-array/plane-1-into-1/buffer/words",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-array/plane-1-into-1/buffer/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-array/plane-1-into-1/render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-array/plane-1-into-1/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-array/plane-1-into-1/planes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "plane-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "plane-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 1,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "plane-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 2,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "whole-cube/plane-1-into-0/target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-cube/plane-1-into-0/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-cube/plane-1-into-0/buffer/words",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-cube/plane-1-into-0/buffer/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-cube/plane-1-into-0/render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-cube/plane-1-into-0/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-cube/plane-1-into-0/planes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "plane-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "MIHB/zCBwf8wgcH/MIHB/xCAwP8QgMD/EIDA/xCAwP8wgcH/MIHB/zCBwf8wgcH/EIDA/xCAwP8QgMD/EIDA/zCBwf8wgcH/MIHB/zCBwf8QgMD/EIDA/xCAwP8QgMD/MIHB/zCBwf8wgcH/MIHB/xCAwP8QgMD/EIDA/xCAwP8wgcH/MIHB/zCBwf8wgcH/EIDA/xCAwP8QgMD/EIDA/zCBwf8wgcH/MIHB/zCBwf8QgMD/EIDA/xCAwP8QgMD/MIHB/zCBwf8wgcH/MIHB/xCAwP8QgMD/EIDA/xCAwP8wgcH/MIHB/zCBwf8wgcH/EIDA/xCAwP8QgMD/EIDA/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "plane-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 1,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "plane-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 2,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "whole-cube/plane-0-into-1/target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-cube/plane-0-into-1/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-cube/plane-0-into-1/buffer/words",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-cube/plane-0-into-1/buffer/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-cube/plane-0-into-1/render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-cube/plane-0-into-1/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-cube/plane-0-into-1/planes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "plane-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "plane-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "EIDA/xCAwP8QgMD/EIDA/zCBwf8wgcH/MIHB/zCBwf8QgMD/EIDA/xCAwP8QgMD/MIHB/zCBwf8wgcH/MIHB/xCAwP8QgMD/EIDA/xCAwP8wgcH/MIHB/zCBwf8wgcH/EIDA/xCAwP8QgMD/EIDA/zCBwf8wgcH/MIHB/zCBwf8QgMD/EIDA/xCAwP8QgMD/MIHB/zCBwf8wgcH/MIHB/xCAwP8QgMD/EIDA/xCAwP8wgcH/MIHB/zCBwf8wgcH/EIDA/xCAwP8QgMD/EIDA/zCBwf8wgcH/MIHB/zCBwf8QgMD/EIDA/xCAwP8QgMD/MIHB/zCBwf8wgcH/MIHB/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 1,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "plane-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 2,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "whole-cube/plane-1-into-1/target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-cube/plane-1-into-1/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-cube/plane-1-into-1/buffer/words",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-cube/plane-1-into-1/buffer/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-cube/plane-1-into-1/render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-cube/plane-1-into-1/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-cube/plane-1-into-1/planes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "plane-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "plane-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 1,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "plane-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 2,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "whole-volume/plane-1-into-0/target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-volume/plane-1-into-0/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-volume/plane-1-into-0/buffer/words",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-volume/plane-1-into-0/buffer/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-volume/plane-1-into-0/render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-volume/plane-1-into-0/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-volume/plane-1-into-0/planes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "plane-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "MIHB/zCBwf8wgcH/MIHB/xCAwP8QgMD/EIDA/xCAwP8wgcH/MIHB/zCBwf8wgcH/EIDA/xCAwP8QgMD/EIDA/zCBwf8wgcH/MIHB/zCBwf8QgMD/EIDA/xCAwP8QgMD/MIHB/zCBwf8wgcH/MIHB/xCAwP8QgMD/EIDA/xCAwP8wgcH/MIHB/zCBwf8wgcH/EIDA/xCAwP8QgMD/EIDA/zCBwf8wgcH/MIHB/zCBwf8QgMD/EIDA/xCAwP8QgMD/MIHB/zCBwf8wgcH/MIHB/xCAwP8QgMD/EIDA/xCAwP8wgcH/MIHB/zCBwf8wgcH/EIDA/xCAwP8QgMD/EIDA/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "plane-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  1
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "plane-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  2
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "whole-volume/plane-0-into-1/target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-volume/plane-0-into-1/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-volume/plane-0-into-1/buffer/words",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-volume/plane-0-into-1/buffer/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-volume/plane-0-into-1/render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-volume/plane-0-into-1/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-volume/plane-0-into-1/planes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "plane-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "plane-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "EIDA/xCAwP8QgMD/EIDA/zCBwf8wgcH/MIHB/zCBwf8QgMD/EIDA/xCAwP8QgMD/MIHB/zCBwf8wgcH/MIHB/xCAwP8QgMD/EIDA/xCAwP8wgcH/MIHB/zCBwf8wgcH/EIDA/xCAwP8QgMD/EIDA/zCBwf8wgcH/MIHB/zCBwf8QgMD/EIDA/xCAwP8QgMD/MIHB/zCBwf8wgcH/MIHB/xCAwP8QgMD/EIDA/xCAwP8wgcH/MIHB/zCBwf8wgcH/EIDA/xCAwP8QgMD/EIDA/zCBwf8wgcH/MIHB/zCBwf8QgMD/EIDA/xCAwP8QgMD/MIHB/zCBwf8wgcH/MIHB/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  1
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "plane-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  2
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "whole-volume/plane-1-into-1/target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-volume/plane-1-into-1/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-volume/plane-1-into-1/buffer/words",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-volume/plane-1-into-1/buffer/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-volume/plane-1-into-1/render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-volume/plane-1-into-1/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "whole-volume/plane-1-into-1/planes",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "plane-0",
+                      "observed": {
+                        "value": {
+                          "bytes": "EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/xCAwP8QgMD/EIDA/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "plane-1",
+                      "observed": {
+                        "value": {
+                          "bytes": "MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/zCBwf8wgcH/MIHB/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  1
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "plane-2",
+                      "observed": {
+                        "value": {
+                          "bytes": "UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/1CCwv9QgsL/UILC/w=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  2
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": {
+        "stopped": {
+          "call": "render",
+          "message": "Fragment Function(lrd_array): uses Texture binding at index 0 for t[0] which is also a color attachment at index 0. This may be a conflict as the color attachment's storeAction == MTLStoreActionStore and writeMask != MTLColorWriteMaskNone."
+        }
+      }
+    }
+  ],
+  "times": [
+    {
+      "venue": "native Metal",
+      "chip": "apple-m3-max",
+      "os_build": "26A434",
+      "rounds": 8,
+      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 14.28",
+      "instrument": 346,
+      "times": {
+        "case": "layered-read-whole-images",
+        "calls": 55,
+        "in_calls": 88469585,
+        "on_cpu": 4656664,
+        "blocked": 83682708,
+        "elsewhere": 9857500,
+        "spend": 98193210,
+        "spend_least": 94173753,
+        "spend_most": 107092165,
+        "per_call": [
+          {
+            "call": "buffer",
+            "least_calls": 9,
+            "most_calls": 9,
+            "wall": 10375,
+            "on_cpu": 10666,
+            "blocked": 0,
+            "wall_least": 8916,
+            "wall_most": 12458,
+            "wall_total": 121290,
+            "on_cpu_total": 123999,
+            "blocked_total": 0
+          },
+          {
+            "call": "library",
+            "least_calls": 1,
+            "most_calls": 1,
+            "wall": 70271000,
+            "on_cpu": 1514791,
+            "blocked": 69083709,
+            "wall_least": 64206834,
+            "wall_most": 76565708,
+            "wall_total": 70271000,
+            "on_cpu_total": 1514791,
+            "blocked_total": 69083709
+          },
+          {
+            "call": "read_buffer",
+            "least_calls": 9,
+            "most_calls": 9,
+            "wall": 1292,
+            "on_cpu": 1667,
+            "blocked": 0,
+            "wall_least": 1209,
+            "wall_most": 1500,
+            "wall_total": 11959,
+            "on_cpu_total": 14877,
+            "blocked_total": 0
+          },
+          {
+            "call": "render",
+            "least_calls": 9,
+            "most_calls": 9,
+            "wall": 893708,
+            "on_cpu": 133833,
+            "blocked": 764792,
+            "wall_least": 724875,
+            "wall_most": 1023875,
+            "wall_total": 16031624,
+            "on_cpu_total": 1514834,
+            "blocked_total": 14567542
+          },
+          {
+            "call": "render_pipeline",
+            "least_calls": 9,
+            "most_calls": 9,
+            "wall": 44959,
+            "on_cpu": 45500,
+            "blocked": 0,
+            "wall_least": 41916,
+            "wall_most": 64417,
+            "wall_total": 886041,
+            "on_cpu_total": 885085,
+            "blocked_total": 0
+          },
+          {
+            "call": "target",
+            "least_calls": 9,
+            "most_calls": 9,
+            "wall": 43042,
+            "on_cpu": 43458,
+            "blocked": 0,
+            "wall_least": 38584,
+            "wall_most": 49500,
+            "wall_total": 401042,
+            "on_cpu_total": 404083,
+            "blocked_total": 0
+          },
+          {
+            "call": "zeroed_buffer",
+            "least_calls": 9,
+            "most_calls": 9,
+            "wall": 5416,
+            "on_cpu": 5667,
+            "blocked": 0,
+            "wall_least": 5166,
+            "wall_most": 5833,
+            "wall_total": 46791,
+            "on_cpu_total": 49084,
+            "blocked_total": 0
+          }
+        ]
+      }
+    }
+  ]
+}
