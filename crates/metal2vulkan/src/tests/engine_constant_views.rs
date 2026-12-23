@@ -18,6 +18,10 @@
 //!   reads; `cv_select`'s, read at one of two constant indices the thread's
 //!   index selects; and `cv_copy`'s struct, copied whole into threadgroup memory by a copy longer
 //!   than the translator unrolls, so it loops.
+//! - A constant argument whose address a kernel writes into a render command is a uniform view too:
+//!   the command takes the argument's address, which is no access of it. So is `frame` of
+//!   `engine/icb_encodes_read_buffers`, which its kernel also reads at a constant offset, and so are
+//!   `marks` and `frame` of `engine/icb_merged_draws`, which theirs does not read.
 //!
 //! Each module passes L3. `llvm-as` assembles the fixture; without it the tests skip visibly.
 
@@ -40,13 +44,17 @@ use crate::vk;
 const FIXTURE: &str = "constant_views/constant_views.ll";
 
 fn bitcode() -> Option<Vec<u8>> {
-    match llvm_assemble(&fixtures_dir().join(FIXTURE)) {
+    assembled(FIXTURE)
+}
+
+fn assembled(fixture: &str) -> Option<Vec<u8>> {
+    match llvm_assemble(&fixtures_dir().join(fixture)) {
         Ok(b) => Some(b),
         Err(AssembleError::Missing(why)) => {
             eprintln!("SKIPPED: {why}");
             None
         }
-        Err(e) => panic!("{FIXTURE}: {e:?}"),
+        Err(e) => panic!("{fixture}: {e:?}"),
     }
 }
 
@@ -260,5 +268,31 @@ fn a_constant_reference_read_behind_the_bounds_branch_is_a_uniform_view() {
             "{what}: access chains into a uniform view at offsets that are not constants: \
              {dynamic:?}"
         );
+    }
+}
+
+#[test]
+fn a_constant_argument_a_command_names_is_a_uniform_view() {
+    let (Some(read), Some(named)) = (
+        assembled("engine/icb_encodes_read_buffers.ll"),
+        assembled("engine/icb_merged_draws.ll"),
+    ) else {
+        return;
+    };
+    let kernels: [(_, _, u32, &[u32]); 2] = [
+        (&read, "icb_reads_drawn_buffers", 4, &[1]),
+        (&named, "icb_merged_triangles", 5, &[2, 3]),
+    ];
+    for (stem, p) in &uniform_profiles() {
+        for (bc, name, slots, constant) in kernels {
+            let (a, _) = compiled(bc, name, stem, p);
+            let expected = (0..slots)
+                .map(|slot| match constant.contains(&slot) {
+                    true => (slot, vk::DescriptorType::UNIFORM_BUFFER),
+                    false => (slot, vk::DescriptorType::STORAGE_BUFFER),
+                })
+                .collect();
+            assert_eq!(views(&a), expected, "{name} on {stem}: the views");
+        }
     }
 }
