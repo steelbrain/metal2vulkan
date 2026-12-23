@@ -3378,23 +3378,31 @@ pub(crate) fn stage(segment: &Segment, seq: u64, watch: &mut Vec<Arc<EventInner>
     staged
 }
 
-/// Ends FIFO entries: a committed one now, one not yet committed at its commit; `error` answers
-/// for each without its own, with its pending part where it is committed.
-fn end(
-    entries: VecDeque<Entry>,
-    error: impl Fn(Option<&Pending>) -> CommandBufferError,
-) -> Vec<Ended> {
+/// Ends what the submit thread holds of a queue as it stops or at a loss, each behind the queue's
+/// submissions in flight, so a queue's command buffers complete in their order: those of the group
+/// held, then its entries, a committed one now and one not yet committed at its commit. `error`
+/// answers for each without its own, with its pending part where it is committed.
+fn end(fifo: Fifo, error: impl Fn(Option<&Pending>) -> CommandBufferError) -> Vec<Ended> {
+    let last = (fifo.in_flight.back()).map_or(0, |&(value, _)| value);
+    let behind = |mut pending: Pending| {
+        pending.value = pending.value.max(last).max(fifo.behind);
+        pending
+    };
     let mut ended = Vec::new();
+    for (cb, pending, own) in fifo.group.into_iter().flat_map(|group| group.finished) {
+        let error = own.unwrap_or_else(|| error(Some(&pending)));
+        ended.push((cb, behind(pending), Some(error)));
+    }
     for Entry {
         cb,
         pending,
         error: own,
         ..
-    } in entries
+    } in fifo.entries
     {
         let error = own.unwrap_or_else(|| error(pending.as_ref()));
         match pending {
-            Some(pending) => ended.push((cb, pending, Some(error))),
+            Some(pending) => ended.push((cb, behind(pending), Some(error))),
             None => cb.end_uncommitted(error),
         }
     }
@@ -3416,23 +3424,11 @@ pub(crate) fn run(core: Arc<Core>) {
             let error = |pending: Option<&Pending>| CommandBufferError::DeviceLost {
                 in_flight: pending.is_some_and(|pending| (1..=submitted).contains(&pending.value)),
             };
-            let mut ended = Vec::new();
-            for fifo in state.fifos.drain(..) {
-                // A group held never reached the GPU: its command buffers end as in flight only
-                // where an earlier segment of theirs did.
-                let first = ended.len();
-                for (cb, pending, own) in fifo.group.into_iter().flat_map(|group| group.finished) {
-                    let error = own.unwrap_or_else(|| error(Some(&pending)));
-                    ended.push((cb, pending, Some(error)));
-                }
-                ended.extend(end(fifo.entries, error));
-                // They retire behind the queue's submissions in flight, as a queue's command
-                // buffers complete in their order.
-                let last = (fifo.in_flight.back()).map_or(0, |&(value, _)| value);
-                for (_, pending, _) in &mut ended[first..] {
-                    pending.value = pending.value.max(last).max(fifo.behind);
-                }
-            }
+            // A group held never reached the GPU: its command buffers end as in flight only where
+            // an earlier segment of theirs did.
+            let ended: Vec<Ended> = (state.fifos.drain(..))
+                .flat_map(|fifo| end(fifo, error))
+                .collect();
             state.count_unsubmitted(&core.counters);
             // Nothing more runs: the textures awaiting their home layout need none.
             let uploads = state.drop_uploads(&core);
@@ -3454,7 +3450,7 @@ pub(crate) fn run(core: Arc<Core>) {
         }
         if stop && state.flush == 0 {
             let ended: Vec<Ended> = (state.fifos.drain(..))
-                .flat_map(|fifo| end(fifo.entries, |_| CommandBufferError::NotRun))
+                .flat_map(|fifo| end(fifo, |_| CommandBufferError::NotRun))
                 .collect();
             state.count_unsubmitted(&core.counters);
             let uploads = state.drop_uploads(&core);

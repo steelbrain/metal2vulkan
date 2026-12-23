@@ -1121,7 +1121,7 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
     } = rounds;
     let mut state = done.lock();
     let mut retire = std::mem::take(&mut state.ended);
-    // Those from here on retire from what was in flight.
+    // Those from here on retire from what was in flight, but at a loss, where that goes first.
     let ended = retire.len();
     // The last completion seen before this round's.
     let last_reached = state.last_reached;
@@ -1156,7 +1156,10 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
                 .filter(|retiree| matches!(retiree.item, Item::Command { .. }))
                 .count();
             state.cbs_in_flight -= commands as u64;
-            retire.extend(state.flight.drain(..idle).map(Retiree::lost));
+            // Ahead of what ended with nothing in flight of its own: one committed since the
+            // submit thread ended its queue's work at the loss knows of none, and its queue's
+            // command buffers before it may be among these.
+            drop(retire.splice(..0, state.flight.drain(..idle).map(Retiree::lost)));
         }
     } else {
         if let (Some(front), Some(back)) = (state.flight.front(), state.flight.back()) {

@@ -24,6 +24,9 @@
 //! - **What a wait returns after.** A wait returns once what the command buffer used went back:
 //!   a run of commit and wait takes one recorder and one timestamp pair, and its gauges hold from
 //!   its 100th wait to its 200th.
+//! - **As the device stops, and at a loss.** What a stop never ran completes after its queue's
+//!   work still on the GPU, and what is committed to a lost device after its queue's submissions
+//!   that were in flight at the loss.
 //! - **The commit.** Metal's `commit` returns at once, and so does the runtime's while other queues
 //!   are in use: no commit of a run's 1,800, less the committing thread's wait for a CPU where the
 //!   kernel counts it, takes [`STALL`] or more.
@@ -34,12 +37,12 @@
 
 use crate::submit::UNSEEN_JOINS;
 use crate::tests::command::on_device::{
-    each_device, finished, stocked, within, BODY_RUN, PATIENCE,
+    each_device, fill, finished, shared_event, stocked, within, Arena, Busy, BODY_RUN, PATIENCE,
 };
 use crate::tests::labels::Label;
 use crate::{
-    host_time, Block, Buffer, CommandBuffer, CommandBufferStatus, CommandQueue, Device, Event,
-    MemoryClass,
+    host_time, Block, Buffer, CommandBuffer, CommandBufferError, CommandBufferStatus, CommandQueue,
+    Device, DeviceLoss, Event, MemoryClass,
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -1013,5 +1016,110 @@ fn every_device_s_commit_and_wait_takes_one_recorder_and_one_pair() {
         );
         drop(held);
         drop((buffer, block, queue, device));
+    });
+}
+
+/// `N` command buffers of `queue`, empty and not committed, each with a completed handler that
+/// sends its place among them to `ran`.
+fn numbered<const N: usize>(queue: &CommandQueue, ran: &mpsc::Sender<usize>) -> [CommandBuffer; N] {
+    std::array::from_fn(|number| {
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        let ran = ran.clone();
+        (command_buffer.add_completed_handler(move |_| {
+            let _ = ran.send(number);
+        }))
+        .expect("a completed handler");
+        command_buffer
+    })
+}
+
+/// A command buffer in flight behind the gate, and one behind it held whole at an event nothing
+/// signals: the device stops, which ends the second `NotRun`. It completes only once the gate opened and
+/// the first completed.
+#[test]
+fn what_a_stop_never_ran_completes_behind_its_queue_s_work_in_flight() {
+    each_device(Label::CompletionStopOrder, |name, _, device| {
+        let mut arena = Arena::new(&device);
+        let target = arena.buffer();
+        let (queue, never) = (queue(&device), shared_event(&device));
+        let core = device.core();
+        let (send, receive) = mpsc::channel();
+        let busy = Busy::new(&device);
+        let [runs, held] = numbered(&queue, &send);
+        fill(&runs, &target, 1);
+        let before = device.counters().metrics().submissions;
+        runs.commit().expect("a commit");
+        within(name, || device.counters().metrics().submissions > before);
+        (held.encode_wait_for_event(never.as_event(), 1)).expect("a wait");
+        fill(&held, &target, 2);
+        held.commit().expect("a commit");
+        std::thread::scope(|scope| {
+            scope.spawn(|| device.quiesce(PATIENCE));
+            within(name, || core.work.lock().submits_no_more());
+            // Time for a thread that would complete it now to do so.
+            std::thread::sleep(Duration::from_millis(100));
+            let ran: Vec<usize> = receive.try_iter().collect();
+            assert!(ran.is_empty(), "{name}: {ran:?} completed behind the gate");
+            busy.open();
+        });
+        finished(name, &runs);
+        finished(name, &held);
+        assert_eq!(
+            (runs.error(), held.error()),
+            (None, Some(CommandBufferError::NotRun)),
+            "{name}"
+        );
+        let ran: Vec<usize> = receive.try_iter().collect();
+        println!("completion order: {name}: as the device stops {ran:?}");
+        assert_eq!(ran, [0, 1], "{name}: the order they completed in");
+        drop((runs, held, busy, never, queue, target, arena, device));
+    });
+}
+
+/// The consumer reports a loss while a second command buffer's `vkQueueSubmit2` has not returned
+/// yet, the first behind the gate: the completion side waits for the device to go idle for the
+/// first alone. A third, committed to the lost device during that wait, once the submit thread
+/// ended its work, completes behind both.
+#[test]
+fn what_is_committed_to_a_lost_device_completes_behind_its_queue_s_last_submission() {
+    each_device(Label::CompletionLossOrder, |name, _, device| {
+        let mut arena = Arena::new(&device);
+        let target = arena.buffer();
+        let queue = queue(&device);
+        let core = device.core();
+        let (send, receive) = mpsc::channel();
+        let busy = Busy::new(&device);
+        let [first, second, third] = numbered(&queue, &send);
+        for command_buffer in [&first, &second, &third] {
+            fill(command_buffer, &target, 1);
+        }
+        let submissions = || device.counters().metrics().submissions;
+        let before = submissions();
+        first.commit().expect("a commit");
+        within(name, || submissions() > before);
+        within(name, || core.done.stall(core).contains("waits on the GPU"));
+        core.late_submits.store(300, Ordering::Relaxed);
+        second.commit().expect("a commit");
+        within(name, || submissions() > before + 1);
+        device.report_loss(DeviceLoss {
+            call: "vkQueuePresentKHR",
+            result: ash::vk::Result::ERROR_DEVICE_LOST,
+            fault: None,
+        });
+        within(name, || core.work.lock().submits_no_more());
+        core.late_submits.store(0, Ordering::Relaxed);
+        third.commit().expect("a commit after the loss");
+        within(name, || {
+            let state = core.done.stall(core);
+            state.contains("among 2 retirees, 1 ended") || state.contains("among 3 retirees")
+        });
+        busy.open();
+        for command_buffer in [&first, &second, &third] {
+            finished(name, command_buffer);
+        }
+        let ran: Vec<usize> = receive.try_iter().collect();
+        println!("completion order: {name}: at a loss {ran:?}");
+        assert_eq!(ran, [0, 1, 2], "{name}: the order they completed in");
+        drop((first, second, third, busy, queue, target, arena, device));
     });
 }
