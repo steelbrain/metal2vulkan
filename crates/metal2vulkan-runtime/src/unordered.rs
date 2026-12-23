@@ -17,8 +17,10 @@
 //! the fragment stages alone, so the rendering's vertex work runs beside the fragments of the
 //! passes before it. The images it names then wait: a stage before the fragments, a kernel or a
 //! copy reads them only behind a barrier of every stage, which names them again. A draw that
-//! needs one says so by its pipeline state (`crate::render::Draws`'s `early`).
+//! needs one says so by its pipeline state (`crate::render::Draws`'s `early`), and [`Early`] says
+//! why.
 
+use crate::counters::Metric;
 use crate::pass::layout_barrier;
 use crate::render_encoder::{InlineBarriers, INLINE_BARRIERS};
 use ash::vk;
@@ -61,6 +63,41 @@ fn attachment_writes(aspects: vk::ImageAspectFlags) -> vk::AccessFlags2 {
             vk::AccessFlags2::COLOR_ATTACHMENT_WRITE
                 | vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE
         }
+    }
+}
+
+/// Why a pass waits for the passes before it with every stage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Early {
+    /// A stage before the fragments of a draw's state uses a texture slot.
+    VertexTexture,
+    /// One writes memory.
+    VertexWrite,
+    /// One reads through something other than its slots.
+    VertexAddress,
+    /// An execution of indirect commands, whose stages are not looked at.
+    Execution,
+    /// The pass's visibility results are copied after it.
+    Visibility,
+    /// The state of the pass's first draw began an earlier pass that came to need it.
+    Remembered,
+    /// The pass's resolves are transfers, with no rendering.
+    Resolve,
+}
+
+impl Early {
+    /// What counts a pass that waits so from its start, `None` for one that begins no rendering
+    /// (`Metrics::renderings_not_begun` counts it).
+    pub(crate) fn metric(self) -> Option<Metric> {
+        Some(match self {
+            Early::VertexTexture => Metric::EarlyPassesVertexTexture,
+            Early::VertexWrite => Metric::EarlyPassesVertexWrite,
+            Early::VertexAddress => Metric::EarlyPassesVertexAddress,
+            Early::Execution => Metric::EarlyPassesExecution,
+            Early::Visibility => Metric::EarlyPassesVisibility,
+            Early::Remembered => Metric::EarlyPassesRemembered,
+            Early::Resolve => return None,
+        })
     }
 }
 

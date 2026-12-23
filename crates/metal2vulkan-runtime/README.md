@@ -8258,7 +8258,9 @@ cache is answered compile-required on both.
   or reads through something other than its slots, where it starts with an execution of indirect
   commands, and where it writes visibility results. A later draw or execution that
   needs it ends the rendering once, for a barrier of every stage; the next pass that starts with the
-  same state waits with every stage from its start, for as long as that state lives.
+  same state waits with every stage from its start, for as long as that state lives. The passes that
+  waited so from their start are counted by cause (`Metrics::early_passes_vertex_texture` and the
+  five after it).
   Without unified image layouts it gains nothing: there the end of each pass moves its images home
   by a barrier that has every stage wait.
   Measured against every stage waiting, in GPU time a frame. On an RX 7900 XTX (RADV, Mesa 26.3.2)

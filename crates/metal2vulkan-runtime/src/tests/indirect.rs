@@ -168,7 +168,7 @@ fn draws(fields: Vec<(DrawPlace, usize, FieldValue)>) -> Draws {
         levels: Vec::new(),
         bindings: Vec::new(),
         strides: false,
-        early: false,
+        early: None,
         reads_unbound: false,
         copies_commands: false,
         handle_float_images: false,

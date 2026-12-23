@@ -3525,6 +3525,21 @@ impl Backend for NewRuntime {
                 metrics.managed_over_release_copies,
             ),
             ("rendering_interrupts", metrics.rendering_interrupts),
+            (
+                "early_passes_vertex_texture",
+                metrics.early_passes_vertex_texture,
+            ),
+            (
+                "early_passes_vertex_write",
+                metrics.early_passes_vertex_write,
+            ),
+            (
+                "early_passes_vertex_address",
+                metrics.early_passes_vertex_address,
+            ),
+            ("early_passes_execution", metrics.early_passes_execution),
+            ("early_passes_visibility", metrics.early_passes_visibility),
+            ("early_passes_remembered", metrics.early_passes_remembered),
             ("resolves", metrics.resolves),
             (
                 "renderings_before_first_draw",

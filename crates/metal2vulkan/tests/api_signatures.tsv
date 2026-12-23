@@ -1654,6 +1654,12 @@ field	metal2vulkan-runtime::Metrics.dispatch_pass_end_barriers	pub dispatch_pass
 field	metal2vulkan-runtime::Metrics.dispatch_unbound_barriers	pub dispatch_unbound_barriers: u64
 field	metal2vulkan-runtime::Metrics.dispatch_write_after_read_barriers	pub dispatch_write_after_read_barriers: u64
 field	metal2vulkan-runtime::Metrics.dispatches_without_effects	pub dispatches_without_effects: u64
+field	metal2vulkan-runtime::Metrics.early_passes_execution	pub early_passes_execution: u64
+field	metal2vulkan-runtime::Metrics.early_passes_remembered	pub early_passes_remembered: u64
+field	metal2vulkan-runtime::Metrics.early_passes_vertex_address	pub early_passes_vertex_address: u64
+field	metal2vulkan-runtime::Metrics.early_passes_vertex_texture	pub early_passes_vertex_texture: u64
+field	metal2vulkan-runtime::Metrics.early_passes_vertex_write	pub early_passes_vertex_write: u64
+field	metal2vulkan-runtime::Metrics.early_passes_visibility	pub early_passes_visibility: u64
 field	metal2vulkan-runtime::Metrics.emulated_simdgroup_dispatches	pub emulated_simdgroup_dispatches: u64
 field	metal2vulkan-runtime::Metrics.event_holds	pub event_holds: [u64; STAGE_BUCKETS]
 field	metal2vulkan-runtime::Metrics.exported_blocks_addressed	pub exported_blocks_addressed: u64

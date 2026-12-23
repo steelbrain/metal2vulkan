@@ -191,7 +191,7 @@ use crate::ring::Placed;
 use crate::sampler::SamplerState;
 use crate::shadow::{self, Area, Copied, Held, Planned};
 use crate::texture::{live_padded_plane, TexelBytes, Texture, TextureInner, TextureObject};
-use crate::unordered::Unordered;
+use crate::unordered::{Early, Unordered};
 use crate::visibility::Results;
 use ash::vk;
 use metal2vulkan::bind::{alpha_test_code, tessellation_factor_scale};
@@ -1505,11 +1505,11 @@ pub struct RenderCommandEncoder {
     begun: bool,
     /// The pass's first barrier is still to come ([`flush_away`](Self::flush_away)).
     away_deferred: bool,
-    /// The pass's barriers from here on are of every stage: the state of a draw so far needs them
+    /// Why the pass's barriers from here on are of every stage: the state of a draw so far needs them
     /// (`Draws::early`), or an execution, whose commands' stages are not looked at; or the state
     /// that began it began an earlier pass that came to need them (`RenderCompiled::early_after`);
     /// or it has a visibility result buffer, whose results are copied after it.
-    early: bool,
+    early: Option<Early>,
     /// The state its first barrier was recorded for the draw of ([`flush_away`](Self::flush_away)),
     /// borrowed as `pipeline` is.
     began: Option<Lent<RenderPipelineState>>,
@@ -1646,7 +1646,7 @@ impl CommandBuffer {
             positions: pass.positions.is_some(),
             ..Raster::default()
         };
-        let early = visibility.is_some();
+        let early = visibility.is_some().then_some(Early::Visibility);
         let tables = Loan::new(building.gpu_kept().render_tables.take().unwrap_or_default());
         let DrawLists { vertex, push } = building.gpu_kept().draw_lists.take().unwrap_or_default();
         Ok(RenderCommandEncoder {
@@ -4368,7 +4368,7 @@ impl RenderCommandEncoder {
         }
         (self.drew, self.owed, self.pixel_owed) = (false, false, false);
         (self.read_alone, self.sampled_alone) = (0, 0);
-        let early = self.early;
+        let early = self.early.is_some();
         self.interrupt(false, |building, _, _| {
             let command = building.paying_command()?;
             if building.order_rendering(command, &[], Metric::OtherBarriers, early) {
@@ -4437,7 +4437,7 @@ impl RenderCommandEncoder {
         self.push_filled = false;
         (self.drew, self.owed, self.pixel_owed) = (false, false, false);
         (self.read_alone, self.sampled_alone) = (0, 0);
-        let early = self.early;
+        let early = self.early.is_some();
         self.interrupt(false, |building, _, _| {
             let command = building.paying_command()?;
             // Each range is in the layout it moves from: the attachment's in the layout the pass
@@ -4522,7 +4522,7 @@ impl RenderCommandEncoder {
         }
         (self.drew, self.owed, self.pixel_owed) = (false, false, false);
         (self.read_alone, self.sampled_alone) = (0, 0);
-        let early = self.early;
+        let early = self.early.is_some();
         self.interrupt(false, |building, _, pass| {
             let command = building.paying_command()?;
             changed(pass);
@@ -5905,8 +5905,11 @@ impl RenderCommandEncoder {
             true => u8::MAX,
             false => compiled.written_colors(),
         };
-        self.early |= commands || draws.early;
-        if self.early {
+        self.early = self.early.or(match commands {
+            true => Some(Early::Execution),
+            false => draws.early,
+        });
+        if self.early.is_some() {
             self.early_ordered()?;
         }
         if deferred && own_inputs {
@@ -6920,7 +6923,7 @@ impl RenderCommandEncoder {
         // The kernel records no barrier before it: before the rendering began, the pass's first
         // barrier orders its read of the range after every earlier command, of every stage, as the
         // execution that follows needs it.
-        self.early = true;
+        self.early = self.early.or(Some(Early::Execution));
         self.flush_away();
         self.interrupt(false, |building, core, _| {
             let command = building.ordered_command()?;
@@ -7844,14 +7847,23 @@ impl RenderCommandEncoder {
         }
         if let Some(state) = &self.pipeline {
             let after = &state.inner.compiled.early_after;
-            self.early |= after.load(std::sync::atomic::Ordering::Relaxed);
+            let after = after.load(std::sync::atomic::Ordering::Relaxed);
+            self.early = self.early.or(after.then_some(Early::Remembered));
             self.began = Some(state.clone());
         }
         let (command, early) = (self.command, self.early);
         let building = self.building();
+        if let Some(waits) = early.and_then(Early::metric) {
+            building.count(waits);
+        }
         // Each attachment and resolve texture marked `at_home` until now is in its home layout,
         // which no copy or move ahead of the rendering left.
-        building.order_rendering(command, away.as_slice(), Metric::PassStartBarriers, early);
+        building.order_rendering(
+            command,
+            away.as_slice(),
+            Metric::PassStartBarriers,
+            early.is_some(),
+        );
         building.count_by(Metric::HomeMoves, home_moves(away.as_slice()));
     }
 
@@ -8124,7 +8136,7 @@ impl RenderCommandEncoder {
         }
         self.away_deferred = true;
         // The resolves are transfers, which a barrier of the fragment stages alone leaves out.
-        self.early = true;
+        self.early = Some(Early::Resolve);
         self.flush_away();
         let [width, height] = self.pass.reach;
         let layers = |a: &crate::texture::Attachment| vk::ImageSubresourceLayers {

@@ -661,6 +661,18 @@ kinds! {
         ContentLookupsAtEncode,
         /// [`Metrics::over_copy_batches`].
         OverCopyBatches,
+        /// [`Metrics::early_passes_vertex_texture`].
+        EarlyPassesVertexTexture,
+        /// [`Metrics::early_passes_vertex_write`].
+        EarlyPassesVertexWrite,
+        /// [`Metrics::early_passes_vertex_address`].
+        EarlyPassesVertexAddress,
+        /// [`Metrics::early_passes_execution`].
+        EarlyPassesExecution,
+        /// [`Metrics::early_passes_visibility`].
+        EarlyPassesVisibility,
+        /// [`Metrics::early_passes_remembered`].
+        EarlyPassesRemembered,
     }
 
     /// The number of [`Metric`]s.
@@ -2909,6 +2921,12 @@ impl Counters {
             home_moves: count(Metric::HomeMoves),
             content_lookups_at_encode: count(Metric::ContentLookupsAtEncode),
             over_copy_batches: count(Metric::OverCopyBatches),
+            early_passes_vertex_texture: count(Metric::EarlyPassesVertexTexture),
+            early_passes_vertex_write: count(Metric::EarlyPassesVertexWrite),
+            early_passes_vertex_address: count(Metric::EarlyPassesVertexAddress),
+            early_passes_execution: count(Metric::EarlyPassesExecution),
+            early_passes_visibility: count(Metric::EarlyPassesVisibility),
+            early_passes_remembered: count(Metric::EarlyPassesRemembered),
             tiled_fills: a.tiled_fills.load(Relaxed),
             tiled_fill_bytes: a.tiled_fill_bytes.load(Relaxed),
             takes: part(Part::Take),
@@ -4710,6 +4728,35 @@ pub struct Metrics {
     /// moves of attachments to the feedback layout or of heap textures, and an execution's count
     /// kernel. No Metal counterpart: a Metal render encoder is one pass.
     pub rendering_interrupts: u64,
+    /// Render passes whose first draw has them wait for the passes before them with every stage, not
+    /// with the fragment and attachment stages alone, as its state's vertex, object or mesh function
+    /// uses a texture slot. Counted as the pass's first barrier is recorded, whether or not anything
+    /// was left to wait for, in one of six causes, the first that holds in this order:
+    /// [`early_passes_visibility`](Self::early_passes_visibility),
+    /// [`early_passes_execution`](Self::early_passes_execution), this one,
+    /// [`early_passes_vertex_write`](Self::early_passes_vertex_write),
+    /// [`early_passes_vertex_address`](Self::early_passes_vertex_address) and
+    /// [`early_passes_remembered`](Self::early_passes_remembered). A pass that begins without and
+    /// comes to a draw that needs it counts in [`rendering_interrupts`](Self::rendering_interrupts).
+    /// No Metal counterpart.
+    pub early_passes_vertex_texture: u64,
+    /// As [`early_passes_vertex_texture`](Self::early_passes_vertex_texture), passes whose first
+    /// draw's vertex, object or mesh function writes memory.
+    pub early_passes_vertex_write: u64,
+    /// As [`early_passes_vertex_texture`](Self::early_passes_vertex_texture), passes whose first
+    /// draw's vertex, object or mesh function reads through something other than its slots: an
+    /// argument buffer's resources, or an address.
+    pub early_passes_vertex_address: u64,
+    /// As [`early_passes_vertex_texture`](Self::early_passes_vertex_texture), passes that start with
+    /// an execution of indirect commands, whose stages are not looked at. A direct draw of a state
+    /// made with `support_indirect_command_buffers` is none for that.
+    pub early_passes_execution: u64,
+    /// As [`early_passes_vertex_texture`](Self::early_passes_vertex_texture), passes with a
+    /// visibility result buffer, whose results are copied after them.
+    pub early_passes_visibility: u64,
+    /// As [`early_passes_vertex_texture`](Self::early_passes_vertex_texture), passes whose first
+    /// draw needs no such wait, of a state that began an earlier pass that came to a draw that did.
+    pub early_passes_remembered: u64,
     /// Mesh draws recorded of a state without an object function: each one task workgroup of the
     /// state's launcher, which emits the mesh grid (`drawMeshThreadgroups:`, `drawMeshThreads:` and
     /// `drawMeshThreadgroupsWithIndirectBuffer:`). A draw of an empty grid records nothing and is

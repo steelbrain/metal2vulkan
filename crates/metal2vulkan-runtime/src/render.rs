@@ -126,6 +126,7 @@ use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
 use crate::sampler::constexpr_notes;
 use crate::times::host_time;
+use crate::unordered::Early;
 use ash::vk;
 use metal2vulkan::cache::{Hash256, VariantKey};
 use metal2vulkan::device::EnabledCaps;
@@ -617,13 +618,13 @@ pub(crate) struct Draws {
     pub(crate) strides: bool,
     /// Whether a function reads through an address that is not one of its slots.
     pub(crate) reads_unbound: bool,
-    /// Whether a stage before the fragments may touch what an earlier pass rendered, or write what
+    /// Why, where a stage before the fragments may touch what an earlier pass rendered, or write what
     /// an earlier command reads: it uses a texture slot, writes memory, or reads through something
     /// other than its slots. A pass that draws it waits for the passes before
     /// it with every stage (`crate::unordered`). Counter samples between a pass's stages, which the
     /// runtime does not take, would ask it of their pass too: the vertex stage's time would else
     /// hold no wait for the passes before.
-    pub(crate) early: bool,
+    pub(crate) early: Option<Early>,
     /// Whether a function copies render commands (`RuntimeFact::CommandCopies`), which each draw
     /// looks at (`Indirect::no_command_copies`).
     pub(crate) copies_commands: bool,
@@ -2398,10 +2399,14 @@ fn draws(
     let pushed = blocks == [None; TABLES];
     let offsets = pushed.then(|| Box::new(OffsetLayout::new(&fields, &bindings, &buffers)));
     let ids = pushed.then(|| Box::new(IdLayout::new(&fields, &usages, &in_place_textures)));
-    let early = textures.iter().any(|(at, ..)| *at != FRAGMENT)
-        || (translated.unbound_reading_stages.iter()).any(|stage| *stage != Stage::Fragment)
-        || pipeline.graphics.vertex_writes_memory
-        || mesh && translated.writes_memory;
+    let writes = pipeline.graphics.vertex_writes_memory || mesh && translated.writes_memory;
+    let addresses_early =
+        (translated.unbound_reading_stages.iter()).any(|stage| *stage != Stage::Fragment);
+    let early = match textures.iter().any(|(at, ..)| *at != FRAGMENT) {
+        true => Some(Early::VertexTexture),
+        false if writes => Some(Early::VertexWrite),
+        false => addresses_early.then_some(Early::VertexAddress),
+    };
     let draws = Draws {
         constant_data,
         buffers,

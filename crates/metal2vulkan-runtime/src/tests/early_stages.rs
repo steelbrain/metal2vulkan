@@ -172,9 +172,24 @@ mod on_device {
         }
     }
 
+    /// The passes counted so far that waited with every stage from their start, by cause: a texture
+    /// slot, a write and an address before the fragments, an execution, visibility results, and what
+    /// the state of their first draw remembers.
+    fn waited(device: &Device) -> [u64; 6] {
+        let m = device.counters().metrics();
+        [
+            m.early_passes_vertex_texture,
+            m.early_passes_vertex_write,
+            m.early_passes_vertex_address,
+            m.early_passes_execution,
+            m.early_passes_visibility,
+            m.early_passes_remembered,
+        ]
+    }
+
     /// Whether a pass waits for the passes before it with every stage where it draws with `state`.
     fn early(state: &RenderPipelineState) -> bool {
-        state.inner.compiled.draws.early
+        state.inner.compiled.draws.early.is_some()
     }
 
     /// The draw whose vertex function reads the long pass's last texel through a texture and whose
@@ -226,6 +241,11 @@ mod on_device {
             encoder.end_encoding();
             run(name, &cb);
             drop(cb);
+            assert_eq!(
+                waited(&device),
+                [1, 0, 0, 0, 0, 0],
+                "{name}: why passes waited"
+            );
             let ahead = fragment_barriers(handle) - before;
             assert_eq!(
                 texel(name, &device, &seen[1], 0),
@@ -310,6 +330,8 @@ mod on_device {
                     );
                     assert_eq!(ahead, ahead_expected, "{what}: its first barrier");
                     assert_eq!(interrupted, ended, "{what}: renderings ended for its draws");
+                    let remembered = u64::from(samples > 1) + (1 - ended);
+                    assert_eq!(waited(&device), [0, 0, 0, 0, 0, remembered], "{what}: why");
                 }
                 // What that state remembers is its own: a pass that starts with another runs ahead.
                 let before = fragment_barriers(handle);
@@ -467,6 +489,11 @@ mod on_device {
                 first(&color),
                 1.0f32.to_le_bytes(),
                 "{name}: the vertex function wrote the buffer"
+            );
+            assert_eq!(
+                waited(&device),
+                [0, 1, 0, 0, 0, 0],
+                "{name}: why passes waited"
             );
             for at in [0, LONG / 2, LONG - 1] {
                 assert_eq!(
@@ -748,6 +775,8 @@ mod on_device {
                     ahead_of(&device, 2),
                     "{name}: barriers of the fragment stages alone, the range held {held}"
                 );
+                let executions = 1 + u64::from(held);
+                assert_eq!(waited(&device), [0, 0, 0, executions, 0, 0], "{name}: why");
             }
         });
     }
