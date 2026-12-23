@@ -246,7 +246,8 @@ impl Kinds {
         Kinds(self.0 & (Kinds::PAIRS | Kinds::PLANES | Kinds::SRGB | Kinds::PADDED))
     }
 
-    /// Its kinds, beside slots of `BGR10_XR_sRGB` textures sampled under `states`.
+    /// Its kinds, with slots of `BGR10_XR_sRGB` textures sampled under `states`, in place of the
+    /// states it holds.
     pub(crate) fn sampled(self, states: [XrSrgbState; 2]) -> Kinds {
         let bits = |state: XrSrgbState| {
             let samplers = match state.samplers {
@@ -257,7 +258,7 @@ impl Kinds {
             u16::from(state.channels) | u16::from(state.one_level) << 1 | samplers << 2
         };
         let states = bits(states[0]) | bits(states[1]) << 4;
-        Kinds(self.handles().0 | Kinds::SAMPLED | states << Kinds::STATES)
+        Kinds(self.0 & !(0xff << Kinds::STATES) | Kinds::SAMPLED | states << Kinds::STATES)
     }
 
     pub(crate) fn pairs(self) -> bool {
