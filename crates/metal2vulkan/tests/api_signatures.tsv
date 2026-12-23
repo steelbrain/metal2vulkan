@@ -2372,10 +2372,7 @@ field	metal2vulkan::device::Limits.max_compute_work_group_invocations	pub max_co
 field	metal2vulkan::device::Limits.max_compute_work_group_size	pub max_compute_work_group_size: [u32; 3]
 field	metal2vulkan::device::Limits.max_cull_distances	pub max_cull_distances: u32
 field	metal2vulkan::device::Limits.max_descriptor_set_acceleration_structures	pub max_descriptor_set_acceleration_structures: u32
-field	metal2vulkan::device::Limits.max_descriptor_set_sampled_images	pub max_descriptor_set_sampled_images: u32
-field	metal2vulkan::device::Limits.max_descriptor_set_samplers	pub max_descriptor_set_samplers: u32
 field	metal2vulkan::device::Limits.max_descriptor_set_storage_buffers	pub max_descriptor_set_storage_buffers: u32
-field	metal2vulkan::device::Limits.max_descriptor_set_storage_images	pub max_descriptor_set_storage_images: u32
 field	metal2vulkan::device::Limits.max_descriptor_set_uniform_buffers	pub max_descriptor_set_uniform_buffers: u32
 field	metal2vulkan::device::Limits.max_descriptor_set_update_after_bind_sampled_images	pub max_descriptor_set_update_after_bind_sampled_images: u32
 field	metal2vulkan::device::Limits.max_descriptor_set_update_after_bind_storage_buffers	pub max_descriptor_set_update_after_bind_storage_buffers: u32
@@ -9746,10 +9743,7 @@ variant	metal2vulkan::device::VkLimit::MaxComputeWorkGroupInvocations	MaxCompute
 variant	metal2vulkan::device::VkLimit::MaxComputeWorkGroupSize	MaxComputeWorkGroupSize(u8)
 variant	metal2vulkan::device::VkLimit::MaxCullDistances	MaxCullDistances
 variant	metal2vulkan::device::VkLimit::MaxDescriptorSetAccelerationStructures	MaxDescriptorSetAccelerationStructures
-variant	metal2vulkan::device::VkLimit::MaxDescriptorSetSampledImages	MaxDescriptorSetSampledImages
-variant	metal2vulkan::device::VkLimit::MaxDescriptorSetSamplers	MaxDescriptorSetSamplers
 variant	metal2vulkan::device::VkLimit::MaxDescriptorSetStorageBuffers	MaxDescriptorSetStorageBuffers
-variant	metal2vulkan::device::VkLimit::MaxDescriptorSetStorageImages	MaxDescriptorSetStorageImages
 variant	metal2vulkan::device::VkLimit::MaxDescriptorSetUniformBuffers	MaxDescriptorSetUniformBuffers
 variant	metal2vulkan::device::VkLimit::MaxDescriptorSetUpdateAfterBindSampledImages	MaxDescriptorSetUpdateAfterBindSampledImages
 variant	metal2vulkan::device::VkLimit::MaxFragmentDualSrcAttachments	MaxFragmentDualSrcAttachments

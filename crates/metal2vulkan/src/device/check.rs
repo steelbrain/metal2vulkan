@@ -170,11 +170,8 @@ impl DeviceProfile {
                 up(l.max_per_stage_descriptor_storage_images)
             }
             VkLimit::MaxPerStageResources => up(l.max_per_stage_resources),
-            VkLimit::MaxDescriptorSetSamplers => up(l.max_descriptor_set_samplers),
             VkLimit::MaxDescriptorSetUniformBuffers => up(l.max_descriptor_set_uniform_buffers),
             VkLimit::MaxDescriptorSetStorageBuffers => up(l.max_descriptor_set_storage_buffers),
-            VkLimit::MaxDescriptorSetSampledImages => up(l.max_descriptor_set_sampled_images),
-            VkLimit::MaxDescriptorSetStorageImages => up(l.max_descriptor_set_storage_images),
             VkLimit::MaxPerStageDescriptorUpdateAfterBindSampledImages => {
                 up(l.max_per_stage_descriptor_update_after_bind_sampled_images)
             }

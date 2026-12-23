@@ -693,11 +693,8 @@ fn limits(p: &Props<'_>, api: ApiVersion, extensions: &BTreeSet<String>) -> Resu
         max_per_stage_descriptor_sampled_images: p.u32("maxPerStageDescriptorSampledImages")?,
         max_per_stage_descriptor_storage_images: p.u32("maxPerStageDescriptorStorageImages")?,
         max_per_stage_resources: p.u32("maxPerStageResources")?,
-        max_descriptor_set_samplers: p.u32("maxDescriptorSetSamplers")?,
         max_descriptor_set_uniform_buffers: p.u32("maxDescriptorSetUniformBuffers")?,
         max_descriptor_set_storage_buffers: p.u32("maxDescriptorSetStorageBuffers")?,
-        max_descriptor_set_sampled_images: p.u32("maxDescriptorSetSampledImages")?,
-        max_descriptor_set_storage_images: p.u32("maxDescriptorSetStorageImages")?,
         max_descriptor_set_update_after_bind_sampled_images: p
             .u32("maxDescriptorSetUpdateAfterBindSampledImages")?,
         max_per_stage_descriptor_update_after_bind_sampled_images: p
