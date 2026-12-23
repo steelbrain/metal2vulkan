@@ -53,12 +53,12 @@ mod on_device {
         Buffer, ClearColor, ColorAttachmentDescriptor, CommandBuffer, CommandBufferError,
         CommandBufferStatus, CommandQueue, CompareFunction, CullMode, DepthStencilDescriptor,
         DepthStencilState, Device, DeviceOptions, DispatchType, Error, FunctionDescriptor,
-        HostBytes, IndexBuffer, IndexClass, IndexType, KeptWhole, LoadAction, MemoryClass, PassCut,
-        PixelFormat, PrimitiveType, Refusal, Region, RenderCommandEncoder, RenderPassDescriptor,
-        RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, SamplerDescriptor,
-        SamplerState, ScissorRect, StageSource, StencilOperation, StorageMode, StoreAction,
-        Texture, TextureDescriptor, TextureType, TextureUsage, Viewport, VisibilityResultMode,
-        Winding, YCbCrMatrix, YCbCrRange,
+        HostBytes, IndexBuffer, IndexClass, IndexType, Instance, KeptWhole, LoadAction,
+        MemoryClass, PassCut, PixelFormat, PrimitiveType, Refusal, Region, RenderCommandEncoder,
+        RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState, Resource,
+        ResourceUsage, SamplerDescriptor, SamplerState, ScissorRect, StageSource, StencilOperation,
+        StorageMode, StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage, Viewport,
+        VisibilityResultMode, Winding, YCbCrMatrix, YCbCrRange,
     };
     use metal2vulkan::metal::BlendFactor;
     use metal2vulkan_devtools::fixtures_dir;
@@ -1026,73 +1026,58 @@ mod on_device {
     /// measured it, so it holds where the device's type is a CPU's (lavapipe's) alone.
     const CUT_INSTRUCTIONS: u64 = 7_296;
 
-    /// The user-space instructions [`RenderCommandEncoder::continue_in`] retires, the mean of 64
-    /// cuts, 64 before them warming every list and pool, at most [`CUT_INSTRUCTIONS`]. The bar is
-    /// lavapipe's and holds where the device's type is a CPU's; on a GPU the test prints its count
-    /// and holds none. Printed, and held, in an optimised build where the kernel offers the counter
-    /// (Linux; `crate::tests::budget`).
+    /// The cuts [`cut_child`] counts, after as many that warm every list and pool.
+    const CUTS: usize = 64;
+    /// How far above its process's least cut a cut may lie, in user-space instructions, before it
+    /// is far out: in 48 processes of 64 cuts, on lavapipe on a Core Ultra 9 275HX, the furthest lay
+    /// 771 above.
+    const FAR_CUT: u64 = 1_000;
+    /// The most far-out cuts ([`FAR_CUT`]) of [`CUTS`] in one process: fewer than a cost in every
+    /// tenth cut makes, which the least cut alone would hide.
+    const FAR_CUTS: usize = 3;
+    /// The variable that names the device a [`cut_child`] measures on.
+    const CUT_DEVICE: &str = "M2V_TEST_DEVICE";
+
+    /// Whether the cut's bars hold on `device` of `instance`: where its type is a CPU's
+    /// (lavapipe's).
+    fn holds_the_bars(instance: &Instance, device: &Device) -> bool {
+        let (_, vk_instance) = instance.raw();
+        // SAFETY: the device's physical device is one of the instance's.
+        let properties =
+            unsafe { vk_instance.get_physical_device_properties(device.core().physical) };
+        properties.device_type == ash::vk::PhysicalDeviceType::CPU
+    }
+
+    /// The user-space instructions [`RenderCommandEncoder::continue_in`] retires, at most
+    /// [`CUT_INSTRUCTIONS`]: the least of [`cut_child`]'s counts in
+    /// [`CHILDREN`](crate::tests::budget::CHILDREN) processes of their own
+    /// (`crate::tests::budget::counts_in_children`), since the count moves from process to process
+    /// and hardly within one. The bar is lavapipe's and holds where the device's type is a CPU's;
+    /// on a GPU the test prints its counts and holds none. Printed, and held, in an optimised build
+    /// where the kernel offers the counter (Linux; `crate::tests::budget`).
     #[test]
     fn every_device_cuts_a_pass_within_the_instruction_budget() {
-        const CUTS: u32 = 64;
-        let Some(library) = examples() else {
+        if examples().is_none() {
             return;
-        };
-        let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        }
         let test = Label::PassCutInstructions;
         let instance = crate::tests::validation::unlayered(test.name());
-        on_each_device(test, &instance, |name, _, device| {
-            let Some(mut counter) = crate::tests::budget::counter(name) else {
+        on_each_device(test, &instance, |name, instance, device| {
+            if crate::tests::budget::counter(name).is_none() {
                 return;
-            };
-            for (class, first) in [(IndexClass::Texture, 4096), (IndexClass::Sampler, 1)] {
-                (device.grant_indices(class, first, 1))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
             }
-            let state = state(name, &device, &d);
-            let mut buffers = Buffers::new(&device);
-            let (positions, colors) = vertices(&device, &mut buffers);
-            let uniforms = buffers.of(&device, &[0; 16]);
-            let texture = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
-            let sampler = ok(name, device.new_sampler_state(&SamplerDescriptor::new(), 1));
-            let color = target(
-                &device,
-                PixelFormat::RGBA8Unorm,
-                TextureUsage::RENDER_TARGET,
-            );
-            let queue = device.new_command_queue(4).expect("a queue");
-            let mut counted = 0;
-            for turn in 0..2 * CUTS {
-                let first = queue.command_buffer().expect("a command buffer");
-                let next = queue.command_buffer().expect("a command buffer");
-                let mut encoder = ok(name, first.render_command_encoder(&pass(&color, None)));
-                ok(name, encoder.set_render_pipeline_state(&state));
-                ok(name, encoder.set_vertex_buffer(Some(&positions), 0, 0));
-                ok(name, encoder.set_vertex_buffer(Some(&colors), 0, 1));
-                ok(name, encoder.set_vertex_bytes(&[0; 64], 2));
-                ok(name, encoder.set_fragment_buffer(Some(&uniforms), 0, 0));
-                ok(name, encoder.set_fragment_texture(Some(&texture), 0));
-                ok(name, encoder.set_fragment_sampler_state(Some(&sampler), 0));
-                ok(name, encoder.draw_primitives(TRIANGLE, 0, 3, 1, 0));
-                let (cut, retired) =
-                    (counter.measure(|| encoder.continue_in(&next))).expect("a count");
-                assert_eq!(ok(name, cut), PassCut::Cut, "{name}");
-                ok(name, encoder.draw_primitives(TRIANGLE, 0, 3, 1, 0));
-                encoder.end_encoding();
-                run(name, &first);
-                run(name, &next);
-                if turn >= CUTS {
-                    counted += retired;
-                }
-            }
-            let cut = counted / u64::from(CUTS);
-            let (_, vk_instance) = instance.raw();
-            // SAFETY: the device's physical device is one of the instance's.
-            let properties =
-                unsafe { vk_instance.get_physical_device_properties(device.core().physical) };
-            let held = properties.device_type == ash::vk::PhysicalDeviceType::CPU;
+            let counts = crate::tests::budget::counts_in_children(
+                "tests::pass_cut::on_device::cut_child",
+                &[(CUT_DEVICE, name)],
+            )
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let cut = counts.into_iter().min().unwrap_or(u64::MAX);
+            let held = holds_the_bars(instance, &device);
             println!(
                 "{name}: user-space instructions a cut of a pass: {cut} (the bar \
-                 {CUT_INSTRUCTIONS}){}",
+                 {CUT_INSTRUCTIONS}), the least of {} processes' {counts:?}, each the least of \
+                 {CUTS} cuts{}",
+                crate::tests::budget::CHILDREN,
                 if held { "" } else { "; no bar on this device" }
             );
             crate::tests::budget::measured(test.name(), name);
@@ -1101,5 +1086,86 @@ mod on_device {
                 "{name}: a cut {cut} instructions, over {CUT_INSTRUCTIONS}"
             );
         });
+    }
+
+    /// Run only by [`every_device_cuts_a_pass_within_the_instruction_budget`], in a process of its
+    /// own: on the device [`CUT_DEVICE`] names, the user-space instructions the least of [`CUTS`]
+    /// cuts retires on the encoding thread, reported (`crate::tests::budget::report`) after a line
+    /// of their range, their mean and how many are past the bar or far out ([`FAR_CUT`]). Where the
+    /// bars hold, at most [`FAR_CUTS`] are.
+    #[test]
+    #[ignore = "a child of every_device_cuts_a_pass_within_the_instruction_budget"]
+    fn cut_child() {
+        let wanted = std::env::var(CUT_DEVICE).expect("the device");
+        let Some(library) = examples() else {
+            return;
+        };
+        let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        let instance = crate::tests::validation::unlayered("cut_child");
+        let devices = devices_of_the_cfgs_kind(&instance);
+        let (name, physical) = (devices.iter())
+            .find(|(name, _)| *name == wanted)
+            .expect("the calling test's device");
+        let name = name.as_str();
+        let device = Device::new(physical, DeviceOptions::default())
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let Some(mut counter) = crate::tests::budget::counter(name) else {
+            return;
+        };
+        for (class, first) in [(IndexClass::Texture, 4096), (IndexClass::Sampler, 1)] {
+            (device.grant_indices(class, first, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+        }
+        let state = state(name, &device, &d);
+        let mut buffers = Buffers::new(&device);
+        let (positions, colors) = vertices(&device, &mut buffers);
+        let uniforms = buffers.of(&device, &[0; 16]);
+        let texture = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
+        let sampler = ok(name, device.new_sampler_state(&SamplerDescriptor::new(), 1));
+        let color = target(
+            &device,
+            PixelFormat::RGBA8Unorm,
+            TextureUsage::RENDER_TARGET,
+        );
+        let queue = device.new_command_queue(4).expect("a queue");
+        let mut counts = Vec::with_capacity(CUTS);
+        for turn in 0..2 * CUTS {
+            let first = queue.command_buffer().expect("a command buffer");
+            let next = queue.command_buffer().expect("a command buffer");
+            let mut encoder = ok(name, first.render_command_encoder(&pass(&color, None)));
+            ok(name, encoder.set_render_pipeline_state(&state));
+            ok(name, encoder.set_vertex_buffer(Some(&positions), 0, 0));
+            ok(name, encoder.set_vertex_buffer(Some(&colors), 0, 1));
+            ok(name, encoder.set_vertex_bytes(&[0; 64], 2));
+            ok(name, encoder.set_fragment_buffer(Some(&uniforms), 0, 0));
+            ok(name, encoder.set_fragment_texture(Some(&texture), 0));
+            ok(name, encoder.set_fragment_sampler_state(Some(&sampler), 0));
+            ok(name, encoder.draw_primitives(TRIANGLE, 0, 3, 1, 0));
+            let (cut, retired) = (counter.measure(|| encoder.continue_in(&next))).expect("a count");
+            assert_eq!(ok(name, cut), PassCut::Cut, "{name}");
+            ok(name, encoder.draw_primitives(TRIANGLE, 0, 3, 1, 0));
+            encoder.end_encoding();
+            run(name, &first);
+            run(name, &next);
+            if turn >= CUTS {
+                counts.push(retired);
+            }
+        }
+        let mean = counts.iter().sum::<u64>() / counts.len() as u64;
+        let (least, most) = counts
+            .iter()
+            .fold((u64::MAX, 0), |(low, high), &c| (low.min(c), high.max(c)));
+        let over = |bar| counts.iter().filter(|&&count| count > bar).count();
+        let (past, far) = (over(CUT_INSTRUCTIONS), over(least + FAR_CUT));
+        println!(
+            "{name}: a cut in this process: {least} to {most}, the mean {mean}; {past} of {CUTS} \
+             past the bar, {far} more than {FAR_CUT} over the least"
+        );
+        assert!(
+            !holds_the_bars(&instance, &device) || far <= FAR_CUTS,
+            "{name}: {far} of {CUTS} cuts, more than {FAR_CUTS}, lie more than {FAR_CUT} \
+             instructions over the least: {counts:?}"
+        );
+        crate::tests::budget::report(least);
     }
 }
