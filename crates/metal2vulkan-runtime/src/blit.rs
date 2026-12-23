@@ -54,7 +54,7 @@ use crate::command_states::CommandStates;
 use crate::copy_out;
 use crate::counters::{home_moves, Metric};
 use crate::device::Core;
-use crate::encoder::Resource;
+use crate::encoder::{recording, Resource};
 use crate::error::{ChromaPairsGap, Error, Gap, Refusal, TextureBytesCause, TwoPlaneGap};
 use crate::fence::Fence;
 use crate::hazard::Access;
@@ -218,8 +218,7 @@ impl BlitCommandEncoder {
     /// The device and the recording, borrowed apart.
     fn parts(&mut self) -> (&Arc<Core>, &mut Building) {
         self.finish_fills();
-        let building = (self.building.as_deref_mut())
-            .expect("an encoder holds its command buffer's recording until it ends");
+        let building = recording(&mut self.building);
         (&self.core, building)
     }
 

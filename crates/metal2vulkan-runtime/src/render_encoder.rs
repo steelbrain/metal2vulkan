@@ -156,8 +156,8 @@ use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGM
 use crate::device::Core;
 use crate::dynamic::{needed, MAX_VIEWPORTS};
 use crate::encoder::{
-    check_alignment, check_usage, merge, recording, Declared, Resource, ResourceUsage,
-    BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS,
+    check_alignment, check_arguments, check_usage, merge, recording, Declared, Resource,
+    ResourceUsage, BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS,
 };
 use crate::error::{
     AttachmentReadCause, ChromaPairsGap, DrawKind, Error, Gap, IndirectCommandsKind, Limit,
@@ -2362,9 +2362,7 @@ unsafe fn record_ycbcr_rendering(
 
 impl RenderCommandEncoder {
     fn building(&mut self) -> &mut Building {
-        self.building
-            .as_mut()
-            .expect("an encoder holds its command buffer's recording until it ends")
+        recording(&mut self.building)
     }
 
     /// The pipeline state or a binding changed: the next draw finds its facts and fills its push
@@ -3848,8 +3846,7 @@ impl RenderCommandEncoder {
         if self.results.open() {
             self.rendering();
         }
-        let building = (self.building.as_deref_mut())
-            .expect("an encoder holds its command buffer's recording until it ends");
+        let building = recording(&mut self.building);
         let counted = mode == VisibilityResultMode::Counting;
         // SAFETY: as above.
         unsafe {
@@ -4134,8 +4131,7 @@ impl RenderCommandEncoder {
     /// Err: [`Error::Vulkan`] where the device makes no pool for set 3.
     fn inputs_written(&mut self) -> Result<(), Error> {
         let core = &*self.core;
-        let building = (self.building.as_deref_mut())
-            .expect("an encoder holds its command buffer's recording until it ends");
+        let building = recording(&mut self.building);
         if self.inputs.is_none() {
             let set = building.input_set(core)?;
             // Keep the holes in the pass's colours, including through its second planes.
@@ -4224,8 +4220,7 @@ impl RenderCommandEncoder {
     /// Err: as [`pixel_ordered`](Self::pixel_ordered).
     fn region_barrier(&mut self, barrier: vk::MemoryBarrier2<'_>) -> Result<(), Error> {
         let core = &*self.core;
-        let building = (self.building.as_deref_mut())
-            .expect("an encoder holds its command buffer's recording until it ends");
+        let building = recording(&mut self.building);
         if self.results.counting() {
             self.results.split(building, core)?;
             // SAFETY: the command buffer is inside the pass's rendering (below), and keeps the
@@ -4328,8 +4323,7 @@ impl RenderCommandEncoder {
     /// copy back that took one leaves it so no longer.
     fn attachments_written(&mut self) {
         let pass = &self.pass;
-        let building = (self.building.as_deref_mut())
-            .expect("an encoder holds its command buffer's recording until it ends");
+        let building = recording(&mut self.building);
         let resolves = || (pass.resolving.then(|| pass.resolves()).into_iter()).flatten();
         let textures = || {
             (pass
@@ -5242,7 +5236,7 @@ impl RenderCommandEncoder {
             }
         };
         if let Some((buffer, offset)) = arguments {
-            self.arguments_checked(buffer, offset, u64::from(mesh_draw::RECORD))?;
+            check_arguments(&self.core, buffer, offset, u64::from(mesh_draw::RECORD))?;
         }
         // The form a recorded draw takes, counted once it is recorded; an empty grid records
         // nothing.
@@ -5462,40 +5456,18 @@ impl RenderCommandEncoder {
         indices: Option<IndexBuffer<'a>>,
         patches: Option<PatchReads<'a>>,
     ) -> Result<Call<'a>, Error> {
-        self.arguments_checked(arguments, offset, indirect_bytes(indices.is_some()))?;
+        check_arguments(
+            &self.core,
+            arguments,
+            offset,
+            indirect_bytes(indices.is_some()),
+        )?;
         Ok(Call::Indirect {
             arguments,
             offset,
             indices,
             patches,
         })
-    }
-
-    /// An indirect draw's `bytes` of arguments `offset` into `arguments`: the device's, at a
-    /// multiple of 4 of the buffer and of its block's allocation, and inside the buffer.
-    fn arguments_checked(&self, arguments: &Buffer, offset: u64, bytes: u64) -> Result<(), Error> {
-        if !arguments.is_of(&self.core) {
-            return Err(Error::Refused(Refusal::OtherDevice));
-        }
-        let length = arguments.length();
-        if offset % 4 != 0 {
-            return Err(Error::Refused(Refusal::IndirectOffset { offset, length }));
-        }
-        if offset.checked_add(bytes).is_none_or(|end| end > length) {
-            return Err(Error::Refused(Refusal::IndirectArgumentsPastEnd {
-                offset,
-                length,
-                needed: bytes,
-            }));
-        }
-        let place = arguments.device_range().1 + offset;
-        if !place.is_multiple_of(4) {
-            return Err(Error::Refused(Refusal::ArgumentPlace {
-                place,
-                alignment: 4,
-            }));
-        }
-        Ok(())
     }
 
     /// A draw of `call` at `topology`, with primitive restart or not, of `instances` (the count
@@ -5636,9 +5608,7 @@ impl RenderCommandEncoder {
             && (draws.usages.iter())
                 .any(|&(table, slot, _)| self.tables[table].memoryless >> slot & 1 == 1)
         {
-            (self.building.as_deref_mut())
-                .expect("an encoder holds its command buffer's recording until it ends")
-                .invalid_resource();
+            recording(&mut self.building).invalid_resource();
             return Ok(());
         }
         // Offsets moved and buffers replaced since the last draw change the push bytes and the
@@ -5648,9 +5618,7 @@ impl RenderCommandEncoder {
         // looks at below. A slot the draw writes, and a draw that reads an attachment, whose push
         // bytes each draw fills, find theirs again.
         if self.dirty_offsets != [0; TABLES] {
-            let last = (self.building.as_deref_mut())
-                .map(|building| &mut building.last_draw)
-                .expect("an encoder holds its command buffer's recording until it ends");
+            let last = &mut recording(&mut self.building).last_draw;
             let updated = self.facts.held
                 && self.push_filled
                 && matches!(
@@ -5745,8 +5713,7 @@ impl RenderCommandEncoder {
                 &self.declared,
                 &self.aliases,
             )?;
-            let building = (self.building.as_deref_mut())
-                .expect("an encoder holds its command buffer's recording until it ends");
+            let building = recording(&mut self.building);
             building.again.overs = None;
             // What its functions may reach past their bound slots, once for the facts: the state
             // is the same until it changes, which finds the facts again, and an encoder records
@@ -5898,8 +5865,7 @@ impl RenderCommandEncoder {
         // counts, and that is one draw, is recorded with its words twin too, this one, else null.
         let mut twin = vk::Pipeline::null();
         if run == WordsRun::Heap {
-            let building = (self.building.as_deref_mut())
-                .expect("an encoder holds its command buffer's recording until it ends");
+            let building = recording(&mut self.building);
             building.count(Metric::HeapWordRuns);
             let stated = call.stated([instance_count, base_instance]);
             match bits.is_none() && stated.is_some() {
@@ -5913,8 +5879,7 @@ impl RenderCommandEncoder {
             self.core.counters.ran_twin();
         }
         let taken = (topology, self.raster, words, own_inputs);
-        let building = (self.building.as_deref_mut())
-            .expect("an encoder holds its command buffer's recording until it ends");
+        let building = recording(&mut self.building);
         let last = &mut building.last_draw;
         let pipeline = match last.pipeline {
             Some((of, pipeline)) if of == taken => pipeline,
@@ -5930,8 +5895,6 @@ impl RenderCommandEncoder {
         let strides = draws.strides;
         let planes = draws.planes;
         let inputs = draws.inputs && own_inputs;
-        let building = (self.building.as_deref())
-            .expect("an encoder holds its command buffer's recording until it ends");
         // How an execution draws its commands, with a generated one's preprocess region, before
         // anything is recorded: its own, or that of the run a command drawn apart is of.
         let mut made = None;
@@ -6142,8 +6105,7 @@ impl RenderCommandEncoder {
             && (commands
                 || (self.pipeline.as_ref())
                     .is_some_and(|state| state.inner.compiled.draws.reads_unbound));
-        let building = (self.building.as_deref_mut())
-            .expect("an encoder holds its command buffer's recording until it ends");
+        let building = recording(&mut self.building);
         if unslotted {
             building.count(Metric::UnslottedAttachmentReads);
         }
@@ -6349,8 +6311,7 @@ impl RenderCommandEncoder {
                     true => vk::ImageAspectFlags::COLOR,
                     false => vk::ImageAspectFlags::NONE,
                 };
-                let building = (self.building.as_deref_mut())
-                    .expect("an encoder holds its command buffer's recording until it ends");
+                let building = recording(&mut self.building);
                 if building.loop_needed(aspects) {
                     (enable.fp().cmd_set_attachment_feedback_loop_enable_ext)(command, aspects);
                 }
@@ -6372,8 +6333,7 @@ impl RenderCommandEncoder {
         let named = self.names_looped();
         let core = &*self.core;
         let device = &core.device;
-        let building = (self.building.as_deref_mut())
-            .expect("an encoder holds its command buffer's recording until it ends");
+        let building = recording(&mut self.building);
         // For the device tests, on every draw they make: the enable the command buffer holds is
         // the colour aspect exactly where the elements the draw's push bytes name hold an
         // attachment in the feedback layout, a read through the loop found apart from the
@@ -7525,9 +7485,7 @@ impl RenderCommandEncoder {
                 self.in_place = found.in_place;
                 self.push_filled = false;
                 if found.reads {
-                    (self.building.as_deref_mut())
-                        .expect("an encoder holds its command buffer's recording until it ends")
-                        .count(Metric::AttachmentLoopReads);
+                    recording(&mut self.building).count(Metric::AttachmentLoopReads);
                 }
                 if self.in_place.reads() {
                     self.building().count(Metric::AttachmentInPlaceReads);
@@ -7543,8 +7501,7 @@ impl RenderCommandEncoder {
         let factors = (self.factors.as_ref())
             .filter(|_| draws.patches && !commands)
             .map(|(buffer, _)| &**buffer);
-        let building = (self.building.as_deref_mut())
-            .expect("an encoder holds its command buffer's recording until it ends");
+        let building = recording(&mut self.building);
         let vertex_reads = (draws.bindings.iter())
             .filter_map(|&DrawBinding { index, .. }| tables[VERTEX].buffer(index))
             .chain(index.into_iter().flatten().map(BufferObject::object))
@@ -7704,8 +7661,7 @@ impl RenderCommandEncoder {
                 .map(|buffer| (buffer.placement(), Access::Read));
             bound.chain(textures).chain(declared).chain(read)
         };
-        let building = (self.building.as_deref_mut())
-            .expect("an encoder holds its command buffer's recording until it ends");
+        let building = recording(&mut self.building);
         let uses = building.heap_uses(all());
         if uses.is_empty() {
             return Ok(());
@@ -7751,8 +7707,7 @@ impl RenderCommandEncoder {
         let Some(state) = &self.pipeline else {
             return;
         };
-        let building = (self.building.as_deref_mut())
-            .expect("an encoder holds its command buffer's recording until it ends");
+        let building = recording(&mut self.building);
         if !building.copies_over() {
             return building.overs_untracked();
         }
@@ -8082,8 +8037,7 @@ impl RenderCommandEncoder {
         record: impl FnOnce(&mut Building, &Core, &mut Pass) -> Result<(), Error>,
     ) -> Result<(), Error> {
         if !self.begun && !loaded {
-            let building = (self.building.as_deref_mut())
-                .expect("an encoder holds its command buffer's recording until it ends");
+            let building = recording(&mut self.building);
             return record(building, &self.core, &mut self.pass);
         }
         // Without the loop, the begin again names the twin that loads every attachment, made
@@ -8095,8 +8049,7 @@ impl RenderCommandEncoder {
             self.rendering();
         }
         self.execute_secondary(false);
-        let building = (self.building.as_deref_mut())
-            .expect("an encoder holds its command buffer's recording until it ends");
+        let building = recording(&mut self.building);
         let core = &*self.core;
         // A visibility result's query that counts the draws ends with the rendering: its result
         // is summed, and the mode's next draw begins the next query (`crate::visibility`).

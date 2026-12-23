@@ -1424,27 +1424,7 @@ impl ComputeCommandEncoder {
         offset: u64,
         threads_per_threadgroup: [u32; 3],
     ) -> Result<(), Error> {
-        if !buffer.is_of(self.building().device.core()) {
-            return Err(Error::Refused(Refusal::OtherDevice));
-        }
-        let length = buffer.length();
-        if offset % 4 != 0 {
-            return Err(Error::Refused(Refusal::IndirectOffset { offset, length }));
-        }
-        if offset.checked_add(12).is_none_or(|end| end > length) {
-            return Err(Error::Refused(Refusal::IndirectArgumentsPastEnd {
-                offset,
-                length,
-                needed: 12,
-            }));
-        }
-        let place = buffer.device_range().1 + offset;
-        if !place.is_multiple_of(4) {
-            return Err(Error::Refused(Refusal::ArgumentPlace {
-                place,
-                alignment: 4,
-            }));
-        }
+        check_arguments(self.building().device.core(), buffer, offset, 12)?;
         self.dispatch(Grid::Indirect(buffer, offset), threads_per_threadgroup)
     }
 
@@ -2476,6 +2456,38 @@ pub(crate) fn recording(building: &mut Option<Box<Building>>) -> &mut Building {
     building
         .as_deref_mut()
         .expect("an encoder holds its command buffer's recording until it ends")
+}
+
+/// An indirect command's `bytes` of arguments `offset` into `buffer`: `core`'s, at a multiple of 4
+/// of the buffer and of its block's allocation, and inside the buffer.
+pub(crate) fn check_arguments(
+    core: &Arc<Core>,
+    buffer: &Buffer,
+    offset: u64,
+    bytes: u64,
+) -> Result<(), Error> {
+    if !buffer.is_of(core) {
+        return Err(Error::Refused(Refusal::OtherDevice));
+    }
+    let length = buffer.length();
+    if offset % 4 != 0 {
+        return Err(Error::Refused(Refusal::IndirectOffset { offset, length }));
+    }
+    if offset.checked_add(bytes).is_none_or(|end| end > length) {
+        return Err(Error::Refused(Refusal::IndirectArgumentsPastEnd {
+            offset,
+            length,
+            needed: bytes,
+        }));
+    }
+    let place = buffer.device_range().1 + offset;
+    if !place.is_multiple_of(4) {
+        return Err(Error::Refused(Refusal::ArgumentPlace {
+            place,
+            alignment: 4,
+        }));
+    }
+    Ok(())
 }
 
 /// [`check_alignment`] of each buffer bound in `slots` that `interface` reaches, its uniform views'
