@@ -304,7 +304,7 @@ impl BlitCommandEncoder {
                 (destination, to, destination_texels),
             );
         }
-        let (core, building) = self.parts();
+        let building = self.building();
         let same = source.id() == destination.id();
         let sides = (Side::of(source), Side::of(destination));
         let Some(copy) = texture_copy(&sides.0, from, size, &sides.1, to, same)? else {
