@@ -2930,9 +2930,9 @@ pub enum TextureViewKind {
     /// its format and usage. A non-square array's image is not
     /// (`VUID-VkImageCreateInfo-flags-08865`).
     CubeOfArray,
-    /// A view of a texture buffer in another pixel format or texture type: its texels are its
-    /// buffer's bytes, read through a buffer view of its own format. A view of its own format as
-    /// a texture buffer is built ([`Texture::new_texture_view`](crate::Texture::new_texture_view)).
+    /// A view of a texture buffer as another texture type: its texels are its buffer's bytes, read
+    /// through a buffer view. A view as a texture buffer is built
+    /// ([`Texture::new_texture_view`](crate::Texture::new_texture_view)).
     TextureBuffer,
     /// A view shaders read or a pass renders, of a format Metal holds in two planes
     /// (`RGB10A8_2P_XR10`, whose alpha Metal holds in its second plane) or of a texture of one,
@@ -4593,7 +4593,7 @@ impl fmt::Display for Gap {
             Gap::TextureView {
                 kind: TextureViewKind::TextureBuffer,
             } => f.write_str(
-                "a view of a texture buffer in another pixel format or texture type is not built: its texels are read through a buffer view of its own format",
+                "a view of a texture buffer as another texture type is not built: its texels are read through a buffer view",
             ),
             Gap::TextureView { kind } => write!(f, "a texture view that changes {kind:?} is not built"),
             Gap::RenderPass { kind } => write!(f, "a render pass with {kind:?} is not built"),

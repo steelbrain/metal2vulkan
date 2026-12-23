@@ -4033,13 +4033,10 @@ same colour with the larger mantissas.
   alone). A swizzle that changes the read would take the shader's texture-buffer read applying
   it, carried in the resource ID's word, at every such read on every device, or a second shader
   form; neither is built.
-- A view of a texture buffer (`newTextureViewWithPixelFormat:` and its kin) of its own pixel
-  format as a texture buffer is a second texture buffer over the same bytes, in the form the
-  texture buffer holds them, with its own buffer view and index and nothing copied. One in
-  another pixel format or texture type is `Gap::TextureView` of `TextureViewKind::TextureBuffer`:
-  its texels are read through a buffer view of the texture buffer's own format, and another
-  format would be a buffer view over the same bytes in that format's own form (its own view or
-  words), which is not built.
+- A view of a texture buffer (`newTextureViewWithPixelFormat:` and its kin) as a texture buffer is
+  a second texture buffer over the same bytes, in the form the view's format takes, with its own
+  buffer view and index and nothing copied. One of another texture type is `Gap::TextureView` of
+  `TextureViewKind::TextureBuffer`.
 - A texture buffer's answer, a heap's size and alignment of one included, follows the format's
   texel-buffer features, so devices differ by that query, not by form: `BGRA4Unorm`
   (`A4R4G4B4_UNORM_PACK16`), which has no word layout, is one on the Iris Xe's ANV, whose buffer

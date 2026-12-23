@@ -8406,12 +8406,12 @@ impl Texture {
     /// texture's.
     ///
     /// Of a texture buffer (`MTLTextureTypeTextureBuffer`, [`Buffer::new_texture`]), Metal makes a
-    /// view of its own pixel format as a texture buffer, its one level and slice (an Apple M3 Max
-    /// under macOS 27.0.1), and so does this: a second texture buffer over the same bytes, in the
-    /// form the texture buffer holds them (its format's own buffer view, or words where the device
-    /// holds the format so), its own buffer view at `index`, its resource ID's word the texture
-    /// buffer's; nothing is copied, and its uses take the bytes' buffer in the encoders' hazard
-    /// sets as the texture buffer's do. Apple documents no other cast of a texture buffer.
+    /// view as a texture buffer, its one level and slice, of its own pixel format or another of the
+    /// same bytes a texel (an Apple M3 Max under macOS 27.0.1), and so does this: a second texture
+    /// buffer over the same bytes, in the form the view's format takes (its own buffer view, or
+    /// words where the device holds the format so), its own buffer view at `index`; nothing is
+    /// copied, and its uses take the bytes' buffer in the encoders' hazard sets as the texture
+    /// buffer's do. Apple documents no other cast of a texture buffer.
     ///
     /// Err: [`Refusal::MemorylessView`] for a texture of `Memoryless` storage, of which Metal
     /// makes no view; [`Refusal::TextureViewRange`] for an empty range of levels or slices or one
@@ -8422,7 +8422,7 @@ impl Texture {
     /// `A8Unorm` view of an `R8Unorm` texture), which Metal's validation stops and is made, as
     /// plain Metal makes it;
     /// [`Gap::TextureView`] for another kind Metal makes, naming it, and of a texture buffer
-    /// [`TextureViewKind::TextureBuffer`] for one of another pixel format or texture type;
+    /// [`TextureViewKind::TextureBuffer`] for one of another texture type;
     /// [`Gap::TwoPlaneUse`] of [`TwoPlaneGap::Swizzle`] for a view of `RGB10A8_2P_XR10` that
     /// shaders read through a swizzle other than each channel from itself, as the texture's own;
     /// [`Refusal::TextureIndex`], [`Refusal::IndicesNotGranted`] as [`Device::new_texture`];
@@ -9052,17 +9052,16 @@ impl Texture {
         Ok(MadeView { at, finish })
     }
 
-    /// The view [`Texture::view`] makes of a texture buffer, its one level and slice in range: of
-    /// its own pixel format as a texture buffer, read through `swizzle` where the call states one,
-    /// else through this one's, at `index`. It is a second texture buffer over the same bytes, in
-    /// the form this one holds them (the format's own buffer view or words,
-    /// `metal::format::texel_buffer_form`), keeping their buffer as this one does: a buffer view,
-    /// an index and an id of its own, its word this one's, its usage and storage mode this one's;
-    /// nothing is copied.
+    /// The view [`Texture::view`] makes of a texture buffer, its one level and slice in range: a
+    /// texture buffer of `pixel_format`, read through `swizzle` where the call states one, else
+    /// through this one's, at `index`. It is a second texture buffer over the same bytes, in the
+    /// form its own format takes (its buffer view or words, `metal::format::texel_buffer_form`),
+    /// keeping their buffer as this one does: a buffer view, an index and an id of its own, its
+    /// usage and storage mode this one's; nothing is copied.
     ///
     /// Err: [`Refusal::TextureViewFormat`] for a pixel format Metal views it in under no usage;
-    /// [`Gap::TextureView`] of [`TextureViewKind::TextureBuffer`] for another pixel format or
-    /// texture type; [`Gap::TextureBufferSwizzle`] for a swizzle that changes its format's read
+    /// [`Gap::TextureView`] of [`TextureViewKind::TextureBuffer`] for another texture type;
+    /// [`Gap::TextureBufferSwizzle`] for a swizzle that changes `pixel_format`'s read
     /// ([`texel_swizzle`]); as [`Buffer::new_texture`] of its descriptor, but for the swizzle's
     /// refusal with writes, which Metal makes of a texture's own descriptor alone.
     fn texel_view(
@@ -9080,15 +9079,19 @@ impl Texture {
                 view: pixel_format,
             }));
         }
-        let other = pixel_format != p.pixel_format || texture_type != TextureType::TextureBuffer;
-        let Some(named) = inner.named.as_ref().filter(|_| !other) else {
+        let buffer = texture_type == TextureType::TextureBuffer;
+        let Some(named) = inner.named.as_ref().filter(|_| buffer) else {
             return Err(Error::Unsupported(Gap::TextureView {
                 kind: TextureViewKind::TextureBuffer,
             }));
         };
         let swizzle = swizzle.unwrap_or(p.swizzle);
-        texel_swizzle(p.pixel_format, swizzle)?;
-        let d = TextureDescriptor { swizzle, ..*p };
+        texel_swizzle(pixel_format, swizzle)?;
+        let d = TextureDescriptor {
+            pixel_format,
+            swizzle,
+            ..*p
+        };
         let place = named.place;
         let bytes = Buffer::of(Arc::clone(&named.buffer), self.device.clone());
         let at = (place.offset, place.bytes_per_row);
