@@ -27,10 +27,10 @@
 //! **Slots** ([`finish_slots`]). A kernel's slot that its device binds
 //! (`DeviceProfile::binds_kernel_buffers`) and that only its own typed accesses reach is a storage
 //! view of set 0 at its pushed bind offset; every other slot is read at its device address
-//! (`BufferForm::Psb`, the PSB leaf of `psb`), and declares `RuntimeFact::DeviceAddresses`. The
-//! pulled vertex fetch's source buffers are slots under the same rules ([`pulled`]): one sharing a
-//! read-only buffer argument's Metal index is that argument's slot, widened to a `Whole` storage
-//! slot; any other is a read-only `Whole` storage slot of its own.
+//! (`BufferForm::Psb`, the PSB leaf of `psb`). The pulled vertex fetch's source buffers are slots
+//! under the same rules ([`pulled`]): one sharing a read-only buffer argument's Metal index is that
+//! argument's slot, widened to a `Whole` storage slot; any other is a read-only `Whole` storage
+//! slot of its own.
 //!
 //! **Census names**. A slot's form is decided after its accesses are selected, so a strategy's
 //! census name reads the finished plan ([`AccessPlan::check`], [`BufferReach`]): an access that
@@ -1211,7 +1211,6 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
     }
     let mut slots = Vec::with_capacity(memory.slots.len());
     let addressed_slot = |cx: &mut SelectCx<'_>, slot: SlotRef| {
-        cx.facts.insert(RuntimeFact::DeviceAddresses { slot });
         cx.push.remove(&PushField::SlotBindOffset(slot));
         cx.push.insert(address_field(slot));
     };

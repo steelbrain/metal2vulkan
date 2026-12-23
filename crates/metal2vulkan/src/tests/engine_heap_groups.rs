@@ -1,8 +1,8 @@
 //! Heap groups: the loads of one argument-buffer member share a heap group, so a read of the
-//! member types its queries (never the MSL type name); a group only queried is declared `Float`
-//! with `RuntimeFact::HeapNumericType`. Under the identity domains such a group, a 2D texture's or
-//! a cube array's alike, states no such fact: it queries the element its resource ID names, which
-//! the CPU interpreter answers with that element's size. No device is opened.
+//! member types its queries (never the MSL type name); a group only queried is declared `Float`.
+//! Under the identity domains such a group, a 2D texture's or a cube array's alike, queries the
+//! element its resource ID names, which the CPU interpreter answers with that element's size. No
+//! device is opened.
 //!
 //! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
@@ -104,7 +104,7 @@ pub(super) const THREADS: u32 = 4;
 
 /// Under the identity domains an argument buffer's texture that a kernel only queries is the
 /// element its resource ID names, whatever that texture's numeric type, as a slot's is: its group
-/// is declared `Float` with no `RuntimeFact::HeapNumericType`, and each kernel of
+/// is declared `Float`, and each kernel of
 /// [`QUERY_ONLY_KERNELS`] compiles and passes L3 on every profile the identity domains derive. On
 /// the CPU interpreter, with the resource ID of an `R32Uint` texture at element 3 in the argument
 /// buffer, `abq_2d` writes the width of the 2D image there (12) and `abq_cube_array` the cube

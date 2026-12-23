@@ -31,7 +31,6 @@ use crate::pipeline::descriptor::{
     FunctionDescriptor, RenderPipelineDescriptor, StageSource, TessellationDescriptor,
     VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
 };
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::{PatchDomain, TessellationStage};
 use crate::pipeline::link::tessellation::patch_fetch_projection;
 use crate::pipeline::link::{link, LinkInputs};
@@ -299,9 +298,6 @@ fn control_points_and_patch_inputs_are_pulled() {
                     .any(|f| f.field == PushField::VertexBufferStride(buffer)),
                 "{stem}: the stride of buffer {buffer}"
             );
-            assert!(a
-                .facts
-                .contains(&RuntimeFact::VertexBufferStride { layout: buffer }));
         }
         let (_, words) = link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         assert_evaluation(
@@ -430,18 +426,11 @@ fn a_control_point_attribute_on_a_constant_layout_reads_its_one_element() {
         let pulled: Vec<u32> = a.interface.io.pulled.iter().map(|x| x.index).collect();
         assert_eq!(pulled, [0, 1, 5], "{stem}");
         let strides = |buffer| {
-            (
-                a.interface
-                    .push
-                    .fields
-                    .iter()
-                    .any(|f| f.field == PushField::VertexBufferStride(buffer)),
-                a.facts
-                    .contains(&RuntimeFact::VertexBufferStride { layout: buffer }),
-            )
+            (a.interface.push.fields.iter())
+                .any(|f| f.field == PushField::VertexBufferStride(buffer))
         };
-        assert_eq!(strides(0), (true, true), "{stem}: buffer 0");
-        assert_eq!(strides(2), (false, false), "{stem}: buffer 2");
+        assert!(strides(0), "{stem}: buffer 0");
+        assert!(!strides(2), "{stem}: buffer 2");
         link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: {e}"));
     }
 }

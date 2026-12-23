@@ -44,13 +44,12 @@ use crate::library::{FunctionArtifact, FunctionConstantValue, FunctionConstantVa
 use crate::metal::DataType;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::link::link;
 use crate::pipeline::link::LinkInputs;
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::relocate::relocate;
 use crate::pipeline::stage_io::{IoRole, StageBuiltin};
-use crate::pipeline::sym::SlotClass;
+use crate::pipeline::sym::{PushField, SlotClass};
 use crate::pipeline::testing::{
     engine_dir, fixtures_dir, llvm_assemble, llvm_assemble_text, meter, profile, AssembleError,
     Scratch,
@@ -205,7 +204,11 @@ fn an_unobserved_gated_off_input_compiles() {
         let p = prof(stem);
         let off = compile_with(&bc, "fc_fragment_unobserved_input", &[], &p);
         assert!(off.interface.io.inputs.is_empty(), "{stem}");
-        assert!(off.facts.is_empty(), "{stem}: {:?}", off.facts);
+        assert!(
+            !(off.interface.push.fields.iter())
+                .any(|f| matches!(f.field, PushField::FetchedColor { .. })),
+            "{stem}: no fetch"
+        );
         validate(&off, &p);
     }
     // Defined (and so declared), the color input is read: a framebuffer fetch. Each profile reads
@@ -223,11 +226,11 @@ fn an_unobserved_gated_off_input_compiles() {
         );
         match r {
             Ok(a) => {
+                let placed = &a.interface.push.fields;
                 assert!(
-                    a.facts
-                        .contains(&RuntimeFact::FramebufferFetch { color: 0 }),
-                    "{stem}: {:?}",
-                    a.facts
+                    (placed.iter())
+                        .any(|f| matches!(f.field, PushField::FetchedColor { color: 0, .. })),
+                    "{stem}: {placed:?}"
                 );
                 assert!(
                     a.precision
@@ -359,7 +362,11 @@ fn an_absent_input_feeding_only_an_absent_output_compiles() {
             })
             .collect();
         assert_eq!(colors, [1], "{stem}");
-        assert!(f.facts.is_empty(), "{stem}: no fetch: {:?}", f.facts);
+        assert!(
+            !(f.interface.push.fields.iter())
+                .any(|f| matches!(f.field, PushField::FetchedColor { .. })),
+            "{stem}: no fetch"
+        );
         validate(&f, &p);
     }
 }

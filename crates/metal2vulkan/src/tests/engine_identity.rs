@@ -3664,13 +3664,11 @@ fn an_emulated_partial_threadgroup_exchanges_among_metal_s_threads() {
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
         let (plan, module) = typed_module_with(&bc, "neighbour", &p, &inputs)
             .unwrap_or_else(|e| panic!("{stem}: {e}"));
-        for fact in ["SimdgroupEmulation", "PartialThreadgroups"] {
-            assert!(
-                (plan.facts.iter()).any(|f| f.name() == fact),
-                "{stem}: {fact} in {:?}",
-                plan.facts
-            );
-        }
+        assert!(
+            (plan.facts.iter()).any(|f| f.name() == "SimdgroupEmulation"),
+            "{stem}: {:?}",
+            plan.facts
+        );
         let mut region = region_bytes([0; 3], [GRID, 1, 1], [L, 1, 1]).expect("packs");
         region[28..32].copy_from_slice(&NONUNIFORM.to_le_bytes());
         for order in [Order::Forward, Order::Reverse] {
@@ -3806,11 +3804,6 @@ fn a_stage_in_kernels_partial_threadgroup_fetches_inside_its_buffer() {
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {entry}: L3: {e}"));
             let (plan, module) = typed_module_with(bc, entry, &p, &inputs)
                 .unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
-            assert!(
-                plan.facts.contains(&RuntimeFact::PartialThreadgroups),
-                "{stem} {entry}: {:?}",
-                plan.facts
-            );
             let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
             for f in &plan.push.fields {
                 let PushLoc::Push { offset } = f.loc else {

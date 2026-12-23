@@ -27,7 +27,6 @@ use crate::error::{AccessCause, Capability, Cause, Error, Feature, Limit, Needs,
 use crate::library::FunctionConstantValues;
 use crate::lower::select::{LowerInputs, Plan};
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
@@ -295,8 +294,7 @@ fn threadgroup_regions_follow_their_specialized_lengths() {
         let a = compile(&bc, "regions", &prof).expect("compile");
         for index in [0, 1] {
             assert!(
-                a.facts
-                    .contains(&RuntimeFact::ThreadgroupMemoryLength { index }),
+                a.interface.declares_spec(SpecKey::TgLength(index)),
                 "{stem}: region {index}"
             );
         }

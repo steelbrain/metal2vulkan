@@ -16,7 +16,6 @@ use crate::error::{Error, InternalKind, Limit};
 use crate::library::{FunctionArtifact, FunctionConstantValues};
 use crate::lower::select::LowerInputs;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::{
     AccessSet, BufferForm, PushLoc, SlotInterface, StageDescriptor, StageSpec, Window,
 };
@@ -131,12 +130,6 @@ fn check_artifact(a: &FunctionArtifact, p: &DeviceProfile, what: &str) {
         "{what}"
     );
     assert!(i.io.is_empty(), "{what}");
-    let facts: BTreeSet<RuntimeFact> = a.facts.iter().copied().collect();
-    assert!(
-        facts.contains(&RuntimeFact::ThreadsPerThreadgroup),
-        "{what}"
-    );
-    assert!(facts.contains(&RuntimeFact::LocalSizeLimits), "{what}");
     let uses: u32 = a.strategies.entries.values().map(|u| u.uses).sum();
     assert_eq!(uses, 1, "{what}: one store strategy");
     assert!(
@@ -373,10 +366,10 @@ fn a_switch_on_a_dispatch_builtin_is_the_dispatch_familys() {
     };
     let p = profile("moltenvk-m3").expect("profile");
     // The dispatch family lowers the builtin: the selector is the dispatch family's value (a grid
-    // builtin, so the kernel depends on the dispatch grid), and the module passes L3.
+    // builtin, so the kernel reads its region), and the module passes L3.
     let a = compile(&bitcode, "switch_on_gid", &p).expect("the dispatch family lowers it");
     link_and_validate(&a, &p).expect("L3");
-    assert!(a.facts.contains(&RuntimeFact::DispatchGrid));
+    assert!((a.interface.push.fields.iter()).any(|f| f.field == PushField::DispatchRegion));
 }
 
 /// Every entry of every public fixture (top level and `engine/`) compiles and validates, or

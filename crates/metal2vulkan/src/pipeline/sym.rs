@@ -456,17 +456,16 @@ pub enum PushField {
     /// `u32`, `k`. Below 8 the function discards a fragment whose output's bit `k` is 0; at 8 or
     /// more it keeps every fragment. Ordered before the slot addresses, as `FetchedColor` is.
     StencilBit,
-    /// Under the identity domains, the element of the set-1 sampled-texture array
-    /// through which a fragment function reads color attachment `color` (`[[color(n)]]`): one
-    /// `u32`, the index of an element holding a 2D view of the attachment's level and slice
-    /// (multisampled in a multisampled pipeline; a 2D array view whose first layer is that slice
-    /// for a colour of `LoweringInputs::arrayed_fetches`, fetched at the fragment's layer), which
-    /// the function fetches as `texels` at the integer part of its `FragCoord` (and its
-    /// `SampleId`). No descriptor holds the attachment. The function states
-    /// `RuntimeFact::FramebufferFetch` for the color, and its fetches are ordered after earlier
-    /// draws only by the consumer's barriers, not after an overlapping earlier fragment of the same
-    /// draw (`PrecisionNote::UnorderedFetchWithinDraw`). Ordered before the slot addresses, so on
-    /// the floor a fragment function that pushes no parameter block's address places it in the four
+    /// Under the identity domains, the element of the set-1 sampled-texture array through which a
+    /// fragment function reads color attachment `color` (`[[color(n)]]`): one `u32`, the index of
+    /// an element holding a 2D view of the attachment's level and slice (multisampled in a
+    /// multisampled pipeline; a 2D array view whose first layer is that slice for a colour of
+    /// `LoweringInputs::arrayed_fetches`, fetched at the fragment's layer), which the function
+    /// fetches as `texels` at the integer part of its `FragCoord` (and its `SampleId`). No
+    /// descriptor holds the attachment. Its fetches are ordered after earlier draws only by the
+    /// consumer's barriers, not after an overlapping earlier fragment of the same draw
+    /// (`PrecisionNote::UnorderedFetchWithinDraw`). Ordered before the slot addresses, so on the
+    /// floor a fragment function that pushes no parameter block's address places it in the four
     /// bytes a vertex function's push end may leave below the fragment function's first eight-byte
     /// field.
     FetchedColor { color: u32, texels: SampledType },
@@ -487,7 +486,9 @@ pub enum PushField {
     /// Stride of a pulled vertex buffer layout.
     VertexBufferStride(u32),
     /// The compute encoder's stage-in region (`setStageInRegion:`): its origin `xyz` and its size
-    /// `xyz`, one `uvec4` each (`w` 0).
+    /// `xyz`, one `uvec4` each (`w` 0). A `[[stage_in]]` attribute stepping by thread position
+    /// clamps its element to the region and adds the region's origin, and `[[grid_origin]]` and
+    /// `[[grid_size]]` read it.
     StageInRegion,
     /// The tessellation factor buffer's `instanceStride` (`u32`), a field of a tessellation
     /// pipeline's synthesized control stage.
@@ -509,30 +510,29 @@ pub enum PushField {
     /// 0 where none is bound (`RuntimeFact::AccelerationStructureInstanceCount`).
     InstanceCount(SlotRef),
     /// The render encoder's viewport count (`u32`, `setViewports:count:`) for a vertex function
-    /// that writes `[[viewport_array_index]]` (`RuntimeFact::ViewportCount`): it stores
-    /// `ViewportIndex` as 0 for an index at or past it. 0 where the encoder never set its
-    /// viewports, which keeps every index 0, as Metal's one default viewport does.
+    /// that writes `[[viewport_array_index]]`: it stores `ViewportIndex` as 0 for an index at or
+    /// past it. 0 where the encoder never set its viewports, which keeps every index 0, as Metal's
+    /// one default viewport does.
     ViewportCount,
     /// The render pass's `renderTargetArrayLength` (`u32`) for a vertex function that writes
-    /// `[[render_target_array_index]]` and writes `Layer` (`RuntimeFact::RenderTargetArrayLength`): it
-    /// stores `Layer` as 0 for an index at or past it, as Metal renders the pass's first layer
-    /// there.
+    /// `[[render_target_array_index]]` and writes `Layer`: it stores `Layer` as 0 for an index at
+    /// or past it, as Metal renders the pass's first layer there.
     RenderTargetArrayLength,
     /// The stride (`u32`) the compute encoder binds the kernel buffer at this Metal index with
     /// (`setBuffer:offset:attributeStride:atIndex:` and its forms, its low 32 bits,
     /// `MTLAttributeStrideStatic`'s `2^32 - 1` included), 0 where it binds none, which a
-    /// `[[stage_in]]` layout of `MTLBufferLayoutStrideDynamic` fetches at
-    /// (`RuntimeFact::StageInStride`).
+    /// `[[stage_in]]` layout of `MTLBufferLayoutStrideDynamic` fetches at. A layout of a fixed
+    /// stride reads its own, compiled in, whatever the bind's.
     StageInStride(u32),
     /// The draw's depth range fold for a vertex function compiled under
-    /// `LoweringInputs::depth_range_fold` (`RuntimeFact::DepthRangeFold`): one `uvec2` holding
-    /// the bits of two `f32`s, `[znear, zfar - znear]` of the draw's viewport 0, the position's z
-    /// the function stores being `znear * w + (zfar - znear) * z`.
+    /// `LoweringInputs::depth_range_fold`: one `uvec2` holding the bits of two `f32`s, `[znear,
+    /// zfar - znear]` of the draw's viewport 0, the position's z the function stores being `znear *
+    /// w + (zfar - znear) * z`.
     DepthRangeFold,
     /// The map of the draw's viewport for a vertex function compiled under
-    /// `LoweringInputs::viewport_fold` (`RuntimeFact::ViewportFold`): one `uvec4` holding the bits
-    /// of four `f32`s, `[sx, tx, sy, ty]`, the position's x and y the function stores being
-    /// `sx * x + tx * w` and `sy * y + ty * w`.
+    /// `LoweringInputs::viewport_fold`: one `uvec4` holding the bits of four `f32`s, `[sx, tx, sy,
+    /// ty]`, the position's x and y the function stores being `sx * x + tx * w` and `sy * y + ty *
+    /// w`.
     ViewportFold,
     /// The channel widths of the storage texture bound to the slot (`u32`;
     /// `metal::format::integer_channels_word`, 0 where the binder binds a neutral): byte `c`
@@ -561,10 +561,9 @@ pub enum PushField {
     /// which the function compares its color 0's alpha's code with.
     AlphaTestReference,
     /// Where the render pass's samples lie in a pixel, for a fragment function that calls
-    /// `get_sample_position()` (`RuntimeFact::SamplePositions`): a `uvec4` of 16 bits a sample,
-    /// sample 0 in the low half of the first word, each `x` in its low byte and `y` in its high
-    /// one, in sixteenths of a pixel from its top left corner (0 to 16). A sample the pass has none
-    /// of may hold any value.
+    /// `get_sample_position()`: a `uvec4` of 16 bits a sample, sample 0 in the low half of the
+    /// first word, each `x` in its low byte and `y` in its high one, in sixteenths of a pixel from
+    /// its top left corner (0 to 16). A sample the pass has none of may hold any value.
     SamplePositions,
     /// Under the identity domains, the sampler a sample takes through a constexpr sampler
     /// (`SamplerRef::Constexpr`), used as the field's [`CombinedSampler`] states: one `u32`, the

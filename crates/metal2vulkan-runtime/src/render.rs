@@ -967,9 +967,13 @@ impl MeshThreads {
                 limits.max_task_work_group_count,
                 limits.max_task_work_group_total_count,
             ),
-            layers: (pipeline.dependencies.iter())
-                .any(|d| matches!(d.fact, RuntimeFact::RenderTargetArrayLength))
-                .then_some(limits.max_mesh_output_layers),
+            layers: (pipeline
+                .interface
+                .push
+                .iter()
+                .flat_map(|stage| &stage.fields))
+            .any(|f| f.field == PushField::RenderTargetArrayLength)
+            .then_some(limits.max_mesh_output_layers),
         })
     }
 }
@@ -1567,7 +1571,7 @@ struct Fixed {
     depth: vk::Format,
     stencil: vk::Format,
     /// Whether the vertex function folds the viewport's depth range into its position
-    /// (`RuntimeFact::DepthRangeFold`): its clip distances clip what Metal's clip volume clips,
+    /// (`PushField::DepthRangeFold`): its clip distances clip what Metal's clip volume clips,
     /// and every `VkPipeline` of the content takes `depthClampEnable`, which clamps the depth to
     /// the viewport's `[0, 1]` as Metal stores it, in place of the depth clip.
     fold: bool,
@@ -1989,67 +1993,17 @@ fn draws(
             } if align.is_power_of_two() => {
                 aligned.push((table(stage)?, index, u64::from(align) - 1))
             }
-            RuntimeFact::DeviceAddresses { .. } => {}
-            // The draw's base vertex and base instance: under the floor's `shaderDrawParameters`
-            // the `BaseVertex` and `BaseInstance` built-ins, which are the draw's own Vulkan
-            // parameters.
-            RuntimeFact::BaseVertexInstance => {}
-            // The rasterization sample count (`get_num_samples()`, the mask of a sample index):
-            // the `SpecKey::SampleCount` constant, which the state's creation sets to its
-            // `rasterSampleCount`, the count of every pass it draws in (`renders_into`).
-            RuntimeFact::SampleCount => {}
-            // Where the pass's samples lie (`get_sample_position()`), which each draw pushes
-            // (`FieldValue::SamplePositions`).
-            RuntimeFact::SamplePositions => {}
-            // The vertex amplification count (`[[amplification_count]]`): the
-            // `SpecKey::AmplificationCount` constant, which the state's creation sets to 1, the
-            // count of every draw of it: the runtime makes no state whose
-            // `maxVertexAmplificationCount` is above 1 (`RenderPipelineKind::VertexAmplification`),
-            // and its render encoder sets no count, so each draw has Metal's default.
-            RuntimeFact::AmplificationCount => {}
-            // The pulled attributes and their layouts' strides of a post-tessellation function and
-            // of a state made for indirect command buffers, which pulls every attribute: the
-            // content's own descriptor, whose projection link checked. A stride set per bind is
-            // the bind's, which a draw pushes (its push field below).
-            RuntimeFact::VertexFetch { .. } | RuntimeFact::VertexBufferStride { .. } => {}
-            // A colour attachment the fragment function reads, through the element its push field
-            // names (`FieldValue::FetchedColor`); one read through an input attachment or a storage
-            // image is a descriptor, which the translator refuses under the identity domains.
-            RuntimeFact::FramebufferFetch { .. } => {}
-            // A vertex function's `[[render_target_array_index]]`, which reads the pass's length
-            // from its push field (`FieldValue::RenderTargetArrayLength`).
-            RuntimeFact::RenderTargetArrayLength => {}
-            // A vertex function's `[[viewport_array_index]]`, which stores `ViewportIndex` 0 at or
-            // past the encoder's viewport count, read from its push field
-            // (`FieldValue::ViewportCount`).
-            RuntimeFact::ViewportCount => {}
             // A fragment function's stencil output on a device without stencil export, which each
             // draw takes by bits through its push field (`Draws::stencil_bit`).
             RuntimeFact::StencilBitDraws => {}
-            // A depth range twin's vertex function, which folds the range its push field holds
-            // (`FieldValue::DepthRangeFold`) into its position (`Fixed::fold`).
-            RuntimeFact::DepthRangeFold => {}
-            // A viewport twin's vertex function, which folds the map its push field holds
-            // (`FieldValue::ViewportFold`) into its position.
-            RuntimeFact::ViewportFold => {}
             // A copy of a render command, which leaves out the pipeline state of a command that
             // sets its own: refused at the draw while such a command lives
             // (`Draws::copies_commands`).
             RuntimeFact::CommandCopies => {}
-            // An object or mesh function's threadgroups at the state's maximum: its workgroup of
-            // that many threads in one row, a multiple of its subgroup size, within the stage's
-            // device limits, which the state's creation specializes ([`MeshThreads`]), and each
-            // draw's threadgroup size, group counts and partial flag in its region and counts
-            // (`FieldValue::DispatchRegion`, `FieldValue::GroupCounts`), whose object grid runs
-            // folded in pieces (`FoldedGroups`).
-            RuntimeFact::ThreadsPerThreadgroup
-            | RuntimeFact::LocalSizeLimits
-            | RuntimeFact::IndirectGroupCount
-            | RuntimeFact::LocalSizeConstraint { .. }
-            | RuntimeFact::DispatchGrid
-            | RuntimeFact::FoldedGroups
-            | RuntimeFact::PartialObjectThreadgroups
-                if mesh => {}
+            // An object or mesh function's workgroup of the state's maximum of threads in one row, a
+            // multiple of its subgroup size, which the state's creation specializes
+            // ([`MeshThreads`]).
+            RuntimeFact::LocalSizeConstraint { .. } if mesh => {}
             // An object or mesh function's predicated walk votes in a workgroup word beside its
             // arena, which the translator counted against the stage's workgroup memory at the
             // creation (refusing a function whose word does not fit). A mesh state answers no
@@ -2693,8 +2647,9 @@ impl Fixed {
             written: 0,
             depth: format(g.depth_format),
             stencil: format(g.stencil_format),
-            fold: (pipeline.dependencies.iter())
-                .any(|dependency| dependency.fact == RuntimeFact::DepthRangeFold),
+            fold: (pipeline.interface.push.iter())
+                .flat_map(|stage| &stage.fields)
+                .any(|field| field.field == PushField::DepthRangeFold),
         }
     }
 }

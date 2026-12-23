@@ -1686,14 +1686,9 @@ fn run_variant(bc: &[u8], kernel: &str, words: Option<u32>) {
             .contains(&RuntimeFact::LocalSizeConstraint { multiple: 32 }),
         "{kernel}"
     );
-    assert!(!own.facts.contains(&RuntimeFact::EmulatedSimdgroups));
     let (plan, m) = typed_module_with(bc, kernel, p, &emulated_inputs())
         .unwrap_or_else(|e| panic!("{kernel}: {e}"));
     check_emulated(DIRECT, kernel, &plan, words);
-    assert!(
-        plan.facts.contains(&RuntimeFact::EmulatedSimdgroups),
-        "{kernel}"
-    );
     assert!(
         !plan
             .facts
@@ -1996,8 +1991,8 @@ fn a_kernel_storing_rows_runs_its_grid_in_tiles() {
 }
 
 /// Through the public API on `DIRECT`, a kernel whose simdgroups run on whole subgroups compiled
-/// under the emulated-simdgroups key is another function and another pipeline, which states the
-/// fact `EmulatedSimdgroups` and runs with no subgroup requirement and no stage flags.
+/// under the emulated-simdgroups key is another function and another pipeline, which runs with no
+/// subgroup requirement and no stage flags.
 #[test]
 fn the_emulated_simdgroups_variant_compiles_without_a_subgroup_requirement() {
     let Some(bc) = assemble("simd_ops") else {
@@ -2025,10 +2020,6 @@ fn the_emulated_simdgroups_variant_compiles_without_a_subgroup_requirement() {
         )
         .expect("variant pipeline");
     assert_ne!(variant.key, base.key);
-    assert!(variant
-        .dependencies
-        .iter()
-        .any(|d| d.fact == RuntimeFact::EmulatedSimdgroups));
     assert_eq!(variant.stage.required_subgroup_size, None);
     assert!(variant.stage.stage_flags.is_empty());
 }
@@ -2072,7 +2063,8 @@ fn the_emulated_tiers_limits_stay_refused_for_partial_simdgroups() {
     assert!(variant
         .artifact()
         .facts
-        .contains(&RuntimeFact::EmulatedSimdgroups));
+        .iter()
+        .any(|f| matches!(f, RuntimeFact::SimdgroupEmulation { .. })));
 
     // 32 KiB of shared memory: an arena of 32 KiB leaves nothing for the scratch.
     assert_eq!(p.fields().limits.max_compute_shared_memory_size, 32 * 1024);

@@ -115,7 +115,6 @@ use crate::lower::sync::barrier::{memory_model, semantics};
 use crate::lower::sync::memory_model::coherence;
 use crate::memory::arena::{self, WorkgroupLimit};
 use crate::memory::leaf::Coherence;
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::MeshOutputShape;
 use crate::pipeline::stage_io::{IoNumeric, IoRole, IoType, IoVariable, StageBuiltin};
 use crate::pipeline::sym::{AirUserKey, PushField, Stage, VaryingKey};
@@ -464,8 +463,7 @@ pub fn check_payload(cx: &SelectCx<'_>, size: u64) -> Result<(), Error> {
 /// answers Metal's threadgroup of each draw, the region's nominal size within its workgroup of the
 /// stated maximum (`lower::dispatch`'s threadgroups at the stated maximum), and a partial
 /// threadgroup of a `drawMeshThreads`, or of a `dispatchThreads`, as Metal runs it, with the
-/// threads left (`lower::dispatch`'s partial threadgroups;
-/// `RuntimeFact::PartialObjectThreadgroups`, `RuntimeFact::PartialThreadgroups`). Its invocations
+/// threads left (`lower::dispatch`'s partial threadgroups). Its invocations
 /// past them return before the body where the body holds no workgroup barrier; where it holds
 /// one, the body is walked predicated from its threadgroup's threads
 /// (`simd::divergent::barriers`, `Predication::partial_groups`), so they walk to each barrier
@@ -731,7 +729,6 @@ fn target_index(cx: &mut SelectCx<'_>, which: TargetIndex) -> Result<MeshStrateg
                 )
                 .into());
             }
-            cx.facts.insert(RuntimeFact::RenderTargetArrayLength);
             (
                 B::Layer,
                 StageBuiltin::Layer,
@@ -748,7 +745,6 @@ fn target_index(cx: &mut SelectCx<'_>, which: TargetIndex) -> Result<MeshStrateg
                 )
                 .into());
             }
-            cx.facts.insert(RuntimeFact::ViewportCount);
             (
                 B::ViewportIndex,
                 StageBuiltin::ViewportIndex,

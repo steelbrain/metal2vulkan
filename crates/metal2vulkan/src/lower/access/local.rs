@@ -87,11 +87,11 @@
 //! from the struct it was put in keep it.
 //!
 //! Selecting a threadgroup access or parameter fixes the arena's shape once per function: the
-//! static part is checked against `maxComputeSharedMemorySize` there (`TgShape::check`), and the
-//! function depends on `ThreadgroupMemoryLength` of every region (the arena's layout does).
-//! A fragment function's threadgroup memory is its tile's, which persists across the render pass:
-//! it is not implemented (`Unsupported{TileShading, NotImplemented}`), nor are a tile function's
-//! arguments, the same memory. No other stage has threadgroup memory.
+//! static part is checked against `maxComputeSharedMemorySize` there (`TgShape::check`), and every
+//! region's length is its specialization constant (`SpecKey::TgLength`). A fragment function's
+//! threadgroup memory is its tile's, which persists across the render pass: it is not implemented
+//! (`Unsupported{TileShading, NotImplemented}`), nor are a tile function's arguments, the same
+//! memory. No other stage has threadgroup memory.
 //!
 //! Atomics on the threadgroup arena and memory intrinsics on either arena are `access::atomic`'s
 //! and `access::copy`'s, which reach the arenas through this module.
@@ -839,9 +839,6 @@ pub(super) fn use_arena(cx: &mut SelectCx<'_>, arena: Arena) -> Result<(), Error
             let floats = cx.stage == Stage::Kernel && !super::tile::is_tile(cx);
             if !floats {
                 shape.words = TgWords::Composed;
-            }
-            for &(_, index) in &shape.regions {
-                crate::lower::dispatch::note_threadgroup_length(cx, index);
             }
             cx.families.access.local.tg = Some(shape);
         }

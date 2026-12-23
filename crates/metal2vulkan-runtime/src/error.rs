@@ -2458,7 +2458,7 @@ pub enum DrawInputCause {
     /// name, or an address alignment of a slot that is not a buffer or that is not a power of two.
     /// Metal's counterpart is the draw's state the fact stands for.
     RuntimeFact {
-        /// The fact's name (`RuntimeFact::name`), such as `"DispatchGrid"`.
+        /// The fact's name (`RuntimeFact::name`), such as `"PrivateArena"`.
         fact: &'static str,
     },
     /// An argument slot the encoder does not bind: an intersection function table at a buffer
@@ -2513,7 +2513,7 @@ pub enum KernelInputKind {
     /// Metal's counterpart is the dispatch's state the fact stands for: the bound resource's own
     /// state.
     RuntimeFact {
-        /// The fact's name (`RuntimeFact::name`), such as `"DispatchGrid"`.
+        /// The fact's name (`RuntimeFact::name`), such as `"PrivateArena"`.
         fact: &'static str,
     },
     /// An argument slot the encoder does not bind: an intersection function table at a buffer

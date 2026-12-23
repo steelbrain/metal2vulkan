@@ -175,13 +175,10 @@
 //! counts times `L`, wrapping as Metal's do, or the region's grid where its draw states one (a draw
 //! of threads). So the counts need nothing beside them.
 //!
-//! **Facts.** Every kernel depends on `ThreadsPerThreadgroup` and `LocalSizeLimits`, and on
-//! `IndirectGroupCount` (any kernel may be dispatched indirectly, and the planner clamps
-//! GPU-written counts); a flattened kernel on `LocalSizeConstraint{multiple}` (the tier's subgroup
-//! size); a kernel reading grid builtins on `DispatchGrid`; an object function on
-//! `DispatchGrid` and `FoldedGroups`; a kernel's
-//! partial-threadgroups variant on `DispatchGrid` and `PartialThreadgroups`, and one that runs its
-//! grid in tiles on `GridTiles`. A threadgroup-memory length is a `ThreadgroupMemoryLength{index}`
+//! **Facts.** A flattened kernel depends on `LocalSizeConstraint{multiple}` (the tier's subgroup
+//! size), and a kernel's partial-threadgroups variant that runs its grid in tiles on `GridTiles`.
+//! The threadgroup's size is its specialization constants, and a grid it reads its
+//! `PushField::DispatchRegion`. A threadgroup-memory length is a `SpecKey::TgLength`
 //! specialization ([`threadgroup_length`]), which the arena lowering declares through this module.
 //!
 //! Its hooks into `select` and `lower::emit`: the kernel's dispatch plan, made once the subgroup
@@ -641,9 +638,6 @@ pub fn plan_kernel(cx: &mut SelectCx<'_>, tier: Tier) -> Result<DispatchPlan, Er
         cx.facts.insert(RuntimeFact::TileThreadgroup { tile_sized });
     }
     let folded_groups = cx.stage == crate::pipeline::sym::Stage::Object;
-    cx.facts.insert(RuntimeFact::ThreadsPerThreadgroup);
-    cx.facts.insert(RuntimeFact::LocalSizeLimits);
-    cx.facts.insert(RuntimeFact::IndirectGroupCount);
     let mut pinned_subgroup_size = None;
     if local_size == LocalSizeForm::Flat {
         let req = if cx.families.simd.quad_free {
@@ -655,25 +649,6 @@ pub fn plan_kernel(cx: &mut SelectCx<'_>, tier: Tier) -> Result<DispatchPlan, Er
         cx.facts.insert(RuntimeFact::LocalSizeConstraint {
             multiple: req.local_size_multiple,
         });
-    }
-    // An object function reads its group counts whatever builtins it reads.
-    if multi_region || folded_groups {
-        cx.facts.insert(RuntimeFact::DispatchGrid);
-    }
-    if folded_groups {
-        cx.facts.insert(RuntimeFact::FoldedGroups);
-    }
-    match cx.stage {
-        _ if !partial_groups => {}
-        crate::pipeline::sym::Stage::Kernel => {
-            cx.facts.insert(RuntimeFact::PartialThreadgroups);
-        }
-        crate::pipeline::sym::Stage::Object => {
-            cx.facts.insert(RuntimeFact::PartialObjectThreadgroups);
-        }
-        // A mesh threadgroup is never partial: Metal rounds a mesh grid down to whole ones
-        // (`MTLRenderCommandEncoder.h`; the module docs).
-        _ => {}
     }
     let grid_edge = partial_groups && grid_edge(cx);
     if grid_edge {
@@ -929,8 +904,8 @@ pub fn declare(
     })
 }
 
-/// Declare `ThreadgroupMemoryLength{index}`'s specialization constant (`SpecKey::TgLength`, a
-/// `u32` byte length with default `default`) and record the fact: the length of a threadgroup
+/// Declare the specialization constant of threadgroup argument `index`'s length
+/// (`SpecKey::TgLength`, a `u32` byte length with default `default`): the length of a threadgroup
 /// argument is set by `setThreadgroupMemoryLength` and reaches the module by specialization. The
 /// arena lowering sizes the argument's array from it.
 pub fn threadgroup_length(mb: &mut ModuleBuilder, index: u32, default: u32) -> BResult<ConstId> {
@@ -940,12 +915,6 @@ pub fn threadgroup_length(mb: &mut ModuleBuilder, index: u32, default: u32) -> B
         u32_,
         ConstBits(u64::from(default)),
     )
-}
-
-/// Record that the function depends on the length of threadgroup argument `index`.
-pub fn note_threadgroup_length(cx: &mut SelectCx<'_>, index: u32) {
-    cx.facts
-        .insert(RuntimeFact::ThreadgroupMemoryLength { index });
 }
 
 /// What the kernel's builtins read.

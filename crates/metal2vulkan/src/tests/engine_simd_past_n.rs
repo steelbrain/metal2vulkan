@@ -29,7 +29,6 @@ use std::collections::BTreeMap;
 use crate::device::subgroup::Tier;
 use crate::device::DeviceProfile;
 use crate::lower::select::Plan;
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
@@ -338,10 +337,6 @@ fn the_emulated_variant_reads_the_active_lanes_of_a_partial_simdgroup() {
         let (plan, m) =
             typed_module_with(bc, entry, &p, &inputs).unwrap_or_else(|e| panic!("{entry}: {e}"));
         assert_eq!(plan.simd.1, Tier::Emulated, "{entry}");
-        assert!(
-            plan.facts.contains(&RuntimeFact::EmulatedSimdgroups),
-            "{entry}"
-        );
         (plan, m)
     });
 }

@@ -168,14 +168,13 @@ pub struct VariantKey {
     #[cfg_attr(feature = "serde", serde(default))]
     pub region_viewports: bool,
     /// The vertex function folds the draw's viewport depth range into its position's z and stores
-    /// clip space's z bounds as two clip distances (`LoweringInputs::depth_range_fold`,
-    /// `RuntimeFact::DepthRangeFold`): the variant a draw that reads the depth through a range
-    /// past `[0, 1]` runs.
+    /// clip space's z bounds as two clip distances (`LoweringInputs::depth_range_fold`): the
+    /// variant a draw that reads the depth through a range past `[0, 1]` runs.
     #[cfg_attr(feature = "serde", serde(default))]
     pub depth_range_fold: bool,
     /// The vertex function folds the map of the draw's viewport into its position's x and y
-    /// (`LoweringInputs::viewport_fold`, `RuntimeFact::ViewportFold`): the variant a draw through
-    /// a viewport Vulkan takes no form of runs.
+    /// (`LoweringInputs::viewport_fold`): the variant a draw through a viewport Vulkan takes no
+    /// form of runs.
     #[cfg_attr(feature = "serde", serde(default))]
     pub viewport_fold: bool,
     /// The vertex function fetches every attribute it reads in the shader (`VertexFetch::Pulled`),

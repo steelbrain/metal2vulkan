@@ -23,8 +23,8 @@ use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::descriptor::{
     StageInputAttributeDescriptor, StageInputDescriptor, StageInputLayoutDescriptor,
 };
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::lower_inputs::LoweringInputs;
+use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
     engine_dir, link_and_validate, llvm_assemble, meter, AssembleError,
 };
@@ -450,9 +450,9 @@ fn every_committed_profile_validates_the_fetch() {
 }
 
 /// A layout of a fixed stride fetches at it whatever stride the encoder binds its buffer with, so
-/// a kernel whose layouts all have one records no `RuntimeFact::StageInStride`. A layout of
+/// a kernel whose layouts all have one places no `PushField::StageInStride`. A layout of
 /// `MTLBufferLayoutStrideDynamic` that steps by thread position reads the stride its buffer is
-/// bound with, which the encoder pushes: the kernel records `RuntimeFact::StageInStride` of each
+/// bound with, which the encoder pushes: the kernel places `PushField::StageInStride` of each
 /// such layout it reads, 1 and 2, and none of its constant step's, 3, which reads no stride. Before
 /// the identity domains took that encoder value, the pipeline was their typed refusal naming
 /// `StageInStride(1)`.
@@ -466,14 +466,14 @@ fn a_fixed_layout_records_no_stride_and_a_dynamic_one_records_its_own() {
     );
     let dev = device("moltenvk-m3");
     let strides = |pipe: &ComputePipeline| {
-        let mut layouts: Vec<u32> = (pipe.dependencies.iter())
-            .filter_map(|f| match f.fact {
-                RuntimeFact::StageInStride { layout } => Some(layout),
+        let mut layouts: Vec<u32> = (pipe.interface.push.iter())
+            .flat_map(|stage| &stage.fields)
+            .filter_map(|f| match f.field {
+                PushField::StageInStride(layout) => Some(layout),
                 _ => None,
             })
             .collect();
         layouts.sort_unstable();
-        layouts.dedup();
         layouts
     };
     let pipe = pipeline(&dev, &bc, "stage_in_fetch", Some(&d)).expect("fixed strides");
@@ -486,7 +486,7 @@ fn a_fixed_layout_records_no_stride_and_a_dynamic_one_records_its_own() {
 }
 
 /// A step by thread position at any rate or through the index buffer reads the stage-in region,
-/// so the kernel records `RuntimeFact::StageInRegion`.
+/// so the kernel places `PushField::StageInRegion`.
 #[test]
 fn a_step_by_thread_position_records_the_region() {
     let Some(bc) = fixture() else { return };
@@ -500,11 +500,11 @@ fn a_step_by_thread_position_records_the_region() {
         let d = fetch_descriptor(x, (StepFunction::Constant, 0), IndexType::UInt16);
         let pipe = pipeline(&dev, &bc, "stage_in_fetch", Some(&d)).expect("pipeline");
         assert!(
-            pipe.dependencies
-                .iter()
-                .any(|f| f.fact == RuntimeFact::StageInRegion),
+            (pipe.interface.push.iter())
+                .flat_map(|stage| &stage.fields)
+                .any(|f| f.field == PushField::StageInRegion),
             "{x:?}: {:?}",
-            pipe.dependencies
+            pipe.interface.push
         );
     }
 }

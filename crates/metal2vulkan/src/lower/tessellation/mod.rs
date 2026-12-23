@@ -97,7 +97,6 @@ use crate::lower::stage_io;
 use crate::lower::stage_io::fetch::{self, Encoding, PulledRead, Step, Stride};
 use crate::lower::strategy::FamilyStrategy;
 use crate::metal::VertexStepFunction;
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::{PatchDomain, TessellationStage};
 use crate::pipeline::lower_inputs::VertexFetch;
 use crate::pipeline::stage_io::{IoNumeric, IoType, PulledInput, StageBuiltin};
@@ -529,7 +528,7 @@ enum Kind {
 }
 
 /// Plan the pulled read of attribute `attribute` of kind `kind` into a value of form `form`: its
-/// element and the push fields, facts, and source buffer it needs (as `stage_io::fetch` plans a
+/// element and the push fields and source buffer it needs (as `stage_io::fetch` plans a
 /// vertex function's pulled attribute).
 fn pulled_read(
     cx: &mut SelectCx<'_>,
@@ -574,8 +573,6 @@ fn pulled_read(
     };
     if element != Element::None {
         cx.push.insert(PushField::VertexBufferStride(buffer));
-        cx.facts
-            .insert(RuntimeFact::VertexBufferStride { layout: buffer });
     }
     cx.push.insert(PushField::SlotBindOffset(fetch::slot(
         Stage::Vertex,
@@ -583,8 +580,6 @@ fn pulled_read(
     )));
     // The fetch reads at a control point's offset, which is not a translation-time constant.
     crate::lower::access::note_variable(cx, fetch::slot(Stage::Vertex, buffer), false, true);
-    cx.facts
-        .insert(RuntimeFact::VertexFetch { attr: attribute });
     // The source buffers are the vertex function's pulled-attribute buffers: the access family
     // chooses their slots, and link checks the projection against this record.
     let sp = &mut cx.families.stage_io;
@@ -680,7 +675,7 @@ pub fn select_param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error
             source
         }
         ParamRole::Builtin(Builtin::AmplificationCount) => Source::AmplificationCount {
-            form: stage_io::amplification_count_form(cx, ty)?,
+            form: stage_io::index_form(cx, ty)?,
         },
         ParamRole::Builtin(_) => return Err(not_implemented(TessellationCause::Builtin)),
         ParamRole::PatchInput(PatchInput::Patch { location }) => {

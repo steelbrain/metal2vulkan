@@ -4,7 +4,7 @@
 //!   vertex, fragment, and post-tessellation vertex function; a profile that does not enable
 //!   `multiview` refuses it as `VertexAmplification` needing the feature.
 //! - `[[amplification_count]]` is the `SpecKey::AmplificationCount` specialization constant,
-//!   default 1, and the function states `RuntimeFact::AmplificationCount`.
+//!   default 1.
 //! - A `[[shared]]` output (`air.shared`) is an ordinary output.
 //! - A vertex function that writes `[[render_target_array_index]]` is never drawn amplified, so
 //!   its amplification id is 0 and it declares no `ViewIndex`; its module converts to MSL and
@@ -23,7 +23,6 @@ use crate::device::requirements::VkFeature as F;
 use crate::device::{Device, DeviceDescription, DeviceProfile};
 use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::FunctionArtifact;
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::relocate::relocate;
@@ -115,11 +114,6 @@ fn amplification_builtins_are_the_view_index_and_a_specialized_count() {
                 a.requirements
                     .spirv_capabilities
                     .contains(&SpirvCapability::from_raw(Cap::MultiView as u32)),
-                "{stem} {entry}"
-            );
-            assert_eq!(
-                a.facts.contains(&RuntimeFact::AmplificationCount),
-                count,
                 "{stem} {entry}"
             );
             let spec = validate(&a, &p);

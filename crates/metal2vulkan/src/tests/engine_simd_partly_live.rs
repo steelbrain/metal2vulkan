@@ -45,7 +45,6 @@ use crate::device::{Device, DeviceDescription, DeviceProfile};
 use crate::lower::arith::legal::{f16_to_f64, f64_to_f16};
 use crate::lower::select::Plan;
 use crate::pipeline::artifact::PrecisionNote;
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
@@ -753,10 +752,6 @@ fn the_emulated_variant_runs_partial_simdgroups() {
         let (plan, m) =
             typed_module_with(bc, entry, &p, &inputs).unwrap_or_else(|e| panic!("{entry}: {e}"));
         assert_eq!(plan.simd.1, Tier::Emulated, "{entry}");
-        assert!(
-            plan.facts.contains(&RuntimeFact::EmulatedSimdgroups),
-            "{entry}"
-        );
         Some((plan, m))
     };
     let all: Lanes<'_> = &|_| true;

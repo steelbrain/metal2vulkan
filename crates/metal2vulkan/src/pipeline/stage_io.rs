@@ -886,7 +886,7 @@ pub enum StageBuiltin {
     /// (`PushField::RenderTargetArrayLength`).
     Layer,
     /// `ViewportIndex` (a vertex output, or a fragment input). A vertex function stores it as 0
-    /// for an index at or past the draw's viewport count (`RuntimeFact::ViewportCount`).
+    /// for an index at or past the draw's viewport count (`PushField::ViewportCount`).
     ViewportIndex,
     // ---- Fragment ----
     FragCoord,

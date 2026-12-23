@@ -17,9 +17,7 @@
 //! (`FragmentPlan::ordered_colors`). A read
 //! in place through the attachment's tile image (`LoweringInputs::tile_image_attachments`,
 //! `fragment::input`) is coherent, ordered as Metal's, and records
-//! `PrecisionNote::UndefinedFetchInHelpers` instead, where a color input reads it. It states
-//! `RuntimeFact::FramebufferFetch{color}` for every index it reads, so the render pass can provide
-//! the self-dependency.
+//! `PrecisionNote::UndefinedFetchInHelpers` instead, where a color input reads it.
 //!
 //! **Per sample**. Metal runs a function that reads a color attachment of a multisampled pass once
 //! per covered sample, reading its own sample (measured). Compiled for such a pipeline
@@ -88,7 +86,6 @@ use crate::lower::stage_io;
 use crate::lower::texture::extended_unorm::{self, Fields};
 use crate::lower::texture::{ImageDecl, TexelClass};
 use crate::pipeline::artifact::PrecisionNote;
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::lower_inputs::{ExtendedUnormColor, StorageImageClass};
 use crate::pipeline::sym::{
     ImageAccess, ImageDim, ImageHandleClass, PushField, SampledType, Stage, StorageFormatClass,
@@ -247,7 +244,6 @@ pub(crate) fn plan_fetch(
         if class.arrayed {
             cx.families.fragment.fetch_layer = stage_io::layer(cx);
         }
-        cx.facts.insert(RuntimeFact::FramebufferFetch { color });
     }
     // Read in place where the render pass takes the color as its input attachment: a 2D
     // element's read of the input's class (`fragment::input`). An alpha read through

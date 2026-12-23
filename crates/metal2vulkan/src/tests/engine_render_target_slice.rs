@@ -3,12 +3,11 @@
 //! `amp_vertex_layer`, and a fragment function that reads it, `amp_fragment_layer`) and the public
 //! `vertex_amplification_id_layer`:
 //!
-//! - A vertex function that writes `[[render_target_array_index]]` depends on
-//!   `RuntimeFact::RenderTargetArrayLength`: it writes `Layer` as 0 at or past the pass's length,
-//!   which it reads from `PushField::RenderTargetArrayLength`, in a pass of any length (Metal's
-//!   default length 0 and 1 render every index into slice 0). It also writes the index as written
-//!   to a flat varying (`IoRole::RenderTargetArrayIndex`), which a fragment function that reads the
-//!   slice reads in place of `Layer`.
+//! - A vertex function that writes `[[render_target_array_index]]` writes `Layer` as 0 at or past
+//!   the pass's length, which it reads from `PushField::RenderTargetArrayLength`, in a pass of any
+//!   length (Metal's default length 0 and 1 render every index into slice 0). It also writes the
+//!   index as written to a flat varying (`IoRole::RenderTargetArrayIndex`), which a fragment
+//!   function that reads the slice reads in place of `Layer`.
 //!
 //! Every module that compiles passes L3 (`spirv-val` and requirements within the profile).
 //! `llvm-as` assembles the fixtures; a missing tool skips visibly. No GPU is used.
@@ -21,10 +20,9 @@ use crate::device::{Device, DeviceDescription};
 use crate::error::{Error, RuntimeInput};
 use crate::library::Library;
 use crate::pipeline::descriptor::{FunctionDescriptor, RenderPipelineDescriptor, StageSource};
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::stage_io::{IoRole, StageBuiltin};
-use crate::pipeline::sym::{Stage, VaryingKey};
+use crate::pipeline::sym::{PushField, Stage, VaryingKey};
 use crate::pipeline::testing::{engine_dir, llvm_assemble, AssembleError};
 use crate::pipeline::RenderPipeline;
 use crate::spirv::testing::check_words_valid;
@@ -69,7 +67,9 @@ fn render(bc: &[u8], vertex: &str, fragment: Option<&str>, max: u32) -> RenderPi
 
 /// Whether `p`'s vertex function chooses its slice (its `RenderTargetArrayLength` fact).
 fn layer_fact(p: &RenderPipeline) -> bool {
-    (p.dependencies.iter()).any(|d| d.fact == RuntimeFact::RenderTargetArrayLength)
+    (p.interface.push.iter())
+        .flat_map(|stage| &stage.fields)
+        .any(|f| f.field == PushField::RenderTargetArrayLength)
 }
 
 /// Every stage of `p` passes L3 on `dev`.

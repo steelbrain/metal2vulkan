@@ -1553,9 +1553,6 @@ fn finish(
         && widest_pin == simd::WidestPin::Weighed
         && simd::widest_pin(&cx, &sel.strategy, uniformity.as_ref(), m)?;
     let mut tier = if variant || widest {
-        if variant {
-            cx.facts.insert(RuntimeFact::EmulatedSimdgroups);
-        }
         subgroup::emulated_tier(&cx.simd, stage, model)?
     } else if quad_free {
         Tier::Direct

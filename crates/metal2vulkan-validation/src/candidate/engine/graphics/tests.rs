@@ -864,11 +864,9 @@ fn a_slice_choosing_case_maps_the_oracles_one_layer_pass() {
     )
     .unwrap();
     assert!(pipeline.graphics.declares_layer);
-    assert!(pipeline
-        .dependencies
-        .iter()
-        .any(|dependency| dependency.fact
-            == metal2vulkan::pipeline::RuntimeFact::RenderTargetArrayLength));
+    assert!((pipeline.interface.push.iter())
+        .flat_map(|stage| &stage.fields)
+        .any(|field| field.field == metal2vulkan::pipeline::PushField::RenderTargetArrayLength));
 }
 
 /// `bytes` as the base64 an authored case spells.

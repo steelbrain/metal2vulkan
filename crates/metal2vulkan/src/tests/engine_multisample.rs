@@ -46,7 +46,6 @@ use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
     VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
 };
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
@@ -673,8 +672,6 @@ fn a_sample_position_reads_the_pushed_words() {
                 .find(|f| f.field == PushField::SamplePositions)
                 .map(|f| f.size);
             assert_eq!(pushed, reads.then_some(16), "{what}");
-            let fact = a.facts.contains(&RuntimeFact::SamplePositions);
-            assert_eq!(fact, reads, "{what}");
         }
     }
 }

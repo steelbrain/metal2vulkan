@@ -10376,46 +10376,23 @@ variant	metal2vulkan::pipeline::ResourceKind::Heap	Heap(HandleClass)
 variant	metal2vulkan::pipeline::ResourceKind::InputAttachment	InputAttachment(u32)
 variant	metal2vulkan::pipeline::RuntimeFact::AccelerationStructureInstanceCount	AccelerationStructureInstanceCount { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::AddressAlignment	AddressAlignment { slot: SlotRef, align: u32 }
-variant	metal2vulkan::pipeline::RuntimeFact::AmplificationCount	AmplificationCount
-variant	metal2vulkan::pipeline::RuntimeFact::BaseVertexInstance	BaseVertexInstance
 variant	metal2vulkan::pipeline::RuntimeFact::CallStackDepth	CallStackDepth { depth: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::CommandCopies	CommandCopies
-variant	metal2vulkan::pipeline::RuntimeFact::DepthRangeFold	DepthRangeFold
-variant	metal2vulkan::pipeline::RuntimeFact::DeviceAddresses	DeviceAddresses { slot: SlotRef }
-variant	metal2vulkan::pipeline::RuntimeFact::DispatchGrid	DispatchGrid
-variant	metal2vulkan::pipeline::RuntimeFact::EmulatedSimdgroups	EmulatedSimdgroups
-variant	metal2vulkan::pipeline::RuntimeFact::FoldedGroups	FoldedGroups
-variant	metal2vulkan::pipeline::RuntimeFact::FramebufferFetch	FramebufferFetch { color: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::GridTiles	GridTiles
 variant	metal2vulkan::pipeline::RuntimeFact::ImageViewShape	ImageViewShape { slot: SlotRef }
 variant	metal2vulkan::pipeline::RuntimeFact::ImageblockSize	ImageblockSize { cell_bytes: u32 }
-variant	metal2vulkan::pipeline::RuntimeFact::IndirectGroupCount	IndirectGroupCount
 variant	metal2vulkan::pipeline::RuntimeFact::LocalSizeConstraint	LocalSizeConstraint { multiple: u32 }
-variant	metal2vulkan::pipeline::RuntimeFact::LocalSizeLimits	LocalSizeLimits
 variant	metal2vulkan::pipeline::RuntimeFact::ObjectThreadgroupArena	ObjectThreadgroupArena { static_bytes: u32, payload: Option<u32> }
 variant	metal2vulkan::pipeline::RuntimeFact::OpenClMode	OpenClMode
-variant	metal2vulkan::pipeline::RuntimeFact::PartialObjectThreadgroups	PartialObjectThreadgroups
-variant	metal2vulkan::pipeline::RuntimeFact::PartialThreadgroups	PartialThreadgroups
 variant	metal2vulkan::pipeline::RuntimeFact::PredicationVote	PredicationVote
 variant	metal2vulkan::pipeline::RuntimeFact::PrivateArena	PrivateArena { slot_bytes: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::RegionViewports	RegionViewports
-variant	metal2vulkan::pipeline::RuntimeFact::RenderTargetArrayLength	RenderTargetArrayLength
 variant	metal2vulkan::pipeline::RuntimeFact::RobustStorageBuffers	RobustStorageBuffers
-variant	metal2vulkan::pipeline::RuntimeFact::SampleCount	SampleCount
-variant	metal2vulkan::pipeline::RuntimeFact::SamplePositions	SamplePositions
 variant	metal2vulkan::pipeline::RuntimeFact::SimdgroupEmulation	SimdgroupEmulation { bytes_per_simdgroup: u32, arena: Option<u32> }
-variant	metal2vulkan::pipeline::RuntimeFact::StageInRegion	StageInRegion
-variant	metal2vulkan::pipeline::RuntimeFact::StageInStride	StageInStride { layout: u32 }
 variant	metal2vulkan::pipeline::RuntimeFact::StencilBitDraws	StencilBitDraws
 variant	metal2vulkan::pipeline::RuntimeFact::StorageTextureNumericType	StorageTextureNumericType { slot: SlotRef }
-variant	metal2vulkan::pipeline::RuntimeFact::ThreadgroupMemoryLength	ThreadgroupMemoryLength { index: u32 }
-variant	metal2vulkan::pipeline::RuntimeFact::ThreadsPerThreadgroup	ThreadsPerThreadgroup
 variant	metal2vulkan::pipeline::RuntimeFact::TileFunction	TileFunction
 variant	metal2vulkan::pipeline::RuntimeFact::TileThreadgroup	TileThreadgroup { tile_sized: bool }
-variant	metal2vulkan::pipeline::RuntimeFact::VertexBufferStride	VertexBufferStride { layout: u32 }
-variant	metal2vulkan::pipeline::RuntimeFact::VertexFetch	VertexFetch { attr: u32 }
-variant	metal2vulkan::pipeline::RuntimeFact::ViewportCount	ViewportCount
-variant	metal2vulkan::pipeline::RuntimeFact::ViewportFold	ViewportFold
 variant	metal2vulkan::pipeline::SampleAspect::Color	Color(TexelBytes)
 variant	metal2vulkan::pipeline::SampleAspect::Depth16	Depth16
 variant	metal2vulkan::pipeline::SampleAspect::Depth24	Depth24

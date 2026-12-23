@@ -2,7 +2,7 @@
 //!
 //! The owned fixture `engine/dispatch_builtins` goes through the whole pipeline: each kernel
 //! compiles on the M1 profiles (or is refused exactly where its simd tier is), links, relocates,
-//! and passes L3; its artifact carries the dispatch facts and specialization symbols; and its
+//! and passes L3; its artifact carries the specialization symbols; and its
 //! typed module runs on the CPU interpreter with the planner's specialization and push values,
 //! for `MultiRegion` 0 and 1 (a `dispatchThreads` edge region). Compute derivatives run on the
 //! interpreter's `DerivativeGroupLinearKHR` model. Synthetic kernels pin that each builtin
@@ -130,9 +130,9 @@ fn run_words(plan: &Plan, m: &TypedModule, d: &Dispatch, count: usize) -> Vec<u3
 }
 
 /// Every kernel compiles on every M1 profile where its simd tier exists, links, relocates, and
-/// passes L3; the artifact carries the dispatch facts and the specialization symbols of its
-/// local-size form. `device_fence_store`'s device-scope `seq_cst` fence lowers too, adding to the
-/// device's fence word (`lower::sync::barrier`'s total order).
+/// passes L3; the artifact carries the specialization symbols of its local-size form.
+/// `device_fence_store`'s device-scope `seq_cst` fence lowers too, adding to the device's fence
+/// word (`lower::sync::barrier`'s total order).
 #[test]
 fn dispatch_kernels_compile_link_and_validate() {
     let Some(bc) = fixture() else { return };
@@ -144,22 +144,10 @@ fn dispatch_kernels_compile_link_and_validate() {
         for entry in MARKERS.iter().chain(&["threadgroup_barrier_store"]) {
             let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
-            for f in [
-                RuntimeFact::ThreadsPerThreadgroup,
-                RuntimeFact::LocalSizeLimits,
-                RuntimeFact::IndirectGroupCount,
-            ] {
-                assert!(a.facts.contains(&f), "{stem} {entry}: {f:?}");
-            }
             let grid = ["grid_position_marker", "group_position_marker"]
                 .iter()
                 .chain(&["threads_per_grid_marker", "groups_per_grid_marker"])
                 .any(|g| g == entry);
-            assert_eq!(
-                a.facts.contains(&RuntimeFact::DispatchGrid),
-                grid,
-                "{stem} {entry}"
-            );
             assert_eq!(
                 a.interface.declares_spec(SpecKey::MultiRegion),
                 grid,

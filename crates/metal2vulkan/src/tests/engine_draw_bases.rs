@@ -24,7 +24,6 @@ use crate::device::DeviceProfile;
 use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::{FunctionArtifact, FunctionConstantValues};
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::{PushLoc, TessellationStage};
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::stage_io::StageBuiltin;
@@ -91,7 +90,6 @@ fn vertex_entries_read_the_builtins() {
                 Err(e) => panic!("{what}: {e}"),
             };
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-            assert!(a.facts.contains(&RuntimeFact::BaseVertexInstance), "{what}");
             let io = &a.interface.io;
             assert!(io.builtins.contains(&StageBuiltin::BaseVertex), "{what}");
             assert!(io.builtins.contains(&StageBuiltin::BaseInstance), "{what}");
@@ -223,10 +221,6 @@ fn the_base_instance_after_tessellation_is_the_patch_input() {
                 Err(e) => panic!("{what}: {e}"),
             };
             let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
-            assert!(
-                !a.facts.contains(&RuntimeFact::BaseVertexInstance),
-                "{what}"
-            );
             assert!(
                 !a.interface
                     .io

@@ -43,24 +43,23 @@
 //!   `[[render_target_array_index]]` output, which Metal refuses.
 //! - A vertex function's `[[render_target_array_index]]` selects a slice only in a render pass of
 //!   at least two layers. The function depends on the pass's length
-//!   (`RuntimeFact::RenderTargetArrayLength`): it reads the length from
-//!   `PushField::RenderTargetArrayLength` and stores `Layer` as `index < length ? index : 0`, as
+//!   (`PushField::RenderTargetArrayLength`) and stores `Layer` as `index < length ? index : 0`, as
 //!   Metal renders the pass's first layer for an index at or past it (Metal probes on an M4), where
 //!   Vulkan leaves the layer undefined; in a pass of at most one layer every index renders slice 0.
-//!   Metal's fragment function reads the index as written, so the vertex function also writes it
-//!   to a flat `uint` varying (`IoRole::RenderTargetArrayIndex`), which a fragment function
-//!   compiled under `LoweringInputs::render_target_array_index_varying` reads as its
+//!   Metal's fragment function reads the index as written, so the vertex function also writes it to
+//!   a flat `uint` varying (`IoRole::RenderTargetArrayIndex`), which a fragment function compiled
+//!   under `LoweringInputs::render_target_array_index_varying` reads as its
 //!   `[[render_target_array_index]]`; any other fragment function reads `Layer` (0 when no stage
 //!   writes it).
 //! - A vertex function's `[[viewport_array_index]]` selects a viewport only below the draw's
 //!   viewport count (`setViewports:count:`): Metal draws an index at or past it through viewport 0
 //!   (Metal probes on the M3 Max and an M4), where Vulkan leaves the viewport undefined. The
-//!   function depends on the count (`RuntimeFact::ViewportCount`), which it reads from
-//!   `PushField::ViewportCount`, and stores `ViewportIndex` as `index < count ? index : 0`. Metal's
-//!   fragment function reads the index as written, so the vertex function also writes it to a flat
-//!   `uint` varying (`IoRole::ViewportIndex`), which a fragment function compiled under
-//!   `LoweringInputs::viewport_index_varying` reads as its `[[viewport_array_index]]`; any other
-//!   fragment function reads `ViewportIndex` (0 when no stage writes it).
+//!   function depends on the count (`PushField::ViewportCount`) and stores `ViewportIndex` as
+//!   `index < count ? index : 0`. Metal's fragment function reads the index as written, so the
+//!   vertex function also writes it to a flat `uint` varying (`IoRole::ViewportIndex`), which a
+//!   fragment function compiled under `LoweringInputs::viewport_index_varying` reads as its
+//!   `[[viewport_array_index]]`; any other fragment function reads `ViewportIndex` (0 when no stage
+//!   writes it).
 //! - A vertex function stores `Layer` or `ViewportIndex` as it writes the index, where the device
 //!   stores the builtin from a vertex function (`shaderOutputLayer`, `shaderOutputViewportIndex`);
 //!   on a device without the output it is refused needing it (`plan::index_store`). Metal requires
@@ -161,7 +160,7 @@ use crate::spirv::ir::{
 };
 
 pub(crate) use plan::{
-    amplification_count_form, draw_bases_enabled, note_device_point_size, stencil_export_refused,
+    draw_bases_enabled, index_form, note_device_point_size, stencil_export_refused,
     view_index_enabled,
 };
 pub use plan::{Link, Place, Shape};
@@ -369,8 +368,6 @@ pub struct StageIoPlan {
     /// Whether a kernel's stage-in attribute steps by thread position in the grid, which the
     /// dispatch family then derives (`dispatch::plan_kernel`).
     pub reads_grid_position: bool,
-    /// Whether a kernel reads the stage-in region (`RuntimeFact::StageInRegion`).
-    pub region: bool,
     /// The lanes of each color attachment's output a fragment function rounds itself
     /// (`color_write`), through an output variable: each by its rule, a
     /// half-float channel's under `TextureWriteRoundingMode::NearestEven`.

@@ -28,7 +28,6 @@ use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::descriptor::{
     VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
 };
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::{
     AccessSet, BufferForm, BufferSlot, PushLoc, SlotInterface, Window,
 };
@@ -206,7 +205,7 @@ fn validate(a: &FunctionArtifact, p: &DeviceProfile) {
 }
 
 /// Every step compiles and validates on every profile, and the artifact carries the slots, push
-/// fields, facts, and builtins the fetch reads: each source buffer read whole at its device address.
+/// fields and builtins the fetch reads: each source buffer read whole at its device address.
 #[test]
 fn pulled_attributes_compile_and_state_their_inputs() {
     let Some(bc) = fixture() else { return };
@@ -241,18 +240,7 @@ fn pulled_attributes_compile_and_state_their_inputs() {
             assert!(placed(&a, PushField::VertexBufferStride(0)), "{what}");
             assert!(placed(&a, PushField::VertexBufferStride(2)), "{what}");
             assert!(!placed(&a, PushField::VertexBufferStride(3)), "{what}");
-            for attr in [0, 1, 4, 7] {
-                assert!(
-                    a.facts.contains(&RuntimeFact::VertexFetch { attr }),
-                    "{what}"
-                );
-            }
             let divided = rate > 1;
-            assert_eq!(
-                a.facts.contains(&RuntimeFact::BaseVertexInstance),
-                divided,
-                "{what}"
-            );
             assert_eq!(
                 io.builtins.contains(&StageBuiltin::BaseInstance),
                 divided,

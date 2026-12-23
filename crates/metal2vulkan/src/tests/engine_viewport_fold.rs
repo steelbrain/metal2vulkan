@@ -1,11 +1,11 @@
 //! A vertex function's viewport fold (`LoweringInputs::viewport_fold`,
 //! `StageIoPlan::viewport_fold`), over the owned fixture `engine/rfb_viewports`:
 //!
-//! - On every profile, under the input, alone and beside the depth range fold, `rfb_span` states
-//!   `RuntimeFact::ViewportFold`, places `PushField::ViewportFold` (16 bytes), records
-//!   `PrecisionNote::DeviceArithmetic` and passes L3 (`spirv-val` and requirements within the
-//!   profile); it declares clip distances only for the depth range fold. Without it the function
-//!   states and places none of it, and a fragment function compiles as without it.
+//! - On every profile, under the input, alone and beside the depth range fold, `rfb_span` places
+//!   `PushField::ViewportFold` (16 bytes), records `PrecisionNote::DeviceArithmetic` and passes L3
+//!   (`spirv-val` and requirements within the profile); it declares clip distances only for the
+//!   depth range fold. Without it the function places none of it, and a fragment function compiles
+//!   as without it.
 //! - Under the identity domains (`Device::from_queries`, the runtime's), a render pipeline whose
 //!   vertex function is folded (`VariantKey::viewport_fold`) is made.
 //!
@@ -24,7 +24,6 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
 };
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::relocate::relocate;
@@ -86,11 +85,9 @@ fn a_viewport_folded_vertex_function_reads_its_map_on_every_profile() {
         for depth in [false, true] {
             let what = format!("{stem}, the depth range folded too: {depth}");
             let plain = compile("rfb_span", inputs(false, depth));
-            assert!(!plain.facts.contains(&RuntimeFact::ViewportFold), "{what}");
             assert_eq!(placed(&plain), None, "{what}");
             let folded = compile("rfb_span", inputs(true, depth));
             validate(&folded, &p);
-            assert!(folded.facts.contains(&RuntimeFact::ViewportFold), "{what}");
             assert_eq!(placed(&folded), Some(16), "{what}");
             assert!(
                 (folded.precision).contains(&PrecisionNote::DeviceArithmetic),
@@ -136,7 +133,9 @@ fn a_viewport_folded_render_pipeline_is_made_under_the_identity_domains() {
         let pipeline = (device.compile_render_variant(&d, &key, &Budget::standard()))
             .unwrap_or_else(|e| panic!("{stem}: {e}"));
         assert!(
-            (pipeline.dependencies.iter()).any(|d| d.fact == RuntimeFact::ViewportFold),
+            (pipeline.interface.push.iter())
+                .flat_map(|stage| &stage.fields)
+                .any(|f| f.field == PushField::ViewportFold),
             "{stem}"
         );
     }

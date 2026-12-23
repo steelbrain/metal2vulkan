@@ -291,8 +291,7 @@ fn corrupted_bytes_are_refused() {
 }
 
 /// An artifact framed by any earlier format version is `Stale`, even with a valid checksum: it is
-/// refused, never decoded under this version's layout (version 4 added
-/// `RuntimeFact::HeapNumericType`).
+/// refused, never decoded under this version's layout.
 #[test]
 fn earlier_format_versions_are_stale() {
     let dev = device("moltenvk-m3");
@@ -367,16 +366,13 @@ fn the_version_219_members_round_trip() {
 }
 
 /// The members format version 187 appends encode and decode, and each decodes as itself:
-/// `PushField::ViewportCount`, `RuntimeFact::ViewportCount`, and `IoRole::ViewportIndex`.
+/// `PushField::ViewportCount` and `IoRole::ViewportIndex`.
 #[test]
 fn the_version_187_members_round_trip() {
-    use crate::pipeline::facts::RuntimeFact;
     use crate::pipeline::stage_io::IoRole;
     use crate::pipeline::sym::PushField;
     let field = PushField::ViewportCount;
     assert_eq!(decode::<PushField>(&encode(&field)), Ok(field));
-    let fact = RuntimeFact::ViewportCount;
-    assert_eq!(decode::<RuntimeFact>(&encode(&fact)), Ok(fact));
     let role = IoRole::ViewportIndex;
     assert_eq!(decode::<IoRole>(&encode(&role)), Ok(role));
 }
@@ -494,16 +490,13 @@ fn the_version_234_members_round_trip() {
     }
 }
 
-/// A fragment function's sample positions encode and decode as themselves:
-/// `PushField::SamplePositions` and `RuntimeFact::SamplePositions`.
+/// A fragment function's sample positions, `PushField::SamplePositions`, encode and decode as
+/// themselves.
 #[test]
-fn the_sample_position_members_round_trip() {
-    use crate::pipeline::facts::RuntimeFact;
+fn the_sample_positions_round_trip() {
     use crate::pipeline::sym::PushField;
     let field = PushField::SamplePositions;
     assert_eq!(decode::<PushField>(&encode(&field)), Ok(field));
-    let fact = RuntimeFact::SamplePositions;
-    assert_eq!(decode::<RuntimeFact>(&encode(&fact)), Ok(fact));
 }
 
 /// The member format version 535 appends encodes and decodes as itself: a kernel's image-only

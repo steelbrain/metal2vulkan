@@ -1,10 +1,10 @@
 //! Arguments passed by value that a function constant gates off, read without a guard.
 //!
-//! MSL 5.8.1.2 and 5.8.1.3: with its constant false or undefined, such an argument is not
-//! declared in the function signature, and the language gives its read no value. The engine
-//! reads the all-zero value of its type and declares nothing for the argument: no attribute,
-//! varying, color input, or builtin, and so neither the capability nor the fact that reading it
-//! would need. With the constant true the argument is an ordinary input. The owned fixtures
+//! MSL 5.8.1.2 and 5.8.1.3: with its constant false or undefined, such an argument is not declared
+//! in the function signature, and the language gives its read no value. The engine reads the
+//! all-zero value of its type and declares nothing for the argument: no attribute, varying, color
+//! input, or builtin, and so neither the capability nor the push field that reading it would need.
+//! With the constant true the argument is an ordinary input. The owned fixtures
 //! `engine/fca_kernel_absent_builtin`, `fca_vertex_absent_attribute`, and
 //! `fca_fragment_absent_inputs` are the sources of authored Metal cases; here the kernel runs on
 //! the CPU interpreter under both constant values, and the graphics entries are checked through
@@ -22,7 +22,6 @@ use crate::library::{FunctionArtifact, FunctionConstantValue, FunctionConstantVa
 use crate::lower::select::Plan;
 use crate::metal::DataType;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::stage_io::{IoRole, StageBuiltin};
@@ -225,7 +224,11 @@ fn absent_fragment_inputs_declare_nothing() {
             "{stem}: {:?}",
             a.interface.io.builtins
         );
-        assert!(a.facts.is_empty(), "{stem}: no fetch: {:?}", a.facts);
+        assert!(
+            !(a.interface.push.fields.iter())
+                .any(|f| matches!(f.field, PushField::FetchedColor { .. })),
+            "{stem}: no fetch"
+        );
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
     }
 }
@@ -276,15 +279,12 @@ fn each_fragment_input_gated_on_is_declared() {
         barycentric.interface.io.builtins
     );
     link_and_validate(&barycentric, &p).expect("has_barycentric: L3");
-    // The color input reads its input attachment.
+    // The color input reads its attachment.
     let prior = compile_with(&bc, entry, &[HAS_PRIOR], &p).expect("has_prior");
+    let placed = &prior.interface.push.fields;
     assert!(
-        prior
-            .facts
-            .iter()
-            .any(|f| matches!(f, RuntimeFact::FramebufferFetch { color: 0 })),
-        "{:?}",
-        prior.facts
+        (placed.iter()).any(|f| matches!(f.field, PushField::FetchedColor { color: 0, .. })),
+        "{placed:?}"
     );
     link_and_validate(&prior, &p).expect("has_prior: L3");
 }

@@ -107,8 +107,8 @@ pub struct LoweringInputs {
     pub storage_images: BTreeMap<SlotRef, StorageImageChoice>,
     /// A kernel's simdgroups run in the emulated tier whatever tier the profile's subgroups give
     /// them (`VariantKey::emulated_simdgroups`): the variant a dispatch with a partial simdgroup
-    /// runs on. A kernel compiled under it depends on `RuntimeFact::EmulatedSimdgroups`. Only a
-    /// kernel has simdgroups this emulates; a vertex or fragment function compiles as without it.
+    /// runs on. Only a kernel has simdgroups this emulates; a vertex or fragment function compiles
+    /// as without it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub emulated_simdgroups: bool,
     /// A kernel's stage-input descriptor (`MTLComputePipelineDescriptor.stageInputDescriptor`): how
@@ -308,25 +308,23 @@ pub struct LoweringInputs {
     /// it, or, in a body that holds a workgroup barrier, walk it predicated to each barrier), so
     /// its simdgroup operations run on the live lanes, Metal's partial simdgroup. Every lane read
     /// ballots its live lanes (`simd::partly_live`). On emulated simdgroups (the input
-    /// `emulated_simdgroups`, or the profile's tier) the
-    /// invocations past Metal's threads walk to each exchange too, and the exchanges take Metal's
-    /// threads as the threadgroup's (`simd::workgroup`). An imageblock slice write every
-    /// invocation shares (`texture::cooperative`) is written by Metal's threads, among them, every
-    /// cell of the slice: a cell no thread of Metal's stored holds zero, as the threadgroup's
-    /// memory starts, which is what the M3 Max recorded for Metal's partial threadgroup (probe
-    /// `imageblock_slice_past_the_grid`). It declares `MultiRegion` and reads the
-    /// region whatever builtins it reads, and states `RuntimeFact::PartialThreadgroups`. A tile
-    /// function, compute derivatives and an object function are `Unsupported{PartialThreadgroups,
-    /// NotImplemented}`, and a body whose uniform barriers' vote word its workgroup memory cannot
-    /// hold is `Unsupported{PartialThreadgroups}` needing the `Limit` of
-    /// `maxComputeSharedMemorySize` the word passes, each naming its cause
-    /// (`PartialThreadgroupsCause`). Any other function compiles as without it,
-    /// but for its reconvergence: its tangled instructions take the profile's mode even where
-    /// the plain module's are reached together, since its invocations past the grid return before
-    /// the body and SPIR-V reconverges only over all invocations, those that returned included
-    /// (SPIR-V 1.6 section 2.2.5, "Dynamic Instance"); so on a device without maximal
-    /// reconvergence it records `PrecisionNote::DeviceReconvergence` where the plain module may
-    /// record none.
+    /// `emulated_simdgroups`, or the profile's tier) the invocations past Metal's threads walk to
+    /// each exchange too, and the exchanges take Metal's threads as the threadgroup's
+    /// (`simd::workgroup`). An imageblock slice write every invocation shares
+    /// (`texture::cooperative`) is written by Metal's threads, among them, every cell of the slice:
+    /// a cell no thread of Metal's stored holds zero, as the threadgroup's memory starts, which is
+    /// what the M3 Max recorded for Metal's partial threadgroup (probe
+    /// `imageblock_slice_past_the_grid`). It declares `MultiRegion` and reads the region whatever
+    /// builtins it reads. A tile function, compute derivatives and an object function are
+    /// `Unsupported{PartialThreadgroups, NotImplemented}`, and a body whose uniform barriers' vote
+    /// word its workgroup memory cannot hold is `Unsupported{PartialThreadgroups}` needing the
+    /// `Limit` of `maxComputeSharedMemorySize` the word passes, each naming its cause
+    /// (`PartialThreadgroupsCause`). Any other function compiles as without it, but for its
+    /// reconvergence: its tangled instructions take the profile's mode even where the plain
+    /// module's are reached together, since its invocations past the grid return before the body
+    /// and SPIR-V reconverges only over all invocations, those that returned included (SPIR-V 1.6
+    /// section 2.2.5, "Dynamic Instance"); so on a device without maximal reconvergence it records
+    /// `PrecisionNote::DeviceReconvergence` where the plain module may record none.
     #[cfg_attr(feature = "serde", serde(default))]
     pub partial_threadgroups: bool,
     /// Texture slots bound in one of Apple's extended-range formats
@@ -597,29 +595,29 @@ pub struct LoweringInputs {
     /// (`VariantKey::depth_range_fold`): the variant a draw that reads the depth (into a depth
     /// attachment, or of a fragment function that reads `[[position]]`'s z or w) runs through a
     /// viewport depth range past `[0, 1]`, which Metal takes and Vulkan does not. Under it the
-    /// function stores its position's z as `znear * w + (zfar - znear) * z`, `[znear,
-    /// zfar - znear]` read from `PushField::DepthRangeFold`, and stores `z` and `w - z`, of the z
-    /// it returned, as two clip distances after its own: the consumer draws it with the
-    /// viewport's depths `[0, 1]` and depth clamping enabled, so Metal's clip volume
-    /// `0 <= z <= w` clips it, a fragment function reads Metal's `[[position]].z`, and the depth
-    /// stored and tested is that clamped to `[0, 1]`, as Metal's (an Apple M3 Max). It states
-    /// `RuntimeFact::DepthRangeFold`. The two clip distances count against `maxClipDistances`
-    /// and `maxCombinedClipAndCullDistances` with the function's own (`Unsupported` with
-    /// `Feature::ClipDistance` past them). It reads one range: a consumer runs a function that
-    /// writes `[[viewport_array_index]]` under it only where every viewport set has that range.
-    /// A function that stores no position compiles as without it; so does any other stage.
+    /// function stores its position's z as `znear * w + (zfar - znear) * z`, `[znear, zfar -
+    /// znear]` read from `PushField::DepthRangeFold`, and stores `z` and `w - z`, of the z it
+    /// returned, as two clip distances after its own: the consumer draws it with the viewport's
+    /// depths `[0, 1]` and depth clamping enabled, so Metal's clip volume `0 <= z <= w` clips it, a
+    /// fragment function reads Metal's `[[position]].z`, and the depth stored and tested is that
+    /// clamped to `[0, 1]`, as Metal's (an Apple M3 Max). The two clip distances count against
+    /// `maxClipDistances` and `maxCombinedClipAndCullDistances` with the function's own
+    /// (`Unsupported` with `Feature::ClipDistance` past them). It reads one range: a consumer runs
+    /// a function that writes `[[viewport_array_index]]` under it only where every viewport set has
+    /// that range. A function that stores no position compiles as without it; so does any other
+    /// stage.
     #[cfg_attr(feature = "serde", serde(default))]
     pub depth_range_fold: bool,
     /// The vertex function folds the map of the draw's viewport into its position
     /// (`VariantKey::viewport_fold`): the variant a draw runs through a viewport Metal takes and
     /// Vulkan does not, of a negative width or an extent past every target. Under it the function
-    /// stores its position's x and y as `sx * x + tx * w` and `sy * y + ty * w`, `[sx, tx, sy,
-    /// ty]` read from `PushField::ViewportFold`, and its z and w as it returned them: the consumer
-    /// draws it through a viewport Vulkan takes, with the scale and offset that carry clip space
-    /// from the one to the other. It states `RuntimeFact::ViewportFold`. It reads one map, as
-    /// [`depth_range_fold`](Self::depth_range_fold) reads one range: a consumer runs a function
-    /// that writes `[[viewport_array_index]]` under it only where every viewport set has that map.
-    /// A function that stores no position compiles as without it; so does any other stage.
+    /// stores its position's x and y as `sx * x + tx * w` and `sy * y + ty * w`, `[sx, tx, sy, ty]`
+    /// read from `PushField::ViewportFold`, and its z and w as it returned them: the consumer draws
+    /// it through a viewport Vulkan takes, with the scale and offset that carry clip space from the
+    /// one to the other. It reads one map, as [`depth_range_fold`](Self::depth_range_fold) reads
+    /// one range: a consumer runs a function that writes `[[viewport_array_index]]` under it only
+    /// where every viewport set has that map. A function that stores no position compiles as
+    /// without it; so does any other stage.
     #[cfg_attr(feature = "serde", serde(default))]
     pub viewport_fold: bool,
     /// Where a fragment function's push fields start on `Device::from_queries`' profile, whose

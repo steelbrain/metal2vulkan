@@ -26,14 +26,13 @@
 //! - On `Device::from_queries`' profile of lavapipe, which enables `shaderOutputLayer`, a vertex
 //!   function that writes `[[render_target_array_index]]` (the owned fixture `engine/rt6_layered`'s
 //!   `rt6_layered_vertex`, which reads it from `constant` memory at its instance) compiles in its
-//!   one form: it pushes the pass's length (`RenderTargetArrayLength`) in its window, depends on
-//!   `RuntimeFact::RenderTargetArrayLength`, and declares `Layer`.
+//!   one form: it pushes the pass's length (`RenderTargetArrayLength`) in its window, and declares
+//!   `Layer`.
 //! - On `Device::from_queries`' profile of lavapipe, which enables `multiViewport` and
 //!   `shaderOutputViewportIndex`, a vertex function that writes `[[viewport_array_index]]` (the
 //!   owned fixture `engine/rt6_viewports`'s `rt6_select`, which selects its instance's viewport)
 //!   compiles in its one form: it pushes the draw's viewport count (`ViewportCount`) in its window,
-//!   depends on `RuntimeFact::ViewportCount`, and stores `ViewportIndex` under
-//!   `shaderOutputViewportIndex`.
+//!   and stores `ViewportIndex` under `shaderOutputViewportIndex`.
 //!
 //! `llvm-as` assembles the fixture; a missing tool skips visibly. No GPU is used.
 
@@ -48,7 +47,6 @@ use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
     VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
 };
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{description, engine_dir, llvm_assemble, AssembleError};
@@ -121,11 +119,6 @@ fn from_queries_pushes_the_pass_s_length_to_a_vertex_function_that_writes_its_sl
         (vertex.fields.iter()).any(|f| f.field == PushField::RenderTargetArrayLength
             && matches!(f.loc, PushLoc::Push { .. })),
         "the vertex function pushes the pass's length in its window"
-    );
-    assert!(
-        (p.dependencies.iter())
-            .any(|dependency| dependency.fact == RuntimeFact::RenderTargetArrayLength),
-        "the vertex function depends on the length, its layer kept"
     );
     assert!(
         p.graphics.declares_layer,
@@ -606,10 +599,6 @@ fn from_queries_pushes_the_viewport_count_to_a_vertex_function_that_selects_its_
         (vertex.fields.iter())
             .any(|f| f.field == PushField::ViewportCount && matches!(f.loc, PushLoc::Push { .. })),
         "the vertex function pushes the draw's viewport count in its window"
-    );
-    assert!(
-        (p.dependencies.iter()).any(|dependency| dependency.fact == RuntimeFact::ViewportCount),
-        "the vertex function depends on the viewport count"
     );
     assert!(
         p.graphics.writes_viewport_index

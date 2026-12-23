@@ -68,7 +68,6 @@ use crate::lower::arith::legal::form_on;
 use crate::lower::emit::FamilyDecls;
 use crate::lower::select::{Plan, SelectCx};
 use crate::pipeline::artifact::PrecisionNote;
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::stage_io::{CoverageLoop, CoverageLoopRefusal};
 use crate::pipeline::sym::Stage;
 use crate::spirv::builder::constructs::{ArmEnd, LoopCtx, LoopSpec};
@@ -225,10 +224,6 @@ pub(super) fn plan(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         cx.precision.insert(PrecisionNote::LoopedSampleOutputs);
     }
     let samples_before_loop = (looped && sample_varying).then(|| most_samples(&p.limits));
-    if samples_before_loop.is_some() {
-        // The entry reads the varyings at the pipeline's samples, by its count.
-        cx.facts.insert(RuntimeFact::SampleCount);
-    }
     cx.families.fragment.coverage = Some(CoveragePlan {
         looped,
         refusal,

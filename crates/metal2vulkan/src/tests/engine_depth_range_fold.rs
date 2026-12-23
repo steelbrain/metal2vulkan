@@ -3,11 +3,10 @@
 //! `rfb_span` store a position and no clip distance) and `engine/fan_clip_distances`
 //! (`fan_clip_triangle` stores six clip distances of its own):
 //!
-//! - On every profile, under the input, each states `RuntimeFact::DepthRangeFold`, places
-//!   `PushField::DepthRangeFold` (8 bytes), records `PrecisionNote::DeviceArithmetic`, declares
-//!   two clip distances after its own (`ClipDistance` of 2, and of 8 for six of its own), and
-//!   passes L3 (`spirv-val` and requirements within the profile). Without it the same functions
-//!   state none of it and declare only their own.
+//! - On every profile, under the input, each places `PushField::DepthRangeFold` (8 bytes), records
+//!   `PrecisionNote::DeviceArithmetic`, declares two clip distances after its own (`ClipDistance`
+//!   of 2, and of 8 for six of its own), and passes L3 (`spirv-val` and requirements within the
+//!   profile). Without it the same functions state none of it and declare only their own.
 //! - A device whose `maxClipDistances` or `maxCombinedClipAndCullDistances` is below the
 //!   function's own clip distances plus two refuses the variant (`Unsupported` naming
 //!   `Feature::ClipDistance` and the limit), and compiles the function without it.
@@ -32,7 +31,6 @@ use crate::library::Library;
 use crate::metal;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::descriptor::{FunctionDescriptor, RenderPipelineDescriptor, StageSource};
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::relocate::relocate;
@@ -140,16 +138,8 @@ fn a_folded_vertex_function_stores_two_clip_distances_after_its_own_on_every_pro
                 .unwrap_or_else(|e| panic!("{what}: {e}"));
             validate(&plain, &p);
             validate(&folded, &p);
-            assert!(
-                !plain.facts.contains(&RuntimeFact::DepthRangeFold),
-                "{what}"
-            );
             assert_eq!(placed(&plain, PushField::DepthRangeFold), None, "{what}");
             assert_eq!(clip_distances(&plain), own, "{what}");
-            assert!(
-                folded.facts.contains(&RuntimeFact::DepthRangeFold),
-                "{what}"
-            );
             assert_eq!(
                 placed(&folded, PushField::DepthRangeFold),
                 Some(8),
@@ -228,7 +218,9 @@ fn a_folded_render_pipeline_is_made_under_the_identity_domains() {
         let p = (dev.compile_render_variant(&d, &key, &Budget::standard()))
             .unwrap_or_else(|e| panic!("{stem}: {e}"));
         assert!(
-            (p.dependencies.iter()).any(|d| d.fact == RuntimeFact::DepthRangeFold),
+            (p.interface.push.iter())
+                .flat_map(|stage| &stage.fields)
+                .any(|f| f.field == PushField::DepthRangeFold),
             "{stem}"
         );
     }

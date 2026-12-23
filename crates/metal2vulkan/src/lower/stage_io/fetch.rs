@@ -90,7 +90,6 @@ use crate::lower::select::SelectCx;
 use crate::memory::leaf::{Leaf, Path};
 use crate::metal::vertex::vk_vertex_format;
 use crate::metal::{VertexFormat, VertexStepFunction};
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::lower_inputs::VertexFetch;
 use crate::pipeline::stage_io::{PulledInput, StageBuiltin};
 use crate::pipeline::sym::{PushField, SlotClass, SlotRef, Stage};
@@ -311,7 +310,7 @@ pub enum Step {
     Constant,
     /// A kernel stage-in step by thread position in the grid on `axis` (0 `x`, 1 `y`): the stage-in
     /// region's origin plus the position divided by `rate`, clamped to the region's last element
-    /// (`RuntimeFact::StageInRegion`).
+    /// (`PushField::StageInRegion`).
     Grid { axis: u8, rate: u32 },
     /// A kernel stage-in step through the index buffer on `axis`: the index at the thread position
     /// divided by `rate` and clamped to the region's last element, plus the region's origin.
@@ -432,7 +431,7 @@ pub fn slot(stage: Stage, buffer: u32) -> SlotRef {
 }
 
 /// Plan the pulled read of attribute `attribute` (fetched by `fetch`) into a parameter of form
-/// `form`: its step and the push fields and runtime facts it needs. Its source buffer is recorded
+/// `form`: its step and the push fields it needs. Its source buffer is recorded
 /// in [`super::StageIoPlan::buffers`]; the access family chooses that buffer's slot.
 pub(super) fn select(
     cx: &mut SelectCx<'_>,
@@ -460,7 +459,6 @@ pub(super) fn select(
     let divided = step_function == VertexStepFunction::PerInstance && step_rate > 1;
     if divided {
         draw_bases_enabled(cx)?;
-        cx.facts.insert(RuntimeFact::BaseVertexInstance);
     }
     let sp = &mut cx.families.stage_io;
     let step = match step_function {
@@ -508,8 +506,6 @@ pub(super) fn select(
     };
     if step != Step::Constant {
         cx.push.insert(PushField::VertexBufferStride(buffer));
-        cx.facts
-            .insert(RuntimeFact::VertexBufferStride { layout: buffer });
     }
     // A view's read adds the bind residual; `access::finish_slots` drops the field for a source
     // buffer it reaches by device address, as for any slot.
@@ -517,9 +513,7 @@ pub(super) fn select(
     // The fetch reads at the vertex's or instance's offset, which is not a translation-time
     // constant.
     crate::lower::access::note_variable(cx, s, false, true);
-    cx.facts
-        .insert(RuntimeFact::VertexFetch { attr: attribute });
-    // The access family chooses the source buffer's slot, its facts, and its descriptor.
+    // The access family chooses the source buffer's slot and its descriptor.
     let sp = &mut cx.families.stage_io;
     sp.buffers.insert(buffer);
     // Link checks the projection it pipelines against this record.

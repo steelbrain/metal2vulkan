@@ -154,7 +154,6 @@ fn depth_range_fold(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             (object, 0)
         }
     };
-    cx.facts.insert(RuntimeFact::DepthRangeFold);
     cx.push.insert(PushField::DepthRangeFold);
     // The fold's z is the device's arithmetic, not Metal's viewport transform's rounding: on
     // every function compiled under it, whatever the range.
@@ -174,7 +173,6 @@ fn viewport_fold(cx: &mut SelectCx<'_>) {
     let Some(position) = cx.families.stage_io.invariant else {
         return;
     };
-    cx.facts.insert(RuntimeFact::ViewportFold);
     cx.push.insert(PushField::ViewportFold);
     // The device's arithmetic, not the rounding of Metal's viewport transform, on every function
     // compiled under it, whatever the map.
@@ -318,7 +316,7 @@ fn int_scalar(f: Form) -> Result<(), Error> {
 
 /// The form of a scalar integer of at most 32 bits, of AIR type `ty`, that a builtin's value is
 /// read into where the module declares no builtin of its own for it.
-fn index_form(cx: &SelectCx<'_>, ty: AirTypeId) -> Result<Form, Error> {
+pub(crate) fn index_form(cx: &SelectCx<'_>, ty: AirTypeId) -> Result<Form, Error> {
     refuse_int64_interface(cx.entry, ty)?;
     let f = form_on(cx.entry, cx.profile, ty)?;
     int_scalar(f)?;
@@ -772,7 +770,7 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
         }
         // Vulkan has no builtin for the count: the binder specializes it.
         (ParamRole::Builtin(Builtin::AmplificationCount), _) => {
-            let f = amplification_count_form(cx, ty)?;
+            let f = index_form(cx, ty)?;
             read_from(cx, b, Source::AmplificationCount(f));
             return Ok(());
         }
@@ -868,12 +866,6 @@ pub fn param(cx: &mut SelectCx<'_>, b: &ParamBinding) -> Result<(), Error> {
             refuse_int64_interface(cx.entry, ty)?;
             let f = form_on(cx.entry, cx.profile, ty)?;
             let (spirv, shape, place, contract, enabler) = input_builtin(cx, *bi, f, frag)?;
-            if matches!(
-                contract,
-                StageBuiltin::BaseVertex | StageBuiltin::BaseInstance
-            ) {
-                cx.facts.insert(RuntimeFact::BaseVertexInstance);
-            }
             if contract == StageBuiltin::FragCoord {
                 at_pixel = cx.inputs.multisampled;
                 let depth = reads_depth_lanes(cx, b.param);
@@ -1394,17 +1386,6 @@ pub(crate) fn view_index_enabled(
     }
 }
 
-/// The form of `[[amplification_count]]` of AIR type `ty`: a scalar integer of at most 32 bits,
-/// which reads the `SpecKey::AmplificationCount` constant (`RuntimeFact::AmplificationCount`).
-pub(crate) fn amplification_count_form(
-    cx: &mut SelectCx<'_>,
-    ty: AirTypeId,
-) -> Result<Form, Error> {
-    let f = index_form(cx, ty)?;
-    cx.facts.insert(RuntimeFact::AmplificationCount);
-    Ok(f)
-}
-
 /// The Vulkan builtin an input builtin reads (see [`InputBuiltin`]), after checking the
 /// parameter's form and the profile.
 fn input_builtin(
@@ -1761,11 +1742,6 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
             });
             Ok::<(), Error>(())
         };
-        if matches!(o.role, OutputRole::RenderTargetArrayIndex) && cx.stage == Stage::Vertex {
-            // The slice a vertex function chooses selects one only in a pass of at least two
-            // layers.
-            cx.facts.insert(RuntimeFact::RenderTargetArrayLength);
-        }
         // The tessellator emits only triangles, so a post-tessellation vertex function's point
         // size sizes nothing and dropping it is exact: stored nowhere, as a gated-off output, its
         // type checked as a vertex function's point size is.
@@ -1855,7 +1831,6 @@ pub fn entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
         // the index as written, which Metal's fragment function reads.
         let raw = match o.role {
             OutputRole::ViewportArrayIndex if cx.stage == Stage::Vertex => {
-                cx.facts.insert(RuntimeFact::ViewportCount);
                 Some((RawIndex::Viewport, PushField::ViewportCount))
             }
             OutputRole::RenderTargetArrayIndex if cx.stage == Stage::Vertex => {
@@ -2409,10 +2384,6 @@ fn output(cx: &mut SelectCx<'_>, o: &OutputBinding, ty: AirTypeId) -> Result<Lin
 /// The per-stage interface limits.
 pub fn finish(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     if cx.stage == Stage::Kernel {
-        // A kernel's stage inputs: the region it depends on, and their size.
-        if cx.families.stage_io.region {
-            cx.facts.insert(RuntimeFact::StageInRegion);
-        }
         return Ok(());
     }
     command_builtins(cx);

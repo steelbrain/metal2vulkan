@@ -56,7 +56,6 @@ use crate::error::{Capability, Error, Feature, Unsupported};
 use crate::lower::select::SelectCx;
 use crate::lower::stage_io::{InterpolantAt, InterpolantRead, Place, Source};
 use crate::pipeline::artifact::PrecisionNote;
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::sym::Stage;
 
 use super::FragmentStrategy;
@@ -120,10 +119,7 @@ pub(super) fn select(
     let at = match i.at {
         InterpolateAt::Center => InterpolantAt::Center,
         InterpolateAt::Centroid => InterpolantAt::Centroid,
-        InterpolateAt::Sample => {
-            cx.facts.insert(RuntimeFact::SampleCount);
-            InterpolantAt::Sample(operand(cx)?)
-        }
+        InterpolateAt::Sample => InterpolantAt::Sample(operand(cx)?),
         InterpolateAt::Offset => {
             let offset = operand(cx)?;
             let properties = &cx.profile.fields().enabled.properties;

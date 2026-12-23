@@ -2031,22 +2031,12 @@ pub(crate) fn interface(
                     per_simdgroup: bytes_per_simdgroup,
                 }
             }
-            RuntimeFact::EmulatedSimdgroups
-            | RuntimeFact::ThreadsPerThreadgroup
-            | RuntimeFact::ThreadgroupMemoryLength { .. }
-            | RuntimeFact::LocalSizeLimits
-            | RuntimeFact::DispatchGrid
-            | RuntimeFact::IndirectGroupCount
-            | RuntimeFact::PartialThreadgroups
-            | RuntimeFact::GridTiles
-            | RuntimeFact::DeviceAddresses { .. } => {}
+            // Read of the state's own pipelines ([`grid_tiles`]).
+            RuntimeFact::GridTiles => {}
             // Every kernel's pipeline on a device that binds its buffers is made with robust
             // buffer access 2 for its storage buffers (`kernel_robustness`), and each binding of
             // set 0 is its slot's buffer (`crate::bound`).
             RuntimeFact::RobustStorageBuffers => {}
-            // The stage-in region, and the stride a dynamic layout's buffer was bound with, which
-            // the encoder pushes (`FieldValue::StageInRegion`, `FieldValue::StageInStride`).
-            RuntimeFact::StageInRegion | RuntimeFact::StageInStride { .. } => {}
             // What the translator checks against the descriptor when it compiles, and nothing on
             // the device reads; OpenCL mode decides which textures a dispatch takes.
             RuntimeFact::CallStackDepth { .. } => {}

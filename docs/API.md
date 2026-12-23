@@ -318,8 +318,7 @@ the runtime's, the command line's, the compile worker's and every validation too
   reference (a NaN taken as 0, clamped to `[0, 1]`, the exact product with 255 rounded to
   nearest), the form the function converts its alpha to, so a consumer that pushes it compares as
   Metal does. A fragment function that calls `get_sample_position()`
-  (`RuntimeFact::SamplePositions`) reads the position from the words the consumer pushes
-  (`PushField::SamplePositions`): the render pass's own positions, or Metal's default ones, in
+  reads the position from the words the consumer pushes (`PushField::SamplePositions`): the render pass's own positions, or Metal's default ones, in
   sixteenths of a pixel, 16 bits a sample. A fragment function's read of a color attachment (framebuffer fetch, section 4) on a
   device with neither ordered form takes no input attachment: it reads, at the integer part of
   its position (its own sample where the pass is multisampled), level 0, the sampled-texture
@@ -1667,9 +1666,11 @@ for dependency in &pipeline.dependencies {
   are discrete arguments, which Metal orders. MoltenVK's pushed sets do not hold their buffers'
   sizes, so bind set 0 there for a pipeline a stage of which reads a buffer's length
   (`OpArrayLength`).
-- `dependencies` lists the bind-time state the pipeline depends on (`RuntimeFact`: threadgroup
-  sizes, sampler coordinate modes, buffer ranges, ...), which a runtime honors at each draw or
-  dispatch: a specialization constant, a push field, a check before the draw, or a variant's key.
+- `dependencies` lists what a runtime does for the pipeline that nothing else of it states
+  (`RuntimeFact`: a multiple the threadgroup size keeps, an alignment the function takes of a
+  buffer's address, memory of the runtime's own, draws repeated per stencil bit, ...). What the
+  function takes as a push field, a specialization constant, a descriptor, a built-in or a pulled
+  attribute is stated there alone.
 - The format class of a bound texture is read by the shader as push data, not specialized, so binds
   that differ only in their textures' formats share one `VkPipeline`. On MoltenVK a slot read with a
   `half` result also specializes one bit of it: whether the class converts its texels to `half` by

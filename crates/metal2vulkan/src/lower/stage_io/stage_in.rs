@@ -55,7 +55,6 @@ use crate::lower::dispatch::Projection;
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::metal::{AttributeFormat, IndexType, StepFunction, VertexFormat};
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::stage_io::{StageInFetch, StageInInput};
 use crate::pipeline::sym::{PushField, Stage};
 use crate::spirv::builder::FunctionBuilder;
@@ -70,7 +69,6 @@ use super::{refuse, PlannedParam, Source};
 /// `PushField::StageInRegion`.
 fn read_region(cx: &mut SelectCx<'_>) {
     cx.push.insert(PushField::StageInRegion);
-    cx.families.stage_io.region = true;
 }
 
 /// Plan the used kernel `[[stage_in]]` parameter `b` of attribute location `location`.
@@ -214,9 +212,6 @@ fn select(
         None => {
             let field = PushField::StageInStride(f.buffer_index);
             cx.push.insert(field);
-            cx.facts.insert(RuntimeFact::StageInStride {
-                layout: f.buffer_index,
-            });
             Stride::Push(field)
         }
     };

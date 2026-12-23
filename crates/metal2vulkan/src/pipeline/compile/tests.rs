@@ -3378,7 +3378,6 @@ fn a_vertex_function_lowered_to_pull_its_stage_in_links_so() {
 #[test]
 fn a_fragment_reads_the_viewport_index_its_vertex_function_wrote() {
     use crate::error::RuntimeInput;
-    use crate::pipeline::facts::RuntimeFact;
     use crate::pipeline::stage_io::{IoRole, StageBuiltin};
     use crate::pipeline::sym::{PushField, VaryingKey};
     let (Some(bc), Some(other)) = (fixture("rt6_viewports"), fixture("rt6_render_state")) else {
@@ -3402,7 +3401,7 @@ fn a_fragment_reads_the_viewport_index_its_vertex_function_wrote() {
     let select = || StageSource::Function(function(&lib, "rt6_select"));
     let reader = function(&lib, "rt6_viewport_read");
 
-    // The vertex function: the fact, the push field, the builtin, and the raw varying.
+    // The vertex function: the push field, the builtin, and the raw varying.
     let vertex = dev
         .compile_function(
             &function(&lib, "rt6_select"),
@@ -3411,7 +3410,6 @@ fn a_fragment_reads_the_viewport_index_its_vertex_function_wrote() {
         )
         .expect("vertex");
     let a = vertex.artifact();
-    assert!(a.facts.contains(&RuntimeFact::ViewportCount));
     assert!(a
         .interface
         .push
@@ -3443,10 +3441,6 @@ fn a_fragment_reads_the_viewport_index_its_vertex_function_wrote() {
     for s in &pipe.stages {
         l3(&s.spirv, &pipe.requirements, &dev);
     }
-    assert!(pipe
-        .dependencies
-        .iter()
-        .any(|d| d.fact == RuntimeFact::ViewportCount));
     let fragment = dev
         .compile_function(&reader, &inputs, &budget)
         .expect("fragment");

@@ -16,14 +16,14 @@
 //!   (`Unsupported{Imageblocks, NotImplemented}`, `ImageblockCause::FragmentData`).
 //! - **Sample count** (`get_num_samples`): Metal's header spells `get_num_samples()` as the call
 //!   with operand 0, the pipeline's rasterization sample count. It reads the `SpecKey::SampleCount`
-//!   specialization constant (`RuntimeFact::SampleCount`, default 1), which the binder sets to the
-//!   pipeline's `rasterizationSamples`. A call with another operand is refused: no other operand's
-//!   meaning is established.
+//!   specialization constant (default 1), which the binder sets to the pipeline's
+//!   `rasterizationSamples`. A call with another operand is refused: no other operand's meaning is
+//!   established.
 //! - **Sample positions** (`get_sample_position`): Vulkan has no instruction that reads where a
 //!   sample lies, so the function reads the sample's sixteenths from the words the binder pushes
-//!   (`PushField::SamplePositions`, `RuntimeFact::SamplePositions`). An index past the pass's
-//!   samples, undefined in Metal, reads one of the eight samples the words hold. Metal's header
-//!   spells the call with second operand 0; another is refused, as the count's is.
+//!   (`PushField::SamplePositions`). An index past the pass's samples, undefined in Metal, reads
+//!   one of the eight samples the words hold. Metal's header spells the call with second operand 0;
+//!   another is refused, as the count's is.
 //! - **Stencil output**: a `[[stencil]]` output is `FragStencilRefEXT` where the device has
 //!   `VK_EXT_shader_stencil_export` (`stage_io`). Without it the function stores no reference and
 //!   keeps a fragment only where its output holds the bit the draw pushes, and the consumer draws
@@ -72,7 +72,6 @@ use crate::lower::select::{FamilyPlans, Plan, SelectCx};
 use crate::lower::stage_io;
 use crate::lower::strategy::FamilyStrategy;
 use crate::pipeline::artifact::PrecisionNote;
-use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::sym::{PushField, SpecKey, Stage};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, KillForm};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
@@ -774,7 +773,6 @@ pub fn select(cx: &mut SelectCx<'_>, at: InstId, inst: &Inst) -> Result<Fragment
             cx.lowered_repr(index, ty)?;
             let index =
                 (cx.values.id(index)).ok_or_else(|| cx.invariant("a sample index out of range"))?;
-            cx.facts.insert(RuntimeFact::SamplePositions);
             cx.push.insert(PushField::SamplePositions);
             Ok(FragmentStrategy::SamplePosition(index))
         }
@@ -808,7 +806,6 @@ fn num_samples(
     if !form.is_int() || form.lanes != 1 {
         return Err(cx.invariant("get_num_samples does not return a scalar integer"));
     }
-    cx.facts.insert(RuntimeFact::SampleCount);
     Ok(FragmentStrategy::NumSamples(form))
 }
 
