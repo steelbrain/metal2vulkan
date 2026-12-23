@@ -3415,21 +3415,22 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   Its texels are a copy, in an optimal image of its own placed as
   `Device::new_texture` places one. It owes a fill from the buffer from its make, and again from
   each `Texture::did_modify_data` and `Texture::replace_region` (which writes the region into the
-  buffer first). A command buffer that keeps it notes it in the segment it is recording, and the
-  submit thread, staging that segment in the device's queue order, takes the fill it owes: one
-  `vkCmdCopyBufferToImage` from the buffer's own bytes, in a command buffer of the runtime's ahead
-  of the segment's, so after the segment's event waits are met and every command submitted before
-  it, and ahead of the commands encoded since the last such wait. So the first use in queue order
-  takes it, a command buffer never committed takes nothing, a use encoded before a call and
-  committed after it takes the new bytes, and a blit into the buffer ahead of the first use with
-  no wait between is not in it, each as Metal answers. Nothing is copied at the make or at the
-  calls. A GPU write into the texture stays in its image, never reaching the buffer, and
-  `Texture::get_bytes` reads the buffer, as on Metal; Metal's validation layer refuses a render
-  pass into the texture, while Metal itself runs it. The fills count in `Metrics::tiled_fills`,
-  their bytes in `Metrics::tiled_fill_bytes` and `Metrics::bytes_copied`, apart from
-  `Metrics::over_copies`, as Metal's tiled texture is the same copy. A command buffer that keeps a
-  tiled texture owing no fill costs its thread what one keeping a plain texture does, within a
-  tenth (test `tiled_copies`,
+  buffer first). A command buffer that keeps it notes it in the segment its last event wait opened,
+  its first where it has none, and the submit thread, staging that segment in the device's queue
+  order, takes the fill it owes: one `vkCmdCopyBufferToImage` from the buffer's own bytes, in a
+  command buffer of the runtime's ahead of the segment's, so after the segment's event waits are met
+  and every command submitted before it, and ahead of the commands encoded since the last such wait.
+  So the first use in queue order takes it, a command buffer never committed takes nothing, a use
+  encoded before a call and committed after it takes the new bytes, and a blit into the buffer ahead
+  of the first use with no wait between is not in it, each as Metal answers. The probe has no row
+  with an event signal between the blit and the use: the blit is not in the fill there either, by
+  the same rule. Nothing is copied at the make or at the calls. A GPU write into the texture stays
+  in its image, never reaching the buffer, and `Texture::get_bytes` reads the buffer, as on Metal;
+  Metal's validation layer refuses a render pass into the texture, while Metal itself runs it. The
+  fills count in `Metrics::tiled_fills`, their bytes in `Metrics::tiled_fill_bytes` and
+  `Metrics::bytes_copied`, apart from `Metrics::over_copies`, as Metal's tiled texture is the same
+  copy. A command buffer that keeps a tiled texture owing no fill costs its thread what one keeping
+  a plain texture does, within a tenth (test `tiled_copies`,
   `every_device_keeps_a_tiled_texture_owing_nothing_at_no_cost`).
 - The staging regions are 16 MiB each of the Shared type, each in an allocation of its own, at
   most four, 64 MiB in all. The first is made by the device's first copy that needs it, on that

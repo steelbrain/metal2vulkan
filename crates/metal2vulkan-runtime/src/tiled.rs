@@ -13,7 +13,8 @@
 //!   views). Nothing is copied at the make or at the call.
 //! - **Taken by the first use in queue order.** A command buffer that keeps a tiled texture, as its
 //!   encoders name it (`CommandBuffer::keep_texture`, once a command buffer), notes it in the
-//!   segment it is recording, the run of its commands since its last event wait. As the submit
+//!   segment its last event wait opened, its first where it has none: the segments a signal or a
+//!   heap placement's check opened since hold commands of the same stretch. As the submit
 //!   thread stages that segment, in the device's queue order, it takes the fill of each noted
 //!   texture that owes one ([`stage`]) and records the fills into a command buffer of their own
 //!   ahead of the segment's, in its submit info, as `crate::alias` records the moves a segment's

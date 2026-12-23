@@ -21,6 +21,7 @@
 //! - The take goes ahead of the segment that holds the first use, after its waits, as the
 //!   conformance crate's probe records Metal's on an Intel Mac's two GPUs: (a) a blit of B into
 //!   the buffer, then the first use, in one command buffer, reads A, and so does a later one;
+//!   (a') the same with an event signal between the two, which the probe has no row of;
 //!   (b) a use encoded before a CPU write of C and `did_modify_data`, committed after them, reads
 //!   C; (c) a blit of B, a wait, then the first use: the CPU sees B, writes C and signals, and the
 //!   use reads C; (c') the wait first, then a blit of B, then the first use, the CPU writing C
@@ -780,7 +781,7 @@ mod on_device {
     #[test]
     fn every_device_takes_a_tiled_texture_ahead_of_its_segment_after_its_waits() {
         each_device(Label::TiledSegments, |name, _, device| {
-            (device.grant_indices(IndexClass::Texture, INDEX, 4))
+            (device.grant_indices(IndexClass::Texture, INDEX, 5))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let queue = device.new_command_queue(4).expect("a queue");
             let mut plain = descriptor();
@@ -810,7 +811,7 @@ mod on_device {
                 holds(texels, ROW, &values)
             };
             // Each row: a tiled texture over a buffer of A of its own, made, then its row.
-            for (row, index) in ["a", "b", "c", "c'"].into_iter().zip(INDEX..) {
+            for (row, index) in ["a", "a'", "b", "c", "c'"].into_iter().zip(INDEX..) {
                 let cpu = (device.take_block(MemoryClass::Shared, LEN))
                     .unwrap_or_else(|e| panic!("{name}: {e}"));
                 let buffer = (device.new_buffer(cpu.id, 0, LEN, None))
@@ -829,6 +830,15 @@ mod on_device {
                     // take goes ahead of the blit.
                     "a" => {
                         fill(&command_buffer, &buffer, 0x5A);
+                        blit(&command_buffer, &texture, &scratch);
+                        command_buffer.commit().expect("a commit");
+                    }
+                    // A signal between the blit and the first use: the take still goes ahead of
+                    // the blit, as a signal is no wait.
+                    "a'" => {
+                        let passed = device.new_event().expect("an event");
+                        fill(&command_buffer, &buffer, 0x5A);
+                        (command_buffer.encode_signal_event(&passed, 1)).expect("a signal");
                         blit(&command_buffer, &texture, &scratch);
                         command_buffer.commit().expect("a commit");
                     }
@@ -875,7 +885,7 @@ mod on_device {
                 finished(name, &command_buffer);
                 assert_eq!(command_buffer.error(), None, "{name}: {row}");
                 let (first, later) = match row {
-                    "a" => ("A", "A"),
+                    "a" | "a'" => ("A", "A"),
                     _ => ("C", "C"),
                 };
                 expect("the use", scratch_holds(&mut texels), first);
@@ -883,7 +893,7 @@ mod on_device {
                 expect("a later command buffer", again, later);
                 let buffer_holds = holds(&rows(&held(&buffer), ROW), ROW, &values);
                 let kept = match row {
-                    "a" | "c'" => "B",
+                    "a" | "a'" | "c'" => "B",
                     _ => "C",
                 };
                 expect("the buffer after", buffer_holds, kept);
@@ -897,10 +907,10 @@ mod on_device {
                  counted copies"
             );
             // One fill a row, and a second at (b)'s commit after `didModifyData`.
-            if (fills, over_copies) != (5, 0) {
+            if (fills, over_copies) != (6, 0) {
                 misses.push(format!(
                     "{fills} fills and {over_copies} counted copies, where Metal's copies are \
-                     five and none counted"
+                     six and none counted"
                 ));
             }
             assert!(misses.is_empty(), "{name}: {misses:#?}");

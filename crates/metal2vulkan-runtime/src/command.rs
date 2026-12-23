@@ -803,8 +803,9 @@ pub(crate) struct Segment {
     /// where it has any: staged, a command buffer of moves leads it where the checks find one
     /// owed.
     pub(crate) aliased: Option<Box<Aliased>>,
-    /// The tiled textures its command buffer first kept in it: staged, a command buffer of the
-    /// fills those owe leads it, of those no submission took first (`crate::tiled`).
+    /// The tiled textures its command buffer first kept in it or in a later segment, with no
+    /// event wait between: staged, a command buffer of the fills those owe leads it, of those no
+    /// submission took first (`crate::tiled`).
     pub(crate) fills: Vec<Arc<TextureInner>>,
     /// The calls recorded in it with their function's plain pipeline and its words twin: staged,
     /// each is left the one to run (`crate::either`).
@@ -3427,10 +3428,13 @@ impl Building {
         // only once the command buffer retired.
         let (lent, first) = unsafe { self.gpu.kept.textures.keep_first(texture) };
         if first {
-            // A tiled texture takes a fill it owes as the submit thread stages this segment, where
-            // no submission took it first (`crate::tiled`).
+            // A tiled texture takes a fill it owes ahead of every command since the last event wait,
+            // as the submit thread stages the segment that wait opened, where no submission took it
+            // first (`crate::tiled`).
             if texture.tiled() {
-                self.last().fills.push(Arc::clone(texture));
+                let segments = &mut self.gpu.segments;
+                let opened = (segments.iter()).rposition(|segment| !segment.waits.is_empty());
+                (segments[opened.unwrap_or(0)].fills).push(Arc::clone(texture));
             }
             if let Some(buffer) = texture.over_buffer() {
                 self.name_managed(buffer);
