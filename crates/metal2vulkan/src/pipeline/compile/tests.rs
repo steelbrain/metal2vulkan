@@ -843,6 +843,47 @@ fn a_lowering_reads_the_ordered_entry_its_object_holds() {
     );
 }
 
+/// The lowerings of one kernel for one device read one memory analysis, whatever inputs each lowers
+/// under: a kernel's partial-threadgroups variant, its variant of emulated simdgroups and its plain
+/// module. Each is charged what a lowering that finds nothing kept is charged.
+#[test]
+fn a_kernels_lowerings_read_one_memory_analysis() {
+    use super::{analyze_one, with_request_shared, InputsFrom, Shared, StageEntries};
+    use crate::memory::plan::ANALYSES;
+    let Some(bc) = fixture("store_const") else {
+        return;
+    };
+    let lib = Library::from_air(&bc).expect("library");
+    let fd = FunctionDescriptor::new(lib.function("store_const").expect("function"));
+    let dev = device("runtime-floor");
+    let mut partial = LoweringInputs::new();
+    partial.partial_threadgroups = true;
+    let mut emulated = LoweringInputs::new();
+    emulated.emulated_simdgroups = true;
+    let forms = [partial, emulated, LoweringInputs::new()];
+    let charged = |entries: &StageEntries, inputs: &LoweringInputs| {
+        let mut m = Meter::new(&Budget::standard());
+        let links = (&fd.linked, &fd.libraries);
+        let shared = Shared::Entry(entries, &fd);
+        let given = InputsFrom::Given(inputs);
+        with_request_shared(&fd.function, &fd.constants, links, given, shared, |r| {
+            analyze_one(r, dev.profile(), &mut m).map(drop)
+        })
+        .expect("the analysis");
+        (m.work(), m.ledger(), m.ledger_peak())
+    };
+    let kept = StageEntries::new();
+    let before = ANALYSES.get();
+    let shared: Vec<_> = forms.iter().map(|i| charged(&kept, i)).collect();
+    assert_eq!(
+        ANALYSES.get() - before,
+        1,
+        "one analysis for three lowerings"
+    );
+    let alone = |i| charged(&StageEntries::new(), i);
+    assert_eq!(shared, forms.iter().map(alone).collect::<Vec<_>>());
+}
+
 /// The bitcode of the owned `runtime_examples` fixture; `None` where `llvm-as` is missing.
 fn examples() -> Option<Vec<u8>> {
     let path = metal2vulkan_devtools::fixtures_dir().join("examples/runtime_examples.ll");

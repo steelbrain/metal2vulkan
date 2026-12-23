@@ -688,7 +688,15 @@ pub fn analyze_memory(e: &Entry, p: &DeviceProfile, m: &mut Meter) -> Result<Mem
     Ok(plan)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests only: the memory analyses this thread has run.
+    pub(crate) static ANALYSES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 fn analyze(e: &Entry, p: &DeviceProfile, m: &mut Meter) -> Result<MemoryPlan, Error> {
+    #[cfg(test)]
+    ANALYSES.set(ANALYSES.get() + 1);
     let layouts = TypeLayouts::new(&e.layout, e.module.types(), m)?;
     let prov = provenance::analyze(e, &layouts, m)?;
     Planner {

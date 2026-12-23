@@ -997,6 +997,25 @@ struct StageEntry {
 struct KeptOrder {
     spent: Spent,
     ordered: Arc<Specialized>,
+    /// What a lowering reads of the ordered entry whatever inputs it lowers under, for the last
+    /// profile that asked; the byte bound counts the bytes it holds.
+    analysis: Option<KeptAnalysis>,
+}
+
+/// The [`EntryAnalysis`] of a [`KeptOrder`] for the profile whose fingerprint is `profile`, with
+/// what making it charged, which every ask that finds it is charged.
+struct KeptAnalysis {
+    profile: Hash256,
+    spent: Spent,
+    analysis: Arc<EntryAnalysis>,
+}
+
+impl KeptOrder {
+    /// The ledger bytes the order and its analysis hold.
+    fn held(&self) -> u64 {
+        let analysis = self.analysis.as_ref().map_or(0, |a| a.spent.held());
+        self.spent.held().saturating_add(analysis)
+    }
 }
 
 impl std::fmt::Debug for StageEntries {
@@ -1221,6 +1240,45 @@ impl StageEntries {
         Ok(ordered)
     }
 
+    /// What a lowering for profile `p` reads of the entry [`StageEntries::ordered`] gave for stage
+    /// `fd`, `spec`, whatever inputs it lowers under ([`EntryAnalysis`]): the one made before,
+    /// charged to `m` what making it charged, else made now under `m` and kept beside the ordered
+    /// entry. A kernel's variants and its plain module, and a function's lowerings for several
+    /// states, read one. A refusal is not kept.
+    fn analysis(
+        &self,
+        (fd, depth, open_cl): (&FunctionDescriptor, u32, bool),
+        spec: &air::Entry,
+        p: &DeviceProfile,
+        m: &mut Meter,
+    ) -> Result<Arc<EntryAnalysis>, Error> {
+        let depth = depth.max(1);
+        // The library's table states it without decoding (`Function::info`).
+        let air_hash = fd.function.info().air_hash;
+        let profile = p.fingerprint();
+        let lock = || self.kept.lock().unwrap_or_else(|e| e.into_inner());
+        let found = lock().take_analysis(&air_hash, fd, depth, open_cl, &profile);
+        if let Some((analysis, spent)) = found {
+            m.spend(spent)?;
+            return Ok(analysis);
+        }
+        let (analysis, spent) = m.measured(|m| EntryAnalysis::of(spec, p, m))?;
+        let analysis = Arc::new(analysis);
+        let mut kept = lock();
+        // Another caller may have analyzed the same entry meanwhile: the two share one.
+        if let Some((theirs, _)) = kept.take_analysis(&air_hash, fd, depth, open_cl, &profile) {
+            return Ok(theirs);
+        }
+        let made = KeptAnalysis {
+            profile,
+            spent,
+            analysis: Arc::clone(&analysis),
+        };
+        kept.keep_analysis(&air_hash, fd, depth, open_cl, made);
+        kept.evict();
+        Ok(analysis)
+    }
+
     /// How many entries it has ordered, and how many asks found one ordered before, over its
     /// whole life (neither ever falls).
     #[cfg(test)]
@@ -1442,12 +1500,49 @@ impl Kept {
         let Some(entry) = self.used(air_hash, fd, depth, open_cl) else {
             return;
         };
-        let mut bytes = spent.held();
-        let freed =
-            (entry.ordered.replace(KeptOrder { spent, ordered })).map_or(0, |old| old.spent.held());
-        bytes = bytes.saturating_sub(freed);
+        let order = KeptOrder {
+            spent,
+            ordered,
+            analysis: None,
+        };
+        let freed = (entry.ordered.replace(order)).map_or(0, |old| old.held());
         self.orders_made += 1;
-        self.bytes = self.bytes.saturating_add(bytes);
+        self.bytes = (self.bytes.saturating_sub(freed)).saturating_add(spent.held());
+    }
+
+    /// The analysis of the ordered entry of `fd` at `depth` for the profile whose fingerprint is
+    /// `profile`, its entry made the most recently used, with what making it charged: `None` where
+    /// none is held.
+    fn take_analysis(
+        &mut self,
+        air_hash: &Hash256,
+        fd: &FunctionDescriptor,
+        depth: u32,
+        open_cl: bool,
+        profile: &Hash256,
+    ) -> Option<(Arc<EntryAnalysis>, Spent)> {
+        let entry = self.used(air_hash, fd, depth, open_cl)?;
+        let kept = entry.ordered.as_ref()?.analysis.as_ref()?;
+        (kept.profile == *profile).then(|| (Arc::clone(&kept.analysis), kept.spent))
+    }
+
+    /// Keeps `analysis` beside the ordered entry of `fd` at `depth`, in place of the one it held
+    /// for another profile. Nothing where the ordered entry itself is no longer held.
+    fn keep_analysis(
+        &mut self,
+        air_hash: &Hash256,
+        fd: &FunctionDescriptor,
+        depth: u32,
+        open_cl: bool,
+        analysis: KeptAnalysis,
+    ) {
+        let entry = self.used(air_hash, fd, depth, open_cl);
+        let Some(order) = entry.and_then(|entry| entry.ordered.as_mut()) else {
+            return;
+        };
+        let made = analysis.spent.held();
+        let freed = (order.analysis.replace(analysis)).map_or(0, |old| old.spent.held());
+        self.bytes = (self.bytes.saturating_sub(freed)).saturating_add(made);
     }
 
     /// The plain answer of `fd` whose function's AIR hash is `air_hash`, made the most recently
@@ -1486,7 +1581,7 @@ impl Kept {
             && (self.entries.len() > KEPT_ENTRIES || self.bytes > KEPT_ENTRY_BYTES)
         {
             let gone = self.entries.remove(0);
-            let ordered: u64 = gone.ordered.iter().map(|o| o.spent.held()).sum();
+            let ordered = gone.ordered.as_ref().map_or(0, KeptOrder::held);
             self.bytes = self
                 .bytes
                 .saturating_sub(gone.spent.held().saturating_add(ordered));
@@ -3013,10 +3108,9 @@ fn plan_one(
 
 /// What [`plan_one`] reads of a request before it selects: the ordered entry, what its code read
 /// before specialization, the inputs it lowers under, the user varyings it writes alike at every
-/// vertex of a primitive, its key, its memory plan, the partition it observes, whether it is
-/// image-only, and what it reads and writes through anything but its bound slots. A plan made
-/// again past the stage bound (`stage_bound`) selects from it again, without decoding,
-/// specializing, ordering or analyzing the entry again.
+/// vertex of a primitive, its key, and its analysis. A plan made again past the stage bound
+/// (`stage_bound`) selects from it again, without decoding, specializing, ordering or analyzing
+/// the entry again.
 struct Analyzed {
     key: FunctionCompileKey,
     /// The entry [`ordered_entry`] gave, with what its code read before specialization: the
@@ -3024,10 +3118,33 @@ struct Analyzed {
     ordered: Arc<Specialized>,
     inputs: LowerInputs,
     uniform: BTreeSet<VaryingKey>,
+    analysis: Arc<EntryAnalysis>,
+}
+
+/// What a lowering reads of an ordered entry whatever inputs it lowers under: its memory plan for
+/// the profile, whether it observes the partition, whether it is image-only, and what it reads and
+/// writes through anything but its bound slots.
+struct EntryAnalysis {
     memory: crate::memory::plan::MemoryPlan,
     observed: bool,
     image_only: bool,
     unbound: unbound::Unbound,
+}
+
+impl EntryAnalysis {
+    /// The analysis of the ordered entry `spec` for profile `p`, its work weighing
+    /// [`weights::MEMORY`].
+    fn of(spec: &air::Entry, p: &DeviceProfile, m: &mut Meter) -> Result<EntryAnalysis, Error> {
+        let memory = m.weighted(weights::MEMORY, |m| {
+            crate::memory::plan::analyze_memory(spec, p, m)
+        })?;
+        Ok(EntryAnalysis {
+            observed: partition::observes(spec),
+            image_only: images::image_only(spec),
+            unbound: unbound::unbound(spec, &memory),
+            memory,
+        })
+    }
 }
 
 impl Analyzed {
@@ -3044,7 +3161,8 @@ impl Analyzed {
         widest: crate::lower::simd::WidestPin,
         m: &mut Meter,
     ) -> Result<(Plan, KernelFacts), Error> {
-        let (spec, memory, observed) = (self.spec(), &self.memory, self.observed);
+        let (spec, analysis) = (self.spec(), &*self.analysis);
+        let memory = &analysis.memory;
         let plan = m.weighted(weights::SELECT, |m| {
             crate::lower::select::select(spec, memory, p, (&self.inputs, &self.uniform, widest), m)
         })?;
@@ -3065,8 +3183,8 @@ impl Analyzed {
             } else {
                 memory.tg_metal_static
             },
-            partition_oblivious: !observed,
-            image_only: self.image_only,
+            partition_oblivious: !analysis.observed,
+            image_only: analysis.image_only,
         };
         Ok((plan, kernel))
     }
@@ -3078,7 +3196,7 @@ impl Analyzed {
             ordered: self.ordered,
             plan,
             kernel,
-            unbound: self.unbound,
+            unbound: self.analysis.unbound,
         }
     }
 }
@@ -3108,8 +3226,6 @@ fn analyze_one(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Anal
         let other_form = crate::error::PartialThreadgroupsCause::OtherForm;
         return Err(Unsupported::partial_threadgroups(other_form).into());
     }
-    let observed = partition::observes(spec);
-    let image_only = images::image_only(spec);
     let linked: Vec<LinkedKey<'_>> = r.linked.iter().map(|s| s.key).collect();
     let key = key::function_key(
         &ordered.air_hash,
@@ -3119,19 +3235,19 @@ fn analyze_one(r: &Request<'_>, p: &DeviceProfile, m: &mut Meter) -> Result<Anal
         &inputs,
         (&linked, &r.dynamic.key()),
     );
-    let memory = m.weighted(crate::pipeline::compile::weights::MEMORY, |m| {
-        crate::memory::plan::analyze_memory(spec, p, m)
-    })?;
-    let unbound = unbound::unbound(spec, &memory);
+    let analysis = match r.shared {
+        Shared::Entry(entries, fd) => {
+            let stage = (fd, r.inputs.call_stack_depth(), r.inputs.open_cl_mode());
+            entries.analysis(stage, spec, p, m)?
+        }
+        _ => Arc::new(EntryAnalysis::of(spec, p, m)?),
+    };
     Ok(Analyzed {
         key,
         ordered,
         inputs,
         uniform,
-        memory,
-        observed,
-        image_only,
-        unbound,
+        analysis,
     })
 }
 
