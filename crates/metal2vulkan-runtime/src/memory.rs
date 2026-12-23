@@ -89,8 +89,7 @@ pub(crate) const IDLE_EVENTS: u64 = 1024;
 /// The quiet time, in nanoseconds of [`host_time`](crate::host_time): a second. Once the device
 /// has had no command buffer in flight and no event ([`IDLE_EVENTS`]) for this long, it is quiet:
 /// the block-maker thread frees everything it keeps idle, the further staging regions and the
-/// parameter ring's blocks past the first included, cuts each idle recorder to its first command
-/// buffer (`crate::record::Recorders::cut_idle`), and makes nothing ahead of need until the
+/// parameter ring's blocks past the first included, and makes nothing ahead of need until the
 /// device's next event. A class that holds a block keeps its reserve, one unit of 16 MiB, and the
 /// device keeps its first staging region, 16 MiB, while it holds a block of the pool: at most
 /// 48 MiB a device kept through a quiet second, so the take that ends the quiet and the copy that
@@ -276,8 +275,7 @@ pub(crate) enum Pass {
     Short,
     /// Everything idle, the further staging regions and every idle ring block past the first
     /// included, and the reserve of a class that holds no block and the first staging region
-    /// where the device holds no block of the pool, and the command buffers past the first of each
-    /// idle recorder: the device is quiet ([`QUIET_NANOS`]).
+    /// where the device holds no block of the pool: the device is quiet ([`QUIET_NANOS`]).
     Quiet,
 }
 
@@ -1841,16 +1839,6 @@ impl Pool {
             }
         }
         now
-    }
-
-    /// A recorder went idle ([`crate::record::Recorders::give_back`]): on a device already quiet it
-    /// wakes the block-maker thread, whose pass of the quiet it may have missed; one load
-    /// otherwise. The thread stores that the device is quiet before its pass looks at the idle
-    /// recorders, under their lock, so a recorder that look missed finds it stored here.
-    pub(crate) fn idled(&self) {
-        if self.quiet.load(Ordering::SeqCst) {
-            self.nudge();
-        }
     }
 
     /// The command buffers committed and not yet retired.
@@ -3550,27 +3538,26 @@ pub(crate) fn stock(core: &Core) {
 }
 
 /// The block-maker thread, until the device's teardown or a quiesce stops it. Off every caller's
-/// path, in order: it takes up each internal asked of it and makes it ([`Internal`]), the device's
-/// fixed-size ones first of all, so an ask made during a make is made after it; it frees one thing
-/// given back whose wait is over, an imported or exported block (then it runs an import's release),
-/// other memory of the device's own, or an object held for work; it makes an allocation of a class
-/// that holds no wholly free unit ([`State::whole`]), having the consumer map it before it joins
-/// the pool; and it frees an idle allocation that is due ([`idle_due`]), after the consumer's unmap
-/// of it, or a preprocess region or parameter ring block the idle rules of their own give it
-/// ([`crate::indirect::Indirect::due`], [`crate::ring::Ring::due`]), or a further staging region
-/// that is due ([`crate::submit::Work::idle_region`]). Each pass frees at most one thing given back
-/// and then weighs the idle rule, so what is idle goes while releases keep coming, one free a pass
-/// of each. Once the device is quiet ([`QUIET_NANOS`]) it frees everything idle, the further
-/// staging regions and the ring's idle blocks past the first included, but the reserve of a class
-/// that holds a block, and the first staging region while the device holds a block of the pool, and
-/// the command buffers past the first of each idle recorder
-/// ([`crate::record::Recorders::cut_idle`]), and makes nothing ahead of need until the device's
-/// next event. Each of its allocations and frees starts once the submit calls inside the driver as
-/// its previous one returned have returned ([`maker_call`]), and what it made is handed on as its
-/// call returns. It sleeps until the next change, until what is idle is due by the clock, until the
-/// device's events reach the count at which it is due ([`Pool::event`]), or until the device would
-/// be quiet. Stopped, it makes nothing more: what is asked of it and not made, the calls that need
-/// it make. It ends as a stop however it ends, a panic of what it runs (one of the consumer's
+/// path, in order: it takes up each internal asked of it and makes it ([`Internal`]), the
+/// device's fixed-size ones first of all, so an ask made during a make is made after it; it
+/// frees one thing given back whose wait is over, an imported or exported block (then it runs an
+/// import's release), other memory of the device's own, or an object held for work; it makes an
+/// allocation of a class that holds no wholly free unit ([`State::whole`]), having the consumer
+/// map it before it joins the pool; and it frees an idle allocation that is due ([`idle_due`]),
+/// after the consumer's unmap of it, or a preprocess region or parameter ring block the idle rules
+/// of their own give it ([`crate::indirect::Indirect::due`], [`crate::ring::Ring::due`]), or a
+/// further staging region that is due ([`crate::submit::Work::idle_region`]). Each
+/// pass frees at most one thing given back and then weighs the idle rule, so what is idle goes
+/// while releases keep coming, one free a pass of each. Once the device is quiet ([`QUIET_NANOS`])
+/// it frees everything idle, the further staging regions and the ring's idle blocks past the first
+/// included, but the reserve of a class that holds a block, and the first staging region while the
+/// device holds a block of the pool, and makes nothing ahead of need until the device's next event.
+/// Each of its allocations and frees starts once the submit calls inside the driver as its previous
+/// one returned have returned ([`maker_call`]), and what it made is handed on as its call returns.
+/// It sleeps until the next change, until what is idle is due by the clock, until the device's
+/// events reach the count at which it is due ([`Pool::event`]), or until the device would be quiet.
+/// Stopped, it makes nothing more: what is asked of it and not made, the calls that need it make.
+/// It ends as a stop however it ends, a panic of what it runs (one of the consumer's
 /// [`BlockMappings`] hooks) too ([`Ends`]).
 pub(crate) fn run(core: Arc<Core>) {
     let _ends = Ends(&core);
@@ -3956,8 +3943,8 @@ fn ripe<'a, T>(
 
 /// What a step of the idle rule did ([`idle_step`]).
 enum Idle {
-    /// It freed one thing: an idle recorder's command buffers past its first, a preprocess region,
-    /// a parameter ring block, an idle allocation or a staging region.
+    /// It freed one thing: a preprocess region, a parameter ring block, an idle allocation or a
+    /// staging region.
     Freed,
     /// The selection changed during the wait. The next pass checks its own candidate before
     /// answering a request to free idle memory.
@@ -3966,20 +3953,19 @@ enum Idle {
     Wake(Wake),
 }
 
-/// One step of the idle rule, both classes, in `pass`: once the device is quiet, it cuts an idle
-/// recorder to its first command buffer ([`crate::record::Recorders::cut_idle`]); else it frees a
-/// preprocess region that is due ([`crate::indirect::Indirect::due`]); else a parameter ring block
-/// past the first that is due ([`crate::ring::Ring::due`]); else the next allocation the rule gives
-/// ([`Pool::rule`]) whose wait is over, a class whose next one waits for work moving on to the
-/// other and setting `held`; else a staging region that is due
-/// ([`crate::submit::Work::idle_region`]): a further one that has had no span live for the quiet
-/// time, or at once for a call short of memory, and, once the device is quiet and holds no block of
-/// the pool, the first too. The pool's lock is dropped for each free, and to learn whether an
-/// allocation's wait is over (`Wait::over`): the allocation goes only where it is still in the idle
-/// time whose wait was checked, by its stamp, and the rule still selects it. A change of candidate
-/// starts a new pass with that candidate's wait, even where the previous wait has not finished. In
-/// the block-maker thread's pass ([`run`]), and in the pass of an allocation that failed for want
-/// of memory, on its own thread ([`free_idle_inline`]).
+/// One step of the idle rule, both classes, in `pass`: it frees a preprocess region that is due
+/// ([`crate::indirect::Indirect::due`]); else a parameter ring block past the first that is due
+/// ([`crate::ring::Ring::due`]); else the next allocation the rule gives ([`Pool::rule`]) whose
+/// wait is over, a class whose next one waits for work moving on to the other and setting `held`;
+/// else a staging region that is due ([`crate::submit::Work::idle_region`]): a further one that
+/// has had no span live for the quiet time, or at once for a call short of memory, and, once the
+/// device is quiet and holds no block of the pool, the first too. The pool's lock is dropped for
+/// each free, and to learn whether an allocation's wait is over (`Wait::over`): the allocation goes
+/// only where it is still in the idle time whose wait was checked, by its stamp, and the rule
+/// still selects it. A change of candidate starts a new pass with that candidate's wait, even
+/// where the previous wait has not finished. In the block-maker thread's
+/// pass ([`run`]), and in the pass of an allocation that failed for want of memory, on its own
+/// thread ([`free_idle_inline`]).
 fn idle_step<'a>(
     core: &'a Core,
     mut state: MutexGuard<'a, State>,
@@ -3987,14 +3973,6 @@ fn idle_step<'a>(
     held: &mut bool,
 ) -> (MutexGuard<'a, State>, Idle) {
     let pool = &core.pool;
-    if pass == Pass::Quiet {
-        drop(state);
-        let cut = core.recorders.cut_idle(core);
-        state = pool.lock();
-        if cut {
-            return (state, Idle::Freed);
-        }
-    }
     let mut wake = Wake::default();
     match (core.indirect.as_ref()).and_then(|indirect| indirect.due(pass)) {
         Some(Ok(region)) => {

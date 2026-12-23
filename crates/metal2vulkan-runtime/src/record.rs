@@ -90,21 +90,15 @@ impl Buffers {
         unsafe { device.reset_command_pool(self.pool, flags) }
     }
 
-    /// Frees the command buffers past the first `keep`, and trims the pool: freed alone, the
-    /// memory behind them stays with the pool, where Mesa's drivers keep each whole for its next
-    /// allocation. Vulkan 1.4 (`vkTrimCommandPool`) says a trim may be expensive, so it runs only
-    /// where something was freed.
+    /// Frees the command buffers past the first `keep`.
     ///
     /// # Safety
     ///
-    /// The pool was reset, and nothing was recorded from it since.
+    /// The pool has just been reset.
     unsafe fn keep(&mut self, core: &Core, keep: usize) {
         if let Some(over @ 1..) = self.buffers.len().checked_sub(keep) {
             // SAFETY: the caller's: no recording refers to these.
-            unsafe {
-                (core.device).free_command_buffers(self.pool, &self.buffers[keep..]);
-                (core.device).trim_command_pool(self.pool, vk::CommandPoolTrimFlags::empty());
-            }
+            unsafe { (core.device).free_command_buffers(self.pool, &self.buffers[keep..]) };
             self.buffers.truncate(keep);
             (core.counters).fall_by(Gauge::RecorderCommandBuffers, over as u64);
         }
@@ -156,12 +150,6 @@ impl Recorder {
     fn held(&self) -> u64 {
         let secondaries = (self.secondaries.as_ref()).map_or(0, |s| s.buffers.len());
         (self.primaries.buffers.len() + secondaries) as u64
-    }
-
-    /// Whether it holds more than the first command buffer of a pool.
-    fn deep(&self) -> bool {
-        self.primaries.buffers.len() > 1
-            || (self.secondaries.as_ref()).is_some_and(|s| s.buffers.len() > 1)
     }
 
     /// Its command pools: the primaries', and the secondaries' where it has one.
@@ -419,14 +407,6 @@ pub(crate) struct Recorders {
     taken: std::sync::atomic::AtomicU64,
 }
 
-/// Hands `recorder`'s command pools to the reaper to destroy, its command buffers with them.
-fn retire(core: &Core, recorder: Recorder) {
-    (core.counters).fall_by(Gauge::RecorderCommandBuffers, recorder.held());
-    for pool in recorder.pools() {
-        core.reaper.give(Job::Free(Free::CommandPool(pool)));
-    }
-}
-
 /// The idle recorders, by whether their pools kept their memory.
 #[derive(Default)]
 struct Idle {
@@ -484,10 +464,6 @@ impl Recorders {
     /// the burst's recorders hold neither while idle. The reset runs outside the lock, after a read
     /// of the count that another thread's give-back can pass meanwhile: a recorder whose reset kept
     /// its memory then goes among the released ones, and holds it until its next use.
-    ///
-    /// One that comes back on a device already quiet (a command buffer dropped uncommitted, or one
-    /// whose handlers ran on past the quiet time) wakes the block-maker thread to cut it
-    /// ([`cut_idle`](Self::cut_idle)).
     pub(crate) fn give_back(&self, core: &Core, mut recorder: Recorder) {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         (self.resets).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -519,20 +495,14 @@ impl Recorders {
             true => recorder.hazards.restart(true),
             false => recorder.hazards = Hazards::default(),
         }
-        if reset.is_err() {
-            return retire(core, recorder);
-        }
-        self.put(core, recorder, warm);
-        core.pool.idled();
-    }
-
-    /// Puts `recorder`, reset, among the idle ones, those whose pools kept their memory where
-    /// `warm` and there is room there; past [`IDLE_MAX`] it goes to the reaper.
-    fn put(&self, core: &Core, recorder: Recorder, warm: bool) {
         let mut idle = lock(&self.idle);
-        if idle.warm.len() + idle.cold.len() >= IDLE_MAX {
+        if reset.is_err() || idle.warm.len() + idle.cold.len() >= IDLE_MAX {
             drop(idle);
-            return retire(core, recorder);
+            (core.counters).fall_by(Gauge::RecorderCommandBuffers, recorder.held());
+            for pool in recorder.pools() {
+                core.reaper.give(Job::Free(Free::CommandPool(pool)));
+            }
+            return;
         }
         // Under the lock, so the take that finds it falls the gauge after this.
         (core.counters).rise_by(Gauge::IdleRecorderCommandBuffers, recorder.held());
@@ -540,38 +510,6 @@ impl Recorders {
             true => idle.warm.push(recorder),
             false => idle.cold.push(recorder),
         }
-    }
-
-    /// One pass of the quiet device's cut, on the block-maker thread (`crate::memory`'s
-    /// `idle_step`): one idle recorder that holds more than the first command buffer of a pool is
-    /// cut to it, and the driver's memory behind the others given back; false where every idle one
-    /// is cut. The driver's calls run outside the lock, the recorder out of the idle ones
-    /// meanwhile, so a take waits for none of them. Each recorder keeps its first command buffer
-    /// and its hazard table: the first command buffers after a quiet time make only what they
-    /// record past one segment.
-    pub(crate) fn cut_idle(&self, core: &Core) -> bool {
-        let deep = |recorders: &mut Vec<Recorder>| {
-            let at = recorders.iter().position(Recorder::deep)?;
-            Some(recorders.swap_remove(at))
-        };
-        let (mut recorder, warm) = {
-            let mut idle = lock(&self.idle);
-            let found = (deep(&mut idle.warm).map(|recorder| (recorder, true)))
-                .or_else(|| deep(&mut idle.cold).map(|recorder| (recorder, false)));
-            let Some(found) = found else { return false };
-            (core.counters).fall_by(Gauge::IdleRecorderCommandBuffers, found.0.held());
-            found
-        };
-        // SAFETY: an idle recorder's pools were reset as it was given back, and only its taker
-        // records from them.
-        unsafe {
-            recorder.primaries.keep(core, 1);
-            if let Some(secondaries) = &mut recorder.secondaries {
-                secondaries.keep(core, 1);
-            }
-        }
-        self.put(core, recorder, warm);
-        true
     }
 
     /// For the device tests: how many command pool resets ([`give_back`](Self::give_back)) began.
