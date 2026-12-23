@@ -1166,6 +1166,7 @@ labels! {
     ReleaseAfterLossInFlight = "release_after_loss_in_flight",
     ReleaseBehindOtherWork = "release_behind_other_work",
     RenderAnsweredEarly = "render_answered_early",
+    RenderBufferMasks = "render_buffer_masks",
     RenderContentUnmade = "render_content_unmade",
     RenderPassFormatsInline = "render_pass_formats_inline",
     RenderPassObjects = "render_pass_objects",
