@@ -50,8 +50,8 @@ use crate::error::Error;
 use crate::error::{DiagName, Location};
 use crate::intrinsics::{AirIntrinsic, LlvmIntrinsic, Tensor};
 use crate::ir::{
-    ArgIdx, BinOp, Body, Call, Callee, CastOp, Const, FastMath, FuncId, Idx, InstId, InstKind,
-    ModuleParts, Section, TailKind, Type, TypeId, Value,
+    ArgIdx, BinOp, Body, Call, Callee, CastOp, Const, FuncId, Idx, InstId, InstKind, ModuleParts,
+    Section, Type, TypeId, Value,
 };
 use crate::tensor_ops::{Descriptor, MatMul2dFn, DESCRIPTOR_BYTES, RESERVED_INDEX};
 
@@ -530,6 +530,8 @@ pub(super) fn expand(
         None
     };
 
+    let hidden = lanes.map(|l| [l.lane, l.simdgroup].map(|a| Value::Arg(ArgIdx::new(a))));
+
     // One function per distinct lowering and the arguments it knows, which its body reads as the
     // constants they are (an integer [`eval`] knows, or any constant).
     let entry_params = entry_params(parts, func)?.to_vec();
@@ -550,7 +552,11 @@ pub(super) fn expand(
         let InstKind::Call(call) = &inst.kind else {
             return Err(invariant("a planned call is not a call"));
         };
-        let lanes_too = synth::needs_lanes(lowered);
+        let more = match (&hidden, synth::needs_lanes(lowered)) {
+            (Some(hidden), true) => hidden.as_slice(),
+            (None, true) => return Err(invariant("lanes not added")),
+            (_, false) => &[],
+        };
         let mut params = Vec::new();
         m.reserve(&mut params, call.args.len() + 2)?;
         for &v in call.args.iter() {
@@ -568,9 +574,9 @@ pub(super) fn expand(
             };
             params.push((ty, known));
         }
-        if lanes_too {
+        if !more.is_empty() {
             let i32t = parts.types.intern(Type::Int(32), m)?;
-            params.extend([(i32t, None), (i32t, None)]);
+            params.extend(more.iter().map(|_| (i32t, None)));
         }
         let bytes = params.capacity() * KEY_BYTES;
         let key = (*lowered, params);
@@ -586,63 +592,18 @@ pub(super) fn expand(
                 f
             }
         };
-        calls.push((*id, f, lanes_too));
+        calls.push((*id, f, more));
     }
     drop(made);
     m.release(made_bytes);
     m.release(plans.capacity() * std::mem::size_of::<(InstId, Plan)>());
     drop(plans);
     if calls.is_empty() {
-        m.release(calls.capacity() * std::mem::size_of::<(InstId, FuncId, bool)>());
+        m.release(calls.capacity() * std::mem::size_of::<(InstId, FuncId, &[Value])>());
         return Ok((body, lanes));
     }
 
-    // The calls rewritten in place to the functions built for them, then inlined.
-    let mut body = body;
-    for &(id, f, with_lanes) in &calls {
-        m.tick(1)?;
-        let inst = body
-            .insts
-            .get_mut(id)
-            .ok_or_else(|| invariant("a planned call out of range"))?;
-        let InstKind::Call(call) = &mut inst.kind else {
-            return Err(invariant("a planned call is not a call"));
-        };
-        let mut args = call.args.to_vec();
-        if with_lanes {
-            let l = lanes.ok_or_else(|| invariant("lanes not added"))?;
-            args.extend([
-                Value::Arg(ArgIdx::new(l.lane)),
-                Value::Arg(ArgIdx::new(l.simdgroup)),
-            ]);
-        }
-        let lowered = Call {
-            callee: Callee::Direct(f),
-            args: args.into_boxed_slice(),
-            fmf: FastMath::NONE,
-            tail: TailKind::None,
-            attrs: None,
-            range: None,
-        };
-        m.charge(lowered.heap_bytes())?;
-        m.release(call.heap_bytes());
-        **call = lowered;
-    }
-    m.release(calls.capacity() * std::mem::size_of::<(InstId, FuncId, bool)>());
-    drop(calls);
-    parts
-        .funcs
-        .get_mut(func)
-        .ok_or_else(|| invariant("entry out of range"))?
-        .set_body(body, m);
-    let inlined = inline::inline(
-        &parts.funcs,
-        (&parts.types, &parts.symbols),
-        &mut parts.consts,
-        func,
-        m,
-    )?
-    .ok_or_else(|| invariant("a lowered matmul2d call was not inlined"))?;
+    let inlined = inline::inline_calls(body, parts, func, calls, m)?;
     Ok((inlined, lanes))
 }
 

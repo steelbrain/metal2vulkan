@@ -208,6 +208,36 @@ pub struct Function {
 }
 
 impl Function {
+    /// The function `name` of function type `ty`, whose `params` parameters are plain: a
+    /// definition of the module's own where it has a `body`, else a declaration.
+    pub(crate) fn plain(
+        (name, ty): (Sym, TypeId),
+        params: usize,
+        body: Option<Body>,
+        m: &mut Meter,
+    ) -> Result<Function, Error> {
+        let mut ps = Vec::new();
+        m.reserve(&mut ps, params)?;
+        ps.resize(params, Param::default());
+        Ok(Function {
+            name,
+            ty,
+            linkage: match body {
+                Some(_) => Linkage::Internal,
+                None => Linkage::External,
+            },
+            visibility: Visibility::Default,
+            unnamed_addr: UnnamedAddr::Significant,
+            cconv: CallConv::C,
+            attrs: FnAttrs::default(),
+            ret_attrs: ParamAttrs::default(),
+            params: ps.into_boxed_slice(),
+            body: body.map(Arc::new),
+            section: None,
+            align: None,
+        })
+    }
+
     /// Give the function `body`, freeing the one it replaces ([`Body::release_shared`]).
     pub fn set_body(&mut self, body: Body, m: &mut Meter) {
         if let Some(replaced) = self.body.replace(Arc::new(body)) {

@@ -53,7 +53,7 @@ use crate::error::{DiagName, Error, Feature, MissingInput, Unsupported};
 use crate::intrinsics::{AirIntrinsic, FunctionTable};
 use crate::ir::TailKind;
 use crate::ir::{AddrSpace, Align, Block, BlockId, Body, Call, Callee, CastOp, Const};
-use crate::ir::{BinOp, IntFlags, IntPredicate, ModuleParts, Param, Type, TypeId, Value};
+use crate::ir::{BinOp, IntFlags, IntPredicate, ModuleParts, Type, TypeId, Value};
 use crate::ir::{ConstExpr, ConstId, GlobalId};
 use crate::ir::{Constant, FastMath, FuncId, Function, Idx, Inst, InstId, InstKind};
 
@@ -652,23 +652,7 @@ pub(super) fn declare(
         _ => return Err(invariant("a call's type is not a function type")),
     };
     let sym = parts.symbols.intern(name, m)?;
-    let mut ps = Vec::new();
-    m.reserve(&mut ps, params)?;
-    ps.resize(params, Param::default());
-    let f = Function {
-        name: sym,
-        ty,
-        linkage: crate::ir::Linkage::External,
-        visibility: Default::default(),
-        unnamed_addr: Default::default(),
-        cconv: crate::ir::CallConv::C,
-        attrs: Default::default(),
-        ret_attrs: Default::default(),
-        params: ps.into_boxed_slice(),
-        body: None,
-        section: None,
-        align: None,
-    };
+    let f = Function::plain((sym, ty), params, None, m)?;
     parts.funcs.push(f, m)
 }
 

@@ -23,15 +23,12 @@
 //! not, and the image format queries, which read a hidden buffer whatever the shape
 //! (`canon::opencl`); neither is OpenCL C's.
 
-use std::sync::Arc;
-
 use crate::abi::EntryPoint;
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{AirIntrinsic, ImageDim, ImageShape, Query, TexOp, TexRole, Texture};
 use crate::ir::{
-    ArgIdx, Body, Call, CallConv, Callee, Const, FnAttrs, FuncId, Function, InstId, InstKind,
-    Linkage, ModuleParts, Param, ParamAttrs, Type, TypeId, UnnamedAddr, Value, Visibility,
+    ArgIdx, Body, Call, Callee, Const, FuncId, InstId, InstKind, ModuleParts, Type, TypeId, Value,
 };
 
 use super::inline;
@@ -59,8 +56,8 @@ fn widened(t: Texture) -> Option<Texture> {
     }
 }
 
-/// The 1D texture operation `kind` calls that [`expand`] rewrites, with its declaration and call.
-fn site(kind: &InstKind) -> Option<(Texture, FuncId, &Call)> {
+/// The 1D texture operation `kind` calls that [`expand`] rewrites, with its declaration.
+fn site(kind: &InstKind) -> Option<(Texture, FuncId)> {
     let InstKind::Call(call) = kind else {
         return None;
     };
@@ -68,29 +65,9 @@ fn site(kind: &InstKind) -> Option<(Texture, FuncId, &Call)> {
         Callee::Air {
             decl,
             op: AirIntrinsic::Texture(t),
-        } if widened(t).is_some() => Some((t, decl, call)),
+        } if widened(t).is_some() => Some((t, decl)),
         _ => None,
     }
-}
-
-/// Whether `parts` declares a 1D texture operation [`expand`] rewrites. Every site calls one, so
-/// a module that declares none has none, and [`expand`] need not read its instructions.
-fn declares_sites(parts: &ModuleParts, m: &mut Meter) -> Result<bool, Error> {
-    for f in parts.funcs.values() {
-        m.tick(1)?;
-        if f.body.is_some() {
-            continue;
-        }
-        let air = parts
-            .symbols
-            .get(f.name)
-            .and_then(|n| std::str::from_utf8(n).ok())
-            .and_then(AirIntrinsic::parse);
-        if matches!(air, Some(AirIntrinsic::Texture(t)) if widened(t).is_some()) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
 }
 
 /// Make each 1D texture operation of the entry `ep`'s inlined `body` that the module doc lists a
@@ -101,44 +78,23 @@ pub(super) fn expand(
     ep: &EntryPoint,
     m: &mut Meter,
 ) -> Result<Body, Error> {
-    if !declares_sites(parts, m)? {
+    let expands = |op| matches!(op, AirIntrinsic::Texture(t) if widened(t).is_some());
+    if !inline::declares(parts, expands, m)? {
         return Ok(body);
     }
-    let func = ep.func;
-    // One function per operation and declaration, and each call's.
-    let mut made: Vec<((Texture, FuncId), FuncId)> = Vec::new();
-    let mut calls: Vec<(InstId, FuncId)> = Vec::new();
+    // Each call's operation and declaration, in instruction order: one function for each two.
+    let mut calls: Vec<(InstId, (Texture, FuncId))> = Vec::new();
     for (id, inst) in body.insts.iter() {
         m.tick(1)?;
-        let Some((t, decl, call)) = site(&inst.kind) else {
-            continue;
-        };
-        let f = match made.iter().find(|(k, _)| *k == (t, decl)) {
-            Some(&(_, f)) => f,
-            None => {
-                let f = function(parts, (t, decl), &call.args, m)?;
-                m.reserve(&mut made, 1)?;
-                made.push(((t, decl), f));
-                f
-            }
-        };
-        m.reserve(&mut calls, 1)?;
-        calls.push((id, f));
+        if let Some(key) = site(&inst.kind) {
+            m.reserve(&mut calls, 1)?;
+            calls.push((id, key));
+        }
     }
-    m.release(made.capacity() * std::mem::size_of::<((Texture, FuncId), FuncId)>());
-    drop(made);
-    if calls.is_empty() {
-        m.release(calls.capacity() * std::mem::size_of::<(InstId, FuncId)>());
-        return Ok(body);
-    }
-    inline::inline_calls(
-        body,
-        parts,
-        func,
-        calls,
-        "a widened 1D texture operation was not inlined",
-        m,
-    )
+    let build = |parts: &mut ModuleParts, key, call: &Call, m: &mut Meter| {
+        function(parts, key, &call.args, m)
+    };
+    inline::inline_built(body, parts, ep.func, calls, build, m)
 }
 
 /// The function of 1D operation `t` declared by `decl`, whose parameters are the call's operands:
@@ -244,27 +200,7 @@ fn function(
         return Err(invariant("a 1D texture operation's 2D form"));
     }
     out.ret((!void).then_some(result), m)?;
-    let Out { body, parts, .. } = out;
-    let name = format!("__m2v.opencl_1d.{}", parts.funcs.len());
-    let name = parts.symbols.intern(name.as_bytes(), m)?;
-    let mut ps = Vec::new();
-    m.reserve(&mut ps, params.len())?;
-    ps.resize(params.len(), Param::default());
-    let f = Function {
-        name,
-        ty,
-        linkage: Linkage::Internal,
-        visibility: Visibility::Default,
-        unnamed_addr: UnnamedAddr::Significant,
-        cconv: CallConv::C,
-        attrs: FnAttrs::default(),
-        ret_attrs: ParamAttrs::default(),
-        params: ps.into_boxed_slice(),
-        body: Some(Arc::new(body)),
-        section: None,
-        align: None,
-    };
-    parts.funcs.push(f, m)
+    out.define("opencl_1d", (ty, params.len()), m)
 }
 
 /// `v`, a lane of type `ty`, as lane 0 of a pair whose lane 1 is the `float` `y` where `Some`,

@@ -32,6 +32,7 @@
 use crate::budget::Meter;
 use crate::error::{DiagName, Location};
 use crate::error::{Error, Feature, Limit, Unsupported};
+use crate::intrinsics::AirIntrinsic;
 use crate::ir::{Arena, Block, BlockId, Body, Callee, Const, ConstTable, Constant, FuncId};
 use crate::ir::{Call, FastMath, ModuleParts, TailKind, Value};
 use crate::ir::{Function, Idx, Inst, InstId, InstKind, Symbols, Type, TypeId, TypeTable};
@@ -78,19 +79,79 @@ pub(super) fn inline(
     })
 }
 
-/// The entry `func`'s `body` with each call of `calls` (its instruction, and the function an
-/// expansion built for it, whose parameters are the call's operands) made a direct call of that
-/// function, then inlined: the entry's new body. `calls` was charged to `m` by its capacity;
-/// `what` names the expansion in an invariant's error.
+/// Whether `parts` declares an intrinsic that `expands` names. Every call of one names its
+/// declaration, so where there is none an expansion need not read the entry's instructions.
+pub(super) fn declares(
+    parts: &ModuleParts,
+    expands: impl Fn(AirIntrinsic) -> bool,
+    m: &mut Meter,
+) -> Result<bool, Error> {
+    for f in parts.funcs.values() {
+        m.tick(1)?;
+        if f.body.is_some() {
+            continue;
+        }
+        let name = parts.symbols.get(f.name).map(std::str::from_utf8);
+        if name.is_some_and(|n| n.ok().and_then(AirIntrinsic::parse).is_some_and(&expands)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The entry `func`'s `body` with each call of `calls` (its instruction, and the key of what it is
+/// expanded to) made a call of the function `build` makes for the key, then inlined. Calls of one
+/// key share a function, whose parameters are the call's operands; the functions are built in the
+/// order of the calls. `calls` was charged to `m` by its capacity.
+pub(super) fn inline_built<K: Copy + PartialEq>(
+    body: Body,
+    parts: &mut ModuleParts,
+    func: FuncId,
+    calls: Vec<(InstId, K)>,
+    build: impl Fn(&mut ModuleParts, K, &Call, &mut Meter) -> Result<FuncId, Error>,
+    m: &mut Meter,
+) -> Result<Body, Error> {
+    let charged = calls.capacity() * std::mem::size_of::<(InstId, K)>();
+    if calls.is_empty() {
+        m.release(charged);
+        return Ok(body);
+    }
+    let mut made: Vec<(K, FuncId)> = Vec::new();
+    let mut direct = Vec::new();
+    m.reserve(&mut direct, calls.len())?;
+    for &(id, key) in &calls {
+        let f = match made.iter().find(|(k, _)| *k == key) {
+            Some(&(_, f)) => f,
+            None => {
+                let Some(InstKind::Call(call)) = body.insts.get(id).map(|i| &i.kind) else {
+                    return Err(invariant("a planned call is not a call"));
+                };
+                let f = build(parts, key, call, m)?;
+                m.reserve(&mut made, 1)?;
+                made.push((key, f));
+                f
+            }
+        };
+        direct.push((id, f, [].as_slice()));
+    }
+    m.release(made.capacity() * std::mem::size_of::<(K, FuncId)>());
+    drop(made);
+    m.release(charged);
+    drop(calls);
+    inline_calls(body, parts, func, direct, m)
+}
+
+/// The entry `func`'s `body` with each call of `calls` (its instruction, the function built for
+/// it, and the operands that function takes after the call's own) made a direct call of that
+/// function, then inlined: the entry's new body. `calls` was charged to `m` by its capacity.
 pub(super) fn inline_calls(
     mut body: Body,
     parts: &mut ModuleParts,
     func: FuncId,
-    calls: Vec<(InstId, FuncId)>,
-    what: &'static str,
+    calls: Vec<(InstId, FuncId, &[Value])>,
     m: &mut Meter,
 ) -> Result<Body, Error> {
-    for &(id, f) in &calls {
+    for &(id, f, more) in &calls {
         m.tick(1)?;
         let inst = body
             .insts
@@ -101,7 +162,7 @@ pub(super) fn inline_calls(
         };
         let direct = Call {
             callee: Callee::Direct(f),
-            args: call.args.clone(),
+            args: call.args.iter().chain(more).copied().collect(),
             fmf: FastMath::NONE,
             tail: TailKind::None,
             attrs: None,
@@ -111,7 +172,7 @@ pub(super) fn inline_calls(
         m.release(call.heap_bytes());
         **call = direct;
     }
-    m.release(calls.capacity() * std::mem::size_of::<(InstId, FuncId)>());
+    m.release(calls.capacity() * std::mem::size_of::<(InstId, FuncId, &[Value])>());
     drop(calls);
     parts
         .funcs
@@ -125,7 +186,7 @@ pub(super) fn inline_calls(
         func,
         m,
     )?
-    .ok_or_else(|| invariant(what))
+    .ok_or_else(|| invariant("an expanded call was not inlined"))
 }
 
 /// The body of a defined function, or `None`.

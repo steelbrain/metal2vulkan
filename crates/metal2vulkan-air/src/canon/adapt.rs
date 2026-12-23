@@ -25,14 +25,12 @@
 //! address space, or an aggregate of another type, and none adapts a variadic type: Metal makes
 //! those pipelines too, and the reference is refused (`Feature::Linking`, not implemented).
 
-use std::sync::Arc;
-
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::ir::{
-    Arena, ArgIdx, Block, BlockId, Body, Call, CallConv, Callee, CastOp, Const, ConstTable,
-    Constant, FastMath, FuncId, Function, Inst, InstId, InstKind, Linkage, Param, Sym, TailKind,
-    Type, TypeId, TypeTable, Value,
+    Arena, ArgIdx, Block, BlockId, Body, Call, Callee, CastOp, Const, ConstTable, Constant,
+    FastMath, FuncId, Function, Inst, InstId, InstKind, Sym, TailKind, Type, TypeId, TypeTable,
+    Value,
 };
 
 use super::rewrite::invariant;
@@ -217,23 +215,8 @@ pub(super) fn adapter(
         },
         m,
     )?;
-    let mut params = Vec::new();
-    m.reserve(&mut params, plan.arity)?;
-    params.resize(plan.arity, Param::default());
-    Ok(Some(Function {
-        name,
-        ty: want,
-        linkage: Linkage::Internal,
-        visibility: Default::default(),
-        unnamed_addr: Default::default(),
-        cconv: CallConv::C,
-        attrs: Default::default(),
-        ret_attrs: Default::default(),
-        params: params.into_boxed_slice(),
-        body: Some(Arc::new(Body { blocks, insts })),
-        section: None,
-        align: None,
-    }))
+    let body = Body { blocks, insts };
+    Function::plain((name, want), plan.arity, Some(body), m).map(Some)
 }
 
 /// The adapter's instructions as they are written, with the tables its casts and constants are

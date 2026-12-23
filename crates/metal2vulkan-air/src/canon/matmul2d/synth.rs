@@ -8,15 +8,12 @@
 //! arguments (the descriptor, the operand, the element types, the scope) is decided by
 //! [`Helper::of_call`] and [`Run::of_call`], from the caller's values.
 
-use std::sync::Arc;
-
 use crate::budget::Meter;
 use crate::error::DiagName;
 use crate::error::{Error, Feature, Unsupported};
 use crate::intrinsics::{AirIntrinsic, Convert, Elem, Fp8, NumKind, NumTy, Tensor};
 use crate::ir::{
-    AddrSpace, ArgIdx, BinOp, CallConv, CastOp, Const, FnAttrs, FuncId, Function, IntPredicate,
-    Linkage, ModuleParts, Param, ParamAttrs, Type, TypeId, UnnamedAddr, Value, Visibility,
+    AddrSpace, ArgIdx, BinOp, CastOp, Const, FuncId, IntPredicate, ModuleParts, Type, TypeId, Value,
 };
 use crate::tensor_ops::{
     DataType, Descriptor, DescriptorType, Inner, MatMul2dFn, Mode, OperandForm, OperandIndex,
@@ -466,28 +463,8 @@ pub(super) fn function(
         Lowered::Tensor { op, rank } => tensor_op(&mut out, *op, *rank, &args, m)?,
     };
     out.ret(result, m)?;
-    let Out { body, parts, .. } = out;
     m.release(args.capacity() * std::mem::size_of::<Value>());
-    let name = format!("__m2v.matmul2d.{}", parts.funcs.len());
-    let name = parts.symbols.intern(name.as_bytes(), m)?;
-    let mut ps = Vec::new();
-    m.reserve(&mut ps, n)?;
-    ps.resize(n, Param::default());
-    let f = Function {
-        name,
-        ty: fn_ty,
-        linkage: Linkage::Internal,
-        visibility: Visibility::Default,
-        unnamed_addr: UnnamedAddr::Significant,
-        cconv: CallConv::C,
-        attrs: FnAttrs::default(),
-        ret_attrs: ParamAttrs::default(),
-        params: ps.into_boxed_slice(),
-        body: Some(Arc::new(body)),
-        section: None,
-        align: None,
-    };
-    parts.funcs.push(f, m)
+    out.define("matmul2d", (fn_ty, n), m)
 }
 
 /// The lane's index in its simdgroup and the simdgroup's index in the threadgroup.

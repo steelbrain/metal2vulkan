@@ -39,16 +39,13 @@
 //! (clamping to the source's edge is not modeled), or whose size, alignment, or clamp is not a
 //! literal constant.
 
-use std::sync::Arc;
-
 use crate::abi::{EntryPoint, Stage};
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{AirIntrinsic, AsyncCopy};
 use crate::ir::{
-    AddrSpace, ArgIdx, BinOp, Body, Call, CallConv, Callee, CastOp, Const, FnAttrs, FuncId,
-    Function, InstId, InstKind, IntPredicate, Linkage, ModuleParts, Param, ParamAttrs, Type,
-    TypeId, UnnamedAddr, Value, Visibility,
+    AddrSpace, ArgIdx, BinOp, Body, Call, Callee, CastOp, Const, FuncId, InstId, InstKind,
+    IntPredicate, ModuleParts, Type, TypeId, Value,
 };
 
 use super::inline;
@@ -120,26 +117,6 @@ fn copy(parts: &ModuleParts, op: AsyncCopy, call: &Call) -> Option<Lowered> {
     })
 }
 
-/// Whether `parts` declares an asynchronous-copy intrinsic. Every site calls one, so a module that
-/// declares none has none, and [`expand`] need not read its instructions.
-fn declares_sites(parts: &ModuleParts, m: &mut Meter) -> Result<bool, Error> {
-    for f in parts.funcs.values() {
-        m.tick(1)?;
-        if f.body.is_some() {
-            continue;
-        }
-        let air = parts
-            .symbols
-            .get(f.name)
-            .and_then(|n| std::str::from_utf8(n).ok())
-            .and_then(AirIntrinsic::parse);
-        if matches!(air, Some(AirIntrinsic::AsyncCopy(_))) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 /// Make each asynchronous-copy call of kernel `ep`'s inlined `body` that the module doc lists a
 /// call of a function built for it, and inline the result.
 pub(super) fn expand(
@@ -148,11 +125,13 @@ pub(super) fn expand(
     ep: &EntryPoint,
     m: &mut Meter,
 ) -> Result<Body, Error> {
-    if !matches!(ep.stage, Stage::Kernel { .. }) || !declares_sites(parts, m)? {
+    if !matches!(ep.stage, Stage::Kernel { .. })
+        || !inline::declares(parts, |op| matches!(op, AirIntrinsic::AsyncCopy(_)), m)?
+    {
         return Ok(body);
     }
-    // Each call's lowering, in instruction order.
-    let mut plans: Vec<(InstId, Lowered)> = Vec::new();
+    // Each call's lowering and callee type, in instruction order: one function for each two.
+    let mut calls: Vec<(InstId, (Lowered, TypeId))> = Vec::new();
     for (id, inst) in body.insts.iter() {
         m.tick(1)?;
         let Some((op, call)) = site(&inst.kind) else {
@@ -176,56 +155,24 @@ pub(super) fn expand(
             }
             AsyncCopy::WaitEvents => Some(Lowered::Wait),
         };
-        if let Some(l) = lowered {
-            m.reserve(&mut plans, 1)?;
-            plans.push((id, l));
-        }
-    }
-    if plans.is_empty() {
-        m.release(plans.capacity() * std::mem::size_of::<(InstId, Lowered)>());
-        return Ok(body);
-    }
-    // One function per lowering and callee type.
-    let mut made: Vec<((Lowered, TypeId), FuncId)> = Vec::new();
-    let mut calls = Vec::new();
-    m.reserve(&mut calls, plans.len())?;
-    for &(id, lowered) in &plans {
-        let Some((_, call)) = body.insts.get(id).and_then(|i| site(&i.kind)) else {
-            return Err(invariant("a planned asynchronous copy is not one"));
+        let Some(lowered) = lowered else {
+            continue;
         };
         let Callee::Air { decl, .. } = call.callee else {
-            return Err(invariant("a planned asynchronous copy is not an intrinsic"));
+            return Err(invariant("an asynchronous copy is not an intrinsic"));
         };
         let ty = parts
             .funcs
             .get(decl)
             .map(|f| f.ty)
             .ok_or_else(|| invariant("a declaration out of range"))?;
-        let f = match made.iter().find(|(k, _)| *k == (lowered, ty)) {
-            Some(&(_, f)) => f,
-            None => {
-                let f = function(parts, lowered, ty, m)?;
-                m.reserve(&mut made, 1)?;
-                made.push(((lowered, ty), f));
-                f
-            }
-        };
-        calls.push((id, f));
+        m.reserve(&mut calls, 1)?;
+        calls.push((id, (lowered, ty)));
     }
-    m.release(made.capacity() * std::mem::size_of::<((Lowered, TypeId), FuncId)>());
-    drop(made);
-    m.release(plans.capacity() * std::mem::size_of::<(InstId, Lowered)>());
-    drop(plans);
-
-    // The calls made calls of the functions built for them, then inlined.
-    inline::inline_calls(
-        body,
-        parts,
-        ep.func,
-        calls,
-        "an expanded asynchronous copy was not inlined",
-        m,
-    )
+    let build = |parts: &mut ModuleParts, (lowered, ty), _: &Call, m: &mut Meter| {
+        function(parts, lowered, ty, m)
+    };
+    inline::inline_built(body, parts, ep.func, calls, build, m)
 }
 
 /// The function `lowered` of the callee type `ty`: its parameters are the call's operands.
@@ -270,27 +217,7 @@ fn function(
         }
     };
     out.ret(result, m)?;
-    let Out { body, parts, .. } = out;
-    let name = format!("__m2v.async_copy.{}", parts.funcs.len());
-    let name = parts.symbols.intern(name.as_bytes(), m)?;
-    let mut ps = Vec::new();
-    m.reserve(&mut ps, n)?;
-    ps.resize(n, Param::default());
-    let f = Function {
-        name,
-        ty,
-        linkage: Linkage::Internal,
-        visibility: Visibility::Default,
-        unnamed_addr: UnnamedAddr::Significant,
-        cconv: CallConv::C,
-        attrs: FnAttrs::default(),
-        ret_attrs: ParamAttrs::default(),
-        params: ps.into_boxed_slice(),
-        body: Some(Arc::new(body)),
-        section: None,
-        align: None,
-    };
-    parts.funcs.push(f, m)
+    out.define("async_copy", (ty, n), m)
 }
 
 /// `simdgroup_barrier(mem_flags::mem_threadgroup)`, in the form the module declares

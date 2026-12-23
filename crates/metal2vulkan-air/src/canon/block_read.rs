@@ -33,15 +33,12 @@
 //! Not expanded (lowering refuses each call left, typed): a block whose size is not a literal
 //! `(2, 1)` or `(1, 2)`.
 
-use std::sync::Arc;
-
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{AirIntrinsic, Elem, TexOp, TexRole, Texture};
 use crate::ir::{
-    AddrSpace, ArgIdx, BinOp, Body, Call, CallConv, Callee, Const, FnAttrs, FuncId, Function,
-    InstId, InstKind, IntPredicate, Linkage, ModuleParts, Param, ParamAttrs, Type, TypeId,
-    UnnamedAddr, Value, Visibility,
+    AddrSpace, ArgIdx, BinOp, Body, Call, Callee, Const, FuncId, InstId, InstKind, IntPredicate,
+    ModuleParts, Type, TypeId, Value,
 };
 
 use super::inline;
@@ -127,26 +124,6 @@ fn plan(parts: &ModuleParts, t: Texture, call: &Call) -> Option<Lowered> {
     })
 }
 
-/// Whether `parts` declares a block read. Every site calls one, so a module that declares none
-/// has none, and [`expand`] need not read its instructions.
-fn declares_sites(parts: &ModuleParts, m: &mut Meter) -> Result<bool, Error> {
-    for f in parts.funcs.values() {
-        m.tick(1)?;
-        if f.body.is_some() {
-            continue;
-        }
-        let air = parts
-            .symbols
-            .get(f.name)
-            .and_then(|n| std::str::from_utf8(n).ok())
-            .and_then(AirIntrinsic::parse);
-        if matches!(air, Some(AirIntrinsic::Texture(t)) if t.op == TexOp::BlockRead) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 /// Make each block read of the entry `func`'s inlined `body` that the module doc lists a call of
 /// a function built for it, and inline the result.
 pub(super) fn expand(
@@ -155,11 +132,12 @@ pub(super) fn expand(
     func: FuncId,
     m: &mut Meter,
 ) -> Result<Body, Error> {
-    if !declares_sites(parts, m)? {
+    let expands = |op| matches!(op, AirIntrinsic::Texture(t) if t.op == TexOp::BlockRead);
+    if !inline::declares(parts, expands, m)? {
         return Ok(body);
     }
-    // Each call's lowering and declaration, in instruction order.
-    let mut plans: Vec<(InstId, Lowered, FuncId)> = Vec::new();
+    // Each call's lowering and declaration, in instruction order: one function for each two.
+    let mut calls: Vec<(InstId, (Lowered, FuncId))> = Vec::new();
     for (id, inst) in body.insts.iter() {
         m.tick(1)?;
         let Some((t, call)) = site(&inst.kind) else {
@@ -169,44 +147,14 @@ pub(super) fn expand(
             return Err(invariant("a block read is not an intrinsic"));
         };
         if let Some(l) = plan(parts, t, call) {
-            m.reserve(&mut plans, 1)?;
-            plans.push((id, l, decl));
+            m.reserve(&mut calls, 1)?;
+            calls.push((id, (l, decl)));
         }
     }
-    if plans.is_empty() {
-        m.release(plans.capacity() * std::mem::size_of::<(InstId, Lowered, FuncId)>());
-        return Ok(body);
-    }
-    // One function per lowering and declaration.
-    let mut made: Vec<((Lowered, FuncId), FuncId)> = Vec::new();
-    let mut calls = Vec::new();
-    m.reserve(&mut calls, plans.len())?;
-    for &(id, lowered, decl) in &plans {
-        let f = match made.iter().find(|(k, _)| *k == (lowered, decl)) {
-            Some(&(_, f)) => f,
-            None => {
-                let f = function(parts, lowered, decl, m)?;
-                m.reserve(&mut made, 1)?;
-                made.push(((lowered, decl), f));
-                f
-            }
-        };
-        calls.push((id, f));
-    }
-    m.release(made.capacity() * std::mem::size_of::<((Lowered, FuncId), FuncId)>());
-    drop(made);
-    m.release(plans.capacity() * std::mem::size_of::<(InstId, Lowered, FuncId)>());
-    drop(plans);
-
-    // The calls made calls of the functions built for them, then inlined.
-    inline::inline_calls(
-        body,
-        parts,
-        func,
-        calls,
-        "an expanded block read was not inlined",
-        m,
-    )
+    let build = |parts: &mut ModuleParts, (lowered, decl), _: &Call, m: &mut Meter| {
+        function(parts, lowered, decl, m)
+    };
+    inline::inline_built(body, parts, func, calls, build, m)
 }
 
 /// The function `lowered` of the block read declared by `decl`: its parameters are the call's
@@ -393,25 +341,5 @@ fn function(
         }
     }
     out.ret(None, m)?;
-    let Out { body, parts, .. } = out;
-    let name = format!("__m2v.block_read.{}", parts.funcs.len());
-    let name = parts.symbols.intern(name.as_bytes(), m)?;
-    let mut ps = Vec::new();
-    m.reserve(&mut ps, params.len())?;
-    ps.resize(params.len(), Param::default());
-    let f = Function {
-        name,
-        ty,
-        linkage: Linkage::Internal,
-        visibility: Visibility::Default,
-        unnamed_addr: UnnamedAddr::Significant,
-        cconv: CallConv::C,
-        attrs: FnAttrs::default(),
-        ret_attrs: ParamAttrs::default(),
-        params: ps.into_boxed_slice(),
-        body: Some(Arc::new(body)),
-        section: None,
-        align: None,
-    };
-    parts.funcs.push(f, m)
+    out.define("block_read", (ty, params.len()), m)
 }

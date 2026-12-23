@@ -7,11 +7,12 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{self, AirIntrinsic, Bound, DeclClass};
 use crate::ir::{
-    AddrSpace, Align, BinOp, Block, BlockId, Body, Call, CallConv, Callee, CastOp, Const, Constant,
-    FastMath, FnAttrs, FuncId, Function, Inst, InstId, InstKind, IntFlags, IntPredicate, Linkage,
-    ModuleParts, Param, ParamAttrs, Sym, TailKind, Type, TypeId, UnnamedAddr, Value, Visibility,
+    AddrSpace, Align, BinOp, Block, BlockId, Body, Call, Callee, CastOp, Const, Constant, FastMath,
+    FuncId, Function, Inst, InstId, InstKind, IntFlags, IntPredicate, ModuleParts, Sym, TailKind,
+    Type, TypeId, Value,
 };
 
+use super::devirt::declare;
 use super::rewrite::invariant;
 
 /// The block after `b`.
@@ -304,25 +305,22 @@ impl<'p> Out<'p> {
         if let Some((id, _)) = found {
             return Ok((id, fn_ty));
         }
-        let sym = self.parts.symbols.intern(name.as_bytes(), m)?;
-        let mut ps = Vec::new();
-        m.reserve(&mut ps, params.len())?;
-        ps.resize(params.len(), Param::default());
-        let f = Function {
-            name: sym,
-            ty: fn_ty,
-            linkage: Linkage::External,
-            visibility: Visibility::Default,
-            unnamed_addr: UnnamedAddr::Significant,
-            cconv: CallConv::C,
-            attrs: FnAttrs::default(),
-            ret_attrs: ParamAttrs::default(),
-            params: ps.into_boxed_slice(),
-            body: None,
-            section: None,
-            align: None,
-        };
-        Ok((self.parts.funcs.push(f, m)?, fn_ty))
+        let id = declare(self.parts, (name.as_bytes(), fn_ty), m)?;
+        Ok((id, fn_ty))
+    }
+
+    /// The body as a function of the module, named for the expansion `what` that calls it, of
+    /// function type `ty` of `params` parameters.
+    pub fn define(
+        self,
+        what: &str,
+        (ty, params): (TypeId, usize),
+        m: &mut Meter,
+    ) -> Result<FuncId, Error> {
+        let name = format!("__m2v.{what}.{}", self.parts.funcs.len());
+        let name = self.parts.symbols.intern(name.as_bytes(), m)?;
+        let f = Function::plain((name, ty), params, Some(self.body), m)?;
+        self.parts.funcs.push(f, m)
     }
 
     /// A call of the `air.*` or `llvm.*` intrinsic `name`, typed `ret (params)`, classified as

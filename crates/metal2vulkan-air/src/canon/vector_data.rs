@@ -24,15 +24,12 @@
 //!   among them ties, overflows past the largest `half`, subnormals and zeros, where the M3 Max
 //!   rounds as named. What no Mac guarantees is no part of the store.
 
-use std::sync::Arc;
-
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{AirIntrinsic, Elem, VectorData};
 use crate::ir::{
-    ArgIdx, BinOp, Body, CallConv, Callee, CastOp, Const, FnAttrs, FuncId, Function, InstId,
-    InstKind, Linkage, ModuleParts, Param, ParamAttrs, Type, TypeId, UnnamedAddr, Value,
-    Visibility,
+    ArgIdx, BinOp, Body, Call, Callee, CastOp, Const, FuncId, InstId, InstKind, ModuleParts, Type,
+    TypeId, Value,
 };
 
 use super::inline;
@@ -53,26 +50,6 @@ fn site(kind: &InstKind) -> Option<(VectorData, FuncId)> {
     }
 }
 
-/// Whether `parts` declares a vector data function. Every site calls one, so a module that
-/// declares none has none, and [`expand`] need not read its instructions.
-fn declares_sites(parts: &ModuleParts, m: &mut Meter) -> Result<bool, Error> {
-    for f in parts.funcs.values() {
-        m.tick(1)?;
-        if f.body.is_some() {
-            continue;
-        }
-        let air = parts
-            .symbols
-            .get(f.name)
-            .and_then(|n| std::str::from_utf8(n).ok())
-            .and_then(AirIntrinsic::parse);
-        if matches!(air, Some(AirIntrinsic::VectorData(_))) {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 /// Make each vector data call of the entry `func`'s inlined `body` a call of a function built for
 /// it, and inline the result.
 pub(super) fn expand(
@@ -81,43 +58,20 @@ pub(super) fn expand(
     func: FuncId,
     m: &mut Meter,
 ) -> Result<Body, Error> {
-    if !declares_sites(parts, m)? {
+    if !inline::declares(parts, |op| matches!(op, AirIntrinsic::VectorData(_)), m)? {
         return Ok(body);
     }
-    // One function per operation and declaration, and each call's.
-    let mut made: Vec<((VectorData, FuncId), FuncId)> = Vec::new();
-    let mut calls: Vec<(InstId, FuncId)> = Vec::new();
+    // Each call's operation and declaration, in instruction order: one function for each two.
+    let mut calls: Vec<(InstId, (VectorData, FuncId))> = Vec::new();
     for (id, inst) in body.insts.iter() {
         m.tick(1)?;
-        let Some(key) = site(&inst.kind) else {
-            continue;
-        };
-        let f = match made.iter().find(|(k, _)| *k == key) {
-            Some(&(_, f)) => f,
-            None => {
-                let f = function(parts, key, m)?;
-                m.reserve(&mut made, 1)?;
-                made.push((key, f));
-                f
-            }
-        };
-        m.reserve(&mut calls, 1)?;
-        calls.push((id, f));
+        if let Some(key) = site(&inst.kind) {
+            m.reserve(&mut calls, 1)?;
+            calls.push((id, key));
+        }
     }
-    m.release(made.capacity() * std::mem::size_of::<((VectorData, FuncId), FuncId)>());
-    drop(made);
-    if calls.is_empty() {
-        m.release(calls.capacity() * std::mem::size_of::<(InstId, FuncId)>());
-        return Ok(body);
-    }
-    inline::inline_calls(
-        body,
-        parts,
-        func,
-        calls,
-        "an expanded vector data function was not inlined",
-        m,
-    )
+    let build = |parts: &mut ModuleParts, key, _: &Call, m: &mut Meter| function(parts, key, m);
+    inline::inline_built(body, parts, func, calls, build, m)
 }
 
 /// The IR type of an element `e` of vector data.
@@ -246,25 +200,5 @@ fn function(
         None => Some(loaded.ok_or_else(|| invariant("a vector data load of no lane"))?),
     };
     out.ret(result, m)?;
-    let Out { body, parts, .. } = out;
-    let name = format!("__m2v.vector_data.{}", parts.funcs.len());
-    let name = parts.symbols.intern(name.as_bytes(), m)?;
-    let mut ps = Vec::new();
-    m.reserve(&mut ps, params.len())?;
-    ps.resize(params.len(), Param::default());
-    let f = Function {
-        name,
-        ty,
-        linkage: Linkage::Internal,
-        visibility: Visibility::Default,
-        unnamed_addr: UnnamedAddr::Significant,
-        cconv: CallConv::C,
-        attrs: FnAttrs::default(),
-        ret_attrs: ParamAttrs::default(),
-        params: ps.into_boxed_slice(),
-        body: Some(Arc::new(body)),
-        section: None,
-        align: None,
-    };
-    parts.funcs.push(f, m)
+    out.define("vector_data", (ty, params.len()), m)
 }
