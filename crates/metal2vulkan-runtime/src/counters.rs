@@ -3672,8 +3672,8 @@ pub struct Metrics {
     /// `vkAllocateMemory` calls made on the consumer's threads, inside its calls: takes that no
     /// free range fits, textures' allocations of their own and the staging regions; and the
     /// runtime's other fixed-size internals (the zero source and the parameter ring's blocks)
-    /// only where the block-maker thread's make of one failed. A driver may hold the device's
-    /// other calls for an allocation's whole length.
+    /// only where the block-maker thread's make of one failed or had not begun. A driver may hold
+    /// the device's other calls for an allocation's whole length.
     pub consumer_allocations: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) those calls took, in total.
     pub consumer_allocation_nanos: u64,
@@ -3714,7 +3714,7 @@ pub struct Metrics {
     pub staging_region_allocations: SiteAllocations,
     /// Those of the zero source, the buffer of zeros that Private fills and new block-compressed
     /// textures copy from, which the block-maker thread makes as its first work: made by the
-    /// first such fill or texture only where that make failed.
+    /// first such fill or texture only where that make had not begun or failed.
     pub zero_source_allocations: SiteAllocations,
     /// Those of the consumer's takes of Shared blocks
     /// ([`Device::take_block`](crate::Device::take_block)) that no free range fit; its

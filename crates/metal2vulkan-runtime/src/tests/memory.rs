@@ -1360,7 +1360,6 @@ mod on_device {
                 !core.pool.ask(Internal::ZeroSource),
                 "{name}: an internal asked of the ended thread"
             );
-            core.pool.await_made(Internal::ZeroSource);
             drop(held);
             drop(device);
             assert_eq!(

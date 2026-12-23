@@ -17,6 +17,7 @@ use crate::import::Imports;
 use crate::indirect::Form;
 use crate::instance::{Instance, PhysicalDevice};
 use crate::kernel_map::KernelMap;
+use crate::made::Made;
 use crate::memory::{self, BlockId, BlockMappings, Memory, MemoryClass, Pool};
 use crate::own_buffer::OwnBuffer;
 use crate::pass::ResolveModes;
@@ -39,7 +40,7 @@ use std::collections::HashMap;
 use std::ffi::{c_char, CString};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -379,7 +380,7 @@ pub(crate) struct Core {
     /// The blocks textures are placed in.
     pub(crate) places: Places,
     /// The zero source, once the block-maker thread made it ([`crate::fill::zeros`]).
-    pub(crate) zero_source: OnceLock<OwnBuffer>,
+    pub(crate) zero_source: Made<OwnBuffer>,
     pub(crate) recorders: Recorders,
     pub(crate) work: Work,
     pub(crate) done: Done,
@@ -686,9 +687,11 @@ impl Device {
     /// memory class for blocks, then starts the block-maker thread, the submit thread and the
     /// completion thread. The block-maker thread's first work, after the call
     /// returns, is the runtime's fixed-size internals: the zero source (64 KiB) and the parameter
-    /// ring's first block (2 MiB). A call that needs one before it is made waits for that make,
-    /// counted in [`Metrics::maker_waits`](crate::Metrics::maker_waits); where the make failed,
-    /// the call makes it on its own thread. The first staging region (16 MiB) is made by the first
+    /// ring's first block (2 MiB). A call that needs one while it is being made waits for that
+    /// make, as does one that needs the ring's first block before it, counted in
+    /// [`Metrics::maker_waits`](crate::Metrics::maker_waits); a call that needs the zero source
+    /// before its make began, or either after a make that failed, makes it on its own thread. The
+    /// first staging region (16 MiB) is made by the first
     /// copy between a texture and the CPU, on its thread, and a further one (16 MiB, at most three)
     /// by a copy that finds no room in those made. After that the thread makes a class's next
     /// allocation while the class holds no wholly free unit (16 MiB that no block holds) and the
@@ -1070,7 +1073,7 @@ impl Device {
             exports,
             claims: Mutex::new(HashMap::new()),
             places: Places::new(),
-            zero_source: OnceLock::new(),
+            zero_source: Made::default(),
             recorders: Recorders::new(family),
             work,
             done,

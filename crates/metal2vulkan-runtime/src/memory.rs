@@ -1288,9 +1288,10 @@ impl Drop for AheadHold<'_> {
 /// allocations: the runtime's fixed-size internals, off every caller's thread. The device's making
 /// asks it for the zero source and the parameter ring's first block, its first work once it
 /// starts, and the ring asks it for each later block ([`crate::ring`]). A call that needs one
-/// while it is asked waits for its make ([`Pool::await_made`]), counted in
-/// [`Metrics::maker_waits`](crate::Metrics::maker_waits); where the make failed, or the thread had
-/// stopped, the call makes it on its own thread with the same function, counted at its [`Site`].
+/// while it is being made waits for that make, counted in
+/// [`Metrics::maker_waits`](crate::Metrics::maker_waits), as does a take of the ring's first block
+/// from before it; where the make has not begun or failed, or the thread had stopped, the call
+/// makes it on its own thread with the same function, counted at its [`Site`].
 /// The staging regions are made by the copies that need them ([`crate::staging`]).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Internal {
@@ -1522,9 +1523,6 @@ struct State {
     /// For the device tests: the blocks given back.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     returned: HashSet<BlockId>,
-    /// For the device tests: the calls in [`Pool::await_made`] waiting for an internal.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    waiting: usize,
     /// For the device tests: the makes ahead of need are held ([`Pool::hold_ahead`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     ahead_held: bool,
@@ -1722,8 +1720,6 @@ impl Pool {
                 behind: [0, 0],
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 returned: HashSet::new(),
-                #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-                waiting: 0,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 ahead_held: false,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -3049,51 +3045,14 @@ impl Pool {
         let asked = state.asked[internal.index()];
         if asked {
             state.asked[internal.index()] = false;
-            // A wait for the internals ([`await_made`](Self::await_made)) looks again.
-            self.changed.notify_all();
         }
         asked
-    }
-
-    /// Waits while `internal` is asked of the block-maker thread or being made there: until it has
-    /// made it, its make failed, or it stopped. A wait is counted in [`Metrics::maker_waits`] and
-    /// its time in [`Metrics::maker_wait_max_nanos`]; where it is neither, the call returns at
-    /// once.
-    ///
-    /// [`Metrics::maker_waits`]: crate::Metrics::maker_waits
-    /// [`Metrics::maker_wait_max_nanos`]: crate::Metrics::maker_wait_max_nanos
-    pub(crate) fn await_made(&self, internal: Internal) {
-        let mut state = self.lock();
-        if !state.pending(internal) {
-            return;
-        }
-        let since = crate::host_time();
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        {
-            state.waiting += 1;
-        }
-        while state.pending(internal) {
-            state = self.wait(state);
-        }
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        {
-            state.waiting -= 1;
-        }
-        drop(state);
-        (self.counters).maker_wait(crate::host_time().saturating_sub(since));
     }
 
     /// For the device tests: the takes waiting in [`Pool::await_unit`].
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn takes_waiting(&self) -> usize {
         self.lock().awaited.iter().sum()
-    }
-
-    /// For the device tests: the calls waiting in [`Pool::await_made`], each counted from the
-    /// moment its wait's time starts until it ends.
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    pub(crate) fn waiting(&self) -> usize {
-        self.lock().waiting
     }
 
     /// For the device tests: whether the block-maker thread is told to stop.
@@ -3194,11 +3153,6 @@ impl State {
     fn asked_now(&self, replaying: bool) -> Option<Internal> {
         (Internal::ALL.into_iter())
             .find(|&i| self.asked[i.index()] && !(replaying && i == Internal::RingBlock))
-    }
-
-    /// Whether `internal` is asked of the block-maker thread or being made there.
-    fn pending(&self, internal: Internal) -> bool {
-        self.asked[internal.index()] || self.maker == Maker::Internal(internal)
     }
 
     /// Whether a replay runs, or began last with none of the device's events since, `events`
@@ -3829,7 +3783,7 @@ impl Drop for Replaying<'_> {
 /// The block-maker thread's end, however it comes: a stop, or a panic of what it runs, such as one
 /// of the consumer's [`BlockMappings`] hooks. The pool is stopped, as a quiesce stops it, so a take
 /// is [`Error::Quiesced`]; and nothing asked of the thread waits for it: an internal asked or being
-/// made is the asking call's to make ([`Pool::ask`], [`Pool::await_made`]), and the ring's next
+/// made is the asking call's to make ([`Pool::ask`], [`crate::fill::zeros`]), and the ring's next
 /// block the next take's ([`crate::ring::Ring::unasked`]).
 struct Ends<'a>(&'a Core);
 
@@ -4122,7 +4076,7 @@ fn make_internal(core: &Arc<Core>, internal: Internal) {
         return;
     }
     let _ = match internal {
-        Internal::ZeroSource => crate::fill::make(core),
+        Internal::ZeroSource => (core.zero_source.ahead(|| crate::fill::make(core))).map(|_| ()),
         Internal::RingBlock => core.ring.make_ahead(core),
     };
 }

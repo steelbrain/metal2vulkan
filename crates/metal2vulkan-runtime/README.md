@@ -423,8 +423,8 @@ in its memory.
   the query's answer is constant for a physical device; the runtime takes it so, as it already took
   the answer to hold between a plan and the `vkCreateImage` that follows it.
 - The runtime's fixed-size internals but the staging regions are made by the block-maker thread,
-  never on a caller's thread and never inside `Device::new`: its first work once `Device::new`
-  starts it is the zero source (64 KiB of zeros, then 8 bytes of each other byte value, which a fill
+  never inside `Device::new`: its first work once `Device::new` starts it is the zero source
+  (64 KiB of zeros, then 8 bytes of each other byte value, which a fill
   off whole words copies; in the ring's memory type, so a copy of it crosses no host link on a
   discrete GPU) and the parameter ring's first block (2 MiB). The staging regions (16 MiB
   each) are made by the copies that need them, on their threads (below). The ring's next block is
@@ -433,11 +433,13 @@ in its memory.
   in use at once need. A ring take that finds no chunk free while the block-maker thread has not yet
   taken up a take's ask for the next block (it is freeing, or making something else) makes the block
   itself, on its own thread, counted at its site; it waits only where that thread is already making
-  the block. A call that needs the zero source or the ring's first block before it is made waits for
-  the make. `Metrics::maker_waits` counts those waits and `maker_wait_max_nanos` the longest. Where
-  the block-maker thread's make failed, or the thread had stopped, the call makes it on its own
-  thread with the same function, counted at its site. Every device holds the zero source and the
-  ring's first block from its start, used or not (but a replay may give the ring's up: Replaying a
+  the block. A call that needs the ring's first block before it is made waits for the make, and one
+  that needs the zero source while it is being made waits for that make. `Metrics::maker_waits`
+  counts those waits and `maker_wait_max_nanos` the longest. Where the zero source's make had not
+  begun, or the block-maker thread's make failed, or the thread had stopped, the call makes it on
+  its own thread with the same function, counted at its site. Every device holds the zero source
+  and the ring's first block from its start, used or not (but a replay may give the ring's up:
+  Replaying a
   block's address), and the ring's second block of 2 MiB from its first take of a chunk (a parameter
   write, or a buffer argument bound to nothing). A take takes a chunk of the oldest block with one
   free, so the newest blocks fall idle first. A ring block past the first goes on the block-maker

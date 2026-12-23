@@ -4,7 +4,6 @@
 
 use crate::device::Core;
 use crate::error::Error;
-use crate::memory::Internal;
 use crate::own_buffer::{OwnBuffer, OwnKind};
 use crate::texture::CopyUnit;
 use ash::vk;
@@ -202,19 +201,25 @@ pub(crate) fn zero_regions(
 }
 
 /// The zero source, made: the block-maker thread makes it as its first work once the device's
-/// making starts it (`crate::memory::Internal::ZeroSource`), off every caller's thread, so a call
-/// before then waits for that make
-/// ([`Metrics::maker_waits`](crate::Metrics::maker_waits)). Where that make failed, the call makes
-/// it on its own thread, counted in
-/// [`Metrics::zero_source_allocations`](crate::Metrics::zero_source_allocations).
+/// making starts it (`crate::memory::Internal::ZeroSource`). A call that comes while that make runs
+/// waits for it, counted in [`Metrics::maker_waits`](crate::Metrics::maker_waits). One that comes
+/// before the thread has begun it, or after a make that failed, makes it on its own thread, counted
+/// in [`Metrics::zero_source_allocations`](crate::Metrics::zero_source_allocations).
 ///
-/// Err: what [`OwnBuffer::make`] returns, where the block-maker thread made none.
+/// Err: what [`make`] returns.
 pub(crate) fn zeros(core: &Core) -> Result<vk::Buffer, Error> {
-    if core.zero_source.get().is_none() {
-        core.pool.await_made(Internal::ZeroSource);
-        make(core)?;
+    if let Some(own) = core.zero_source.get() {
+        return Ok(own.buffer);
     }
-    Ok(made(core))
+    let (since, mut here) = (crate::host_time(), false);
+    let own = core.zero_source.ensure(|| {
+        here = true;
+        make(core)
+    })?;
+    if !here {
+        (core.counters).maker_wait(crate::host_time().saturating_sub(since));
+    }
+    Ok(own.buffer)
 }
 
 /// The zero source where it is made, for commands recorded under the work lock: a call that
@@ -226,20 +231,15 @@ pub(crate) fn made(core: &Core) -> vk::Buffer {
         .map_or(vk::Buffer::null(), |own| own.buffer)
 }
 
-/// Makes the device's zero source where none is made yet: on the block-maker thread, or on a
-/// call's own thread where that thread made none. One made while another call's was kept first is
-/// destroyed. It is the source of the copies [`record`] and [`zero_regions`] make: [`ZEROS`] bytes
-/// that read zero, then [`RUN`] bytes of each byte value ([`run_of`]), written once by the host
-/// here.
+/// A zero source for the device: on the block-maker thread, or on the thread of a call that needs
+/// it. It is the source of the copies [`record`] and [`zero_regions`] make: [`ZEROS`] bytes that
+/// read zero, then [`RUN`] bytes of each byte value ([`run_of`]), written once by the host here.
 ///
 /// Its memory is the parameter ring's type: device-local, so a copy of it crosses no host link on a
 /// discrete GPU, and host-visible and host-coherent, so the host writes it in place with no flush.
 ///
 /// Err: what [`OwnBuffer::make`] returns.
-pub(crate) fn make(core: &Core) -> Result<(), Error> {
-    if core.zero_source.get().is_some() {
-        return Ok(());
-    }
+pub(crate) fn make(core: &Core) -> Result<OwnBuffer, Error> {
     let own = OwnBuffer::make(core, OwnKind::ZeroSource, SOURCE)?;
     // SAFETY: the mapping spans the `SOURCE` bytes, which nothing else reads or writes yet and no
     // one writes again.
@@ -251,9 +251,5 @@ pub(crate) fn make(core: &Core) -> Result<(), Error> {
             (bytes.add(run_of(value) as usize)).write_bytes(value, RUN as usize);
         }
     }
-    if let Err(second) = core.zero_source.set(own) {
-        // SAFETY: nothing used it.
-        unsafe { second.free(core) };
-    }
-    Ok(())
+    Ok(own)
 }

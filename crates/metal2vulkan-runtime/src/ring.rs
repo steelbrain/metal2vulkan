@@ -118,6 +118,9 @@ pub(crate) struct Ring {
     /// (`crate::memory::MakerTest::Fail`), once the ring has it.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) park: Mutex<Option<std::sync::Arc<std::sync::Barrier>>>,
+    /// For the device tests: the takes that began to wait for the block-maker thread's block.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) waits: std::sync::atomic::AtomicU32,
     /// For the device tests: the takes that fail out of device memory from now.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fail: std::sync::atomic::AtomicU32,
@@ -246,6 +249,8 @@ impl Ring {
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             park: Mutex::new(None),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            waits: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             fail: std::sync::atomic::AtomicU32::new(0),
         }
     }
@@ -308,7 +313,11 @@ impl Ring {
                     continue;
                 }
                 Next::Maker => {
-                    since.get_or_insert_with(crate::host_time);
+                    since.get_or_insert_with(|| {
+                        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                        (self.waits).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        crate::host_time()
+                    });
                 }
                 Next::Take => {}
             }
