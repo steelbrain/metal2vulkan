@@ -127,12 +127,8 @@ fn bump(v: &mut [u32], x: Value) {
 
 /// The width of float scalar or vector type `ty`.
 fn float_width(m: &TypedModule, ty: TypeId) -> Option<u8> {
-    match m.types.get(ty).ok()? {
+    match m.types.scalar(ty).ok()? {
         Type::Float { width } => Some(*width),
-        Type::Vector { elem, .. } => match m.types.get(*elem).ok()? {
-            Type::Float { width } => Some(*width),
-            _ => None,
-        },
         _ => None,
     }
 }

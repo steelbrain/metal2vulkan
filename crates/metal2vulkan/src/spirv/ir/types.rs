@@ -335,6 +335,22 @@ impl Types {
         self.entry(id).map(|(_, f)| f)
     }
 
+    /// What the arrays of type `id` hold at last: `id` itself where it is no array.
+    pub fn inside_arrays(&self, mut id: TypeId) -> BResult<TypeId> {
+        while let Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } = self.get(id)? {
+            id = *elem;
+        }
+        Ok(id)
+    }
+
+    /// The component type of vector type `id`, or the type itself.
+    pub fn scalar(&self, id: TypeId) -> BResult<&Type> {
+        match self.get(id)? {
+            Type::Vector { elem, .. } => self.get(*elem),
+            other => Ok(other),
+        }
+    }
+
     /// Every type still interned, in interning order (a valid declaration order): a type
     /// [`Types::forget`] dropped, which its module no longer declares, is not among them.
     pub fn iter(&self) -> impl Iterator<Item = (TypeId, &Type)> {

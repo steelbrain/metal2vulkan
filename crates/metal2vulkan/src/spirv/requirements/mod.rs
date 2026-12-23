@@ -427,14 +427,6 @@ impl Deriver<'_> {
         }
     }
 
-    /// The scalar component type of a scalar or vector type.
-    fn scalar_of(&self, t: TypeId) -> BResult<&Type> {
-        match self.ty(t)? {
-            Type::Vector { elem, .. } => self.ty(*elem),
-            other => Ok(other),
-        }
-    }
-
     /// The 8- and 16-bit scalars inside `t`, each type read once: members share types, so a walk
     /// of every path would be exponential in a struct DAG's nesting.
     fn narrow(&self, t: TypeId) -> BResult<Narrow> {
@@ -1322,11 +1314,15 @@ impl Deriver<'_> {
         // operands and lane indices are 32-bit by construction).
         let mut extended = false;
         let mut err = None;
-        op.for_each_value(|v| match self.value_ty(v).and_then(|t| self.scalar_of(t)) {
-            Ok(Type::Int { width, .. } | Type::Float { width }) if *width != 32 => extended = true,
-            Ok(_) => {}
-            Err(e) => err = Some(e),
-        });
+        op.for_each_value(
+            |v| match self.value_ty(v).and_then(|t| self.m.types.scalar(t)) {
+                Ok(Type::Int { width, .. } | Type::Float { width }) if *width != 32 => {
+                    extended = true
+                }
+                Ok(_) => {}
+                Err(e) => err = Some(e),
+            },
+        );
         if let Some(e) = err {
             return Err(e);
         }

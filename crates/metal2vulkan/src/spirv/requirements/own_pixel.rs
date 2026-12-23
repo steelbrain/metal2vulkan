@@ -797,11 +797,7 @@ impl<'m> Trace<'m> {
     /// Whether `v` is an integer scalar or vector of at least 16 bits a lane.
     fn wide_int(&self, v: Value) -> BResult<bool> {
         let m = self.m;
-        let ty = match m.types().get(m.value(v)?.ty)? {
-            Type::Vector { elem, .. } => *elem,
-            _ => m.value(v)?.ty,
-        };
-        Ok(matches!(m.types().get(ty)?, Type::Int { width, .. } if *width >= 16))
+        Ok(matches!(m.types().scalar(m.value(v)?.ty)?, Type::Int { width, .. } if *width >= 16))
     }
 
     /// The lanes of `v` (the module docs).
@@ -854,11 +850,10 @@ impl<'m> Trace<'m> {
     /// Whether `v`'s scalars are 32-bit floats.
     fn is_f32(&self, v: Value) -> BResult<bool> {
         let m = self.m;
-        let ty = match m.types().get(m.value(v)?.ty)? {
-            Type::Vector { elem, .. } => *elem,
-            _ => m.value(v)?.ty,
-        };
-        Ok(matches!(m.types().get(ty)?, Type::Float { width: 32 }))
+        Ok(matches!(
+            m.types().scalar(m.value(v)?.ty)?,
+            Type::Float { width: 32 }
+        ))
     }
 
     /// The lanes of the result of `inst`, of `width` lanes.

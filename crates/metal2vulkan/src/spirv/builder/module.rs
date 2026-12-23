@@ -892,10 +892,7 @@ impl ModuleBuilder {
     /// model bans the decoration ([`ModuleBuilder::finalize`]).
     pub fn volatile(&mut self, g: GlobalId) -> BResult<()> {
         let gv = self.global(g)?;
-        let mut ty = gv.pointee;
-        if let Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } = self.types.get(ty)? {
-            ty = *elem;
-        }
+        let ty = self.types.inside_arrays(gv.pointee)?;
         let storage = gv.class == StorageClass::UniformConstant
             && matches!(gv.kind, GlobalKind::Resource(_))
             && matches!(
@@ -1471,12 +1468,8 @@ fn shared_resources(types: &Types, globals: &[GlobalVar]) -> BResult<BTreeSet<Gl
         let shared = match gv.class {
             StorageClass::StorageBuffer => true,
             StorageClass::UniformConstant => {
-                let mut ty = gv.pointee;
-                if let Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } = types.get(ty)? {
-                    ty = *elem;
-                }
                 matches!(
-                    types.get(ty)?,
+                    types.get(types.inside_arrays(gv.pointee)?)?,
                     Type::Image(ImageType {
                         usage: ImageUsage::Storage,
                         dim,

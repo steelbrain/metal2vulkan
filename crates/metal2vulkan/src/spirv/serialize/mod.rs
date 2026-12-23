@@ -1274,13 +1274,7 @@ impl Ser<'_> {
     /// A variable whose data is a `PhysicalStorageBuffer` pointer (or array of them) must say
     /// whether it aliases (`AliasedPointer`, the conservative choice).
     fn holds_psb_pointer(&self, t: TypeId) -> BResult<bool> {
-        let mut t = t;
-        loop {
-            match self.m.types.get(t)? {
-                Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => t = *elem,
-                _ => return self.is_psb_pointer(t),
-            }
-        }
+        self.is_psb_pointer(self.m.types.inside_arrays(t)?)
     }
 
     fn type_decorations(&self, w: &mut Writer, t: TypeId) -> BResult<()> {

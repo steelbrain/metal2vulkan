@@ -261,12 +261,6 @@ fn is_image(m: &TypedModule, t: TypeId) -> BResult<bool> {
 
 /// Whether `t` is a storage image (or storage texel buffer), or an array of them.
 fn storage_image(m: &TypedModule, t: TypeId) -> BResult<bool> {
-    let mut t = t;
-    loop {
-        match m.types.get(t)? {
-            Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => t = *elem,
-            Type::Image(i) => return Ok(i.usage == ImageUsage::Storage),
-            _ => return Ok(false),
-        }
-    }
+    let held = m.types.get(m.types.inside_arrays(t)?)?;
+    Ok(matches!(held, Type::Image(i) if i.usage == ImageUsage::Storage))
 }
