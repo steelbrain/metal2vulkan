@@ -729,7 +729,7 @@ pub(crate) struct RenderCompiled {
     /// on a device with the loop, where they are made for dynamic rendering.
     pass: Option<Arc<crate::render_pass::Object>>,
     /// Each stage's module (its specialization constants fixed), entry point and stage.
-    stages: Vec<Module>,
+    stages: Modules,
     /// The fixed-function state every `VkPipeline` of the content takes.
     fixed: Fixed,
     /// The content's `VkPipeline`s of [`stages`](Self::stages).
@@ -1098,7 +1098,7 @@ impl Parts {
 /// as words where a function reaches it runs, each made in the same make as the plain one of its
 /// class and raster state, counted ([`Gauges::word_pipelines`](crate::Gauges::word_pipelines)).
 struct RenderWords {
-    stages: Vec<Module>,
+    stages: Modules,
     cells: Cells,
     /// A stage reaches a texture buffer through a handle (an argument buffer's texture), which no
     /// slot names.
@@ -1117,7 +1117,7 @@ struct Bare {
     pass: Arc<crate::render_pass::Object>,
     /// The second translation's stage modules, and its words twin's where the content has one
     /// (empty where it has none); `None` where the content's own modules serve.
-    modules: Option<(Vec<Module>, Vec<Module>)>,
+    modules: Option<(Modules, Modules)>,
     cells: Cells,
     /// The words twin's `VkPipeline`s of this form, where the content has a words twin.
     word_cells: Cells,
@@ -1131,12 +1131,12 @@ impl Bare {
     /// other slots, push fields or attachment reads than `own`, whose draws a draw of either form
     /// supplies; as [`stage_module`].
     fn modules(
-        core: &Core,
+        core: &Arc<Core>,
         bare: &RenderPipeline,
         own: &Draws,
         (window, twin): ((bool, u32), bool),
         content: &Content,
-    ) -> Result<(Vec<Module>, Vec<Module>), Error> {
+    ) -> Result<(Modules, Modules), Error> {
         let mesh = content.mesh;
         let (of_bare, _) = draws(bare, window, mesh.is_some())?;
         let agree = !of_bare.inputs
@@ -1150,25 +1150,12 @@ impl Bare {
         if !agree {
             return Err(draw_input(DrawInputCause::DescriptorSet));
         }
-        let mut made = (Vec::new(), Vec::new());
-        let twins: &[bool] = match twin {
-            true => &[false, true],
-            false => &[false],
-        };
-        for &twin in twins {
-            for stage in &bare.stages {
-                match stage_module(core, stage, (content.samples, mesh), twin) {
-                    Ok(module) if twin => made.1.push(module),
-                    Ok(module) => made.0.push(module),
-                    Err(error) => {
-                        release(core, &made.0);
-                        release(core, &made.1);
-                        return Err(error);
-                    }
-                }
-            }
-        }
-        Ok(made)
+        let made = (content.samples, mesh);
+        let twins = if twin { &bare.stages[..] } else { &[] };
+        Ok((
+            Modules::of(core, &bare.stages, made, false)?,
+            Modules::of(core, twins, made, true)?,
+        ))
     }
 }
 
@@ -1394,6 +1381,42 @@ pub(crate) struct Module {
     /// Metal's 32, on a device that lists the stage in `requiredSubgroupSizeStages`), which its
     /// SIMD-group operations are lowered for; `None` where it pins none.
     pub(crate) subgroup_size: Option<u32>,
+}
+
+/// A content's modules of one set of stages, which it owns: the reaper takes them as they drop,
+/// with the content or on any way out of its making.
+struct Modules {
+    core: Arc<Core>,
+    each: Vec<Module>,
+}
+
+impl Modules {
+    /// The module of each of `stages`, its words twin's where `words`.
+    ///
+    /// Err: as [`stage_module`].
+    fn of(
+        core: &Arc<Core>,
+        stages: &[metal2vulkan::pipeline::StageModule],
+        made: (u32, Option<MeshThreads>),
+        words: bool,
+    ) -> Result<Modules, Error> {
+        let mut modules = Modules {
+            core: Arc::clone(core),
+            each: Vec::with_capacity(stages.len()),
+        };
+        for stage in stages {
+            (modules.each).push(stage_module(core, stage, made, words)?);
+        }
+        Ok(modules)
+    }
+}
+
+impl Drop for Modules {
+    fn drop(&mut self) {
+        for stage in &self.each {
+            (self.core.reaper).give(Job::Free(Free::ShaderModule(stage.module)));
+        }
+    }
 }
 
 /// Each of `stages`' required subgroup size as Vulkan chains it
@@ -2935,7 +2958,8 @@ impl RenderCompiled {
         if draws.planes && core.planes_layout.is_none() {
             return Err(draw_input(DrawInputCause::DescriptorSet));
         }
-        let mut stages = Vec::new();
+        let samples = content.samples;
+        let stages = Modules::of(core, &pipeline.stages, (samples, mesh), false)?;
         let mut notes: Vec<_> = constexpr_notes(translator.profile(), &constexprs).collect();
         // Where a stage declares `SpecKey::TexelBufferWords`, whether one reaches a texture buffer
         // through a handle: the content's words twin is made beside it.
@@ -2946,32 +2970,14 @@ impl RenderCompiled {
                     handles = Some(handles.unwrap_or(false) | h);
                 }
             }
-            match stage_module(core, stage, (content.samples, mesh), false) {
-                Ok(module) => stages.push(module),
-                Err(error) => {
-                    release(core, &stages);
-                    return Err(error);
-                }
-            }
             notes.extend(stage.precision_notes.iter().copied());
         }
         // The words twin's modules: each stage's specialized with the constant true.
         let words = match handles {
             Some(handles) => {
                 core.counters.count(Metric::WordContents);
-                let mut twin = Vec::new();
-                for stage in &pipeline.stages {
-                    match stage_module(core, stage, (content.samples, mesh), true) {
-                        Ok(module) => twin.push(module),
-                        Err(error) => {
-                            release(core, &stages);
-                            release(core, &twin);
-                            return Err(error);
-                        }
-                    }
-                }
                 Some(Box::new(RenderWords {
-                    stages: twin,
+                    stages: Modules::of(core, &pipeline.stages, (samples, mesh), true)?,
                     cells: Cells::default(),
                     handles,
                 }))
@@ -2998,7 +3004,7 @@ impl RenderCompiled {
             written: written_colors(pipeline, &planes),
             ..Fixed::of(pipeline)
         };
-        let made = (|| {
+        let (pass, bare) = (|| {
             if core.feedback_loop {
                 return Ok((None, None));
             }
@@ -3029,17 +3035,7 @@ impl RenderCompiled {
                 word_cells: Cells::default(),
             };
             Ok((Some(pass), Some(Box::new(bare))))
-        })();
-        let (pass, bare) = match made {
-            Ok(made) => made,
-            Err(error) => {
-                release(core, &stages);
-                if let Some(twin) = &words {
-                    release(core, &twin.stages);
-                }
-                return Err(error);
-            }
-        };
+        })()?;
         core.counters.rise(Gauge::RenderContents);
         if pipeline.graphics.interpolates_at_sample {
             core.counters.count(Metric::SampleInterpolatingStates);
@@ -3285,7 +3281,7 @@ impl RenderCompiled {
             (true, Some(twin)) => &twin.stages,
             _ => &self.stages,
         };
-        match (&self.bare, inputs) {
+        let of = match (&self.bare, inputs) {
             (Some(bare), false) => match &bare.modules {
                 Some((plain, twin)) => match words {
                     true => twin,
@@ -3294,7 +3290,8 @@ impl RenderCompiled {
                 None => own,
             },
             _ => own,
-        }
+        };
+        &of.each
     }
 
     /// Whether a draw with `tables` bound runs the words twin, and why: where a stage declares
@@ -3608,7 +3605,7 @@ impl RenderCompiled {
 
     /// Whether the content has a fragment function's stage.
     fn fragment(&self) -> bool {
-        (self.stages.iter()).any(|stage| stage.stage == vk::ShaderStageFlags::FRAGMENT)
+        (self.stages.each.iter()).any(|stage| stage.stage == vk::ShaderStageFlags::FRAGMENT)
     }
 
     /// The library of `part`, counted made, by its part with its time, and live
@@ -4012,14 +4009,6 @@ fn stage_module(
         flags,
         subgroup_size: stage.required_subgroup_size,
     })
-}
-
-/// Gives `stages`' modules to the reaper: a creation that failed after making them.
-fn release(core: &Core, stages: &[Module]) {
-    for stage in stages {
-        core.reaper
-            .give(Job::Free(Free::ShaderModule(stage.module)));
-    }
 }
 
 #[cfg(test)]
@@ -4796,13 +4785,11 @@ impl Drop for RenderCompiled {
         for pipeline in self.cells.made() {
             (self.core.reaper).give(Job::Free(Free::Pipeline(pipeline)));
         }
-        release(&self.core, &self.stages);
         if let Some(twin) = &mut self.words {
             for pipeline in twin.cells.made() {
                 self.core.counters.fall(Gauge::WordPipelines);
                 (self.core.reaper).give(Job::Free(Free::Pipeline(pipeline)));
             }
-            release(&self.core, &twin.stages);
         }
         if let Some(bare) = &mut self.bare {
             for pipeline in bare.cells.made() {
@@ -4811,10 +4798,6 @@ impl Drop for RenderCompiled {
             for pipeline in bare.word_cells.made() {
                 self.core.counters.fall(Gauge::WordPipelines);
                 (self.core.reaper).give(Job::Free(Free::Pipeline(pipeline)));
-            }
-            if let Some((plain, twin)) = &bare.modules {
-                release(&self.core, plain);
-                release(&self.core, twin);
             }
         }
         // The libraries after every pipeline linked from them: the reaper frees in order
