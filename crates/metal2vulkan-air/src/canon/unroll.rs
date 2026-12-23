@@ -8,7 +8,8 @@
 //! each with its header's PHIs replaced by that iteration's values, so the SCCP that follows folds
 //! what each copy decides, and deletes the paths no copy takes. A loop qualifies when:
 //!
-//! - it is reducible, with one preheader edge into its header and one back edge, from its latch;
+//! - it is reducible, with one preheader edge into its header and one back edge, from its latch,
+//!   whose only way on in the loop that is (a latch a nested loop shares also starts its next turn);
 //! - it is left only from its header or its latch, each a conditional branch with one way out;
 //! - its exits are decided by integer arithmetic, comparisons, selects, element and member
 //!   accesses and constant-global reads ([`super::const_loads::constant_field_load`]) on its
@@ -552,12 +553,17 @@ fn plan(
         return Ok(None);
     };
     let (header, latch) = (s.header, s.latch);
+    // Another way from the latch into the loop is a nested loop's back edge, which a copy, whose
+    // latch goes on to the next copy alone, would lose.
+    let shared = body
+        .successors(latch)
+        .any(|b| b != header && forest.contains(l, b));
     let disabled = body.terminator(latch).is_none_or(|term| {
         term.kind
             .loop_hints()
             .is_some_and(|h| h.unroll == Unroll::Disable)
     });
-    if disabled {
+    if shared || disabled {
         s.release(m);
         return Ok(None);
     }
