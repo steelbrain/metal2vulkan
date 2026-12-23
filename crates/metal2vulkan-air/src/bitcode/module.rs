@@ -549,6 +549,8 @@ impl<'a> ModuleDecoder<'a> {
                 t.get(start..end)
             })
             .ok_or_else(|| s.err(BitcodeError::BadStringTable))?;
+        // Every record may name the whole table, and interning hashes the name each time.
+        m.tick(u32::try_from(bytes.len() / 8).unwrap_or(u32::MAX))?;
         Ok(Named {
             name: self.parts.symbols.intern(bytes, m)?,
             base: 2,

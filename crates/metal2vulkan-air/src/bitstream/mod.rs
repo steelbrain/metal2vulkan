@@ -14,7 +14,9 @@
 //! every reservation is charged to the [`Meter`] first. Blocks nest at most
 //! [`Limit::BitstreamNesting`] deep; a block's contents cannot read past its declared length, and
 //! its `END_BLOCK` must land exactly on it. Each entry ticks the meter with one unit plus its
-//! operand count. Malformed input is an [`InputError`] at the offending entry, never a panic.
+//! operand count, and each search of the block ids `BLOCKINFO` names (at a block's start and at a
+//! definition there) with the ids it may compare. Malformed input is an [`InputError`] at the
+//! offending entry, never a panic.
 
 mod abbrev;
 mod cursor;
@@ -86,6 +88,9 @@ struct Scope {
     abbrev_width: u32,
     /// The bit position where the block's `END_BLOCK` must end.
     end: u64,
+    /// The position of the block's id in [`Reader::blockinfo`] when it was entered. Entries are
+    /// only ever added at the end, so it holds while the block is open.
+    info: Option<usize>,
     /// `BLOCKINFO` abbreviations visible in this block: those defined before it was entered.
     inherited: usize,
     local: Vec<Abbrev>,
@@ -265,12 +270,16 @@ impl<'a> Reader<'a> {
             .filter(|end| *end <= self.cursor.limit())
             .ok_or_else(|| self.error(BitstreamError::BadBlockLength))?;
         m.cap(Limit::BitstreamNesting, self.scopes.len() as u64 + 1)?;
-        let inherited = self.blockinfo_for(id).map_or(0, <[Abbrev]>::len);
+        let info = self.blockinfo_at(id, m)?;
+        let inherited = info
+            .and_then(|i| self.blockinfo.get(i))
+            .map_or(0, |(_, list)| list.len());
         grow(m, &mut self.scopes)?;
         self.scopes.push(Scope {
             id,
             abbrev_width: width,
             end,
+            info,
             inherited,
             local: Vec::new(),
             records: 0,
@@ -343,15 +352,14 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn blockinfo_for(&self, block: u32) -> Option<&[Abbrev]> {
-        self.blockinfo
-            .iter()
-            .find(|(id, _)| *id == block)
-            .map(|(_, list)| list.as_slice())
+    /// The position of block id `block` in the `BLOCKINFO` list, whose search the meter counts.
+    fn blockinfo_at(&self, block: u32, m: &mut Meter) -> Result<Option<usize>, Error> {
+        m.tick(op_units(self.blockinfo.len()))?;
+        Ok(self.blockinfo.iter().position(|(id, _)| *id == block))
     }
 
     fn blockinfo_push(&mut self, block: u32, abbrev: Abbrev, m: &mut Meter) -> Result<(), Error> {
-        let index = match self.blockinfo.iter().position(|(id, _)| *id == block) {
+        let index = match self.blockinfo_at(block, m)? {
             Some(i) => i,
             None => {
                 grow(m, &mut self.blockinfo)?;
@@ -461,8 +469,7 @@ fn lookup<'s>(
     let index = usize::try_from(id.checked_sub(FIRST_APPLICATION_ABBREV)?).ok()?;
     if index < scope.inherited {
         blockinfo
-            .iter()
-            .find(|(block, _)| *block == scope.id)
+            .get(scope.info?)
             .and_then(|(_, list)| list.get(index))
     } else {
         scope.local.get(index - scope.inherited)
@@ -547,7 +554,7 @@ fn invariant(detail: &str) -> Error {
     Error::Internal(InternalError::new(InternalKind::Invariant, detail))
 }
 
-/// Work units for `n` operands.
+/// Work units for `n` operands or compared ids.
 fn op_units(n: usize) -> u32 {
     u32::try_from(n).unwrap_or(u32::MAX)
 }
