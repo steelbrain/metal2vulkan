@@ -32,6 +32,10 @@
 //!   slot and declared read, it is moved once, and no other move is recorded.
 //! - Two command buffers that sample and render into one target, encoded in one order and
 //!   committed in the other, read it as the commits order it.
+//! - A draw that samples one while its pass's visibility result cannot be split around the move
+//!   fails, and the pass's next draw samples it where that move left it: the encoder moves it there
+//!   and back once, as one whose result was split does. On the device's view without unified image
+//!   layouts.
 //! - A pass into a depth texture, a multisample texture and a 3D texture made without
 //!   `RenderTarget` usage is refused, naming which.
 //!
@@ -41,8 +45,7 @@
 mod on_device {
     use crate::counters::Gauge;
     use crate::tests::blit::on_device::settled;
-    use crate::tests::command::on_device::each_device;
-    use crate::tests::command::on_device::ran;
+    use crate::tests::command::on_device::{each_device, each_device_with, ran};
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, read, state, Buffers, SIDE,
     };
@@ -52,14 +55,15 @@ mod on_device {
     use crate::texture::TextureObject;
     use crate::{
         AttachmentUsageCause, Block, Buffer, ClearColor, ColorAttachmentDescriptor, CommandBuffer,
-        ComputePipelineState, Device, DispatchType, Error, FunctionDescriptor, HeapRange,
-        IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType, Refusal, Region,
-        RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState,
-        Resource, ResourceUsage, SamplerDescriptor, StageSource, StorageMode, Texture,
-        TextureDescriptor, TextureType, TextureUsage,
+        ComputePipelineState, Device, DeviceOptions, DispatchType, Error, FunctionDescriptor,
+        HeapRange, IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType, Refusal,
+        Region, RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor,
+        RenderPipelineState, Resource, ResourceUsage, SamplerDescriptor, StageSource, StorageMode,
+        Texture, TextureDescriptor, TextureType, TextureUsage, VisibilityResultMode,
     };
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
     use std::cell::Cell;
+    use std::sync::atomic::Ordering::Relaxed;
 
     const FORMAT: PixelFormat = PixelFormat::BGRA8Unorm;
     const TARGET: TextureUsage = TextureUsage::RENDER_TARGET;
@@ -724,6 +728,63 @@ mod on_device {
                     "{name}: the loop's moves alone"
                 );
             }
+        });
+    }
+
+    #[test]
+    fn every_device_moves_a_sampled_target_once_past_a_count_that_cannot_split() {
+        let libraries = libraries();
+        let options = || DeviceOptions {
+            without: crate::floor::UNIFIED_LAYOUT_EXTENSIONS,
+            ..DeviceOptions::default()
+        };
+        each_device_with(options, |name, _, device| {
+            let mut tools = Tools::new(name, &device, &libraries);
+            let source = tools.made(&device, FORMAT, TARGET, false);
+            let color = tools.made(&device, FORMAT, READ | TARGET, true);
+            let blank = tools.made(&device, FORMAT, READ, true);
+            let visibility = tools.zeros(&device, 16);
+            let queue = ok(device.new_command_queue(2));
+            settled(&device);
+            // Every texture's first moves go in the first command buffer's upload.
+            let command_buffer = ok(queue.command_buffer());
+            cleared(&command_buffer, &source, 0);
+            cleared(&command_buffer, &color, 1);
+            ran(name, &command_buffer);
+            let moves = source.sampled_away().is_some();
+            let ring = &device.core().ring;
+            // The encoder's moves where the count is split, then where the draw that would split
+            // it finds no memory.
+            let counts = [false, true].map(|fails| {
+                let before = device.counters().metrics().home_moves;
+                let command_buffer = ok(queue.command_buffer());
+                let mut d = clears(&color, 1);
+                d.visibility_result_buffer = Some(visibility.clone());
+                let mut encoder = ok(command_buffer.render_command_encoder(&d));
+                ok(encoder.set_visibility_result_mode(VisibilityResultMode::Counting, 0));
+                tools.draw(&mut encoder, &blank, false);
+                // Without a move nothing ends the rendering, and nothing splits.
+                if fails && moves {
+                    ok(encoder.set_fragment_texture(Some(&source), 0));
+                    ring.fail.store(1, Relaxed);
+                    let failed = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
+                    assert_eq!(ring.fail.load(Relaxed), 0, "{name}: the ring was asked");
+                    assert!(
+                        matches!(failed, Err(Error::Vulkan { .. })),
+                        "{name}: the draw whose split has no memory: {failed:?}"
+                    );
+                }
+                tools.draw(&mut encoder, &source, false);
+                encoder.end_encoding();
+                ran(name, &command_buffer);
+                // Before the host's read, which moves the image of its own.
+                let after = device.counters().metrics().home_moves;
+                holds(name, &color, 0);
+                after - before
+            });
+            assert!(!moves || counts[0] >= 2, "{name}: {counts:?}");
+            assert_eq!(counts[1], counts[0], "{name}: there and back once");
+            println!("{name}: the target moves {moves}, the encoder's moves {counts:?}");
         });
     }
 

@@ -11,6 +11,8 @@
 //! read through a 2D view of its first slice, then a 512 by 512 array of one layer written through
 //! a 2D view and read through another, in one command buffer and across two. Each read is the
 //! texels its texture's last write wrote, as on a Mac, whose heap textures alias by the same rules.
+//! And a render target over the bytes of another that a pass of its command buffer rendered moves
+//! once, whether the first pass into it began or the one after it did.
 //!
 //! Vulkan's memory aliasing asks that an image over bytes another image wrote move from
 //! `VK_IMAGE_LAYOUT_UNDEFINED` before it is used; a device that keeps a compression state beside an
@@ -19,13 +21,15 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, finished, ran};
-    use crate::tests::draw::on_device::{examples, library};
+    use crate::tests::draw::on_device::{examples, library, pass, SIDE};
     use crate::{
         Block, Buffer, CommandBuffer, ComputePipelineDescriptor, ComputePipelineState, Device,
-        DispatchType, FunctionDescriptor, HeapRange, IndexClass, Library, MemoryClass, PixelFormat,
-        StageSource, StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage,
+        DispatchType, Error, FunctionDescriptor, HeapRange, IndexClass, Library, MemoryClass,
+        PixelFormat, StageSource, StorageMode, Texture, TextureDescriptor, TextureType,
+        TextureUsage,
     };
     use metal2vulkan_devtools::fixtures_dir;
+    use std::sync::atomic::Ordering::Relaxed;
 
     /// Each Shared buffer's place in its block: past the largest buffer, at a multiple of every
     /// memory alignment.
@@ -952,6 +956,73 @@ pub(crate) mod on_device {
             let kernels = kernels(name, &device, &libraries);
             let lines = moved_over(name, &device, &kernels);
             assert!(lines.is_empty(), "{name}: {lines:#?}");
+        });
+    }
+
+    /// A pass whose command buffer cannot begin marks no heap texture: one command buffer renders
+    /// the older of two targets over the same bytes and signals an event, and the pass into the
+    /// newer, in the segment the signal begins, fails once at the begin of its command buffer
+    /// (`Stands::fail_begins`) with [`Error::Vulkan`]. The same pass encoded again moves the newer
+    /// from undefined before it renders it, so the command buffer's moves (`Metrics::heap_moves`)
+    /// are as many as where the first pass began. Under the validation layer a target rendered
+    /// without its move raises a message.
+    #[test]
+    fn every_device_moves_a_heap_target_past_a_pass_that_could_not_begin() {
+        each_device(|name, _, device| {
+            let block = (device.take_block(MemoryClass::Private, MemoryClass::Private.block_len()))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let _textures = (device.grant_indices(IndexClass::Texture, 1, 4))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut d =
+                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
+            d.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+            d.storage_mode = StorageMode::Private;
+            let fit =
+                (device.heap_texture_size_and_align(&d)).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let heap = HeapRange {
+                block: block.id,
+                offset: 0,
+                len: fit.size,
+            };
+            let stands = &device.core().stands;
+            let counts = [(1, false), (3, true)].map(|(first, fails)| {
+                let [older, newer] = [first, first + 1].map(|index| {
+                    (device.new_heap_texture(&d, Some(index), heap, 0))
+                        .unwrap_or_else(|e| panic!("{name}: {e}"))
+                });
+                let event = device.new_shared_event().expect("a shared event");
+                let before = device.counters().metrics().heap_moves;
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                (command_buffer.render_command_encoder(&pass(&older, None)))
+                    .unwrap_or_else(|e| panic!("{name}: the older one's pass: {e}"))
+                    .end_encoding();
+                (command_buffer.encode_signal_event(event.as_event(), 1)).expect("a signal");
+                if fails {
+                    stands.fail_begins.store(1, Relaxed);
+                    let failed =
+                        (command_buffer.render_command_encoder(&pass(&newer, None))).map(drop);
+                    assert_eq!(
+                        stands.fail_begins.load(Relaxed),
+                        0,
+                        "{name}: the pass's begin failed"
+                    );
+                    assert!(
+                        matches!(failed, Err(Error::Vulkan { .. })),
+                        "{name}: the pass fails at its begin: {failed:?}"
+                    );
+                }
+                (command_buffer.render_command_encoder(&pass(&newer, None)))
+                    .unwrap_or_else(|e| panic!("{name}: the newer one's pass: {e}"))
+                    .end_encoding();
+                ran(name, &command_buffer);
+                device.counters().metrics().heap_moves - before
+            });
+            println!("heap alias: {name}: the moves, and past a failed begin: {counts:?}");
+            assert!(counts[0] > 0, "{name}: {counts:?}");
+            assert_eq!(counts[1], counts[0], "{name}: the newer one's move");
+            drop(queue);
+            (device.release_block(block)).unwrap_or_else(|e| panic!("{name}: {e}"));
         });
     }
 }
