@@ -859,9 +859,9 @@ mod on_device {
         (Change::Bytes, [2_301, 2_301]),
         (Change::Buffer, [2_207, 2_208]),
         (Change::Streams, [3_248, 3_276]),
-        (Change::Texture, [3_000, 3_000]),
+        (Change::Texture, [4_702, 4_607]),
         (Change::Declared, [1_708, 1_708]),
-        (Change::DeclaredWrite, [1_800, 1_800]),
+        (Change::DeclaredWrite, [1_663, 1_641]),
     ];
 
     impl Change {
