@@ -1414,6 +1414,42 @@ fn escapes(cx: &Cx<'_>, body: &Body, m: &mut Meter) -> Result<Vec<Value>, Error>
     Ok(out)
 }
 
+/// The candidates of `body` that some use reads other than as `allowed` lets it: `allowed(id, inst,
+/// c)` says whether instruction `id` may read candidate `c`, asked for each operand that is one
+/// until one use may not. One work unit per instruction; the set is on the ledger while the walk
+/// fills it.
+fn observed(
+    body: &Body,
+    candidate: impl Fn(InstId) -> bool,
+    mut allowed: impl FnMut(InstId, &Inst, InstId, &mut Meter) -> Result<bool, Error>,
+    m: &mut Meter,
+) -> Result<BTreeSet<InstId>, Error> {
+    let entry = map_entry_bytes::<InstId, ()>();
+    let mut observed: BTreeSet<InstId> = BTreeSet::new();
+    for (id, inst) in body.insts.iter() {
+        m.tick(1)?;
+        let mut found = Ok(());
+        inst.kind.for_each_value(|v| {
+            let Value::Inst(c) = v else {
+                return;
+            };
+            if found.is_err() || !candidate(c) || observed.contains(&c) {
+                return;
+            }
+            found = allowed(id, inst, c, m).and_then(|may| {
+                if !may {
+                    m.charge(entry)?;
+                    observed.insert(c);
+                }
+                Ok(())
+            });
+        });
+        found?;
+    }
+    m.release(observed.len() * entry);
+    Ok(observed)
+}
+
 /// The stores of pointer bits in `body`: each plain store whose value is a `ptrtoint` of a pointer
 /// to an integer of the pointer's store size, every use of which is the value of a plain store;
 /// `(store, ptrtoint, pointer, address)`.
@@ -1452,36 +1488,20 @@ fn bit_stores(
             return Ok(());
         }
         // A use other than a plain store's value observes the integer.
-        let mut observed: BTreeSet<InstId> = BTreeSet::new();
-        for (id, inst) in body.insts.iter() {
-            m.tick(1)?;
-            if let InstKind::Store {
-                val: Value::Inst(c),
-                ptr,
-                atomic: None,
-                ..
+        let stored = |id: InstId, inst: &Inst, c: InstId, m: &mut Meter| -> Result<bool, Error> {
+            let InstKind::Store {
+                ptr, atomic: None, ..
             } = &inst.kind
-            {
-                if let Some(&p) = casts.get(c) {
-                    grow(&mut out, 1, m)?;
-                    out.push((id, *c, p, *ptr));
-                    continue;
-                }
+            else {
+                return Ok(false);
+            };
+            if let Some(&p) = casts.get(&c) {
+                grow(&mut out, 1, m)?;
+                out.push((id, c, p, *ptr));
             }
-            let mut added = 0usize;
-            inst.kind.for_each_value(|v| {
-                if let Value::Inst(c) = v {
-                    if casts.contains_key(&c) && observed.insert(c) {
-                        added += 1;
-                    }
-                }
-            });
-            if added > 0 {
-                let n = added.saturating_mul(map_entry_bytes::<InstId, ()>());
-                m.charge(n)?;
-                *charged += n;
-            }
-        }
+            Ok(true)
+        };
+        let observed = observed(body, |c| casts.contains_key(&c), stored, m)?;
         out.retain(|(_, c, _, _)| !observed.contains(c));
         Ok(())
     };
@@ -1524,29 +1544,10 @@ fn word_loads(
         return Ok(out);
     }
     // A load with any other use is an integer.
-    let mut observed: BTreeSet<InstId> = BTreeSet::new();
-    for (id, inst) in body.insts.iter() {
-        m.tick(1)?;
-        if let InstKind::Cast {
-            op: CastOp::IntToPtr,
-            v: Value::Inst(l),
-        } = &inst.kind
-        {
-            if out.get(l).is_some_and(|(_, cs)| cs.contains(&id)) {
-                continue;
-            }
-        }
-        let mut added = 0usize;
-        inst.kind.for_each_value(|v| {
-            if let Value::Inst(l) = v {
-                if out.contains_key(&l) && observed.insert(l) {
-                    added += 1;
-                }
-            }
-        });
-        m.charge(added.saturating_mul(map_entry_bytes::<InstId, ()>()))?;
-    }
-    m.release(observed.len() * map_entry_bytes::<InstId, ()>());
+    let trip = |id: InstId, _: &Inst, l: InstId, _: &mut Meter| -> Result<bool, Error> {
+        Ok(out.get(&l).is_some_and(|(_, cs)| cs.contains(&id)))
+    };
+    let observed = observed(body, |l| out.contains_key(&l), trip, m)?;
     for l in observed {
         if let Some((_, cs)) = out.remove(&l) {
             m.release(
@@ -1585,34 +1586,24 @@ fn bit_copies(cx: &Cx<'_>, body: &Body, m: &mut Meter) -> Result<Vec<(InstId, In
     if loads.is_empty() {
         return Ok(out);
     }
-    let mut observed: BTreeSet<InstId> = BTreeSet::new();
-    for (id, inst) in body.insts.iter() {
-        m.tick(1)?;
-        if let InstKind::Store {
-            val: Value::Inst(l),
-            volatile: false,
-            atomic: None,
-            ..
-        } = &inst.kind
-        {
-            if loads.contains(l) {
-                grow(&mut out, 1, m)?;
-                out.push((*l, id));
-                continue;
+    let stored = |id: InstId, inst: &Inst, l: InstId, m: &mut Meter| -> Result<bool, Error> {
+        let plain = matches!(
+            inst.kind,
+            InstKind::Store {
+                volatile: false,
+                atomic: None,
+                ..
             }
+        );
+        if plain {
+            grow(&mut out, 1, m)?;
+            out.push((l, id));
         }
-        let mut added = 0usize;
-        inst.kind.for_each_value(|v| {
-            if let Value::Inst(l) = v {
-                if loads.contains(&l) && observed.insert(l) {
-                    added += 1;
-                }
-            }
-        });
-        m.charge(added.saturating_mul(map_entry_bytes::<InstId, ()>()))?;
-    }
+        Ok(plain)
+    };
+    let observed = observed(body, |l| loads.contains(&l), stored, m)?;
     out.retain(|(l, _)| !observed.contains(l));
-    m.release((loads.len() + observed.len()) * map_entry_bytes::<InstId, ()>());
+    m.release(loads.len() * map_entry_bytes::<InstId, ()>());
     Ok(out)
 }
 
