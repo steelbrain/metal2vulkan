@@ -680,6 +680,14 @@ forms are exact. The runtime counts such kernels (`WorkCounts::widest_pin_kernel
 kernel the emulated tier refuses (a 64-bit exchange, or a scratch that does not fit beside its
 threadgroup memory) keeps the pin.
 
+On such a device a kernel of 8x8 products takes that tier too, whatever its size: one whose only
+simdgroup operations, barriers included, are 8x8 matrix or `agx2` multiply-adds that every thread of
+the threadgroup makes together, and whose body and each of its loops hold a product, at most 2 memory
+operations and calls for each beside the matrices' own loads and stores, and at most 128 instructions
+for each. It does so where the device's shared memory holds the products' scratch (512 bytes for each
+32 threads) for the most threads a threadgroup has beside the 32 KiB of threadgroup memory Metal
+allows, 48 KiB in all, so no dispatch the pin runs is refused.
+
 The bounds were measured on one card, an Iris Xe (RPL-P, ANV, Mesa 26.2.6), with authored kernels:
 live `float` accumulators over a number of steps, each of which loads a `float` from a bound buffer
 or through one of the pointers the kernel loaded first, applies its operation to one accumulator and
@@ -701,6 +709,14 @@ The pinned form spills from an estimate of about 35 to 39 words. Creation
 the number of the simdgroup operations, so it does not always take the faster form: the last row is
 one it slows, and the runtime's README has the figures (Known gaps of pipeline states). The estimate
 costs time linear in the body.
+
+The bounds of the kernels of products were measured on the same card alone, with 307 cases of
+kernels with `float` and `half` products, each at a threadgroup size of 32 to 1,024 threads. The
+build timed took three memory operations for each product, where one case was level; the 70 cases
+within two run 1.11 to 4.6 times as fast emulated as pinned, computed from that run's rows: one
+product 33.2 µs pinned and 12.4 emulated in threadgroups of 64, 33.4 and 25.1 in threadgroups of
+1,024, and 19 products 561.6 and 143.5 in threadgroups of 64. Past them other work outweighs the
+products: one product and 32 loads take 56.8 µs pinned and 65.6 emulated in threadgroups of 1,024.
 
 The 32 lanes are needed only by operations that read outside a quad. A kernel whose every cross-lane
 operation is a quad operation (no simdgroup operation, multiply-add, or simdgroup barrier or fence,

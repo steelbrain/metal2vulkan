@@ -45,15 +45,15 @@
 //! 8 to 32), the `Direct` tier's pin to 32 lanes with full subgroups compiles the kernel in the
 //! widest mode, where each lane's value takes four times the registers of the narrowest one: a
 //! kernel whose values the compiler would hold in registers at a narrower width spills there, and
-//! its GPU time grows many times over. A kernel the `Direct` tier would run on such a
-//! device takes the `Emulated` tier instead when its entry, inlined, holds more than
-//! [`WIDEST_PIN_FLOOR`] instructions and its values are estimated to hold more than
-//! [`WIDEST_PIN_WORDS`] 32-bit words at once ([`pressure`], [`widest_pin`]): both tiers are exact
-//! (the `Emulated` tier keeps every simdgroup operation, through workgroup memory and
-//! barriers), and the emulated kernel takes no required size, so the driver chooses
-//! its width. The census counts such a kernel once as [`WIDEST_PIN`]. A kernel the `Emulated`
-//! tier refuses (a 64-bit exchange, a scratch beside its arena past the device's shared memory)
-//! keeps the `Direct` tier.
+//! its GPU time grows many times over. A kernel the `Direct` tier would run on such a device takes
+//! the `Emulated` tier instead when its entry, inlined, holds more than [`WIDEST_PIN_FLOOR`]
+//! instructions and its values are estimated to hold more than [`WIDEST_PIN_WORDS`] 32-bit words at
+//! once ([`pressure`], [`widest_pin`]), or when it is a kernel of 8x8 products (below): both tiers
+//! are exact (the `Emulated` tier keeps every simdgroup operation, through workgroup memory and
+//! barriers), and the emulated kernel takes no required size, so the driver chooses its width. The
+//! census counts such a kernel once as [`WIDEST_PIN`]. A kernel the `Emulated` tier refuses (a
+//! 64-bit exchange, a scratch beside its arena past the device's shared memory) keeps the `Direct`
+//! tier.
 //!
 //! The bounds were measured on one card, an Iris Xe (RPL-P, ANV, Mesa 26.2.6), with authored
 //! kernels: live `float` accumulators over a number of steps, each of which loads a `float` from a
@@ -85,8 +85,40 @@
 //! the faster form (the known gaps of the runtime's README have the figures). The emulated form
 //! pays two workgroup barriers for each exchange, and a sum, a scan, a minimum or a maximum is
 //! five exchanges: many of them beside little other work cost more than the registers saved, as in
-//! the last row. A matrix product is one exchange, and is faster emulated below the bound on
-//! instructions too.
+//! the last row.
+//!
+//! **Kernels of 8x8 products.** An 8x8 product is one exchange in the `Emulated` tier, against
+//! sixteen shuffles in the widest mode, so a kernel of them takes the `Emulated` tier whatever its
+//! size where all of this holds:
+//!
+//! - its only operations that tier synchronizes a simdgroup for are 8x8 multiply-adds, each in a
+//!   block every thread of the threadgroup executes together ([`uniform`]);
+//! - its body, and each of its loops, holds a product, at most [`PRODUCT_ACCESSES`] memory operations
+//!   and calls for each, those of its matrices aside, and at most [`PRODUCT_INSTRUCTIONS`]
+//!   instructions for each;
+//! - the products' scratch, 512 bytes a simdgroup, fits for the most threads a threadgroup has
+//!   beside the 32 KiB of threadgroup memory Metal allows (48 KiB of shared memory), so no dispatch
+//!   the pin runs is refused.
+//!
+//! Its bounds were measured on the same card with 307 cases of kernels with `float` and `half`
+//! products, each at a threadgroup size of 32 to 1,024 threads, as above. The build timed took
+//! three memory operations for each product, and one case of the 210 it emulated was level (four
+//! products and nine loads of a `float4` in threadgroups of 512). The 70 cases within two are,
+//! computed from that run's rows, 1.11 to 4.6 times as fast emulated, 2.3 on the mean; the gain is
+//! least in threadgroups of 1,024, whose barriers cost the most. Past the bounds other work
+//! outweighs the products:
+//!
+//! | kernel | threads in a threadgroup | GPU µs, pinned | emulated | the rule |
+//! |---|---:|---:|---:|---|
+//! | one product | 64 | 33.2 | 12.4 | emulated |
+//! | one product | 1,024 | 33.4 | 25.1 | emulated |
+//! | 19 products | 64 | 561.6 | 143.5 | emulated |
+//! | 19 products | 1,024 | 563.1 | 305.4 | emulated |
+//! | one product, 48 multiply-adds, `half` | 1,024 | 42.6 | 38.4 | emulated |
+//! | four products, nine loads of a `float4` | 512 | 127.5 | 128.0 | pinned |
+//! | one product, 32 loads | 1,024 | 56.8 | 65.6 | pinned |
+//! | one product after a loop of 128 loads | 1,024 | 152.5 | 177.1 | pinned |
+//! | four products in a branch on the simdgroup | 64 | 110.4 | 63.0 | pinned |
 //!
 //! **Quad-only kernels.** The 32 lanes are needed only by operations that read outside a quad; a
 //! kernel with none takes its quads from the subgroup at the size the device gives; the pin to 32
@@ -226,14 +258,16 @@ use std::collections::BTreeSet;
 
 use crate::air::error::IntrinsicError;
 use crate::air::intrinsics::{AirIntrinsic, Elem, Group, GroupOp, GroupScope, LlvmIntrinsic, Sign};
-use crate::air::ir::{Call, Callee, FastMath, Inst, InstId, InstKind, Value, ValueId};
+use crate::air::ir::{BlockId, Call, Callee, FastMath, Inst, InstId, InstKind, Value, ValueId};
 use crate::budget::Meter;
+use crate::device::metal::apple_gpu;
 use crate::device::requirements::VkFeature;
 use crate::device::subgroup::{self, OpBits, SimdClass, Tier};
 use crate::error::{
     Capability, Error, Feature, InputError, InputErrorKind, Location, LowerFamily, StageIoCause,
     Unsupported,
 };
+use crate::graph::LoopForest;
 use crate::lower::arith;
 use crate::lower::arith::legal::{form_on, Form, Held, LoweredConst};
 use crate::lower::emit::EmitCx;
@@ -474,25 +508,168 @@ pub const WIDEST_PIN_FLOOR: usize = 256;
 /// docs, "The widest mode").
 pub const WIDEST_PIN_WORDS: u64 = 36;
 
+/// The memory operations and calls, its matrix operations' own aside, that a kernel, and each of its
+/// loops, may hold for each of its 8x8 products for [`widest_pin`] to emulate it for its products
+/// alone (the module docs, "The widest mode").
+pub const PRODUCT_ACCESSES: usize = 2;
+
+/// The instructions a kernel, and each of its loops, may hold for each of its 8x8 products for
+/// [`widest_pin`] to emulate it for its products alone (the module docs, "The widest mode").
+pub const PRODUCT_INSTRUCTIONS: usize = 128;
+
 /// Whether the kernel of `cx`, whose class the `Direct` tier runs on its device, takes the
 /// `Emulated` tier instead (the module docs, "The widest mode"): the device's kernel stage pins a
-/// size between a `minSubgroupSize` below 32 and a `maxSubgroupSize` of 32, and the entry holds
-/// more than [`WIDEST_PIN_FLOOR`] instructions whose values are estimated to hold more than
+/// size between a `minSubgroupSize` below 32 and a `maxSubgroupSize` of 32, and either the kernel's
+/// only exchanges are matrix products every thread of a threadgroup makes together
+/// ([`products_only`]), its other work is small beside them ([`products_lead`]) and their scratch
+/// takes no thread and no threadgroup memory from a dispatch ([`products_fit`]), or the entry holds
+/// more than
+/// [`WIDEST_PIN_FLOOR`] instructions whose values are estimated to hold more than
 /// [`WIDEST_PIN_WORDS`] 32-bit words at once. Read from the device's facts and the entry's
 /// structure alone; the estimate runs only where the device's facts and the size call for it.
-pub fn widest_pin(cx: &SelectCx<'_>, m: &mut Meter) -> Result<bool, Error> {
+pub fn widest_pin(
+    cx: &SelectCx<'_>,
+    strategy: &[Option<Strategy>],
+    uniform: Option<&uniform::Uniformity>,
+    m: &mut Meter,
+) -> Result<bool, Error> {
     let model = &cx.profile.fields().subgroup;
     let st = &model.kernel;
     let widest = cx.stage == Stage::Kernel
         && st.pinnable
         && st.sizes.min < group::SIMD_WIDTH
         && st.sizes.max == group::SIMD_WIDTH
-        && cx.body.insts.len() > WIDEST_PIN_FLOOR
         && subgroup::tier(&cx.simd, Stage::Kernel, model) == Ok(Tier::Direct);
     if !widest {
         return Ok(false);
     }
-    Ok(pressure::peak_words(cx.entry, cx.body, m)? > WIDEST_PIN_WORDS)
+    if products_fit(cx)
+        && products_only(cx, strategy, uniform, m)?
+        && products_lead(cx, strategy, m)?
+    {
+        return Ok(true);
+    }
+    Ok(cx.body.insts.len() > WIDEST_PIN_FLOOR
+        && pressure::peak_words(cx.entry, cx.body, m)? > WIDEST_PIN_WORDS)
+}
+
+/// Whether strategy `s` is an 8x8 multiply-add, of matrices or of the AGX tile: one exchange in the
+/// `Emulated` tier, against the shuffles of its eight steps on a subgroup.
+fn is_product(s: &Strategy) -> bool {
+    match s {
+        Strategy::Simd(SimdStrategy::Agx(agx::AgxStrategy::MatMad(mad))) => mad.dim == 8,
+        _ => is_multiply_add(s),
+    }
+}
+
+/// Whether the only operations of a kernel for which the `Emulated` tier synchronizes a simdgroup
+/// are 8x8 products ([`is_product`]), one at least, each in a block every thread of the threadgroup
+/// executes together, so none is walked predicated ([`divergent`]). `uniform` is the kernel's
+/// workgroup uniformity where `partly_live` computed it.
+fn products_only(
+    cx: &SelectCx<'_>,
+    strategy: &[Option<Strategy>],
+    uniform: Option<&uniform::Uniformity>,
+    m: &mut Meter,
+) -> Result<bool, Error> {
+    let mut sites = strategy
+        .iter()
+        .flatten()
+        .filter(|s| workgroup::emulated_site(s))
+        .peekable();
+    if sites.peek().is_none() || !sites.all(is_product) {
+        return Ok(false);
+    }
+    let computed;
+    let u = match uniform {
+        Some(u) => u,
+        None => {
+            computed = divergent::workgroup_uniformity(cx, m)?;
+            &computed
+        }
+    };
+    let together = cx.body.blocks.iter().all(|(b, block)| {
+        u.is_uniform(b)
+            || !block
+                .inst_ids()
+                .any(|id| strategy_at(cx, strategy, id).is_some_and(is_product))
+    });
+    if uniform.is_none() {
+        m.release(u.ledger_bytes());
+    }
+    Ok(together)
+}
+
+/// The strategy of instruction `id`, where it has one.
+fn strategy_at<'s>(
+    cx: &SelectCx<'_>,
+    strategy: &'s [Option<Strategy>],
+    id: InstId,
+) -> Option<&'s Strategy> {
+    strategy.get(cx.values.inst(id)?.index())?.as_ref()
+}
+
+/// Whether a kernel's 8x8 products outweigh its other work, which the `Emulated` tier may run slower
+/// than the widest mode does: the body, and each of its loops with the loops inside it, holds a
+/// product, at most [`PRODUCT_ACCESSES`] memory operations and calls for each, the matrix
+/// operations aside, and at most [`PRODUCT_INSTRUCTIONS`] instructions for each.
+fn products_lead(
+    cx: &SelectCx<'_>,
+    strategy: &[Option<Strategy>],
+    m: &mut Meter,
+) -> Result<bool, Error> {
+    let loops = LoopForest::compute(&cx.entry.cfg, m)?;
+    let mut lead = |blocks: &mut dyn Iterator<Item = BlockId>| -> Result<bool, Error> {
+        let (mut products, mut accesses, mut insts) = (0usize, 0usize, 0usize);
+        for id in blocks
+            .filter_map(|b| cx.body.blocks.get(b))
+            .flat_map(|block| block.inst_ids())
+        {
+            m.tick(1)?;
+            insts += 1;
+            match strategy_at(cx, strategy, id) {
+                Some(s) if is_product(s) => products += 1,
+                Some(Strategy::Simd(SimdStrategy::Matrix(_))) => {}
+                _ => {
+                    accesses += usize::from(cx.body.insts.get(id).is_some_and(|i| {
+                        matches!(
+                            i.kind,
+                            InstKind::Load { .. }
+                                | InstKind::Store { .. }
+                                | InstKind::AtomicRmw { .. }
+                                | InstKind::CmpXchg { .. }
+                                | InstKind::Fence(_)
+                                | InstKind::Call(_)
+                        )
+                    }));
+                }
+            }
+        }
+        Ok(products > 0
+            && accesses <= PRODUCT_ACCESSES * products
+            && insts <= PRODUCT_INSTRUCTIONS * products)
+    };
+    let mut all = lead(&mut cx.body.blocks.iter().map(|(b, _)| b));
+    for l in loops.loops() {
+        if !matches!(all, Ok(true)) {
+            break;
+        }
+        all = lead(&mut loops.blocks(l));
+    }
+    m.release(loops.ledger_bytes());
+    all
+}
+
+/// Whether the scratch of a kernel's products leaves every threadgroup Metal allows on the device:
+/// the most threads' simdgroups' beside all the threadgroup memory Metal allows.
+fn products_fit(cx: &SelectCx<'_>) -> bool {
+    let limits = &cx.profile.fields().limits;
+    let threads =
+        (limits.max_compute_work_group_invocations).min(apple_gpu::MAX_THREADS_PER_THREADGROUP);
+    let scratch = workgroup::bytes_per_simdgroup(workgroup::TILE_WORDS)
+        * u64::from(threads.div_ceil(group::SIMD_WIDTH));
+    u64::from(apple_gpu::MAX_THREADGROUP_MEMORY_LENGTH) + scratch
+        <= u64::from(limits.max_compute_shared_memory_size)
 }
 
 /// `c` raised by operation classes `ops`: a cross-lane class with them added. The matrix class

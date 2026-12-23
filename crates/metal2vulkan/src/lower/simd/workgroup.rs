@@ -147,7 +147,7 @@ fn group_words(g: &GroupPlan) -> u32 {
 }
 
 /// The words the matrix and AGX multiply-adds publish: two `a` and two `b` cells, `f32` each.
-const TILE_WORDS: u32 = 4;
+pub(super) const TILE_WORDS: u32 = 4;
 
 /// The words one lane publishes for strategy `s`, when `s` exchanges values between lanes.
 fn exchange_words(s: &Strategy) -> Option<u32> {
@@ -178,7 +178,7 @@ fn predicated_words(s: &Strategy) -> Option<u32> {
 
 /// Whether strategy `s` exchanges values or synchronizes between the lanes of a simdgroup, so
 /// that the emulated tier emits workgroup barriers for it.
-fn emulated_site(s: &Strategy) -> bool {
+pub(super) fn emulated_site(s: &Strategy) -> bool {
     match s {
         Strategy::Barrier(BarrierStrategy::Barrier(b)) => b.scope == Scope::Subgroup,
         _ => exchange_words(s).is_some(),

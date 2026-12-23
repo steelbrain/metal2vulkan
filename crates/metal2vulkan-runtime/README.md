@@ -7135,14 +7135,23 @@ cache is answered compile-required on both.
 - On a device whose compiler chooses a kernel's SIMD width between a `minSubgroupSize` below 32 and
   a `maxSubgroupSize` of 32, a kernel that reads across its SIMD group runs pinned to 32 lanes, or
   on emulated SIMD groups where it holds more than 256 instructions and is estimated to hold more
-  than 36 32-bit words at once (docs/API.md). The rule does not weigh the kind or the number of the
-  SIMD-group operations, so it does not always take the faster form. Measured on one card, an Iris
-  Xe of RPL-P (ANV, Mesa 26.2.6), with 565 authored kernels run in both forms: of the 176 the rule
-  emulates, 71 are slower than pinned (1.8 times the GPU time on the mean, 11.6 times for the
-  worst, a small kernel of many `simd_max` calls), and of the 389 it pins, 103 are slower than
-  emulated (1.14 times on the mean, 1.45 times or less but for one of 32 `simd_prefix_exclusive_sum`
-  calls, 4.8 times). A kernel of 8x8 `float` matrix products of 256 instructions or fewer is
-  pinned, and in the three measured took 3.7 to 4.0 times the emulated form's GPU time.
+  than 36 32-bit words at once, or where it is a kernel of 8x8 matrix products (docs/API.md). The
+  first of the two rules does not weigh the kind or the number of the SIMD-group operations, so it
+  does not always take the faster form. Measured on one card, an Iris Xe of RPL-P (ANV, Mesa
+  26.2.6), with 565 authored kernels run in both forms: of the 176 the rule emulates, 71 are slower
+  than pinned (1.8 times the GPU time on the mean, 11.6 times for the worst, a small kernel of many
+  `simd_max` calls), and of the 389 it pins, 103 are slower than emulated (1.14 times on the mean,
+  1.45 times or less but for one of 32 `simd_prefix_exclusive_sum` calls, 4.8 times). The bounds of
+  the second rule (2 memory operations and 128 instructions for each product) were measured on that
+  card alone, the Iris Xe; every other card whose compiler chooses the width is unaudited. There 307
+  cases, each a kernel at a threadgroup size, ran in both forms in a build whose first bound was 3,
+  where one case the rule took was level; the 70 of them within a bound of 2 are 1.11 to 4.6 times
+  as fast emulated. That figure is computed from that run's rows: a build with the bound of 2 was
+  not timed. The rule leaves faster forms untaken, up to 4.8 times for a kernel of products with
+  three memory operations for each, 1.6 to 1.8 times for products in a branch some SIMD groups skip,
+  2.7 times for one product beside one SIMD shuffle. On a device with less than 48 KiB of shared
+  memory (the UHD Graphics 630 under Intel's Windows driver has 32) the second rule takes no kernel,
+  and small kernels of products run pinned; their emulated form was not measured there.
 - A draw or dispatch waits on the encoding thread for each translation made at encode, where
   Metal compiled the state whole at its creation: an observing kernel's partial-threadgroups
   variant on emulated SIMD groups that no `prepare_dispatch` call lowered first; a compute
