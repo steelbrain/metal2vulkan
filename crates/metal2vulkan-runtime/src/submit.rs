@@ -4445,9 +4445,11 @@ fn submit(
                 met = By::Memory;
                 drop(queue);
                 // The work before the part: the highest progress value the parts before it
-                // signal, else the submission's before this one. A wait that fails, at a loss,
-                // goes on to the retry, which answers for it; so does an ask of the block-maker
-                // thread it does not answer in time.
+                // signal, else the submission's before this one. A wait that a loss ends,
+                // the driver's answer or one another thread learned of, goes on to the retry,
+                // which answers for it; so does an ask of the block-maker thread it does not
+                // answer in time. Not `Done::wait`, whose end at such a loss waits for this
+                // thread's own.
                 let before = (parts[..from].iter())
                     .flat_map(|(_, part)| part)
                     .flat_map(|staged| &staged.signals)
@@ -4455,7 +4457,7 @@ fn submit(
                     .map(|signal| signal.value)
                     .max()
                     .unwrap_or(earlier);
-                let _ = core.done.wait(core, before);
+                complete::wait_through(core, || core.done.wait_or_loss(core, before));
                 (core.pool).free_idle_now(std::time::Instant::now() + complete::LOSS_POLL);
                 queue = lock(&core.queue);
                 match calls(core, &queue, &parts, from) {

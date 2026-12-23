@@ -587,26 +587,34 @@ impl Done {
         }
     }
 
-    /// The completion thread's wait on the GPU: until the progress semaphore reaches `value`, or
-    /// the device is lost by a call of another thread's, which ends the wait within
-    /// [`LOSS_POLL`]: the driver may never end one for work a fault cut off (the runtime's README,
-    /// Known gaps). Err: the failed call's result, which loses the device.
-    fn wait_gpu(&self, core: &Core, value: u64) -> Result<(), vk::Result> {
+    /// Waits until the progress semaphore reaches `value`, or the device is lost by a call of
+    /// another thread's, which ends the wait within [`LOSS_POLL`]: the driver may never end one
+    /// for work a fault cut off (the runtime's README, Known gaps). At a loss the driver may still
+    /// run what it was given, so the caller gives nothing back by this wait's end; [`Done::wait`]
+    /// is for one that does, on any thread but the submit thread, whose end it waits for. Err: the
+    /// failed call's result.
+    pub(crate) fn wait_or_loss(&self, core: &Core, value: u64) -> Result<(), vk::Result> {
         let semaphores = [self.progress];
         let values = [value];
         let wait = vk::SemaphoreWaitInfo::default()
             .semaphores(&semaphores)
             .values(&values);
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        core.counters.gpu_wait(wait.semaphore_count);
-        let result = loop {
+        loop {
             // SAFETY: the progress semaphore is the device's, live while the core is.
             match unsafe { (core.device).wait_semaphores(&wait, LOSS_POLL.as_nanos() as u64) } {
                 Err(vk::Result::TIMEOUT) if !self.lock().lost => {}
-                Err(vk::Result::TIMEOUT) => break Ok(()),
-                result => break result,
+                Err(vk::Result::TIMEOUT) => return Ok(()),
+                result => return result,
             }
-        };
+        }
+    }
+
+    /// The completion thread's wait on the GPU ([`wait_or_loss`](Self::wait_or_loss)). Err: the
+    /// failed call's result, which loses the device.
+    fn wait_gpu(&self, core: &Core, value: u64) -> Result<(), vk::Result> {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        core.counters.gpu_wait(1);
+        let result = self.wait_or_loss(core, value);
         // For the device tests: the wait fails as out of host memory once the driver's call
         // returned (`Stands::fail_gpu_waits`).
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
