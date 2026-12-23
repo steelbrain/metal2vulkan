@@ -3378,6 +3378,19 @@ impl Fifo {
         })
     }
 
+    /// Whether its head, with no group held, waits for room or may since have waited for it
+    /// ([`WorkState::waits_for_room`]): committed, no segment of it staged, one that signals an
+    /// event, behind two submissions or more. It asks nothing of the queue's expected run, which the
+    /// completion thread changes at any time: a head found waiting is one of these still at the
+    /// pass's end.
+    fn may_wait(&self) -> bool {
+        self.in_flight.len() >= 2
+            && self.head().is_some_and(|head| {
+                let mut segments = head.gpu.segments.iter();
+                head.next == 0 && segments.any(|segment| !segment.signals.is_empty())
+            })
+    }
+
     /// The place in the commit order of the first command buffer its group holds: the first that
     /// finished in it, else its head, whose segments it holds; `u64::MAX` with no group.
     fn first_committed(&self) -> u64 {
@@ -3727,16 +3740,12 @@ fn pass<'a>(core: &'a Core, mut state: MutexGuard<'a, WorkState>) -> MutexGuard<
             state.busy = Some((last, gone.met));
         }
     }
-    let holds = |fifo: &Fifo| {
-        fifo.entries
-            .front()
-            .is_some_and(|entry| entry.held.is_some())
-    };
     // What a queue holds goes once its first submission in flight completes, so completions
     // short of that one, as a group's members before its last, wake nothing. One during the pass
-    // saw the mark of 0 and wakes the thread again.
+    // saw the mark of 0 and wakes the thread again. A head that waits for room counts scheduled or
+    // not (`WorkState::hold`): a wait of a later segment of its may be one its own signal answers.
     let wake_at = (state.fifos.iter())
-        .filter(|fifo| fifo.group.is_some() || holds(fifo))
+        .filter(|fifo| fifo.group.is_some() || fifo.may_wait())
         .map(|fifo| (fifo.in_flight.front()).map_or(0, |&(value, _)| value))
         .min()
         .unwrap_or(u64::MAX);
