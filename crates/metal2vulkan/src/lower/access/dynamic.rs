@@ -137,8 +137,8 @@ pub struct WideAccess {
     pub constant: bool,
 }
 
-/// Where a loaded pointer's guest address is read from, or a stored one's is written to (its
-/// 8-byte leaf).
+/// Where 8 bytes are read from or written to: a loaded pointer's guest address, a stored one's, or
+/// a heap handle's resource ID.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
     /// Through a static-root pointer (a descriptor view or a static device-address slot).
@@ -165,6 +165,14 @@ impl Source {
             Source::Static(a) => SideReach::Buffer(a.reach(slots)),
             Source::Wide(_) => SideReach::Buffer(BufferReach::ADDRESSES),
             Source::Arena(_) => SideReach::Arena,
+        }
+    }
+
+    /// The static-root access, whose slots a volatile one orders (`access::note_ordered`).
+    pub(super) fn static_access(&self) -> Option<&Access> {
+        match self {
+            Source::Static(a) => Some(a),
+            Source::Wide(_) | Source::Arena(_) => None,
         }
     }
 
@@ -245,11 +253,6 @@ impl WideAccess {
     /// that are neither volatile nor coherent.
     pub(super) fn unwritten(&self) -> bool {
         self.constant && !self.volatile && self.coherence.is_none()
-    }
-
-    /// An upper estimate of the SPIR-V words of the access.
-    pub(super) fn words(&self) -> u32 {
-        self.leaf.cost().saturating_add(ACCESS_WORDS)
     }
 }
 
@@ -1139,7 +1142,8 @@ pub(super) fn emit_source(
     }
 }
 
-/// The 8-byte word `s` reads ([`plan_word`]), a `u64`.
+/// The 8-byte word `s` reads: a stored pointer or an object's word, a `u64`, or a resource ID, a
+/// `uvec2`.
 pub(super) fn emit_word(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -1154,5 +1158,5 @@ pub(super) fn emit_word(
         }
         Source::Wide(_) | Source::Arena(_) => emit_source(cx, fb, s, None)?,
     };
-    word.ok_or_else(|| cx.fail("an object word without a value"))
+    word.ok_or_else(|| cx.fail("a loaded word without a value"))
 }

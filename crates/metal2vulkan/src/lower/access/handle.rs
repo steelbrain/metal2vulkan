@@ -74,7 +74,7 @@
 //! forwards the pointers stored there is the heap handle stored (`access::cell`). Where the memory
 //! holds data (the frontend copies an argument buffer's member into a local array or struct as an
 //! integer, and the whole argument buffer by `memcpy`), the bytes are the member's resource ID, and
-//! the load makes the handle of that ID, as one of the member itself does ([`IdLoad::Thread`]).
+//! the load makes the handle of that ID, as one of the member itself does ([`Source::Arena`]).
 //!
 //! Every other use of a handle value here (a store into other memory, a compare, `ptrtoint`, a load
 //! through a handle) is refused. A static handle parked in a forwarding private cell is its index
@@ -104,9 +104,8 @@ use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, Value as SValue};
 use crate::spirv::ir::BinOp;
 
-use super::dynamic::WideAccess;
-use super::local::LocalAccess;
-use super::{is_ptr_ty, operand, refuse, Access, AccessPlan, BufferReach, GepTerms, SideReach};
+use super::dynamic::{self, Source};
+use super::{is_ptr_ty, operand, refuse, AccessPlan, GepTerms};
 
 /// The binding of `v` when it is a texture or sampler parameter (or a table of them) a function
 /// constant removed that the body still reads (`Entry::absent_handles`).
@@ -251,7 +250,7 @@ pub enum HandleStrategy {
     Load(Element),
     /// A texture or sampler handle loaded from an argument buffer, by its class: the 8-byte
     /// resource id (two words) the access reads.
-    Lookup(HandleClass, Box<IdLoad>),
+    Lookup(HandleClass, Box<Source>),
     /// A texture or sampler handle loaded through a buffer pointer that can only be null (a
     /// gated-off argument buffer, or a pointer loaded through one), or the `inttoptr` of an
     /// integer so loaded: the null handle, as the zero a load there reads; no memory is read.
@@ -259,68 +258,9 @@ pub enum HandleStrategy {
     NullLoad,
 }
 
-/// Where a heap handle's resource id is read.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum IdLoad {
-    /// Through the argument buffer an entry parameter binds: a contained leaf access of its slot.
-    Static(Access),
-    /// Through a nested argument buffer's device address: a wide leaf access, contained as every
-    /// access through a loaded pointer is.
-    Wide(WideAccess),
-    /// From thread memory that holds the id's bytes as data.
-    Thread(LocalAccess),
-}
-
-impl IdLoad {
-    /// What the id's load reaches in the finished plan `slots`: a static access's targets, a
-    /// device address, or the private arena.
-    pub fn reach(&self, slots: &AccessPlan) -> SideReach {
-        match self {
-            IdLoad::Static(a) => SideReach::Buffer(a.reach(slots)),
-            IdLoad::Wide(_) => SideReach::Buffer(BufferReach::ADDRESSES),
-            IdLoad::Thread(_) => SideReach::Arena,
-        }
-    }
-
-    /// An upper estimate of the SPIR-V words of the id's load.
-    fn words(&self) -> u32 {
-        match self {
-            IdLoad::Static(a) => a.words(),
-            IdLoad::Wide(a) => a.words(),
-            IdLoad::Thread(a) => a.words(),
-        }
-    }
-
-    /// The static access, whose slots a volatile load orders (`access::note_ordered`).
-    pub(super) fn static_access(&self) -> Option<&Access> {
-        match self {
-            IdLoad::Static(a) => Some(a),
-            IdLoad::Wide(_) | IdLoad::Thread(_) => None,
-        }
-    }
-
-    /// The same load, volatile.
-    pub(super) fn volatile(self) -> IdLoad {
-        match self {
-            IdLoad::Static(a) => IdLoad::Static(Access {
-                volatile: true,
-                ..a
-            }),
-            IdLoad::Wide(a) => IdLoad::Wide(WideAccess {
-                volatile: true,
-                ..a
-            }),
-            IdLoad::Thread(a) => IdLoad::Thread(LocalAccess {
-                volatile: true,
-                ..a
-            }),
-        }
-    }
-}
-
 impl HandleStrategy {
     /// The census name (`access.handle.<op>`) in the finished plan `slots`: a lookup qualified by
-    /// the reach of the id's load ([`BufferReach`]).
+    /// the reach of the id's load ([`BufferReach`](super::BufferReach)).
     pub fn name(&self, slots: &AccessPlan) -> Cow<'static, str> {
         match self {
             HandleStrategy::ArrayGep { .. } => "access.handle.array_gep".into(),
@@ -1426,27 +1366,14 @@ fn lookup(
     align: Option<crate::air::ir::Align>,
     class: HandleClass,
     m: &mut Meter,
-) -> Result<IdLoad, Error> {
+) -> Result<Source, Error> {
     let bytes = align.map_or(1, |a| a.bytes());
     handles::member_access(cx.entry, cx.memory, cx.body, ptr, bytes, class, m)?;
     let leaf = super::cell::leaf(super::cell::Encoding::Pair, align);
-    let access = match cx.memory.repr(ptr) {
-        // A nested argument buffer's member: its address was loaded from memory.
-        Some(Repr::BufPtr { wide: true, .. }) => IdLoad::Wide(WideAccess::of(cx, ptr, leaf)?),
-        Some(Repr::PrivPtr(_)) => IdLoad::Thread(super::cell::id_access(cx, ptr, align)?),
-        _ => {
-            let (targets, null) = super::static_roots(cx, ptr, m)?;
-            let roots = (targets, null, false);
-            IdLoad::Static(super::access_with_leaf(
-                cx,
-                ptr,
-                leaf,
-                roots,
-                (false, false),
-            )?)
-        }
-    };
-    Ok(access)
+    if matches!(cx.memory.repr(ptr), Some(Repr::PrivPtr(_))) {
+        return super::cell::id_access(cx, ptr, align).map(Source::Arena);
+    }
+    dynamic::source(cx, ptr, leaf, (false, false), m)
 }
 
 /// The words of a heap handle load besides its id's access: the id's two words and their
@@ -1485,18 +1412,7 @@ pub fn emit(
             super::emit::table_entry(fb, off, *size, (*handle_lo, [*lo, *hi]))?
         }
         HandleStrategy::Lookup(class, a) => {
-            let id = match a.as_ref() {
-                IdLoad::Static(a) => {
-                    let p = cx.operand(fb, a.ptr)?;
-                    let m = fb.composite_extract(p, &[1])?;
-                    super::emit::access_at(cx, fb, a, p, m, None)?
-                }
-                IdLoad::Wide(a) => super::dynamic::wide_access(cx, fb, a, None)?,
-                IdLoad::Thread(a) => super::local::emit_access(cx, fb, a, None)?,
-            };
-            let Some(id) = id else {
-                return Err(cx.fail("a resource-id load without a value"));
-            };
+            let id = dynamic::emit_word(cx, fb, a)?;
             match class {
                 HandleClass::Sampler => identity_sampler_id(fb, id)?,
                 _ => identity_handle(cx, fb, id)?,
