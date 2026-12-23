@@ -1645,6 +1645,61 @@ fn subpass_images(words: &[u32]) -> usize {
     n
 }
 
+/// A colour read through an arrayed element (`LoweringInputs::arrayed_fetches`) is at the layer
+/// the fragment renders: the module declares one `Layer` input and the interface says so
+/// (`StageIo::fetches_layer`), not that the function reads Metal's index
+/// (`StageBuiltin::Layer`), which link would ask of the vertex function. A read through a 2D
+/// element declares none, and nor does an arrayed one on a device whose fragment functions cannot,
+/// which reads layer 0.
+#[test]
+fn an_arrayed_color_read_is_at_the_fragments_own_layer() {
+    use crate::pipeline::stage_io::StageBuiltin;
+    use crate::spv::{BuiltIn, Decoration, Op};
+    let Some(bc) = fixture("exf_fetch_count") else {
+        return;
+    };
+    let layers = |words: &[u32]| {
+        let (mut i, mut n) = (5, 0);
+        while i < words.len() {
+            let (len, opcode) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
+            assert!(len > 0 && i + len <= words.len(), "malformed module");
+            n += usize::from(
+                opcode == Op::Decorate as u32
+                    && words[i + 2..i + len] == [Decoration::BuiltIn as u32, BuiltIn::Layer as u32],
+            );
+            i += len;
+        }
+        n
+    };
+    let mut without = crate::pipeline::testing::description("lavapipe").expect("profile");
+    without.features.remove(&VkFeature::ShaderOutputLayer);
+    without.features.remove(&VkFeature::GeometryShader);
+    without.features.remove(&VkFeature::MeshShader);
+    let without = Device::from_queries(without).expect("device");
+    let with = committed_device("lavapipe");
+    for (what, dev, arrayed, want) in [
+        ("arrayed", &with, true, 1),
+        ("2D", &with, false, 0),
+        ("arrayed, no Layer input", &without, true, 0),
+    ] {
+        for multisampled in [false, true] {
+            let mut inputs = LoweringInputs::new();
+            inputs.multisampled = multisampled;
+            if arrayed {
+                inputs.arrayed_fetches.insert(0);
+            }
+            let p = dev.profile();
+            let a = compile_with(&bc, "exf_fetch_count", p, &inputs)
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            let io = &a.interface.io;
+            assert_eq!(io.fetches_layer, want == 1, "{what}");
+            assert!(!io.builtins.contains(&StageBuiltin::Layer), "{what}");
+            let (_, words) = link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_eq!(layers(&words), want, "{what}");
+        }
+    }
+}
+
 /// A fragment function's colour read (`exf_fetch_count`'s `[[color(0)]]` of an `RGBA32Uint`
 /// attachment) and a texture slot it reads only at its own pixel (`tob_read`'s slot 0, beside a
 /// `BGRA8Unorm` colour 0), lowered for a render pass object whose colours are their own input

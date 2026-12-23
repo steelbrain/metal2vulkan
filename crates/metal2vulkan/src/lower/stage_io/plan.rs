@@ -1775,6 +1775,23 @@ fn enabler(
     }
 }
 
+/// Plan the fragment's flat `Layer` input for a family that reads the invocation's own layer (a
+/// fetch of an arrayed attachment): its object, shared with a `[[render_target_array_index]]`
+/// input, or `None` on a profile that cannot declare it. The stage interface states no
+/// `StageBuiltin::Layer` for it but `StageIo::fetches_layer`: link gives a fragment function that
+/// states one the index as its vertex function wrote it (`IoRole::RenderTargetArrayIndex`), and
+/// this read is of the layer rendered.
+pub(super) fn layer(cx: &mut SelectCx<'_>) -> Option<usize> {
+    let enabler = enabler(cx, B::Layer, Feature::LayeredRendering).ok()?;
+    cx.families.stage_io.interface.fetches_layer = true;
+    Some(cx.families.stage_io.object(IoObject::Builtin {
+        builtin: B::Layer,
+        dir: IoDir::Input,
+        shape: Shape::U32,
+        enabler,
+    }))
+}
+
 /// Check that the profile can declare `ViewIndex`, Metal's `[[amplification_id]]`: the `MultiView`
 /// capability needs `multiview` (mandatory since Vulkan 1.1). The builtin has no alternative
 /// enabling capabilities.

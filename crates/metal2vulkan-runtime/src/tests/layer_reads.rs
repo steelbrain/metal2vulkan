@@ -274,7 +274,9 @@ mod on_device {
     }
 
     /// A draw reads its first colour attachment as `[[color(0)]]` beside a texture of its second,
-    /// another slice of the same image: its first holds its own red, then the other's.
+    /// another slice of the same image: its first holds its own red, then the other's. So do two
+    /// draws of a pass that renders both slices as one attachment's layers, each into a layer of
+    /// its own and reading that layer, the second beside what the first drew.
     #[test]
     fn every_device_fetches_a_colour_beside_another_slice_of_its_image() {
         let Some(library) = library(&fixtures_dir().join("layer_reads/layer_reads.ll")) else {
@@ -287,15 +289,21 @@ mod on_device {
             apart: true,
         };
         let pipeline = case.pipeline(&library);
+        let layered = Case {
+            apart: false,
+            ..case
+        }
+        .pipeline(&library);
         each_device_and_without(
             Label::LayerFetches,
             Without::FeedbackLoop,
             |name, _, device| {
                 device
-                    .grant_indices(IndexClass::Texture, 4096, 2)
+                    .grant_indices(IndexClass::Texture, 4096, 3)
                     .expect("a grant");
                 let queue = device.new_command_queue(4).expect("a queue");
                 let pipeline = state(name, &device, &pipeline);
+                let layered = state(name, &device, &layered);
                 for from in [0u32, 1] {
                     let to = 1 - from;
                     let (root, views) = case.image(&device);
@@ -316,16 +324,68 @@ mod on_device {
                     (e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0))
                         .unwrap_or_else(|error| panic!("{name}: slice {from} into {to}: {error}"));
                     e.end_encoding();
-                    let seen = [to, from].map(|slice| seen(&command, &device, &root, slice));
+                    let after = [to, from].map(|slice| seen(&command, &device, &root, slice));
                     run(name, &command);
                     let drawn = [SLICES[to as usize][0], SLICES[from as usize][0], 64, 255];
-                    for (seen, want) in seen.iter().zip([drawn, SLICES[from as usize]]) {
+                    for (seen, want) in after.iter().zip([drawn, SLICES[from as usize]]) {
                         assert_eq!(
                             read(seen, 4),
                             want.repeat((SIDE * SIDE) as usize),
                             "{name}: slice {from} into {to}"
                         );
                     }
+
+                    // The same two slices as the layers of one attachment.
+                    let what = format!("{name}: layer {to} beside {from}, then {from} beside {to}");
+                    let (root, views) = case.image(&device);
+                    let command = queue.command_buffer().expect("a command buffer");
+                    for (slice, color) in SLICES.iter().enumerate() {
+                        let mut prime = on(&root, slice as u32);
+                        let c = &mut prime.color_attachments[0];
+                        c.load_action = LoadAction::Clear;
+                        let [r, g, b, a] = color.map(|unit| f64::from(unit) / 255.0);
+                        c.clear_color = crate::ClearColor::new(r, g, b, a);
+                        (command.render_command_encoder(&prime).expect("a pass")).end_encoding();
+                    }
+                    // A colour a draw fetches has an index, which the root was made without.
+                    let both = (root.new_texture_view(
+                        FORMAT,
+                        TextureType::Type2DArray,
+                        0..1,
+                        0..2,
+                        Some(4098),
+                    ))
+                    .unwrap_or_else(|error| panic!("{what}: both slices: {error}"));
+                    let mut pass = on(&both, 0);
+                    pass.render_target_array_length = 2;
+                    let mut e = command.render_command_encoder(&pass).expect("a pass");
+                    e.set_render_pipeline_state(&layered).expect("pipeline");
+                    for (into, beside) in [(to, from), (from, to)] {
+                        e.set_vertex_bytes(&into.to_le_bytes(), 0).expect("layer");
+                        e.set_fragment_texture(Some(&views[beside as usize]), 0)
+                            .expect("the view");
+                        (e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0))
+                            .unwrap_or_else(|error| panic!("{what}: into {into}: {error}"));
+                        // The second draw's texture reads what the first drew.
+                        e.memory_barrier().expect("a barrier");
+                    }
+                    e.end_encoding();
+                    let seen = [to, from].map(|slice| seen(&command, &device, &root, slice));
+                    run(name, &command);
+                    let own = SLICES[to as usize][0];
+                    let wants = [
+                        [own, SLICES[from as usize][0], 64, 255],
+                        [SLICES[from as usize][0], own, 64, 255],
+                    ];
+                    for (seen, (slice, want)) in seen.iter().zip([to, from].into_iter().zip(wants))
+                    {
+                        assert_eq!(
+                            read(seen, 4),
+                            want.repeat((SIDE * SIDE) as usize),
+                            "{what}: slice {slice}"
+                        );
+                    }
+                    println!("{what}: each read its own layer");
                 }
             },
         );

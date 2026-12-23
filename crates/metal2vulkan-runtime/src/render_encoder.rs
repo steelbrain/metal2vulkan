@@ -83,15 +83,16 @@
 //! barrier after draws that wrote no memory, where the pass moved an image, is owed to the next
 //! draw that reads an attachment, and so is a colour read's order. A draw whose reads through the
 //! loop are at its fragments' own pixels alone (its fragment function's slots that read only there;
-//! a vertex function's read is beyond them), in a pass of one layer and one sample, pays it by
-//! one by-region barrier inside the rendering, from the colour attachments' writes to the fragment
+//! a vertex function's read is beyond them), in a pass of one layer and one sample, or that reads
+//! through it colours alone (`[[color(n)]]`), in a layered pass of one sample, pays it by one
+//! by-region barrier inside the rendering, from the colour attachments' writes to the fragment
 //! shader's sampled reads, which `dynamicRenderingLocalRead` allows in a dynamic rendering (it is
 //! enabled with the loop): a global memory barrier, as an image barrier there names no image in
 //! the feedback layout. It orders the draw's own pixels alone, so the memory barrier stays owed to
-//! a later draw that reads beyond them. A draw that reads beyond them, or reads in a layered or
-//! multisampled pass, pays it by the rendering ended, one global barrier and the rendering begun
-//! again, which orders every pixel. A move orders everything before it, so a barrier before the
-//! pass's first move records nothing.
+//! a later draw that reads beyond them. A draw that reads beyond them, reads a texture's slot in a
+//! layered pass or reads in a multisampled one pays it by the rendering ended, one global barrier
+//! and the rendering begun again, which orders every pixel. A move orders everything before it, so
+//! a barrier before the pass's first move records nothing.
 //!
 //! Metal orders such a read before a later draw's write too. A draw that reads a colour at its
 //! fragments' own pixels and writes none owes the next draw that writes that colour an execution
@@ -613,8 +614,9 @@ struct AttachmentReads {
     in_place: InPlace,
     /// It reads, through the feedback loop, what the attachment holds other than at its
     /// fragments' own pixels: through a texture slot the fragment function does not read only at
-    /// its own pixel (`Draws::own_pixel`), or in a pass whose by-region barriers order no read at
-    /// a fragment's own pixel alone ([`pixel_regions`](RenderCommandEncoder::pixel_regions)).
+    /// its own pixel (`Draws::own_pixel`), or in a pass whose by-region barriers do not order the
+    /// read ([`pixel_regions`](RenderCommandEncoder::pixel_regions), and
+    /// [`fetch_regions`](RenderCommandEncoder::fetch_regions) for a colour read).
     beyond: bool,
 }
 
@@ -669,6 +671,28 @@ struct ShadowRead {
 }
 
 impl ShadowRead {
+    /// The reads of a colour attachment a fragment function fetches (`[[color(n)]]`), in the
+    /// scissor `drawn`: of each layer the pass renders, a fragment reads its own.
+    fn fetched<'a>(
+        texture: &'a Arc<TextureInner>,
+        target: &Target,
+        drawn: [[u32; 2]; 2],
+    ) -> impl Iterator<Item = ShadowRead> + 'a {
+        let a = &target.attachment;
+        let level = a.level;
+        (a.layer..a.layer + a.layers).map(move |layer| ShadowRead {
+            texture: texture.clone(),
+            rendered: (level, layer),
+            areas: (texture.read_areas(Some(drawn)).into_iter())
+                .map(|area| Area {
+                    layers: [layer, layer + 1],
+                    ..area
+                })
+                .collect(),
+            own_pixel: true,
+        })
+    }
+
     fn new(texture: &Arc<TextureInner>, target: &Target, own: Option<[[u32; 2]; 2]>) -> Self {
         let a = &target.attachment;
         // A layered attachment admits only a 2D view fixed to one of its layers.
@@ -4122,11 +4146,19 @@ impl RenderCommandEncoder {
 
     /// Whether a by-region barrier orders a read at a fragment's own pixel after every earlier
     /// write of the pass at that pixel: in a pass of one layer and one sample, whose framebuffer
-    /// regions are each one pixel. In a layered pass the layer a read reaches is not its
+    /// regions are each one pixel. In a layered pass the layer a texture's read reaches is not its
     /// fragment's alone, and in a multisampled one the sample a read reaches is not its own
     /// alone, so a read there orders as one beyond its pixel does.
     fn pixel_regions(&self) -> bool {
-        self.pass.layers == 1 && self.pass.samples == vk::SampleCountFlags::TYPE_1
+        self.pass.layers == 1 && self.fetch_regions()
+    }
+
+    /// Whether a by-region barrier orders a colour read (`[[color(n)]]`) after every earlier write
+    /// of the pass at its pixel: in a pass of one sample, layered or not. Such a read reaches its
+    /// fragment's own layer, and "each region in that dependency covers a single (x,y,layer)
+    /// position" (vkspec 1.4.366, 7.1.4, Framebuffer Region Dependencies).
+    fn fetch_regions(&self) -> bool {
+        self.pass.samples == vk::SampleCountFlags::TYPE_1
     }
 
     /// Before a draw that reads at its fragments' own pixels alone what draws Metal orders before
@@ -5730,13 +5762,13 @@ impl RenderCommandEncoder {
         }
         // Metal orders a colour attachment's read (`[[color(n)]]`) after every earlier fragment of
         // the pass, with no barrier from the program: after a draw of the pass, a draw that reads
-        // one pays a barrier, by region where the pass's regions order a read at its own pixel
-        // (`pixel_regions`), in place or through the feedback loop, else, through the loop, the
+        // one pays a barrier, by region where the pass's regions order that read
+        // (`fetch_regions`), in place or through the feedback loop, else, through the loop, the
         // global one a memory barrier owes; without the loop it copies again what it reads of
         // what the earlier draws left out of date in the shadow.
         if (!draws.fetched.is_empty() || !draws.in_place_colors.is_empty()) && self.drew {
             self.pixel_owed = true;
-            self.owed |= !self.pixel_regions();
+            self.owed |= !self.fetch_regions();
             if !self.shadowed.is_empty() {
                 for shadowed in &mut self.shadowed {
                     let hit = draws
@@ -7282,8 +7314,10 @@ impl RenderCommandEncoder {
             let arrayed = draws.arrays & 1 << color != 0;
             let shaped = match texture.descriptor().texture_type {
                 crate::TextureType::Type2D | crate::TextureType::Type2DMultisample => !arrayed,
+                // The function reads the layer its fragment renders, counted from the first the
+                // pass renders, which `base` below holds to be the texture's first.
                 crate::TextureType::Type2DArray | crate::TextureType::Type2DMultisampleArray => {
-                    arrayed && a.layers == 1
+                    arrayed
                 }
                 _ => false,
             };
@@ -7340,17 +7374,14 @@ impl RenderCommandEncoder {
                 return fetched();
             }
             if !texture.looped() {
-                found.shadow_reads.push(ShadowRead::new(
-                    TextureObject::object(texture),
-                    target,
-                    Some(drawn),
-                ));
+                let texture = TextureObject::object(texture);
+                (found.shadow_reads).extend(ShadowRead::fetched(texture, target, drawn));
                 continue;
             }
             found.reads = true;
             found.looped = true;
             found.fetched |= 1 << color;
-            found.beyond |= !regions;
+            found.beyond |= !self.fetch_regions();
             if !self.moves(&found.moves, a.image) {
                 found.moves.push(Moved {
                     image: a.image,

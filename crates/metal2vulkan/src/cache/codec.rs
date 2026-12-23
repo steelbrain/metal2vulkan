@@ -1139,7 +1139,7 @@ codec_struct! {
         sample_mask,
         rotated_colors, rotated_factors, rotated_blends, decoded_fetches,
         texture_write_rounding, uniform_outputs, uniform_inputs, instanced_attributes,
-        half_blend_colors, half_fast_colors, float_blend_colors, zero_indices,
+        half_blend_colors, half_fast_colors, float_blend_colors, zero_indices, fetches_layer,
         word_colors, alpha_in_red_colors, opaque_color, alpha_test, depth_compares,
         mismatched_component_counts, float_colors,
     }

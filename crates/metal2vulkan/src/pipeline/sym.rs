@@ -544,15 +544,15 @@ pub enum PushField {
     /// through which a fragment function reads color attachment `color` (`[[color(n)]]`): one
     /// `u32`, the index of an element holding a 2D view of the attachment's level and slice
     /// (multisampled in a multisampled pipeline; a 2D array view whose first layer is that slice
-    /// for a colour of `LoweringInputs::arrayed_fetches`, fetched at layer 0), which the function
-    /// fetches as `texels` at the integer part of its `FragCoord` (and its `SampleId`). No
-    /// descriptor holds the attachment.
-    /// The function states `RuntimeFact::FramebufferFetch` for the color, and its fetches are
-    /// ordered after earlier draws only by the consumer's barriers, not after an overlapping
-    /// earlier fragment of the same draw (`PrecisionNote::UnorderedFetchWithinDraw`). Ordered
-    /// before the slot addresses, so on the floor a fragment function that
-    /// pushes no parameter block's address places it in the four bytes a vertex function's push
-    /// end may leave below the fragment function's first eight-byte field.
+    /// for a colour of `LoweringInputs::arrayed_fetches`, fetched at the fragment's layer), which
+    /// the function fetches as `texels` at the integer part of its `FragCoord` (and its
+    /// `SampleId`). No descriptor holds the attachment. The function states
+    /// `RuntimeFact::FramebufferFetch` for the color, and its fetches are ordered after earlier
+    /// draws only by the consumer's barriers, not after an overlapping earlier fragment of the same
+    /// draw (`PrecisionNote::UnorderedFetchWithinDraw`). Ordered before the slot addresses, so on
+    /// the floor a fragment function that pushes no parameter block's address places it in the four
+    /// bytes a vertex function's push end may leave below the fragment function's first eight-byte
+    /// field.
     FetchedColor { color: u32, texels: SampledType },
     /// Under the identity domains, the element of set 2, the second-plane array, through which a
     /// fragment function reads the alpha plane of `RGB10A8_2P_XR10` color attachment `color`

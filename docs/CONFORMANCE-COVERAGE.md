@@ -43,7 +43,7 @@ Its limits, measured rather than asserted:
 | committed recordings | 1686 |
 | distinct SDK items the Metal leg reaches, of any status | 818 |
 | of those, reached only where this cannot name the family | 3 |
-| ledger rows (a case whose gap is recorded) | 9796 |
+| ledger rows (a case whose gap is recorded) | 9793 |
 | declared crossings of the option space (pairs put to Metal at once) | 26 |
 | declared crossings that are no pair of it (a boolean or numeric field, or one type in two slots) | 31 |
 
@@ -521,7 +521,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 26 |
 | tolerances in all | 31 |
-| modules declaring a notice (loosening no value) | 69 |
+| modules declaring a notice (loosening no value) | 70 |
 | loosenings used | `Unchecked`, `AnyOf`, `Nonzero`, `Absolute` |
 | justifications named | `AcceptedDifference`, `Degradation`, `WithoutCompression`, `metal_validation` |
 | modules forbidding a re-record | 10 |
@@ -11927,9 +11927,6 @@ A case whose difference from Metal is recorded rather than compared away. The le
 | `line-multisample-coverage` | The gap multisample-line-coverage: Metal (Apple M3 Max, macOS 27.0.1) covers the standard samples inside a line's non-strict parallelogram (vkspec 34.11.1, Non … |
 | `line-multisample-coverage` | The gap multisample-line-coverage: Metal (Apple M3 Max, macOS 27.0.1) covers the standard samples inside a line's non-strict parallelogram (vkspec 34.11.1, Non … |
 | `line-multisample-coverage` | The gap multisample-line-coverage: Metal (Apple M3 Max, macOS 27.0.1) covers the standard samples inside a line's non-strict parallelogram (vkspec 34.11.1, Non … |
-| `layered-read-beside-fetch` | Known gap of the runtime (`DrawKind::FetchedAttachment`): a fragment function's `[[color(0)]]` in a pass that renders more than one layer. The function reads th… |
-| `layered-read-beside-fetch` | Known gap of the runtime (`DrawKind::FetchedAttachment`): a fragment function's `[[color(0)]]` in a pass that renders more than one layer. The function reads th… |
-| `layered-read-beside-fetch` | Known gap of the runtime (`DrawKind::FetchedAttachment`): a fragment function's `[[color(0)]]` in a pass that renders more than one layer. The function reads th… |
 | `layered-read-whole-images` | Known gap of the runtime (`AttachmentReadCause::LayeredShadow`), on a device without the attachment feedback loop alone: a whole array, cube or 3D texture read … |
 | `layered-read-whole-images` | Known gap of the runtime (`AttachmentReadCause::LayeredShadow`), on a device without the attachment feedback loop alone: a whole array, cube or 3D texture read … |
 | `layered-read-whole-images` | Known gap of the runtime (`AttachmentReadCause::LayeredShadow`), on a device without the attachment feedback loop alone: a whole array, cube or 3D texture read … |

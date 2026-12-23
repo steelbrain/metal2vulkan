@@ -22,10 +22,12 @@
 //! Nothing here can fault a GPU: one triangle a pass, no loop, every plane read inside its image,
 //! and no fragment reads a texel another fragment writes.
 
+use crate::allowance::Allowance;
 use crate::case::{
     call, drawn_or_refused, made, pipeline_or_refused, refused_leg, Abort, Case, Failure, Handle,
     Input, MetalSource, Side,
 };
+use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::render::{
@@ -467,6 +469,18 @@ impl Case for LayeredAttachmentReads {
 
     fn metal_source(&self) -> MetalSource {
         MetalSource::Run
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        // The notice set alone: every texel still compares exactly. A device whose fetches Vulkan
+        // orders between draws alone announces `unordered-fetch-within-draw`, a note of the
+        // overlapping fragments of one draw, and each draw here is one triangle.
+        match self.through.contains(&Through::BesideFetch) {
+            true => vec![crate::replay::notice_allowance(
+                Degradation::UnorderedFetchWithinDraw.code(),
+            )],
+            false => Vec::new(),
+        }
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {

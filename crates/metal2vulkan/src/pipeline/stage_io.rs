@@ -370,6 +370,12 @@ pub struct StageIo {
     /// Empty for every other function.
     #[cfg_attr(feature = "serde", serde(default))]
     pub zero_indices: Vec<StageBuiltin>,
+    /// The fragment function reads Vulkan's `Layer` for its own fetches: at the layer the fragment
+    /// renders, of a colour of `LoweringInputs::arrayed_fetches`. Not among `builtins`, whose
+    /// `Layer` is Metal's `[[render_target_array_index]]`, but the pipeline declares `Layer` by it
+    /// ([`GraphicsState::declares_layer`](crate::pipeline::graphics::GraphicsState::declares_layer)).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub fetches_layer: bool,
     /// The vertex or mesh function's module states `agx.allow_mismatched_component_counts` as 1
     /// (`EntryPoint::mismatched_component_counts` of the AIR crate's `abi`), under which Metal
     /// makes a render pipeline whose fragment function reads one of the function's user

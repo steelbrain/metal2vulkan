@@ -989,6 +989,14 @@ pub fn sample_id(cx: &mut SelectCx<'_>) -> usize {
     )
 }
 
+/// Plan the fragment's `Layer` input for a family that reads the layer the invocation renders
+/// (framebuffer fetch of an arrayed attachment): the index of its object, shared with a
+/// `[[render_target_array_index]]` input. `None` where the profile cannot declare it
+/// (`shaderOutputLayer`, `geometryShader`): no vertex function of such a device names a layer.
+pub fn layer(cx: &mut SelectCx<'_>) -> Option<usize> {
+    plan::layer(cx)
+}
+
 /// The global [`declare`] declared for planned object `i`.
 pub fn object_global(cx: &mut EmitCx<'_>, i: usize) -> BResult<GlobalId> {
     global(cx, i)

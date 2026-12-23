@@ -1114,8 +1114,8 @@ pub(crate) mod on_device {
     /// whose fragment function fetches an arrayed element (`LoweringInputs::arrayed_fetches`),
     /// lowered at the first such pass's `set_render_pipeline_state` and kept in the device's
     /// bounded map of contents: lowered once over the passes, the map at a cap of 1 holding 1. A
-    /// pass that renders slice 1 of the array, or both its slices, is
-    /// `Gap::Draw { FetchedAttachment }`.
+    /// pass that renders both slices reads the one each draw renders. One that renders slice 1
+    /// alone is `Gap::Draw { FetchedAttachment }`.
     #[test]
     fn every_device_fetches_the_first_slice_of_a_2d_array_rendering_one_layer() {
         let Some(d) = fetching(
@@ -1252,17 +1252,43 @@ pub(crate) mod on_device {
                 "{name}: no lowering past the first"
             );
 
-            // The slices past the first, and more than one layer, stay refused.
-            for (what, place) in [("slice 1 of two", [1, 0]), ("both slices of two", [0, 2])] {
-                let two = array(2);
-                let (drew, _) =
-                    pass_at((name, &device, &queue), &state, (&two, place), clear, 1, 1);
-                assert!(refused(&drew), "{name}: {what}: {drew:?}");
-            }
+            // Both slices of two: the vertex function names no layer, so every draw renders and
+            // reads slice 0, and slice 1 holds the pass's clear.
+            let two = array(2);
+            let at = (name, &device, &queue);
+            let (drew, counted) = pass_at(at, &state, (&two, [0, 2]), clear, draws, 1);
+            drew.unwrap_or_else(|error| panic!("{name}: both slices of two: {error}"));
+            let slices = if looped { 1 } else { 2 };
+            assert_eq!(
+                (counted.in_pass_barriers, counted.interrupts, counted.copies),
+                (
+                    counts[1].in_pass_barriers,
+                    counts[1].interrupts,
+                    counts[1].copies * slices
+                ),
+                "{name}: both slices of two, {draws} draws order as in a pass of one layer"
+            );
+            assert_eq!(
+                read(&two, 16),
+                counted_texels(draws),
+                "{name}: both slices of two, {draws} draws, slice 0"
+            );
+            (two.get_bytes(&mut second, row, row * u64::from(SIDE), whole, 0, 1))
+                .unwrap_or_else(|error| panic!("{name}: slice 1: {error}"));
+            assert_eq!(
+                second,
+                counted_texels(0),
+                "{name}: both slices of two, slice 1 as cleared"
+            );
+
+            // A slice past the first stays refused.
+            let two = array(2);
+            let (drew, _) = pass_at(at, &state, (&two, [1, 0]), clear, 1, 1);
+            assert!(refused(&drew), "{name}: slice 1 of two: {drew:?}");
             println!(
                 "fetch-array: {name}: {draws} fetching draws into a one-slice array exact through \
-                 {}: {:?} against one draw's {:?}; slice 0 of two exact, slice 1 kept; slice 1 \
-                 and both slices refused; {} lowerings for the arrayed content, once",
+                 {}: {:?} against one draw's {:?}; slice 0 of two exact, slice 1 kept; both \
+                 slices exact; slice 1 alone refused; {} lowerings for the arrayed content, once",
                 if looped {
                     "the feedback loop"
                 } else {

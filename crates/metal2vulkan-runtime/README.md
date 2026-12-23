@@ -8466,9 +8466,9 @@ cache is answered compile-required on both.
   attachment views directly), or through the image's shadow, copied at the draw's scissor a pixel
   wider each way, as above. Metal orders the read after every
   earlier fragment of the pass at the pixel, with no barrier from the program, so a fetching draw
-  after a draw of the pass records a barrier first: through the loop in a pass of one layer and
+  after a draw of the pass records a barrier first: through the loop in a pass of
   one sample, and in place through an input attachment, one by-region barrier inside the
-  rendering (`memory_barrier`, below); through the loop in a layered or multisampled pass, the
+  rendering (`memory_barrier`, below); through the loop in a multisampled pass, the
   rendering ends, one global barrier is recorded and it begins again; and through a copy it copies
   what it reads into the shadow again: a pass of N fetching draws records N - 1 such barriers, or
   N - 1 copies, and in place one barrier more where the pass clears it, before the first. Metal
@@ -8488,15 +8488,16 @@ cache is answered compile-required on both.
   renders, made with an index, of a colour render target's image, read by shaders or not, with a
   storage view or not: a texture of its own image, a surface plane's (Exported surfaces), or a
   texture's linear image in place over a buffer (Memory blocks and buffers). It
-  may be a 2D array texture (a multisample one) too, whose first level and slice the pass renders
-  one layer of: a one-slice array of a layered pass of length 1, or slice 0 of any array in a pass
-  of one layer. Its second element holds a 2D array view, which Vulkan reads through an arrayed
-  image alone, so `set_render_pipeline_state` binds, for a pass whose fetched attachment is such
-  an array, the state's content whose fragment function fetches that colour as an arrayed image at
-  layer 0 (`LoweringInputs::arrayed_fetches`): made at the first such set and kept in the device's
+  may be a 2D array texture (a multisample one) too, whose first level the pass renders from its
+  first slice, one layer or several: each fragment reads the layer it renders, as in Metal.
+  Without the feedback loop the draw copies its scissor of each layer the pass renders. Its second
+  element holds a 2D array view, which Vulkan reads through an arrayed image alone, so
+  `set_render_pipeline_state` binds, for a pass whose fetched attachment is such an array, the
+  state's content whose fragment function fetches that colour as an arrayed image at Vulkan's
+  `Layer` (`LoweringInputs::arrayed_fetches`): made at the first such set and kept in the device's
   map of contents as any content, and by the state among the last two it took, which a later such
-  set takes, as for a pass that lacks the state's colours (below). The state's own content is the same as
-  without it.
+  set takes, as for a pass that lacks the state's colours (below). The state's own content is the
+  same as without it.
 - On a device without the feedback loop, every pass renders through a render pass object
   (`vkCmdBeginRenderPass2`), with a framebuffer of its views, in place of a dynamic rendering.
   In the own inputs form, the drawing subpass also takes each colour attachment below
@@ -8650,20 +8651,20 @@ cache is answered compile-required on both.
   of one layer and one sample, records one global memory barrier inside the rendering, by region,
   from the colour attachments' writes to the fragment shader's sampled reads
   (`Metrics::in_pass_barriers`, of `Metrics::other_barriers`), which `dynamicRenderingLocalRead`
-  allows (Floor, Attachment reads); the rendering does not end. Its regions are each one pixel, so
+  allows (Floor, Attachment reads); the rendering does not end. So does a draw whose every such read
+  is a colour read in a layered pass of one sample. Its regions are each one pixel of one layer, so
   it orders the pixels the draw reads and no other, and the memory barrier stays owed to a later
-  draw that reads beyond its own pixels. A draw that reads beyond them, or reads in a layered or
-  multisampled pass, pays it by ending the rendering: one global barrier is recorded and the
-  rendering begins again, which orders every pixel the draw reads. Elsewhere it records nothing:
-  everything before the pass is ordered before it, and a move orders everything before it.
-  On a device without the feedback loop it records nothing either, and after draws every shadow
-  holds nothing from then: the next draw that reads an attachment copies what it reads again,
+  draw that reads beyond its own pixels. A draw that reads beyond them, reads a slot in a layered
+  pass or reads in a multisampled one pays it by ending the rendering: one global barrier is
+  recorded and the rendering begins again, which orders every pixel the draw reads. Elsewhere it
+  records nothing: everything before the pass is ordered before it, and a move orders everything
+  before it. On a device without the feedback loop it records nothing either, and after draws every
+  shadow holds nothing from then: the next draw that reads an attachment copies what it reads again,
   after what the earlier draws rendered, and the next draw that reads one in place records the
-  in-pass barrier first (above). A draw that needs a copy first, of a texture over a
-  buffer in an image of its own or over a
-  Managed buffer's device copy, records it the same way, between the rendering's end and its new
-  beginning. Each such end and new beginning inside one encoder counts in
-  `Metrics::rendering_interrupts`. Fences record nothing, as in a compute encoder.
+  in-pass barrier first (above). A draw that needs a copy first, of a texture over a buffer in an
+  image of its own or over a Managed buffer's device copy, records it the same way, between the
+  rendering's end and its new beginning. Each such end and new beginning inside one encoder counts
+  in `Metrics::rendering_interrupts`. Fences record nothing, as in a compute encoder.
 - Refused, as Metal's validation stops them: a draw with no pipeline state
   (`Refusal::NoPipeline`), a vertex buffer the vertex descriptor reads that is not bound
   (`Refusal::NoBufferAtIndex`) or bound at an offset past its length
@@ -8797,10 +8798,11 @@ cache is answered compile-required on both.
 - On a device with the attachment feedback loop, a draw that reads an attachment through the loop
   after draws Metal orders before it (a memory barrier after them, or a colour read) ends the
   rendering, records one global barrier and begins it again, storing and loading its attachments
-  (`Metrics::rendering_interrupts`), where it reads beyond its fragments' own pixels, or reads in a
-  layered or multisampled pass; only a draw whose reads are at its own pixels, in a pass of one
-  layer and one sample, takes the by-region barrier inside the rendering (`memory_barrier`, above).
-  In a layered pass a slot may read another layer than its fragment's. In a multisampled pass a
+  (`Metrics::rendering_interrupts`), where it reads beyond its fragments' own pixels, reads a
+  slot in a layered pass or reads in a multisampled one; only a draw whose reads are at its own
+  pixels, in a pass of one layer and one sample, or are colour reads, in a layered pass of one
+  sample, takes the by-region barrier inside the rendering (`memory_barrier`, above). In a layered
+  pass a slot may read another layer than its fragment's. In a multisampled pass a
   slot may read another sample, but a colour read (`[[color(n)]]`) reads its fragment's own sample,
   which a by-region barrier would order: Vulkan splits a by-region dependency between operations of
   the same sample count into regions of one sample each, and a device that lists
@@ -8943,8 +8945,7 @@ cache is answered compile-required on both.
   `Gap::Draw` of `FetchedAttachment`: a drawable's texture (its image has no feedback usage and no
   second element; no boot or replay stream fetched one), a texture made with no index, one that is
   neither a 2D nor a 2D array texture at its first level and slice (a cube, a 3D texture, a view
-  whose first slice is not the one the pass renders, a slice past an array's first), a 2D array
-  texture of a pass that renders more than one layer (the fragment's own layer would be read), a
+  whose first slice is not the one the pass renders, a slice past an array's first), a
   texture whose storage another attachment of the pass shares (two planes of one surface; an
   `RGB10A8_2P_XR10` attachment's own alpha plane is not one, nor is an attachment of another level
   or layer of the same image, without the feedback loop where the texture is of one level and

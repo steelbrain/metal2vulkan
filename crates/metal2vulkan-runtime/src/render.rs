@@ -584,8 +584,8 @@ pub(crate) struct Draws {
     /// where it is the image, first level and layer, format, identity components and 2D type of a
     /// colour the pass renders as its own input (`docs/RESOURCE-ID.md`).
     pub(crate) in_place_textures: Vec<u32>,
-    /// The colours of `fetched` the fragment function reads through an element holding a 2D
-    /// array view, at its layer 0 (`LoweringInputs::arrayed_fetches`), bit `i` colour `i`: a
+    /// The colours of `fetched` the fragment function reads through an element holding a 2D array
+    /// view, at the fragment's own layer (`LoweringInputs::arrayed_fetches`), bit `i` colour `i`: a
     /// content's for a pass whose fetched attachments are 2D array textures
     /// ([`RenderPipelineState::for_pass`]), 0 for every other content.
     pub(crate) arrays: u8,

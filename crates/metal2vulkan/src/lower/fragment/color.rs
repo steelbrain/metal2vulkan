@@ -248,6 +248,9 @@ pub(crate) fn plan_fetch(
         let texels = class.sampled_type;
         cx.push.insert(PushField::FetchedColor { color, texels });
         cx.families.fragment.fetch_coord = Some(stage_io::frag_coord(cx));
+        if class.arrayed {
+            cx.families.fragment.fetch_layer = stage_io::layer(cx);
+        }
         cx.facts.insert(RuntimeFact::FramebufferFetch { color });
     }
     // Read in place where the render pass takes the color as its input attachment: a 2D
@@ -605,9 +608,9 @@ pub(crate) fn input_texel<'c>(
 
 /// The texel of color `color` read through the sampled-texture array's element the consumer pushes
 /// for it (`PushField::FetchedColor`), an element of `class`: a fetch at level 0 of the integer
-/// part of the invocation's `FragCoord`, its own pixel, at layer 0 of an arrayed element, and at
-/// its `SampleId` for a per-sample function, a signed-integer texel's bits as `uint`s. The element
-/// is uniform over the draw.
+/// part of the invocation's `FragCoord`, its own pixel, at its own `Layer` of an arrayed element, and
+/// at its `SampleId` for a per-sample function, a signed-integer texel's bits as `uint`s. The
+/// element is uniform over the draw.
 fn pushed_texel(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,

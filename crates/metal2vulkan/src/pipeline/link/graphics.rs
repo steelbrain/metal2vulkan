@@ -333,6 +333,7 @@ pub fn graphics_state(
     let declares_layer = std::iter::once(vs).chain(fs).any(|s| {
         s.io.builtins.contains(&StageBuiltin::Layer)
             || s.io.zero_indices.contains(&StageBuiltin::Layer)
+            || s.io.fetches_layer
     });
     let limits = &p.fields().limits;
     let used = r
