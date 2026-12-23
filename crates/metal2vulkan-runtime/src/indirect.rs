@@ -480,6 +480,19 @@ impl IndirectCommandBuffer {
         Arc::ptr_eq(&self.inner.core, core)
     }
 
+    /// Checks that it is of `core` and holds the commands `range`.
+    ///
+    /// Err: [`Refusal::OtherDevice`]; [`Refusal::CommandRange`].
+    pub(crate) fn check_range(&self, core: &Arc<Core>, range: &Range<u32>) -> Result<(), Error> {
+        if !self.is_of(core) {
+            return Err(Error::Refused(Refusal::OtherDevice));
+        }
+        if range.start > range.end || range.end > self.size() {
+            return Err(Error::Refused(Refusal::CommandRange));
+        }
+        Ok(())
+    }
+
     /// The device it was made on.
     pub(crate) fn core(&self) -> &Arc<Core> {
         &self.inner.core

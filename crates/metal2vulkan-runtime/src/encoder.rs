@@ -2336,18 +2336,7 @@ pub(crate) fn check_arguments(
             needed: bytes,
         }));
     }
-    check_argument_place(buffer, offset)
-}
-
-/// Words the GPU reads `offset` into `buffer`: at a multiple of 4 of its block's allocation.
-pub(crate) fn check_argument_place(buffer: &Buffer, offset: u64) -> Result<(), Error> {
-    let place = buffer.device_range().1 + offset;
-    if !place.is_multiple_of(4) {
-        return Err(Error::Refused(Refusal::ArgumentPlace {
-            place,
-            alignment: 4,
-        }));
-    }
+    buffer.argument_place(offset, 4)?;
     Ok(())
 }
 

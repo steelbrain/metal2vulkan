@@ -1201,12 +1201,7 @@ impl BlitCommandEncoder {
         range: Range<u32>,
     ) -> Result<(), Error> {
         let (core, building) = self.parts();
-        if !buffer.is_of(core) {
-            return Err(Error::Refused(Refusal::OtherDevice));
-        }
-        if range.start > range.end || range.end > buffer.size() {
-            return Err(Error::Refused(Refusal::CommandRange));
-        }
+        buffer.check_range(core, &range)?;
         if range.is_empty() {
             return Ok(());
         }
@@ -1324,12 +1319,10 @@ impl BlitCommandEncoder {
         offset: u64,
     ) -> Result<CommandRecords, Error> {
         let (core, building) = self.parts();
-        if !commands.is_of(core) || !destination.is_of(core) {
+        if !destination.is_of(core) {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
-        if range.start > range.end || range.end > commands.size() {
-            return Err(Error::Refused(Refusal::CommandRange));
-        }
+        commands.check_range(core, &range)?;
         let layout = commands.layout();
         let (records, base) = commands.records();
         let from = Span {
@@ -1367,13 +1360,7 @@ impl BlitCommandEncoder {
         buffer: &IndirectCommandBuffer,
         range: Range<u32>,
     ) -> Result<(), Error> {
-        if !buffer.is_of(&self.core) {
-            return Err(Error::Refused(Refusal::OtherDevice));
-        }
-        if range.start > range.end || range.end > buffer.size() {
-            return Err(Error::Refused(Refusal::CommandRange));
-        }
-        Ok(())
+        buffer.check_range(&self.core, &range)
     }
 
     /// The static precision note of [`generate_mipmaps`](Self::generate_mipmaps): each level is

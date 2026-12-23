@@ -158,8 +158,8 @@ use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGM
 use crate::device::Core;
 use crate::dynamic::{needed, MAX_VIEWPORTS};
 use crate::encoder::{
-    check_alignment, check_argument_place, check_arguments, check_bicubic, check_read_write,
-    check_usage, recording, Resource, ResourceUsage, BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS,
+    check_alignment, check_arguments, check_bicubic, check_read_write, check_usage, recording,
+    Resource, ResourceUsage, BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS,
 };
 use crate::error::{
     AttachmentReadCause, ChromaPairsGap, DrawKind, Error, Gap, IndirectCommandsKind, Limit,
@@ -3777,13 +3777,7 @@ impl RenderCommandEncoder {
                     length,
                 }));
             }
-            let place = buffer.device_range().1 + offset;
-            if !place.is_multiple_of(8) {
-                return Err(Error::Refused(Refusal::ArgumentPlace {
-                    place,
-                    alignment: 8,
-                }));
-            }
+            buffer.argument_place(offset, 8)?;
         }
         if self.results.taken(offset) {
             return Err(Error::Refused(Refusal::VisibilityResultOffsetTaken {
@@ -5492,14 +5486,7 @@ impl RenderCommandEncoder {
                         length: buffer.length(),
                     }));
                 }
-                let (reached, at) = buffer.device_range();
-                let place = at + offset;
-                if !place.is_multiple_of(size) {
-                    return Err(Error::Refused(Refusal::ArgumentPlace {
-                        place,
-                        alignment: size,
-                    }));
-                }
+                let (reached, place) = buffer.argument_place(offset, size)?;
                 let ty = metal2vulkan::metal::state::index_type(index_type);
                 Some((buffer, reached, place, vk::IndexType::from_raw(ty.as_raw())))
             }
@@ -6546,12 +6533,7 @@ impl RenderCommandEncoder {
         buffer: &IndirectCommandBuffer,
         range: std::ops::Range<u32>,
     ) -> Result<(), Error> {
-        if !buffer.is_of(self.building().device.core()) {
-            return Err(Error::Refused(Refusal::OtherDevice));
-        }
-        if range.start > range.end || range.end > buffer.size() {
-            return Err(Error::Refused(Refusal::CommandRange));
-        }
+        buffer.check_range(self.building().device.core(), &range)?;
         let sequences = range.end - range.start;
         let runs = (buffer.states()).runs(self.building().uncommitted(), range);
         self.each_run(&runs, |encoder, _, run| {
@@ -6663,7 +6645,7 @@ impl RenderCommandEncoder {
         {
             return Err(Error::Refused(Refusal::CommandRange));
         }
-        check_argument_place(range_buffer, offset)?;
+        range_buffer.argument_place(offset, 4)?;
         let range = BufferObject::gpu_address(range_buffer).wrapping_add(offset);
         // The parts of every run first, so that the rendering ends once for all their counts.
         let runs = (buffer.states()).runs(self.building().uncommitted(), 0..buffer.size());
@@ -8681,13 +8663,7 @@ fn patch_reads<'a>(
         if !buffer.is_of(core) {
             return Err(Error::Refused(Refusal::OtherDevice));
         }
-        let place = buffer.device_range().1 + offset;
-        if !place.is_multiple_of(size) {
-            return Err(Error::Refused(Refusal::ArgumentPlace {
-                place,
-                alignment: size,
-            }));
-        }
+        buffer.argument_place(offset, size)?;
     }
     Ok([reads.patches, reads.control_points])
 }

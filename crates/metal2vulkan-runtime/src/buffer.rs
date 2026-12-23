@@ -1086,6 +1086,19 @@ pub(crate) trait BufferObject {
         block.memory.range(offset)
     }
 
+    /// The `VkBuffer` shaders reach the buffer through and byte `offset` of the buffer in it,
+    /// which a command reads values of `alignment` bytes at.
+    ///
+    /// Err: [`Refusal::ArgumentPlace`] for a place that is no multiple of `alignment`.
+    fn argument_place(&self, offset: u64, alignment: u64) -> Result<(vk::Buffer, u64), Error> {
+        let (buffer, at) = self.device_range();
+        let place = at + offset;
+        match place.is_multiple_of(alignment) {
+            true => Ok((buffer, place)),
+            false => Err(Error::Refused(Refusal::ArgumentPlace { place, alignment })),
+        }
+    }
+
     /// Where byte `offset` of an exported surface's memory, whose resources are `aliases`, lies
     /// in the `VkBuffer` shaders reach this buffer through, and its offset there, where this
     /// buffer is on that memory ([`crate::Surface::buffer`]); `None` for any other buffer.
