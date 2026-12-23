@@ -3153,9 +3153,11 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     uses the texture after a command wrote the buffer copies them in again first; a segment that
     leans on the leading copy for a buffer an earlier segment of the held group wrote leads a new
     group. A render pass whose load action writes the texture whole (`Clear` or `DontCare` over
-    its one level and slice) takes neither copy in, the load overwriting what either would bring,
-    and the leading copy is not made for a later segment of the submission either, as it would go
-    ahead of that load.
+    its one level and slice), or a blit that does, from another texture or a buffer, takes neither
+    copy in, the write overwriting what either would bring, and the leading copy is not made for a
+    later segment of the submission either, as it would go ahead of that write. A blit within one
+    texture takes them, and so does one into a texture over two planes, whose second plane it
+    leaves as it is.
     A command that wrote the texture leaves it to go back to the buffer before the next
     command of the segment that reaches the buffer, and at the segment's end, whose end barrier
     then reaches the host. Metal reads Shared memory when the command buffer executes; every member
@@ -3208,7 +3210,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     by the upload that leads the next submission using it, in the order submissions go to the
     device's one `VkQueue`: a command buffer of another queue that passes a group held takes the
     copy ahead of that group. That upload makes none for a command buffer whose first use of the
-    texture is a render pass that writes it whole, as above, but where a later submission carries
+    texture is a render pass or a blit that writes it whole, as above, but where a later submission
+    carries
     the command buffer's last segment. A capture over its range settles that copy only for the
     command buffers committed at or after the capture; one committed before it takes its own. Both copy
     from the device copy. Back, where device work

@@ -583,7 +583,7 @@ pub(crate) struct Gpu {
     /// (`crate::texture::TexelRows`), so a texture bound for a dispatch is marked at the dispatch that
     /// uses its image ([`Building::imaged_managed`]); a texture that has no rows, at its
     /// binding, as every other command's is.
-    /// Each with whether the first of those commands is a render pass whose load writes it whole
+    /// Each with whether the first of those commands is a render pass or a blit that writes it whole
     /// ([`Building::cleared_managed`]).
     pub(crate) managed_imaged: Vec<(Arc<TextureInner>, bool)>,
     /// It has nothing for the GPU ([`is_empty`](Self::is_empty)) and took a Managed buffer's
@@ -3186,9 +3186,10 @@ impl Building {
         self.uses_managed(texture, false);
     }
 
-    /// [`imaged_managed`](Self::imaged_managed) of a render pass whose load writes the texture's
-    /// one level and slice whole, ahead of the pass's other marks of it: where no command of the
-    /// command buffer used it before, the copy in owed is not made, as the load overwrites it.
+    /// [`imaged_managed`](Self::imaged_managed) of a render pass whose load, or a blit whose copy,
+    /// writes the texture's one level and slice whole, ahead of its other marks of it: where no
+    /// command of the command buffer used it before, the copy in owed is not made, as the write
+    /// overwrites it.
     pub(crate) fn cleared_managed(&mut self, texture: &impl TextureObject) {
         self.uses_managed(texture, true);
     }

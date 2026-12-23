@@ -312,9 +312,17 @@ impl BlitCommandEncoder {
             let pixel_format = sides.0.descriptor.pixel_format;
             return Err(Error::Unsupported(Gap::OverlappingCopy { pixel_format }));
         }
+        // Within one texture the copy reads what it holds, so it owes its copy in.
+        let into = match same {
+            true => Reached::Texture(destination.object()),
+            false => destination.copied_into(&copy.to, copy.aspect),
+        };
         // The copy's segment marks what it does, in a new one past a signal.
         building.open_segment()?;
         building.keep_texture(source);
+        if matches!(into, Reached::Whole(_)) {
+            building.cleared_managed(destination);
+        }
         building.keep_texture(destination);
         building.wrote_texture_managed(destination);
         // A heap texture it writes that an alias's write left stale moves from undefined first
@@ -330,7 +338,7 @@ impl BlitCommandEncoder {
         }
         let overs = [
             (Reached::Texture(source.object()), Access::Read),
-            (Reached::Texture(destination.object()), Access::ReadWrite),
+            (into, Access::ReadWrite),
         ];
         building.overs_before(overs, false)?;
         let command = building.ordered_command()?;
@@ -885,9 +893,17 @@ impl BlitCommandEncoder {
     ) -> Result<(), Error> {
         let (core, building) = self.parts();
         let vk_buffer = buffer.device_range().0;
+        // One copy into the texture may write it whole; a synchronize's go into the buffer.
+        let reached = match copies {
+            [copy] if into_image => texture.copied_into(&copy.placed, copy.unit.aspect),
+            _ => Reached::Texture(texture.object()),
+        };
         // The copies' segment marks what they do and takes the copies back owed to them, in a new
         // one past a signal.
         building.open_segment()?;
+        if matches!(reached, Reached::Whole(_)) {
+            building.cleared_managed(texture);
+        }
         building.keep_texture(texture);
         building.keep(buffer);
         // The device copy's textures' copies back go first; a copy into the buffer owes them
@@ -916,11 +932,11 @@ impl BlitCommandEncoder {
         }
         let overs = match into_image {
             true => [
-                (Reached::Texture(texture.object()), Access::ReadWrite),
+                (reached, Access::ReadWrite),
                 (Reached::Buffer(buffer.span()), Access::Read),
             ],
             false => [
-                (Reached::Texture(texture.object()), Access::Read),
+                (reached, Access::Read),
                 (Reached::Buffer(buffer.span()), Access::ReadWrite),
             ],
         };

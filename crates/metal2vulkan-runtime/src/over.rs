@@ -148,10 +148,12 @@ pub(crate) enum Reached<'a> {
     /// use of it in the segment is such a draw's ([`OverCopy`]'s `draw_rows`).
     Rows(&'a Arc<TextureInner>),
     /// A texture a render pass's load writes whole before anything reads it (`Clear` or
-    /// `DontCare` over its level, the one level and slice of a texture over a buffer): as
-    /// `Texture`, but that one in an image of its own takes no copy in, its image's bytes
-    /// overwritten, and its first use in a segment leans on no leading copy. Its second plane, if
-    /// it has one, is `Whole` as well.
+    /// `DontCare` over its level, the one level and slice of a texture over a buffer), or a blit
+    /// from another texture or a buffer does (`TextureObject::copied_into`): as `Texture`, but
+    /// that one in an image of its own takes no copy in, its image's bytes overwritten, and its
+    /// first use in a segment leans on no leading copy. Its second plane, if it has one, is
+    /// `Whole` as well, so a blit, which writes the first alone, never reaches a texture of two
+    /// planes so.
     Whole(&'a Arc<TextureInner>),
     /// A buffer, by the bytes of memory it lies in
     /// ([`BufferObject::span`](crate::buffer::BufferObject::span)).

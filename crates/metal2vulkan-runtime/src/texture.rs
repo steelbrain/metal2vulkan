@@ -55,7 +55,7 @@ use crate::handed::Aliases;
 use crate::hazard::{Access, HeapId};
 use crate::host_bytes::HostBytes;
 use crate::memory::{self, Block, BlockId, MemoryClass, Own};
-use crate::over::Span;
+use crate::over::{Reached, Span};
 use crate::places::Place;
 use crate::reaper::{Free, Job};
 use crate::shadow::{self, Area};
@@ -10376,6 +10376,18 @@ pub(crate) trait TextureObject {
         aspect: vk::ImageAspectFlags,
     ) -> vk::ImageMemoryBarrier2<'static> {
         TextureInner::away_into(self.object(), placed, aspect)
+    }
+
+    /// How a copy of `aspect` into `placed`, from another texture or a buffer, reaches the
+    /// texture, as the copies over buffers read it (`crate::over`): whole where it writes every
+    /// texel (`TextureInner::writes_whole`), but not a texture of two planes, whose second plane
+    /// the copy leaves as it is.
+    fn copied_into(&self, placed: &Placed, aspect: vk::ImageAspectFlags) -> Reached<'_> {
+        let object = self.object();
+        match object.writes_whole(placed, aspect) && object.plane_texture().is_none() {
+            true => Reached::Whole(object),
+            false => Reached::Texture(object),
+        }
     }
 
     /// The barrier that moves `placed` back home from the copy layout of the transfer `layout`
