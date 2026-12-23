@@ -15,7 +15,7 @@ use crate::budget::{Budget, Meter};
 use crate::intrinsics::{AirIntrinsic, FunctionTable};
 use crate::ir::build::{FunctionBuilder, ModuleBuilder};
 use crate::ir::print::print;
-use crate::ir::{AddrSpace, Align, BinOp, Call, CastOp, Const, FastMath, IntPredicate, TailKind};
+use crate::ir::{AddrSpace, Align, BinOp, CastOp, Const, FastMath, IntPredicate};
 use crate::ir::{BlockId, InstId, Value};
 
 fn meter() -> Meter {
@@ -103,27 +103,11 @@ fn kernel(func: FuncId, params: Vec<ParamBinding>) -> EntryPoint {
 }
 
 fn call(f: &mut FunctionBuilder<'_>, ty: TypeId, callee: Callee, args: &[Value]) -> Value {
-    f.push(
-        ty,
-        InstKind::Call(Box::new(Call {
-            callee,
-            args: args.into(),
-            fmf: FastMath::NONE,
-            tail: TailKind::None,
-            attrs: None,
-            range: None,
-        })),
-    )
+    f.push(ty, InstKind::call(callee, args))
 }
 
 fn store(f: &mut FunctionBuilder<'_>, val: Value, ptr: Value) {
-    f.push_void(InstKind::Store {
-        val,
-        ptr,
-        align: Align::from_bytes(4),
-        volatile: false,
-        atomic: None,
-    });
+    f.push_void(InstKind::store(val, ptr, Align::from_bytes(4)));
 }
 
 fn arg(i: u32) -> Value {
@@ -612,17 +596,7 @@ fn phi_kernel(dead: bool) -> (Module, AirAbi) {
     );
     k.cond_br(c, other, join);
     k.switch_to(other);
-    let loaded = k.push(
-        thread,
-        InstKind::Load {
-            ptr: arg(0),
-            align: Align::from_bytes(8),
-            volatile: false,
-            atomic: None,
-            range: None,
-            speculative: false,
-        },
-    );
+    let loaded = k.push(thread, InstKind::load(arg(0), Align::from_bytes(8)));
     k.br(join);
     k.switch_to(join);
     let p = k.push(
@@ -721,15 +695,7 @@ fn pointer_candidates() -> LinkedModule {
             b: Value::Const(null),
         },
     );
-    let v = f.push(
-        i32t,
-        InstKind::Select {
-            c,
-            t: one,
-            f: two,
-            fmf: FastMath::NONE,
-        },
-    );
+    let v = f.push(i32t, InstKind::select(c, one, two));
     f.ret(Some(v));
     let is_set = f.finish();
     let mut f = m.define("inc", ity);
@@ -965,15 +931,7 @@ fn odd(k: &mut FunctionBuilder<'_>, tid: Value) -> Value {
 
 fn select(k: &mut FunctionBuilder<'_>, c: Value, t: Value, f: Value) -> Value {
     let thread = k.module().ptr(AddrSpace::Thread);
-    k.push(
-        thread,
-        InstKind::Select {
-            c,
-            t,
-            f,
-            fmf: FastMath::NONE,
-        },
-    )
+    k.push(thread, InstKind::select(c, t, f))
 }
 
 /// `kernel k(device i32* out, i32 tid)` with `body` computing `*out`.
@@ -1074,17 +1032,7 @@ fn a_function_pointer_kept_in_a_thread_s_memory_is_its_word() {
             },
         );
         let slot = at(k, wide);
-        let fp = k.push(
-            thread,
-            InstKind::Load {
-                ptr: slot,
-                align: Align::from_bytes(8),
-                volatile: false,
-                atomic: None,
-                range: None,
-                speculative: false,
-            },
-        );
+        let fp = k.push(thread, InstKind::load(slot, Align::from_bytes(8)));
         call_through(k, fp, arg(1))
     });
     let e = specialize(module, &abi, &request(), &mut meter()).unwrap_or_else(|e| panic!("{e}"));
@@ -1201,17 +1149,7 @@ fn a_loaded_pointer_no_function_can_answer_is_a_dynamic_call() {
             },
         );
         store(k, null, slot);
-        let fp = k.push(
-            thread,
-            InstKind::Load {
-                ptr: slot,
-                align: Align::from_bytes(8),
-                volatile: false,
-                atomic: None,
-                range: None,
-                speculative: false,
-            },
-        );
+        let fp = k.push(thread, InstKind::load(slot, Align::from_bytes(8)));
         call_through(k, fp, arg(1))
     });
     let u = refusal(specialize(module, &abi, &request(), &mut meter()));
@@ -1235,17 +1173,7 @@ fn constant_chosen_kernel() -> (Module, AirAbi, GlobalId) {
     let kty = m.fn_ty(void, &[dev, i32t]);
     let mut k = m.define("k", kty);
     let (then, exit) = (k.block(), k.block());
-    let v = k.push(
-        i32t,
-        InstKind::Load {
-            ptr: mode_addr,
-            align: Align::from_bytes(4),
-            volatile: false,
-            atomic: None,
-            range: None,
-            speculative: false,
-        },
-    );
+    let v = k.push(i32t, InstKind::load(mode_addr, Align::from_bytes(4)));
     let is = k.push(
         i1,
         InstKind::ICmp {
@@ -1493,19 +1421,8 @@ fn argument_buffer_kernel(how: TableUse) -> (Module, AirAbi) {
     let null = Value::Const(m.constant(dev, Const::Null));
     let kty = m.fn_ty(void, &[dev, dev, i32t]);
     let mut k = m.define("k", kty);
-    let load = |k: &mut FunctionBuilder<'_>, ptr| {
-        k.push(
-            dev,
-            InstKind::Load {
-                ptr,
-                align: Align::from_bytes(8),
-                volatile: false,
-                atomic: None,
-                range: None,
-                speculative: false,
-            },
-        )
-    };
+    let load =
+        |k: &mut FunctionBuilder<'_>, ptr| k.push(dev, InstKind::load(ptr, Align::from_bytes(8)));
     let done = k.block();
     if how == (TableUse::Escaped { dead: true }) {
         let then = k.block();
@@ -1539,15 +1456,7 @@ fn argument_buffer_kernel(how: TableUse) -> (Module, AirAbi) {
                     b: zero,
                 },
             );
-            k.push(
-                dev,
-                InstKind::Select {
-                    c,
-                    t: other,
-                    f: t,
-                    fmf: FastMath::NONE,
-                },
-            )
+            k.push(dev, InstKind::select(c, other, t))
         }
     };
     let size_of = |k: &mut FunctionBuilder<'_>, table| {
@@ -1867,17 +1776,7 @@ fn returned_table_kernel(looped: bool) -> (Module, AirAbi) {
     );
     let pick_ty = m.fn_ty(ty, &[dev, i32t]);
     let mut f = m.define("pick", pick_ty);
-    let t = f.push(
-        dev,
-        InstKind::Load {
-            ptr: arg(0),
-            align: Align::from_bytes(8),
-            volatile: false,
-            atomic: None,
-            range: None,
-            speculative: false,
-        },
-    );
+    let t = f.push(dev, InstKind::load(arg(0), Align::from_bytes(8)));
     let v = held(&mut f, ty, t, arg(1));
     f.ret(Some(v));
     let pick = f.finish();
@@ -1928,15 +1827,7 @@ fn returned_table_kernel(looped: bool) -> (Module, AirAbi) {
     } else {
         let second = call(&mut k, ty, Callee::Direct(pick), &[next, arg(2)]);
         let c = odd(&mut k, arg(2));
-        k.push(
-            ty,
-            InstKind::Select {
-                c,
-                t: first,
-                f: second,
-                fmf: FastMath::NONE,
-            },
-        )
+        k.push(ty, InstKind::select(c, first, second))
     };
     let s = member(&mut k, inner, v, &[0]);
     let t = member(&mut k, dev, s, &[0]);
@@ -2068,27 +1959,9 @@ fn a_default_constructed_table_is_the_null_table() {
     let mut k = m.define("k", kty);
     let op = AirIntrinsic::FunctionTable(FunctionTable::NullVisible);
     let none = call(&mut k, dev, Callee::Air { decl: make, op }, &[]);
-    let t = k.push(
-        dev,
-        InstKind::Load {
-            ptr: arg(1),
-            align: Align::from_bytes(8),
-            volatile: false,
-            atomic: None,
-            range: None,
-            speculative: false,
-        },
-    );
+    let t = k.push(dev, InstKind::load(arg(1), Align::from_bytes(8)));
     let c = odd(&mut k, arg(2));
-    let t = k.push(
-        dev,
-        InstKind::Select {
-            c,
-            t,
-            f: none,
-            fmf: FastMath::NONE,
-        },
-    );
+    let t = k.push(dev, InstKind::select(c, t, none));
     let test = |k: &mut FunctionBuilder<'_>, table| {
         let op = AirIntrinsic::FunctionTable(FunctionTable::IsNull);
         let b = call(k, i1, Callee::Air { decl: is_null, op }, &[table]);

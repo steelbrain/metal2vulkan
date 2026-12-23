@@ -28,9 +28,8 @@
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::ir::{
-    Arena, ArgIdx, Block, BlockId, Body, Call, Callee, CastOp, Const, ConstTable, Constant,
-    FastMath, FuncId, Function, Inst, InstId, InstKind, Sym, TailKind, Type, TypeId, TypeTable,
-    Value,
+    Arena, ArgIdx, Block, BlockId, Body, Callee, CastOp, Const, ConstTable, Constant, FuncId,
+    Function, Inst, InstId, InstKind, Sym, Type, TypeId, TypeTable, Value,
 };
 
 use super::rewrite::invariant;
@@ -188,15 +187,8 @@ pub(super) fn adapter(
         };
         args.push(value);
     }
-    let call = Call {
-        callee: Callee::Direct(def),
-        args: args.into_boxed_slice(),
-        fmf: FastMath::NONE,
-        tail: TailKind::None,
-        attrs: None,
-        range: None,
-    };
-    let result = body.push(plan.got_ret, InstKind::Call(Box::new(call)), m)?;
+    let call = InstKind::call(Callee::Direct(def), args);
+    let result = body.push(plan.got_ret, call, m)?;
     let ret = match plan.returned {
         Returned::Dropped => None,
         Returned::Zero => Some(body.zero(plan.want_ret, m)?),

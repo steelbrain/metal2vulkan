@@ -581,6 +581,55 @@ impl InstKind {
         }
     }
 
+    /// `a op b`, without flags.
+    pub fn bin(op: BinOp, a: Value, b: Value) -> InstKind {
+        InstKind::BinOp {
+            op,
+            flags: IntFlags::NONE,
+            fmf: FastMath::NONE,
+            a,
+            b,
+        }
+    }
+
+    /// `c ? t : f`, without flags.
+    pub fn select(c: Value, t: Value, f: Value) -> InstKind {
+        InstKind::Select {
+            c,
+            t,
+            f,
+            fmf: FastMath::NONE,
+        }
+    }
+
+    /// A plain load from `ptr`: not volatile, not atomic, and without a range.
+    pub fn load(ptr: Value, align: Option<Align>) -> InstKind {
+        InstKind::Load {
+            ptr,
+            align,
+            volatile: false,
+            atomic: None,
+            range: None,
+            speculative: false,
+        }
+    }
+
+    /// A plain store of `val` to `ptr`: not volatile and not atomic.
+    pub fn store(val: Value, ptr: Value, align: Option<Align>) -> InstKind {
+        InstKind::Store {
+            val,
+            ptr,
+            align,
+            volatile: false,
+            atomic: None,
+        }
+    }
+
+    /// [`Call::plain`].
+    pub fn call(callee: Callee, args: impl Into<Box<[Value]>>) -> InstKind {
+        InstKind::Call(Box::new(Call::plain(callee, args)))
+    }
+
     /// Replace each value operand by what `f` makes of it, in the order of
     /// [`InstKind::for_each_value`]. The first error ends the walk.
     pub fn try_map_values<E>(
@@ -668,6 +717,18 @@ pub struct Call {
 }
 
 impl Call {
+    /// A call of `callee` with `args`, without flags, a marker, attributes or a range.
+    pub fn plain(callee: Callee, args: impl Into<Box<[Value]>>) -> Call {
+        Call {
+            callee,
+            args: args.into(),
+            fmf: FastMath::NONE,
+            tail: TailKind::None,
+            attrs: None,
+            range: None,
+        }
+    }
+
     /// The heap bytes the call holds beyond its own box: its arguments, its boxed attributes with
     /// their lists, and its range. Every field is named, so a new one must be counted or shown to
     /// be held inline (`no_heap`).

@@ -52,14 +52,7 @@ fn draw(f: &mut FunctionBuilder<'_>, cmd: Value) {
 }
 
 pub(super) fn void_call(f: &mut FunctionBuilder<'_>, callee: Callee, args: &[Value]) {
-    f.push_void(InstKind::Call(Box::new(Call {
-        callee,
-        args: args.into(),
-        fmf: FastMath::NONE,
-        tail: TailKind::None,
-        attrs: None,
-        range: None,
-    })));
+    f.push_void(InstKind::call(callee, args));
 }
 
 /// The pointer at byte 16 of `data`, a member no layout of the entry describes.

@@ -62,7 +62,7 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::graph::Cfg;
 use crate::intrinsics::{AirIntrinsic, GroupOp, GroupScope, Math, MathFn, TexOp};
-use crate::ir::{AddrSpace, BinOp, BlockId, Body, Callee, FastMath, Idx, InstId, InstKind};
+use crate::ir::{AddrSpace, BinOp, BlockId, Body, Callee, Idx, InstId, InstKind};
 use crate::ir::{ConstTable, TypeId, TypeTable, Value};
 use crate::ir::{Param, Type};
 
@@ -763,26 +763,10 @@ fn flatten(
                 false => (*v0, *v1),
             };
             if let Some(ty) = value_ty(*v0) {
-                edit.rewrite.insert(
-                    s,
-                    InstKind::Select {
-                        c,
-                        t,
-                        f,
-                        fmf: FastMath::NONE,
-                    },
-                );
+                edit.rewrite.insert(s, InstKind::select(c, t, f));
                 edit.retype.insert(s, ty);
-                edit.rewrite.insert(
-                    h,
-                    InstKind::Store {
-                        val: Value::Inst(s),
-                        ptr: *ptr,
-                        align: *align,
-                        volatile: false,
-                        atomic: None,
-                    },
-                );
+                edit.rewrite
+                    .insert(h, InstKind::store(Value::Inst(s), *ptr, *align));
                 edit.moved.insert(h, fold.join);
             }
         }

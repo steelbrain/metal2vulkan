@@ -135,17 +135,7 @@ fn icmp(fb: &mut FunctionBuilder<'_>, t: &Types, pred: IntPredicate, a: Value, b
 }
 
 fn load(fb: &mut FunctionBuilder<'_>, ty: TypeId, ptr: Value) -> Value {
-    fb.push(
-        ty,
-        InstKind::Load {
-            ptr,
-            align: Align::from_bytes(4),
-            volatile: false,
-            atomic: None,
-            range: None,
-            speculative: false,
-        },
-    )
+    fb.push(ty, InstKind::load(ptr, Align::from_bytes(4)))
 }
 
 /// `if (c) { then } join; ret`, with `c` computed in the entry by `cond`.

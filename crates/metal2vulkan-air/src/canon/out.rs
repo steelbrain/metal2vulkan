@@ -7,9 +7,8 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{self, AirIntrinsic, Bound, DeclClass};
 use crate::ir::{
-    AddrSpace, Align, BinOp, BlockId, Body, Call, Callee, CastOp, Const, Constant, FastMath,
-    FuncId, Function, Idx, Inst, InstId, InstKind, IntFlags, IntPredicate, ModuleParts, Sym,
-    TailKind, Type, TypeId, Value,
+    AddrSpace, Align, BinOp, BlockId, Body, Callee, CastOp, Const, Constant, FastMath, FuncId,
+    Function, Idx, Inst, InstId, InstKind, IntPredicate, ModuleParts, Sym, Type, TypeId, Value,
 };
 
 use super::devirt::declare;
@@ -158,13 +157,7 @@ impl<'p> Out<'p> {
         b: Value,
         m: &mut Meter,
     ) -> Result<Value, Error> {
-        let kind = InstKind::BinOp {
-            op,
-            flags: IntFlags::NONE,
-            fmf: FastMath::NONE,
-            a,
-            b,
-        };
+        let kind = InstKind::bin(op, a, b);
         self.push(ty, kind, m)
     }
 
@@ -199,12 +192,7 @@ impl<'p> Out<'p> {
         f: Value,
         m: &mut Meter,
     ) -> Result<Value, Error> {
-        let kind = InstKind::Select {
-            c,
-            t,
-            f,
-            fmf: FastMath::NONE,
-        };
+        let kind = InstKind::select(c, t, f);
         self.push(ty, kind, m)
     }
 
@@ -261,14 +249,7 @@ impl<'p> Out<'p> {
         align: u64,
         m: &mut Meter,
     ) -> Result<Value, Error> {
-        let kind = InstKind::Load {
-            ptr,
-            align: Align::from_bytes(align),
-            volatile: false,
-            atomic: None,
-            range: None,
-            speculative: false,
-        };
+        let kind = InstKind::load(ptr, Align::from_bytes(align));
         self.push(ty, kind, m)
     }
 
@@ -279,13 +260,7 @@ impl<'p> Out<'p> {
         align: u64,
         m: &mut Meter,
     ) -> Result<(), Error> {
-        let kind = InstKind::Store {
-            val,
-            ptr,
-            align: Align::from_bytes(align),
-            volatile: false,
-            atomic: None,
-        };
+        let kind = InstKind::store(val, ptr, Align::from_bytes(align));
         self.push_void(kind, m)?;
         Ok(())
     }
@@ -389,15 +364,8 @@ impl<'p> Out<'p> {
         args: &[Value],
         m: &mut Meter,
     ) -> Result<Value, Error> {
-        let call = Call {
-            callee,
-            args: args.into(),
-            fmf: FastMath::NONE,
-            tail: TailKind::None,
-            attrs: None,
-            range: None,
-        };
-        self.push(ret, InstKind::Call(Box::new(call)), m)
+        let call = InstKind::call(callee, args);
+        self.push(ret, call, m)
     }
 
     // ---- Control ----

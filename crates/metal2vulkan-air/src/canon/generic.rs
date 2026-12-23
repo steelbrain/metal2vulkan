@@ -48,7 +48,7 @@
 use crate::budget::Meter;
 use crate::error::{DiagName, Error, Feature, GenericPointer, Location, Unsupported};
 use crate::intrinsics::AirIntrinsic;
-use crate::ir::{AddrSpace, Body, Callee, CastOp, Const, ConstExpr, ConstId, Constant, FastMath};
+use crate::ir::{AddrSpace, Body, Callee, CastOp, Const, ConstExpr, ConstId, Constant};
 use crate::ir::{FuncId, Idx, InstId, InstKind, IntPredicate, ModuleParts, Type, TypeId, Value};
 
 use super::rewrite::{apply, entry_params, filled, invariant, scoped, BodyEdit};
@@ -581,15 +581,8 @@ fn rewrite(
                     }
                     (Space::One(s), NotNull::When { c, t: false }) if s == q.space && nullable => {
                         let (t, f) = (boolean(parts, false, m)?, boolean(parts, true, m)?);
-                        edit.rewrite.insert(
-                            i,
-                            InstKind::Select {
-                                c,
-                                t: Value::Const(t),
-                                f: Value::Const(f),
-                                fmf: FastMath::NONE,
-                            },
-                        );
+                        edit.rewrite
+                            .insert(i, InstKind::select(c, Value::Const(t), Value::Const(f)));
                     }
                     (Space::One(s), _) if s == q.space && nullable => {
                         let null = Value::Const(retyped_null(parts, &mut interned, s, m)?);

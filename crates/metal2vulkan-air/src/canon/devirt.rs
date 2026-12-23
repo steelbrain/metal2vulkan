@@ -51,9 +51,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use crate::budget::Meter;
 use crate::error::{DiagName, Error, Feature, MissingInput, Unsupported};
 use crate::intrinsics::{AirIntrinsic, FunctionTable};
-use crate::ir::TailKind;
 use crate::ir::{AddrSpace, Align, BlockId, Body, Call, Callee, CastOp, Const};
-use crate::ir::{BinOp, IntFlags, IntPredicate, ModuleParts, Type, TypeId, Users, Value};
+use crate::ir::{BinOp, IntPredicate, ModuleParts, Type, TypeId, Users, Value};
 use crate::ir::{ConstExpr, ConstId, GlobalId};
 use crate::ir::{Constant, FastMath, FuncId, Function, Idx, Inst, InstId, InstKind};
 
@@ -1958,31 +1957,21 @@ impl Emit<'_> {
     fn table_word(&mut self, id: Value, k: Value, m: &mut Meter) -> Result<Value, Error> {
         if id == Value::Const(self.words.zero64) {
             let zero = Value::Const(self.words.zero);
-            let kind = InstKind::BinOp {
-                op: BinOp::Add,
-                a: zero,
-                b: zero,
-                flags: IntFlags::NONE,
-                fmf: FastMath::NONE,
-            };
+            let kind = InstKind::bin(BinOp::Add, zero, zero);
             return self.out.push(self.words.i32t, kind, m);
         }
         let decl = self
             .a
             .word
             .ok_or_else(|| invariant("a table read by its id without its declaration"))?;
-        let call = Call {
-            callee: Callee::Air {
+        let call = InstKind::call(
+            Callee::Air {
                 decl,
                 op: AirIntrinsic::FunctionTable(FunctionTable::Word),
             },
-            args: Box::new([id, k]),
-            fmf: FastMath::NONE,
-            tail: TailKind::None,
-            attrs: None,
-            range: None,
-        };
-        self.out.push(self.words.i32t, InstKind::Call(Box::new(call)), m)
+            [id, k],
+        );
+        self.out.push(self.words.i32t, call, m)
     }
 
     fn first(&self, b: BlockId) -> Result<BlockId, Error> {
@@ -2063,24 +2052,10 @@ fn emit(
                 .insts
                 .get(i)
                 .ok_or_else(|| invariant("instruction out of range"))?;
-            let load = |ptr: Value| InstKind::Load {
-                ptr,
-                align,
-                volatile: false,
-                atomic: None,
-                range: None,
-                speculative: false,
-            };
+            let load = |ptr: Value| InstKind::load(ptr, align);
             for &decl in a.escapes.markers.get(&i).into_iter().flatten() {
-                let marker = Call {
-                    callee: Callee::Direct(decl),
-                    args: Box::new([]),
-                    fmf: FastMath::NONE,
-                    tail: TailKind::None,
-                    attrs: None,
-                    range: None,
-                };
-                e.out.push(void, InstKind::Call(Box::new(marker)), m)?;
+                let marker = InstKind::call(Callee::Direct(decl), []);
+                e.out.push(void, marker, m)?;
             }
             match a.plans.get(&i).copied() {
                 None => {
@@ -2126,13 +2101,11 @@ fn emit(
                     index,
                 }) => {
                     let id = e.id(parts, table)?;
-                    let k = InstKind::BinOp {
-                        op: BinOp::Add,
-                        flags: IntFlags::NONE,
-                        fmf: FastMath::NONE,
-                        a: e.map(index)?,
-                        b: Value::Const(e.words.first_entry32),
-                    };
+                    let k = InstKind::bin(
+                        BinOp::Add,
+                        e.map(index)?,
+                        Value::Const(e.words.first_entry32),
+                    );
                     let k = e.out.push(e.words.i32t, k, m)?;
                     e.table_word(id, k, m)?;
                 }
@@ -2140,14 +2113,7 @@ fn emit(
                     let InstKind::Load { ptr, align, .. } = inst.kind else {
                         return Err(invariant("a table load that is no load"));
                     };
-                    let kind = InstKind::Load {
-                        ptr: e.plain(ptr)?,
-                        align,
-                        volatile: false,
-                        atomic: None,
-                        range: None,
-                        speculative: false,
-                    };
+                    let kind = InstKind::load(e.plain(ptr)?, align);
                     e.out.push(e.words.i64t, kind, m)?;
                 }
                 Some(Plan::IdRetype) => {
@@ -2162,14 +2128,7 @@ fn emit(
                     let InstKind::Load { ptr, align, .. } = inst.kind else {
                         return Err(invariant("a function pointer's load that is no load"));
                     };
-                    let kind = InstKind::Load {
-                        ptr: e.plain(ptr)?,
-                        align,
-                        volatile: false,
-                        atomic: None,
-                        range: None,
-                        speculative: false,
-                    };
+                    let kind = InstKind::load(e.plain(ptr)?, align);
                     let wide = e.out.push(e.words.i64t, kind, m)?;
                     let cast = InstKind::Cast {
                         op: CastOp::Trunc,
@@ -2259,13 +2218,7 @@ fn emit(
                         v: e.map(index)?,
                     };
                     let wide = e.out.push(e.words.i64t, wide, m)?;
-                    let word = InstKind::BinOp {
-                        op: BinOp::Add,
-                        flags: IntFlags::NONE,
-                        fmf: FastMath::NONE,
-                        a: wide,
-                        b: Value::Const(e.words.first_entry),
-                    };
+                    let word = InstKind::bin(BinOp::Add, wide, Value::Const(e.words.first_entry));
                     let word = e.out.push(e.words.i64t, word, m)?;
                     let gep = InstKind::Gep {
                         src_ty: e.words.i32t,
@@ -2292,15 +2245,8 @@ fn emit(
                     let Callee::Indirect { callee, .. } = call.callee else {
                         return Err(invariant("a settled call that is not indirect"));
                     };
-                    let kind = Call {
-                        callee: Callee::Direct(decl),
-                        args: Box::new([e.map(callee)?]),
-                        fmf: FastMath::NONE,
-                        tail: TailKind::None,
-                        attrs: None,
-                        range: None,
-                    };
-                    e.out.push(inst.ty, InstKind::Call(Box::new(kind)), m)?;
+                    let kind = InstKind::call(Callee::Direct(decl), [e.map(callee)?]);
+                    e.out.push(inst.ty, kind, m)?;
                 }
                 Some(Plan::Site(s)) => {
                     let InstKind::Call(call) = &inst.kind else {

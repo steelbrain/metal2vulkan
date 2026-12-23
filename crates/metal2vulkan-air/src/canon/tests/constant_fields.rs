@@ -117,15 +117,7 @@ fn configured(
             b: zero8,
         },
     );
-    let p = f.push(
-        cptr,
-        InstKind::Select {
-            c: gc,
-            t: arg(1),
-            f: cfg_addr,
-            fmf: FastMath::NONE,
-        },
-    );
+    let p = f.push(cptr, InstKind::select(gc, arg(1), cfg_addr));
     let flag_at = f.push(
         cptr,
         InstKind::Gep {

@@ -2,18 +2,12 @@
 
 use super::*;
 use crate::canon::rewrite::{expand, Becomes, Renamed};
-use crate::ir::{Block, ConstId, Inst, IntFlags};
+use crate::ir::{Block, ConstId, Inst};
 
 /// `br b1`; `b1: %1 = phi i32 [%a0, b0], [%3, b1]; %2 = mul %1, %1; %3 = add %2, %1; br b1`.
 fn looped(i32t: TypeId, void: TypeId, m: &mut Meter) -> Body {
     let v = |i| Value::Inst(InstId::new(i));
-    let bin = |op, a, b| InstKind::BinOp {
-        op,
-        flags: IntFlags::NONE,
-        fmf: FastMath::NONE,
-        a,
-        b,
-    };
+    let bin = InstKind::bin;
     let (enter, again) = (BlockId::new(0), BlockId::new(1));
     let br = InstKind::Br {
         dest: again,
@@ -58,13 +52,7 @@ fn expanded(said: u64, sum: Option<Becomes>) -> Result<Body, Error> {
         };
         let mut x = renamed.value(a)?;
         for _ in 0..3 {
-            let kind = InstKind::BinOp {
-                op: BinOp::Add,
-                flags: IntFlags::NONE,
-                fmf: FastMath::NONE,
-                a: x,
-                b: x,
-            };
+            let kind = InstKind::bin(BinOp::Add, x, x);
             x = Value::Inst(out.push_inst(Inst { ty: inst.ty, kind }, m)?);
         }
         Ok(true)

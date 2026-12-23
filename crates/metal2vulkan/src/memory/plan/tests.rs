@@ -163,27 +163,11 @@ fn align(n: u64) -> Option<Align> {
 }
 
 fn load(fb: &mut FunctionBuilder<'_>, ty: TypeId, ptr: Value) -> Value {
-    fb.push(
-        ty,
-        InstKind::Load {
-            ptr,
-            align: align(4),
-            volatile: false,
-            atomic: None,
-            range: None,
-            speculative: false,
-        },
-    )
+    fb.push(ty, InstKind::load(ptr, align(4)))
 }
 
 fn store(fb: &mut FunctionBuilder<'_>, val: Value, ptr: Value) {
-    fb.push_void(InstKind::Store {
-        val,
-        ptr,
-        align: align(4),
-        volatile: false,
-        atomic: None,
-    });
+    fb.push_void(InstKind::store(val, ptr, align(4)));
 }
 
 fn gep(fb: &mut FunctionBuilder<'_>, src_ty: TypeId, base: Value, indices: &[Value]) -> Value {
@@ -343,15 +327,7 @@ fn a_select_of_two_parameters_has_both_roots() {
         let i32t = fb.module().int(32);
         let ptr = fb.module().ptr(AddrSpace::Device);
         let c = fb.module().const_int(i1, 1);
-        sel = fb.push(
-            ptr,
-            InstKind::Select {
-                c,
-                t: fb.arg(0),
-                f: fb.arg(1),
-                fmf: FastMath::NONE,
-            },
-        );
+        sel = fb.push(ptr, InstKind::select(c, fb.arg(0), fb.arg(1)));
         let _ = load(fb, i32t, sel);
         fb.ret(None);
     });
@@ -544,15 +520,7 @@ fn typed_allocas_and_the_private_arena() {
         store(fb, iv, punned);
         let _ = load(fb, f, punned);
         let c = fb.module().const_int(i1, 0);
-        let s = fb.push(
-            p0,
-            InstKind::Select {
-                c,
-                t: m1,
-                f: m2,
-                fmf: FastMath::NONE,
-            },
-        );
+        let s = fb.push(p0, InstKind::select(c, m1, m2));
         let _ = load(fb, i32t, s);
         ptrs.extend([typed, punned, m1, m2, s, ati]);
         fb.ret(None);
@@ -630,15 +598,7 @@ fn a_gep_into_an_array_field_is_bounded_to_the_array() {
         let _ = load(fb, f, device);
         let c = fb.module().const_int(i1, 0);
         let null = Value::Const(fb.module().constant(p0, Const::Null));
-        let maybe = fb.push(
-            p0,
-            InstKind::Select {
-                c,
-                t: a,
-                f: null,
-                fmf: FastMath::NONE,
-            },
-        );
+        let maybe = fb.push(p0, InstKind::select(c, a, null));
         let nullable = gep(fb, st, maybe, &[z, one32, i]);
         let _ = load(fb, f, nullable);
         ptrs.extend([bounded, flat, fed, after, lane, device, nullable]);
@@ -695,15 +655,7 @@ fn a_private_pointer_that_may_be_null_keeps_the_arena_s_first_word() {
         );
         let null = fb.module().constant(p0, Const::Null);
         let c = fb.module().const_int(i1, 0);
-        let s = fb.push(
-            p0,
-            InstKind::Select {
-                c,
-                t: a,
-                f: Value::Const(null),
-                fmf: FastMath::NONE,
-            },
-        );
+        let s = fb.push(p0, InstKind::select(c, a, Value::Const(null)));
         let _ = load(fb, i32t, s);
         ptrs.extend([a, s]);
         fb.ret(None);
@@ -924,15 +876,7 @@ fn threadgroup_globals_lie_in_the_reverse_of_their_last_references() {
             }
             if merged {
                 let c = fb.module().const_int(i1, 1);
-                let sel = fb.push(
-                    ptr,
-                    InstKind::Select {
-                        c,
-                        t: addr[0],
-                        f: addr[1],
-                        fmf: FastMath::NONE,
-                    },
-                );
+                let sel = fb.push(ptr, InstKind::select(c, addr[0], addr[1]));
                 let _ = load(fb, i32t, sel);
             }
             fb.ret(None);
@@ -1253,15 +1197,7 @@ fn merged_textures_are_one_handle_over_both_candidates() {
         let i1 = fb.module().int(1);
         let ptr = fb.module().ptr(AddrSpace::Device);
         let c = fb.module().const_int(i1, 1);
-        sel = fb.push(
-            ptr,
-            InstKind::Select {
-                c,
-                t: fb.arg(0),
-                f: fb.arg(1),
-                fmf: FastMath::NONE,
-            },
-        );
+        sel = fb.push(ptr, InstKind::select(c, fb.arg(0), fb.arg(1)));
         let _ = fb.push(ptr, InstKind::Freeze(sel));
         fb.ret(None);
     });
@@ -1301,15 +1237,7 @@ fn a_handle_used_as_bytes_or_merged_with_bytes_is_refused() {
         let i1 = fb.module().int(1);
         let ptr = fb.module().ptr(AddrSpace::Device);
         let c = fb.module().const_int(i1, 1);
-        let _ = fb.push(
-            ptr,
-            InstKind::Select {
-                c,
-                t: fb.arg(0),
-                f: fb.arg(1),
-                fmf: FastMath::NONE,
-            },
-        );
+        let _ = fb.push(ptr, InstKind::select(c, fb.arg(0), fb.arg(1)));
         fb.ret(None);
     });
     assert_eq!(
@@ -1375,17 +1303,7 @@ fn an_argument_buffer_texture_member_seeds_a_dynamic_handle() {
         let ptr = fb.module().ptr(AddrSpace::Device);
         let eight = fb.module().const_int(i64t, 8);
         let at = gep(fb, i8t, fb.arg(0), &[eight]);
-        t = fb.push(
-            ptr,
-            InstKind::Load {
-                ptr: at,
-                align: align(8),
-                volatile: false,
-                atomic: None,
-                range: None,
-                speculative: false,
-            },
-        );
+        t = fb.push(ptr, InstKind::load(at, align(8)));
         let _ = fb.push(ptr, InstKind::Freeze(t));
         fb.ret(None);
     });
@@ -1721,17 +1639,7 @@ fn a_texture_array_parameter_is_a_pointer_to_its_handles() {
             fb.module().const_int(i32t, 0),
         );
         let at = gep(fb, st, fb.arg(0), &[one, zero]);
-        t = fb.push(
-            tex,
-            InstKind::Load {
-                ptr: at,
-                align: align(8),
-                volatile: false,
-                atomic: None,
-                range: None,
-                speculative: false,
-            },
-        );
+        t = fb.push(tex, InstKind::load(at, align(8)));
         let _ = fb.push(tex, InstKind::Freeze(t));
         fb.ret(None);
     });
@@ -1787,17 +1695,7 @@ fn a_handle_array_load_laid_out_before_its_gep_is_not_dynamic() {
         let at = gep(fb, st, fb.arg(0), &[one, zero]);
         fb.br(use_block);
         fb.switch_to(use_block);
-        let t = fb.push(
-            tex,
-            InstKind::Load {
-                ptr: at,
-                align: align(8),
-                volatile: false,
-                atomic: None,
-                range: None,
-                speculative: false,
-            },
-        );
+        let t = fb.push(tex, InstKind::load(at, align(8)));
         let _ = fb.push(tex, InstKind::Freeze(t));
         fb.ret(None);
     });
@@ -2019,17 +1917,7 @@ fn heap_member_kernel(body: impl FnOnce(&mut FunctionBuilder<'_>, Value)) -> Ent
 /// A load of [`heap_member_kernel`]'s texture member at `at`.
 fn heap_member_load(fb: &mut FunctionBuilder<'_>, at: Value) -> Value {
     let ptr = fb.module().ptr(AddrSpace::Device);
-    fb.push(
-        ptr,
-        InstKind::Load {
-            ptr: at,
-            align: align(8),
-            volatile: false,
-            atomic: None,
-            range: None,
-            speculative: false,
-        },
-    )
+    fb.push(ptr, InstKind::load(at, align(8)))
 }
 
 /// A kernel whose argument buffer holds one sampled texture member at byte 8, loaded `n + 1`
@@ -2045,15 +1933,7 @@ fn heap_chain_kernel(n: usize) -> (Entry, Value) {
         end = heap_member_load(fb, at);
         for _ in 0..n {
             let l = heap_member_load(fb, at);
-            end = fb.push(
-                ptr,
-                InstKind::Select {
-                    c,
-                    t: end,
-                    f: l,
-                    fmf: FastMath::NONE,
-                },
-            );
+            end = fb.push(ptr, InstKind::select(c, end, l));
         }
         fb.ret(None);
     });
@@ -2174,15 +2054,7 @@ fn a_heap_handle_the_groups_cannot_follow_is_a_handle_definition() {
                 indices: [0u32].into(),
             },
         );
-        fb.push(
-            ptr,
-            InstKind::Select {
-                c,
-                t: h,
-                f: x,
-                fmf: FastMath::NONE,
-            },
-        );
+        fb.push(ptr, InstKind::select(c, h, x));
         member = Some(x);
         fb.ret(None);
     });
@@ -2212,15 +2084,7 @@ fn a_heap_handle_the_groups_cannot_follow_is_a_handle_definition() {
                 v: more,
             },
         );
-        fb.push(
-            ptr,
-            InstKind::Select {
-                c,
-                t: h,
-                f: i,
-                fmf: FastMath::NONE,
-            },
-        );
+        fb.push(ptr, InstKind::select(c, h, i));
         made = Some(i);
         fb.ret(None);
     });

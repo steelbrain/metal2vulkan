@@ -138,14 +138,7 @@ fn emit(
     let value = out.push_inst(
         Inst {
             ty: p.ty,
-            kind: InstKind::Load {
-                ptr: from,
-                align: byte,
-                volatile: false,
-                atomic: None,
-                range: None,
-                speculative: false,
-            },
+            kind: InstKind::load(from, byte),
         },
         m,
     )?;
@@ -153,13 +146,7 @@ fn emit(
     out.push_inst(
         Inst {
             ty: void,
-            kind: InstKind::Store {
-                val: Value::Inst(value),
-                ptr: to,
-                align: byte,
-                volatile: false,
-                atomic: None,
-            },
+            kind: InstKind::store(Value::Inst(value), to, byte),
         },
         m,
     )?;

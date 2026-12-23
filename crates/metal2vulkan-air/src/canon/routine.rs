@@ -74,8 +74,8 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{AirIntrinsic, Elem, GroupScope, MaskVote, Math, MathFn, Sign};
 use crate::ir::{
-    BinOp, Body, Call, Callee, CastOp, Const, FastMath, Inst, InstId, InstKind, IntFlags,
-    IntPredicate, ModuleParts, Type, TypeId, Value,
+    BinOp, Body, Call, Callee, CastOp, Const, Inst, InstId, InstKind, IntPredicate, ModuleParts,
+    Type, TypeId, Value,
 };
 
 use super::rewrite::{self, invariant, Becomes};
@@ -243,13 +243,7 @@ impl Sink<'_> {
 
     fn bin(&mut self, op: BinOp, a: Value, b: Value, m: &mut Meter) -> Result<Value, Error> {
         let ty = self.shaped(Type::Int(32), m)?;
-        let kind = InstKind::BinOp {
-            op,
-            flags: IntFlags::NONE,
-            fmf: FastMath::NONE,
-            a,
-            b,
-        };
+        let kind = InstKind::bin(op, a, b);
         self.push(ty, kind, m)
     }
 
@@ -282,12 +276,7 @@ impl Sink<'_> {
         f: Value,
         m: &mut Meter,
     ) -> Result<Value, Error> {
-        let kind = InstKind::Select {
-            c,
-            t,
-            f,
-            fmf: FastMath::NONE,
-        };
+        let kind = InstKind::select(c, t, f);
         self.push(ty, kind, m)
     }
 
@@ -351,33 +340,13 @@ impl Sink<'_> {
         );
         let Split { u, e, low, .. } = self.split(r, x, denormals, m)?;
         let high = self.eq_k(e, 255, m)?;
-        let keep = self.push(
-            i1t,
-            InstKind::BinOp {
-                op: BinOp::Or,
-                flags: IntFlags::NONE,
-                fmf: FastMath::NONE,
-                a: low,
-                b: high,
-            },
-            m,
-        )?;
+        let keep = self.push(i1t, InstKind::bin(BinOp::Or, low, high), m)?;
         // `E - 126`, as the addition of its two's complement.
         let unbiased = self.bin_k(BinOp::Add, e, 126u32.wrapping_neg(), m)?;
         let zero = self.int(0, m)?;
         let exponent = self.select(i32t, keep, zero, unbiased, m)?;
         let void = self.parts.types.intern(Type::Void, m)?;
-        self.push(
-            void,
-            InstKind::Store {
-                val: exponent,
-                ptr: p,
-                align: None,
-                volatile: false,
-                atomic: None,
-            },
-            m,
-        )?;
+        self.push(void, InstKind::store(exponent, p, None), m)?;
         let kept = self.bin_k(BinOp::And, u, 0x807f_ffff, m)?;
         let mbits = self.bin_k(BinOp::Or, kept, 0x3f00_0000, m)?;
         let mantissa = self.cast(CastOp::Bitcast, mbits, f32t, m)?;
@@ -484,28 +453,8 @@ impl Sink<'_> {
     /// instruction is the sum.
     fn mad(&mut self, r: Routine, [a, b, c]: [Value; 3], m: &mut Meter) -> Result<(), Error> {
         let ty = self.shaped(if r.half { Type::Half } else { Type::Float }, m)?;
-        let product = self.push(
-            ty,
-            InstKind::BinOp {
-                op: BinOp::FMul,
-                flags: IntFlags::NONE,
-                fmf: FastMath::NONE,
-                a,
-                b,
-            },
-            m,
-        )?;
-        self.push(
-            ty,
-            InstKind::BinOp {
-                op: BinOp::FAdd,
-                flags: IntFlags::NONE,
-                fmf: FastMath::NONE,
-                a: product,
-                b: c,
-            },
-            m,
-        )?;
+        let product = self.push(ty, InstKind::bin(BinOp::FMul, a, b), m)?;
+        self.push(ty, InstKind::bin(BinOp::FAdd, product, c), m)?;
         Ok(())
     }
 

@@ -15,8 +15,8 @@ use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{Elem, LlvmIntrinsic};
 use crate::ir::{
-    AddrSpace, Align, Body, Call, Callee, Const, Constant, FastMath, FuncId, Idx, Inst, InstKind,
-    ModuleParts, TailKind, Type, TypeId, TypeLayouts, Value,
+    AddrSpace, Align, Body, Callee, Const, Constant, FuncId, Idx, Inst, InstKind, ModuleParts,
+    Type, TypeId, TypeLayouts, Value,
 };
 
 use super::devirt::declare;
@@ -269,8 +269,8 @@ fn copied(parts: &ModuleParts, body: &Body, shared: &Shared, m: &mut Meter) -> R
                     out.push_inst(
                         Inst {
                             ty: shared.void,
-                            kind: InstKind::Call(Box::new(Call {
-                                callee: Callee::Llvm {
+                            kind: InstKind::call(
+                                Callee::Llvm {
                                     decl: shared.memcpy,
                                     op: LlvmIntrinsic::Memcpy {
                                         dst: AddrSpace::Thread,
@@ -279,12 +279,8 @@ fn copied(parts: &ModuleParts, body: &Body, shared: &Shared, m: &mut Meter) -> R
                                         volatile: false,
                                     },
                                 },
-                                args: Box::new([Value::Inst(alloca), source, copy.len, shared.no]),
-                                fmf: FastMath::NONE,
-                                tail: TailKind::None,
-                                attrs: None,
-                                range: None,
-                            })),
+                                [Value::Inst(alloca), source, copy.len, shared.no],
+                            ),
                         },
                         m,
                     )?;

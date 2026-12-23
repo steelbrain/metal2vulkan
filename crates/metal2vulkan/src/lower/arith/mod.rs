@@ -2307,13 +2307,7 @@ pub(super) fn select_sincos(
         .and_then(crate::air::ir::Align::from_bytes);
     let store = Inst {
         ty: inst.ty,
-        kind: InstKind::Store {
-            val: Value::Inst(at),
-            ptr,
-            align,
-            volatile: false,
-            atomic: None,
-        },
+        kind: InstKind::store(Value::Inst(at), ptr, align),
     };
     let store = access::select(cx, at, &store, m)?;
     Ok(ArithStrategy::SinCos {

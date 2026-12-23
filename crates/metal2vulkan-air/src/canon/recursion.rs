@@ -92,7 +92,7 @@ use std::sync::Arc;
 use crate::budget::{Meter, CALL_STACK_BYTES};
 use crate::error::{Error, Feature, Limit, Unsupported};
 use crate::ir::{AddrSpace, BinOp, BlockId, Body, Callee, CastOp, Const, ConstId};
-use crate::ir::{Constant, FastMath, FuncId, Idx, Inst, InstId, InstKind, IntFlags};
+use crate::ir::{Constant, FastMath, FuncId, Idx, Inst, InstId, InstKind};
 use crate::ir::{IntPredicate, ModuleParts, Sym, Type, TypeId, TypeLayouts, Value};
 
 use super::CallStack;
@@ -1263,11 +1263,10 @@ impl Recursion {
         // to the copy's entry.
         let first_inst = out.next_inst()?;
         let first_block = u32::try_from(out.blocks.len()).map_err(|_| invariant("ids"))?;
-        let call = call_of;
         out.push_inst(
             Inst {
                 ty: void,
-                kind: call(head, Box::new([])),
+                kind: InstKind::call(Callee::Direct(head), []),
             },
             m,
         )?;
@@ -1297,7 +1296,7 @@ impl Recursion {
                     let v = out.push_inst(
                         Inst {
                             ty: pty,
-                            kind: call(marker, Box::new([])),
+                            kind: InstKind::call(Callee::Direct(marker), []),
                         },
                         m,
                     )?;
@@ -1366,7 +1365,7 @@ impl Recursion {
                     out.push_inst(
                         Inst {
                             ty: void,
-                            kind: call(ret_marker, args),
+                            kind: InstKind::call(Callee::Direct(ret_marker), args),
                         },
                         m,
                     )?;
@@ -1546,18 +1545,6 @@ fn frame_bytes(parts: &ModuleParts, slots: &[TypeId], m: &mut Meter) -> Result<u
     let spent = usize::try_from(m.ledger().saturating_sub(before)).unwrap_or(usize::MAX);
     m.release(spent);
     bytes
-}
-
-/// A `call` of `callee` with `args`.
-fn call_of(callee: FuncId, args: Box<[Value]>) -> InstKind {
-    InstKind::Call(Box::new(crate::ir::Call {
-        callee: Callee::Direct(callee),
-        args,
-        fmf: FastMath::NONE,
-        tail: Default::default(),
-        attrs: None,
-        range: None,
-    }))
 }
 
 /// A dense bit set.
@@ -2246,7 +2233,7 @@ impl Asm<'_> {
         };
         let depth = *self.depth.get(r).ok_or_else(|| invariant("region"))?;
         let stack = *self.stack.get(r).ok_or_else(|| invariant("region"))?;
-        let d = self.push(ret, w.i32, load(depth), m, held)?;
+        let d = self.push(ret, w.i32, InstKind::load(depth, None), m, held)?;
         let top = self.push(
             ret,
             w.i1,
@@ -2271,21 +2258,9 @@ impl Asm<'_> {
             held,
         )?;
         let at = self.field(parts, (r, stack, d), 0, pop, m, held)?;
-        let id = self.push(pop, w.i32, load(at), m, held)?;
-        let below = self.push(
-            pop,
-            w.i32,
-            InstKind::BinOp {
-                op: BinOp::Sub,
-                flags: IntFlags::NONE,
-                fmf: FastMath::NONE,
-                a: d,
-                b: w.one,
-            },
-            m,
-            held,
-        )?;
-        self.push(pop, w.void, store(below, depth), m, held)?;
+        let id = self.push(pop, w.i32, InstKind::load(at, None), m, held)?;
+        let below = self.push(pop, w.i32, InstKind::bin(BinOp::Sub, d, w.one), m, held)?;
+        self.push(pop, w.void, InstKind::store(below, depth, None), m, held)?;
         let unreach = *self.unreach.get(r).ok_or_else(|| invariant("region"))?;
         let switch = self.push(
             pop,
@@ -2353,7 +2328,7 @@ impl Asm<'_> {
     ) -> Result<Value, Error> {
         let depth = *self.depth.get(r).ok_or_else(|| invariant("region"))?;
         let stack = *self.stack.get(r).ok_or_else(|| invariant("region"))?;
-        let d = self.push(b, self.w.i32, load(depth), m, held)?;
+        let d = self.push(b, self.w.i32, InstKind::load(depth, None), m, held)?;
         self.field(parts, (r, stack, d), f, b, m, held)
     }
 
@@ -2388,7 +2363,7 @@ impl Asm<'_> {
                     .map(|i| i.ty)
                     .ok_or_else(|| invariant("value"))?;
                 let at = self.current(parts, r, f, b, m, held)?;
-                self.push(b, ty, load(at), m, held)
+                self.push(b, ty, InstKind::load(at, None), m, held)
             }
             Some(Reach::Alloca(f)) => self.current(parts, r, f, b, m, held),
             Some(Reach::Remat) => {
@@ -2464,7 +2439,7 @@ impl Asm<'_> {
     ) -> Result<(), Error> {
         if let (Some(Reach::Slot(f)), Some((r, _))) = (self.reach.get(&x).copied(), copy) {
             let at = self.current(parts, r, f, b, m, held)?;
-            self.push(b, self.w.void, store(v, at), m, held)?;
+            self.push(b, self.w.void, InstKind::store(v, at, None), m, held)?;
         }
         Ok(())
     }
@@ -2766,20 +2741,8 @@ impl Asm<'_> {
         let w = self.w;
         let depth = *self.depth.get(r).ok_or_else(|| invariant("region"))?;
         let stack = *self.stack.get(r).ok_or_else(|| invariant("region"))?;
-        let d = self.push(cur, w.i32, load(depth), m, held)?;
-        let next = self.push(
-            cur,
-            w.i32,
-            InstKind::BinOp {
-                op: BinOp::Add,
-                flags: IntFlags::NONE,
-                fmf: FastMath::NONE,
-                a: d,
-                b: w.one,
-            },
-            m,
-            held,
-        )?;
+        let d = self.push(cur, w.i32, InstKind::load(depth, None), m, held)?;
+        let next = self.push(cur, w.i32, InstKind::bin(BinOp::Add, d, w.one), m, held)?;
         let n = int(parts, w.i32, frames, m)?;
         let room = self.push(
             cur,
@@ -2809,8 +2772,8 @@ impl Asm<'_> {
         )?;
         let at = self.field(parts, (r, stack, next), 0, push, m, held)?;
         let id = int(parts, w.i32, number as u64, m)?;
-        self.push(push, w.void, store(id, at), m, held)?;
-        self.push(push, w.void, store(next, depth), m, held)?;
+        self.push(push, w.void, InstKind::store(id, at, None), m, held)?;
+        self.push(push, w.void, InstKind::store(next, depth, None), m, held)?;
         self.enter(r, marker, &args, push, m, held)?;
         self.push(
             over,
@@ -2879,7 +2842,13 @@ impl Asm<'_> {
             .map(|g| g.root)
             .ok_or_else(|| invariant("region"))?;
         let depth = *self.depth.get(r).ok_or_else(|| invariant("region"))?;
-        self.push(cur, self.w.void, store(self.w.zero, depth), m, held)?;
+        self.push(
+            cur,
+            self.w.void,
+            InstKind::store(self.w.zero, depth, None),
+            m,
+            held,
+        )?;
         self.enter(r, root, &args, cur, m, held)?;
         let cont = self.d.block(m, held)?;
         let rets = *self
@@ -3008,28 +2977,5 @@ impl Asm<'_> {
             out.push_block(start, *name, m)?;
         }
         Ok(out)
-    }
-}
-
-/// A `load` of the instruction's type from `ptr`.
-fn load(ptr: Value) -> InstKind {
-    InstKind::Load {
-        ptr,
-        align: None,
-        volatile: false,
-        atomic: None,
-        range: None,
-        speculative: false,
-    }
-}
-
-/// A `store` of `val` to `ptr`.
-fn store(val: Value, ptr: Value) -> InstKind {
-    InstKind::Store {
-        val,
-        ptr,
-        align: None,
-        volatile: false,
-        atomic: None,
     }
 }

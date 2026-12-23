@@ -116,13 +116,7 @@ fn moved(how: Move) -> Entry {
         )
     };
     let store_as = |f: &mut FunctionBuilder<'_>, val: Value, align: u64| {
-        f.push_void(InstKind::Store {
-            val,
-            ptr: arg(1),
-            align: Align::from_bytes(align),
-            volatile: false,
-            atomic: None,
-        });
+        f.push_void(InstKind::store(val, arg(1), Align::from_bytes(align)));
     };
     let extract = |f: &mut FunctionBuilder<'_>, ty: TypeId, agg: Value, i: u32| {
         f.push(
@@ -185,13 +179,7 @@ fn moved(how: Move) -> Entry {
             store_as(&mut f, x, 4);
         }
         Move::Threadgroup => {
-            f.push_void(InstKind::Store {
-                val: sevens,
-                ptr: tg_at,
-                align: Align::from_bytes(4),
-                volatile: false,
-                atomic: None,
-            });
+            f.push_void(InstKind::store(sevens, tg_at, Align::from_bytes(4)));
             let whole = load_as(&mut f, tg_ty, tg_at, false);
             let x = extract(&mut f, i32t, whole, 1);
             store_as(&mut f, x, 4);
@@ -215,13 +203,7 @@ fn moved(how: Move) -> Entry {
                     align: None,
                 },
             );
-            f.push_void(InstKind::Store {
-                val: zero,
-                ptr: slot,
-                align: Align::from_bytes(8),
-                volatile: false,
-                atomic: None,
-            });
+            f.push_void(InstKind::store(zero, slot, Align::from_bytes(8)));
             {
                 let live = load_as(&mut f, i32t, arg(0), false);
                 let field1 = f.push(
@@ -233,13 +215,7 @@ fn moved(how: Move) -> Entry {
                         inbounds: true,
                     },
                 );
-                f.push_void(InstKind::Store {
-                    val: live,
-                    ptr: field1,
-                    align: Align::from_bytes(4),
-                    volatile: false,
-                    atomic: None,
-                });
+                f.push_void(InstKind::store(live, field1, Align::from_bytes(4)));
             }
             // The slot is 8-aligned (its zero store says so), and so is the whole load.
             let whole = f.push(

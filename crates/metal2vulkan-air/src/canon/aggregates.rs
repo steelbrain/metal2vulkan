@@ -320,13 +320,7 @@ fn emit(
                 out.push_inst(
                     Inst {
                         ty: v.void,
-                        kind: InstKind::Store {
-                            val: Value::Inst(part),
-                            ptr: address,
-                            align,
-                            volatile: false,
-                            atomic: None,
-                        },
+                        kind: InstKind::store(Value::Inst(part), address, align),
                     },
                     m,
                 )?;

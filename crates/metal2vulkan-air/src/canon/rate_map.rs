@@ -28,7 +28,7 @@ use crate::error::Error;
 use crate::intrinsics::{AirIntrinsic, Fragment};
 use crate::ir::{
     AddrSpace, Align, BinOp, Body, Call, Callee, CastOp, Const, ConstId, Constant, FastMath,
-    FloatPredicate, Inst, InstKind, IntFlags, IntPredicate, ModuleParts, Type, TypeId, Value,
+    FloatPredicate, Inst, InstKind, IntPredicate, ModuleParts, Type, TypeId, Value,
 };
 
 use super::rate_map_data as format;
@@ -201,13 +201,7 @@ impl Sink<'_> {
         b: Value,
         m: &mut Meter,
     ) -> Result<Value, Error> {
-        let kind = InstKind::BinOp {
-            op,
-            flags: IntFlags::NONE,
-            fmf: FastMath::NONE,
-            a,
-            b,
-        };
+        let kind = InstKind::bin(op, a, b);
         self.push(ty, kind, m)
     }
 
@@ -234,12 +228,7 @@ impl Sink<'_> {
         f: Value,
         m: &mut Meter,
     ) -> Result<Value, Error> {
-        let kind = InstKind::Select {
-            c,
-            t,
-            f,
-            fmf: FastMath::NONE,
-        };
+        let kind = InstKind::select(c, t, f);
         self.push(ty, kind, m)
     }
 
@@ -285,14 +274,7 @@ impl Sink<'_> {
             inbounds: false,
         };
         let at = self.push(self.v.ptr, gep, m)?;
-        let load = InstKind::Load {
-            ptr: at,
-            align: Align::from_bytes(4),
-            volatile: false,
-            atomic: None,
-            range: None,
-            speculative: false,
-        };
+        let load = InstKind::load(at, Align::from_bytes(4));
         self.push(ty, load, m)
     }
 

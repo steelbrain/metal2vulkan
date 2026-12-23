@@ -139,15 +139,7 @@ fn queried(held: Held) -> Result<Entry, Error> {
                 b: zero,
             },
         );
-        f.push(
-            generic,
-            InstKind::Select {
-                c,
-                t,
-                f: e,
-                fmf: FastMath::NONE,
-            },
-        )
+        f.push(generic, InstKind::select(c, t, e))
     };
     let input = cast(&mut f, arg(1));
     let p = match held {
@@ -375,15 +367,7 @@ fn queried(held: Held) -> Result<Entry, Error> {
                             b: zero,
                         },
                     );
-                    f.push(
-                        pair,
-                        InstKind::Select {
-                            c,
-                            t: a,
-                            f: b,
-                            fmf: FastMath::NONE,
-                        },
-                    )
+                    f.push(pair, InstKind::select(c, a, b))
                 }
                 Held::FieldNullable => {
                     let either = pick(&mut f, input, null);
@@ -412,15 +396,7 @@ fn queried(held: Held) -> Result<Entry, Error> {
     store(&mut f, x, arg(0));
     for (k, callee) in queries.into_iter().enumerate() {
         let b = call(&mut f, i1, callee, &[p]);
-        let v = f.push(
-            f32t,
-            InstKind::Select {
-                c: b,
-                t: yes,
-                f: no,
-                fmf: FastMath::NONE,
-            },
-        );
+        let v = f.push(f32t, InstKind::select(b, yes, no));
         let k = f.module().const_int(i32t, k as u64 + 1);
         let o = f.push(
             dev,

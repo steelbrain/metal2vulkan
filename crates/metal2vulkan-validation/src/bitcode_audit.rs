@@ -849,7 +849,7 @@ declare i32 @air.x(i32)
     fn bitcast_callees_name_their_function() {
         use metal2vulkan_air::bitcode::PointeeTable;
         use metal2vulkan_air::ir::build::ModuleBuilder;
-        use metal2vulkan_air::ir::{AddrSpace, Call, FastMath, TailKind};
+        use metal2vulkan_air::ir::AddrSpace;
         let mut b = ModuleBuilder::new();
         let void = b.void();
         let fn_ty = b.fn_ty(void, &[]);
@@ -878,17 +878,13 @@ declare i32 @air.x(i32)
         );
         let mut f = b.define("k", fn_ty);
         for c in [twice, not_fn] {
-            f.push_void(InstKind::Call(Box::new(Call {
-                callee: Callee::Indirect {
+            f.push_void(InstKind::call(
+                Callee::Indirect {
                     callee: Value::Const(c),
                     fn_ty,
                 },
-                args: Box::new([]),
-                fmf: FastMath::NONE,
-                tail: TailKind::None,
-                attrs: None,
-                range: None,
-            })));
+                [],
+            ));
         }
         f.ret(None);
         f.finish();
@@ -914,7 +910,6 @@ declare i32 @air.x(i32)
     fn the_census_counts_calls_to_undefined_functions() {
         use metal2vulkan_air::bitcode::PointeeTable;
         use metal2vulkan_air::ir::build::ModuleBuilder;
-        use metal2vulkan_air::ir::{Call, FastMath, TailKind};
         let mut b = ModuleBuilder::new();
         let void = b.void();
         let fn_ty = b.fn_ty(void, &[]);
@@ -923,16 +918,7 @@ declare i32 @air.x(i32)
         let mut h = b.define("helper", fn_ty);
         h.ret(None);
         let helper = h.finish();
-        let call = |callee| {
-            InstKind::Call(Box::new(Call {
-                callee,
-                args: Box::new([]),
-                fmf: FastMath::NONE,
-                tail: TailKind::None,
-                attrs: None,
-                range: None,
-            }))
-        };
+        let call = |callee| InstKind::call(callee, []);
         let mut f = b.define("k", fn_ty);
         for callee in [
             Callee::Direct(linked),

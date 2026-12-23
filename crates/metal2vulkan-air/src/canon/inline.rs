@@ -34,7 +34,7 @@ use crate::error::{DiagName, Location};
 use crate::error::{Error, Feature, Limit, Unsupported};
 use crate::intrinsics::AirIntrinsic;
 use crate::ir::{Arena, BlockId, Body, Callee, Const, ConstTable, Constant, FuncId};
-use crate::ir::{Call, FastMath, ModuleParts, TailKind, Value};
+use crate::ir::{Call, FastMath, ModuleParts, Value};
 use crate::ir::{Function, Idx, Inst, InstId, InstKind, Symbols, Type, TypeId, TypeTable};
 
 use super::out::Blocks;
@@ -161,14 +161,10 @@ pub(super) fn inline_calls(
         let InstKind::Call(call) = &mut inst.kind else {
             return Err(invariant("a planned call is not a call"));
         };
-        let direct = Call {
-            callee: Callee::Direct(f),
-            args: call.args.iter().chain(more).copied().collect(),
-            fmf: FastMath::NONE,
-            tail: TailKind::None,
-            attrs: None,
-            range: None,
-        };
+        let direct = Call::plain(
+            Callee::Direct(f),
+            call.args.iter().chain(more).copied().collect::<Vec<_>>(),
+        );
         m.charge(direct.heap_bytes())?;
         m.release(call.heap_bytes());
         **call = direct;

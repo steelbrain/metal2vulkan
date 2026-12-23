@@ -7,8 +7,8 @@ use crate::graph::{Cfg, DomTree};
 use crate::intrinsics::AirIntrinsic;
 use crate::ir::build::{FunctionBuilder, ModuleBuilder};
 use crate::ir::{
-    AddrSpace, BinOp, BlockId, Body, Call, Callee, ConstTable, FastMath, InstId, InstKind,
-    IntPredicate, Param, TailKind, Type, TypeId, TypeTable, Value,
+    AddrSpace, BinOp, BlockId, Body, Callee, ConstTable, FastMath, InstId, InstKind, IntPredicate,
+    Param, Type, TypeId, TypeTable, Value,
 };
 
 fn meter() -> Meter {
@@ -117,17 +117,7 @@ fn air_call(
     let ty = f.module().fn_ty(ret, params);
     let decl = f.module().declare(name, ty);
     let op = AirIntrinsic::parse(name).unwrap_or_else(|| panic!("{name}"));
-    f.push(
-        ret,
-        InstKind::Call(Box::new(Call {
-            callee: Callee::Air { decl, op },
-            args: args.into(),
-            fmf: FastMath::NONE,
-            tail: TailKind::None,
-            attrs: None,
-            range: None,
-        })),
-    )
+    f.push(ret, InstKind::call(Callee::Air { decl, op }, args))
 }
 
 fn first(f: &mut FunctionBuilder<'_>, t: &Types, x: Value) -> Value {
@@ -182,13 +172,7 @@ fn phi(f: &mut FunctionBuilder<'_>, t: &Types, incoming: &[(Value, BlockId)]) ->
 /// `out[t] = v`.
 fn store_out(f: &mut FunctionBuilder<'_>, t: &Types, v: Value) {
     let p = gep_out(f, t);
-    f.push_void(InstKind::Store {
-        val: v,
-        ptr: p,
-        align: None,
-        volatile: false,
-        atomic: None,
-    });
+    f.push_void(InstKind::store(v, p, None));
 }
 
 fn gep_out(f: &mut FunctionBuilder<'_>, t: &Types) -> Value {
@@ -353,17 +337,7 @@ fn a_quad_reduction_keeps_its_arm() {
 
 /// The load of `k`, a `constant` reference, then `+ t`.
 fn read_k(f: &mut FunctionBuilder<'_>, t: &Types) -> Value {
-    let x = f.push(
-        t.i32t,
-        InstKind::Load {
-            ptr: f.arg(2),
-            align: None,
-            volatile: false,
-            atomic: None,
-            range: None,
-            speculative: false,
-        },
-    );
+    let x = f.push(t.i32t, InstKind::load(f.arg(2), None));
     f.bin(BinOp::Add, x, f.arg(0))
 }
 
@@ -407,17 +381,7 @@ fn a_constant_reference_load_of_a_speculated_arm_is_speculative() {
 fn a_device_read_keeps_its_arm() {
     let b = triangle(|f, t| {
         let p = gep_out(f, t);
-        let x = f.push(
-            t.i32t,
-            InstKind::Load {
-                ptr: p,
-                align: None,
-                volatile: false,
-                atomic: None,
-                range: None,
-                speculative: false,
-            },
-        );
+        let x = f.push(t.i32t, InstKind::load(p, None));
         first(f, t, x)
     });
     assert_eq!(b.decisions(), [Decision::Kept]);
@@ -465,15 +429,7 @@ fn an_arm_of_other_kinds_is_known_speculated_up_to_twenty_one() {
             );
             let v = air_call(f, "air.quad_all", t.i1, &[t.i1], &[c]);
             let seven = f.module().const_int(t.i32t, 7);
-            f.push(
-                t.i32t,
-                InstKind::Select {
-                    c: v,
-                    t: x,
-                    f: seven,
-                    fmf: FastMath::NONE,
-                },
-            )
+            f.push(t.i32t, InstKind::select(v, x, seven))
         })
     };
     for (n, decision) in [
@@ -570,25 +526,13 @@ fn a_store_repeating_the_branchs_store_stores_the_chosen_value() {
         let join = f.block();
         let p = gep_out(f, t);
         let k = f.module().const_int(t.i32t, 7777);
-        f.push_void(InstKind::Store {
-            val: k,
-            ptr: p,
-            align: None,
-            volatile: false,
-            atomic: None,
-        });
+        f.push_void(InstKind::store(k, p, None));
         let c = skips(f, t);
         f.cond_br(c, join, a);
         f.switch_to(a);
         let x = chain(f, t, 0);
         let v = first(f, t, x);
-        f.push_void(InstKind::Store {
-            val: v,
-            ptr: p,
-            align: None,
-            volatile: false,
-            atomic: None,
-        });
+        f.push_void(InstKind::store(v, p, None));
         f.br(join);
         f.switch_to(join);
         f.ret(None);

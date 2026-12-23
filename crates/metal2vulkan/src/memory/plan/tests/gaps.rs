@@ -22,17 +22,7 @@ fn table(first: u32, count: u32) -> ParamRole {
 fn element(fb: &mut FunctionBuilder<'_>, t: Value, k: Value) -> Value {
     let ptr = fb.module().ptr(AddrSpace::Device);
     let at = gep(fb, ptr, t, &[k]);
-    fb.push(
-        ptr,
-        InstKind::Load {
-            ptr: at,
-            align: align(8),
-            volatile: false,
-            atomic: None,
-            range: None,
-            speculative: false,
-        },
-    )
+    fb.push(ptr, InstKind::load(at, align(8)))
 }
 
 fn arg(i: u32) -> Value {
@@ -292,28 +282,8 @@ fn an_argument_buffer_table_element_seeds_its_members() {
         let dptr = fb.module().ptr(AddrSpace::Device);
         let one = fb.module().const_int(i64t, 1);
         let at = gep(fb, cptr, fb.arg(0), &[one]);
-        let ab = fb.push(
-            cptr,
-            InstKind::Load {
-                ptr: at,
-                align: align(8),
-                volatile: false,
-                atomic: None,
-                range: None,
-                speculative: false,
-            },
-        );
-        t = fb.push(
-            dptr,
-            InstKind::Load {
-                ptr: ab,
-                align: align(8),
-                volatile: false,
-                atomic: None,
-                range: None,
-                speculative: false,
-            },
-        );
+        let ab = fb.push(cptr, InstKind::load(at, align(8)));
+        t = fb.push(dptr, InstKind::load(ab, align(8)));
         let _ = fb.push(dptr, InstKind::Freeze(t));
         fb.ret(None);
     });

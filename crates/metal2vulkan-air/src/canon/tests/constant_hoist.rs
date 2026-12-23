@@ -154,15 +154,7 @@ fn kernel_of(shape: Shape) -> Entry {
                     b: zero,
                 },
             );
-            let either = f.push(
-                cst,
-                InstKind::Select {
-                    c: first,
-                    t: arg(2),
-                    f: loaded,
-                    fmf: FastMath::NONE,
-                },
-            );
+            let either = f.push(cst, InstKind::select(first, arg(2), loaded));
             Some(load(&mut f, f32t, either))
         }
         _ => None,

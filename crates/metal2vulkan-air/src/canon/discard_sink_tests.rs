@@ -7,8 +7,8 @@ use crate::graph::{Cfg, DomTree, PostDomTree};
 use crate::intrinsics::AirIntrinsic;
 use crate::ir::build::{FunctionBuilder, ModuleBuilder};
 use crate::ir::{
-    AddrSpace, Align, BinOp, BlockId, Body, Call, Callee, FastMath, InstId, InstKind, IntPredicate,
-    TailKind, TypeId, Value,
+    AddrSpace, Align, BinOp, BlockId, Body, Callee, FastMath, InstId, InstKind, IntPredicate,
+    TypeId, Value,
 };
 
 fn meter() -> Meter {
@@ -26,17 +26,7 @@ fn air_call(
     let ty = f.module().fn_ty(ret, params);
     let decl = f.module().declare(name, ty);
     let op = AirIntrinsic::parse(name).unwrap_or_else(|| panic!("{name}"));
-    f.push(
-        ret,
-        InstKind::Call(Box::new(Call {
-            callee: Callee::Air { decl, op },
-            args: args.into(),
-            fmf: FastMath::NONE,
-            tail: TailKind::None,
-            attrs: None,
-            range: None,
-        })),
-    )
+    f.push(ret, InstKind::call(Callee::Air { decl, op }, args))
 }
 
 /// The types a body uses.
@@ -225,13 +215,7 @@ fn a_side_effect_between_keeps_the_count() {
         let one = f.module().const_int(t.i32t, 1);
         let zero = f.module().const_int(t.i32t, 0);
         sum(f, t, one);
-        f.push_void(InstKind::Store {
-            val: one,
-            ptr: f.arg(1),
-            align: Align::from_bytes(4),
-            volatile: false,
-            atomic: None,
-        });
+        f.push_void(InstKind::store(one, f.arg(1), Align::from_bytes(4)));
         let c = eq(f, t, f.arg(0), zero);
         guarded(f, t, c);
         f.ret(None);

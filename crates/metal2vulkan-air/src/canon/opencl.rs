@@ -76,8 +76,8 @@ use crate::error::{DiagName, Error};
 use crate::intrinsics::{AirIntrinsic, BarrierName, Elem, GlobalBuiltin, GlobalVar, MemFlags};
 use crate::intrinsics::{Query, Sync, TexOp, WorkItem};
 use crate::ir::{
-    AddrSpace, Align, ArgIdx, BinOp, Body, Call, Callee, CastOp, Const, Constant, FastMath, FuncId,
-    Idx, Inst, InstKind, IntFlags, IntPredicate, ModuleParts, Type, TypeId, Value,
+    AddrSpace, Align, ArgIdx, BinOp, Body, Call, Callee, CastOp, Const, Constant, FuncId, Idx,
+    Inst, InstKind, IntPredicate, ModuleParts, Type, TypeId, Value,
 };
 
 use super::pieces::literal;
@@ -327,18 +327,7 @@ impl Sink<'_> {
             },
             m,
         )?;
-        let word = self.push(
-            i32t,
-            InstKind::Load {
-                ptr: at,
-                align: Align::from_bytes(4),
-                volatile: false,
-                atomic: None,
-                range: None,
-                speculative: false,
-            },
-            m,
-        )?;
+        let word = self.push(i32t, InstKind::load(at, Align::from_bytes(4)), m)?;
         if e == Elem::I32 {
             return Ok(word);
         }
@@ -378,17 +367,7 @@ impl Sink<'_> {
                     return Ok(v);
                 }
                 let offset = self.word(self.offsets, c, e, m)?;
-                self.push(
-                    ty,
-                    InstKind::BinOp {
-                        op: BinOp::Add,
-                        flags: IntFlags::NONE,
-                        fmf: FastMath::NONE,
-                        a: v,
-                        b: offset,
-                    },
-                    m,
-                )
+                self.push(ty, InstKind::bin(BinOp::Add, v, offset), m)
             }
         }
     }
@@ -435,16 +414,7 @@ impl Sink<'_> {
         ];
         let mut v = self.int(r.elem(), r.past(), m)?;
         for (lane, cmp) in lanes.into_iter().zip(is).rev() {
-            v = self.push(
-                ty,
-                InstKind::Select {
-                    c: cmp,
-                    t: lane,
-                    f: v,
-                    fmf: FastMath::NONE,
-                },
-                m,
-            )?;
+            v = self.push(ty, InstKind::select(cmp, lane, v), m)?;
         }
         Ok(v)
     }

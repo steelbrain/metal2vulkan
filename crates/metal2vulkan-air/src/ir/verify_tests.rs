@@ -48,27 +48,11 @@ fn kernel(body: impl FnOnce(&mut FunctionBuilder<'_>, Tys)) -> Result<Module, Er
 }
 
 fn load(f: &mut FunctionBuilder<'_>, ty: TypeId, ptr: Value) -> Value {
-    f.push(
-        ty,
-        InstKind::Load {
-            ptr,
-            align: Align::from_bytes(4),
-            volatile: false,
-            atomic: None,
-            range: None,
-            speculative: false,
-        },
-    )
+    f.push(ty, InstKind::load(ptr, Align::from_bytes(4)))
 }
 
 fn store(f: &mut FunctionBuilder<'_>, val: Value, ptr: Value) {
-    f.push_void(InstKind::Store {
-        val,
-        ptr,
-        align: None,
-        volatile: false,
-        atomic: None,
-    });
+    f.push_void(InstKind::store(val, ptr, None));
 }
 
 fn icmp(f: &mut FunctionBuilder<'_>, t: Tys, a: Value, b: Value) -> Value {
@@ -157,17 +141,7 @@ fn a_well_formed_loop_kernel_verifies() {
             indices: Box::new([0]),
         },
     );
-    f.push(
-        t.i32,
-        InstKind::Call(Box::new(Call {
-            callee: Callee::Direct(helper),
-            args: Box::new([next]),
-            fmf: FastMath::NONE,
-            tail: TailKind::None,
-            attrs: None,
-            range: None,
-        })),
-    );
+    f.push(t.i32, InstKind::call(Callee::Direct(helper), [next]));
     f.br(header);
     f.switch_to(exit);
     f.ret(None);
@@ -653,14 +627,7 @@ fn returns_and_calls_match_signatures() {
         let args: Box<[Value]> = args.iter().map(|a| a(&f)).collect();
         f.push(
             if ret_i32 { t.i32 } else { t.f32 },
-            InstKind::Call(Box::new(Call {
-                callee: Callee::UnknownIntrinsic(callee),
-                args,
-                fmf: FastMath::NONE,
-                tail: TailKind::None,
-                attrs: None,
-                range: None,
-            })),
+            InstKind::call(Callee::UnknownIntrinsic(callee), args),
         );
         f.ret(None);
         f.finish();
@@ -814,13 +781,7 @@ fn arg(i: u32) -> Value {
 }
 
 fn add(a: Value, b: Value) -> InstKind {
-    InstKind::BinOp {
-        op: BinOp::Add,
-        flags: IntFlags::NONE,
-        fmf: FastMath::NONE,
-        a,
-        b,
-    }
+    InstKind::bin(BinOp::Add, a, b)
 }
 
 fn phi_of(f: &mut FunctionBuilder<'_>, ty: TypeId, incoming: &[(Value, BlockId)]) -> Value {
@@ -1081,8 +1042,8 @@ fn a_memory_intrinsic_call_one_short_only_of_the_legacy_declaration() {
         };
         f.push(
             t.void,
-            InstKind::Call(Box::new(Call {
-                callee: Callee::Llvm {
+            InstKind::call(
+                Callee::Llvm {
                     decl,
                     op: crate::intrinsics::LlvmIntrinsic::Memcpy {
                         dst: AddrSpace::Device,
@@ -1092,11 +1053,7 @@ fn a_memory_intrinsic_call_one_short_only_of_the_legacy_declaration() {
                     },
                 },
                 args,
-                fmf: FastMath::NONE,
-                tail: TailKind::None,
-                attrs: None,
-                range: None,
-            })),
+            ),
         );
         f.ret(None);
         f.finish();

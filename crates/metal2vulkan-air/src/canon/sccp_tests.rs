@@ -8,8 +8,8 @@ use super::*;
 use crate::budget::Budget;
 use crate::ir::build::ModuleBuilder;
 use crate::ir::{
-    AddrSpace, Align, BinOp, Block, FastMath, Inst, IntFlags, IntPredicate, Linkage, ModuleParts,
-    Section, TypeId,
+    AddrSpace, Align, BinOp, Block, FastMath, Inst, IntPredicate, Linkage, ModuleParts, Section,
+    TypeId,
 };
 
 /// The PHI entries past which [`agrees_with_the_full_meet`] does not solve a body again: the
@@ -293,27 +293,14 @@ impl Fixture {
 fn load(ty: TypeId, ptr: Value) -> Inst {
     Inst {
         ty,
-        kind: InstKind::Load {
-            ptr,
-            align: Align::from_bytes(4),
-            volatile: false,
-            atomic: None,
-            range: None,
-            speculative: false,
-        },
+        kind: InstKind::load(ptr, Align::from_bytes(4)),
     }
 }
 
 fn binop(ty: TypeId, op: BinOp, a: Value, b: Value) -> Inst {
     Inst {
         ty,
-        kind: InstKind::BinOp {
-            op,
-            flags: IntFlags::NONE,
-            fmf: FastMath::NONE,
-            a,
-            b,
-        },
+        kind: InstKind::bin(op, a, b),
     }
 }
 
@@ -453,13 +440,7 @@ fn phi_kernel(f: &Fixture, incoming: u32, uses: u32, entry: Option<&dyn Fn(u32) 
     blocks.push(vec![
         Inst {
             ty: f.void,
-            kind: InstKind::Store {
-                val: Value::Inst(sum),
-                ptr: out,
-                align: Align::from_bytes(4),
-                volatile: false,
-                atomic: None,
-            },
+            kind: InstKind::store(Value::Inst(sum), out, Align::from_bytes(4)),
         },
         Inst {
             ty: f.void,
@@ -817,12 +798,7 @@ fn random_body(f: &Fixture, rng: &mut Rng) -> Body {
                 },
                 2 => Inst {
                     ty: f.i32t,
-                    kind: InstKind::Select {
-                        c: rng.pick(&narrow),
-                        t: rng.pick(&wide),
-                        f: rng.pick(&wide),
-                        fmf: FastMath::NONE,
-                    },
+                    kind: InstKind::select(rng.pick(&narrow), rng.pick(&wide), rng.pick(&wide)),
                 },
                 _ => load(f.i32t, rng.pick(&f.addrs)),
             });

@@ -61,7 +61,7 @@ use crate::intrinsics::{AbsentAccess, AtomicSpace, NumTy, Texture};
 use crate::intrinsics::{AirIntrinsic, FunctionConstant, LlvmIntrinsic, Operand, TexOp, TexRole};
 use crate::ir::TypeTable;
 use crate::ir::{Arena, ArgIdx, Body, Callee, Const, ConstId, ConstTable, Constant, FuncId};
-use crate::ir::{CastOp, FastMath, Inst, TailKind, TypeLayouts, Value};
+use crate::ir::{CastOp, Inst, TypeLayouts, Value};
 use crate::ir::{Global, GlobalId, Idx, InstId, InstKind, Layout, ModuleParts, Type, TypeId};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -747,14 +747,7 @@ fn rewrite_absent_reads(
             }
             // A threadgroup load becomes the call.
             kind @ InstKind::Load { .. } => {
-                *kind = InstKind::Call(Box::new(crate::ir::Call {
-                    callee,
-                    args: Box::new([]),
-                    fmf: FastMath::NONE,
-                    tail: TailKind::None,
-                    attrs: None,
-                    range: None,
-                }));
+                *kind = InstKind::call(callee, []);
             }
             _ => return Err(invariant("an absent read that is no call or load")),
         }

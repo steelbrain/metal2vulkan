@@ -16,9 +16,7 @@ use crate::bitcode::Decoded;
 use crate::budget::{Budget, Meter};
 use crate::ir::build::{FunctionBuilder, ModuleBuilder};
 use crate::ir::print::print;
-use crate::ir::{
-    Align, BinOp, Call, Const, ConstId, FastMath, Global, Linkage, TailKind, Visibility,
-};
+use crate::ir::{Align, BinOp, Const, ConstId, FastMath, Global, Linkage, Visibility};
 
 fn meter() -> Meter {
     Meter::new(&Budget::default())
@@ -120,17 +118,7 @@ fn variable(m: &mut ModuleBuilder, name: &str, ty: TypeId, init: Option<ConstId>
 }
 
 fn call(f: &mut FunctionBuilder<'_>, ty: TypeId, callee: FuncId, args: &[Value]) -> Value {
-    f.push(
-        ty,
-        InstKind::Call(Box::new(Call {
-            callee: Callee::Direct(callee),
-            args: args.into(),
-            fmf: FastMath::NONE,
-            tail: TailKind::None,
-            attrs: None,
-            range: None,
-        })),
-    )
+    f.push(ty, InstKind::call(Callee::Direct(callee), args))
 }
 
 /// `x * mul + Σ calls(x) + Σ reads` in `f`, whose argument `x` is `x`.
@@ -146,17 +134,7 @@ fn compute(f: &mut FunctionBuilder<'_>, names: &mut Names, x: Value, d: &Def<'_>
     for r in d.reads {
         let g = names.var(f.module(), r);
         let at = f.module().global_addr(g);
-        let word = f.push(
-            i32t,
-            InstKind::Load {
-                ptr: at,
-                align: Align::from_bytes(4),
-                volatile: false,
-                atomic: None,
-                range: None,
-                speculative: false,
-            },
-        );
+        let word = f.push(i32t, InstKind::load(at, Align::from_bytes(4)));
         v = f.bin(BinOp::Add, v, word);
     }
     v
@@ -311,13 +289,7 @@ fn client_of(
 }
 
 fn store(f: &mut FunctionBuilder<'_>, val: Value, ptr: Value) {
-    f.push_void(InstKind::Store {
-        val,
-        ptr,
-        align: Align::from_bytes(4),
-        volatile: false,
-        atomic: None,
-    });
+    f.push_void(InstKind::store(val, ptr, Align::from_bytes(4)));
 }
 
 fn request() -> SpecRequest {
@@ -675,14 +647,7 @@ fn call_through(f: &mut FunctionBuilder<'_>, callee: Value, x: Value) -> Value {
     let fn_ty = f.module().fn_ty(i32t, &[i32t]);
     f.push(
         i32t,
-        InstKind::Call(Box::new(Call {
-            callee: Callee::Indirect { callee, fn_ty },
-            args: [x].into(),
-            fmf: FastMath::NONE,
-            tail: TailKind::None,
-            attrs: None,
-            range: None,
-        })),
+        InstKind::call(Callee::Indirect { callee, fn_ty }, [x]),
     )
 }
 

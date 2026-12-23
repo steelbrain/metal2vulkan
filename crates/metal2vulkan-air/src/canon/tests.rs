@@ -139,41 +139,15 @@ pub(super) fn fc_decl(index: u32, global: GlobalId, ty: TypeId) -> FunctionConst
 }
 
 fn call(f: &mut FunctionBuilder<'_>, ty: TypeId, callee: Callee, args: &[Value]) -> Value {
-    f.push(
-        ty,
-        InstKind::Call(Box::new(Call {
-            callee,
-            args: args.into(),
-            fmf: FastMath::NONE,
-            tail: TailKind::None,
-            attrs: None,
-            range: None,
-        })),
-    )
+    f.push(ty, InstKind::call(callee, args))
 }
 
 fn store(f: &mut FunctionBuilder<'_>, val: Value, ptr: Value) {
-    f.push_void(InstKind::Store {
-        val,
-        ptr,
-        align: Align::from_bytes(4),
-        volatile: false,
-        atomic: None,
-    });
+    f.push_void(InstKind::store(val, ptr, Align::from_bytes(4)));
 }
 
 fn load(f: &mut FunctionBuilder<'_>, ty: TypeId, ptr: Value) -> Value {
-    f.push(
-        ty,
-        InstKind::Load {
-            ptr,
-            align: Align::from_bytes(4),
-            volatile: false,
-            atomic: None,
-            range: None,
-            speculative: false,
-        },
-    )
+    f.push(ty, InstKind::load(ptr, Align::from_bytes(4)))
 }
 
 fn arg(i: u32) -> Value {
@@ -436,15 +410,7 @@ fn a_value_the_run_computes_keeps_its_way_past_an_unsupplied_constant() {
                 v: r,
             },
         );
-        let s = f.push(
-            i32t,
-            InstKind::Select {
-                c,
-                t: v,
-                f: seven,
-                fmf: FastMath::NONE,
-            },
-        );
+        let s = f.push(i32t, InstKind::select(c, v, seven));
         store(f, s, arg(0));
         let (a, b, join) = (f.block(), f.block(), f.block());
         f.cond_br(c, a, b);
@@ -2829,12 +2795,7 @@ fn picked_field(flag: Option<u8>, how: u8) -> Result<Entry, Error> {
     );
     let p = f.push(
         tptr,
-        InstKind::Select {
-            c,
-            t: Value::Const(picks[0]),
-            f: Value::Const(picks[1]),
-            fmf: FastMath::NONE,
-        },
+        InstKind::select(c, Value::Const(picks[0]), Value::Const(picks[1])),
     );
     let at = f.push(
         tptr,
@@ -3537,15 +3498,7 @@ fn an_undefined_value_in_an_inlined_entry_is_zero_and_other_refusals_stand() {
             let i32t = f.module().int(32);
             let yes = f.module().const_int(i1, 1);
             let seven = f.module().const_int(i32t, 7);
-            let s = f.push(
-                i32t,
-                InstKind::Select {
-                    c: yes,
-                    t: seven,
-                    f: v,
-                    fmf: FastMath::NONE,
-                },
-            );
+            let s = f.push(i32t, InstKind::select(yes, seven, v));
             store(f, s, arg(0));
         },
     )

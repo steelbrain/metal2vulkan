@@ -142,17 +142,13 @@ fn flag_sets_have_distinct_bits() {
 #[test]
 fn operand_walks_agree() {
     let v = |n| Value::Inst(InstId::new(n));
-    let mut kind = InstKind::Call(Box::new(Call {
-        callee: Callee::Indirect {
+    let mut kind = InstKind::call(
+        Callee::Indirect {
             callee: v(0),
             fn_ty: TypeId::new(0),
         },
-        args: Box::new([v(1), v(2)]),
-        fmf: FastMath::NONE,
-        tail: TailKind::None,
-        attrs: None,
-        range: None,
-    }));
+        [v(1), v(2)],
+    );
     let mut seen = Vec::new();
     kind.for_each_value(|x| seen.push(x));
     assert_eq!(seen, [v(0), v(1), v(2)]);

@@ -74,9 +74,7 @@ impl Users {
 mod tests {
     use super::Users;
     use crate::budget::{Budget, Meter};
-    use crate::ir::{
-        ArgIdx, BinOp, Body, FastMath, Inst, InstId, InstKind, IntFlags, TypeId, Value,
-    };
+    use crate::ir::{ArgIdx, BinOp, Body, Inst, InstId, InstKind, TypeId, Value};
 
     #[test]
     fn users_are_listed_per_operand_in_instruction_order() {
@@ -85,13 +83,7 @@ mod tests {
         let ty = TypeId::new(0);
         let add = |a: Value, b: Value| Inst {
             ty,
-            kind: InstKind::BinOp {
-                op: BinOp::Add,
-                flags: IntFlags::NONE,
-                fmf: FastMath::NONE,
-                a,
-                b,
-            },
+            kind: InstKind::bin(BinOp::Add, a, b),
         };
         let arg = Value::Arg(ArgIdx::new(0));
         let i0 = body.push_inst(add(arg, arg), &mut m).expect("i0");

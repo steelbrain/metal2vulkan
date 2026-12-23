@@ -45,13 +45,7 @@ fn sample() -> Module {
             range: None,
         })),
     );
-    k.push_void(InstKind::Store {
-        val: r,
-        ptr: p,
-        align: Align::from_bytes(4),
-        volatile: false,
-        atomic: None,
-    });
+    k.push_void(InstKind::store(r, p, Align::from_bytes(4)));
     k.br(exit);
     k.switch_to(exit);
     k.ret(None);
@@ -235,13 +229,7 @@ fn every_opcode_prints() {
         speculative: false,
     };
     let x = k.push(i32t, load);
-    k.push_void(InstKind::Store {
-        val: x,
-        ptr: a0,
-        align: None,
-        volatile: false,
-        atomic: None,
-    });
+    k.push_void(InstKind::store(x, a0, None));
     let indices = Box::new([one]);
     k.push(
         dev,

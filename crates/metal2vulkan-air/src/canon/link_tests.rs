@@ -15,10 +15,7 @@ use crate::budget::{Budget, Meter};
 use crate::error::LinkProblem;
 use crate::ir::build::{FunctionBuilder, ModuleBuilder};
 use crate::ir::print::print;
-use crate::ir::{
-    AddrSpace, Align, BinOp, Call, Const, ConstId, FastMath, Global, Linkage, Section, TailKind,
-    Value,
-};
+use crate::ir::{AddrSpace, Align, BinOp, Const, ConstId, Global, Linkage, Section, Value};
 use crate::metal::DataType;
 
 fn meter() -> Meter {
@@ -62,27 +59,11 @@ fn visible(func: FuncId, name: &str) -> VisibleFunction {
 }
 
 fn call(f: &mut FunctionBuilder<'_>, ty: TypeId, callee: FuncId, args: &[Value]) -> Value {
-    f.push(
-        ty,
-        InstKind::Call(Box::new(Call {
-            callee: Callee::Direct(callee),
-            args: args.into(),
-            fmf: FastMath::NONE,
-            tail: TailKind::None,
-            attrs: None,
-            range: None,
-        })),
-    )
+    f.push(ty, InstKind::call(Callee::Direct(callee), args))
 }
 
 fn store(f: &mut FunctionBuilder<'_>, val: Value, ptr: Value) {
-    f.push_void(InstKind::Store {
-        val,
-        ptr,
-        align: Align::from_bytes(4),
-        volatile: false,
-        atomic: None,
-    });
+    f.push_void(InstKind::store(val, ptr, Align::from_bytes(4)));
 }
 
 fn arg(i: u32) -> Value {
@@ -211,17 +192,7 @@ fn callee(name: &str, calls: &[&str]) -> LinkedModule {
             inbounds: true,
         },
     );
-    let word = f.push(
-        i32t,
-        InstKind::Load {
-            ptr: at,
-            align: Align::from_bytes(4),
-            volatile: false,
-            atomic: None,
-            range: None,
-            speculative: false,
-        },
-    );
+    let word = f.push(i32t, InstKind::load(at, Align::from_bytes(4)));
     let mut v = f.bin(BinOp::Add, x3, word);
     for &(stub, _) in &stubs {
         v = call(&mut f, i32t, stub, &[v]);
@@ -549,17 +520,7 @@ fn constant_callee() -> Decoded {
     let is_def = m.declare("air.is_function_constant_defined", is_def_ty);
     let (one, five) = (m.const_int(i32t, 1), m.const_int(i32t, 5));
     let load_of = |f: &mut FunctionBuilder<'_>, ty: TypeId, ptr: Value| {
-        f.push(
-            ty,
-            InstKind::Load {
-                ptr,
-                align: Align::from_bytes(4),
-                volatile: false,
-                atomic: None,
-                range: None,
-                speculative: false,
-            },
-        )
+        f.push(ty, InstKind::load(ptr, Align::from_bytes(4)))
     };
     let load = |f: &mut FunctionBuilder<'_>, ptr: Value| load_of(f, i32t, ptr);
     let void = m.void();
@@ -595,32 +556,20 @@ fn constant_callee() -> Decoded {
     let mut guarded = m.define("guarded", fty);
     let defined = guarded.push(
         i1,
-        InstKind::Call(Box::new(Call {
-            callee: Callee::Air {
+        InstKind::call(
+            Callee::Air {
                 decl: is_def,
                 op: crate::intrinsics::AirIntrinsic::FunctionConstant(
                     crate::intrinsics::FunctionConstant::IsDefined,
                 ),
             },
-            args: vec![c].into(),
-            fmf: FastMath::NONE,
-            tail: TailKind::None,
-            attrs: None,
-            range: None,
-        })),
+            [c],
+        ),
     );
     let v = load(&mut guarded, copy);
     let t = guarded.bin(BinOp::Mul, arg(0), v);
     let f = guarded.bin(BinOp::Add, arg(0), one);
-    let r = guarded.push(
-        i32t,
-        InstKind::Select {
-            c: defined,
-            t,
-            f,
-            fmf: FastMath::NONE,
-        },
-    );
+    let r = guarded.push(i32t, InstKind::select(defined, t, f));
     guarded.ret(Some(r));
     let guarded = guarded.finish();
 
@@ -1341,17 +1290,7 @@ fn a_difference_no_adapter_passes_is_not_implemented() {
                 },
                 |f| {
                     let i32t = f.module().int(32);
-                    Some(f.push(
-                        i32t,
-                        InstKind::Load {
-                            ptr: arg(0),
-                            align: Align::from_bytes(4),
-                            volatile: false,
-                            atomic: None,
-                            range: None,
-                            speculative: false,
-                        },
-                    ))
+                    Some(f.push(i32t, InstKind::load(arg(0), Align::from_bytes(4))))
                 },
             ),
         ),
