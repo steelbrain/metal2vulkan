@@ -10,6 +10,8 @@
 //!   the coherent memory operands.
 //! - Memory intrinsics through wide pointers are exact and contained, and a `memmove` between
 //!   endpoints that may alias compares their Metal addresses.
+//! - A `memmove` to and from the bytes before a slot's address, by a constant or a run-time
+//!   displacement, keeps its overlap, within the slot and between two slots of one allocation.
 //! - Pointers stored into buffers and threadgroup cells are guest addresses that resolve back;
 //!   stored and loaded volatile, their words are volatile accesses.
 //! - A `memmove` between slots of one allocation, into the bytes before a slot's address too, runs
@@ -1949,6 +1951,76 @@ fn a_memmove_to_before_a_slots_address_compares_metal_addresses() {
             assert!(out[at.alloc(0)] == want, "{what}: the overlap was not kept");
         }
         ran += 1;
+    }
+    assert!(
+        ran > 0,
+        "no profile reaches a kernel's buffers at their device addresses"
+    );
+}
+
+/// A `memmove` of a run-time length within one slot, bound at byte 512 of an allocation, one or both
+/// of whose ends lie before the slot's address: into the 64 bytes before it, out of them, and
+/// between two run-time displacements in both directions; and between run-time displacements from
+/// that slot and from a second one, bound at byte 496 of the same allocation. Each copies its
+/// overlap in the direction the two offsets give as signed displacements from their addresses, as
+/// every access of a slot takes them.
+#[test]
+fn a_memmove_to_and_from_before_a_slots_address_keeps_its_overlap() {
+    let body = "  %l = load i32, ptr addrspace(1) %b1, align 4
+  %pd = getelementptr inbounds i32, ptr addrspace(1) %b1, i64 1
+  %d32 = load i32, ptr addrspace(1) %pd, align 4
+  %d64 = sext i32 %d32 to i64
+  %ps = getelementptr inbounds i32, ptr addrspace(1) %b1, i64 2
+  %s32 = load i32, ptr addrspace(1) %ps, align 4
+  %s64 = sext i32 %s32 to i64
+  %d = getelementptr inbounds i8, ptr addrspace(1) %b0, i64 TO
+  %s = getelementptr inbounds i8, ptr addrspace(1) SOURCE, i64 FROM
+  call void @llvm.memmove.p1.p1.i32(ptr addrspace(1) align 1 %d, ptr addrspace(1) align 1 %s, i32 %l, i1 false)
+";
+    let decls =
+        "declare void @llvm.memmove.p1.p1.i32(ptr addrspace(1), ptr addrspace(1), i32, i1)\n";
+    let binds = [(0, 512), (2, 496)].map(|(slot, offset)| Bind {
+        slot,
+        alloc: 0,
+        offset,
+    });
+    let data: Vec<u8> = (0..1024u32).map(|i| (i % 251) as u8).collect();
+    let mut ran = 0;
+    let by = [(-64i32, 0i32), (0, -64), (-101, -60), (-60, -101), (37, 90)];
+    for (source, start, to, from, displacements) in [
+        ("%b0", 512usize, "-64", "0", &by[..1]),
+        ("%b0", 512, "0", "-64", &by[1..2]),
+        ("%b0", 512, "%d64", "%s64", &by[..]),
+        ("%b2", 496, "%d64", "%s64", &by[..]),
+    ] {
+        let body = (body.replace("TO", to).replace("FROM", from)).replace("SOURCE", source);
+        let Some(bc) = assemble("own_move", &kernel("own_move", 3, &body, decls)) else {
+            return;
+        };
+        for (what, p) in profiles() {
+            let (plan, m) = checked(&bc, "own_move", &p, &LowerInputs::new(), &what);
+            // A bound view inside an allocation is not modelled.
+            if p.binds_kernel_buffers() {
+                continue;
+            }
+            for &(d, s) in displacements {
+                let mem = Memory {
+                    slots: vec![vec![0; 4], le_words(&[300, d as u32, s as u32]), vec![0; 4]],
+                    allocs: vec![data.clone()],
+                };
+                let (res, at) = resources_bound(&plan, &mem, 1, &binds);
+                let from = start.strict_add_signed(s as isize);
+                let mut want = data.clone();
+                want.copy_within(from..from + 300, 512usize.strict_add_signed(d as isize));
+                for out in run_orders(&m, &res, &what) {
+                    assert!(
+                        out[at.alloc(0)] == want,
+                        "{what}: from {source} {s} to {d}: the overlap was not kept"
+                    );
+                }
+                ran += 1;
+            }
+        }
     }
     assert!(
         ran > 0,

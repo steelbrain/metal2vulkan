@@ -885,6 +885,8 @@ labels! {
     ModifyOverManaged = "modify_over_managed",
     MoltenvkSemaphores = "moltenvk_semaphores",
     MoltenvkSemaphoresRead = "moltenvk_semaphores_read",
+    MovesWithinABoundView = "moves_within_a_bound_view",
+    MovesWithinABuffer = "moves_within_a_buffer",
     MultisampleBytes = "multisample_bytes",
     MultisampleBytesDepth16Part = "multisample_bytes_depth16_part",
     MultisampleBytesOfBoth = "multisample_bytes_of_both",

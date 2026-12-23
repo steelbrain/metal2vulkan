@@ -153,6 +153,8 @@ mod mipmaps;
 mod mismatched_varyings;
 mod moltenvk_semaphores;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod moves_within_a_buffer;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod multisample_bytes;
 mod narrow;
 mod nil_slots;
