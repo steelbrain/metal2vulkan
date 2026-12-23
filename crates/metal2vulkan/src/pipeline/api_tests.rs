@@ -102,7 +102,6 @@ mod serde_round_trips {
                 slot(Stage::Kernel, SlotClass::Texture, 5),
                 crate::metal::format::ExtendedRange::Bgra10 { srgb: true },
             )]),
-            line_band: Some(crate::pipeline::BandPrimitive::Triangles),
             region_viewports: true,
             depth_range_fold: true,
             viewport_fold: true,
@@ -385,10 +384,6 @@ mod serde_round_trips {
             logic_op: Some(vk::LogicOp::EQUIVALENT),
             max_total_threads_per_object_threadgroup: Some(64),
             max_total_threads_per_mesh_threadgroup: Some(1024),
-            line_band: Some(crate::pipeline::LineBandState {
-                push_offset: 112,
-                primitive: crate::pipeline::BandPrimitive::Triangles,
-            }),
         });
         let mut slots = BTreeMap::new();
         slots.insert(

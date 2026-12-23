@@ -37,9 +37,7 @@ metallib | AIR bitcode
                     the word cap
   = CompiledFunction, keyed by FunctionCompileKey (the caller may cache it)
   ── link ────────► bindings, Locations, spec ids, the pipeline         pipeline::link
-                    layout, pipeline-wide limits, the generated         pipeline::link::band
-                    tessellation stages that draw a wide line as a
-                    band
+                    layout, pipeline-wide limits
   ── relocate ────► the final words of each stage                       pipeline::relocate
   = ComputePipeline | RenderPipeline | tile and mesh pipelines
 ```

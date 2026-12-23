@@ -39,8 +39,7 @@ use crate::pipeline::artifact::{
 use crate::pipeline::descriptor::TessellationDescriptor;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::graphics::{
-    BandPrimitive, BlendState, ColorAttachmentState, GraphicsState, LineBandState,
-    TessellationState,
+    BlendState, ColorAttachmentState, GraphicsState, TessellationState,
 };
 use crate::pipeline::interface::{
     AccessSet, BufferForm, BufferKind, BufferSlot, CommandWrites, NumberedSampler, PatchDomain,
@@ -863,7 +862,6 @@ codec_enum! {
         TextureIntegerChannels(f0),
         BicubicTexels(f0),
         AlphaTestReference,
-        LineBand,
         ArgumentTableAddress,
         ConstexprSampler(f0),
         TessellationFactorAddress,
@@ -1310,14 +1308,13 @@ codec_struct! {
         tessellation, vertex_writes_memory, writes_viewport_index, writes_point_size,
         reads_barycentric_coord, reads_primitive_id, interpolates_at_sample,
         fragment_writes_memory, color_outputs,
-        sample_mask, logic_op, line_band,
+        sample_mask, logic_op,
         max_total_threads_per_object_threadgroup, max_total_threads_per_mesh_threadgroup,
     }
     TessellationState {
         patch_control_points, domain, control_points, factor_step_function, push_offset,
         control_point_index_type,
     }
-    LineBandState { push_offset, primitive }
     ColorAttachmentState { format, write_mask, blend }
     BlendState { src_color, dst_color, color_op, src_alpha, dst_alpha, alpha_op }
 }
@@ -1327,7 +1324,6 @@ codec_enum! {
     LinkedUseGap { EndlessLoop, StackMemory, GatedOffMeshBuiltin, UnmeasuredColorWrite }
     SlotWritability { Never, Maybe, Unknown(f0) }
     SlotWriteGap { UnresolvedIndex, UnmeasuredPayloadStage, MemberRole }
-    BandPrimitive { Lines, Triangles }
     PrecisionNote {
         F16FmaDoubleRounding, GradFromBias,
         DeviceTranscendentals, ReductionOrder, DeviceDenormals,

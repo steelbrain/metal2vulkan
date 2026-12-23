@@ -378,11 +378,9 @@ surface! {
         struct VertexAttributeDescriptor N;
         struct VertexBufferLayoutDescriptor N;
         struct VertexDescriptor N;
-        enum BandPrimitive E;
         struct BlendState N;
         struct ColorAttachmentState N;
         struct GraphicsState N;
-        struct LineBandState N;
         struct TessellationState N;
         struct AccessSet N;
         enum AttributeFetch E;

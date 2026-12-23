@@ -768,7 +768,6 @@ pub fn graphics_state(
                 .iter()
                 .any(|o| o.role == IoRole::ViewportIndex),
         // A band variant's pipeline states its band (`link`).
-        line_band: None,
         writes_point_size: vs.writes_point_size(),
         reads_barycentric_coord: fs.is_some_and(|fs| reads_barycentric_coord(&fs.io)),
         reads_primitive_id: fs.is_some_and(|fs| reads_primitive_id(&fs.io)),

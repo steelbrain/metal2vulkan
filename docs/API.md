@@ -1403,27 +1403,6 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   Metal takes eight. A pipeline with an attachment at an index at or past the first is refused
   `InterfaceComponents` at `MaxColorAttachments`, and a fragment function with a color output at
   a location at or past the second at `MaxFragmentOutputAttachments`.
-- A pipeline's band variant (`VariantKey::line_band`, of a `BandPrimitive`) draws each line, or
-  each edge of a triangle in fill mode `Lines`, as the parallelogram Metal draws for a line under
-  Apple's `setLineWidth:` at a width the device's own lines do not draw (the runtime chooses
-  where: its README's line widths). Link adds two stages after the vertex stage
-  (`pipeline::link::band`): a tessellation control stage that passes the primitive's vertices
-  through, and an evaluation stage that places each vertex of a quad patch at an endpoint, moved
-  across the segment along its minor axis by half the width in framebuffer pixels. A line's patch
-  is two triangles over its parallelogram, front-facing under `LineBandState::FRONT_FACE`; a
-  triangle's is the fans of the quad domain's degenerate inner ring over its three edges'
-  parallelograms, which face as the triangle does under the draw's front face (a zero-area
-  triangle faces back). `graphics.line_band` (`LineBandState`) states the draw's contract: each
-  primitive one patch of its vertices (`PATCH_LIST`, `BandPrimitive::patch_control_points`), a
-  line's without culling under front face `LineBandState::FRONT_FACE` and without depth bias, a
-  triangle's under the draw's cull mode, front face and depth bias, and the band's `[sx, sy, h, f]`
-  pushed to the evaluation stage at `push_offset` (Vulkan viewport 0's half
-  extent, the half width, and for triangles 1 under a clockwise front face, -1 under a
-  counter-clockwise one). A smooth varying and the clip distances are each endpoint's, a flat or
-  integer varying the first vertex's. It needs `tessellationShader` (`Unsupported{WideLines}`
-  needing it); a post-tessellation vertex function, a vertex function that writes a layer or
-  viewport index, a fragment function that reads barycentric weights and multiview are not
-  implemented.
 - `graphics` also states what the runtime needs to record draws correctly: whether the fragment
   function reads flat inputs, barycentrics or its position's depth, whether the vertex function
   writes memory or a layer or viewport index, and which colors the function may write.

@@ -1047,10 +1047,6 @@ pub enum Feature {
     /// Vulkan's one form reads `SampleMask` under `VK_EXT_post_depth_coverage`, which no runtime
     /// enables; no form is built.
     PostDepthCoverage,
-    /// Lines at a width other than 1 (Apple's `setLineWidth:`), drawn by the device's own wide
-    /// lines (`wideLines`) or as bands of triangles through synthesized tessellation stages
-    /// (`tessellationShader`, `pipeline::link::band`).
-    WideLines,
 }
 
 /// A private property of Metal's render pipeline descriptor that

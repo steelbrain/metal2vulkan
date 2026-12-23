@@ -534,11 +534,6 @@ pub enum PushField {
     /// stores `Layer` as 0 for an index at or past it, as Metal renders the pass's first layer
     /// there.
     RenderTargetArrayLength,
-    /// The draw's band of a pipeline variant that draws its lines as bands
-    /// (`VariantKey::line_band`, `link::band`): one `vec4` of the synthesized evaluation stage's
-    /// own push range, `[sx, sy, h, 0]`, the half extent of the draw's Vulkan viewport 0 (its
-    /// height negative, as the runtime's viewports are) and half the band's width in pixels.
-    LineBand,
     /// The stride (`u32`) the compute encoder binds the kernel buffer at this Metal index with
     /// (`setBuffer:offset:attributeStride:atIndex:` and its forms, its low 32 bits,
     /// `MTLAttributeStrideStatic`'s `2^32 - 1` included), 0 where it binds none, which a

@@ -163,13 +163,6 @@ pub struct VariantKey {
         serde(default, with = "crate::pipeline::serde_pairs")
     )]
     pub extended_range: BTreeMap<SlotRef, crate::metal::format::ExtendedRange>,
-    /// The pipeline draws its lines, or its triangles' edges, as bands of triangles through
-    /// synthesized tessellation stages, each patch one primitive of this kind
-    /// (`pipeline::link::band`): the variant a draw of lines, or of
-    /// triangles in fill mode `Lines`, at an Apple `setLineWidth:` width the device's own lines do
-    /// not draw runs. Its graphics state states it (`GraphicsState::line_band`).
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub line_band: Option<crate::pipeline::BandPrimitive>,
     /// The render pipeline draws a rasterization-rate-mapped pass's regions several at a time,
     /// each one draw of a multi-draw whose index selects its viewport and scissor: its vertex
     /// function stores `ViewportIndex` as `DrawIndex`
@@ -229,7 +222,6 @@ impl VariantKey {
             && !self.emulated_simdgroups
             && !self.partial_threadgroups
             && self.extended_range.is_empty()
-            && self.line_band.is_none()
             && !self.region_viewports
             && !self.depth_range_fold
             && !self.viewport_fold
@@ -243,11 +235,9 @@ impl VariantKey {
     /// storage-image choices and its slots of an extended-range format. For a kernel: the
     /// emulated simdgroups and the partial threadgroups. For the vertex function: the region
     /// viewports, the folds of the depth range and of the viewport, and its commands' records.
-    /// The key's other fields are
-    /// not copied here: the line band is the pipeline's link's, and the render pipeline's compile
-    /// reads the pulled attributes and the two forms of attachment reads (a vertex function's
-    /// projection is derived from the vertex descriptor there too,
-    /// `Device::render_variant_key`). A key carries no stage-input descriptor: a kernel of a
+    /// The key's other fields are not copied here: the render pipeline's compile reads the pulled
+    /// attributes and the two forms of attachment reads (a vertex function's projection is derived
+    /// from the vertex descriptor there too, `Device::render_variant_key`). A key carries no stage-input descriptor: a kernel of a
     /// compute pipeline with one compiles its variant under these inputs with the pipeline's
     /// `stage_input` added (`LoweringInputs::stage_input`).
     pub fn lowering_inputs(

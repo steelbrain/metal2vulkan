@@ -429,7 +429,7 @@ impl Device {
                         b"render",
                         &self.profile_fingerprint(),
                         &stages,
-                        &(render_fields(d) + &variant_fields(v)),
+                        &render_fields(d),
                     ),
                     vertex: vertex_key,
                     fragment,
@@ -779,12 +779,7 @@ impl Device {
         ));
         let profile = self.profile_fingerprint();
         Ok(RenderPipeline {
-            key: pipeline_key(
-                b"mesh",
-                &profile,
-                &keys,
-                &(mesh_fields(d) + &variant_fields(v)),
-            ),
+            key: pipeline_key(b"mesh", &profile, &keys, &mesh_fields(d)),
             profile,
             stages,
             layout: linked.layout,
@@ -1108,20 +1103,6 @@ impl Device {
             all.extend(stages);
             stages = all;
         }
-        // A variant that draws its lines as bands: the band's control and evaluation stages,
-        // right after the vertex stage.
-        if let Some(band) = &linked.band {
-            let at = stages
-                .iter()
-                .position(|s| s.stage == vk::ShaderStage::VERTEX)
-                .map_or(0, |i| i + 1);
-            let mut added = Vec::with_capacity(2);
-            for (module, r) in band.stages(&linked, p, m)? {
-                requirements = p.union_requirements(&requirements, &r);
-                added.push(module);
-            }
-            stages.splice(at..at, added);
-        }
         let dependencies = dependencies(&artifacts);
         let (mut graphics, requirements) =
             graphics_requirements(requirements, &linked, &artifacts, p)?;
@@ -1143,12 +1124,7 @@ impl Device {
         }
         let profile = self.profile_fingerprint();
         Ok(RenderPipeline {
-            key: pipeline_key(
-                b"render",
-                &profile,
-                &keys,
-                &(render_fields(d) + &variant_fields(v)),
-            ),
+            key: pipeline_key(b"render", &profile, &keys, &render_fields(d)),
             profile,
             stages,
             layout: linked.layout,
@@ -1686,19 +1662,6 @@ fn compute_fields(d: &ComputePipelineDescriptor) -> String {
         0 | 1 => fields,
         k => format!("{fields} max_call_stack_depth {k}"),
     }
-}
-
-/// The pipeline key's fields of variant `v` past its stages' keys: a band variant's synthesized
-/// tessellation stages. Empty for every other variant, so a pipeline keeps its key.
-fn variant_fields(v: &VariantKey) -> String {
-    let mut fields = String::new();
-    // The band's synthesized stages, in no stage's key.
-    match v.line_band {
-        None => {}
-        Some(crate::pipeline::BandPrimitive::Lines) => fields.push_str(" line_band"),
-        Some(crate::pipeline::BandPrimitive::Triangles) => fields.push_str(" line_band triangles"),
-    }
-    fields
 }
 
 /// The render descriptor fields the artifact depends on: all of its fixed-function state (the

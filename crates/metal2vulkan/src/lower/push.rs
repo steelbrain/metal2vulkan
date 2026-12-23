@@ -235,7 +235,6 @@ pub const fn shape(f: PushField) -> FieldShape {
             FieldShape::U32
         }
         // A band's viewport half extent and half width, four `f32`s.
-        PushField::LineBand => FieldShape::UVec4Array(1),
         // The floor's tail word, pushed zero.
         PushField::TailWord => FieldShape::U32,
     }

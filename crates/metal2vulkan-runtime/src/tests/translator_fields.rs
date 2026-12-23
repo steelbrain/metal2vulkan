@@ -64,7 +64,6 @@ const GRAPHICS_STATE: &[(&str, Verdict)] = &[
              module stores no ViewportIndex",
         ),
     ),
-    ("line_band", Applied),
     ("writes_point_size", Applied),
     (
         "reads_barycentric_coord",

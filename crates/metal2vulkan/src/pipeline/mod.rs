@@ -116,10 +116,7 @@ pub use descriptor::{
     StageInputLayoutDescriptor, StageSource, TessellationDescriptor, TileRenderPipelineDescriptor,
     VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
 };
-pub use graphics::{
-    BandPrimitive, BlendState, ColorAttachmentState, GraphicsState, LineBandState,
-    TessellationState,
-};
+pub use graphics::{BlendState, ColorAttachmentState, GraphicsState, TessellationState};
 pub use indirect_draws::IndirectDrawLayout;
 pub use interface::{
     AccessSet, AttributeFetch, BufferForm, BufferKind, BufferSlot, CommandWrites, NumberedSampler,

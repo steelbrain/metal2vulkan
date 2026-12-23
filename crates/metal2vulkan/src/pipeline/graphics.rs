@@ -85,12 +85,6 @@ pub struct GraphicsState {
     /// one, and the runtime refuses it.
     #[cfg_attr(feature = "serde", serde(default))]
     pub writes_viewport_index: bool,
-    /// A render pipeline variant that draws its lines as bands of triangles
-    /// (`VariantKey::line_band`, `pipeline::link::band`): its `topology` is `PATCH_LIST` (never
-    /// dynamic), its stages the vertex stage, the band's synthesized tessellation control and
-    /// evaluation stages, then the fragment stage. `None` for every other pipeline.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub line_band: Option<LineBandState>,
     /// The vertex function writes `[[point_size]]` (as its compiled function's
     /// `writes_point_size` answers; a post-tessellation vertex function's is dropped and
     /// answers `false`). Metal sizes a point
@@ -246,68 +240,6 @@ pub struct TessellationState {
     pub control_point_index_type: metal::TessellationControlPointIndexType,
 }
 
-/// What each patch of a render pipeline variant that draws bands is (`VariantKey::line_band`,
-/// `LineBandState::primitive`): Apple's `setLineWidth:` at a width the device's own lines do not
-/// draw.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub enum BandPrimitive {
-    /// A line: its two vertices, drawn as the parallelogram Metal draws for it.
-    Lines,
-    /// A triangle Metal draws in fill mode `Lines`: its three vertices, whose three edges are
-    /// each drawn as the parallelogram Metal draws for it.
-    Triangles,
-}
-
-impl BandPrimitive {
-    /// `VkPipelineTessellationStateCreateInfo::patchControlPoints`: the primitive's vertices.
-    pub fn patch_control_points(self) -> u32 {
-        match self {
-            BandPrimitive::Lines => 2,
-            BandPrimitive::Triangles => 3,
-        }
-    }
-}
-
-/// What a consumer and the binder need of a render pipeline variant that draws its lines, or its
-/// triangles' edges, as bands (`GraphicsState::line_band`): Apple's `setLineWidth:` at a width the
-/// device's own lines do not draw.
-///
-/// Draw each primitive as one patch of [`BandPrimitive::patch_control_points`] control points, its
-/// vertices in order, with primitive restart off: a line list or a triangle list as it is; a strip,
-/// a loop, a fan, Metal's private triangle types or a list under Apple's last provoking vertex as
-/// the list of its primitives the runtime writes. Draw in fill mode. Lines
-/// ([`BandPrimitive::Lines`]): the band's two triangles cover the parallelogram Metal draws for the
-/// line; draw them with no culling and with front face [`FRONT_FACE`](Self::FRONT_FACE), so they
-/// are front-facing as a line is, and without depth bias, which Metal does not apply to lines.
-/// Triangles ([`BandPrimitive::Triangles`]): the band's triangles cover the three parallelograms
-/// Metal draws for the edges, and face as the triangle does; draw them with the draw's own cull
-/// mode, front face and depth bias, which Metal applies to the triangle (its slope and largest
-/// depth's exponent; the device biases each band triangle by its own). Push the band's
-/// `[sx, sy, h, f]` (`f32`s; `PushField::LineBand`) at [`push_offset`](Self::push_offset) for
-/// stage `TESSELLATION_EVALUATION`: the half extent of the draw's Vulkan viewport 0, its height
-/// negative as a Y-flipped viewport's is, half the width in framebuffer pixels, and for triangles
-/// 1 where the draw's front face is `CLOCKWISE` and -1 where it is `COUNTER_CLOCKWISE` (0 for
-/// lines; the consumer writes it per draw). Create the pipeline in Vulkan's
-/// default tessellation domain origin, `UPPER_LEFT`.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct LineBandState {
-    /// Byte offset of the evaluation stage's push range (`PipelineLayout::push_constants`, stage
-    /// `TESSELLATION_EVALUATION`, [`PUSH_BYTES`](Self::PUSH_BYTES)).
-    pub push_offset: u32,
-    /// What each patch is.
-    pub primitive: BandPrimitive,
-}
-
-impl LineBandState {
-    /// The push range's bytes: one `vec4`.
-    pub const PUSH_BYTES: u32 = crate::pipeline::link::band::LineBand::PUSH_BYTES;
-    /// The front face a draw of a band of lines sets, under which its triangles are front-facing.
-    pub const FRONT_FACE: vk::FrontFace = crate::pipeline::link::band::LineBand::FRONT_FACE;
-}
-
 impl GraphicsState {
     /// A state that draws `topology` at `rasterization_samples` and nothing else: no attachment,
     /// dynamic state, tessellation, imageblock, fetch or amplification (one view). A consumer
@@ -331,7 +263,6 @@ impl GraphicsState {
             tessellation: None,
             vertex_writes_memory: false,
             writes_viewport_index: false,
-            line_band: None,
             writes_point_size: false,
             reads_barycentric_coord: false,
             reads_primitive_id: false,

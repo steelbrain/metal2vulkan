@@ -2422,8 +2422,7 @@ fn unbuilt(
         && pipeline.interface.slots.values().any(|slot| {
             matches!(slot, SlotInterface::Buffer(buffer) if buffer.kind != BufferKind::Buffer)
         });
-    let synthesized = g.line_band.is_some()
-        || (pipeline.stages.iter()).any(|stage| !stages.contains(&stage.stage));
+    let synthesized = (pipeline.stages.iter()).any(|stage| !stages.contains(&stage.stage));
     let unenabled = !(requirements.features).is_subset(&enabled.features)
         || !(requirements.extensions).is_subset(&enabled.extensions);
     let separate = matches!(

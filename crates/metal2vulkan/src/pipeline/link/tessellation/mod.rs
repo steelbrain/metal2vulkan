@@ -323,8 +323,8 @@ pub fn check_fragment(fs: Option<&StageInterface>) -> Result<(), Error> {
 }
 
 /// The byte offset of a synthesized stage's push range of `bytes` beside the stages' `ranges`
-/// (the control stage's [`PUSH_BYTES`](control::PUSH_BYTES) of words, a band's evaluation
-/// stage's `vec4`): the first offset, a multiple of `align`, whose `bytes` no range covers, within
+/// (the control stage's [`PUSH_BYTES`](control::PUSH_BYTES) of words, the launcher's address): the
+/// first offset, a multiple of `align`, whose `bytes` no range covers, within
 /// `maxPushConstantsSize`; refused as `feature` needing a larger limit otherwise.
 pub fn push_offset(
     ranges: &[PushConstantRange],

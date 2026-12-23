@@ -107,7 +107,6 @@ mod engine_kernel_stage_in;
 mod engine_layoutless_handles;
 mod engine_lazy_operands;
 mod engine_library_functions;
-mod engine_line_band;
 mod engine_link;
 mod engine_linked_signatures;
 mod engine_linking;

@@ -38,7 +38,6 @@
 //!   fragment stage exactly when it rasterizes; its `GraphicsState` is a render pipeline's with the
 //!   mesh stage in the vertex stage's place, and it has no vertex input.
 
-pub mod band;
 pub mod contract;
 pub mod graphics;
 pub mod mesh;
@@ -145,7 +144,6 @@ impl LinkInputs {
     pub fn render_variant(desc: &RenderPipelineDescriptor, variant: &VariantKey) -> LinkInputs {
         let mut r = RenderLinkInputs::from(desc);
         r.pull_every = variant.pulled_attributes || desc.support_indirect_command_buffers;
-        r.line_band = variant.line_band;
         LinkInputs::Render(Box::new(r))
     }
 
@@ -181,10 +179,6 @@ pub struct RenderLinkInputs {
     pub tessellation: Option<TessellationDescriptor>,
     /// `textureWriteRoundingMode`: the color writes the fragment stage rounds by.
     pub texture_write_rounding_mode: metal::TextureWriteRoundingMode,
-    /// The variant draws its lines, or its triangles' edges, as bands through synthesized
-    /// tessellation stages (`VariantKey::line_band`, [`band`]), each patch one primitive of this
-    /// kind; `None` for every other variant.
-    pub line_band: Option<crate::pipeline::BandPrimitive>,
 }
 
 impl RenderLinkInputs {
@@ -204,7 +198,6 @@ impl RenderLinkInputs {
             max_vertex_amplification_count: 1,
             tessellation: None,
             texture_write_rounding_mode: metal::TextureWriteRoundingMode::TowardZero,
-            line_band: None,
         }
     }
 
@@ -249,7 +242,6 @@ impl From<&RenderPipelineDescriptor> for RenderLinkInputs {
             max_vertex_amplification_count: d.max_vertex_amplification_count,
             tessellation: d.tessellation,
             texture_write_rounding_mode: d.texture_write_rounding_mode,
-            line_band: None,
         }
     }
 }
@@ -299,9 +291,6 @@ pub struct Linked {
     /// The synthesized control stage of a tessellation pipeline, with its push fields placed: the
     /// compile API builds its vertex and control stages from it.
     pub control: Option<tessellation::control::Control>,
-    /// The synthesized control and evaluation stages of a render pipeline variant that draws its
-    /// lines as bands ([`band`]), with their push range placed: the compile API builds them.
-    pub band: Option<band::LineBand>,
     /// The launcher task stage of a mesh render pipeline without an object function
     /// ([`mesh::Launcher`]), with its push field placed: the compile API builds it.
     pub launcher: Option<mesh::Launcher>,
@@ -364,20 +353,6 @@ pub fn link(
         }
         _ => None,
     };
-    // A variant that draws its lines, or its triangles' edges, as bands draws them through
-    // synthesized tessellation stages.
-    let band = match inputs {
-        LinkInputs::Render(r) => match r.line_band {
-            Some(primitive) => Some(band::plan(
-                &ifaces,
-                primitive,
-                r.max_vertex_amplification_count,
-                p,
-            )?),
-            None => None,
-        },
-        _ => None,
-    };
     // A mesh function reads its payload within its object function's.
     if let LinkInputs::Mesh(_) = inputs {
         mesh::payload(&ifaces)?;
@@ -400,23 +375,6 @@ pub fn link(
                 size: bytes,
             });
             Some((plan, offset))
-        }
-        None => None,
-    };
-    let band = match band {
-        Some(mut b) => {
-            b.push_offset = tessellation::push_offset(
-                &layout.push_constants,
-                (band::LineBand::PUSH_BYTES, band::LineBand::PUSH_BYTES),
-                Feature::WideLines,
-                p,
-            )?;
-            layout.push_constants.push(PushConstantRange {
-                stages: vk::ShaderStageFlags::TESSELLATION_EVALUATION,
-                offset: b.push_offset,
-                size: band::LineBand::PUSH_BYTES,
-            });
-            Some(b)
         }
         None => None,
     };
@@ -460,24 +418,8 @@ pub fn link(
             let fragment = stages.get(1).copied();
             let opaque = r.opaque(p);
             let (r, opaque) = (opaque.as_ref().unwrap_or(r), opaque.is_some());
-            let mut gs = render_state((r, opaque), vs, fragment, &vi, ts, p)?;
+            let gs = render_state((r, opaque), vs, fragment, &vi, ts, p)?;
             fragment_notes = conversion_notes(r, fragment, p);
-            // A band variant draws each primitive as a patch of its vertices, which no draw
-            // changes.
-            if let Some(b) = &band {
-                gs.topology = vk::PrimitiveTopology::PATCH_LIST;
-                gs.dynamic_states.retain(|d| {
-                    !matches!(
-                        *d,
-                        vk::DynamicState::PRIMITIVE_TOPOLOGY
-                            | vk::DynamicState::PRIMITIVE_RESTART_ENABLE
-                    )
-                });
-                gs.line_band = Some(crate::pipeline::graphics::LineBandState {
-                    push_offset: b.push_offset,
-                    primitive: b.primitive,
-                });
-            }
             (vi, Some(gs))
         }
         // The mesh stage stands in the vertex stage's place; the fragment stage follows it.
@@ -525,7 +467,6 @@ pub fn link(
         graphics,
         specialization,
         control: control.map(|(plan, offset)| plan.control(offset)),
-        band,
         launcher,
     })
 }
