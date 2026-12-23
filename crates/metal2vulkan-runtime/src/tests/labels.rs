@@ -325,6 +325,7 @@ labels! {
     CompletionLossOrder = "completion_loss_order",
     CompletionOrder = "completion_order",
     CompletionRecycle = "completion_recycle",
+    CompletionStopFence = "completion_stop_fence",
     CompletionStopOrder = "completion_stop_order",
     CompletionWaitFirst = "completion_wait_first",
     CompletionWaitLoop = "completion_wait_loop",

@@ -3511,6 +3511,31 @@ impl Fifo {
         self.behind_held(cb, pending, Some(error), ended);
     }
 
+    /// Ends all it holds, as the submit thread stops or at a loss, in its order: the command
+    /// buffers of the group held, which never goes, then its entries, a committed one now and one
+    /// not yet committed at its commit, which goes to `uncommitted` ([`ended_uncommitted`]).
+    /// `error` answers for each without its own, with its pending part where it is committed.
+    fn end_all(
+        mut self,
+        error: impl Fn(Option<&Pending>) -> CommandBufferError,
+        ended: &mut Vec<Ended>,
+        uncommitted: &mut Vec<Arc<CbInner>>,
+    ) {
+        if let Some(group) = self.group.take() {
+            for (cb, pending, own) in group.finished {
+                let error = own.unwrap_or_else(|| error(Some(&pending)));
+                self.behind_held(cb, pending, Some(error), ended);
+            }
+        }
+        while let Some(entry) = self.entries.pop_front() {
+            let error = error(entry.pending());
+            match entry.committed {
+                Some(_) => self.end(entry, error, ended),
+                None => uncommitted.extend(ended_uncommitted(&entry.enqueued, error)),
+            }
+        }
+    }
+
     /// Retires a committed command buffer with no submission of its own: behind the group held,
     /// which it joins to retire with and which goes at once; else once the queue's submissions in
     /// flight and the command buffers it ended before complete, at once where none is.
@@ -3609,36 +3634,28 @@ pub(crate) fn stage(
     staged
 }
 
-/// Ends what the submit thread holds of a queue as it stops or at a loss, each behind the queue's
-/// submissions in flight, so a queue's command buffers complete in their order: those of the group
-/// held, then its entries, a committed one now and one not yet committed at its commit, which goes to
-/// `uncommitted` ([`ended_uncommitted`]). `error` answers for each without its own, with its pending
-/// part where it is committed.
-fn end(
-    fifo: Fifo,
+/// Ends all the submit thread holds, as it stops or at a loss, each queue's in its order
+/// ([`Fifo::end_all`]) with the error `error` answers: nothing more is submitted, so the uploads not
+/// submitted never are, and the textures awaiting their home layout need none. Lets the work lock
+/// go.
+fn end_held(
+    core: &Core,
+    mut state: MutexGuard<'_, WorkState>,
     error: impl Fn(Option<&Pending>) -> CommandBufferError,
-    uncommitted: &mut Vec<Arc<CbInner>>,
-) -> Vec<Ended> {
-    let last = (fifo.in_flight.back()).map_or(0, |&(value, _)| value);
-    let behind = |mut pending: Pending| {
-        pending.value = pending.value.max(last).max(fifo.behind);
-        pending
-    };
-    let mut ended = Vec::new();
-    if let Some(group) = fifo.group {
-        for (cb, pending, own) in group.finished {
-            let error = own.unwrap_or_else(|| error(Some(&pending)));
-            ended.push((cb, behind(pending), Some(error)));
-        }
+) {
+    let (mut ended, mut uncommitted) = (Vec::new(), Vec::new());
+    for fifo in state.fifos.drain(..) {
+        fifo.end_all(&error, &mut ended, &mut uncommitted);
     }
-    for entry in fifo.entries {
-        let error = entry.error.unwrap_or_else(|| error(entry.pending()));
-        match entry.committed {
-            Some((cb, pending)) => ended.push((cb, behind(pending), Some(error))),
-            None => uncommitted.extend(ended_uncommitted(&entry.enqueued, error)),
-        }
+    state.count_unsubmitted(&core.counters);
+    let uploads = state.drop_uploads(core);
+    state.ended = true;
+    drop(state);
+    drop(uncommitted);
+    for upload in uploads {
+        upload.retire(core);
     }
-    ended
+    core.done.end_all(core, ended);
 }
 
 /// Has an enqueued command buffer's commit end it with `error`, where the program still has it.
@@ -3667,20 +3684,7 @@ pub(crate) fn run(core: Arc<Core>) {
             };
             // A group held never reached the GPU: its command buffers end as in flight only where
             // an earlier segment of theirs did.
-            let mut uncommitted = Vec::new();
-            let ended: Vec<Ended> = (state.fifos.drain(..))
-                .flat_map(|fifo| end(fifo, error, &mut uncommitted))
-                .collect();
-            state.count_unsubmitted(&core.counters);
-            // Nothing more runs: the textures awaiting their home layout need none.
-            let uploads = state.drop_uploads(&core);
-            state.ended = true;
-            drop(state);
-            drop(uncommitted);
-            for upload in uploads {
-                upload.retire(&core);
-            }
-            core.done.end_all(&core, ended);
+            end_held(&core, state, error);
             state = work.lock();
         } else {
             state = pass(&core, state);
@@ -3692,24 +3696,12 @@ pub(crate) fn run(core: Arc<Core>) {
             }
         }
         if stop && state.flush == 0 {
-            let mut uncommitted = Vec::new();
-            let ended: Vec<Ended> = (state.fifos.drain(..))
-                .flat_map(|fifo| end(fifo, |_| CommandBufferError::NotRun, &mut uncommitted))
-                .collect();
-            state.count_unsubmitted(&core.counters);
-            let uploads = state.drop_uploads(&core);
-            state.ended = true;
             // The copy-ins not taken hold device copies, which hold the core.
             let captured = state.changes.clear();
-            drop(state);
-            drop(uncommitted);
-            for upload in uploads {
-                upload.retire(&core);
-            }
+            end_held(&core, state, |_| CommandBufferError::NotRun);
             for copy_in in captured {
                 copy_in.retire(&core);
             }
-            core.done.end_all(&core, ended);
             // The last command buffers this thread ends went to the completion thread first, so
             // it retires them before it ends.
             core.done.stop();

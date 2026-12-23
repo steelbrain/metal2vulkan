@@ -27,8 +27,8 @@
 //! - **Behind a submission not yet handed over.** A command buffer with no GPU work completes
 //!   after its queue's earlier one, whatever moment the GPU completed that one at.
 //! - **As the device stops, and at a loss.** What a stop never ran completes after its queue's
-//!   work still on the GPU, and what is committed to a lost device after its queue's submissions
-//!   that were in flight at the loss.
+//!   work still on the GPU, and behind a fence's update there where it waits on the fence; and what
+//!   is committed to a lost device after its queue's submissions that were in flight at the loss.
 //! - **The commit.** Metal's `commit` returns at once, and so does the runtime's while other queues
 //!   are in use: no commit of a run's 1,800, less the committing thread's wait for a CPU where the
 //!   kernel counts it, takes [`STALL`] or more.
@@ -44,7 +44,7 @@ use crate::tests::command::on_device::{
 use crate::tests::labels::Label;
 use crate::{
     host_time, Block, Buffer, CommandBuffer, CommandBufferError, CommandBufferStatus, CommandQueue,
-    Device, DeviceLoss, Event, MemoryClass,
+    Device, DeviceLoss, DispatchType, Event, MemoryClass,
 };
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -1083,6 +1083,60 @@ fn what_a_stop_never_ran_completes_behind_its_queue_s_work_in_flight() {
         println!("completion order: {name}: as the device stops {ran:?}");
         assert_eq!(ran, [0, 1], "{name}: the order they completed in");
         drop((runs, held, busy, never, queue, target, arena, device));
+    });
+}
+
+/// A command buffer in flight behind the gate whose encoder updates a fence, and, of another queue
+/// and with nothing for the GPU, one that waits on that fence, behind one enqueued and never
+/// committed: the device stops, which ends the wait `NotRun`. It completes only once the gate opened
+/// and the update completed, as it would have with nothing ahead of it.
+#[test]
+fn a_fence_s_wait_a_stop_never_ran_completes_behind_the_update() {
+    each_device(Label::CompletionStopFence, |name, _, device| {
+        let mut arena = Arena::new(&device);
+        let target = arena.buffer();
+        let (updates, waits) = (queue(&device), queue(&device));
+        let fence = device.new_fence();
+        let core = device.core();
+        let (send, receive) = mpsc::channel();
+        let busy = Busy::new(&device);
+        let [updater] = numbered(&updates, &send);
+        let [ahead, waiter] = numbered(&waits, &send);
+        let mut blit = (updater.blit_command_encoder()).expect("an encoder");
+        blit.fill_buffer(&target, 0..64, 0x5a).expect("a fill");
+        blit.update_fence(&fence).expect("an update");
+        blit.end_encoding();
+        let before = device.counters().metrics().submissions;
+        updater.commit().expect("a commit");
+        within(name, || device.counters().metrics().submissions > before);
+        ahead.enqueue().expect("an enqueue");
+        let mut compute =
+            (waiter.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+        compute.wait_for_fence(&fence).expect("a wait");
+        compute.end_encoding();
+        waiter.commit().expect("a commit");
+        std::thread::scope(|scope| {
+            scope.spawn(|| device.quiesce(PATIENCE));
+            within(name, || core.work.lock().submits_no_more());
+            // Time for a thread that would complete it now to do so.
+            std::thread::sleep(Duration::from_millis(100));
+            let ran: Vec<usize> = receive.try_iter().collect();
+            assert!(ran.is_empty(), "{name}: {ran:?} completed behind the gate");
+            busy.open();
+        });
+        finished(name, &updater);
+        finished(name, &waiter);
+        assert_eq!(
+            (updater.error(), waiter.error()),
+            (None, Some(CommandBufferError::NotRun)),
+            "{name}"
+        );
+        let ran: Vec<usize> = receive.try_iter().collect();
+        println!("completion order: {name}: a fence's wait as the device stops {ran:?}");
+        assert_eq!(ran, [0, 1], "{name}: the update, then the wait");
+        drop((
+            updater, ahead, waiter, busy, fence, updates, waits, target, arena, device,
+        ));
     });
 }
 
