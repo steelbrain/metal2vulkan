@@ -1345,7 +1345,8 @@ finished its range (it ended without an error, through frame `F`'s present where
 metric replay-rt/STEM/RANGE/NAME N` (`STEM` the first segment's stem, whitespace made `_`;
 `RANGE` `through-F` or `whole`; `N` the play's executed total of `submissions`, `passes`,
 `encode_barriers`, the barriers recorded at the program's calls (`barriers` less
-`texture_clear_barriers` and `submit_barriers`), `submit_barriers`, `bytes_copied` and
+`texture_clear_barriers` and `submit_barriers`), `submit_barriers`, `bytes_copied`,
+`managed_bytes_captured` (the bytes commits copied of the ranges `didModifyRange:` named) and
 `pipelines_created`, of `new_textures_zeroed`, the new textures zeroed by a clear
 (`texture_clears`), and `new_texture_zeroed_bytes`, their bytes, and of `rendering_interrupts`,
 `renderings_before_first_draw`, `renderings_not_begun`, `repeated_state_sets`,

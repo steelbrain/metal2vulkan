@@ -48,8 +48,9 @@ pub const HELD: [(&str, &str); 4] = [
 /// of command buffers into submissions as `submissions` does. The renderings a render encoder
 /// ends and begins again, those it begins none of, and the work the values already held would
 /// spare (`renderings_before_first_draw` and the rest), are counts of what the runtime recorded,
-/// as the passes and barriers are.
-const JUDGED: [(&str, &[&str], &[&str]); 14] = [
+/// as the passes and barriers are. The bytes a commit copies of its Managed buffers' named ranges
+/// (`managed_bytes_captured`) are in no other row and in no GPU time.
+const JUDGED: [(&str, &[&str], &[&str]); 15] = [
     ("submissions", &["submissions"], &[]),
     ("passes", &["passes"], &[]),
     (
@@ -59,6 +60,7 @@ const JUDGED: [(&str, &[&str], &[&str]); 14] = [
     ),
     ("submit_barriers", &["submit_barriers"], &[]),
     ("bytes_copied", &["bytes_copied"], &[]),
+    ("managed_bytes_captured", &["managed_bytes_captured"], &[]),
     ("pipelines_created", &["pipelines_created"], &[]),
     ("new_textures_zeroed", &["texture_clears"], &[]),
     ("new_texture_zeroed_bytes", &["texture_clear_bytes"], &[]),

@@ -861,6 +861,7 @@ fn judged_counts() -> Gauges {
         ("texture_clears", 2),
         ("texture_clear_bytes", 100),
         ("bytes_copied", 7),
+        ("managed_bytes_captured", 11),
         ("blocks_made", 9),
         ("rendering_interrupts", 4),
     ])
@@ -888,6 +889,7 @@ fn the_judged_metrics_total_the_play_with_the_submit_thread_s_barriers_apart() {
         "M2V-MATRIX metric replay-rt/a_b/whole/encode_barriers 4",
         "M2V-MATRIX metric replay-rt/a_b/whole/submit_barriers 4",
         "M2V-MATRIX metric replay-rt/a_b/whole/bytes_copied 14",
+        "M2V-MATRIX metric replay-rt/a_b/whole/managed_bytes_captured 22",
         "M2V-MATRIX metric replay-rt/a_b/whole/pipelines_created 0",
         "M2V-MATRIX metric replay-rt/a_b/whole/new_textures_zeroed 4",
         "M2V-MATRIX metric replay-rt/a_b/whole/new_texture_zeroed_bytes 200",

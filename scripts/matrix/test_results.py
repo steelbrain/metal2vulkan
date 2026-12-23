@@ -241,6 +241,17 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(self.problems(recs(metric={key: 4}), base), [])
         self.assertEqual(self.problems(recs(metric={key: 9}), None), [])
 
+    def test_a_replay_whose_commits_copy_more_of_managed_buffers_fails(self):
+        # No other judged total and no GPU time holds these bytes. The first round with the row has
+        # no base for it and only sets one.
+        key = "replay-rt/s/whole/managed_bytes_captured"
+        now, copied = recs(metric={key: 22}), "replay-rt/s/whole/bytes_copied"
+        self.assertEqual(self.problems(now, recs(metric={copied: 14})),
+                         [f"metric {copied}: 14 -> none: recorded at the base and not now (a play that did "
+                          "not finish its range, a row whose check failed)"])
+        self.assertEqual(self.problems(now, recs(metric={key: 22})), [])
+        self.assertEqual(self.problems(now, recs(metric={key: 11})), [f"metric {key}: 11 -> 22"])
+
     def test_a_play_s_submissions_hold_a_band_of_its_base_either_way(self):
         # Grouping command buffers into submissions waits on completions by design (the runtime's
         # room), so two plays of one stream at one commit on one card differ by a few: 70,525 and
