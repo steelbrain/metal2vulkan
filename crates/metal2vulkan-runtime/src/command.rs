@@ -7,7 +7,7 @@ use crate::capture;
 use crate::coherence::{self, Ranges};
 use crate::command_states::Uncommitted;
 use crate::complete::Completion;
-use crate::counters::{home_moves, Metric, Stage, Tally};
+use crate::counters::{home_moves, Counters, Metric, Stage, Tally};
 use crate::declared::{Apart, Declared};
 use crate::device::{lock, Core, Device};
 use crate::dynamic::Dynamic;
@@ -841,6 +841,12 @@ pub(crate) struct Pending {
     /// The first segment its submission withdrew (`submit::withdraw`): it and each after it were
     /// staged, but none of their commands went to the GPU. None where no submission withdrew it.
     pub(crate) withdrawn: Option<usize>,
+    /// The error it retires with, where it ended before all of it was submitted: the first of an
+    /// abandon's, a withdrawal's, a loss's and a stop's.
+    pub(crate) error: Option<CommandBufferError>,
+    /// Scheduled while its queue held it, not staged, for room (`WorkState::hold`), numbered in
+    /// the order of those holds: its staging schedules it no more.
+    pub(crate) held: Option<u64>,
     /// The host time at its commit ([`host_time`](crate::host_time)).
     pub(crate) committed: u64,
     /// What names the cause of its wait to be scheduled, set as it is committed
@@ -853,6 +859,22 @@ impl Pending {
     /// after its commit wait for ([`crate::reaching`]).
     pub(crate) fn reaches(&self) -> Option<u64> {
         self.gpu.unbound.then_some(self.seq)
+    }
+
+    /// Whether a segment of it is in the group it finished in, or in one before: each is, but for
+    /// one that ended with none staged.
+    pub(crate) fn ran(&self) -> bool {
+        self.error.is_none() || self.next > 0
+    }
+
+    /// Its submission withdrew it from its segment `first` on: it ends `OutOfMemory`, counted,
+    /// where it has not ended already.
+    pub(crate) fn out_of_memory(&mut self, first: usize, counters: &Counters) {
+        self.withdrawn = Some(first);
+        if self.error.is_none() {
+            self.error = Some(CommandBufferError::OutOfMemory);
+            counters.count(Metric::CommandBuffersOutOfMemory);
+        }
     }
 
     /// How many of its pair's two queries the segments it has passed to the GPU write, the start
@@ -1524,14 +1546,15 @@ impl CommandBuffer {
             handlers,
             timed: stamps.is_some(),
             withdrawn: None,
+            error: state.ended,
+            held: None,
             committed: state.times.kernel_start,
             since: Since::default(),
         };
         state.status = CommandBufferStatus::Committed;
-        let ended = state.ended;
         // One that runs: written into its queue's record for the fault report, under the work
         // lock the report reads under.
-        if !work.lost() && ended.is_none() {
+        if !work.lost() && pending.error.is_none() {
             let tag = self.inner.tag.load(Relaxed);
             let at = state.times.kernel_start;
             state.recent = (self.inner.queue.recent).committed(tag, at, &self.inner.binds);
@@ -1546,7 +1569,7 @@ impl CommandBuffer {
         // device the submit thread ends it, as it ends everything it holds. It takes it under the
         // lock that found the device not closed, so ahead of any stop: a stopped submit thread
         // ends what it holds before it stops the completion thread, which retires it.
-        work.commit(&self.inner, pending, ended);
+        work.commit(&self.inner, pending);
         drop(work);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         crate::encoded::at(&core.work.commit_let_go);

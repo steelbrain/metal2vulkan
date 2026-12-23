@@ -191,11 +191,12 @@ struct Retiree {
 impl Retiree {
     /// A command buffer that ended, at its own progress value, 0 where nothing of it is in flight:
     /// `held` and `last` as the fields say, `last` its own value where it is `None`.
-    fn command((cb, pending, error): Ended, held: bool, last: Option<u64>) -> Retiree {
+    fn command((cb, pending): Ended, held: bool, last: Option<u64>) -> Retiree {
         let written = pending.stamps_written();
         let reaches = pending.reaches();
         let Pending {
             value,
+            error,
             gpu,
             handlers,
             ..
@@ -218,7 +219,7 @@ impl Retiree {
 
 /// The places of those of `ended` that may reach past what they keep ([`crate::reaching`]).
 fn reaching(ended: &[Ended]) -> impl Iterator<Item = u64> + '_ {
-    (ended.iter()).filter_map(|(_, pending, _)| pending.reaches())
+    (ended.iter()).filter_map(|(_, pending)| pending.reaches())
 }
 
 impl DoneState {
@@ -665,7 +666,7 @@ impl Done {
         watch: Vec<Arc<EventInner>>,
     ) {
         let Sent { value, held } = sent;
-        let ends = |(_, pending, _): &Finished| pending.value == value;
+        let ends = |(_, pending): &Finished| pending.value == value;
         let part = uploads.is_empty() && copy_ins.is_empty() && !finished.iter().any(ends);
         core.pool.reaching.handed_over(reaching(&finished));
         let mut state = self.lock();
