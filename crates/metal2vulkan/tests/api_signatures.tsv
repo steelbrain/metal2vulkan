@@ -7425,7 +7425,7 @@ struct	metal2vulkan::pipeline::SamplerSlot	#[cfg_attr(feature = "serde", derive(
 struct	metal2vulkan::pipeline::SlotRef	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct SlotRef
 struct	metal2vulkan::pipeline::SpecConstant	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct SpecConstant
 struct	metal2vulkan::pipeline::SpecializationLayout	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub struct SpecializationLayout
-struct	metal2vulkan::pipeline::StageEntries	#[derive(Default)] pub struct StageEntries
+struct	metal2vulkan::pipeline::StageEntries	pub struct StageEntries
 struct	metal2vulkan::pipeline::StageInputAttributeDescriptor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct StageInputAttributeDescriptor
 struct	metal2vulkan::pipeline::StageInputDescriptor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct StageInputDescriptor
 struct	metal2vulkan::pipeline::StageInputLayoutDescriptor	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub struct StageInputLayoutDescriptor
@@ -7617,6 +7617,7 @@ trait-impl	metal2vulkan::pipeline::PrivateRenderState impl Default	impl Default 
 trait-impl	metal2vulkan::pipeline::PrivateRenderState impl Eq	impl Eq for PrivateRenderState
 trait-impl	metal2vulkan::pipeline::PrivateRenderState impl PartialEq	impl PartialEq for PrivateRenderState
 trait-impl	metal2vulkan::pipeline::RenderPipeline impl PipelineArtifact	impl PipelineArtifact for RenderPipeline
+trait-impl	metal2vulkan::pipeline::StageEntries impl Default	impl Default for StageEntries
 trait-impl	metal2vulkan::pipeline::StageEntries impl std::fmt::Debug	impl std::fmt::Debug for StageEntries
 trait-impl	metal2vulkan::pipeline::StageInputDescriptor impl Default	impl Default for StageInputDescriptor
 trait-impl	metal2vulkan::pipeline::TessellationDescriptor impl Default	impl Default for TessellationDescriptor

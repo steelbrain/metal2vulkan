@@ -830,9 +830,40 @@ pub(crate) fn stage_reflection(
 /// most 128 vertex push-end placements and 128 vertex uniform-varying sets; past any of those,
 /// the least recently used go, so an object that outlives one creation never grows without bound.
 /// A refusal is not kept: the next ask makes it again.
-#[derive(Default)]
 pub struct StageEntries {
-    kept: std::sync::Mutex<Kept>,
+    /// The specialized entries, each with what a compile makes of it beside it.
+    entries: KeptList<StageKey, StageEntry>,
+    /// Whether the entry of each stage returns a value ([`stage_returns_value`]), read of its AIR
+    /// without specializing it: the stage's descriptor alone decides it.
+    answers: KeptList<StageKey, bool>,
+    /// The module decodes, by the SHA-256 of the module's bitcode: the function's AIR hash, which
+    /// its library states without decoding anything (a metallib's verified `HASH`, or a module's
+    /// own hash, which every entry of it carries), and which decides the decode completely.
+    decodes: KeptList<Hash256, Arc<air::Decoded>>,
+    /// The vertex push-end placements, by the vertex stage's [`FunctionCompileKey`] and its
+    /// `PerInstance` and `Constant` stepped attributes before any is left out.
+    push_ends: KeptList<(FunctionCompileKey, Vec<u32>), u32>,
+    /// The vertex uniform-varying sets, by the stage and its stepped attribute parameters. The
+    /// specialized entry and the ordered one (`stage_inputs`, `analyze_one`) have one set:
+    /// ordering moves stores, and the analysis reads values, branches and returns.
+    uniform_varyings: KeptList<(StageKey, Vec<u32>), BTreeSet<VaryingKey>>,
+    /// The entries ordered ([`StageEntries::ordered`]), and the asks for one.
+    #[cfg(test)]
+    orders: [std::sync::atomic::AtomicU64; 2],
+}
+
+impl Default for StageEntries {
+    fn default() -> StageEntries {
+        StageEntries {
+            entries: KeptList::new(KEPT_ENTRIES, KEPT_ENTRY_BYTES),
+            answers: KeptList::new(KEPT_ENTRIES, u64::MAX),
+            decodes: KeptList::new(KEPT_DECODES, KEPT_DECODE_BYTES),
+            push_ends: KeptList::new(KEPT_PUSH_ENDS, u64::MAX),
+            uniform_varyings: KeptList::new(KEPT_UNIFORM_VARYINGS, u64::MAX),
+            #[cfg(test)]
+            orders: Default::default(),
+        }
+    }
 }
 
 /// The most entries one [`StageEntries`] keeps, whatever their sizes. One creation asks for at
@@ -867,64 +898,180 @@ pub(crate) const KEPT_PUSH_ENDS: usize = 128;
 /// pipeline state sweeps.
 pub(crate) const KEPT_UNIFORM_VARYINGS: usize = 128;
 
-/// What a [`StageEntries`] holds: its specialized entries, its plain answers, its module decodes,
-/// its vertex push-end placements and its vertex uniform-varying sets, each least recently used
-/// first, the bytes the entries and the decodes hold, and the totals its counts report.
-#[derive(Default)]
-struct Kept {
-    entries: Vec<StageEntry>,
-    /// The answers read of a stage's AIR without specializing it.
-    answers: Vec<StageAnswer>,
-    /// The module decodes every ask over the same bitcode copies instead of reading again.
-    decodes: Vec<KeptDecode>,
-    /// Cached `vertex_push_end` results keyed by vertex [`FunctionCompileKey`] and pre-elision
-    /// stepped attributes.
-    push_ends: Vec<KeptPushEnd>,
-    /// Cached `uniform_varyings` results keyed by `(air_hash, fd, depth, open_cl_mode, stepped)`.
-    uniform_varyings: Vec<KeptUniformVaryings>,
+/// One list of a [`StageEntries`]: what was made for each key, within a count and a byte bound.
+struct KeptList<K, V> {
+    most: usize,
+    most_bytes: u64,
+    kept: std::sync::Mutex<Kept<K, V>>,
+}
+
+/// What a [`KeptList`] holds, the least recently used first, with the bytes the rows count and how
+/// many values it has made and found over its whole life.
+struct Kept<K, V> {
+    rows: Vec<KeptRow<K, V>>,
     bytes: u64,
     made: u64,
     found: u64,
-    /// The decodes read of a module's bitcode, and the asks that copied one already read.
-    decodes_read: u64,
-    decodes_copied: u64,
-    decode_bytes: u64,
-    /// The entries ordered ([`StageEntries::ordered`]), and the asks that found one ordered
-    /// before.
-    orders_made: u64,
-    orders_found: u64,
-    /// The vertex push-end placements computed vs reused from [`Self::push_ends`].
-    push_ends_made: u64,
-    push_ends_found: u64,
-    /// The uniform-varying analyses computed vs reused from [`Self::uniform_varyings`] (tests only).
-    #[cfg(test)]
-    uniform_varyings_made: u64,
-    #[cfg(test)]
-    uniform_varyings_found: u64,
 }
 
-/// One cached vertex push-end placement of [`StageEntries`], keyed by the vertex stage's
-/// [`FunctionCompileKey`] and pre-elision `PerInstance`/`Constant` stepped attributes, with what
-/// computing it charged.
-struct KeptPushEnd {
-    vertex_key: FunctionCompileKey,
-    stepped: Vec<u32>,
-    push_end: u32,
+/// One value of a [`KeptList`].
+struct KeptRow<K, V> {
+    key: K,
+    value: V,
+    /// What making it charged, which every ask that finds it is charged.
     spent: Spent,
+    /// What the byte bound counts of it: the ledger bytes making it held, and those of what is
+    /// kept beside it ([`StageEntries::beside`]).
+    bytes: u64,
 }
 
-/// One cached `uniform_varyings` result of [`StageEntries`], keyed by the specialized vertex stage
-/// descriptor and `PerInstance`/`Constant`-stepped attribute parameters, with what computing it
-/// charged. The specialized entry and the ordered one (`stage_inputs`, `analyze_one`) have one
-/// result: ordering moves stores, and the analysis reads values, branches and returns.
-struct KeptUniformVaryings {
+impl<K, V: Clone> KeptList<K, V> {
+    fn new(most: usize, most_bytes: u64) -> KeptList<K, V> {
+        KeptList {
+            most,
+            most_bytes,
+            kept: std::sync::Mutex::new(Kept {
+                rows: Vec::new(),
+                bytes: 0,
+                made: 0,
+                found: 0,
+            }),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Kept<K, V>> {
+        self.kept.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// How many values it has made, and how many asks found one made before, over its whole life.
+    fn counts(&self) -> (u64, u64) {
+        let kept = self.lock();
+        (kept.made, kept.found)
+    }
+
+    /// The value whose key `is` names, `key` its owned form: the one an earlier ask made, charged
+    /// to `m` what making it charged, else one `make` makes now under `m`, and kept. A refusal is
+    /// not kept: the next ask makes it again.
+    fn get_or_make(
+        &self,
+        is: impl Fn(&K) -> bool,
+        key: impl FnOnce() -> K,
+        m: &mut Meter,
+        make: impl FnOnce(&mut Meter) -> Result<V, Error>,
+    ) -> Result<V, Error> {
+        let found = self.lock().take(&is);
+        if let Some((value, spent)) = found {
+            m.spend(spent)?;
+            return Ok(value);
+        }
+        let (value, spent) = m.measured(make)?;
+        let mut kept = self.lock();
+        // Another caller may have made the same value meanwhile: the key decides it, so the two
+        // share that one.
+        if let Some((theirs, _)) = kept.take(&is) {
+            return Ok(theirs);
+        }
+        kept.made += 1;
+        kept.bytes = kept.bytes.saturating_add(spent.held());
+        kept.rows.push(KeptRow {
+            key: key(),
+            value: value.clone(),
+            spent,
+            bytes: spent.held(),
+        });
+        self.evict(&mut kept);
+        Ok(value)
+    }
+
+    /// Drop the least recently used rows until the bounds hold, never the last one: the ask that is
+    /// made now has it.
+    fn evict(&self, kept: &mut Kept<K, V>) {
+        while kept.rows.len() > 1 && (kept.rows.len() > self.most || kept.bytes > self.most_bytes) {
+            let gone = kept.rows.remove(0);
+            kept.bytes = kept.bytes.saturating_sub(gone.bytes);
+        }
+    }
+}
+
+impl<K, V: Clone> Kept<K, V> {
+    /// The row whose key `is` names, made the most recently used: `None` where none is held.
+    fn used(&mut self, is: impl Fn(&K) -> bool) -> Option<&mut KeptRow<K, V>> {
+        let at = self.rows.iter().position(|row| is(&row.key))?;
+        let row = self.rows.remove(at);
+        self.rows.push(row);
+        self.rows.last_mut()
+    }
+
+    /// The value whose key `is` names, counted found, with what making it charged.
+    fn take(&mut self, is: impl Fn(&K) -> bool) -> Option<(V, Spent)> {
+        let row = self.used(is)?;
+        let found = (row.value.clone(), row.spent);
+        self.found += 1;
+        Some(found)
+    }
+}
+
+/// What tells one stage's entry from another's.
+struct StageKey {
+    /// The function's AIR hash, which tells entries apart without comparing their descriptors:
+    /// the library's own table states it, so a scan reads it without decoding anything.
     air_hash: Hash256,
     function: FunctionDescriptor,
     depth: u32,
+    /// Specialized as the kernel of a compute pipeline of OpenCL mode.
     open_cl_mode: bool,
-    stepped: Vec<u32>,
-    uniform: BTreeSet<VaryingKey>,
-    spent: Spent,
+}
+
+/// An ask for a stage: its [`StageKey`], the function borrowed.
+#[derive(Clone, Copy)]
+struct StageAsk<'a> {
+    air_hash: Hash256,
+    fd: &'a FunctionDescriptor,
+    depth: u32,
+    open_cl_mode: bool,
+}
+
+impl<'a> StageAsk<'a> {
+    /// Stage `fd`, its calls nesting `depth` deep through visible functions (0 is taken as 1,
+    /// Metal's default), as the kernel of a pipeline of OpenCL mode where `open_cl_mode` says so.
+    fn of(fd: &'a FunctionDescriptor, depth: u32, open_cl_mode: bool) -> StageAsk<'a> {
+        StageAsk {
+            // The library's table states it without decoding (`Function::info`).
+            air_hash: fd.function.info().air_hash,
+            fd,
+            depth: depth.max(1),
+            open_cl_mode,
+        }
+    }
+
+    /// Whether `key` is the stage's. A descriptor is read only where the rest agrees.
+    fn is(&self, key: &StageKey) -> bool {
+        key.depth == self.depth
+            && key.open_cl_mode == self.open_cl_mode
+            && key.air_hash == self.air_hash
+            && key.function == *self.fd
+    }
+
+    fn key(&self) -> StageKey {
+        StageKey {
+            air_hash: self.air_hash,
+            function: self.fd.clone(),
+            depth: self.depth,
+            open_cl_mode: self.open_cl_mode,
+        }
+    }
+}
+
+/// One specialized entry of [`StageEntries`], and what a compile makes of it, each with what making
+/// it charged.
+#[derive(Clone)]
+struct StageEntry {
+    specialized: Arc<Specialized>,
+    /// The entry ordered ([`order_specialized`]), once asked.
+    ordered: Option<(Arc<Specialized>, Spent)>,
+    /// What a lowering reads of the ordered entry whatever inputs it lowers under, for the last
+    /// profile that asked, by the profile's fingerprint.
+    analysis: Option<((Hash256, Arc<EntryAnalysis>), Spent)>,
 }
 
 /// Borrowing context for caching `uniform_varyings` lookups inside `StageEntries`.
@@ -949,78 +1096,9 @@ impl UniformCache<'_> {
     }
 }
 
-/// One module decode of [`StageEntries`], with what tells it apart: the bitcode's own AIR hash,
-/// which decides the decode completely.
-struct KeptDecode {
-    /// SHA-256 of the module's bitcode: the function's AIR hash, which its library states without
-    /// decoding anything (a metallib's verified `HASH`, or a module's own hash, which every entry
-    /// of it carries).
-    air_hash: Hash256,
-    /// What decoding it charged, which every ask that copies it is charged; the byte bound counts
-    /// the bytes it holds.
-    spent: Spent,
-    decoded: Arc<air::Decoded>,
-}
-
-/// One plain answer of [`StageEntries`], read of a stage's AIR without specializing it, with what
-/// tells it apart: the stage's descriptor alone decides it.
-struct StageAnswer {
-    /// As a [`StageEntry`]'s: compared before the descriptor.
-    air_hash: Hash256,
-    function: FunctionDescriptor,
-    /// Whether the entry returns a value ([`stage_returns_value`]).
-    returns_value: bool,
-    /// What reading it charged, which every ask that finds it is charged.
-    spent: Spent,
-}
-
-/// One specialized entry of [`StageEntries`], with what tells it apart.
-struct StageEntry {
-    /// The function's AIR hash, which tells entries apart without comparing their descriptors:
-    /// the library's own table states it, so a scan reads it without decoding anything.
-    air_hash: Hash256,
-    function: FunctionDescriptor,
-    depth: u32,
-    /// Specialized as the kernel of a compute pipeline of OpenCL mode.
-    open_cl_mode: bool,
-    /// What specializing it charged, which every ask that finds it is charged; the byte bound
-    /// counts the bytes it holds.
-    spent: Spent,
-    specialized: Arc<Specialized>,
-    /// The entry ordered ([`order_specialized`]) once asked; the byte bound counts the bytes it
-    /// holds.
-    ordered: Option<KeptOrder>,
-}
-
-/// The ordered entry of a [`StageEntry`] ([`order_specialized`]), with what ordering it charged,
-/// which every ask that finds it is charged beside what specializing it charged.
-struct KeptOrder {
-    spent: Spent,
-    ordered: Arc<Specialized>,
-    /// What a lowering reads of the ordered entry whatever inputs it lowers under, for the last
-    /// profile that asked; the byte bound counts the bytes it holds.
-    analysis: Option<KeptAnalysis>,
-}
-
-/// The [`EntryAnalysis`] of a [`KeptOrder`] for the profile whose fingerprint is `profile`, with
-/// what making it charged, which every ask that finds it is charged.
-struct KeptAnalysis {
-    profile: Hash256,
-    spent: Spent,
-    analysis: Arc<EntryAnalysis>,
-}
-
-impl KeptOrder {
-    /// The ledger bytes the order and its analysis hold.
-    fn held(&self) -> u64 {
-        let analysis = self.analysis.as_ref().map_or(0, |a| a.spent.held());
-        self.spent.held().saturating_add(analysis)
-    }
-}
-
 impl std::fmt::Debug for StageEntries {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let made = self.kept.lock().map_or(0, |kept| kept.entries.len());
+        let made = self.entries.lock().rows.len();
         f.debug_struct("StageEntries").field("made", &made).finish()
     }
 }
@@ -1036,29 +1114,25 @@ impl StageEntries {
     /// (neither ever falls). A consumer that gives one object to every pipeline creation reads
     /// the entries it spared in the second.
     pub fn counts(&self) -> (u64, u64) {
-        let kept = self.kept.lock();
-        kept.as_ref().map_or((0, 0), |k| (k.made, k.found))
+        let (entries, answers) = (self.entries.counts(), self.answers.counts());
+        (entries.0 + answers.0, entries.1 + answers.1)
     }
 
     /// What it holds now: its specialized entries, its module decodes, and the bytes both hold
     /// (each counted as the ledger bytes making it held, as its bounds count them). Each falls as
     /// the least recently used go.
     pub fn held(&self) -> (u64, u64, u64) {
-        let kept = self.kept.lock();
-        kept.as_ref().map_or((0, 0, 0), |k| {
-            (
-                k.entries.len() as u64,
-                k.decodes.len() as u64,
-                k.bytes + k.decode_bytes,
-            )
-        })
+        let entries = self.entries.lock();
+        let (held, bytes) = (entries.rows.len() as u64, entries.bytes);
+        drop(entries);
+        let decodes = self.decodes.lock();
+        (held, decodes.rows.len() as u64, bytes + decodes.bytes)
     }
 
     /// The plain answers it holds now, which fall as the least recently used go.
     #[cfg(test)]
     pub(crate) fn answers_held(&self) -> u64 {
-        let kept = self.kept.lock();
-        kept.as_ref().map_or(0, |k| k.answers.len() as u64)
+        self.answers.lock().rows.len() as u64
     }
 
     /// How many module decodes it has read of bitcode, and how many asks copied a decode an
@@ -1067,9 +1141,7 @@ impl StageEntries {
     /// library, and the descriptors and depths of one function, read one decode between them.
     #[cfg(test)]
     pub(crate) fn decodes(&self) -> (u64, u64) {
-        let kept = self.kept.lock();
-        kept.as_ref()
-            .map_or((0, 0), |k| (k.decodes_read, k.decodes_copied))
+        self.decodes.counts()
     }
 
     /// The decode of the module whose AIR hash is `air_hash`, whose bitcode is `bitcode`: the one
@@ -1081,29 +1153,12 @@ impl StageEntries {
         bitcode: &[u8],
         m: &mut Meter,
     ) -> Result<Arc<air::Decoded>, Error> {
-        let lock = || self.kept.lock().unwrap_or_else(|e| e.into_inner());
-        let found = lock().decode(air_hash);
-        if let Some((decoded, spent)) = found {
-            m.spend(spent)?;
-            return Ok(decoded);
-        }
-        let (decoded, spent) = m.measured(|m| air::decode(bitcode, m))?;
-        let decoded = Arc::new(decoded);
-        let mut kept = lock();
-        // Another caller may have decoded the same module meanwhile: the bytes decide the decode,
-        // so its decode is this one and the two share what is kept.
-        if let Some((theirs, _)) = kept.decode(air_hash) {
-            return Ok(theirs);
-        }
-        kept.decodes_read += 1;
-        kept.decode_bytes = kept.decode_bytes.saturating_add(spent.held());
-        kept.decodes.push(KeptDecode {
-            air_hash: *air_hash,
-            spent,
-            decoded: Arc::clone(&decoded),
-        });
-        kept.evict();
-        Ok(decoded)
+        self.decodes.get_or_make(
+            |hash| hash == air_hash,
+            || *air_hash,
+            m,
+            |m| Ok(Arc::new(air::decode(bitcode, m)?)),
+        )
     }
 
     /// Whether the entry of stage `fd` returns a value: the answer an earlier ask read, charged to
@@ -1116,30 +1171,8 @@ impl StageEntries {
         m: &mut Meter,
         read: impl FnOnce(&StageEntries, &mut Meter) -> Result<bool, Error>,
     ) -> Result<bool, Error> {
-        // The library's table states it without decoding (`Function::info`).
-        let air_hash = fd.function.info().air_hash;
-        let lock = || self.kept.lock().unwrap_or_else(|e| e.into_inner());
-        let found = lock().answer(&air_hash, fd);
-        if let Some((returns, spent)) = found {
-            m.spend(spent)?;
-            return Ok(returns);
-        }
-        let (returns_value, spent) = m.measured(|m| read(self, m))?;
-        let mut kept = lock();
-        // As a specialized entry's: another caller may have read it meanwhile, and its answer is
-        // this one.
-        if let Some((theirs, _)) = kept.answer(&air_hash, fd) {
-            return Ok(theirs);
-        }
-        kept.made += 1;
-        kept.answers.push(StageAnswer {
-            air_hash,
-            function: fd.clone(),
-            returns_value,
-            spent,
-        });
-        kept.evict();
-        Ok(returns_value)
+        let ask = StageAsk::of(fd, 1, false);
+        (self.answers).get_or_make(|key| ask.is(key), || ask.key(), m, |m| read(self, m))
     }
 
     /// The entry of stage `fd`, its calls nesting `depth` deep through visible functions (0 is
@@ -1157,48 +1190,66 @@ impl StageEntries {
         open_cl_mode: bool,
         m: &mut Meter,
     ) -> Result<Arc<Specialized>, Error> {
-        let depth = depth.max(1);
-        // The library's table states it without decoding (`Function::info`).
-        let air_hash = fd.function.info().air_hash;
-        let lock = || self.kept.lock().unwrap_or_else(|e| e.into_inner());
-        let found = lock().take(&air_hash, fd, depth, open_cl_mode);
-        if let Some((specialized, spent)) = found {
-            m.spend(spent)?;
-            return Ok(specialized);
-        }
-        let mut inputs = LowerInputs::new();
-        inputs.max_call_stack_depth = call_stack_input(depth);
-        inputs.open_cl_mode = open_cl_mode;
-        let (specialized, spent) = m.measured(|m| {
-            with_request_shared(
+        let ask = StageAsk::of(fd, depth, open_cl_mode);
+        let make = |m: &mut Meter| -> Result<StageEntry, Error> {
+            let mut inputs = LowerInputs::new();
+            inputs.max_call_stack_depth = call_stack_input(ask.depth);
+            inputs.open_cl_mode = open_cl_mode;
+            let specialized = with_request_shared(
                 &fd.function,
                 &fd.constants,
                 (&fd.linked, &fd.libraries),
                 InputsFrom::Given(&inputs),
                 Shared::Decode(self),
                 |r| specialize_one(r, m),
-            )
-        })?;
-        let specialized = Arc::new(specialized);
-        let mut kept = lock();
-        // Another caller may have specialized the same stage meanwhile: its entry is this one, so
-        // the two share one.
-        if let Some((theirs, _)) = kept.take(&air_hash, fd, depth, open_cl_mode) {
+            )?;
+            Ok(StageEntry {
+                specialized: Arc::new(specialized),
+                ordered: None,
+                analysis: None,
+            })
+        };
+        let entry = (self.entries).get_or_make(|key| ask.is(key), || ask.key(), m, make)?;
+        Ok(entry.specialized)
+    }
+
+    /// What a compile makes of the entry of `ask`, kept beside it in `slot`: the one an earlier ask
+    /// made where it `fits`, charged to `m` what making it charged, else one `make` makes now under
+    /// `m`, and kept in place of the one there while the entry itself is held. A refusal is not kept:
+    /// the next ask makes it again.
+    fn beside<T: Clone>(
+        &self,
+        ask: StageAsk<'_>,
+        m: &mut Meter,
+        slot: impl Fn(&mut StageEntry) -> &mut Option<(T, Spent)>,
+        fits: impl Fn(&T) -> bool,
+        make: impl FnOnce(&mut Meter) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let held = |kept: &mut Kept<StageKey, StageEntry>| {
+            let row = kept.used(|key| ask.is(key))?;
+            slot(&mut row.value)
+                .clone()
+                .filter(|(value, _)| fits(value))
+        };
+        let found = held(&mut self.entries.lock());
+        if let Some((value, spent)) = found {
+            m.spend(spent)?;
+            return Ok(value);
+        }
+        let (value, spent) = m.measured(make)?;
+        let mut kept = self.entries.lock();
+        // Another caller may have made it meanwhile: the two share one.
+        if let Some((theirs, _)) = held(&mut kept) {
             return Ok(theirs);
         }
-        kept.made += 1;
-        kept.bytes = kept.bytes.saturating_add(spent.held());
-        kept.entries.push(StageEntry {
-            air_hash,
-            function: fd.clone(),
-            depth,
-            open_cl_mode,
-            spent,
-            specialized: Arc::clone(&specialized),
-            ordered: None,
-        });
-        kept.evict();
-        Ok(specialized)
+        if let Some(row) = kept.used(|key| ask.is(key)) {
+            let gone = slot(&mut row.value).replace((value.clone(), spent));
+            let gone = gone.map_or(0, |(_, spent)| spent.held());
+            row.bytes = row.bytes.saturating_sub(gone).saturating_add(spent.held());
+            kept.bytes = kept.bytes.saturating_sub(gone).saturating_add(spent.held());
+            self.entries.evict(&mut kept);
+        }
+        Ok(value)
     }
 
     /// The entry of stage `fd` as [`StageEntries::specialized`] gives it, ordered
@@ -1214,28 +1265,22 @@ impl StageEntries {
         open_cl: bool,
         m: &mut Meter,
     ) -> Result<Arc<Specialized>, Error> {
-        let depth = depth.max(1);
-        // The library's table states it without decoding (`Function::info`).
-        let air_hash = fd.function.info().air_hash;
-        let lock = || self.kept.lock().unwrap_or_else(|e| e.into_inner());
-        let found = lock().take_ordered(&air_hash, fd, depth, open_cl);
-        if let Some((ordered, specializing, ordering)) = found {
-            m.spend(specializing)?;
-            m.spend(ordering)?;
-            return Ok(ordered);
-        }
+        let ask = StageAsk::of(fd, depth, open_cl);
         let specialized = self.specialized(fd, depth, open_cl, m)?;
-        let (ordered, spent) =
-            m.measured(|m| order_specialized(Specialized::clone(&specialized), m))?;
-        let ordered = Arc::new(ordered);
-        let mut kept = lock();
-        // Another caller may have ordered the same entry meanwhile: its order is this one, so the
-        // two share one.
-        if let Some((theirs, ..)) = kept.take_ordered(&air_hash, fd, depth, open_cl) {
-            return Ok(theirs);
-        }
-        kept.keep_ordered(&air_hash, fd, depth, open_cl, (spent, Arc::clone(&ordered)));
-        kept.evict();
+        let ordered = self.beside(
+            ask,
+            m,
+            |entry| &mut entry.ordered,
+            |_| true,
+            |m| {
+                let ordered = order_specialized(Specialized::clone(&specialized), m)?;
+                #[cfg(test)]
+                self.orders[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                Ok(Arc::new(ordered))
+            },
+        )?;
+        #[cfg(test)]
+        self.orders[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(ordered)
     }
 
@@ -1251,30 +1296,14 @@ impl StageEntries {
         p: &DeviceProfile,
         m: &mut Meter,
     ) -> Result<Arc<EntryAnalysis>, Error> {
-        let depth = depth.max(1);
-        // The library's table states it without decoding (`Function::info`).
-        let air_hash = fd.function.info().air_hash;
         let profile = p.fingerprint();
-        let lock = || self.kept.lock().unwrap_or_else(|e| e.into_inner());
-        let found = lock().take_analysis(&air_hash, fd, depth, open_cl, &profile);
-        if let Some((analysis, spent)) = found {
-            m.spend(spent)?;
-            return Ok(analysis);
-        }
-        let (analysis, spent) = m.measured(|m| EntryAnalysis::of(spec, p, m))?;
-        let analysis = Arc::new(analysis);
-        let mut kept = lock();
-        // Another caller may have analyzed the same entry meanwhile: the two share one.
-        if let Some((theirs, _)) = kept.take_analysis(&air_hash, fd, depth, open_cl, &profile) {
-            return Ok(theirs);
-        }
-        let made = KeptAnalysis {
-            profile,
-            spent,
-            analysis: Arc::clone(&analysis),
-        };
-        kept.keep_analysis(&air_hash, fd, depth, open_cl, made);
-        kept.evict();
+        let (_, analysis) = self.beside(
+            StageAsk::of(fd, depth, open_cl),
+            m,
+            |entry| &mut entry.analysis,
+            |(of, _)| *of == profile,
+            |m| Ok((profile, Arc::new(EntryAnalysis::of(spec, p, m)?))),
+        )?;
         Ok(analysis)
     }
 
@@ -1282,9 +1311,9 @@ impl StageEntries {
     /// whole life (neither ever falls).
     #[cfg(test)]
     pub(crate) fn orders(&self) -> (u64, u64) {
-        let kept = self.kept.lock();
-        kept.as_ref()
-            .map_or((0, 0), |k| (k.orders_made, k.orders_found))
+        let [made, asked] =
+            (self.orders.each_ref()).map(|n| n.load(std::sync::atomic::Ordering::Relaxed));
+        (made, asked - made)
     }
 
     /// The vertex stage's fragment push base under `(vertex_key, stepped)`: the one computed
@@ -1297,25 +1326,12 @@ impl StageEntries {
         m: &mut Meter,
         compute: impl FnOnce(&mut Meter) -> Result<u32, Error>,
     ) -> Result<u32, Error> {
-        let lock = || self.kept.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((end, spent)) = lock().take_push_end(&vertex_key, stepped) {
-            m.spend(spent)?;
-            return Ok(end);
-        }
-        let (end, spent) = m.measured(compute)?;
-        let mut kept = lock();
-        if let Some((theirs, _)) = kept.take_push_end(&vertex_key, stepped) {
-            return Ok(theirs);
-        }
-        kept.push_ends_made += 1;
-        kept.push_ends.push(KeptPushEnd {
-            vertex_key,
-            stepped: stepped.to_vec(),
-            push_end: end,
-            spent,
-        });
-        kept.evict();
-        Ok(end)
+        self.push_ends.get_or_make(
+            |(key, of)| *key == vertex_key && of == stepped,
+            || (vertex_key, stepped.to_vec()),
+            m,
+            compute,
+        )
     }
 
     /// How many vertex functions it has planned for where their push fields end alone, and how many
@@ -1323,9 +1339,7 @@ impl StageEntries {
     /// [`Device::render_variant_key`](crate::device::Device::render_variant_key) plans one for each
     /// `Function` vertex stage, whose compile plans it again.
     pub fn push_ends(&self) -> (u64, u64) {
-        let kept = self.kept.lock();
-        kept.as_ref()
-            .map_or((0, 0), |k| (k.push_ends_made, k.push_ends_found))
+        self.push_ends.counts()
     }
 
     /// The uniform user varyings written by `spec` under `inputs`, cached by the stage `(fd, depth,
@@ -1342,264 +1356,20 @@ impl StageEntries {
         if !crate::lower::stage_io::has_uniform_varying_candidates(spec) {
             return Ok(BTreeSet::new());
         }
-        let air_hash = fd.function.info().air_hash;
+        let ask = StageAsk::of(fd, depth, open_cl_mode);
         let stepped = crate::lower::stage_io::uniform_varyings_stepped(spec, inputs);
-        let lock = || self.kept.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((cached, spent)) =
-            lock().take_uniform_varyings(&air_hash, fd, depth, open_cl_mode, &stepped)
-        {
-            m.spend(spent)?;
-            return Ok(cached);
-        }
-        let (value, spent) = m.measured(|m| uniform_varyings(spec, inputs, m))?;
-        let mut kept = lock();
-        if let Some((theirs, _)) =
-            kept.take_uniform_varyings(&air_hash, fd, depth, open_cl_mode, &stepped)
-        {
-            return Ok(theirs);
-        }
-        #[cfg(test)]
-        {
-            kept.uniform_varyings_made += 1;
-        }
-        kept.uniform_varyings.push(KeptUniformVaryings {
-            air_hash,
-            function: fd.clone(),
-            depth,
-            open_cl_mode,
-            stepped,
-            uniform: value.clone(),
-            spent,
-        });
-        kept.evict();
-        Ok(value)
+        self.uniform_varyings.get_or_make(
+            |(key, of)| *of == stepped && ask.is(key),
+            || (ask.key(), stepped.clone()),
+            m,
+            |m| uniform_varyings(spec, inputs, m),
+        )
     }
 
     /// How many uniform-varying analyses it has computed vs reused, over its whole life.
     #[cfg(test)]
     pub(crate) fn uniform_varyings_counts(&self) -> (u64, u64) {
-        let kept = self.kept.lock();
-        kept.as_ref().map_or((0, 0), |k| {
-            (k.uniform_varyings_made, k.uniform_varyings_found)
-        })
-    }
-}
-
-impl Kept {
-    /// The vertex push-end placement for `(vertex_key, stepped)`, made the most recently used,
-    /// with what computing it charged: `None` where none is held.
-    fn take_push_end(
-        &mut self,
-        vertex_key: &FunctionCompileKey,
-        stepped: &[u32],
-    ) -> Option<(u32, Spent)> {
-        let at = self
-            .push_ends
-            .iter()
-            .position(|entry| entry.vertex_key == *vertex_key && entry.stepped == stepped)?;
-        let entry = self.push_ends.remove(at);
-        let found = (entry.push_end, entry.spent);
-        self.push_ends.push(entry);
-        self.push_ends_found += 1;
-        Some(found)
-    }
-
-    /// The cached uniform-varying set for `(air_hash, fd, depth, open_cl_mode, stepped)`.
-    fn take_uniform_varyings(
-        &mut self,
-        air_hash: &Hash256,
-        fd: &FunctionDescriptor,
-        depth: u32,
-        open_cl_mode: bool,
-        stepped: &[u32],
-    ) -> Option<(BTreeSet<VaryingKey>, Spent)> {
-        let at = self.uniform_varyings.iter().position(|entry| {
-            entry.air_hash == *air_hash
-                && entry.depth == depth
-                && entry.open_cl_mode == open_cl_mode
-                && entry.stepped == stepped
-                && entry.function == *fd
-        })?;
-        let entry = self.uniform_varyings.remove(at);
-        let found = (entry.uniform.clone(), entry.spent);
-        self.uniform_varyings.push(entry);
-        #[cfg(test)]
-        {
-            self.uniform_varyings_found += 1;
-        }
-        Some(found)
-    }
-
-    /// The entry of `fd` at `depth` whose function's AIR hash is `air_hash`, made the most
-    /// recently used, with what making it charged: `None` where none is held. The hash is
-    /// compared first, so a scan reads a function descriptor only where the hashes agree.
-    fn take(
-        &mut self,
-        air_hash: &Hash256,
-        fd: &FunctionDescriptor,
-        depth: u32,
-        open_cl: bool,
-    ) -> Option<(Arc<Specialized>, Spent)> {
-        let entry = self.used(air_hash, fd, depth, open_cl)?;
-        let found = (Arc::clone(&entry.specialized), entry.spent);
-        self.found += 1;
-        Some(found)
-    }
-
-    /// The entry of `fd` at `depth` whose function's AIR hash is `air_hash`, made the most
-    /// recently used: `None` where none is held. The hash is compared first, so a scan reads a
-    /// function descriptor only where the hashes agree.
-    fn used(
-        &mut self,
-        air_hash: &Hash256,
-        fd: &FunctionDescriptor,
-        depth: u32,
-        open_cl_mode: bool,
-    ) -> Option<&mut StageEntry> {
-        let at = self.entries.iter().position(|e| {
-            e.depth == depth
-                && e.open_cl_mode == open_cl_mode
-                && e.air_hash == *air_hash
-                && e.function == *fd
-        })?;
-        let entry = self.entries.remove(at);
-        self.entries.push(entry);
-        self.entries.last_mut()
-    }
-
-    /// The entry of `fd` at `depth`, ordered, made the most recently used, with what specializing
-    /// it and what ordering it charged, counted found as an entry and as an order: `None` where
-    /// either is not held.
-    fn take_ordered(
-        &mut self,
-        air_hash: &Hash256,
-        fd: &FunctionDescriptor,
-        depth: u32,
-        open_cl: bool,
-    ) -> Option<(Arc<Specialized>, Spent, Spent)> {
-        let entry = self.used(air_hash, fd, depth, open_cl)?;
-        let order = entry.ordered.as_ref()?;
-        let found = (Arc::clone(&order.ordered), entry.spent, order.spent);
-        // The ask found the specialized entry too, as `take` counts it.
-        self.found += 1;
-        self.orders_found += 1;
-        Some(found)
-    }
-
-    /// Keeps `ordered`, the entry of `fd` at `depth` ordered with what ordering it charged, beside
-    /// that entry, in place of an order it held. Nothing where the entry itself is no longer held.
-    fn keep_ordered(
-        &mut self,
-        air_hash: &Hash256,
-        fd: &FunctionDescriptor,
-        depth: u32,
-        open_cl: bool,
-        (spent, ordered): (Spent, Arc<Specialized>),
-    ) {
-        let Some(entry) = self.used(air_hash, fd, depth, open_cl) else {
-            return;
-        };
-        let order = KeptOrder {
-            spent,
-            ordered,
-            analysis: None,
-        };
-        let freed = (entry.ordered.replace(order)).map_or(0, |old| old.held());
-        self.orders_made += 1;
-        self.bytes = (self.bytes.saturating_sub(freed)).saturating_add(spent.held());
-    }
-
-    /// The analysis of the ordered entry of `fd` at `depth` for the profile whose fingerprint is
-    /// `profile`, its entry made the most recently used, with what making it charged: `None` where
-    /// none is held.
-    fn take_analysis(
-        &mut self,
-        air_hash: &Hash256,
-        fd: &FunctionDescriptor,
-        depth: u32,
-        open_cl: bool,
-        profile: &Hash256,
-    ) -> Option<(Arc<EntryAnalysis>, Spent)> {
-        let entry = self.used(air_hash, fd, depth, open_cl)?;
-        let kept = entry.ordered.as_ref()?.analysis.as_ref()?;
-        (kept.profile == *profile).then(|| (Arc::clone(&kept.analysis), kept.spent))
-    }
-
-    /// Keeps `analysis` beside the ordered entry of `fd` at `depth`, in place of the one it held
-    /// for another profile. Nothing where the ordered entry itself is no longer held.
-    fn keep_analysis(
-        &mut self,
-        air_hash: &Hash256,
-        fd: &FunctionDescriptor,
-        depth: u32,
-        open_cl: bool,
-        analysis: KeptAnalysis,
-    ) {
-        let entry = self.used(air_hash, fd, depth, open_cl);
-        let Some(order) = entry.and_then(|entry| entry.ordered.as_mut()) else {
-            return;
-        };
-        let made = analysis.spent.held();
-        let freed = (order.analysis.replace(analysis)).map_or(0, |old| old.spent.held());
-        self.bytes = (self.bytes.saturating_sub(freed)).saturating_add(made);
-    }
-
-    /// The plain answer of `fd` whose function's AIR hash is `air_hash`, made the most recently
-    /// used, with what reading it charged: `None` where none is held. The hash is compared first,
-    /// as [`Kept::take`] compares it.
-    fn answer(&mut self, air_hash: &Hash256, fd: &FunctionDescriptor) -> Option<(bool, Spent)> {
-        let at = self
-            .answers
-            .iter()
-            .position(|a| a.air_hash == *air_hash && a.function == *fd)?;
-        let answer = self.answers.remove(at);
-        let found = (answer.returns_value, answer.spent);
-        self.answers.push(answer);
-        self.found += 1;
-        Some(found)
-    }
-
-    /// The decode of the module whose AIR hash is `air_hash`, made the most recently used, with
-    /// what reading it charged: `None` where none is held. The hash decides the decode
-    /// completely, so nothing else is compared.
-    fn decode(&mut self, air_hash: &Hash256) -> Option<(Arc<air::Decoded>, Spent)> {
-        let at = self.decodes.iter().position(|d| d.air_hash == *air_hash)?;
-        let decode = self.decodes.remove(at);
-        let found = (Arc::clone(&decode.decoded), decode.spent);
-        self.decodes.push(decode);
-        self.decodes_copied += 1;
-        Some(found)
-    }
-
-    /// Drop the least recently used entries, answers, decodes, push-end placements and
-    /// uniform-varying sets until the bounds hold, never the
-    /// last one of any: a bound below one would make the object useless to the creation that is
-    /// asking now.
-    fn evict(&mut self) {
-        while self.entries.len() > 1
-            && (self.entries.len() > KEPT_ENTRIES || self.bytes > KEPT_ENTRY_BYTES)
-        {
-            let gone = self.entries.remove(0);
-            let ordered = gone.ordered.as_ref().map_or(0, KeptOrder::held);
-            self.bytes = self
-                .bytes
-                .saturating_sub(gone.spent.held().saturating_add(ordered));
-        }
-        while self.answers.len() > KEPT_ENTRIES.max(1) {
-            self.answers.remove(0);
-        }
-        while self.decodes.len() > 1
-            && (self.decodes.len() > KEPT_DECODES || self.decode_bytes > KEPT_DECODE_BYTES)
-        {
-            let gone = self.decodes.remove(0);
-            self.decode_bytes = self.decode_bytes.saturating_sub(gone.spent.held());
-        }
-        while self.push_ends.len() > KEPT_PUSH_ENDS.max(1) {
-            self.push_ends.remove(0);
-        }
-        while self.uniform_varyings.len() > KEPT_UNIFORM_VARYINGS.max(1) {
-            self.uniform_varyings.remove(0);
-        }
+        self.uniform_varyings.counts()
     }
 }
 
