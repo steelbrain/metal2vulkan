@@ -5401,12 +5401,13 @@ pub struct Metrics {
     /// every one, and of commands that inherit the encoder's, those of an execution of more than
     /// one. Metal counts none.
     pub indirect_state_runs: u64,
-    /// The multi-draws over commands' records (`vkCmdDrawIndirect`, `vkCmdDrawIndirectCount`)
-    /// those executions were recorded as, on a device without `VK_EXT_device_generated_commands`:
-    /// one an execution, or a run of one pipeline state, of a buffer of one kind of draw, and of
-    /// a buffer of two kinds two a command; a range past the device's `maxDrawIndirectCount`
-    /// takes more. Commands whose fragment function reads a colour of the pass, where the device
-    /// does not order that read, take one each, or two of a buffer of two kinds. None on a device with the extension. Metal counts none.
+    /// The multi-draws over commands' records (`vkCmdDrawIndirect`, `vkCmdDrawIndirectCount`) those
+    /// executions were recorded as, on a device without `VK_EXT_device_generated_commands`: one an
+    /// execution, or a run of one pipeline state, of a buffer of one kind of draw, and of a buffer
+    /// of two kinds two a command; a range past the device's `maxDrawIndirectCount` takes more.
+    /// Commands whose fragment function reads a colour of the pass, where the device does not order
+    /// that read, take one each, or two of a buffer of two kinds. None on a device with the
+    /// extension. Metal counts none.
     pub indirect_record_draws: u64,
     /// Submissions whose `vkQueueSubmit2` answered out of host or device memory and that the
     /// submit thread made again, once, after a wait for the work submitted before it and a free

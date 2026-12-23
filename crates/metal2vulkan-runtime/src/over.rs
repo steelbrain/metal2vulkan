@@ -592,11 +592,12 @@ pub(crate) unsafe fn record(
 /// Records `copies` into `command`: each buffer's bytes into its image (`into`), or back, between
 /// one pair of barriers, counted in `cause`, one of the barrier causes; each copy counted, one
 /// marked as a draw's at slots its rows would serve (`OverCopy::draw_rows`) in
-/// `Metrics::over_copies_draw_rows` too. A copy into an image moves
-/// it from the undefined layout, discarding what it held: its one region writes the image's whole
-/// level and slice, of its only aspect, the colour one (`texture::over_texel` refuses any other
-/// texture over a buffer). A copy back moves it from the layout it is in (`OverCopy::layout`),
-/// which keeps its texels; both leave it in that layout. Answers how many barriers it recorded: none where `copies` is empty, else the two.
+/// `Metrics::over_copies_draw_rows` too. A copy into an image moves it from the undefined layout,
+/// discarding what it held: its one region writes the image's whole level and slice, of its only
+/// aspect, the colour one (`texture::over_texel` refuses any other texture over a buffer). A copy
+/// back moves it from the layout it is in (`OverCopy::layout`), which keeps its texels; both leave
+/// it in that layout. Answers how many barriers it recorded: none where `copies` is empty, else the
+/// two.
 ///
 /// # Safety
 ///

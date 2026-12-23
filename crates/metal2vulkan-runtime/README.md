@@ -5624,9 +5624,12 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 - `CommandBuffer::compute_command_encoder(DispatchType)` is `computeCommandEncoderWithDispatchType:`.
   While it is open, the encoder holds the command buffer's recording: another encoder, an encode
   call and `commit` are refused (`Refusal::EncoderOpen`). Handlers, `enqueue` and
-  `present_drawable` are taken, as Metal takes them (an Apple M3 Max, macOS 27.0.1, jobs 111457 and
-  111699); a second encoder, `encodeSignalEvent:value:` and `encodeWaitForEvent:value:` end a
-  program there. `end_encoding`, or dropping the encoder, gives the recording back.
+  `present_drawable` are taken, as Metal takes them: an Apple M3 Max on macOS 27.0.1, plain and
+  under Metal's debug layer, took a scheduled and a completed handler and the three
+  `presentDrawable:` calls with a blit, a compute or a render encoder open, and an `enqueue` with a
+  blit encoder open, and each command buffer completed with no error. There a second encoder,
+  `encodeSignalEvent:value:` and `encodeWaitForEvent:value:` end the program. `end_encoding`, or
+  dropping the encoder, gives the recording back.
 - `set_texture` (128 slots, `Refusal::TextureArgumentIndex` past them;
   `Refusal::TextureWithoutIndex` for a texture reached through its views alone, which has no
   index a slot could push) and `set_sampler_state` (16 slots, `Refusal::SamplerArgumentIndex`)
@@ -8837,48 +8840,46 @@ cache is answered compile-required on both.
   of the last leaving the second instance's two drawn patches missing and the first instance's
   positions 5 and 6 drawn in their place. The second and the third pass on RADV on the RX 7900 XTX
   and the Radeon 780M and on lavapipe, the last on RADV on the same two, and the first on lavapipe.
-- Refused by `Gap::Draw`, naming its `DrawKind`: the triangle fill mode `Lines` on a device
-  without `fillModeNonSolid` (KosmicKrisp on the M3 Max, of the venues dumped) (`FillMode`,
+- Refused by `Gap::Draw`, naming its `DrawKind`: the triangle fill mode `Lines` on a device without
+  `fillModeNonSolid` (KosmicKrisp on the M3 Max, of the venues dumped) (`FillMode`,
   `set_triangle_fill_mode`), and no viewport or scissor rectangle, or more than 16 (`Viewports`,
   `set_viewports`, `set_scissor_rects`), each refused where it is set, the encoder's state
-  unchanged; the replay streams set Metal's defaults alone, which those setters take as nothing;
-  a draw of lines or a line strip while the encoder's line width
-  (`set_line_width`, which keeps every width) is not 1 (`LineWidth`): Metal draws such a line as a
-  parallelogram that width wide, and Vulkan's wider lines are a device feature (`wideLines`) the
-  floor does not require; a draw through a viewport of a negative width or past the bounds of 16384
-  a side, or of a depth range past `[0, 1]` where the draw's pass has a depth attachment or its
-  fragment function may read `[[position]]`'s z or w, that no twin draws (for a vertex function
-  that writes `[[viewport_array_index]]` under viewports of different maps or ranges, for a vertex
-  function the consumer compiled, for a mesh draw, or, for the depth range, under the `Clamp` mode:
-  above, and the depth range twin's known gap below) (`Viewport`); a pipeline
-  state whose formats are not the pass's attachments' (but for colours past the pass's last colour
-  attachment, above), a draw that binds a texture whose image the pass renders, where
-  neither the feedback loop nor a copy reads it (`AttachmentRead`, its `AttachmentReadCause`
-  naming why): on every device, with the attachment feedback loop or without it, a read of a colour
-  attachment from a
-  mesh draw's object or mesh function at the rendered level and layer (`ObjectRead`, `MeshRead`),
-  a written one, one of the depth or the stencil of the pass's attachment by a draw whose own depth
-  and stencil state writes it (`DepthStencil`; a draw that does not write it reads it, Render
-  encoders),
-  one of a texture that shares its storage with another attachment (`SharedImage`): two planes of
-  one surface, two textures in place over one buffer whose bytes meet (one over other bytes of the
-  buffer than the attachments' reads its own, and none of them), two over one heap range, two depth
-  planes of a 3D texture, two attachments of one image that overlap, and, without the feedback
-  loop, two attachments of one image at different levels or layers read through a view of more than
-  one level or slice, and an attachment over a buffer whose bytes meet the texture's but whose rows
-  are not the texture's own; one of a surface plane the pass renders in its stand-in (below) and one of a two-plane texture's plane the pass stores as it ends; on a
-  device whose format query takes neither the feedback usage nor a shadow for the image (its
-  format's image, or in place over a buffer its linear image), and for a drawable's texture, any
-  read. A shadow read of a layered attachment requires a view of one level and one slice that is
-  no cube, and no shadow holds a 3D texture's depth plane. On a device that
-  does not report `supportsNonZeroFirstInstance` (lavapipe and the UHD 630 among the lab's), a
-  draw at a base instance other than 0 through a state that steps a layout per instance at a rate
-  above 1 (`DividedBaseInstance`: Vulkan's divisor takes `firstInstance` 0 alone there,
-  VUID-vkCmdDraw-pNext-09461); the same draw from base instance 0 runs. An indirect draw through
-  such a state, whose base instance the GPU reads, is refused alike. Every attachment the replay
-  streams read through a texture is a colour render target of `Private` storage, read from the
-  fragment function; and their stepped draws (a WebGL stream's, at rates 2 and 3) are all at base
-  instance 0.
+  unchanged; the replay streams set Metal's defaults alone, which those setters take as nothing; a
+  draw of lines or a line strip while the encoder's line width (`set_line_width`, which keeps every
+  width) is not 1 (`LineWidth`): Metal draws such a line as a parallelogram that width wide, and
+  Vulkan's wider lines are a device feature (`wideLines`) the floor does not require; a draw through
+  a viewport of a negative width or past the bounds of 16384 a side, or of a depth range past `[0,
+  1]` where the draw's pass has a depth attachment or its fragment function may read
+  `[[position]]`'s z or w, that no twin draws (for a vertex function that writes
+  `[[viewport_array_index]]` under viewports of different maps or ranges, for a vertex function the
+  consumer compiled, for a mesh draw, or, for the depth range, under the `Clamp` mode: above, and
+  the depth range twin's known gap below) (`Viewport`); a pipeline state whose formats are not the
+  pass's attachments' (but for colours past the pass's last colour attachment, above), a draw that
+  binds a texture whose image the pass renders, where neither the feedback loop nor a copy reads it
+  (`AttachmentRead`, its `AttachmentReadCause` naming why): on every device, with the attachment
+  feedback loop or without it, a read of a colour attachment from a mesh draw's object or mesh
+  function at the rendered level and layer (`ObjectRead`, `MeshRead`), a written one, one of the
+  depth or the stencil of the pass's attachment by a draw whose own depth and stencil state writes
+  it (`DepthStencil`; a draw that does not write it reads it, Render encoders), one of a texture
+  that shares its storage with another attachment (`SharedImage`): two planes of one surface, two
+  textures in place over one buffer whose bytes meet (one over other bytes of the buffer than the
+  attachments' reads its own, and none of them), two over one heap range, two depth planes of a 3D
+  texture, two attachments of one image that overlap, and, without the feedback loop, two
+  attachments of one image at different levels or layers read through a view of more than one level
+  or slice, and an attachment over a buffer whose bytes meet the texture's but whose rows are not
+  the texture's own; one of a surface plane the pass renders in its stand-in (below) and one of a
+  two-plane texture's plane the pass stores as it ends; on a device whose format query takes neither
+  the feedback usage nor a shadow for the image (its format's image, or in place over a buffer its
+  linear image), and for a drawable's texture, any read. A shadow read of a layered attachment
+  requires a view of one level and one slice that is no cube, and no shadow holds a 3D texture's
+  depth plane. On a device that does not report `supportsNonZeroFirstInstance` (lavapipe and the UHD
+  630 among the lab's), a draw at a base instance other than 0 through a state that steps a layout
+  per instance at a rate above 1 (`DividedBaseInstance`: Vulkan's divisor takes `firstInstance` 0
+  alone there, VUID-vkCmdDraw-pNext-09461); the same draw from base instance 0 runs. An indirect
+  draw through such a state, whose base instance the GPU reads, is refused alike. Every attachment
+  the replay streams read through a texture is a colour render target of `Private` storage, read
+  from the fragment function; and their stepped draws (a WebGL stream's, at rates 2 and 3) are all
+  at base instance 0.
 - A fetch (`[[color(n)]]`) through the attachment feedback loop, through a copy into the image's
   shadow, or in place through an input attachment on a device where
   `floor::Capabilities::raster_order` does not hold, orders the fragments of earlier draws before
