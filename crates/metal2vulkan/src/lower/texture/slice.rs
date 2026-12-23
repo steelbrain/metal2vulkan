@@ -85,8 +85,6 @@ pub struct Slice {
     pub saturate: super::IntRange,
     /// Discard a texel outside the texture in the shader (no robustness discards it).
     pub guard: bool,
-    /// The cell loads are contained.
-    pub contained: bool,
     /// The slot's storage class (`super::storage_class`): a converting one moves or encodes each
     /// texel's channels (`RotateArgb`'s rotation, `SrgbEncode`'s codes).
     pub class: StorageImageClass,
@@ -98,7 +96,6 @@ pub struct Slice {
 impl Slice {
     pub(super) fn words(&self) -> u32 {
         self.leaf.cost()
-            + if self.contained { 64 } else { 0 }
             + if self.guard { 48 } else { 0 }
             + super::emit::class_write_words(self.class)
             + if self.cooperative { 24 } else { 0 }
@@ -327,7 +324,6 @@ pub(super) fn select(
         texel,
         saturate,
         guard,
-        contained: imageblock::contained(cx),
         class,
         cooperative,
     })))

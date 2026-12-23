@@ -985,7 +985,6 @@ fn cell(cx: &mut SelectCx<'_>, ptr: Value, leaf: Leaf, write: bool) -> Result<Lo
         ptr: local::local_ptr(cx, ptr, home)?,
         value: None,
         leaf,
-        contained: local::contained(cx, arena),
         volatile: false,
     })
 }

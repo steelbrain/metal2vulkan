@@ -67,7 +67,7 @@ use crate::lower::arith::{Form, Held};
 use crate::lower::emit::EmitCx;
 use crate::lower::select::SelectCx;
 use crate::memory::arena::Arena;
-use crate::memory::leaf::{self, u32_op, Leaf, Path};
+use crate::memory::leaf::{u32_op, Leaf, Path};
 use crate::memory::plan::ArenaObject;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopFn, LoopSpec};
 use crate::spirv::builder::FunctionBuilder;
@@ -403,7 +403,6 @@ pub fn endpoint(
                 ptr,
                 value: None,
                 leaf,
-                contained: local::contained(cx, arena),
                 volatile: false,
             }));
         }
@@ -835,43 +834,6 @@ fn plus(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, x: SValue, d: Delta) 
     u32_op(fb, BinOp::IAdd, x, d)
 }
 
-/// The bytes of `arena` every invocation has, known at translation time: the private arena's
-/// size, the payload's, or the threadgroup arena's when no specialized region follows its static
-/// objects.
-fn arena_bytes(cx: &EmitCx<'_>, arena: Arena) -> Option<u64> {
-    let local = &cx.plan.families.access.local;
-    match arena {
-        Arena::Private => local.private,
-        Arena::Payload => local.payload,
-        Arena::Threadgroup => local
-            .tg
-            .as_ref()
-            .filter(|t| t.regions.is_empty())
-            .map(|t| t.static_size),
-    }
-}
-
-/// `a` with `leaf`, and without its in-shader check when the access provably lies inside the
-/// arena: a constant offset whose `leaf.bytes` end within the arena's known size (the check could
-/// only pass).
-fn arena_access(
-    cx: &EmitCx<'_>,
-    fb: &mut FunctionBuilder<'_>,
-    a: &LocalAccess,
-    off: SValue,
-    leaf: Leaf,
-) -> BResult<LocalAccess> {
-    let inside = match (leaf::known(fb, off)?, arena_bytes(cx, a.arena)) {
-        (Some(o), Some(size)) => u64::from(o) + u64::from(leaf.bytes) <= size,
-        _ => false,
-    };
-    Ok(LocalAccess {
-        leaf,
-        contained: a.contained && !inside,
-        ..a.clone()
-    })
-}
-
 /// A byte displacement from an endpoint's base.
 #[derive(Clone, Copy, Debug)]
 pub enum Delta {
@@ -900,7 +862,7 @@ pub fn read(
         }
         Base::Arena { a, off } => {
             let off = plus(cx, fb, off, d)?;
-            let a = arena_access(cx, fb, a, off, leaf)?;
+            let a = LocalAccess { leaf, ..a.clone() };
             match local::emit_access_at(cx, fb, &a, off, None)? {
                 Some(v) => Ok(v),
                 None => Err(cx.fail("an arena load without a value")),
@@ -937,7 +899,7 @@ pub fn write(
         }
         Base::Arena { a, off } => {
             let off = plus(cx, fb, off, d)?;
-            let a = arena_access(cx, fb, a, off, leaf)?;
+            let a = LocalAccess { leaf, ..a.clone() };
             local::emit_access_at(cx, fb, &a, off, Some(v)).map(|_| ())
         }
         Base::Blob { .. } => Err(cx.fail("a memory intrinsic writes the constant blob")),

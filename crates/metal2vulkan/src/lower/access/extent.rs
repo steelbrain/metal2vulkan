@@ -844,7 +844,7 @@ fn stepped(
 }
 
 /// `pred` with its operands exchanged.
-fn swapped(pred: IntPredicate) -> IntPredicate {
+pub(super) fn swapped(pred: IntPredicate) -> IntPredicate {
     use IntPredicate as P;
     match pred {
         P::Eq | P::Ne => pred,

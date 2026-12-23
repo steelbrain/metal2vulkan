@@ -2105,7 +2105,7 @@ fn slice_cells<'c>(cx: &mut EmitCx<'c>, fb: &mut FunctionBuilder<'_>, s: &Slice)
         let cell = imageblock::cell_offset(cx, fb, x, y, s.cell_bytes)?;
         let field = u32s(fb, 1, s.field)?;
         let off = fb.binary(BinOp::IAdd, cell, field)?;
-        let v = imageblock::load(cx, fb, s.leaf, s.contained, off)?;
+        let v = imageblock::load(cx, fb, s.leaf, off)?;
         let held = slice_texel(fb, s.texel, v)?;
         let form = TexelForm {
             conv: s.texel.conv,

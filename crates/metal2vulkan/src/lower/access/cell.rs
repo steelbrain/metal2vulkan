@@ -288,7 +288,6 @@ fn slot(
         ptr: local::local_ptr(cx, ptr, home)?,
         value: None,
         leaf: leaf(enc, align),
-        contained: true,
         volatile: false,
     })
 }

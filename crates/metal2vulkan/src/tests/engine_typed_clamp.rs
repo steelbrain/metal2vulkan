@@ -313,11 +313,6 @@ fn contained_answers(stem: &str, name: &str, text: &str, objects: usize, writes:
         accesses.iter().any(|(op, _)| *op == "store") == writes,
         "{what}"
     );
-    for (op, a) in &accesses {
-        if a.path.dynamic().count() > 0 {
-            assert!(a.clamped, "{what}: {op}");
-        }
-    }
     // Index -1 for the store and 1000 for the load: both past the end, one a huge unsigned.
     let res = resources(&plan, (64, 1), &[vec![0; 192], vec![u32::MAX, 1000]]);
     run_both(&m, &res, 0)

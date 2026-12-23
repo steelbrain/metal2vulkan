@@ -114,7 +114,7 @@ use crate::lower::fragment;
 use crate::lower::select::SelectCx;
 use crate::lower::sync::{barrier, memory_model};
 use crate::memory::arena::{Arena, ArenaMem};
-use crate::memory::contain::{self, Check};
+use crate::memory::contain::Check;
 use crate::memory::leaf::WordOps;
 use crate::memory::provenance::{PrivForm, Repr};
 use crate::memory::views;
@@ -185,7 +185,7 @@ pub enum AtomicMem {
         null: bool,
     },
     /// The threadgroup arena.
-    Threadgroup { ptr: LocalPtr, contained: bool },
+    Threadgroup { ptr: LocalPtr },
     /// A wide (dynamic-root) buffer pointer: the device address it holds.
     Wide { ptr: ValueId },
     /// A word of the private arena (`air.atomic.private`): its leaf, read and written by its own
@@ -251,11 +251,9 @@ impl AtomicAccess {
                 slots.reach(targets),
                 targets.iter().any(|t| slots.check(t) == Check::InShader),
             ),
-            AtomicMem::Threadgroup { contained, .. } => {
-                ("threadgroup", BufferReach::NONE, *contained)
-            }
+            AtomicMem::Threadgroup { .. } => ("threadgroup", BufferReach::NONE, false),
             AtomicMem::Wide { .. } => ("wide", BufferReach::NONE, true),
-            AtomicMem::Private(a) => ("private", BufferReach::NONE, a.contained),
+            AtomicMem::Private(a) => ("private", BufferReach::NONE, a.checked()),
         };
         let kind = match self.kind {
             _ if self.narrow.is_some() && narrow::loops(self.kind) => "narrow_cas",
@@ -694,7 +692,6 @@ pub fn select(
                 Arena::Threadgroup,
                 u64::from(r.elem.bits().div_ceil(8)),
             )?,
-            contained: local::contained(cx, Arena::Threadgroup),
         }
     } else if through_root {
         // A wide pointer reaches every candidate through its device address, so a
@@ -1256,45 +1253,30 @@ pub fn emit(
     };
     let result = match &a.mem {
         AtomicMem::Private(leaf) => on_private(cx, fb, leaf, o, a.float)?,
-        AtomicMem::Threadgroup { ptr, contained } => {
+        AtomicMem::Threadgroup { ptr } => {
             let decl = local::words_decl(cx, fb)?;
             let off = match ptr {
                 LocalPtr::Value(v) => cx.operand(fb, *v)?,
                 LocalPtr::Offset(c) => fb.u32_value(*c)?,
             };
-            // An unchecked atomic at a constant offset outside the arena lies outside every object
-            // in it, where Metal leaves it undefined, and no access chain may index the arena's
-            // words with a constant past them: it writes nothing and yields zero, as a contained
-            // one out of bounds does (`guarded`).
-            if !*contained && local::outside_arena(fb, off, &decl, u64::from(bytes))? {
+            // One at a constant offset outside the arena lies outside every object in it, where
+            // Metal leaves it undefined, and no access chain may index the arena's words with a
+            // constant past them: it writes nothing and yields zero, as a checked one out of
+            // bounds does (`guarded`).
+            if local::outside_arena(fb, off, &decl, u64::from(bytes))? {
                 o.yields().then(|| fb.scalar_value(word, 0)).transpose()?
             } else {
                 // One the IR does not prove in range meets the arena's sink, and yields what lies
                 // there (`local::sunk`).
-                let off = match *contained {
-                    false => {
-                        let most = extent::pointer(cx, fb.module(), *ptr)?;
-                        local::sunk(cx, fb, (off, most), &decl, u64::from(bytes))?
-                    }
-                    true => off,
-                };
+                let most = extent::pointer(cx, fb.module(), *ptr)?;
+                let off = local::sunk(cx, fb, (off, most), &decl, u64::from(bytes))?;
                 let two = fb.u32_value(2)?;
                 let w = fb.binary(BinOp::ShiftRightLogical, off, two)?;
                 let at = At {
                     p: ArenaMem(decl, WordOps::default()).ptr(fb, w)?,
                     shift: field_shift(fb, o, off)?,
                 };
-                let inb = match *contained {
-                    true => {
-                        let size = fb.module().const_value(decl.size)?;
-                        Some(contain::in_bounds(fb, off, size, u64::from(bytes))?)
-                    }
-                    false => None,
-                };
-                match inb {
-                    Some(inb) => guarded(fb, inb, at, o)?,
-                    None => apply(fb, at, o)?,
-                }
+                apply(fb, at, o)?
             }
         }
         AtomicMem::Wide { ptr, .. } => {

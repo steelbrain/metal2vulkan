@@ -244,17 +244,11 @@ pub(crate) fn cell_offset(
     fb.binary(BinOp::IAdd, base, rel)
 }
 
-/// Whether an imageblock access is contained: as every threadgroup arena access.
-pub(crate) fn contained(cx: &SelectCx<'_>) -> bool {
-    local::contained(cx, Arena::Threadgroup)
-}
-
-/// Load `leaf` from the threadgroup arena at byte offset `off`, contained when `contained`.
+/// Load `leaf` from the threadgroup arena at byte offset `off`.
 pub(crate) fn load(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     leaf: Leaf,
-    contained: bool,
     off: SValue,
 ) -> BResult<SValue> {
     let a = LocalAccess {
@@ -262,7 +256,6 @@ pub(crate) fn load(
         ptr: LocalPtr::Offset(0),
         value: None,
         leaf,
-        contained,
         volatile: false,
     };
     match local::emit_access_at(cx, fb, &a, off, None)? {

@@ -46,7 +46,7 @@
 //! per lane, at the word index `off / 4` and the words after it (the offset clamped as below): no
 //! branch and no bitcast. Every other kernel's arena keeps its `u32` words.
 //!
-//! **Bounds.** A private or payload arena's access is checked ([`contained`]): with `inb` the
+//! **Bounds.** A private or payload arena's access is checked ([`LocalAccess::checked`]): with `inb` the
 //! normative check against the arena's exact byte size, a load reads at `select(inb, off, 0)` and
 //! yields `select(inb, v, 0)`, and a store sits in a builder-closed `if_(inb)`. A threadgroup
 //! arena's access, its atomics', memory intrinsics', pointer cells' and imageblock's alike, stays
@@ -143,7 +143,7 @@ use crate::spirv::ir::{
 };
 
 use super::emit::index_u32;
-use super::extent::{self, Extent, Inside};
+use super::extent::{self, swapped, Extent, Inside};
 use super::{is_ptr_ty, operand, refuse, GepTerms, IndexForm, IndexedTerm};
 
 /// Where a pointer points: an arena, or a typed object (by its index in the memory plan's
@@ -172,17 +172,21 @@ pub struct LocalAccess {
     /// The stored value (stores only).
     pub value: Option<ValueId>,
     pub leaf: Leaf,
-    /// The in-shader containment check ([`contained`]).
-    pub contained: bool,
     /// A volatile access: every word it loads or stores carries `Volatile`.
     pub volatile: bool,
 }
 
 impl LocalAccess {
+    /// Whether the access is bounds-checked (the module docs): unless its arena is threadgroup
+    /// memory, whose accesses its sink keeps in range instead ([`sunk`]).
+    pub(super) fn checked(&self) -> bool {
+        self.arena != Arena::Threadgroup
+    }
+
     pub(super) fn words(&self) -> u32 {
         self.leaf
             .cost()
-            .saturating_add(if self.contained { 64 } else { 0 })
+            .saturating_add(if self.checked() { 64 } else { 0 })
             .saturating_add(16)
     }
 }
@@ -213,10 +217,6 @@ pub struct TypedAccess {
     /// A flat threadgroup object's leaf index from the defining `getelementptr`'s own operands
     /// ([`FlatIndex`], `flat_lined_up`); `None` recovers it from the pointer's offset.
     pub flat_index: Option<FlatIndex>,
-    /// Each dynamic index is bounded: checked against its level's length where the access is
-    /// [`checked`](Self::checked), sunk past a flat threadgroup object's leaves where it is
-    /// [`sunk`](Self::sunk), clamped to its level's last element otherwise.
-    pub clamped: bool,
     /// A volatile access: its load or store carries `Volatile`.
     pub volatile: bool,
     /// A simdgroup matrix held as its fragment (`memory::fragment`): the held form of the whole
@@ -229,13 +229,21 @@ pub struct TypedAccess {
 }
 
 impl TypedAccess {
+    /// Whether the path has a dynamic index. Each is bounded, so the access never leaves its
+    /// object: checked against its level's length where the access is [`checked`](Self::checked),
+    /// sunk past a flat threadgroup object's leaves where it is [`sunk`](Self::sunk), clamped to
+    /// its level's last element otherwise.
+    pub fn clamped(&self) -> bool {
+        self.path.dynamic().next().is_some()
+    }
+
     /// A contained access of a thread's own typed object (an alloca) is checked: a load past a
     /// level reads zero and a store past one is dropped, so a store never changes an element it
     /// does not address, as Metal's store past the array changes none of the array's. A
     /// threadgroup object's is [`sunk`](Self::sunk). A constant object's contained access, and a
     /// thread-local global's, clamps each index to its level's last element (`memory::alloca`).
     pub fn checked(&self) -> bool {
-        self.clamped && matches!(self.home, Home::Alloca(_))
+        self.clamped() && matches!(self.home, Home::Alloca(_))
     }
 
     /// A contained access of a typed threadgroup object, which is flat (`memory::plan::FlatShared`)
@@ -245,19 +253,15 @@ impl TypedAccess {
     /// load past it reads the sink leaf, a value MSL leaves unspecified (what a store past the
     /// object left there, else the zero of the variable's null initializer, [`zero_threadgroup`]).
     pub fn sunk(&self) -> bool {
-        self.clamped && matches!(self.home, Home::Shared(_))
+        self.clamped() && matches!(self.home, Home::Shared(_))
     }
 
     fn words(&self) -> u32 {
         let chain = 8u32.saturating_add(self.path.steps.len() as u32);
         let levels = self.path.dynamic().count() as u32;
         let dynamic = 24 * levels;
-        // A checked access's value select or store guard, beside its per-level checks.
-        let clamp = match (self.clamped, self.checked()) {
-            (false, _) => 0,
-            (true, false) => 32 * levels,
-            (true, true) => (32 * levels).saturating_add(32),
-        };
+        // Each level's bound, and a checked access's value select or store guard.
+        let clamp = 32 * levels + if self.checked() { 32 } else { 0 };
         // A fragment's shuffle, and the rebuilt value's chunks.
         let fragment = match &self.fragment {
             Some(DemoteTy::Composite(chunks)) => 12u32.saturating_add(chunks.len() as u32),
@@ -415,23 +419,17 @@ impl LocalStrategy {
                     "access.payload.pointer_select",
                 ],
             ),
-            L::Load(a) => match (a.arena, a.contained) {
-                (Arena::Threadgroup, false) if floats => "access.threadgroup.load.floats",
-                (Arena::Threadgroup, true) => "access.threadgroup.load.checked",
-                (Arena::Threadgroup, false) => "access.threadgroup.load",
-                (Arena::Private, true) => "access.private.load.checked",
-                (Arena::Private, false) => "access.private.load",
-                (Arena::Payload, true) => "access.payload.load.checked",
-                (Arena::Payload, false) => "access.payload.load",
+            L::Load(a) => match a.arena {
+                Arena::Threadgroup if floats => "access.threadgroup.load.floats",
+                Arena::Threadgroup => "access.threadgroup.load",
+                Arena::Private => "access.private.load.checked",
+                Arena::Payload => "access.payload.load.checked",
             },
-            L::Store(a) => match (a.arena, a.contained) {
-                (Arena::Threadgroup, false) if floats => "access.threadgroup.store.floats",
-                (Arena::Threadgroup, true) => "access.threadgroup.store.checked",
-                (Arena::Threadgroup, false) => "access.threadgroup.store",
-                (Arena::Private, true) => "access.private.store.checked",
-                (Arena::Private, false) => "access.private.store",
-                (Arena::Payload, true) => "access.payload.store.checked",
-                (Arena::Payload, false) => "access.payload.store",
+            L::Store(a) => match a.arena {
+                Arena::Threadgroup if floats => "access.threadgroup.store.floats",
+                Arena::Threadgroup => "access.threadgroup.store",
+                Arena::Private => "access.private.store.checked",
+                Arena::Payload => "access.payload.store.checked",
             },
             L::Compare { home, .. } => by_home(
                 *home,
@@ -453,7 +451,7 @@ impl LocalStrategy {
                     "access.payload.null_compare",
                 ],
             ),
-            L::TypedLoad(a) => match (a.home, a.clamped) {
+            L::TypedLoad(a) => match (a.home, a.clamped()) {
                 (Home::Constant(_), true) => "access.constant.load.clamped",
                 (Home::Constant(_), false) => "access.constant.load",
                 (Home::Shared(_), true) => "access.threadgroup.typed_load.sunk",
@@ -461,7 +459,7 @@ impl LocalStrategy {
                 (_, true) => "access.typed.load.clamped",
                 (_, false) => "access.typed.load",
             },
-            L::TypedStore(a) => match (a.home, a.clamped) {
+            L::TypedStore(a) => match (a.home, a.clamped()) {
                 (Home::Shared(_), true) => "access.threadgroup.typed_store.sunk",
                 (Home::Shared(_), false) => "access.threadgroup.typed_store",
                 (_, true) => "access.typed.store.clamped",
@@ -1298,15 +1296,8 @@ pub(crate) fn access(
         ptr,
         value,
         leaf,
-        contained: contained(cx, arena),
         volatile: false,
     })
-}
-
-/// Whether an access of `arena` is bounds-checked (the module docs): unless the arena is
-/// threadgroup memory, whose accesses its sink keeps in range instead ([`sunk`]).
-pub(crate) fn contained(_: &SelectCx<'_>, arena: Arena) -> bool {
-    arena != Arena::Threadgroup
 }
 
 /// The last element of the array each run-time index of a GEP into an array field steps over, in
@@ -1542,13 +1533,13 @@ fn typed_access(
         Some(f) => flat_path(path, f, shape, ty)?,
         None => path,
     };
-    // Every dynamic index stays inside its object (`TypedAccess::clamped`).
-    let clamped = path.dynamic().next().is_some();
     // A flat object's leaf is the GEP's own operands where it has them, and is recovered from the
     // pointer's byte offset only where it does not.
     let (indices, flat_index) = match (reader, flat) {
         (Some(at), None) => (lined_up(cx, at, ptr, &path, (obj, count), m)?, None),
-        (Some(at), Some(f)) if clamped => (None, flat_lined_up(cx, at, ptr, f, m)?),
+        (Some(at), Some(f)) if path.dynamic().next().is_some() => {
+            (None, flat_lined_up(cx, at, ptr, f, m)?)
+        }
         _ => (None, None),
     };
     let ptr = local_ptr(cx, ptr, home)?;
@@ -1562,7 +1553,6 @@ fn typed_access(
         path,
         indices,
         flat_index,
-        clamped,
         volatile: false,
         fragment,
         part,
@@ -1884,23 +1874,6 @@ fn compare(
     Ok(Some(LocalStrategy::NullCompare { home, result }))
 }
 
-/// `pred` with its operands exchanged.
-fn swapped(pred: IntPredicate) -> IntPredicate {
-    use IntPredicate as P;
-    match pred {
-        P::Eq => P::Eq,
-        P::Ne => P::Ne,
-        P::Ugt => P::Ult,
-        P::Uge => P::Ule,
-        P::Ult => P::Ugt,
-        P::Ule => P::Uge,
-        P::Sgt => P::Slt,
-        P::Sge => P::Sle,
-        P::Slt => P::Sgt,
-        P::Sle => P::Sge,
-    }
-}
-
 /// The declaration of `arena` as the open function reaches it: for a private arena in device
 /// memory, with the invocation's slot.
 pub(super) fn decl_of(
@@ -1983,24 +1956,22 @@ fn emit_bounded(
         volatile: a.volatile,
     };
     let mut mem = ArenaMem(decl, ops);
-    // An unchecked access at a constant offset outside the arena lies outside every object in it,
-    // where Metal leaves the access undefined, and no access chain may index the arena's words
-    // with a constant past them: it is a zero load or no store, as a contained one is.
-    if !a.contained && outside_arena(fb, off, &decl, u64::from(leaf.bytes))? {
-        return match stored {
-            None => leaf::zero(fb, &leaf).map(Some),
-            Some(_) => Ok(None),
-        };
-    }
-    // The threadgroup arena's access the IR does not prove in range meets its sink ([`sunk`]).
-    let off = match a.contained {
-        false => sunk(cx, fb, (off, most), &decl, u64::from(leaf.bytes))?,
-        true => off,
-    };
-    if decl.floats {
-        return float_words(cx, fb, (a, decl, ops), off, stored);
-    }
-    if !a.contained {
+    if !a.checked() {
+        // An access at a constant offset outside the threadgroup arena lies outside every object
+        // in it, where Metal leaves the access undefined, and no access chain may index the
+        // arena's words with a constant past them: it is a zero load or no store, as a checked
+        // one is.
+        if outside_arena(fb, off, &decl, u64::from(leaf.bytes))? {
+            return match stored {
+                None => leaf::zero(fb, &leaf).map(Some),
+                Some(_) => Ok(None),
+            };
+        }
+        // One the IR does not prove in range meets the arena's sink ([`sunk`]).
+        let off = sunk(cx, fb, (off, most), &decl, u64::from(leaf.bytes))?;
+        if decl.floats {
+            return float_words(cx, fb, (a, decl, ops), off, stored);
+        }
         return match stored {
             None => leaf::load(fb, &mut mem, &leaf, off).map(Some),
             Some(v) => leaf::store(fb, &mut mem, &leaf, off, v).map(|_| None),
@@ -2100,8 +2071,8 @@ fn float_words(
 ) -> BResult<Option<SValue>> {
     let leaf = a.leaf;
     let lanes = u32::from(leaf.form.lanes);
-    if !leaf.float_words() || a.contained {
-        return Err(cx.fail("an access of another shape, or contained, in an arena of float words"));
+    if !leaf.float_words() {
+        return Err(cx.fail("an access of another shape in an arena of float words"));
     }
     let two = fb.u32_value(2)?;
     let first = fb.binary(BinOp::ShiftRightLogical, off, two)?;
@@ -2191,7 +2162,7 @@ fn flat_extent(
 /// ([`TypedAccess::checked`]). Each dynamic index is the defining GEP's operand where they line up
 /// (`TypedAccess::indices`), or is recovered from the pointer's offset level by level (`(rem -
 /// start) / stride`, the next level's `rem` being `(rem - start) % stride`, `memory::alloca`).
-/// When `a.clamped`, a checked access's condition is every level's `idx < len`, a load reading
+/// A checked access's condition is every level's `idx < len`, a load reading
 /// each level at `select(idx < len, idx, 0)` (a store's chain is built under the condition); a
 /// sunk access ([`TypedAccess::sunk`]) takes `umin(idx, len)`, the flat object's sink leaf past
 /// its leaves, with no condition; any other access clamps each index to its level's last element,
@@ -2267,10 +2238,6 @@ fn chain_indices(
                 idx
             }
         };
-        if !a.clamped {
-            out.push(idx);
-            continue;
-        }
         if a.sunk() {
             // The flat object's leaf, or the sink leaf past them, for a load as for a store; the
             // leaf itself where the IR bounds it below them.
@@ -2310,8 +2277,8 @@ fn chain_indices(
     Ok((out, ok))
 }
 
-/// Load or store (`stored`) typed access `a` through an access chain of its path, contained when
-/// `a.clamped` ([`chain_indices`]): a checked load past a level yields zero and a checked store
+/// Load or store (`stored`) typed access `a` through an access chain of its path, contained
+/// ([`chain_indices`]): a checked load past a level yields zero and a checked store
 /// past one is dropped.
 fn emit_typed(
     cx: &mut EmitCx<'_>,
