@@ -759,9 +759,14 @@ impl Device {
     ///
     /// The block lives until its last handle and its last buffer, command buffer or upload are
     /// gone. The block-maker thread then frees its memory, which ends the import, and runs
-    /// `release`, Metal's deallocator, after that: on the block-maker thread, or at the device's
-    /// teardown on the thread that ends it. `release` makes no call into the runtime and drops no
-    /// runtime handle. On an `Err` it is dropped without running.
+    /// `release`, Metal's deallocator, once after that: on the block-maker thread, in
+    /// [`Device::quiesce`] on the thread that calls it, or at the device's teardown on the thread
+    /// that ends it. `release` makes no call into the runtime and drops no runtime handle. An
+    /// allocation short of memory waits for frees, never for `release`, which may so wait for a
+    /// lock that a thread inside [`Device::take_block`] holds. It waits for nothing that needs the
+    /// block-maker thread, which does nothing else until it returns: another import's release,
+    /// [`Device::quiesce`], the device's end, or the device's first commands, those after a replay
+    /// ([`Device::take_block_replayed`]) included. On an `Err` it is dropped without running.
     /// [`BlockMappings::unmap`](crate::BlockMappings::unmap) never runs for an imported block. Each
     /// import is one `VkDeviceMemory` allocation and counts against the device's
     /// `maxMemoryAllocationCount`.
