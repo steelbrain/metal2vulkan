@@ -2342,6 +2342,32 @@ side! { pub trait Side {
         spec: &crate::visible_tables::TableSpec<'_>,
     ) -> Answer<crate::visible_tables::TableOutcome>;
 
+    /// The compute state of `run`'s kernel of `caller`, with the functions it links of `caller`
+    /// and of `functions`, and what one dispatch of it wrote ([`crate::linked_runs`]). A creation
+    /// Metal refuses is an answer, not an error.
+    fn linked_run(
+        &mut self,
+        caller: Handle,
+        functions: Handle,
+        run: &crate::linked_runs::LinkedRun,
+    ) -> Answer<crate::linked_runs::LinkedOutcome>;
+
+    /// Two command buffers of one queue, enqueued in one order (`enqueue`) and committed in the
+    /// other ([`crate::queue_orders::EnqueueOrder`]).
+    fn enqueue_order(&mut self) -> Answer<crate::queue_orders::EnqueueOrder>;
+
+    /// Which waits answer while a command buffer's completed handler runs
+    /// ([`crate::queue_orders::DuringAHandler`]).
+    fn waits_during_a_handler(&mut self) -> Answer<crate::queue_orders::DuringAHandler>;
+
+    /// GPU signals and waits of shared-event values far apart
+    /// ([`crate::queue_orders::FarEventValues`]).
+    fn far_event_values(&mut self) -> Answer<crate::queue_orders::FarEventValues>;
+
+    /// The times of a command buffer that waits for an event, before its signal and at its end
+    /// ([`crate::queue_orders::HeldTimes`]).
+    fn held_times(&mut self) -> Answer<crate::queue_orders::HeldTimes>;
+
     /// `newHeapWithDescriptor:` of the automatic or placement heap `spec` names
     /// ([`crate::heap_query::HeapSpec`]).
     ///

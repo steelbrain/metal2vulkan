@@ -44,6 +44,7 @@ use crate::indirect_commands::{
     CommandsMade, ComputeCommandStep, EncodedCommand, IcbDescriptor, RenderCommandStep,
 };
 use crate::library_facts::{FunctionDescriptorSpec, LibraryFacts};
+use crate::linked_runs::{Defining, LinkedOutcome, LinkedRun, MadeBy, Ran, Second};
 use crate::mesh_descriptors::{
     DescriptorLimits as MeshDescriptorLimits, DescriptorSpec as MeshDescriptorSpec,
     MeshDescriptorFacts, SuppliedLists as MeshSuppliedLists, AWAY as MESH_AWAY,
@@ -63,6 +64,9 @@ use crate::pipeline_limits::{
 };
 use crate::pipeline_option_reflection::UnderOptions;
 use crate::pipeline_options::{OptionOutcome, FRAGMENT_STAGE, KERNEL_STAGE, VERTEX_STAGE};
+use crate::queue_orders::{
+    DuringAHandler, EnqueueOrder, FarEventValues, HeldTimes, Told, BOUND, FAR_VALUES, FILL, FILLS,
+};
 use crate::queue_slots::QueueSlots;
 use crate::render::{
     Blend, ColorState, Dispatch, Plane, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
@@ -2665,6 +2669,272 @@ impl Side for MetalSide {
             entries_written: Ok(()),
             words,
             status,
+        })
+    }
+
+    fn linked_run(
+        &mut self,
+        caller: Handle,
+        functions: Handle,
+        run: &LinkedRun,
+    ) -> Answer<LinkedOutcome> {
+        let caller: Retained<ProtocolObject<dyn MTLLibrary>> = self.held_library(caller)?;
+        let functions: Retained<ProtocolObject<dyn MTLLibrary>> = self.held_library(functions)?;
+        let mut held = Vec::new();
+        for linked in &run.linked {
+            let library = match linked.defining {
+                Defining::Caller => &caller,
+                Defining::Functions => &functions,
+            };
+            // Every function a case links is one its library makes: a creation refused here is no
+            // answer of the pipeline's.
+            let made = function_made(library, linked.name, &linked.made)?;
+            held.push(made.ok_or_else(|| Failure::named("NewFunction", linked.name))?);
+        }
+        let Some(entry) = function_made(&caller, run.entry, &run.made)? else {
+            return Ok(LinkedOutcome::REFUSED);
+        };
+        let descriptor = MTLComputePipelineDescriptor::new();
+        descriptor.setComputeFunction(Some(&entry));
+        if !held.is_empty() {
+            let linked = MTLLinkedFunctions::linkedFunctions();
+            linked.setFunctions(Some(&NSArray::from_retained_slice(&held)));
+            descriptor.setLinkedFunctions(Some(&linked));
+        }
+        let Ok(state) = self
+            .device
+            .newComputePipelineStateWithDescriptor_options_reflection_error(
+                &descriptor,
+                MTLPipelineOption::None,
+                None,
+            )
+        else {
+            return Ok(LinkedOutcome::REFUSED);
+        };
+        if run.threads == 0 {
+            return Ok(LinkedOutcome {
+                refused: false,
+                ran: None,
+            });
+        }
+        let mut tables: Vec<Retained<ProtocolObject<dyn MTLVisibleFunctionTable>>> = Vec::new();
+        for entries in &run.tables {
+            let wanted = MTLVisibleFunctionTableDescriptor::visibleFunctionTableDescriptor();
+            // SAFETY: the count is the case's own few entries.
+            unsafe { wanted.setFunctionCount(entries.len()) };
+            let table = (state.newVisibleFunctionTableWithDescriptor(&wanted))
+                .ok_or_else(|| Failure::named("NewVisibleFunctionTable", "returned nil"))?;
+            for (at, entry) in entries.iter().enumerate() {
+                let handle = entry.and_then(|entry| state.functionHandleWithFunction(&held[entry]));
+                // SAFETY: the handle is of the state that made the table, and `at` is below its
+                // count.
+                unsafe { table.setFunction_atIndex(handle.as_deref(), at) };
+            }
+            tables.push(table);
+        }
+        let length = run.words as usize * 4;
+        let out = self.zeroed_buffer(length)?;
+        let second = match &run.second {
+            Second::Unbound | Second::Table(_) => None,
+            Second::Output => Some(self.zeroed_buffer(length)?),
+            Second::Words(words) => {
+                let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+                Some(self.buffer(&bytes)?)
+            }
+            Second::TableIds { at, tables: ids } => {
+                let mut bytes = vec![0; *at];
+                for id in ids {
+                    let id = id.map_or(0, |id| tables[id].gpuResourceID().to_raw());
+                    bytes.extend(id.to_le_bytes());
+                }
+                Some(self.buffer(&bytes)?)
+            }
+        };
+        let command_buffer = command_buffer_of(&self.queue)?;
+        let encoder = compute_encoder(&command_buffer)?;
+        encoder.setComputePipelineState(&state);
+        // SAFETY: buffer 0 holds the words the kernel's threads write, what lies at index 1 is what
+        // the kernel declares there, and each outlives the wait below.
+        unsafe {
+            encoder.setBuffer_offset_atIndex(Some(self.held(out)?), 0, 0);
+            if let Some(second) = second {
+                encoder.setBuffer_offset_atIndex(Some(self.held(second)?), 0, 1);
+            }
+            if let Second::Table(at) = run.second {
+                encoder.setVisibleFunctionTable_atBufferIndex(Some(&tables[at]), 1);
+            }
+        }
+        for table in &tables {
+            encoder.useResource_usage(ProtocolObject::from_ref(&**table), MTLResourceUsage::Read);
+        }
+        let threads = size([run.threads, 1, 1]);
+        encoder.dispatchThreads_threadsPerThreadgroup(threads, threads);
+        encoder.endEncoding();
+        command_buffer.commit();
+        waited(&command_buffer);
+        let status = Value::unit_variant(status_word(command_buffer.status()));
+        let words = self.read_buffer(out, 0, length)?;
+        let second = match (&run.second, second) {
+            (Second::Output, Some(second)) => Some(self.read_buffer(second, 0, length)?),
+            _ => None,
+        };
+        Ok(LinkedOutcome {
+            refused: false,
+            ran: Some(Ran {
+                status,
+                words,
+                second,
+            }),
+        })
+    }
+
+    fn enqueue_order(&mut self) -> Answer<EnqueueOrder> {
+        use crate::event_orders::{Status, COMPLETION};
+        objc2::rc::autoreleasepool(|_| {
+            let queue = new_queue(&self.device)?;
+            let bytes = self.probe_buffer(FILL, MTLResourceOptions::StorageModeShared)?;
+            let mut log = HandlerLog::new();
+            let mut made = Vec::new();
+            for (name, byte) in [("first", 1), ("second", 2)] {
+                let command_buffer = command_buffer_of(&queue)?;
+                command_buffer.enqueue();
+                fill_range(&command_buffer, &bytes, 0..FILL, byte)?;
+                // SAFETY: the log keeps the block alive for as long as this probe runs.
+                log.add(name, |block| unsafe {
+                    command_buffer.addCompletedHandler(block)
+                });
+                made.push(command_buffer);
+            }
+            let [first, second] = &made[..] else {
+                unreachable!("two command buffers were made")
+            };
+            second.commit();
+            let second_before_the_first_commit = Status::read(status_word(second.status()));
+            first.commit();
+            log.wait_for("second", COMPLETION);
+            log.wait_for("first", COMPLETION);
+            Ok(EnqueueOrder {
+                second_before_the_first_commit,
+                handlers: log.names(),
+                bytes: shared_bytes(&bytes, FILL),
+            })
+        })
+    }
+
+    fn waits_during_a_handler(&mut self) -> Answer<DuringAHandler> {
+        use crate::event_orders::{Status, COMPLETION};
+        use std::sync::mpsc;
+        objc2::rc::autoreleasepool(|_| {
+            let (queue, other) = (new_queue(&self.device)?, new_queue(&self.device)?);
+            let scratch = self.probe_buffer(FILL, MTLResourceOptions::StorageModePrivate)?;
+            let event = self
+                .device
+                .newSharedEvent()
+                .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))?;
+            let earlier = command_buffer_of(&queue)?;
+            fill_range(&earlier, &scratch, 0..FILL, 1)?;
+            let later = command_buffer_of(&queue)?;
+            fill_range(&later, &scratch, 0..FILL, 2)?;
+            let (entered, entering) = mpsc::channel();
+            let (release, released) = mpsc::channel::<()>();
+            let held = block2::RcBlock::new(
+                move |own: std::ptr::NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                    // SAFETY: Metal hands the handler its own command buffer, which is alive for
+                    // the call.
+                    let status = unsafe { own.as_ref() }.status();
+                    let _ = entered.send(status_word(status));
+                    // Bounded, so the handler leaves Metal's thread whatever the probe does.
+                    let _ = released.recv_timeout(COMPLETION);
+                },
+            );
+            // SAFETY: the block lives in `held` until the probe has seen the command buffer
+            // complete and the handler leave.
+            unsafe { later.addCompletedHandler(block2::RcBlock::as_ptr(&held)) };
+            earlier.commit();
+            later.commit();
+            let inside_the_handler =
+                (entering.recv_timeout(COMPLETION)).map_or(Status::NeverSettled, Status::read);
+            let (answered, answer) = mpsc::channel();
+            let waited = Waited(earlier.clone());
+            // On a thread of its own, since Metal's wait takes no bound.
+            std::thread::spawn(move || {
+                waited.wait_until_completed();
+                let _ = answered.send(());
+            });
+            let earlier_wait = answer.recv_timeout(BOUND).is_ok();
+            let signalling = command_buffer_of(&other)?;
+            signalling.encodeSignalEvent_value(ProtocolObject::from_ref(&*event), 1);
+            signalling.commit();
+            let event_wait = event.waitUntilSignaledValue_timeoutMS(1, BOUND.as_millis() as u64);
+            let _ = release.send(());
+            waited(&later);
+            Ok(DuringAHandler {
+                earlier_wait,
+                event_wait,
+                inside_the_handler,
+            })
+        })
+    }
+
+    fn far_event_values(&mut self) -> Answer<FarEventValues> {
+        objc2::rc::autoreleasepool(|_| {
+            let (signalling, waiting) = (new_queue(&self.device)?, new_queue(&self.device)?);
+            let bytes = self.probe_buffer(FILLS, MTLResourceOptions::StorageModeShared)?;
+            let event = self
+                .device
+                .newSharedEvent()
+                .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))?;
+            let as_event: &ProtocolObject<dyn MTLEvent> = ProtocolObject::from_ref(&*event);
+            let mut answers = FarEventValues {
+                signaled: Vec::new(),
+                waiting: Vec::new(),
+                bytes: Vec::new(),
+            };
+            for (at, value) in (0u8..).zip(FAR_VALUES) {
+                let held = command_buffer_of(&waiting)?;
+                held.encodeWaitForEvent_value(as_event, value);
+                let from = u64::from(at) * FILL;
+                fill_range(&held, &bytes, from..from + FILL, at + 1)?;
+                let held_done = completion_channel(&held);
+                held.commit();
+                let signal = command_buffer_of(&signalling)?;
+                signal.encodeSignalEvent_value(as_event, value);
+                let signalled = completion_channel(&signal);
+                signal.commit();
+                settled(&signalled, &signal);
+                answers.waiting.push(settled(&held_done, &held));
+                answers.signaled.push(event.signaledValue());
+            }
+            answers.bytes = shared_bytes(&bytes, FILLS);
+            Ok(answers)
+        })
+    }
+
+    fn held_times(&mut self) -> Answer<HeldTimes> {
+        use crate::event_orders::{Status, HELD_FOR};
+        objc2::rc::autoreleasepool(|_| {
+            let queue = new_queue(&self.device)?;
+            let scratch = self.probe_buffer(FILL, MTLResourceOptions::StorageModePrivate)?;
+            let event = self
+                .device
+                .newSharedEvent()
+                .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))?;
+            let command_buffer: Retained<ProtocolObject<dyn MTLCommandBuffer>> =
+                command_buffer_of(&queue)?;
+            command_buffer.encodeWaitForEvent_value(ProtocolObject::from_ref(&*event), 1);
+            fill_range(&command_buffer, &scratch, 0..FILL, 1)?;
+            let done = completion_channel(&command_buffer);
+            command_buffer.commit();
+            std::thread::sleep(HELD_FOR);
+            let held = Status::read(status_word(command_buffer.status()));
+            let while_held = told(&command_buffer);
+            event.setSignaledValue(1);
+            settled(&done, &command_buffer);
+            Ok(HeldTimes {
+                held,
+                while_held,
+                once_completed: told(&command_buffer),
+            })
         })
     }
 
@@ -10940,6 +11210,17 @@ impl MetalSide {
 }
 
 impl MetalSide {
+    /// `newBufferWithLength:options:` for a probe that keeps the buffer itself.
+    fn probe_buffer(
+        &self,
+        length: u64,
+        options: MTLResourceOptions,
+    ) -> Answer<Retained<ProtocolObject<dyn MTLBuffer>>> {
+        (self.device)
+            .newBufferWithLength_options(length as usize, options)
+            .ok_or_else(|| Failure::named("NewBuffer", "returned nil"))
+    }
+
     /// One command buffer of a queue of its own that waits for a shared event at 1 and then runs
     /// what `encode` encodes; [`crate::host_writes::SETTLING`] after its commit `host` runs, then
     /// the host sets the event, whatever `host` answered. Its status once it completed.
@@ -11546,13 +11827,13 @@ type HandlerBlock =
 ///
 /// `objc2` gives `MTLCommandBuffer` no `Send`, because Metal documents a command buffer as unsafe
 /// to **encode into** from more than one thread. The probe encodes into none on that thread: it
-/// calls `waitUntilScheduled`, which Metal documents as a wait any thread may make, and then
+/// calls `waitUntilScheduled` or `waitUntilCompleted`, which any thread may wait in, and then
 /// releases the reference. Both are sound off the thread that made it, since the retain count is
 /// atomic.
 struct Waited(Retained<ProtocolObject<dyn MTLCommandBuffer>>);
 
 // SAFETY: as the type's documentation states: the probe never encodes into it on the waiting
-// thread, and the only calls that cross threads are `waitUntilScheduled` and the release.
+// thread, and the only calls that cross threads are the two waits and the release.
 unsafe impl Send for Waited {}
 
 impl Waited {
@@ -11563,6 +11844,11 @@ impl Waited {
     /// wrapper — the thing this type's `Send` is about — would never be what crossed the thread.
     fn wait_until_scheduled(&self) {
         self.0.waitUntilScheduled();
+    }
+
+    /// `waitUntilCompleted`.
+    fn wait_until_completed(&self) {
+        waited(&self.0);
     }
 }
 
@@ -11631,6 +11917,71 @@ fn stop_on_a_fault(command_buffer: &ProtocolObject<dyn MTLCommandBuffer>) {
             &error.to_string(),
         );
     }
+}
+
+/// `newCommandQueue`.
+fn new_queue(
+    device: &ProtocolObject<dyn MTLDevice>,
+) -> Answer<Retained<ProtocolObject<dyn MTLCommandQueue>>> {
+    (device.newCommandQueue()).ok_or_else(|| Failure::named("NewCommandQueue", "returned nil"))
+}
+
+/// One blit encoder on `command_buffer` filling `range` of `buffer` with `byte`.
+fn fill_range(
+    command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
+    buffer: &ProtocolObject<dyn MTLBuffer>,
+    range: std::ops::Range<u64>,
+    byte: u8,
+) -> Answer<()> {
+    let encoder = blit_encoder(command_buffer)?;
+    let length = (range.end - range.start) as usize;
+    encoder.fillBuffer_range_value(buffer, NSRange::new(range.start as usize, length), byte);
+    encoder.endEncoding();
+    Ok(())
+}
+
+/// The first `length` bytes of a Shared buffer of the probe's own, once the command buffers that
+/// wrote them completed.
+fn shared_bytes(buffer: &ProtocolObject<dyn MTLBuffer>, length: u64) -> Vec<u8> {
+    let contents = buffer.contents().as_ptr().cast::<u8>();
+    // SAFETY: the probe made the buffer at least `length` bytes long in Shared storage.
+    unsafe { std::slice::from_raw_parts(contents, length as usize) }.to_vec()
+}
+
+/// Which of the command buffer's four times are above 0.
+fn told(command_buffer: &ProtocolObject<dyn MTLCommandBuffer>) -> Told {
+    [
+        command_buffer.kernelStartTime(),
+        command_buffer.kernelEndTime(),
+        command_buffer.GPUStartTime(),
+        command_buffer.GPUEndTime(),
+    ]
+    .map(|time| time > 0.0)
+}
+
+/// A function of `library` as `made` makes it, or `None` where Metal refuses to make it.
+fn function_made(
+    library: &ProtocolObject<dyn MTLLibrary>,
+    name: &str,
+    made: &MadeBy,
+) -> Answer<Option<Retained<ProtocolObject<dyn MTLFunction>>>> {
+    let named = NSString::from_str(name);
+    Ok(match made {
+        MadeBy::Name => {
+            let function = library.newFunctionWithName(&named);
+            Some(function.ok_or_else(|| Failure::named("NewFunctionWithName", name))?)
+        }
+        MadeBy::Constants(values) => library
+            .newFunctionWithName_constantValues_error(&named, &constant_values(values))
+            .ok(),
+        MadeBy::Specialized(specialized, values) => {
+            let descriptor = MTLFunctionDescriptor::functionDescriptor();
+            descriptor.setName(Some(&named));
+            descriptor.setSpecializedName(Some(&NSString::from_str(specialized)));
+            descriptor.setConstantValues(Some(&constant_values(values)));
+            library.newFunctionWithDescriptor_error(&descriptor).ok()
+        }
+    })
 }
 
 /// The names a command buffer's handlers logged, in the order Metal called them, with each name

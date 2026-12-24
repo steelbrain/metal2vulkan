@@ -73,10 +73,12 @@ pub mod compressed_small_levels;
 pub mod compressed_views;
 pub mod compute_encoder_commands;
 pub mod compute_heap_residency;
+pub mod compute_orders;
 pub mod compute_pipeline_descriptors;
 pub mod compute_render_chains;
 pub mod compute_threadgroups;
 pub mod copy_out_strides;
+pub mod debug_info_library;
 pub mod denormal_word_fetches;
 pub mod depth_clear_codes;
 pub mod depth_colour_reads;
@@ -143,6 +145,7 @@ pub mod layered_targets;
 pub mod level_sizes;
 pub mod library_facts;
 pub mod line_multisample_coverage;
+pub mod linked_functions;
 pub mod managed_naming;
 pub mod math_routines;
 pub mod mesh_barriers;
@@ -185,6 +188,7 @@ pub mod primitive_type_crossings;
 pub mod pvrtc_cpu_order;
 pub mod pvrtc_rows;
 pub mod quad_helpers;
+pub mod queue_orders;
 pub mod rate_map_degenerate_forms;
 pub mod rate_map_sweeps;
 pub mod rate_maps;
@@ -463,6 +467,10 @@ pub fn all() -> Vec<Box<dyn Case>> {
         buffer_blits::all(),
         blit_encoder_commands::all(),
         compute_encoder_commands::all(),
+        boxed(compute_orders::all()),
+        boxed(linked_functions::all()),
+        boxed([debug_info_library::DebugInfoLibrary]),
+        boxed(queue_orders::all()),
         attribute_strides::all(),
         vertex_attribute_strides::all(),
         vertex_stride_binds::all(),

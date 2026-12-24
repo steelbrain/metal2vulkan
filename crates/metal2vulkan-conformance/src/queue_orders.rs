@@ -1,0 +1,171 @@
+//! What one queue's command buffers show of their order, and what a command buffer that waits for
+//! an event shows of its times.
+//!
+//! Four probes, one struct of answers each:
+//!
+//! - [`EnqueueOrder`]: two command buffers enqueued in one order and committed in the other;
+//! - [`DuringAHandler`]: the waits that answer while another command buffer's completed handler
+//!   still runs;
+//! - [`FarEventValues`]: GPU signals and waits of event values further apart than 31 bits;
+//! - [`HeldTimes`]: the times of a command buffer an event holds back.
+
+use crate::event_orders::Status;
+use crate::transcript::{ByteLayout, Element, Node, NodeName, Observed, Value};
+use std::time::Duration;
+
+/// The longest a probe waits for what its answer says came, or did not: ten seconds, so a loaded
+/// machine does not turn an answer that came into one that did not.
+pub const BOUND: Duration = Duration::from_secs(10);
+
+/// The values [`FarEventValues`] signals and waits for, in order: each further from the one before
+/// than a signed 32-bit difference holds, the last past 63 bits.
+pub const FAR_VALUES: [u64; 4] = [1, (1 << 32) + 5, 1 << 62, (1 << 63) + 9];
+
+/// The bytes of each fill of [`FarEventValues`].
+pub const FILL: u64 = 16;
+
+/// The bytes [`FarEventValues`]'s waiting command buffers fill, [`FILL`] a value.
+pub const FILLS: u64 = FILL * FAR_VALUES.len() as u64;
+
+/// What two command buffers of one queue answered that were enqueued in one order and committed in
+/// the other. Each fills the same bytes with its own number, 1 and 2.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EnqueueOrder {
+    /// The second command buffer's status once it was committed and the first was not.
+    pub second_before_the_first_commit: Status,
+    /// The names of the completed handlers, in the order they were called.
+    pub handlers: Vec<String>,
+    /// The bytes both filled, once both completed.
+    pub bytes: Vec<u8>,
+}
+
+impl EnqueueOrder {
+    /// The observations as the sites a case emits under one node.
+    pub fn node(&self, name: impl Into<NodeName>) -> Node {
+        let layout = ByteLayout::buffer(0, self.bytes.len() as u64, Element::U8);
+        Node::branch(name, Vec::new())
+            .with(Node::leaf(
+                "second/status-before-the-first-is-committed",
+                Observed::value(self.second_before_the_first_commit.value()),
+            ))
+            .with(Node::leaf(
+                "completed-handlers",
+                Observed::value(Value::Lines(self.handlers.clone())),
+            ))
+            .with(Node::leaf(
+                "filled-by",
+                Observed::bytes(self.bytes.clone(), layout),
+            ))
+    }
+}
+
+/// What answered within [`BOUND`] while the completed handler of a queue's second command buffer
+/// ran, held inside itself until every answer was read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DuringAHandler {
+    /// `waitUntilCompleted` of the queue's first command buffer.
+    pub earlier_wait: bool,
+    /// `waitUntilSignaledValue:timeoutMS:` of a value that a command buffer committed meanwhile, of
+    /// another queue, signals.
+    pub event_wait: bool,
+    /// The second command buffer's status, read inside its handler.
+    pub inside_the_handler: Status,
+}
+
+impl DuringAHandler {
+    /// The observations as the sites a case emits under one node.
+    pub fn node(&self, name: impl Into<NodeName>) -> Node {
+        Node::branch(name, Vec::new())
+            .with(Node::leaf(
+                "earlier-command-buffers-wait-answered",
+                Observed::value(Value::Bool(self.earlier_wait)),
+            ))
+            .with(Node::leaf(
+                "event-wait-answered",
+                Observed::value(Value::Bool(self.event_wait)),
+            ))
+            .with(Node::leaf(
+                "status-inside-the-handler",
+                Observed::value(self.inside_the_handler.value()),
+            ))
+    }
+}
+
+/// What a shared event answered whose [`FAR_VALUES`] one queue's command buffers signal in turn, a
+/// command buffer of another queue waiting for each before it fills its bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FarEventValues {
+    /// `signaledValue` once each value's two command buffers completed.
+    pub signaled: Vec<u64>,
+    /// The waiting command buffers' statuses at their ends.
+    pub waiting: Vec<Status>,
+    /// The bytes they filled, each with its value's number from 1.
+    pub bytes: Vec<u8>,
+}
+
+impl FarEventValues {
+    /// The observations as the sites a case emits under one node.
+    pub fn node(&self, name: impl Into<NodeName>) -> Node {
+        let mut node = Node::branch(name, Vec::new());
+        for (at, (signaled, waiting)) in self.signaled.iter().zip(&self.waiting).enumerate() {
+            node = node
+                .with(Node::leaf(
+                    format!("{at}/signaled-value"),
+                    Observed::value(Value::Uint(*signaled)),
+                ))
+                .with(Node::leaf(
+                    format!("{at}/waiting-status"),
+                    Observed::value(waiting.value()),
+                ));
+        }
+        let layout = ByteLayout::buffer(0, self.bytes.len() as u64, Element::U8);
+        node.with(Node::leaf(
+            "filled",
+            Observed::bytes(self.bytes.clone(), layout),
+        ))
+    }
+}
+
+/// Whether each of a command buffer's four times is above 0, in the order `kernelStartTime`,
+/// `kernelEndTime`, `GPUStartTime`, `GPUEndTime`.
+pub type Told = [bool; 4];
+
+/// The names of [`Told`]'s times.
+const TIMES: [&str; 4] = [
+    "kernelStartTime",
+    "kernelEndTime",
+    "GPUStartTime",
+    "GPUEndTime",
+];
+
+/// What a command buffer that waits for an event told of its times before the event's signal
+/// ([`crate::event_orders::HELD_FOR`] after its commit), and once it completed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldTimes {
+    /// Its status while it waited.
+    pub held: Status,
+    pub while_held: Told,
+    pub once_completed: Told,
+}
+
+impl HeldTimes {
+    /// The observations as the sites a case emits under one node.
+    pub fn node(&self, name: impl Into<NodeName>) -> Node {
+        let mut node = Node::branch(name, Vec::new()).with(Node::leaf(
+            "status-while-held",
+            Observed::value(self.held.value()),
+        ));
+        for (when, told) in [
+            ("while-held", self.while_held),
+            ("once-completed", self.once_completed),
+        ] {
+            for (time, told) in TIMES.into_iter().zip(told) {
+                node = node.with(Node::leaf(
+                    format!("{when}/{time}-is-above-0"),
+                    Observed::value(Value::Bool(told)),
+                ));
+            }
+        }
+        node
+    }
+}

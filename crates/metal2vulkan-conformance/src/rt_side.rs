@@ -51,8 +51,10 @@ mod fences;
 pub(crate) mod fields;
 mod functions;
 mod heap_sizes;
+mod linked_runs;
 mod managed_naming;
 mod mesh;
+mod queue_orders;
 mod reflection;
 mod render;
 mod state_facts;
@@ -1837,6 +1839,31 @@ impl Side for RtSide<'_> {
         spec: &crate::visible_tables::TableSpec<'_>,
     ) -> Answer<crate::visible_tables::TableOutcome> {
         self.table(caller, functions, spec)
+    }
+
+    fn linked_run(
+        &mut self,
+        caller: Handle,
+        functions: Handle,
+        run: &crate::linked_runs::LinkedRun,
+    ) -> Answer<crate::linked_runs::LinkedOutcome> {
+        self.run_linked(caller, functions, run)
+    }
+
+    fn enqueue_order(&mut self) -> Answer<crate::queue_orders::EnqueueOrder> {
+        self.enqueue_order_probe()
+    }
+
+    fn waits_during_a_handler(&mut self) -> Answer<crate::queue_orders::DuringAHandler> {
+        self.waits_during_a_handler_probe()
+    }
+
+    fn far_event_values(&mut self) -> Answer<crate::queue_orders::FarEventValues> {
+        self.far_event_values_probe()
+    }
+
+    fn held_times(&mut self) -> Answer<crate::queue_orders::HeldTimes> {
+        self.held_times_probe()
     }
 
     fn argument_buffer(&mut self, slots: &[ArgumentSlot]) -> Answer<Handle> {

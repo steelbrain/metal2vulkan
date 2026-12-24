@@ -46,7 +46,7 @@ pub(super) fn settled(command_buffer: &rt::CommandBuffer, bound: Duration) -> St
 }
 
 /// One blit encoder on `command_buffer` filling `range` of `buffer` with `byte`.
-fn fill(
+pub(super) fn fill(
     command_buffer: &rt::CommandBuffer,
     buffer: &rt::Buffer,
     range: Range<u64>,
@@ -60,7 +60,7 @@ fn fill(
 
 /// The first `length` bytes of a Shared buffer, read once the command buffers that wrote them
 /// were waited for.
-fn read(buffer: &rt::Buffer, length: u64) -> Answer<Vec<u8>> {
+pub(super) fn read(buffer: &rt::Buffer, length: u64) -> Answer<Vec<u8>> {
     let contents = (buffer.contents())
         .ok_or_else(|| Failure::named("NoContents", "a buffer the host does not reach"))?;
     // SAFETY: the probe made the buffer `length` bytes long, the host reaches them, and the caller
@@ -81,14 +81,14 @@ impl Drop for Raise<'_> {
 
 /// The names a command buffer's handlers logged, in the order they were called, each also sent so
 /// the probe waits for the one it reads after rather than guessing when the log is whole.
-struct HandlerLog {
+pub(super) struct HandlerLog {
     called: Arc<Mutex<Vec<String>>>,
     sender: mpsc::Sender<String>,
     arrived: mpsc::Receiver<String>,
 }
 
 impl HandlerLog {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let (sender, arrived) = mpsc::channel();
         Self {
             called: Arc::default(),
@@ -98,7 +98,10 @@ impl HandlerLog {
     }
 
     /// A handler that logs itself as `name`.
-    fn handler(&self, name: &'static str) -> impl FnOnce(&rt::CommandBuffer) + Send + 'static {
+    pub(super) fn handler(
+        &self,
+        name: &'static str,
+    ) -> impl FnOnce(&rt::CommandBuffer) + Send + 'static {
         let (called, sender) = (Arc::clone(&self.called), self.sender.clone());
         move |_: &rt::CommandBuffer| {
             if let Ok(mut called) = called.lock() {
@@ -109,7 +112,7 @@ impl HandlerLog {
     }
 
     /// Wait until the handler named `name` has been called, or `bound` runs out.
-    fn wait_for(&self, name: &str, bound: Duration) {
+    pub(super) fn wait_for(&self, name: &str, bound: Duration) {
         let deadline = Instant::now() + bound;
         loop {
             if (self.called.lock()).is_ok_and(|called| called.iter().any(|held| held == name)) {
@@ -123,7 +126,7 @@ impl HandlerLog {
     }
 
     /// The names logged so far, in order.
-    fn names(&self) -> Vec<String> {
+    pub(super) fn names(&self) -> Vec<String> {
         (self.called.lock())
             .map(|called| called.clone())
             .unwrap_or_default()

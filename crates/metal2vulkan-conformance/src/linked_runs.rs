@@ -1,0 +1,185 @@
+//! One kernel made with the functions its pipeline links and the values its constants take, and
+//! what a dispatch of it wrote.
+//!
+//! A case states a [`LinkedRun`]: the kernel and how its function was made, the functions the
+//! pipeline links in `MTLLinkedFunctions.functions` and how each was made, the visible-function
+//! tables made of the state, what lies at buffer index 1, and the threads. The kernel writes
+//! 32-bit words to buffer 0.
+//!
+//! The creation is an answer of its own ([`LinkedOutcome::refused`]): Metal refuses some of these
+//! pipelines as the function is made and some as the state is made, and what a program sees of
+//! either is that it has no pipeline.
+
+use crate::function_facts::ConstantValue;
+use crate::transcript::{ByteLayout, Element, Node, NodeName, Observed, Value};
+
+/// Which library a linked function comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Defining {
+    /// The library that holds the kernel.
+    Caller,
+    /// The library of the functions.
+    Functions,
+}
+
+/// How an `MTLFunction` was made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MadeBy {
+    /// `newFunctionWithName:`, which specializes nothing.
+    Name,
+    /// `newFunctionWithName:constantValues:error:` with these values, none of them too.
+    Constants(Vec<ConstantValue>),
+    /// `newFunctionWithDescriptor:error:` under `specializedName`, with these values.
+    Specialized(&'static str, Vec<ConstantValue>),
+}
+
+impl MadeBy {
+    /// The words a case's input fingerprint covers.
+    fn words(&self) -> Vec<u8> {
+        let (mut out, values) = match self {
+            MadeBy::Name => (b"name".to_vec(), &[][..]),
+            MadeBy::Constants(values) => (b"constants".to_vec(), &values[..]),
+            MadeBy::Specialized(name, values) => {
+                (format!("specialized:{name}").into_bytes(), &values[..])
+            }
+        };
+        out.push(b'|');
+        out.extend(values.iter().flat_map(ConstantValue::words));
+        out
+    }
+}
+
+/// A function the pipeline links.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Linked {
+    /// Its name in its library.
+    pub name: &'static str,
+    pub defining: Defining,
+    pub made: MadeBy,
+}
+
+impl Linked {
+    /// `name` of the functions' library, made by name.
+    pub const fn named(name: &'static str) -> Self {
+        Self {
+            name,
+            defining: Defining::Functions,
+            made: MadeBy::Name,
+        }
+    }
+}
+
+/// What lies at buffer index 1.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Second {
+    /// Nothing.
+    Unbound,
+    /// A second buffer of the kernel's output, read back beside the first.
+    Output,
+    /// A buffer of these words.
+    Words(Vec<u32>),
+    /// The table of this number.
+    Table(usize),
+    /// An argument buffer holding the resource IDs of two tables from byte `at` on, the null
+    /// table's, 0, for `None`. The tables are resident.
+    TableIds {
+        at: usize,
+        tables: [Option<usize>; 2],
+    },
+}
+
+/// One kernel, how its pipeline is made, and its dispatch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkedRun {
+    /// The kernel's name in the caller library.
+    pub entry: &'static str,
+    /// How its function was made.
+    pub made: MadeBy,
+    /// `MTLLinkedFunctions.functions`, in order.
+    pub linked: Vec<Linked>,
+    /// The tables made of the state, each its entries: a linked function's number in `linked`, or
+    /// a null entry.
+    pub tables: Vec<Vec<Option<usize>>>,
+    /// What lies at buffer index 1.
+    pub second: Second,
+    /// The threads of the one dispatch, or 0 for a run that makes the pipeline alone.
+    pub threads: u32,
+    /// The 32-bit words of each output buffer.
+    pub words: u32,
+}
+
+impl LinkedRun {
+    /// `entry` made by name, linking nothing, with `threads` threads that write a word each.
+    pub const fn new(entry: &'static str, threads: u32) -> Self {
+        Self {
+            entry,
+            made: MadeBy::Name,
+            linked: Vec::new(),
+            tables: Vec::new(),
+            second: Second::Unbound,
+            threads,
+            words: threads,
+        }
+    }
+
+    /// The words a case's input fingerprint covers: every field.
+    pub fn fingerprint(&self) -> Vec<u8> {
+        let mut out = self.entry.as_bytes().to_vec();
+        out.extend(self.made.words());
+        for linked in &self.linked {
+            out.extend(linked.name.as_bytes());
+            out.push(matches!(linked.defining, Defining::Caller).into());
+            out.extend(linked.made.words());
+        }
+        out.extend(format!("{:?}{:?}", self.tables, self.second).into_bytes());
+        out.extend(self.threads.to_le_bytes());
+        out.extend(self.words.to_le_bytes());
+        out
+    }
+}
+
+/// What a [`LinkedRun`] came to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkedOutcome {
+    /// Whether the pipeline's creation was refused, as its function was made or as its state was.
+    pub refused: bool,
+    /// What the dispatch wrote, where the run has one and the pipeline was made.
+    pub ran: Option<Ran>,
+}
+
+/// What a dispatch wrote.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Ran {
+    /// The command buffer's status after the wait.
+    pub status: Value,
+    /// Buffer 0's bytes.
+    pub words: Vec<u8>,
+    /// Buffer 1's bytes, for [`Second::Output`].
+    pub second: Option<Vec<u8>>,
+}
+
+impl LinkedOutcome {
+    /// The answer of a refused creation.
+    pub const REFUSED: Self = Self {
+        refused: true,
+        ran: None,
+    };
+
+    /// The outcome as the sites a case emits under one node, so both sides emit one shape.
+    pub fn node(&self, name: impl Into<NodeName>) -> Node {
+        let mut node = Node::branch(name, Vec::new()).with(Node::leaf(
+            "creation-refused",
+            Observed::value(Value::Bool(self.refused)),
+        ));
+        let Some(ran) = &self.ran else { return node };
+        node = node.with(Node::leaf("status", Observed::value(ran.status.clone())));
+        let buffers = [("words", Some(&ran.words)), ("second", ran.second.as_ref())];
+        for (site, bytes) in buffers {
+            if let Some(bytes) = bytes {
+                let layout = ByteLayout::buffer(0, bytes.len() as u64, Element::U32);
+                node = node.with(Node::leaf(site, Observed::bytes(bytes.clone(), layout)));
+            }
+        }
+        node
+    }
+}
