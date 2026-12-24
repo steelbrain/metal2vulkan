@@ -3,52 +3,48 @@
 //! reference before any time is reported. It is not a measure against native Metal.
 //!
 //! The traits below are the Metal compute subset the workloads call, one method per Metal call,
-//! with the blit encoder's copies and fill and a render encoder's draws of triangles.
+//! with a render encoder's draws of triangles.
 //! The runtime implements them in [`rt`]. A workload the runtime answers with a typed refusal (a
 //! known gap or a device limit, [`Refused`]) is reported by name as refused, not as a failure.
 //!
 //! A workload is a [`plan::Plan`]: its buffers and their starting contents, the dispatches of one
-//! run and how many go in each command buffer, the contents its buffers must hold after the first
-//! run, and the buffers runtimes compare. Most workloads put a run in one command buffer; `frame`
-//! and `frame_5cb` are frames of one and of five command buffers of four small dispatches each,
-//! the `burst_` workloads bursts of 160 and 2,000, and `long_4cb` four long command buffers.
-//! `constant_managed` reads a `Managed` table of constants whose first 256 bytes the CPU writes
-//! again before each run (`plan::BufferPlan::modified`), and `constant_private` the same reads
-//! from a `Private` table, its reference. `draw_full` and `draw_2000` are draws of the render
-//! library's `colored_vertex` and `colored_fragment` (`plan::Grid::Draw`) in one pass: 64 that
-//! each cover a 512 by 512 target, and 2,000 that each cover a 16 by 16 one; `draw_full_4x` is
-//! `draw_full` into a target of 4 samples, which the pass resolves as it ends; `draw_full_rt` is
-//! `draw_full` into a target of `RenderTarget` usage alone, whose texels nothing checks;
-//! `bind_2000` is `draw_2000` with a vertex buffer and a fragment texture set before each draw,
-//! each alternating between two objects. `pass_chain` is 64 passes, each drawing over the whole of
-//! a 512 by 512 target and reading the target of the pass before.
-//! The `texel_buffer_` workloads write an `R8Unorm` or a
-//! `B5G6R5Unorm` texture buffer of 2^24 texels, one a thread (`texel_buffer_r8_write`,
-//! `texel_buffer_b5g6r5_write`), or read one of `R8Unorm`, `R16Unorm`, `RGBA16Unorm`,
-//! `BGRA8Unorm` or `B5G6R5Unorm`, 16 texels a thread (`texel_buffer_r8_read` and its kin), each a
-//! view of a `Private` buffer of the plan (`plan::TextureSource::Buffer`);
-//! `texel_buffer_handle_r8_read` is `texel_buffer_r8_read` through an argument buffer
-//! (`plan::Binding::TextureHandle`), `texel_buffer_heap_r8_read` that with the heap declared in
-//! place of the texture, and `texel_buffer_heap_r8_512` its kernel in 512 dispatches of 256
-//! threads. `long2_stream` and `long_stream` read 64 MiB of 16- and 8-byte leaves of 64-bit integer
-//! lanes, add a constant to each lane and write the sums; `long2_float_stream` writes each 16-byte
-//! sum's words as four floats. `rw_in_place` reads and writes a 2048 by 2048 `RGBA16Float` texture of the read-write
-//! access in place, and `rw_tile_blur` filters one such texture into another through a
-//! threadgroup tile: each kernel reads and writes one class of texture. `rw_fragment` is one draw
-//! of a fullscreen triangle whose fragment function reads and writes such a texture in place.
-//! Every command buffer of a workload's runs carries a scheduled handler and a completed handler,
-//! as the consumer's command buffers do, so the times hold what the runtime does to run them.
-//! A [`run::Session`] makes its objects, checks the first run, then times the rest. The authored
+//! run and how many go in each command buffer, and the contents its buffers must hold after the
+//! first run. Most workloads put a run in one command buffer; `frame` and `frame_5cb` are frames of
+//! one and of five command buffers of four small dispatches each, the `burst_` workloads bursts of
+//! 160 and 2,000, and `long_4cb` four long command buffers. `constant_managed` reads a `Managed`
+//! table of constants whose first 256 bytes the CPU writes again before each run
+//! (`plan::BufferPlan::modified`), and `constant_private` the same reads from a `Private` table,
+//! its reference. `draw_full` and `draw_2000` are draws of the render library's `colored_vertex`
+//! and `colored_fragment` (`plan::Grid::Draw`) in one pass: 64 that each cover a 512 by 512 target,
+//! and 2,000 that each cover a 16 by 16 one; `draw_full_4x` is `draw_full` into a target of 4
+//! samples, which the pass resolves as it ends; `draw_full_rt` is `draw_full` into a target of
+//! `RenderTarget` usage alone, whose texels nothing checks; `bind_2000` is `draw_2000` with a
+//! vertex buffer and a fragment texture set before each draw, each alternating between two objects.
+//! `pass_chain` is 64 passes, each drawing over the whole of a 512 by 512 target and reading the
+//! target of the pass before. The `texel_buffer_` workloads write an `R8Unorm` or a `B5G6R5Unorm`
+//! texture buffer of 2^24 texels, one a thread (`texel_buffer_r8_write`,
+//! `texel_buffer_b5g6r5_write`), or read one of `R8Unorm`, `R16Unorm`, `RGBA16Unorm`, `BGRA8Unorm`
+//! or `B5G6R5Unorm`, 16 texels a thread (`texel_buffer_r8_read` and its kin), each a view of a
+//! `Private` buffer of the plan (`plan::TextureSource::Buffer`); `texel_buffer_handle_r8_read` is
+//! `texel_buffer_r8_read` through an argument buffer (`plan::Binding::TextureHandle`),
+//! `texel_buffer_heap_r8_read` that with the heap declared in place of the texture, and
+//! `texel_buffer_heap_r8_512` its kernel in 512 dispatches of 256 threads. `long2_stream` and
+//! `long_stream` read 64 MiB of 16- and 8-byte leaves of 64-bit integer lanes, add a constant to
+//! each lane and write the sums; `long2_float_stream` writes each 16-byte sum's words as four
+//! floats. `rw_in_place` reads and writes a 2048 by 2048 `RGBA16Float` texture of the read-write
+//! access in place, and `rw_tile_blur` filters one such texture into another through a threadgroup
+//! tile: each kernel reads and writes one class of texture. `rw_fragment` is one draw of a
+//! fullscreen triangle whose fragment function reads and writes such a texture in place. Every
+//! command buffer of a workload's runs carries a scheduled handler and a completed handler, as the
+//! consumer's command buffers do, so the times hold what the runtime does to run them. The
+//! [`run::Harness`] makes its objects, checks the first run, then times the rest. The authored
 //! workloads ([`authored`]) are MSL kernels committed as public fixtures
 //! (`crates/metal2vulkan-validation/fixtures/public/harness/workloads.metal`, compiled by
 //! `scripts/regen-air-fixtures --dir harness`), each with a CPU reference; their library is the
 //! fixture's LLVM text, assembled by `llvm-as` from `PATH`, which also holds the harness's own
-//! copy kernel. Described workloads ([`description`]) are kernels of metallibs in a directory,
-//! named by a description file; both are the command's arguments, and nothing in the repository
-//! names them. They have no CPU reference: each runtime's outputs must match the first
-//! runtime's. The creation workloads ([`authored::CREATES`]) run with the authored ones: `Shared`
+//! copy kernel. The creation workloads ([`authored::CREATES`]) run with the authored ones: `Shared`
 //! buffers of 4 KiB, 1 MiB and 64 MiB, each made and released in turn over the range the last
-//! one left ([`run::Session::create`]), each checked to start zero; `Private` buffers of 16 MiB,
+//! one left ([`run::Harness::create`]), each checked to start zero; `Private` buffers of 16 MiB,
 //! each with its first use, one command buffer that reads its ends, timed through to completion
 //! (`create_private_16MiB`: the runtime's zeroing of the buffer lands in that time, wherever it
 //! does it); and compute pipeline states of
@@ -74,15 +70,14 @@
 //! the clocks placed before the commit, is shown on the row's line and recorded as nothing.
 //!
 //! ```sh
-//! cargo run --release -p metal2vulkan-harness -- --runtime new[,new...] [--runs 200] \
+//! cargo run --release -p metal2vulkan-harness -- [--runtime new] [--runs 200] \
 //!     [--warmup 5] [--no-settle] [--only NAME,NAME...] [--skip NAME,NAME...] [--size NAME=N]... \
-//!     [--store DIRECTORY] [--workloads DIRECTORY --description FILE]
+//!     [--store DIRECTORY]
 //! ```
 //!
-//! Each runtime's device keeps its pipelines in a store of its own, under `--store`'s directory
-//! (a second run on it is warm) or under one made for the run in the OS temp directory and
-//! removed after it (every run cold), so the runtimes' first uses and pipeline creations compare
-//! like for like; each runtime's line and its `create_state` row say whether the store was fresh.
+//! The device keeps its pipelines in a store, `--store`'s directory (a second run on it is warm) or
+//! one made for the run in the OS temp directory and removed after it (every run cold); the
+//! command's first line and the `create_state` row say whether the store was fresh.
 //!
 //! After a workload's first run, two of its runs are in flight: each run is committed while the
 //! GPU runs the one before it, so the GPU does not idle between runs, and a run is waited for
@@ -95,33 +90,31 @@
 //! The command prints, before a plan workload's rows, a line naming each of its buffers' storage
 //! mode and length and each of its textures' storage mode, in its plan's order
 //! (`burst_160_shared storage: buffer 0 private 1024 bytes, buffer 1 shared 16 bytes`): on a
-//! discrete device a kernel's reads of a `Shared` buffer cross the bus. Then, per workload and
-//! runtime: the warm-up's runs (marked `~` where the time did not settle), the GPU time of a run
-//! (from its first command buffer's `GPUStartTime` to its last's `GPUEndTime`) at the 10th, 50th
-//! and
-//! 90th percentiles of the timed runs, the encoding thread's wall time per dispatch from the
-//! command buffer's creation through `commit`'s return, and the process's CPU time per dispatch
-//! from there to the return of the wait for the run before (unix only), each the median of the
-//! timed runs; where the workload asks for it ([`plan::Plan::commit_to_complete`]), the time of
-//! each timed command buffer from just before its `commit` until its completed handler ran, and
-//! its lateness, from its `GPUEndTime` to its completed handler's start on the runtime's host
-//! clock (a command buffer reported complete only with a later one is late by the time between
-//! their ends), each at the 50th and 99th percentiles of all of them, and, for a run of several
-//! command buffers, on lines of their own at those percentiles by the command buffer's place in
-//! its run; the runtime's
+//! discrete device a kernel's reads of a `Shared` buffer cross the bus. Then, per workload: the
+//! warm-up's runs (marked `~` where the time did not settle), the GPU time of a run (from its first
+//! command buffer's `GPUStartTime` to its last's `GPUEndTime`) at the 10th, 50th and 90th
+//! percentiles of the timed runs, the encoding thread's wall time per dispatch from the command
+//! buffer's creation through `commit`'s return, and the process's CPU time per dispatch from there
+//! to the return of the wait for the run before (unix only), each the median of the timed runs;
+//! where the workload asks for it ([`plan::Plan::commit_to_complete`]), the time of each timed
+//! command buffer from just before its `commit` until its completed handler ran, and its lateness,
+//! from its `GPUEndTime` to its completed handler's start on the runtime's host clock (a command
+//! buffer reported complete only with a later one is late by the time between their ends), each at
+//! the 50th and 99th percentiles of all of them, and, for a run of several command buffers, on
+//! lines of their own at those percentiles by the command buffer's place in its run; the runtime's
 //! gauges after the 100th and 200th timed runs; and, on a line of its own, its matrix time
 //! ([`run::matrix_time`]) and the host wall time a run adds at the 50th percentile. Per creation
-//! workload and runtime it prints the warm-up, the wall time of `newBufferWithLength:options:` at
-//! the same percentiles, and the gauges; and, for a creation workload as for a plan's, where the
-//! kernel offers the counter, the user-space instructions of a timed run. Beside each row it prints lines for the matrix's runner
-//! (docs/VALIDATION.md, "The matrix"):
+//! workload it prints the warm-up, the wall time of `newBufferWithLength:options:` at the same
+//! percentiles, and the gauges; and, for a creation workload as for a plan's, where the kernel
+//! offers the counter, the user-space instructions of a timed run. Beside each row it prints lines
+//! for the matrix's runner (docs/VALIDATION.md, "The matrix"):
 //!
 //! ```text
-//! M2V-MATRIX time harness-<runtime>/<workload> <steady us>
-//! M2V-MATRIX time harness-p50-<runtime>/<workload> <its median run's us>
-//! M2V-MATRIX time harness-gpu-<runtime>/<workload> <GPU us at the 50th percentile>
-//! M2V-MATRIX gauge harness-<runtime>/<workload>/<gauge>@100 <value>
-//! M2V-MATRIX gauge harness-<runtime>/<workload>/<gauge>@200 <value>
+//! M2V-MATRIX time harness-new/<workload> <steady us>
+//! M2V-MATRIX time harness-p50-new/<workload> <its median run's us>
+//! M2V-MATRIX time harness-gpu-new/<workload> <GPU us at the 50th percentile>
+//! M2V-MATRIX gauge harness-new/<workload>/<gauge>@100 <value>
+//! M2V-MATRIX gauge harness-new/<workload>/<gauge>@200 <value>
 //! ```
 //!
 //! where a plan workload's time is what a program waits on, timed on the host
@@ -140,45 +133,39 @@
 //! `harness-p50-` record is the median of the same runs ([`run::median`]), on the same scale,
 //! which decides no row either: one well above the steady time says the runs took two levels.
 //! A workload the device sizes ([`plan::Scaled`]) prints the size it ran at on a line of its own
-//! and as its `M2V-MATRIX size harness-<runtime>/<workload> <size>` record, and its matrix
+//! and as its `M2V-MATRIX size harness-new/<workload> <size>` record, and its matrix
 //! time is that time scaled to its base size, so its row keeps one scale whatever size it ran at.
-//! The first runtime that runs it sizes it, and the others in the process run it at that size;
-//! `--size NAME=N` gives the size instead, timing no base, so a runtime timed in another process
-//! runs the same work (the matrix passes the first runtime's sizes to the later runs). After
-//! the plan
-//! workloads, per runtime and set (`authored` or `described`), it prints how many `VkPipeline`s
-//! they created and how many workloads it refused, and where the runtime counts them, its
-//! first-use waits ([`Waits`]): the count, and their total and longest time in microseconds.
-//! Each plan workload also prints the runtime's own counts of its work ([`Device::counts`]) over
-//! one run after the timed ones, run alone; the table shows that run's submissions
+//! `--size NAME=N` gives the size instead, timing no base, so another process runs the same work
+//! (the matrix passes the first run's sizes to the later ones). After the plan workloads it prints
+//! how many `VkPipeline`s they created, how many of them the runtime refused, and its first-use
+//! waits ([`Waits`]): the count, and their total and longest time in microseconds. Each plan
+//! workload also prints the runtime's own counts of its work ([`Device::counts`]) over one run
+//! after the timed ones, run alone; the table shows that run's submissions
 //! ([`Device::submissions`]), and a line of its own the submissions and submit infos
 //! ([`Device::submit_infos`]) a timed run made with two in flight, which timing decides, so they
 //! are no matrix metric:
 //!
 //! ```text
-//! M2V-MATRIX metric harness-<runtime>/<set>/pipelines_created <n>
-//! M2V-MATRIX metric harness-<runtime>/<set>/refused <n>
-//! M2V-MATRIX metric harness-<runtime>/<set>/first_use_waits <n>
-//! M2V-MATRIX time harness-<runtime>/<set>/first_use_wait_total <us>
-//! M2V-MATRIX time harness-<runtime>/<set>/first_use_wait_longest <us>
-//! M2V-MATRIX metric harness-<runtime>/<workload>/<count>_per_run <n>
+//! M2V-MATRIX metric harness-new/authored/pipelines_created <n>
+//! M2V-MATRIX metric harness-new/authored/refused <n>
+//! M2V-MATRIX metric harness-new/authored/first_use_waits <n>
+//! M2V-MATRIX time harness-new/authored/first_use_wait_total <us>
+//! M2V-MATRIX time harness-new/authored/first_use_wait_longest <us>
+//! M2V-MATRIX metric harness-new/<workload>/<count>_per_run <n>
 //! ```
 //!
 //! and once every workload has run, the runtime's totals over the device's life
-//! ([`Device::totals`]), `M2V-MATRIX metric harness-<runtime>/device/<total> <n>`, and where the
-//! runtime's gauges outlive its device,
-//! `M2V-MATRIX gauge harness-<runtime>/device/<gauge>@drop <value>` read after the device dropped.
-//! A workload that fails prints `M2V-FAILED harness-<runtime>/<workload>` beside its `FAILED`
-//! line, for the runtime it failed on ([`Failed`]), or for each runtime where it names none.
+//! ([`Device::totals`]), `M2V-MATRIX metric harness-new/device/<total> <n>`, and its gauges read
+//! after the device dropped, `M2V-MATRIX gauge harness-new/device/<gauge>@drop <value>`. A workload
+//! that fails prints `M2V-FAILED harness-new/<workload>` beside its `FAILED` line.
 //!
-//! The rows of a runtime's own ([`authored::OWN_ROWS`]) run last, after the creation workloads:
-//! calls with no Metal counterpart that measure what a runtime does beside a program's Metal
-//! calls ([`authored::OwnRow`]), each on a device of its own on the session's GPU, each checked
-//! before it reports ([`Device::own_row`]). A runtime without the row prints `not compared` on its
-//! line. A row prints its lines under its name, its times as
-//! `M2V-MATRIX time harness-<runtime>/<row>/<what> <us>` and its counts as
-//! `M2V-MATRIX metric harness-<runtime>/<row>/<what> <n>`; one whose check failed prints
-//! `M2V-FAILED harness-<runtime>/<row>`, which fails the matrix's leg. `idle_frees` and
+//! The runtime's own rows ([`authored::OWN_ROWS`]) run last, after the creation workloads: calls
+//! with no Metal counterpart that measure what the runtime does beside a program's Metal calls
+//! ([`authored::OwnRow`]), each on a device of its own on the harness's GPU, each checked before it
+//! reports ([`Device::own_row`]). A row prints its lines under its name, its times as `M2V-MATRIX
+//! time harness-new/<row>/<what> <us>` and its counts as `M2V-MATRIX metric
+//! harness-new/<row>/<what> <n>`; one whose check failed prints `M2V-FAILED
+//! harness-new/<row>`, which fails the matrix's leg. `idle_frees` and
 //! `idle_frees_under_commits` hold the idle rule's bounds as their check, absolute: with no
 //! commits, the first free is to begin within 25 ms past the quiet second after the last take,
 //! none before it, every free the quiet second's, and the Shared reserve, which a small block held
@@ -198,8 +185,7 @@
 //! `most_bytes` to at most 535,625,728 bytes on every card and to within one 16 MiB unit of the
 //! card's base either way; `took` is recorded and judged by nothing.
 //! `export_submit_cost` records a submission's median time with no export and with 64 live
-//! (`none` and `exports_64`), which the matrix judges as it judges a time of one runtime: as a
-//! cross-GPU outlier against the leg's base. `releases_under_work` holds its check alone, and
+//! (`none` and `exports_64`). `releases_under_work` holds its check alone, and
 //! records no time: what textures released while three command buffers keep the GPU running
 //! leave waiting, read with that work in flight, is to stay flat from its 100th iteration to its
 //! 200th. `two_queues` records one queue's commit-to-completed times beside another queue's
@@ -230,7 +216,7 @@
 //! reads, the first after the first iteration past 1,280 of the device's events since the quiet
 //! read after the 200th (its 1,024 idle events and a margin of 256), the second as many
 //! iterations past the first or after the 1,200th, the later; and after their device dropped, as
-//! `M2V-MATRIX gauge harness-<runtime>/<row>/<gauge>@100`, `@200`, `@busy1`, `@busy2` and
+//! `M2V-MATRIX gauge harness-new/<row>/<gauge>@100`, `@200`, `@busy1`, `@busy2` and
 //! `@drop`, which the matrix judges as it judges every gauge: still from `@100` to `@200` and
 //! from `@busy1` to `@busy2`, and 0 at `@drop`. The busy reads leave out the memory pool's
 //! allocations (`blocks`), which an idle one's free moves at a time no read fixes, and which,
@@ -252,7 +238,6 @@ use std::ptr::NonNull;
 
 pub mod authored;
 mod clocks;
-pub mod description;
 pub mod plan;
 pub mod rt;
 pub mod run;
@@ -276,23 +261,6 @@ impl std::fmt::Display for Refused {
 }
 
 impl std::error::Error for Refused {}
-
-/// A workload's failure on one runtime, other than a refusal: the runtime's name and why.
-#[derive(Debug)]
-pub struct Failed {
-    /// The runtime's name (`new`).
-    pub runtime: String,
-    /// Why it failed.
-    pub why: Error,
-}
-
-impl std::fmt::Display for Failed {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}: {}", self.runtime, self.why)
-    }
-}
-
-impl std::error::Error for Failed {}
 
 /// A runtime's first-use waits so far: encoding calls that waited while the `VkPipeline` they
 /// needed was made ([`Device::first_use_waits`]).
@@ -327,15 +295,6 @@ pub enum Storage {
     Managed,
 }
 
-/// A library's code.
-#[derive(Clone, Copy, Debug)]
-pub enum Code<'a> {
-    /// A metallib, as `newLibraryWithData:error:` takes it.
-    Metallib(&'a [u8]),
-    /// AIR bitcode, which Metal takes in no call: the translator's library of it.
-    Air(&'a [u8]),
-}
-
 /// `MTLDevice`: the device a runtime opened, and its buffers.
 pub trait Device: Sized {
     /// `MTLBuffer`.
@@ -351,17 +310,15 @@ pub trait Device: Sized {
     /// counterpart.
     fn gauges(&self) -> Vec<(&'static str, u64)>;
 
-    /// What reads the gauges once the device is dropped, where they outlive it; `None` where
-    /// they end with it. No Metal counterpart.
-    fn gauges_after_drop(&self) -> Option<GaugeReader>;
+    /// What reads the gauges once the device is dropped. No Metal counterpart.
+    fn gauges_after_drop(&self) -> GaugeReader;
 
     /// The runtime's counts over the device's whole life so far, by name, that the matrix holds
-    /// at 0: what went wrong without failing a call. Empty where it keeps none. No Metal
-    /// counterpart.
+    /// at 0: what went wrong without failing a call. No Metal counterpart.
     fn totals(&self) -> Vec<(&'static str, u64)>;
 
     /// The OS ids of the threads the runtime started for the device and runs now, by its own
-    /// account; empty where it gives none. The harness counts these and its own thread as the
+    /// account. The harness counts these and its own thread as the
     /// runtime's work, apart from the threads a driver starts for itself. No Metal counterpart.
     fn threads(&self) -> Vec<u64>;
 
@@ -379,23 +336,20 @@ pub trait Device: Sized {
     /// Metal counterpart.
     fn submissions(&self) -> u64;
 
-    /// The submit infos (`VkSubmitInfo2`s) those calls passed so far; `None` where the runtime
-    /// does not count them. No Metal counterpart.
-    fn submit_infos(&self) -> Option<u64>;
+    /// The submit infos (`VkSubmitInfo2`s) those calls passed so far. No Metal counterpart.
+    fn submit_infos(&self) -> u64;
 
-    /// The runtime's first-use waits so far; `None` where it does not count them. No Metal
-    /// counterpart.
-    fn first_use_waits(&self) -> Option<Waits>;
+    /// The runtime's first-use waits so far. No Metal counterpart.
+    fn first_use_waits(&self) -> Waits;
 
     /// The runtime's memory allocations on the caller's threads so far, inside its calls after
-    /// the device was made, as a count, their time and the longest; `None` where it does not
-    /// count them. No Metal counterpart.
-    fn allocations(&self) -> Option<Waits>;
+    /// the device was made, as a count, their time and the longest. No Metal counterpart.
+    fn allocations(&self) -> Waits;
 
     /// `row`, a row of the runtime's own ([`authored::OwnRow`]), on a device of its own on this
-    /// device's GPU: what it measured, an error where what it measured failed its check, or
-    /// `None` where the runtime has no such row. No Metal counterpart.
-    fn own_row(&self, row: authored::OwnRow) -> Option<Result<run::OwnReport>>;
+    /// device's GPU: what it measured, or an error where what it measured failed its check. No
+    /// Metal counterpart.
+    fn own_row(&self, row: authored::OwnRow) -> Result<run::OwnReport>;
 }
 
 /// A reader of a runtime's gauges that outlives its device ([`Device::gauges_after_drop`]).
@@ -416,10 +370,8 @@ pub trait ComputeDevice: Device {
     type CommandBuffer: CommandBuffer<Self>;
     /// `MTLComputeCommandEncoder`.
     type ComputeCommandEncoder: ComputeCommandEncoder<Self>;
-    /// `MTLBlitCommandEncoder`.
-    type BlitCommandEncoder: BlitCommandEncoder<Self>;
     /// `MTLTexture`.
-    type Texture: Texture;
+    type Texture;
     /// `MTLSamplerState`.
     type SamplerState;
     /// `MTLRenderPipelineState`.
@@ -427,14 +379,13 @@ pub trait ComputeDevice: Device {
     /// `MTLRenderCommandEncoder`.
     type RenderCommandEncoder: RenderCommandEncoder<Self>;
 
-    /// `newLibraryWithData:error:` of a metallib; of AIR bitcode, the translator's library.
-    fn new_library(&self, code: Code<'_>) -> Result<Self::Library>;
+    /// The translator's library of the AIR bitcode `air`, which Metal takes in no call.
+    fn new_library(&self, air: &[u8]) -> Result<Self::Library>;
 
     /// `newComputePipelineStateWithFunction:error:`.
     fn new_compute_pipeline_state(
         &self,
         function: &Self::Function,
-        private: &[Self::Function],
     ) -> Result<Self::ComputePipelineState>;
 
     /// `newRenderPipelineStateWithDescriptor:error:` of `vertex` and `fragment`, drawing into one
@@ -451,8 +402,8 @@ pub trait ComputeDevice: Device {
     /// `newCommandQueue`.
     fn new_command_queue(&self) -> Result<Self::CommandQueue>;
 
-    /// `texture`'s texture, made as its [`TextureSource`](plan::TextureSource) says; a runtime
-    /// that makes no such texture refuses it ([`Refused`]).
+    /// `newTextureWithDescriptor:` of `texture`
+    /// ([`TextureSource::Plain`](plan::TextureSource::Plain)).
     fn new_texture(&self, texture: &plan::TexturePlan) -> Result<Self::Texture>;
 
     /// `newTextureWithDescriptor:offset:bytesPerRow:` of `buffer` at offset 0, rows of `texture`'s
@@ -464,36 +415,15 @@ pub trait ComputeDevice: Device {
         texture: &plan::TexturePlan,
     ) -> Result<Self::Texture>;
 
-    /// `newTextureViewWithPixelFormat:textureType:levels:slices:` of `parent`: `texture`'s pixel
-    /// format and type, its one level and `slices` (its [`TextureSource::View`](plan::TextureSource::View)).
-    fn new_texture_view(
-        &self,
-        parent: &Self::Texture,
-        texture: &plan::TexturePlan,
-        slices: std::ops::Range<u32>,
-    ) -> Result<Self::Texture>;
-
-    /// `newSamplerStateWithDescriptor:` of `sampler`.
-    fn new_sampler_state(&self, sampler: plan::SamplerPlan) -> Result<Self::SamplerState>;
+    /// `newSamplerStateWithDescriptor:` of linear filtering (`minFilter`, `magFilter`), with
+    /// Metal's defaults otherwise.
+    fn new_sampler_state(&self) -> Result<Self::SamplerState>;
 
     /// The host clock that its command buffers' [`CommandBuffer::gpu_start_time`] and
     /// [`CommandBuffer::gpu_end_time`] count, read now, in seconds, so that a time the harness
     /// reads on the CPU and a command buffer's GPU times compare. No Metal call: a Metal program
     /// reads the host time the same times count.
     fn host_time(&self) -> f64;
-}
-
-/// `MTLTexture`.
-pub trait Texture {
-    /// `replaceRegion:mipmapLevel:slice:withBytes:bytesPerRow:bytesPerImage:` of all of level 0
-    /// of `slice`, `width` by `height` texels, rows `bytes_per_row` apart in `bytes`.
-    fn replace_region(
-        &self,
-        slice: u32,
-        size: [u32; 2],
-        bytes: &[u8],
-        bytes_per_row: u64,
-    ) -> Result<()>;
 }
 
 /// `MTLBuffer`.
@@ -523,9 +453,6 @@ pub trait CommandBuffer<D: ComputeDevice> {
     /// `computeCommandEncoder`: a serial compute encoder.
     fn compute_command_encoder(&self) -> Result<D::ComputeCommandEncoder>;
 
-    /// `blitCommandEncoder`.
-    fn blit_command_encoder(&self) -> Result<D::BlitCommandEncoder>;
-
     /// `renderCommandEncoderWithDescriptor:` of one colour attachment: level 0 of `target`,
     /// cleared to zero as the pass starts and stored as it ends, or resolved into level 0 of
     /// `resolve` where given (`MTLStoreActionMultisampleResolve`).
@@ -554,53 +481,6 @@ pub trait CommandBuffer<D: ComputeDevice> {
 
     /// `addScheduledHandler:`.
     fn add_scheduled_handler(&self, handler: Box<dyn FnOnce() + Send>) -> Result<()>;
-}
-
-/// `MTLBlitCommandEncoder`.
-pub trait BlitCommandEncoder<D: ComputeDevice> {
-    /// `copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:`
-    /// `destinationSlice:destinationLevel:destinationOrigin:` of `copy`, from `source` to
-    /// `destination`, the textures it names.
-    fn copy_from_texture(
-        &mut self,
-        copy: &plan::TextureCopy,
-        source: &D::Texture,
-        destination: &D::Texture,
-    ) -> Result<()>;
-
-    /// `copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:`
-    /// `toTexture:destinationSlice:destinationLevel:destinationOrigin:` of `copy`, from `buffer`
-    /// into `texture`, the two it names.
-    fn copy_from_buffer(
-        &mut self,
-        copy: &plan::BufferCopy,
-        buffer: &D::Buffer,
-        texture: &D::Texture,
-    ) -> Result<()>;
-
-    /// `copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:`
-    /// `destinationOffset:destinationBytesPerRow:destinationBytesPerImage:` of `copy`, from
-    /// `texture` into `buffer`, the two it names.
-    fn copy_from_texture_to_buffer(
-        &mut self,
-        copy: &plan::BufferCopy,
-        texture: &D::Texture,
-        buffer: &D::Buffer,
-    ) -> Result<()>;
-
-    /// `fillBuffer:range:value:`.
-    fn fill_buffer(
-        &mut self,
-        buffer: &D::Buffer,
-        range: std::ops::Range<u64>,
-        value: u8,
-    ) -> Result<()>;
-
-    /// `synchronizeResource:` of a buffer.
-    fn synchronize_resource(&mut self, buffer: &D::Buffer) -> Result<()>;
-
-    /// `endEncoding`.
-    fn end_encoding(self) -> Result<()>;
 }
 
 /// `MTLRenderCommandEncoder`.
@@ -647,9 +527,6 @@ pub trait ComputeCommandEncoder<D: ComputeDevice> {
 
     /// `setSamplerState:atIndex:`.
     fn set_sampler_state(&mut self, sampler: &D::SamplerState, index: u32) -> Result<()>;
-
-    /// `setThreadgroupMemoryLength:atIndex:`.
-    fn set_threadgroup_memory_length(&mut self, length: u32, index: u32) -> Result<()>;
 
     /// `dispatchThreadgroups:threadsPerThreadgroup:`.
     fn dispatch_threadgroups(&mut self, groups: Size, threads: Size) -> Result<()>;

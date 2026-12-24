@@ -1,65 +1,62 @@
-//! The harness's command: the authored workloads, or the workloads a description names, on one
-//! runtime or several, checked, then timed (the crate's docs).
+//! The harness's command: the authored workloads on the runtime, checked, then timed (the crate's
+//! docs).
 //!
 //! ```text
-//! harness --runtime new[,new...] [--runs N] [--warmup N] [--no-settle]
+//! harness [--runtime new] [--runs N] [--warmup N] [--no-settle]
 //!     [--only NAME,NAME...] [--skip NAME,NAME...] [--size NAME=N]... [--store DIRECTORY]
-//!     [--workloads DIRECTORY --description FILE]
 //! ```
+//!
+//! `--runtime` names the runtime its rows and records are keyed by, `new`, the one there is.
 //!
 //! `--only` runs the workloads it names and `--skip` leaves out those it names, of all of them or
 //! of `--only`'s. A name ending in `*` names every workload whose name starts with what comes
 //! before it: `--skip 'create_*'` runs every workload but the creation ones, and
 //! `--only 'create_*'` those alone. A name that names no workload is an error.
 //!
-//! Each runtime's device keeps its pipelines (the runtime's cache directory) in a store of its own: `<DIRECTORY>/<place>-<runtime>` under `--store`, so a
-//! second run on the same directory is warm, or a directory made for the run under the OS temp
-//! directory and removed after it, so every run is cold. Each runtime's line says whether its
-//! store was fresh or held files, and so does each `create_state` row.
+//! The device keeps its pipelines (the runtime's cache directory) in a store: `--store`'s
+//! directory, so a second run on it is warm, or a directory made for the run under the OS temp
+//! directory and removed after it, so the run is cold. The first line says whether the store was
+//! fresh or held files, and so does each `create_state` row.
 //!
 //! A workload whose size follows the device runs at the size `--size` gives it, timing no base;
-//! without one, the first runtime sizes it. Each such workload's size prints as its row's `size`
-//! record, so runtimes timed in different processes can be checked for the same work.
+//! without one, its time at its base sizes it. Each such workload's size prints as its row's
+//! `size` record, so two processes can be checked for the same work.
 //!
-//! Each workload runs on each runtime in turn, in the order named; a runtime named twice runs it
-//! twice. A workload's rows print once its first run matched its CPU reference on every runtime
-//! and every runtime's outputs matched the first runtime's. The creation workloads run after the
-//! authored ones (not with a description); their rows print once every buffer each runtime made
-//! started zero. The rows of a runtime's own run last (not with a description either), each
-//! printing its lines once its check passed, or `not compared` on a runtime without the row. A
-//! workload a runtime refuses with a typed refusal prints `REFUSED` and the
-//! refusal on that runtime's row, and the other runtimes' outputs are compared among
-//! themselves. The command exits 0 when every workload matched or was refused, 1 when one did
-//! not match or failed, and 2 when it could not start.
+//! A workload's rows print once its first run matched its CPU reference. The creation workloads
+//! run after the authored ones; their rows print once every buffer they made started zero. The
+//! runtime's own rows run last, each printing its lines once its check passed. A workload the
+//! runtime refuses with a typed refusal prints `REFUSED` and the refusal on its row. The command
+//! exits 0 when every workload matched or was refused, 1 when one did not match or failed, and 2
+//! when it could not start.
 
-use metal2vulkan_harness::authored::{Create, Makes, Own, FIRST_THREADGROUP};
+use metal2vulkan_harness::authored::{Create, Makes, Own, Workload, FIRST_THREADGROUP};
 use metal2vulkan_harness::plan::Plan;
 use metal2vulkan_harness::run::{
-    count_instructions, matrix_median, matrix_time, median, percentile, run_each, steady,
-    CreateReport, Harness, Report, Runs, Session, Warmup, FROM_IDLE,
+    count_instructions, matrix_median, matrix_time, median, percentile, run_sized, steady,
+    CreateReport, Harness, Report, Runs, Warmup, FROM_IDLE,
 };
-use metal2vulkan_harness::{authored, description, rt, Error, Failed, Result, Storage, Waits};
+use metal2vulkan_harness::{authored, rt, Error, Refused, Result, Storage};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+/// The runtime's name in the rows and in the matrix's records (`harness-new/...`).
+const RUNTIME: &str = "new";
+
 /// The command's arguments.
 struct Args {
-    runtimes: Vec<String>,
     runs: Runs,
     only: Option<Vec<String>>,
     /// The workloads `--skip` leaves out.
     skip: Vec<String>,
     /// The sizes `--size` gives, by workload.
     sizes: Vec<(String, u32)>,
-    /// The directory of the runtimes' stores, `--store`.
+    /// The device's store, `--store`.
     store: Option<PathBuf>,
-    workloads: Option<PathBuf>,
-    description: Option<PathBuf>,
 }
 
-const USAGE: &str = "usage: harness --runtime new[,new...] [--runs N] [--warmup N] \
-                     [--no-settle] [--only NAME,NAME...] [--skip NAME,NAME...] [--size NAME=N]... \
-                     [--store DIRECTORY] [--workloads DIRECTORY --description FILE]";
+const USAGE: &str = "usage: harness [--runtime new] [--runs N] [--warmup N] [--no-settle] \
+                     [--only NAME,NAME...] [--skip NAME,NAME...] [--size NAME=N]... \
+                     [--store DIRECTORY]";
 
 fn main() -> ExitCode {
     // Before any device starts its threads, so that theirs count too.
@@ -76,7 +73,6 @@ fn main() -> ExitCode {
 
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Args> {
     let mut parsed = Args {
-        runtimes: Vec::new(),
         runs: Runs {
             warmup: 5,
             settle: true,
@@ -86,8 +82,6 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args> {
         skip: Vec::new(),
         sizes: Vec::new(),
         store: None,
-        workloads: None,
-        description: None,
     };
     while let Some(flag) = args.next() {
         let mut value = || {
@@ -95,7 +89,12 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args> {
                 .ok_or_else(|| format!("{flag} needs a value; {USAGE}"))
         };
         match flag.as_str() {
-            "--runtime" => parsed.runtimes = value()?.split(',').map(str::to_owned).collect(),
+            "--runtime" => {
+                let named = value()?;
+                if named != RUNTIME {
+                    return Err(format!("no runtime {named}; the runtime is: {RUNTIME}").into());
+                }
+            }
             "--runs" => parsed.runs.timed = value()?.parse()?,
             "--warmup" => parsed.runs.warmup = value()?.parse()?,
             "--no-settle" => parsed.runs.settle = false,
@@ -108,43 +107,38 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args> {
                 parsed.sizes.push((name.to_owned(), size.parse()?));
             }
             "--store" => parsed.store = Some(value()?.into()),
-            "--workloads" => parsed.workloads = Some(value()?.into()),
-            "--description" => parsed.description = Some(value()?.into()),
             _ => return Err(format!("unknown argument {flag}; {USAGE}").into()),
         }
-    }
-    if parsed.runtimes.is_empty() || parsed.workloads.is_some() != parsed.description.is_some() {
-        return Err(USAGE.into());
     }
     Ok(parsed)
 }
 
-/// The directory of the runtimes' stores: `--store`'s, or one made under the OS temp directory
-/// for this run, removed when the run ends.
-struct Stores {
-    root: PathBuf,
+/// The device's store: `--store`'s directory, or one made under the OS temp directory for this
+/// run, removed when the run ends.
+struct Store {
+    directory: PathBuf,
     made: bool,
 }
 
-impl Stores {
-    fn of(store: Option<&Path>) -> Stores {
+impl Store {
+    fn of(store: Option<&Path>) -> Store {
         match store {
-            Some(root) => Stores {
-                root: root.to_owned(),
+            Some(directory) => Store {
+                directory: directory.to_owned(),
                 made: false,
             },
-            None => Stores {
-                root: std::env::temp_dir().join(format!("m2v-harness-{}", std::process::id())),
+            None => Store {
+                directory: std::env::temp_dir().join(format!("m2v-harness-{}", std::process::id())),
                 made: true,
             },
         }
     }
 }
 
-impl Drop for Stores {
+impl Drop for Store {
     fn drop(&mut self) {
         if self.made {
-            let _ = std::fs::remove_dir_all(&self.root);
+            let _ = std::fs::remove_dir_all(&self.directory);
         }
     }
 }
@@ -160,60 +154,15 @@ fn files(directory: &Path) -> usize {
         .sum()
 }
 
-/// The session of the runtime named `name`, its device's pipelines kept in `store`.
-fn session(name: &str, authored: &[u8], store: &Path) -> Result<Box<dyn Session>> {
-    match name {
-        "new" => Ok(Box::new(Harness::new(
-            rt::system_default(Some(store))?,
-            authored,
-        )?)),
-        other => Err(format!("no runtime {other}; the runtime is: new").into()),
-    }
-}
-
-/// A workload's name and its plan's maker: a plan holds its buffers' starting contents, so each
-/// is made when it runs.
-type Workload = (String, Box<dyn Fn() -> Result<Plan>>);
-
-/// The workloads the arguments select, and the creation workloads and the rows of a runtime's own
-/// (with the authored ones only).
+/// The workloads the arguments select, and the creation workloads and the runtime's own rows.
 fn workloads(args: &Args) -> Result<(Vec<Workload>, Vec<Create>, Vec<Own>)> {
-    let (all, creates, owns): (Vec<Workload>, Vec<Create>, Vec<Own>) =
-        match (&args.workloads, &args.description) {
-            (Some(directory), Some(file)) => {
-                let text = std::fs::read_to_string(file)
-                    .map_err(|why| format!("read {}: {why}", file.display()))?;
-                let described = (description::parse(&text, directory)?.into_iter())
-                    .map(|described| {
-                        let name = described.name.clone();
-                        (name, Box::new(move || described.plan()) as Box<_>)
-                    })
-                    .collect();
-                (described, Vec::new(), Vec::new())
-            }
-            _ => {
-                let authored = (authored::WORKLOADS.iter())
-                    .map(|workload| {
-                        let plan = workload.plan;
-                        (
-                            workload.name.to_owned(),
-                            Box::new(move || Ok(plan())) as Box<_>,
-                        )
-                    })
-                    .collect();
-                (
-                    authored,
-                    authored::CREATES.to_vec(),
-                    authored::OWN_ROWS.to_vec(),
-                )
-            }
-        };
+    let (all, creates, owns) = (authored::WORKLOADS, authored::CREATES, authored::OWN_ROWS);
     if let Some((name, _)) =
-        (args.sizes.iter()).find(|(name, _)| !all.iter().any(|(known, _)| known == name))
+        (args.sizes.iter()).find(|(name, _)| !all.iter().any(|known| known.name == name))
     {
         return Err(format!("no workload {name} to size").into());
     }
-    let known: Vec<&str> = (all.iter().map(|(known, _)| known.as_str()))
+    let known: Vec<&str> = (all.iter().map(|known| known.name))
         .chain(creates.iter().map(|create| create.name))
         .chain(owns.iter().map(|own| own.name))
         .collect();
@@ -232,13 +181,13 @@ fn workloads(args: &Args) -> Result<(Vec<Workload>, Vec<Create>, Vec<Own>)> {
             && !args.skip.iter().any(|given| names(given, name))
     };
     Ok((
-        (all.into_iter())
-            .filter(|(name, _)| selected(name))
+        (all.iter().copied())
+            .filter(|workload| selected(workload.name))
             .collect(),
-        (creates.into_iter())
+        (creates.iter().copied())
             .filter(|create| selected(create.name))
             .collect(),
-        (owns.into_iter())
+        (owns.iter().copied())
             .filter(|own| selected(own.name))
             .collect(),
     ))
@@ -253,27 +202,20 @@ fn names(given: &str, name: &str) -> bool {
     }
 }
 
-/// Every selected workload on every runtime named; whether each matched.
+/// Every selected workload; whether each matched.
 fn run_all(args: &Args) -> Result<bool> {
     let (workloads, creates, owns) = workloads(args)?;
     let air = authored::library_air()?;
-    let stores = Stores::of(args.store.as_deref());
-    let mut stored = Vec::with_capacity(args.runtimes.len());
-    let mut sessions = Vec::with_capacity(args.runtimes.len());
-    for runtime in &args.runtimes {
-        let store = stores.root.join(format!("{}-{runtime}", sessions.len()));
-        let state = match files(&store) {
-            0 => "fresh".to_owned(),
-            held => format!("warm, {held} files"),
-        };
-        let session = session(runtime, &air, &store)?;
-        println!(
-            "runtime {runtime}: device {}; store {state}",
-            session.device_name()
-        );
-        stored.push(state);
-        sessions.push((runtime.as_str(), session));
-    }
+    let store = Store::of(args.store.as_deref());
+    let stored = match files(&store.directory) {
+        0 => "fresh".to_owned(),
+        held => format!("warm, {held} files"),
+    };
+    let mut harness = Harness::new(rt::system_default(Some(&store.directory))?, &air)?;
+    println!(
+        "runtime {RUNTIME}: device {}; store {stored}",
+        harness.device_name()
+    );
     println!(
         "warmup runs {}{}{}, timed runs {}",
         if args.runs.settle { "at least " } else { "" },
@@ -305,68 +247,47 @@ fn run_all(args: &Args) -> Result<bool> {
             "late_us_p99",
         );
     }
-    let set = if args.description.is_some() {
-        "described"
-    } else {
-        "authored"
-    };
-    let before: Vec<(u64, Option<Waits>)> = (sessions.iter())
-        .map(|(_, session)| (session.pipelines_created(), session.first_use_waits()))
-        .collect();
-    let mut refused = vec![0u64; sessions.len()];
+    let (pipelines, waits) = (harness.pipelines_created(), harness.first_use_waits());
+    let mut refused = 0u64;
     let mut matched = true;
-    for (name, plan) in &workloads {
+    for &Workload { name, plan } in &workloads {
         let size = (args.sizes.iter().rev())
             .find(|(sized, _)| sized == name)
             .map(|&(_, size)| size);
-        let run = |plan: Plan| -> Result<_> {
-            let runs = run_each(&plan, &mut sessions, args.runs, size)?;
-            Ok((storages(&plan), runs))
-        };
-        match plan().and_then(run) {
-            Ok((storages, runs)) => {
-                println!("{name:<17} storage: {storages}");
-                for (at, ((runtime, _), run)) in sessions.iter().zip(&runs).enumerate() {
-                    match run {
-                        Ok(report) => print(runtime, name, report),
-                        Err(why) => {
-                            println!("{name:<17} {runtime:<8} REFUSED: {why}");
-                            refused[at] += 1;
-                        }
-                    }
-                }
+        let plan = plan();
+        match run_sized(&plan, args.runs, size, |plan, runs| harness.run(plan, runs)) {
+            Ok(report) => {
+                println!("{name:<17} storage: {}", storages(&plan));
+                print(name, &report);
+            }
+            Err(why) if why.is::<Refused>() => {
+                println!("{name:<17} storage: {}", storages(&plan));
+                println!("{name:<17} {RUNTIME:<8} REFUSED: {why}");
+                refused += 1;
             }
             Err(why) => {
-                println!("{name}: FAILED: {why}");
-                failed(&why, &sessions, name);
+                failed(name, &why);
                 matched = false;
             }
         }
     }
     if !workloads.is_empty() {
-        for (((runtime, session), (pipelines, waits)), refused) in
-            sessions.iter().zip(before).zip(refused)
-        {
-            let made = session.pipelines_created() - pipelines;
-            println!(
-                "runtime {runtime}: the {set} workloads created {made} pipelines; it refused {refused} of them"
-            );
-            println!("M2V-MATRIX metric harness-{runtime}/{set}/pipelines_created {made}");
-            println!("M2V-MATRIX metric harness-{runtime}/{set}/refused {refused}");
-            if let (Some(before), Some(after)) = (waits, session.first_use_waits()) {
-                let count = after.count - before.count;
-                let total = (after.nanos - before.nanos) as f64 / 1e3;
-                let longest = after.longest_nanos as f64 / 1e3;
-                println!(
-                    "runtime {runtime}: the {set} workloads waited {count} times while a pipeline was made, {total:.1} us in all; the longest wait since the device was made took {longest:.1} us"
-                );
-                println!("M2V-MATRIX metric harness-{runtime}/{set}/first_use_waits {count}");
-                println!("M2V-MATRIX time harness-{runtime}/{set}/first_use_wait_total {total:.3}");
-                println!(
-                    "M2V-MATRIX time harness-{runtime}/{set}/first_use_wait_longest {longest:.3}"
-                );
-            }
-        }
+        let made = harness.pipelines_created() - pipelines;
+        println!(
+            "runtime {RUNTIME}: the authored workloads created {made} pipelines; it refused {refused} of them"
+        );
+        println!("M2V-MATRIX metric harness-{RUNTIME}/authored/pipelines_created {made}");
+        println!("M2V-MATRIX metric harness-{RUNTIME}/authored/refused {refused}");
+        let after = harness.first_use_waits();
+        let count = after.count - waits.count;
+        let total = (after.nanos - waits.nanos) as f64 / 1e3;
+        let longest = after.longest_nanos as f64 / 1e3;
+        println!(
+            "runtime {RUNTIME}: the authored workloads waited {count} times while a pipeline was made, {total:.1} us in all; the longest wait since the device was made took {longest:.1} us"
+        );
+        println!("M2V-MATRIX metric harness-{RUNTIME}/authored/first_use_waits {count}");
+        println!("M2V-MATRIX time harness-{RUNTIME}/authored/first_use_wait_total {total:.3}");
+        println!("M2V-MATRIX time harness-{RUNTIME}/authored/first_use_wait_longest {longest:.3}");
     }
     if !creates.is_empty() {
         println!(
@@ -375,92 +296,62 @@ fn run_all(args: &Args) -> Result<bool> {
         );
     }
     for create in &creates {
-        let reports = (sessions.iter_mut())
-            .map(|(runtime, session)| {
-                (session.create(create.makes, args.runs)).map_err(|why| -> Error {
-                    Box::new(Failed {
-                        runtime: runtime.to_string(),
-                        why,
-                    })
-                })
-            })
-            .collect::<Result<Vec<CreateReport>>>();
-        match reports {
-            Ok(reports) => {
-                for (((runtime, _), report), store) in sessions.iter().zip(&reports).zip(&stored) {
-                    print_create(runtime, create, report, store);
-                }
-            }
+        match harness.create(create.makes, args.runs) {
+            Ok(report) => print_create(create, &report, &stored),
             Err(why) => {
-                println!("{}: FAILED: {why}", create.name);
-                failed(&why, &sessions, create.name);
+                failed(create.name, &why);
                 matched = false;
             }
         }
     }
     for own in &owns {
-        for (runtime, session) in &mut sessions {
-            let name = own.name;
-            match session.own_row(own.row) {
-                None => println!("{name:<17} {runtime:<8} not compared: not a row of its own"),
-                Some(Ok(report)) => {
-                    for line in &report.lines {
-                        println!("{name:<17} {runtime:<8} {line}");
-                    }
-                    for (key, us) in &report.times {
-                        println!("M2V-MATRIX time harness-{runtime}/{name}/{key} {us:.3}");
-                    }
-                    for (key, count) in &report.metrics {
-                        println!("M2V-MATRIX metric harness-{runtime}/{name}/{key} {count}");
-                    }
-                    for (point, values) in &report.gauges {
-                        for (gauge, value) in values {
-                            println!(
-                                "M2V-MATRIX gauge harness-{runtime}/{name}/{gauge}@{point} {value}"
-                            );
-                        }
+        let name = own.name;
+        match harness.own_row(own.row) {
+            Ok(report) => {
+                for line in &report.lines {
+                    println!("{name:<17} {RUNTIME:<8} {line}");
+                }
+                for (key, us) in &report.times {
+                    println!("M2V-MATRIX time harness-{RUNTIME}/{name}/{key} {us:.3}");
+                }
+                for (key, count) in &report.metrics {
+                    println!("M2V-MATRIX metric harness-{RUNTIME}/{name}/{key} {count}");
+                }
+                for (point, values) in &report.gauges {
+                    for (gauge, value) in values {
+                        println!(
+                            "M2V-MATRIX gauge harness-{RUNTIME}/{name}/{gauge}@{point} {value}"
+                        );
                     }
                 }
-                Some(Err(why)) => {
-                    println!("{name}: FAILED: {runtime}: {why}");
-                    println!("M2V-FAILED harness-{runtime}/{name}");
-                    matched = false;
-                }
+            }
+            Err(why) => {
+                failed(name, &why);
+                matched = false;
             }
         }
     }
-    for (runtime, session) in sessions {
-        for (total, value) in session.totals() {
-            println!("M2V-MATRIX metric harness-{runtime}/device/{total} {value}");
-        }
-        if let Some(gauges) = session.finish() {
-            let list: Vec<String> = (gauges.iter())
-                .map(|(gauge, value)| format!("{gauge} {value}"))
-                .collect();
-            println!(
-                "runtime {runtime}: after the device dropped: {}",
-                list.join(", ")
-            );
-            for (gauge, value) in gauges {
-                println!("M2V-MATRIX gauge harness-{runtime}/device/{gauge}@drop {value}");
-            }
-        }
+    for (total, value) in harness.totals() {
+        println!("M2V-MATRIX metric harness-{RUNTIME}/device/{total} {value}");
+    }
+    let gauges = harness.finish();
+    let list: Vec<String> = (gauges.iter())
+        .map(|(gauge, value)| format!("{gauge} {value}"))
+        .collect();
+    println!(
+        "runtime {RUNTIME}: after the device dropped: {}",
+        list.join(", ")
+    );
+    for (gauge, value) in gauges {
+        println!("M2V-MATRIX gauge harness-{RUNTIME}/device/{gauge}@drop {value}");
     }
     Ok(matched)
 }
 
-/// The matrix's line of a workload that failed, `M2V-FAILED harness-<runtime>/<workload>`: for
-/// the runtime it failed on ([`Failed`]), or for each runtime of the command where the failure
-/// names none (a plan that could not be made, or outputs that differ between runtimes).
-fn failed(why: &Error, sessions: &[(&str, Box<dyn Session>)], name: &str) {
-    match why.downcast_ref::<Failed>() {
-        Some(failed) => println!("M2V-FAILED harness-{}/{name}", failed.runtime),
-        None => {
-            for (runtime, _) in sessions {
-                println!("M2V-FAILED harness-{runtime}/{name}");
-            }
-        }
-    }
+/// The lines of a workload that failed: why, and the matrix's.
+fn failed(name: &str, why: &Error) {
+    println!("{name}: FAILED: {why}");
+    println!("M2V-FAILED harness-{RUNTIME}/{name}");
 }
 
 /// The column of a workload's [`steady`] time.
@@ -475,23 +366,22 @@ fn warmup(warmup: &Warmup) -> String {
 }
 
 /// The matrix lines of a workload's gauges at the timed runs they were read after, and of its
-/// [`steady`] time and its median run ([`median`]) where it has them: `harness-<runtime>/<name>`,
-/// the time the matrix judges, and `harness-p50-<runtime>/<name>` beside it.
+/// [`steady`] time and its median run ([`median`]) where it has them: `harness-new/<name>`,
+/// the time the matrix judges, and `harness-p50-new/<name>` beside it.
 fn matrix(
-    runtime: &str,
     name: &str,
     (time, middle): (Option<f64>, Option<f64>),
     gauges: &[(u32, Vec<(&'static str, u64)>)],
 ) {
     if let Some(time) = time {
-        println!("M2V-MATRIX time harness-{runtime}/{name} {time:.3}");
+        println!("M2V-MATRIX time harness-{RUNTIME}/{name} {time:.3}");
     }
     if let Some(us) = middle {
-        println!("M2V-MATRIX time harness-p50-{runtime}/{name} {us:.3}");
+        println!("M2V-MATRIX time harness-p50-{RUNTIME}/{name} {us:.3}");
     }
     for (point, values) in gauges {
         for (gauge, value) in values {
-            println!("M2V-MATRIX gauge harness-{runtime}/{name}/{gauge}@{point} {value}");
+            println!("M2V-MATRIX gauge harness-{RUNTIME}/{name}/{gauge}@{point} {value}");
         }
     }
 }
@@ -520,10 +410,10 @@ fn size([width, height, depth]: [u32; 3]) -> String {
 }
 
 /// `report`'s row, and its matrix lines.
-fn print_create(runtime: &str, create: &Create, report: &CreateReport, store: &str) {
+fn print_create(create: &Create, report: &CreateReport, store: &str) {
     let us = |p| percentile(&report.create_us, p).map_or("-".to_owned(), |us| format!("{us:.1}"));
     println!(
-        "{:<17} {runtime:<8} {:>10} {:>11} {:>11} {:>11} {:>11} {:>11}  {}{}{}{}",
+        "{:<17} {RUNTIME:<8} {:>10} {:>11} {:>11} {:>11} {:>11} {:>11}  {}{}{}{}",
         create.name,
         match create.makes {
             Makes::Buffers { length } | Makes::PrivateBuffers { length } => length.to_string(),
@@ -566,39 +456,38 @@ fn print_create(runtime: &str, create: &Create, report: &CreateReport, store: &s
     );
     if let Some(waits) = report.first_allocations {
         println!(
-            "{:<17} {runtime:<8} the first's allocations on this thread: {}, {:.1} us in all; the longest since the device was made took {:.1} us",
+            "{:<17} {RUNTIME:<8} the first's allocations on this thread: {}, {:.1} us in all; the longest since the device was made took {:.1} us",
             create.name,
             waits.count,
             waits.nanos as f64 / 1e3,
             waits.longest_nanos as f64 / 1e3,
         );
         println!(
-            "M2V-MATRIX metric harness-{runtime}/{}/first_allocations {}",
+            "M2V-MATRIX metric harness-{RUNTIME}/{}/first_allocations {}",
             create.name, waits.count
         );
         println!(
-            "M2V-MATRIX time harness-{runtime}/{}/first_allocation_total {:.3}",
+            "M2V-MATRIX time harness-{RUNTIME}/{}/first_allocation_total {:.3}",
             create.name,
             waits.nanos as f64 / 1e3
         );
     }
     matrix(
-        runtime,
         create.name,
         (steady(&report.create_us), median(&report.create_us)),
         &report.gauges,
     );
-    for line in first_records(runtime, create, report) {
+    for line in first_records(create, report) {
         println!("{line}");
     }
     if let Some(counter) = &report.own_counter {
         println!(
-            "{:<17} {runtime:<8} own instructions: {counter}",
+            "{:<17} {RUNTIME:<8} own instructions: {counter}",
             create.name
         );
     }
     let (whole, own) = (&report.instructions, &report.own_instructions);
-    for line in instruction_records(runtime, create.name, whole, own) {
+    for line in instruction_records(create.name, whole, own) {
         println!("{line}");
     }
 }
@@ -612,12 +501,12 @@ fn to_gpu_shown(us: Option<f64>) -> String {
 
 /// The records of `report`'s firsts, after its row's time: its warm-up's, a state's first and
 /// another content's first, or a buffer's first take and the next.
-fn first_records(runtime: &str, create: &Create, report: &CreateReport) -> Vec<String> {
+fn first_records(create: &Create, report: &CreateReport) -> Vec<String> {
     let name = create.name;
     let mut lines = Vec::new();
     let mut time = |key: &str, us: f64| {
         lines.push(format!(
-            "M2V-MATRIX time harness-{runtime}/{name}/{key} {us:.3}"
+            "M2V-MATRIX time harness-{RUNTIME}/{name}/{key} {us:.3}"
         ));
     };
     // A commit to GPU start that the clocks placed before the commit is shown on the row's line
@@ -674,7 +563,7 @@ fn storages(plan: &Plan) -> String {
 }
 
 /// `report`'s row, and its matrix lines.
-fn print(runtime: &str, name: &str, report: &Report) {
+fn print(name: &str, report: &Report) {
     let gpu = |p| percentile(&report.gpu_us, p).map_or("-".to_owned(), |us| format!("{us:.1}"));
     let us =
         |values: &[f64], p| percentile(values, p).map_or("-".to_owned(), |us| format!("{us:.1}"));
@@ -688,7 +577,7 @@ fn print(runtime: &str, name: &str, report: &Report) {
         })
     };
     println!(
-        "{name:<17} {runtime:<8} {:>10} {:>11} {:>11} {:>11} {:>11} {:>11} {:>18} {:>15} {:>11} {:>11} {:>11} {:>11} {:>11}  {}",
+        "{name:<17} {RUNTIME:<8} {:>10} {:>11} {:>11} {:>11} {:>11} {:>11} {:>18} {:>15} {:>11} {:>11} {:>11} {:>11} {:>11}  {}",
         report.dispatches,
         warmup(&report.warmup),
         gpu(10),
@@ -705,23 +594,22 @@ fn print(runtime: &str, name: &str, report: &Report) {
         gauges(&report.gauges),
     );
     println!(
-        "{name:<17} {runtime:<8} timed runs: {:.2} submissions and {} submit infos a run",
-        report.timed_submissions,
-        (report.timed_submit_infos).map_or("-".to_owned(), |infos| format!("{infos:.2}")),
+        "{name:<17} {RUNTIME:<8} timed runs: {:.2} submissions and {:.2} submit infos a run",
+        report.timed_submissions, report.timed_submit_infos,
     );
     if report.commit_us.len() > 1 {
         let places: Vec<String> = (report.commit_us.iter().enumerate())
             .map(|(place, times)| format!("#{} {} / {}", place + 1, us(times, 50), us(times, 99)))
             .collect();
         println!(
-            "{name:<17} {runtime:<8} c2c_us p50 / p99 by place in the run: {}",
+            "{name:<17} {RUNTIME:<8} c2c_us p50 / p99 by place in the run: {}",
             places.join(", ")
         );
         let places: Vec<String> = (report.late_us.iter().enumerate())
             .map(|(place, times)| format!("#{} {} / {}", place + 1, us(times, 50), us(times, 99)))
             .collect();
         println!(
-            "{name:<17} {runtime:<8} late_us p50 / p99 by place in the run: {}",
+            "{name:<17} {RUNTIME:<8} late_us p50 / p99 by place in the run: {}",
             places.join(", ")
         );
     }
@@ -735,7 +623,7 @@ fn print(runtime: &str, name: &str, report: &Report) {
     let (time, middle) = (matrix_time(report), matrix_median(report));
     let shown = |time: Option<f64>| time.map_or("-".to_owned(), |us| format!("{us:.1}"));
     println!(
-        "{name:<17} {runtime:<8} matrix time {} us: {judged}, its median run {} us; wall p50 {} us",
+        "{name:<17} {RUNTIME:<8} matrix time {} us: {judged}, its median run {} us; wall p50 {} us",
         shown(time),
         shown(middle),
         us(&report.wall_us, 50),
@@ -748,24 +636,24 @@ fn print(runtime: &str, name: &str, report: &Report) {
     });
     if let Some(us) = gpu_p50 {
         println!(
-            "M2V-MATRIX time harness-gpu-{runtime}/{name} {:.3}",
+            "M2V-MATRIX time harness-gpu-{RUNTIME}/{name} {:.3}",
             us * at_base
         );
     }
     match report.scaled_to {
-        None => matrix(runtime, name, (time, middle), &report.gauges),
+        None => matrix(name, (time, middle), &report.gauges),
         Some(scaled) => {
             let from = scaled.base_us.map_or_else(
                 || "as given".to_owned(),
                 |us| format!("from {} at {us:.1} us a command buffer", scaled.base),
             );
             println!(
-                "{name:<17} {runtime:<8} sized to {} {from}; its matrix time is a run's at {}",
+                "{name:<17} {RUNTIME:<8} sized to {} {from}; its matrix time is a run's at {}",
                 scaled.size, scaled.base
             );
-            println!("M2V-MATRIX size harness-{runtime}/{name} {}", scaled.size);
+            println!("M2V-MATRIX size harness-{RUNTIME}/{name} {}", scaled.size);
             let based = |time: Option<f64>| time.map(|us| us * at_base);
-            matrix(runtime, name, (based(time), based(middle)), &report.gauges);
+            matrix(name, (based(time), based(middle)), &report.gauges);
         }
     }
     if !report.throughput_us.is_empty() {
@@ -773,28 +661,23 @@ fn print(runtime: &str, name: &str, report: &Report) {
         // row's time.
         let idle = steady(&report.from_idle_us);
         let show = idle.map_or("-".to_owned(), |us| format!("{us:.1}"));
-        println!("{name:<17} {runtime:<8} latency from idle {show} us, one run in flight");
+        println!("{name:<17} {RUNTIME:<8} latency from idle {show} us, one run in flight");
         if let Some(us) = idle {
-            println!("M2V-MATRIX time harness-{runtime}/{name}{FROM_IDLE} {us:.3}");
+            println!("M2V-MATRIX time harness-{RUNTIME}/{name}{FROM_IDLE} {us:.3}");
         }
         if let Some(us) = median(&report.from_idle_us) {
-            println!("M2V-MATRIX time harness-p50-{runtime}/{name}{FROM_IDLE} {us:.3}");
+            println!("M2V-MATRIX time harness-p50-{RUNTIME}/{name}{FROM_IDLE} {us:.3}");
         }
     }
     for (count, value) in &report.counts {
-        println!("M2V-MATRIX metric harness-{runtime}/{name}/{count}_per_run {value}");
+        println!("M2V-MATRIX metric harness-{RUNTIME}/{name}/{count}_per_run {value}");
     }
     if let Some(counter) = &report.own_counter {
-        println!("{name:<17} {runtime:<8} own instructions: {counter}");
+        println!("{name:<17} {RUNTIME:<8} own instructions: {counter}");
     }
     // None for a row the device sizes, whose work follows the size.
     if report.scaled_to.is_none() {
-        for line in instruction_records(
-            runtime,
-            name,
-            &report.instructions,
-            &report.own_instructions,
-        ) {
+        for line in instruction_records(name, &report.instructions, &report.own_instructions) {
             println!("{line}");
         }
     }
@@ -802,10 +685,10 @@ fn print(runtime: &str, name: &str, report: &Report) {
 
 /// The instruction records of a row whose timed runs took `whole` user-space instructions in the
 /// process and `own` on the runtime's own threads with the harness's, one count a run, each empty
-/// where the kernel offered no counter or the runtime names no thread: the whole process's count
-/// at the 50th percentile, the own ones' ([`own_records`]), and the rest's, the threads a driver
-/// started for itself.
-fn instruction_records(runtime: &str, name: &str, whole: &[u64], own: &[u64]) -> Vec<String> {
+/// where the kernel offered no counter: the whole process's count
+/// at the 50th percentile, the own ones', which the matrix's instructions gate holds, and the
+/// rest's, the threads a driver started for itself.
+fn instruction_records(name: &str, whole: &[u64], own: &[u64]) -> Vec<String> {
     let p50 = |mut values: Vec<u64>| {
         values.sort_unstable();
         values.get(values.len() / 2).copied()
@@ -813,7 +696,7 @@ fn instruction_records(runtime: &str, name: &str, whole: &[u64], own: &[u64]) ->
     let mut lines = Vec::new();
     if let Some(whole) = p50(whole.to_vec()) {
         lines.push(format!(
-            "M2V-MATRIX instructions harness-{runtime}/{name}/per_run {whole}"
+            "M2V-MATRIX instructions harness-{RUNTIME}/{name}/per_run {whole}"
         ));
     }
     if own.len() == whole.len() {
@@ -821,69 +704,31 @@ fn instruction_records(runtime: &str, name: &str, whole: &[u64], own: &[u64]) ->
             .map(|(whole, own)| whole.saturating_sub(*own))
             .collect();
         if let Some(others) = p50(others) {
-            lines.extend(own_records(runtime, name, own));
+            lines.extend(p50(own.to_vec()).map(|own| {
+                format!("M2V-MATRIX instructions harness-{RUNTIME}/{name}/own_per_run {own}")
+            }));
             lines.push(format!(
-                "M2V-MATRIX instructions harness-{runtime}/{name}/others_per_run {others}"
+                "M2V-MATRIX instructions harness-{RUNTIME}/{name}/others_per_run {others}"
             ));
         }
     }
     lines
 }
 
-/// The records of a row's own instructions, `own` (one count a timed run), none where no run was
-/// counted: the count at the 50th percentile, `harness-<runtime>/<row>/own_per_run`, which the
-/// matrix's instructions gate holds; beside it the counts at the 25th and 75th percentiles and
-/// their mean, rounded, under `harness-p25-`, `harness-p75-` and `harness-mean-`; and where the
-/// 25th and 75th differ by more than 1%, the runs below the midpoint between them and the runs
-/// from it, `harness-mix-<runtime>/<row>/own_runs_below` and `own_runs_above`: the mix of a row
-/// whose runs took two levels, which one percentile cannot show. Each percentile is the sorted
-/// counts' entry at that fraction of their number, rounded down, as the 50th's always was.
-fn own_records(runtime: &str, name: &str, own: &[u64]) -> Vec<String> {
-    let mut sorted = own.to_vec();
-    sorted.sort_unstable();
-    let at = |percent: usize| sorted.get(sorted.len() * percent / 100).copied();
-    let (Some(p25), Some(p50), Some(p75)) = (at(25), at(50), at(75)) else {
-        return Vec::new();
-    };
-    let runs = sorted.len() as u128;
-    let mean = (sorted.iter().map(|&count| u128::from(count)).sum::<u128>() + runs / 2) / runs;
-    let mut lines = vec![
-        format!("M2V-MATRIX instructions harness-{runtime}/{name}/own_per_run {p50}"),
-        format!("M2V-MATRIX instructions harness-p25-{runtime}/{name}/own_per_run {p25}"),
-        format!("M2V-MATRIX instructions harness-p75-{runtime}/{name}/own_per_run {p75}"),
-        format!("M2V-MATRIX instructions harness-mean-{runtime}/{name}/own_per_run {mean}"),
-    ];
-    if u128::from(p75 - p25) * 100 > u128::from(p25) {
-        // Below the midpoint: twice the count under the two quartiles' sum.
-        let middle = u128::from(p25) + u128::from(p75);
-        let below = (sorted.iter())
-            .filter(|&&count| 2 * u128::from(count) < middle)
-            .count();
-        let above = sorted.len() - below;
-        lines.push(format!(
-            "M2V-MATRIX metric harness-mix-{runtime}/{name}/own_runs_below {below}"
-        ));
-        lines.push(format!(
-            "M2V-MATRIX metric harness-mix-{runtime}/{name}/own_runs_above {above}"
-        ));
-    }
-    lines
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{
-        first_records, instruction_records, names, own_records, parse, storages, workloads,
-    };
+    use super::{first_records, instruction_records, names, parse, storages, workloads};
     use metal2vulkan_harness::authored;
     use metal2vulkan_harness::run::CreateReport;
 
-    /// The workloads, creation rows and rows of a runtime's own that ARGS select, by name.
+    /// The workloads, creation rows and the runtime's own rows that ARGS select, by name.
     fn selected(args: &[&str]) -> (Vec<String>, Vec<&'static str>, Vec<&'static str>) {
         let args = parse(args.iter().map(|arg| arg.to_string())).expect("the arguments");
         let (all, creates, owns) = workloads(&args).expect("a selection");
         (
-            all.into_iter().map(|(name, _)| name).collect(),
+            all.iter()
+                .map(|workload| workload.name.to_owned())
+                .collect(),
             creates.iter().map(|create| create.name).collect(),
             owns.iter().map(|own| own.name).collect(),
         )
@@ -946,6 +791,8 @@ mod tests {
             selected(&["--runtime", "new", "--only", first, "--skip", first]),
             (Vec::new(), Vec::new(), Vec::new())
         );
+        assert_eq!(selected(&[]), selected(&["--runtime", "new"]));
+        assert!(parse(["--runtime", "other"].map(str::to_owned).into_iter()).is_err());
         // A name that names no workload is an error, in either flag.
         for flag in ["--only", "--skip"] {
             let args = parse(
@@ -958,54 +805,12 @@ mod tests {
         }
     }
 
-    /// A row's own instructions give their 50th percentile as the row's record, and beside it,
-    /// parked, their 25th and 75th percentiles and their mean; where the 25th and 75th differ by
-    /// more than 1%, the runs below and from the midpoint between them are counted, the mix of a
-    /// row whose runs took two levels. No run counted, no record.
-    #[test]
-    fn a_rows_own_instructions_give_their_quartiles_mean_and_mix() {
-        // Two levels: 9 runs at 49,900 and 11 at 53,200, in no order.
-        let two: Vec<u64> = (0..20)
-            .map(|run| {
-                if run % 2 == 0 && run < 18 {
-                    49_900
-                } else {
-                    53_200
-                }
-            })
-            .collect();
-        assert_eq!(
-            own_records("new", "frame", &two),
-            [
-                "M2V-MATRIX instructions harness-new/frame/own_per_run 53200",
-                "M2V-MATRIX instructions harness-p25-new/frame/own_per_run 49900",
-                "M2V-MATRIX instructions harness-p75-new/frame/own_per_run 53200",
-                "M2V-MATRIX instructions harness-mean-new/frame/own_per_run 51715",
-                "M2V-MATRIX metric harness-mix-new/frame/own_runs_below 9",
-                "M2V-MATRIX metric harness-mix-new/frame/own_runs_above 11",
-            ]
-        );
-        // One level, its quartiles within 1% of each other: no mix.
-        let one: Vec<u64> = (0..20).rev().map(|run| 50_000 + run * 5).collect();
-        assert_eq!(
-            own_records("new", "frame_5cb", &one),
-            [
-                "M2V-MATRIX instructions harness-new/frame_5cb/own_per_run 50050",
-                "M2V-MATRIX instructions harness-p25-new/frame_5cb/own_per_run 50025",
-                "M2V-MATRIX instructions harness-p75-new/frame_5cb/own_per_run 50075",
-                "M2V-MATRIX instructions harness-mean-new/frame_5cb/own_per_run 50048",
-            ]
-        );
-        assert!(own_records("new", "frame", &[]).is_empty());
-    }
-
     /// A row, a plan's or a creation's, records its whole process's instructions, the runtime's own
-    /// and the rest; a runtime that names no thread the whole process's alone; none where the
-    /// kernel refused the counter.
+    /// and the rest; none where the kernel refused the counter.
     #[test]
     fn a_rows_instructions_are_the_whole_the_own_and_the_rest() {
         let (whole, own) = ([900, 1000, 1100], [600, 640, 600]);
-        let records = instruction_records("new", "create_state", &whole, &own);
+        let records = instruction_records("create_state", &whole, &own);
         assert_eq!(
             [records.first(), records.last()].map(|line| line.map(String::as_str)),
             [
@@ -1016,11 +821,7 @@ mod tests {
         assert!(records.contains(
             &"M2V-MATRIX instructions harness-new/create_state/own_per_run 600".to_owned()
         ));
-        assert_eq!(
-            instruction_records("other", "create_state", &whole, &[]).len(),
-            1
-        );
-        assert!(instruction_records("new", "create_state", &[], &[]).is_empty());
+        assert!(instruction_records("create_state", &[], &[]).is_empty());
     }
 
     /// A compute state row records its warm-up's creation call and the commit to GPU start of its
@@ -1045,7 +846,7 @@ mod tests {
         };
         let state = create("create_state");
         assert_eq!(
-            first_records("new", state, &report),
+            first_records(state, &report),
             [
                 "M2V-MATRIX time harness-new/create_state/device_first 800.000",
                 "M2V-MATRIX time harness-new/create_state/device_first_call 500.000",
@@ -1057,7 +858,7 @@ mod tests {
             ]
         );
         report.first_to_gpu_us = Some(-2.0);
-        let records = first_records("new", state, &report);
+        let records = first_records(state, &report);
         assert!(!records
             .iter()
             .any(|line| line.contains("/first_commit_to_gpu_start ")));
@@ -1071,7 +872,7 @@ mod tests {
             ..CreateReport::default()
         };
         assert_eq!(
-            first_records("new", create("create_4KiB"), &buffer),
+            first_records(create("create_4KiB"), &buffer),
             [
                 "M2V-MATRIX time harness-new/create_4KiB/device_first 40.000",
                 "M2V-MATRIX time harness-new/create_4KiB/first_take 30.000",
