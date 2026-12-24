@@ -2657,9 +2657,9 @@ impl RenderCommandEncoder {
         });
         if let Some(at) = self.plain_place(table, index).filter(|_| !odd) {
             let id = lent.as_deref().map_or(0, |t| t.gpu_resource_id().to_bits());
-            let size = lent.as_deref().map_or(0, |t| t.size_word());
+            let size = || lent.as_deref().map_or(0, |t| t.size_word());
+            self.push_id(at, id, size);
             self.tables[table].replace_plain(index, lent);
-            self.push_id(at, (id, size));
             return Ok(());
         }
         self.tables[table].set_texture(index, lent, odd);
@@ -2681,10 +2681,10 @@ impl RenderCommandEncoder {
         draws.ids.as_ref()?.texture(table, slot)
     }
 
-    /// Puts the resource ID `id`, and a texture's `size` word where its function reads it, at their
-    /// `place` in the push bytes, where they are filled: else the next draw fills them from the
-    /// tables. A slot no function names has none.
-    fn push_id(&mut self, place: IdPlace, (id, size): (u64, u32)) {
+    /// Puts the resource ID `id`, and a texture's `size` word where its function reads it and the
+    /// bytes hold another, at their `place` in the push bytes, where they are filled: else the next
+    /// draw fills them from the tables. A slot no function names has none.
+    fn push_id(&mut self, place: IdPlace, id: u64, size: impl FnOnce() -> u32) {
         #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
         {
             self.patched = true;
@@ -2696,8 +2696,12 @@ impl RenderCommandEncoder {
             self.push[at..at + 8].copy_from_slice(&id.to_le_bytes());
             self.building().last_draw.pushes(at, 8);
             if let Some(at) = word {
-                self.push[at..at + 4].copy_from_slice(&size.to_le_bytes());
-                self.building().last_draw.pushes(at, 4);
+                let size = size().to_le_bytes();
+                let held = &mut self.push[at..at + 4];
+                if *held != size {
+                    held.copy_from_slice(&size);
+                    self.building().last_draw.pushes(at, 4);
+                }
             }
         }
     }
@@ -2997,7 +3001,7 @@ impl RenderCommandEncoder {
             .and_then(|state| state.inner.compiled.draws.ids.as_ref())
             .and_then(|ids| ids.sampler(table, index));
         match at {
-            Some(at) => self.push_id(at, (id, 0)),
+            Some(at) => self.push_id(at, id, || 0),
             None => self.push_filled = false,
         }
         Ok(())
@@ -8329,6 +8333,9 @@ fn primitives(primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
 /// tessellation factors, its patch indices and its control-point indices, `[factors, patches,
 /// control_points]`, each 0 where it has none, and its factors' instance stride and scale the
 /// encoder's.
+///
+/// Out of line: a draw whose push bytes are held never calls it, and pays nothing for it.
+#[inline(never)]
 fn fill_push(
     (push, blocks): (&mut Vec<u8>, &mut [Vec<u8>; TABLES]),
     (tables, (nil, zero, whole), [factors, patches, control_points]): (
