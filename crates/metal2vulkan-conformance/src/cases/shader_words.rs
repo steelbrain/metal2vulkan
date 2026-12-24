@@ -1,6 +1,7 @@
 //! Rows that compute words: from the program's own constant tables and initializers, through
 //! SIMD-group operations beside threadgroup arrays, through pointers a kernel moves, keeps or
-//! picks, into packed pixels, and in the forms of the older and the newest front ends.
+//! picks, through functions called from many places, into packed pixels, and in the forms of the
+//! older and the newest front ends.
 
 use crate::allowance::Allowance;
 use crate::case::{StageInAttribute, StageInLayout, StageInput};
@@ -14,12 +15,12 @@ use crate::transcript::Element::{self, F32, U32, U8};
 use metal2vulkan::metal::{AttributeFormat, DataType, StepFunction};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 7] {
+pub fn all() -> [ShaderPrograms; 8] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 7] = [
+const CASES: [ShaderPrograms; 8] = [
     ShaderPrograms {
         name: "shader-constant-tables",
         rows: tables,
@@ -39,6 +40,11 @@ const CASES: [ShaderPrograms; 7] = [
         name: "shader-buffer-pointers",
         rows: pointers,
         allowances: matrix_products,
+    },
+    ShaderPrograms {
+        name: "shader-shared-functions",
+        rows: shared_functions,
+        allowances: Vec::new,
     },
     ShaderPrograms {
         name: "shader-packed-words",
@@ -125,6 +131,29 @@ fn tables() -> Vec<Row> {
     beside(&["ct_kept_beside_loaded"], false, places.map(|at| at & !1));
     beside(&["ct_kept_beside_loaded"], true, places);
     rows
+}
+
+/// Kernels whose few functions are called from ten places each, through one to four functions down
+/// to one they all end at: with their caller's words or their own, from a loop with a value kept
+/// over each call, with one call's answer given to the next, and with an early return. With every
+/// call's function copied into it, the last's body has ten million instructions.
+fn shared_functions() -> Vec<Row> {
+    const SHARED: &str = "shader_programs/shared_functions";
+    const THREADS: u32 = 64;
+    let given = || given(0, (0..THREADS).map(|id| id.wrapping_mul(0x9e37_79b9)));
+    let entries: [&[&str]; 4] = [
+        &["sf_one_level"],
+        &["sf_two_levels"],
+        &["sf_three_levels"],
+        &["sf_four_levels"],
+    ];
+    (entries.into_iter())
+        .map(|entries| {
+            // Of each thread's eight words, the kernel leaves two as they were.
+            Row::new(entries[0], SHARED, entries, THREADS)
+                .buffers([given(), answer(1, THREADS as usize * 8, U32)])
+        })
+        .collect()
 }
 
 /// The 32-bit constant of `value` at `index`.

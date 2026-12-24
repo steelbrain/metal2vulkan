@@ -107,6 +107,13 @@ that needs an internal item is one of the crate's own tests (`src/tests/`).
   conversions are the device's own on every device,
   each difference from Metal recorded as a precision note; on MoltenVK on Apple's GPUs most are
   Metal's own.
+- **One body for a kernel's large functions.** An entry is one function with its calls inlined. A
+  kernel whose inlined body would pass a fixed bound keeps the functions whose copies cost most as
+  one body each (`air::canon::share`): a call enters it and its return goes back through switches on
+  the call's number, over a stack of frames in thread memory for what a caller keeps
+  (`air::canon::recursion`, which makes a recursion's machine too). A kernel with a barrier or
+  another operation among threads keeps every copy. The module and fixed bounds decide, on every
+  device alike.
 - **Structure, not names.** Families decide from IR types, address spaces, the metadata ABI and the
   `air.*` and `llvm.*` intrinsic contract. No branch keys on a function, type or variable name.
 - **Typed refusals.** An input the device cannot run exactly is `Error::Unsupported`, naming the

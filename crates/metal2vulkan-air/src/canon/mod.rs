@@ -159,6 +159,7 @@ mod renumber;
 mod rewrite;
 mod routine;
 mod sccp;
+mod share;
 mod speculate;
 #[cfg(test)]
 mod speculate_tests;
@@ -538,10 +539,6 @@ pub fn specialize_dynamic(
         .as_ref()
         .map(|r| r.groups().clone())
         .unwrap_or_default();
-    let enters = recursion
-        .as_ref()
-        .map(|r| r.enters().clone())
-        .unwrap_or_default();
 
     // Pointer erasure, then inlining: every defined function is erased in place, one at a time, so
     // the inliner copies erased bodies and the inlined body, as large as the entry's whole call
@@ -571,6 +568,23 @@ pub fn specialize_dynamic(
     if let Some(calls) = calls {
         calls.release(m);
     }
+    // A kernel whose inlined body would be too large keeps its large functions with many callers as
+    // one body each.
+    if recursion.is_none() && matches!(ep.stage, Stage::Kernel { .. }) {
+        recursion = scoped(m, |m, held| {
+            let shared = share::choose(&parts.funcs, &parts.types, func, m, held)?;
+            shared
+                .map(|(shared, deep)| {
+                    let shared = (shared.as_slice(), deep);
+                    recursion::Recursion::shared(&mut parts, &stubs, func, shared, m, held)
+                })
+                .transpose()
+        })?;
+    }
+    let enters = recursion
+        .as_ref()
+        .map(|r| r.enters().clone())
+        .unwrap_or_default();
     let body = inlined_entry(&mut parts, func, &emap, m);
     // Devirtualization: calls through constant function addresses and visible-function tables
     // become direct calls, which inlining then takes, until none is made.

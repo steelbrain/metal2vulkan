@@ -292,8 +292,9 @@ fn a_call_tree_a_constant_gates_off_is_never_copied() {
         let (void, dev) = (m.void(), m.ptr(AddrSpace::Device));
         let gate = Gate::new(&mut m);
         let fty = m.fn_ty(void, &[dev]);
+        let word = m.const_int(gate.i32t, 77);
         let mut leaf = m.define("f25", fty);
-        store(&mut leaf, gate.zero, arg(0));
+        store(&mut leaf, word, arg(0));
         leaf.ret(None);
         let mut next = leaf.finish();
         for i in (0..25).rev() {
@@ -319,10 +320,11 @@ fn a_call_tree_a_constant_gates_off_is_never_copied() {
         // An unsupplied constant's branch is still one that read it.
         assert_eq!(e.undefined_reads.len(), usize::from(flag.is_none()));
     }
-    assert_eq!(
-        specialized(Some(1)).unwrap_err(),
-        Error::LimitExceeded(Limit::InlinedInstructions)
-    );
+    // Gated on, the kernel makes it, of one body a function that is larger than its calls.
+    let e = specialized(Some(1)).unwrap_or_else(|e| panic!("gated on: {e}"));
+    let text = body_text(&e);
+    let copies = text.matches("store i32 77,").count();
+    assert!((1..=128).contains(&copies), "{copies}: {text}");
 }
 
 #[test]

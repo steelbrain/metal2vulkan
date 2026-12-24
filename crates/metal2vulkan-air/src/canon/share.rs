@@ -1,0 +1,251 @@
+//! Large functions with many callers, kept as one body.
+//!
+//! The inliner copies a function for each of its calls, and copies multiply through nested calls: a
+//! kernel of ten thousand instructions whose few large functions are called from dozens of places
+//! can come to millions, which no driver compiles. Where the entry's inlined body would pass
+//! [`WHOLE`] instructions, the functions whose copies cost most are *shared* instead: each keeps
+//! one body inside the entry's, which every call of it enters and which returns to its caller
+//! through switches on the call's number. [`Recursion`] makes that machine, as it makes a
+//! recursion's.
+//!
+//! **The choice** depends on the module alone. The inlined size of each function `f` with the
+//! functions `S` shared is `whole(f) = own(f) + Σ whole(g)` over its calls to functions not in `S`,
+//! and `copies(g)` counts the calls that reach `g` from the bodies kept, each caller's copies
+//! included. Sharing `g` saves `(copies(g) - 1) · whole(g)` instructions and costs [`CALL`] for each of
+//! the copies, which a call replaces. The function that saves most is shared (the first in the
+//! module's order of equals), and again, until none saves anything.
+//!
+//! The machine is a loop entered at many places, where threads that belong together no longer meet:
+//! lowering refuses an operation among them inside one (`Unsupported{IrreducibleConvergent}`). So
+//! only a kernel shares, whose texture reads take no level from their neighbours, and only one
+//! without a [meeting](meets) in it: one with a barrier keeps every copy.
+//!
+//! [`Recursion`]: super::recursion::Recursion
+
+use crate::budget::Meter;
+use crate::error::{Error, Limit};
+use crate::intrinsics::{AirIntrinsic, LlvmIntrinsic, Sync};
+use crate::ir::{Arena, Callee, FuncId, Function, Idx, InstKind, TypeTable, Value};
+
+use super::inline::{inlined_callee, takes};
+use super::rewrite::{filled, hold, invariant};
+
+/// The largest inlined body a kernel is made with whole.
+pub(super) const WHOLE: u64 = 1 << 17;
+
+/// The instructions a call of a shared function counts as: what it keeps in its frame and takes back,
+/// and the switches it enters and returns through.
+const CALL: u64 = 64;
+
+/// One function of the call graph.
+struct Node {
+    func: FuncId,
+    /// Its own instructions.
+    own: u64,
+    /// The functions it calls, with how many of its calls each takes.
+    calls: Vec<(usize, u64)>,
+    /// The inliner and the machine can take it: every call of it, and its thread memory.
+    shares: bool,
+}
+
+/// The call graph under the entry, callees before callers: the entry is the last node.
+struct Graph(Vec<Node>);
+
+/// Whether `f`'s thread memory has a size the machine can give it: every `alloca` of a constant
+/// count.
+fn fixed_memory(f: &Function) -> bool {
+    f.body.as_ref().is_some_and(|body| {
+        !body.insts.values().any(|i| {
+            matches!(i.kind, InstKind::Alloca { count, .. } if !matches!(count, Value::Const(_)))
+        })
+    })
+}
+
+/// Whether `kind` is an operation among threads, or may become one: a barrier, a simdgroup's or
+/// quad's operation, a derivative, a call through a pointer, or a call whose immediates inlining
+/// binds, as OpenCL C's `barrier(flags)` is.
+fn meets(kind: &InstKind) -> bool {
+    let InstKind::Call(call) = kind else {
+        return false;
+    };
+    match &call.callee {
+        Callee::Air { op, .. } => matches!(
+            op,
+            AirIntrinsic::Sync(Sync::Barrier { .. })
+                | AirIntrinsic::Group(_)
+                | AirIntrinsic::IsUniform(_)
+                | AirIntrinsic::SimdMatrix(_)
+                | AirIntrinsic::AsyncCopy(_)
+                | AirIntrinsic::Derivative(_)
+        ),
+        Callee::Llvm { op, .. } => matches!(op, LlvmIntrinsic::Agx(_)),
+        Callee::Indirect { .. } | Callee::Unbound { .. } => true,
+        Callee::Direct(_) | Callee::UnknownIntrinsic(_) => false,
+    }
+}
+
+impl Graph {
+    /// The call graph under `entry`; `None` where it has a cycle, an operation among threads, or a
+    /// call the inliner refuses, which inlining then names.
+    fn of(
+        funcs: &Arena<FuncId, Function>,
+        types: &TypeTable,
+        entry: FuncId,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Option<Graph>, Error> {
+        // 0 = unvisited, 1 = on the stack, `n + 2` = node `n`.
+        let mut state = filled(m, held, funcs.len(), 0usize)?;
+        let mut nodes: Vec<Node> = Vec::new();
+        let mut stack = vec![(entry, false)];
+        while let Some((f, done)) = stack.pop() {
+            let function = funcs
+                .get(f)
+                .ok_or_else(|| invariant("a function out of range"))?;
+            let body =
+                (function.body.as_deref()).ok_or_else(|| invariant("a callee without a body"))?;
+            let seen = (state.get_mut(f.index())).ok_or_else(|| invariant("function ids"))?;
+            if !done {
+                match *seen {
+                    0 => *seen = 1,
+                    1 => return Ok(None),
+                    _ => continue,
+                }
+                hold(m, held, std::mem::size_of::<(FuncId, bool)>())?;
+                stack.push((f, true));
+                for inst in body.insts.values() {
+                    m.tick(1)?;
+                    if meets(&inst.kind) {
+                        return Ok(None);
+                    }
+                    let Some(g) = inlined_callee(funcs, &inst.kind) else {
+                        continue;
+                    };
+                    if !takes(funcs, types, g, &inst.kind) {
+                        return Ok(None);
+                    }
+                    match state.get(g.index()) {
+                        Some(0) => {
+                            hold(m, held, std::mem::size_of::<(FuncId, bool)>())?;
+                            stack.push((g, false));
+                        }
+                        Some(1) => return Ok(None),
+                        _ => {}
+                    }
+                }
+                continue;
+            }
+            let mut node = Node {
+                func: f,
+                own: body.insts.len() as u64,
+                calls: Vec::new(),
+                shares: fixed_memory(function),
+            };
+            for inst in body.insts.values() {
+                m.tick(1)?;
+                let Some(g) = inlined_callee(funcs, &inst.kind) else {
+                    continue;
+                };
+                let at = (state.get(g.index()).copied())
+                    .and_then(|s| s.checked_sub(2))
+                    .ok_or_else(|| invariant("a callee listed after its caller"))?;
+                match node.calls.iter_mut().find(|(n, _)| *n == at) {
+                    Some((_, count)) => *count += 1,
+                    None => {
+                        hold(m, held, std::mem::size_of::<(usize, u64)>() * 2)?;
+                        node.calls.push((at, 1));
+                    }
+                }
+            }
+            if let Some(seen) = state.get_mut(f.index()) {
+                *seen = nodes.len() + 2;
+            }
+            hold(m, held, std::mem::size_of::<Node>() * 2)?;
+            nodes.push(node);
+        }
+        Ok(Some(Graph(nodes)))
+    }
+
+    /// The instructions of the bodies kept where the nodes `shared` marks are shared, and of each
+    /// other function what sharing it too would save, its calls counted.
+    fn sizes(&self, shared: &[bool], m: &mut Meter) -> Result<(u64, Vec<u64>), Error> {
+        let kept = |n: usize| shared.get(n).copied().unwrap_or(false) || n + 1 == self.0.len();
+        let mut whole: Vec<u64> = Vec::with_capacity(self.0.len());
+        for node in &self.0 {
+            m.tick(1 + u32::try_from(node.calls.len()).unwrap_or(u32::MAX))?;
+            let copied = node.calls.iter().filter(|(g, _)| !kept(*g));
+            whole.push(copied.fold(node.own, |sum, &(g, count)| {
+                let of = whole.get(g).copied().unwrap_or(0);
+                sum.saturating_add(count.saturating_mul(of))
+            }));
+        }
+        let mut copies: Vec<u64> = (0..self.0.len()).map(|n| u64::from(kept(n))).collect();
+        for (n, node) in self.0.iter().enumerate().rev() {
+            m.tick(1 + u32::try_from(node.calls.len()).unwrap_or(u32::MAX))?;
+            let of = copies.get(n).copied().unwrap_or(0);
+            for &(g, count) in &node.calls {
+                if let Some(copies) = copies.get_mut(g).filter(|_| !kept(g)) {
+                    *copies = copies.saturating_add(count.saturating_mul(of));
+                }
+            }
+        }
+        let total = (whole.iter().enumerate())
+            .filter(|&(n, _)| kept(n))
+            .fold(0u64, |sum, (_, &of)| sum.saturating_add(of));
+        let saves = (whole.iter().zip(&copies).enumerate())
+            .map(|(n, (&whole, &copies))| match kept(n) {
+                true => 0,
+                false => (copies.saturating_sub(1).saturating_mul(whole))
+                    .saturating_sub(copies.saturating_mul(CALL)),
+            })
+            .collect();
+        Ok((total, saves))
+    }
+}
+
+/// The functions `entry` shares, in ascending order, and the activations the longest chain of
+/// calls to them has, the entry's included: none where its inlined body is of [`WHOLE`]
+/// instructions at most.
+pub(super) fn choose(
+    funcs: &Arena<FuncId, Function>,
+    types: &TypeTable,
+    entry: FuncId,
+    m: &mut Meter,
+    held: &mut usize,
+) -> Result<Option<(Vec<FuncId>, u64)>, Error> {
+    let Some(graph) = Graph::of(funcs, types, entry, m, held)? else {
+        return Ok(None);
+    };
+    let nodes = &graph.0;
+    let mut shared = filled(m, held, nodes.len(), false)?;
+    let (mut total, mut saves) = graph.sizes(&shared, m)?;
+    // The entry's own body becomes a part of the machine.
+    if total <= WHOLE || !nodes.last().is_some_and(|entry| entry.shares) {
+        return Ok(None);
+    }
+    loop {
+        let best = (saves.iter().zip(nodes).enumerate())
+            .filter(|(_, (&saved, node))| saved > 0 && node.shares)
+            .max_by_key(|&(n, (&saved, _))| (saved, std::cmp::Reverse(n)))
+            .map(|(n, _)| n);
+        let Some(slot) = best.and_then(|n| shared.get_mut(n)) else {
+            break;
+        };
+        *slot = true;
+        (total, saves) = graph.sizes(&shared, m)?;
+    }
+    m.cap(Limit::InlinedInstructions, total)?;
+    // Per node, the activations of the longest chain of calls from it.
+    let mut deep: Vec<u64> = Vec::with_capacity(nodes.len());
+    for (node, &shared) in nodes.iter().zip(&shared) {
+        let under = node.calls.iter().filter_map(|&(g, _)| deep.get(g)).max();
+        deep.push(under.copied().unwrap_or(0) + u64::from(shared));
+    }
+    let mut chosen: Vec<FuncId> = (nodes.iter().zip(&shared))
+        .filter(|&(_, &shared)| shared)
+        .map(|(node, _)| node.func)
+        .collect();
+    chosen.sort_unstable();
+    let deep = deep.last().copied().unwrap_or(0) + 1;
+    Ok(Some((chosen, deep)).filter(|(chosen, _)| !chosen.is_empty()))
+}

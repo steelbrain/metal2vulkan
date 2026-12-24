@@ -275,6 +275,8 @@ mod set_reuse;
 mod settle;
 mod shadow;
 mod shadow_clear_twin;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod shared_functions;
 mod signed_zeros;
 mod simd_nan;
 mod sites;

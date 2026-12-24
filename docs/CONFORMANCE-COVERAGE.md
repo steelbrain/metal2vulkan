@@ -42,7 +42,7 @@ Its limits, measured rather than asserted:
 | of those exercised, no case reaching it loosens anything | 391 |
 | of those exercised, a case reaching it loosens some site | 244 |
 | case modules | 274 |
-| committed recordings | 1863 |
+| committed recordings | 1864 |
 | of those, our side answers nothing of the case on any venue | 119 |
 | distinct SDK items the Metal leg reaches, of any status | 837 |
 | of those, reached only where this cannot name the family | 3 |
@@ -391,12 +391,12 @@ An implemented container no case's Metal leg touches. These are the families of 
 | | |
 |---|---|
 | case modules | 274 |
-| committed recordings | 1863 |
+| committed recordings | 1864 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 1357 |
-| cases whose Metal answer is `metal_run` | 1749 |
+| cases running a committed shader fixture | 1358 |
+| cases whose Metal answer is `metal_run` | 1750 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 27 |
@@ -412,7 +412,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | Metal call sites in the leg | 1987 |
 | distinct selectors the leg sends | 700 |
 | of those, resolved to an item of the coverage map | 680 |
-| oracles the recordings name | `apple-m3-max` ×1863 |
+| oracles the recordings name | `apple-m3-max` ×1864 |
 
 ## By family
 
@@ -614,7 +614,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `shader_calls` | 2 | 2 | 0 | every field | 0 |
 | `shader_handles` | 6 | 6 | 0 | every field | 0 |
 | `shader_stencil` | 3 | 3 | 0 | 1 tolerance(s): `AcceptedDifference` | 140 |
-| `shader_words` | 7 | 7 | 0 | every field | 0 |
+| `shader_words` | 8 | 8 | 0 | every field | 0 |
 | `shared_creator_formats` | 2 | 2 | 0 | every field | 23 |
 | `shared_events` | 2 | 2 | 1 | every field | 14 |
 | `shared_exponent_draws` | 5 | 5 | 0 | every field | 123 |

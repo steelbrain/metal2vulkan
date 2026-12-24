@@ -6817,6 +6817,24 @@ Xe of RPL-P (ANV, Mesa 26.2.6) neither it nor a kernel of weight 59,259 is made 
 their helpers pass the cap, or end on a fault in the driver's compiler, which is kept as
 `StageBreach::Ended` (below).
 
+A kernel with its calls inlined can be hundreds of times its program: ten calls of a function that
+calls another ten times copy that one a hundred times. Past 131,072 instructions of AIR so inlined,
+the translator keeps one body of each function whose copies cost more than its calls, a call counted
+as 64 instructions, and a call enters the body and returns from it over a stack in thread memory; at
+or under that bound a kernel keeps every copy, and so does one with a barrier or another operation
+among threads, whose threads would no longer meet in a body entered from many places. No Vulkan
+query states where a driver's compile stops paying for the copies, so both numbers are the same for
+every device. They were measured with `sf_two_levels` of the validation crate's
+`shader_programs/shared_functions` fixture, which is just past the bound (136,164 instructions
+inlined), made both ways and run over 65,536 threads in groups of 64, the two forms' answers equal.
+With one body of each shared function a dispatch's median over the runs is 2.9 to 3.6 ms against 3.7
+to 5.2 on a Radeon 780M (RADV, Mesa 26.3.2) and 8.3 to 8.7 against 18.7 to 23.2 on an RTX 5080
+Laptop (NVIDIA 615.71.09), and its pipeline is made in 0.5 s at most against 2.6 at least; on the
+Iris Xe of RPL-P (ANV, Mesa 26.3.2) it runs in 3.3 ms, made in 0.15 s, where the copies' pipeline is
+not made in 60 s. No card measured is slower for it. With a call counted as 128 instructions one
+more function keeps its copies, and the dispatch takes 4.1 ms against 3.5 in the same runs on the
+Radeon 780M, the one card that count was tried on.
+
 Render stages have a bound of their own, 99,109, as no helper compiles a render stage: a render
 pipeline with a stage past it is refused (Known gaps of render pipeline states), and one at or
 under it compiles in the process that runs the program with no cap, past the kernels' bound too.
@@ -7501,6 +7519,10 @@ cache is answered compile-required on both.
   helper, where Metal compiles in the program's process. A kernel whose helper passed the
   consumer's time in one device life is asked of the helper once more by the next device, which
   waits up to that time again, and is refused in every life once that helper passes it too.
+- A kernel past 131,072 inlined instructions with a barrier, a simdgroup or quad operation or a call
+  through a function pointer keeps every copy of its functions (Kernels past the stage bound,
+  above): one that inlines past the translator's instruction limit is refused
+  (`Limit::InlinedInstructions`), and one under it can be refused as the kernels above are.
 - On a host whose Vulkan driver is ANV, Mesa's Intel driver, a guest's kernels of entry weight
   186,065 to 424,132 are refused (`Gap::StageSize`) where Metal makes them: their helper's compile
   passes the consumer's 3 GiB cap. On the Iris Xe of RPL-P under the packaged Mesa 26.2.6, the cold

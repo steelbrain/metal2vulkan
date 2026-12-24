@@ -85,6 +85,30 @@
 //! fragment function Metal's 192 KiB, noted), and refuses a recursion past it as
 //! `Unsupported{Recursion}` needing more, since past it a driver can answer wrongly or hang with no
 //! error.
+//!
+//! # Shared functions
+//!
+//! The functions a large kernel shares ([`super::share`], [`Recursion::shared`]) are one component
+//! too, with the entry's own body as the member its root enters, and go through the same regions
+//! and the same assembly. Their call graph has no cycle, so the machine differs in this:
+//!
+//! - The stack has as many frames as the longest chain of calls has activations, and a call never
+//!   lacks room. It takes no part in Metal's call stack.
+//! - A frame holds one function's values at a time, and two values of a type that never live
+//!   together have one field, so a frame is as large as the function that needs most of each
+//!   type at once. The values
+//!   that live over a call stay in memory for the driver too, since a frame is reached through a
+//!   depth only the run knows. (In a variable of its own, each would be a register that every
+//!   block of the machine carries, which RADV took gigabytes to compile.)
+//! - No function has two activations at once, so its `alloca`s, and the pointers it keeps over a
+//!   call, are variables of the entry.
+//! - Each function has a return block of its own, whose switch chooses among that function's calls.
+//! - Every head leads to one block, the [`Gate`], which goes on into the body of the function
+//!   called. The machine is then a loop with one entry, however its calls nest.
+//! - A value stored or computed again is taken from where it was last made in the same activation
+//!   ([`Segments`]), so a function's long blocks between calls load it once.
+//!
+//! No switch of the machine has more than [`WAYS`] ways.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -95,7 +119,7 @@ use crate::ir::{Constant, FastMath, FuncId, Idx, Inst, InstId, InstKind};
 use crate::ir::{IntPredicate, ModuleParts, Sym, Type, TypeId, TypeLayouts, Value};
 
 use super::CallStack;
-use crate::graph::{Graph, Sccs};
+use crate::graph::{Cfg, DomTree, Graph, Sccs};
 
 use super::devirt::{constant_target, declare, FunctionWords};
 use super::inline;
@@ -148,6 +172,10 @@ struct Component {
     calls: Vec<RecursiveCall>,
     /// Per function type, the words of its members a table can hold, with the member.
     words: BTreeMap<TypeId, Vec<(u32, FuncId)>>,
+    /// The functions are shared, not recursive (see the module docs): the member that is the
+    /// entry's own body, which its root alone calls, and the activations the longest chain of
+    /// calls has, that one's included.
+    shares: Option<(FuncId, u64)>,
 }
 
 /// A call in a member's body that may call a member of its component: its caller, the members
@@ -709,6 +737,7 @@ fn components(
             members,
             calls: Vec::new(),
             words: BTreeMap::new(),
+            shares: None,
         });
     }
     for comp in &mut comps {
@@ -975,6 +1004,101 @@ fn recursive_calls(
 }
 
 impl Recursion {
+    /// The machine of the functions `shared` of `entry`'s call graph, which has no recursion and
+    /// whose longest chain of calls to them has `deep` activations, the entry's included: the
+    /// entry's body moves to a function of its own, and the entry calls it and returns. The members
+    /// take the other functions they call inlined.
+    pub fn shared(
+        parts: &mut ModuleParts,
+        stubs: &Stubs,
+        entry: FuncId,
+        (shared, deep): (&[FuncId], u64),
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Recursion, Error> {
+        let ty = fn_ty(parts, entry)?;
+        let (ret, params) = signature(parts, ty)?;
+        let whole = {
+            let f = (parts.funcs.get(entry)).ok_or_else(|| invariant("entry out of range"))?;
+            f.clone()
+        };
+        let whole = parts.funcs.push(whole, m)?;
+        let mut members = shared.to_vec();
+        members.push(whole);
+        members.sort_unstable();
+        hold(m, held, members.len() * std::mem::size_of::<FuncId>() * 8)?;
+        let mut r = Recursion {
+            k: 1,
+            others: 0,
+            comps: Vec::new(),
+            markers: BTreeMap::new(),
+            regions: Vec::new(),
+            groups: BTreeMap::new(),
+            enters: BTreeMap::new(),
+        };
+        let mut enter = BTreeMap::new();
+        for &member in &members {
+            let marker = declare(parts, (b"shared enter", fn_ty(parts, member)?), m)?;
+            r.markers.insert(marker, Marker::Enter { comp: 0, member });
+            enter.insert(member, marker);
+        }
+        // The entry: the call of its own body, then the return.
+        let mut body = Body::default();
+        let args: Vec<Value> = (0..params.len())
+            .map(|i| u32::try_from(i).map(|i| Value::Arg(crate::ir::ArgIdx::new(i))))
+            .collect::<Result<_, _>>()
+            .map_err(|_| invariant("params"))?;
+        let marker = *(enter.get(&whole)).ok_or_else(|| invariant("a member without a marker"))?;
+        let start = body.next_inst()?;
+        let kind = InstKind::call(Callee::Direct(marker), args);
+        let called = body.push_inst(Inst { ty: ret, kind }, m)?;
+        let void = parts.types.intern(Type::Void, m)?;
+        let kind = InstKind::Ret((ret != void).then_some(Value::Inst(called)));
+        body.push_inst(Inst { ty: void, kind }, m)?;
+        body.push_block(start, None, m)?;
+        (parts.funcs.get_mut(entry))
+            .ok_or_else(|| invariant("entry out of range"))?
+            .set_body(body, m);
+        let defined: Vec<FuncId> = (parts.funcs.iter())
+            .filter(|(_, f)| f.body.is_some())
+            .map(|(f, _)| f)
+            .collect();
+        redirect(parts, stubs, &defined, &enter, m)?;
+        // Every call of a member is its marker's now, so inlining ends there.
+        for &f in &members {
+            let inlined = inline::inline(
+                &parts.funcs,
+                (&parts.types, &parts.symbols),
+                &mut parts.consts,
+                f,
+                m,
+            )?;
+            if let Some(body) = inlined {
+                (parts.funcs.get_mut(f))
+                    .ok_or_else(|| invariant("a member out of range"))?
+                    .set_body(body, m);
+            }
+        }
+        r.comps.push(Component {
+            members,
+            calls: Vec::new(),
+            words: BTreeMap::new(),
+            shares: Some((whole, deep)),
+        });
+        let calls = recursive_calls(&r, parts, 0, &BTreeMap::new(), m, held)?;
+        if let Some(comp) = r.comps.first_mut() {
+            comp.calls = calls;
+        }
+        Ok(r)
+    }
+
+    /// The member of region `r`'s component that is the entry's own body, where its functions are
+    /// shared and not recursive.
+    fn sharing(&self, r: usize) -> Option<FuncId> {
+        let region = self.regions.get(r)?;
+        self.comps.get(region.comp)?.shares.map(|(whole, _)| whole)
+    }
+
     /// The dispatch markers devirtualization calls for the members a table can hold.
     pub fn groups(&self) -> &BTreeMap<FuncId, FuncId> {
         &self.groups
@@ -988,7 +1112,8 @@ impl Recursion {
     /// The entry's call stack once a region has one: the `maxCallStackDepth` the stacks are
     /// sized for, at least 1.
     pub fn call_stack(&self) -> Option<CallStack> {
-        (!self.regions.is_empty()).then_some(CallStack {
+        let recursive = |r: &Region| self.comps.get(r.comp).is_some_and(|c| c.shares.is_none());
+        (self.regions.iter().any(recursive)).then_some(CallStack {
             depth: self.k.max(1),
         })
     }
@@ -1396,6 +1521,12 @@ struct Machine {
     frames: u64,
     /// The frame's fields after the call site's number: the copies' allocas and stored values.
     fields: Vec<TypeId>,
+    /// The fields of each type, which shared functions take for their values: a frame holds one
+    /// function's at a time.
+    shared: BTreeMap<TypeId, Vec<u32>>,
+    /// The variables of shared functions, which have one activation at a time: their allocas and
+    /// the pointers they store.
+    cells: Vec<TypeId>,
     /// `[frames x {i32, fields...}]`.
     stack_ty: TypeId,
     /// Each member's head block.
@@ -1413,6 +1544,10 @@ enum Reach {
     Slot(u32),
     /// An `alloca` of the copy: frame field `field`'s address.
     Alloca(u32),
+    /// A pointer a shared function stores to variable `cell`, loaded at each use.
+    Cell(u32),
+    /// An `alloca` of a shared function: variable `cell`'s address.
+    Var(u32),
     /// An address computed again at each use from an `alloca` of the copy or a value defined
     /// outside it.
     Remat,
@@ -1470,6 +1605,60 @@ impl Draft {
         let id = self.make(ty, kind, m, held)?;
         self.place(b, id, m, held)?;
         Ok(Value::Inst(InstId::new(id)))
+    }
+}
+
+/// The most ways one switch of a machine of shared functions chooses among; past this many, a switch
+/// chooses among switches. The bound keeps answers right: a driver that lowers a switch to a chain
+/// of tests nests each case in the one before it (Mesa's `nir_opt_loop` does), and llvmpipe drops,
+/// without an error, what nests past 80. The structurizer holds a loop's exits to the same.
+const WAYS: usize = 16;
+
+impl Draft {
+    /// End block `at` by going to the one of `ways` whose position `v` holds, and to `none` for a
+    /// position past them: the block that leads to each.
+    fn choose(
+        &mut self,
+        parts: &mut ModuleParts,
+        w: &Words,
+        (at, v, none): (BlockId, Value, BlockId),
+        ways: &[BlockId],
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Vec<BlockId>, Error> {
+        hold(m, held, ways.len() * std::mem::size_of::<(BlockId, u64)>())?;
+        let mut from = Vec::with_capacity(ways.len());
+        // The positions each way of this switch spans.
+        let (mut span, mut bits) = (1usize, 0u64);
+        while ways.len().div_ceil(span) > WAYS {
+            span *= WAYS;
+            bits += u64::from(WAYS.ilog2());
+        }
+        let mut key = v;
+        let mut cases = Vec::with_capacity(ways.len().div_ceil(span));
+        if span == 1 {
+            cases.extend((0u64..).zip(ways.iter().copied()));
+            from.extend(ways.iter().map(|_| at));
+        } else {
+            let bits = int(parts, w.i32, bits, m)?;
+            let mask = int(parts, w.i32, span as u64 - 1, m)?;
+            key = self.push(at, w.i32, InstKind::bin(BinOp::LShr, v, bits), m, held)?;
+            for (n, ways) in (0u64..).zip(ways.chunks(span)) {
+                let group = self.block(m, held)?;
+                let low = InstKind::bin(BinOp::And, v, mask);
+                let low = self.push(group, w.i32, low, m, held)?;
+                from.extend(self.choose(parts, w, (group, low, none), ways, m, held)?);
+                cases.push((n, group));
+            }
+        }
+        let kind = InstKind::Switch {
+            v: key,
+            default: none,
+            cases: cases.into_boxed_slice(),
+            hints: None,
+        };
+        self.push(at, w.void, kind, m, held)?;
+        Ok(from)
     }
 }
 
@@ -1607,6 +1796,8 @@ impl Recursion {
             machines.push(Machine {
                 frames: 0,
                 fields: Vec::new(),
+                shared: BTreeMap::new(),
+                cells: Vec::new(),
                 stack_ty: TypeId::new(0),
                 heads: BTreeMap::new(),
                 params: BTreeMap::new(),
@@ -1671,8 +1862,11 @@ impl Recursion {
             let r = own.entry(member).or_default();
             *r = (*r).max(bytes);
         }
+        let recursive = (0..self.regions.len()).any(|r| self.sharing(r).is_none());
         let linked = own.values().fold(self.others, |s, &b| s.saturating_add(b));
-        metal_stack(self.k, linked)?;
+        if recursive {
+            metal_stack(self.k, linked)?;
+        }
         let w = Words::new(parts, m)?;
         for (mc, region) in machines.iter_mut().zip(&self.regions) {
             let mut fields = Vec::with_capacity(mc.fields.len() + 1);
@@ -1686,16 +1880,17 @@ impl Recursion {
                 },
                 m,
             )?;
-            let smallest = self
-                .comps
-                .get(region.comp)
-                .ok_or_else(|| invariant("component"))?
+            let comp = (self.comps.get(region.comp)).ok_or_else(|| invariant("component"))?;
+            let smallest = comp
                 .members
                 .iter()
                 .filter_map(|f| own.get(f).copied())
                 .min()
                 .ok_or_else(|| invariant("a component without a copy"))?;
-            mc.frames = frames(self.k, linked, smallest);
+            mc.frames = match comp.shares {
+                Some((_, deep)) => deep,
+                None => frames(self.k, linked, smallest),
+            };
             mc.stack_ty = parts.types.intern(
                 Type::Array {
                     elem: frame,
@@ -1734,6 +1929,7 @@ impl Recursion {
             _ => None,
         };
         let calls: BTreeSet<InstId> = mc.calls.iter().copied().collect();
+        let shares = self.sharing(copy.0).is_some();
         // Allocas and addresses: a chain of `getelementptr`, `bitcast`, and `addrspacecast`
         // pointers down to an alloca of the copy or a value outside it.
         let mut remat: BTreeMap<InstId, bool> = BTreeMap::new();
@@ -1795,9 +1991,16 @@ impl Recursion {
                     } else {
                         parts.types.intern(Type::Array { elem: *ty, len: n }, m)?
                     };
-                    mc.fields.push(field);
-                    let f = u32::try_from(mc.fields.len()).map_err(|_| invariant("fields"))?;
-                    reach.insert(x, Reach::Alloca(f));
+                    reach.insert(
+                        x,
+                        if shares {
+                            mc.cells.push(field);
+                            Reach::Var(position(&mc.cells)?)
+                        } else {
+                            mc.fields.push(field);
+                            Reach::Alloca(position(&mc.fields)? + 1)
+                        },
+                    );
                     continue;
                 }
                 if remat.get(&x) == Some(&true) {
@@ -1926,29 +2129,43 @@ impl Recursion {
                 }
             }
         }
+        // Per type, the segments each of a shared function's fields holds a value over, one bit a
+        // segment.
+        let mut taken: BTreeMap<TypeId, Vec<Vec<u64>>> = BTreeMap::new();
         // The values live into a continuation, stored in the frame: those a walk from a use back
         // to the definition takes over a recursive call.
         let mut walked: Vec<u32> = filled(m, held, segs.len(), u32::MAX)?;
         let mut work: Vec<usize> = Vec::new();
+        let mut over: Vec<u64> = filled(m, held, segs.len().div_ceil(64), 0)?;
         let mut uses = uses.into_iter().peekable();
         for ((n, &x), &def) in (0u32..).zip(&values).zip(&def_seg) {
             work.clear();
             while let Some((_, s)) = uses.next_if(|&(v, _)| v == n) {
                 work.push(s);
             }
-            let stored = loop {
-                let Some(s) = work.pop() else { break false };
+            // Of a shared function, every segment the value lives in, for its field.
+            over.fill(0);
+            let mut lives = |s: usize| {
+                if let Some(word) = over.get_mut(s / 64) {
+                    *word |= 1 << (s % 64);
+                }
+            };
+            lives(def);
+            let mut stored = false;
+            while let Some(s) = work.pop() {
                 m.tick(1)?;
                 match walked.get_mut(s) {
                     Some(w) if *w != n => *w = n,
                     _ => continue,
                 }
+                lives(s);
                 let from = preds.get(s).into_iter().flatten().copied();
-                if from.clone().any(|p| segs.get(p).is_some_and(|p| p.call)) {
-                    break true;
+                stored |= from.clone().any(|p| segs.get(p).is_some_and(|p| p.call));
+                if stored && !shares {
+                    break;
                 }
                 work.extend(from.filter(|&p| p != def));
-            };
+            }
             if !stored {
                 continue;
             }
@@ -1957,12 +2174,52 @@ impl Recursion {
                 .get(x)
                 .map(|i| i.ty)
                 .ok_or_else(|| invariant("value"))?;
-            mc.fields.push(ty);
-            let f = u32::try_from(mc.fields.len()).map_err(|_| invariant("fields"))?;
+            if shares && matches!(parts.types.get(ty), Some(Type::Ptr { .. })) {
+                mc.cells.push(ty);
+                reach.insert(x, Reach::Cell(position(&mc.cells)?));
+                continue;
+            }
+            let field = |mc: &mut Machine| {
+                mc.fields.push(ty);
+                position(&mc.fields).map(|n| n + 1)
+            };
+            if !shares {
+                let f = field(mc)?;
+                reach.insert(x, Reach::Slot(f));
+                continue;
+            }
+            // The first field of the type that holds no value where this one lives.
+            let fields = taken.entry(ty).or_default();
+            m.tick(u32::try_from(fields.len() * over.len()).unwrap_or(u32::MAX))?;
+            let free = |held: &Vec<u64>| held.iter().zip(&over).all(|(a, b)| a & b == 0);
+            let nth = fields.iter().position(free).unwrap_or(fields.len());
+            match fields.get_mut(nth) {
+                Some(held) => held.iter_mut().zip(&over).for_each(|(a, b)| *a |= b),
+                None => {
+                    hold(m, held, std::mem::size_of_val(over.as_slice()))?;
+                    fields.push(over.clone());
+                }
+            }
+            let f = match mc.shared.get(&ty).and_then(|f| f.get(nth)) {
+                Some(&f) => f,
+                None => {
+                    let f = field(mc)?;
+                    hold(m, held, std::mem::size_of::<(TypeId, u32)>() * 2)?;
+                    mc.shared.entry(ty).or_default().push(f);
+                    f
+                }
+            };
             reach.insert(x, Reach::Slot(f));
         }
         Ok(())
     }
+}
+
+/// The position of the last of `list`.
+fn position(list: &[TypeId]) -> Result<u32, Error> {
+    (u32::try_from(list.len()).ok())
+        .and_then(|n| n.checked_sub(1))
+        .ok_or_else(|| invariant("fields"))
 }
 
 /// The refusal of an `alloca` of a dynamic count in a recursive function's copy.
@@ -1978,11 +2235,16 @@ struct Rets {
     value: Option<Value>,
     /// At depth above 0: the call site's continuation, by its number.
     pop: BlockId,
-    /// The pop's switch, whose cases are filled last.
-    switch: u32,
-    /// At depth 0: the root's continuation, filled last.
-    exit: BlockId,
+    /// The pop's switch, whose cases are filled last, or of a shared function the number it
+    /// returns by: none of the entry's own body, which its root alone calls.
+    switch: Option<u32>,
+    /// At depth 0: the root's continuation, filled last. None of a shared function, whose every
+    /// caller is in the machine.
+    exit: Option<BlockId>,
 }
+
+/// Which [`Rets`] a return takes: its region's, of its type, and a shared function's own.
+type RetsOf = (usize, TypeId, Option<FuncId>);
 
 /// The assembly's emission state.
 struct Asm<'a> {
@@ -2000,8 +2262,16 @@ struct Asm<'a> {
     /// Per region, its depth and its stack.
     depth: Vec<Value>,
     stack: Vec<Value>,
+    /// Per region, its shared functions' variables: none of a recursion's.
+    cells: Vec<Vec<Value>>,
     unreach: Vec<BlockId>,
-    rets: BTreeMap<(usize, TypeId), Rets>,
+    rets: BTreeMap<RetsOf, Rets>,
+    /// Per number a shared function returns by, its return block and where a number of none goes.
+    returning: BTreeMap<u32, (BlockId, BlockId)>,
+    /// Per region of more than one shared function, the gate their heads lead to.
+    gates: BTreeMap<usize, Gate>,
+    /// Each parameter marker's PHI.
+    param_phis: BTreeMap<InstId, u32>,
     /// Each parameter marker's PHI's incoming edges, and each return PHI's.
     params: BTreeMap<InstId, Vec<(Value, BlockId)>>,
     returns: BTreeMap<u32, Vec<(Value, BlockId)>>,
@@ -2012,9 +2282,124 @@ struct Asm<'a> {
     /// Per old block, the PHI operands of its successors it computes before its terminator:
     /// `(phi, incoming position, value)`.
     edges: BTreeMap<BlockId, Vec<(InstId, usize, Value)>>,
+    segments: Segments,
+    doms: &'a DomTree<u32>,
+    /// The segment being emitted.
+    seg: u32,
+    /// Where each value that is stored or computed again has been made, by segment.
+    made: BTreeMap<InstId, Vec<(u32, Value)>>,
 }
 
+/// The one way into the bodies of a region's shared functions: every call of one leads here, from
+/// its function's head, and here it goes on into its body. A body that is called from loops, or
+/// from another body, would else be entered beside it, so that the calls' loops had an entry for
+/// each function and nested as deep as the calls do.
+struct Gate {
+    block: BlockId,
+    /// The PHI of the function to enter, by position in `ways`.
+    to: u32,
+    /// Each function's head's last block, and the first of its body.
+    ways: Vec<(BlockId, BlockId)>,
+    /// Each way's number.
+    numbers: Vec<Value>,
+    /// Where a number of none goes.
+    unreach: BlockId,
+    /// Each parameter's PHI, with the way it comes by, its value there, and the zero the PHI
+    /// takes from every other.
+    params: Vec<(u32, usize, Value, Value)>,
+}
+
+/// The copies' blocks cut after each call of a member, and what dominates what among them: a call's
+/// continuation is reached from the machine, so nothing before it dominates it.
+struct Segments {
+    /// Per old block, its first segment: 0, the machine, for a block of no copy.
+    first: Vec<u32>,
+    /// Per segment, its successors.
+    next: Vec<Vec<u32>>,
+}
+
+impl Graph for Segments {
+    type Node = u32;
+
+    fn node_count(&self) -> usize {
+        self.next.len()
+    }
+
+    fn entry(&self) -> u32 {
+        0
+    }
+
+    fn successors(&self, node: u32) -> impl Iterator<Item = u32> + '_ {
+        self.next.get(node as usize).into_iter().flatten().copied()
+    }
+}
+
+/// The places a value was made that a use looks through, the latest first: a bound of the search,
+/// past which the use makes the value again.
+const MADE_SEARCHED: usize = 32;
+
 impl Recursion {
+    /// The segments of `body`'s copies.
+    fn segments(
+        &self,
+        body: &Body,
+        owner: &[Option<(usize, FuncId)>],
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Segments, Error> {
+        let mut first = filled(m, held, body.blocks.len(), 0u32)?;
+        let mut last = filled(m, held, body.blocks.len(), 0u32)?;
+        let mut next: Vec<Vec<u32>> = vec![Vec::new()];
+        let mut entered = Vec::new();
+        for (b, block) in body.blocks.iter() {
+            if owner.get(b.index()).copied().flatten().is_none() {
+                continue;
+            }
+            let mut add = |next: &mut Vec<Vec<u32>>, m: &mut Meter| -> Result<u32, Error> {
+                let s = u32::try_from(next.len()).map_err(|_| invariant("segments"))?;
+                hold(m, held, std::mem::size_of::<(Vec<u32>, [u32; 4])>())?;
+                next.push(Vec::new());
+                Ok(s)
+            };
+            let s = add(&mut next, m)?;
+            let mut end = s;
+            for (k, x) in block.inst_ids().enumerate() {
+                m.tick(1)?;
+                match body.insts.get(x).and_then(|i| self.marker(&i.kind)) {
+                    Some((_, Marker::Head { .. })) if k == 0 => entered.push(s),
+                    Some((_, Marker::Enter { .. } | Marker::Dispatch { .. })) => {
+                        end = add(&mut next, m)?;
+                        entered.push(end);
+                    }
+                    _ => {}
+                }
+            }
+            for (list, s) in [(&mut first, s), (&mut last, end)] {
+                if let Some(slot) = list.get_mut(b.index()) {
+                    *slot = s;
+                }
+            }
+        }
+        for (b, _) in body.blocks.iter() {
+            let from = last.get(b.index()).copied().unwrap_or(0);
+            if from == 0 {
+                continue;
+            }
+            for to in body.successors(b) {
+                m.tick(1)?;
+                let to = first.get(to.index()).copied().unwrap_or(0);
+                if let Some(next) = next.get_mut(from as usize).filter(|_| to != 0) {
+                    hold(m, held, std::mem::size_of::<u32>())?;
+                    next.push(to);
+                }
+            }
+        }
+        if let Some(machine) = next.first_mut() {
+            *machine = entered;
+        }
+        Ok(Segments { first, next })
+    }
+
     fn emit(
         &self,
         body: &Body,
@@ -2023,6 +2408,38 @@ impl Recursion {
         reach: &BTreeMap<InstId, Reach>,
         owner: &[Option<(usize, FuncId)>],
         w: &Words,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Body, Error> {
+        let segments = self.segments(body, owner, m, held)?;
+        let cfg = Cfg::build(&segments, m)?;
+        let doms = DomTree::compute(&cfg, m)?;
+        m.release(cfg.ledger_bytes());
+        drop(cfg);
+        let ledger = doms.ledger_bytes();
+        let out = self.emit_in(
+            body,
+            parts,
+            (machines, reach, owner, w),
+            (segments, &doms),
+            m,
+            held,
+        );
+        m.release(ledger);
+        out
+    }
+
+    fn emit_in(
+        &self,
+        body: &Body,
+        parts: &mut ModuleParts,
+        (machines, reach, owner, w): (
+            &[Machine],
+            &BTreeMap<InstId, Reach>,
+            &[Option<(usize, FuncId)>],
+            &Words,
+        ),
+        (segments, doms): (Segments, &DomTree<u32>),
         m: &mut Meter,
         held: &mut usize,
     ) -> Result<Body, Error> {
@@ -2049,13 +2466,21 @@ impl Recursion {
             tail: Vec::new(),
             depth: Vec::new(),
             stack: Vec::new(),
+            cells: Vec::new(),
             unreach: Vec::new(),
             rets: BTreeMap::new(),
+            returning: BTreeMap::new(),
+            gates: BTreeMap::new(),
+            param_phis: BTreeMap::new(),
             params: BTreeMap::new(),
             returns: BTreeMap::new(),
             cases: BTreeMap::new(),
             roots: BTreeMap::new(),
             edges: BTreeMap::new(),
+            segments,
+            doms,
+            seg: 0,
+            made: BTreeMap::new(),
         };
         for (b, block) in body.blocks.iter() {
             let id = a.d.block(m, held)?;
@@ -2071,26 +2496,56 @@ impl Recursion {
                 let kind = InstKind::alloca(ty, w.one, None);
                 a.d.make(w.ptr, kind, m, held)
             };
-            let (depth, stack) = (alloca(w.i32)?, alloca(mc.stack_ty)?);
-            allocas.push(depth);
-            allocas.push(stack);
-            a.depth.push(Value::Inst(InstId::new(depth)));
-            a.stack.push(Value::Inst(InstId::new(stack)));
-            let unreach = a.d.block(m, held)?;
-            a.d.push(unreach, w.void, InstKind::Unreachable, m, held)?;
-            a.unreach.push(unreach);
             let comp = self
                 .regions
                 .get(r)
                 .and_then(|g| self.comps.get(g.comp))
                 .ok_or_else(|| invariant("component"))?;
+            let var = |id: u32| Value::Inst(InstId::new(id));
+            let mut cells = Vec::new();
+            for &ty in &mc.cells {
+                let cell = alloca(ty)?;
+                allocas.push(cell);
+                cells.push(var(cell));
+            }
+            let (depth, stack) = (alloca(w.i32)?, alloca(mc.stack_ty)?);
+            allocas.push(depth);
+            allocas.push(stack);
+            a.depth.push(var(depth));
+            a.stack.push(var(stack));
+            a.cells.push(cells);
+            let unreach = a.d.block(m, held)?;
+            a.d.push(unreach, w.void, InstKind::Unreachable, m, held)?;
+            a.unreach.push(unreach);
+            if comp.shares.is_some() {
+                let block = a.d.block(m, held)?;
+                let phi = InstKind::Phi {
+                    incoming: Box::new([]),
+                    fmf: FastMath::NONE,
+                };
+                let gate = Gate {
+                    block,
+                    to: a.d.make(w.i32, phi, m, held)?,
+                    ways: Vec::new(),
+                    numbers: Vec::new(),
+                    unreach,
+                    params: Vec::new(),
+                };
+                a.gates.insert(r, gate);
+                for &member in &comp.members {
+                    let ty = signature(parts, fn_ty(parts, member)?)?.0;
+                    let rets = a.shared_rets(parts, r, (member, ty), m, held)?;
+                    a.rets.insert((r, ty, Some(member)), rets);
+                }
+                continue;
+            }
             let mut types = BTreeSet::new();
             for &member in &comp.members {
                 types.insert(signature(parts, fn_ty(parts, member)?)?.0);
             }
             for ty in types {
                 let rets = a.rets_block(parts, r, ty, m, held)?;
-                a.rets.insert((r, ty), rets);
+                a.rets.insert((r, ty, None), rets);
             }
         }
         // Each copy's PHI operands that its predecessor computes.
@@ -2114,7 +2569,7 @@ impl Recursion {
         for (b, _) in body.blocks.iter() {
             a.block(parts, b, &allocas, m, held)?;
         }
-        a.finish(m, held)
+        a.finish(parts, m, held)
     }
 }
 
@@ -2148,7 +2603,6 @@ impl Asm<'_> {
             Some(phi)
         };
         let depth = *self.depth.get(r).ok_or_else(|| invariant("region"))?;
-        let stack = *self.stack.get(r).ok_or_else(|| invariant("region"))?;
         let d = self
             .d
             .push(ret, w.i32, InstKind::load(depth, None), m, held)?;
@@ -2171,13 +2625,7 @@ impl Asm<'_> {
             m,
             held,
         )?;
-        let at = self.field(parts, (r, stack, d), 0, pop, m, held)?;
-        let id = self.d.push(pop, w.i32, InstKind::load(at, None), m, held)?;
-        let below = self
-            .d
-            .push(pop, w.i32, InstKind::bin(BinOp::Sub, d, w.one), m, held)?;
-        self.d
-            .push(pop, w.void, InstKind::store(below, depth, None), m, held)?;
+        let id = self.pop(parts, (r, d), pop, m, held)?;
         let unreach = *self.unreach.get(r).ok_or_else(|| invariant("region"))?;
         let switch = self.d.push(
             pop,
@@ -2198,8 +2646,78 @@ impl Asm<'_> {
             ret,
             value,
             pop,
-            switch: switch.raw(),
-            exit,
+            switch: Some(switch.raw()),
+            exit: Some(exit),
+        })
+    }
+
+    /// In `b`, leave region `r`'s frame `d` for the one below: the number of the call it returns
+    /// from.
+    fn pop(
+        &mut self,
+        parts: &mut ModuleParts,
+        (r, d): (usize, Value),
+        b: BlockId,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Value, Error> {
+        let w = self.w;
+        let depth = *self.depth.get(r).ok_or_else(|| invariant("region"))?;
+        let stack = *self.stack.get(r).ok_or_else(|| invariant("region"))?;
+        let at = self.field(parts, (r, stack, d), 0, b, m, held)?;
+        let id = self.d.push(b, w.i32, InstKind::load(at, None), m, held)?;
+        let kind = InstKind::bin(BinOp::Sub, d, w.one);
+        let below = self.d.push(b, w.i32, kind, m, held)?;
+        let kind = InstKind::store(below, depth, None);
+        self.d.push(b, w.void, kind, m, held)?;
+        Ok(id)
+    }
+
+    /// The return block of shared function `member`, which returns a `ty`, in region `r`: a switch
+    /// on the number of the call it returns from; of the entry's own body, the way out.
+    fn shared_rets(
+        &mut self,
+        parts: &mut ModuleParts,
+        r: usize,
+        (member, ty): (FuncId, TypeId),
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Rets, Error> {
+        let w = self.w;
+        let ret = self.d.block(m, held)?;
+        let value = match ty == w.void {
+            true => None,
+            false => {
+                let phi = InstKind::Phi {
+                    incoming: Box::new([]),
+                    fmf: FastMath::NONE,
+                };
+                Some(self.d.push(ret, ty, phi, m, held)?)
+            }
+        };
+        if self.rec.sharing(r) == Some(member) {
+            return Ok(Rets {
+                ret,
+                value,
+                pop: ret,
+                switch: None,
+                exit: Some(ret),
+            });
+        }
+        let depth = *self.depth.get(r).ok_or_else(|| invariant("region"))?;
+        let d = (self.d).push(ret, w.i32, InstKind::load(depth, None), m, held)?;
+        let v = self.pop(parts, (r, d), ret, m, held)?;
+        let Value::Inst(switch) = v else {
+            return Err(invariant("a load that is no instruction"));
+        };
+        let unreach = *self.unreach.get(r).ok_or_else(|| invariant("region"))?;
+        self.returning.insert(switch.raw(), (ret, unreach));
+        Ok(Rets {
+            ret,
+            value,
+            pop: ret,
+            switch: Some(switch.raw()),
+            exit: None,
         })
     }
 
@@ -2251,6 +2769,12 @@ impl Asm<'_> {
         self.field(parts, (r, stack, d), f, b, m, held)
     }
 
+    /// Variable `n` of region `r`'s shared functions.
+    fn cell(&self, r: usize, n: u32) -> Result<Value, Error> {
+        (self.cells.get(r).and_then(|c| c.get(n as usize)).copied())
+            .ok_or_else(|| invariant("a shared function's variable"))
+    }
+
     /// Whether operand `v` of an instruction of copy `copy` is reached otherwise than as itself.
     fn needs(&self, v: Value, copy: Option<(usize, FuncId)>) -> bool {
         match v {
@@ -2273,18 +2797,28 @@ impl Asm<'_> {
             return Ok(v);
         };
         let body = self.body;
-        match self.reach.get(&x).copied() {
-            None => Ok(v),
-            Some(Reach::Slot(f)) => {
+        let reach = self.reach.get(&x).copied();
+        if reach.is_some() {
+            if let Some(made) = self.made_before(x, m)? {
+                return Ok(made);
+            }
+        }
+        let made = match reach {
+            None => return Ok(v),
+            Some(slot @ (Reach::Slot(f) | Reach::Cell(f))) => {
                 let ty = body
                     .insts
                     .get(x)
                     .map(|i| i.ty)
                     .ok_or_else(|| invariant("value"))?;
-                let at = self.current(parts, r, f, b, m, held)?;
+                let at = match slot {
+                    Reach::Cell(_) => self.cell(r, f)?,
+                    _ => self.current(parts, r, f, b, m, held)?,
+                };
                 self.d.push(b, ty, InstKind::load(at, None), m, held)
             }
             Some(Reach::Alloca(f)) => self.current(parts, r, f, b, m, held),
+            Some(Reach::Var(f)) => return self.cell(r, f),
             Some(Reach::Remat) => {
                 // The chain down to an alloca or a value outside the copy, then up again.
                 let mut chain = vec![x];
@@ -2298,12 +2832,16 @@ impl Asm<'_> {
                     match base {
                         Value::Inst(y) => match self.reach.get(&y).copied() {
                             Some(Reach::Remat) => {
+                                if let Some(made) = self.made_before(y, m)? {
+                                    break made;
+                                }
                                 chain.push(y);
                                 at = y;
                             }
                             Some(Reach::Alloca(f)) => {
                                 break self.current(parts, r, f, b, m, held)?;
                             }
+                            Some(Reach::Var(f)) => break self.cell(r, f)?,
                             _ => break base,
                         },
                         _ => break base,
@@ -2340,10 +2878,35 @@ impl Asm<'_> {
                         _ => return Err(invariant("an address that is no chain")),
                     };
                     v = self.d.push(b, ty, kind, m, held)?;
+                    if y != x {
+                        self.note(y, v, m, held)?;
+                    }
                 }
                 Ok(v)
             }
+        }?;
+        self.note(x, made, m, held)?;
+        Ok(made)
+    }
+
+    /// What a segment that dominates the one being emitted made of `x`, a value of a copy that is
+    /// stored or computed again: a value defined once, so what was made of it holds wherever it
+    /// dominates.
+    fn made_before(&self, x: InstId, m: &mut Meter) -> Result<Option<Value>, Error> {
+        for &(s, v) in (self.made.get(&x).into_iter().flatten().rev()).take(MADE_SEARCHED) {
+            m.tick(1)?;
+            if self.doms.dominates(s, self.seg) {
+                return Ok(Some(v));
+            }
         }
+        Ok(None)
+    }
+
+    /// Note that the segment being emitted made `v` of `x`.
+    fn note(&mut self, x: InstId, v: Value, m: &mut Meter, held: &mut usize) -> Result<(), Error> {
+        hold(m, held, std::mem::size_of::<(InstId, u32, Value)>() * 2)?;
+        self.made.entry(x).or_default().push((self.seg, v));
+        Ok(())
     }
 
     /// Store value `v` (instruction `x` of copy `copy`) to its frame field, in block `b`.
@@ -2356,12 +2919,64 @@ impl Asm<'_> {
         m: &mut Meter,
         held: &mut usize,
     ) -> Result<(), Error> {
-        if let (Some(Reach::Slot(f)), Some((r, _))) = (self.reach.get(&x).copied(), copy) {
-            let at = self.current(parts, r, f, b, m, held)?;
-            self.d
-                .push(b, self.w.void, InstKind::store(v, at, None), m, held)?;
+        let (Some(reach), Some((r, _))) = (self.reach.get(&x).copied(), copy) else {
+            return Ok(());
+        };
+        let at = match reach {
+            Reach::Slot(f) => self.current(parts, r, f, b, m, held)?,
+            Reach::Cell(f) => self.cell(r, f)?,
+            _ => return Ok(()),
+        };
+        self.d
+            .push(b, self.w.void, InstKind::store(v, at, None), m, held)?;
+        self.note(x, v, m, held)
+    }
+
+    /// The way of region `r`'s function whose head `cur` ends, through the region's gate where it
+    /// has one, into its body, whose first block this returns: its parameters' values, `pending`,
+    /// become the gate's.
+    fn through_gate(
+        &mut self,
+        parts: &mut ModuleParts,
+        r: usize,
+        pending: &mut [(InstId, Value)],
+        cur: BlockId,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<BlockId, Error> {
+        let Some(gate) = self.gates.get_mut(&r) else {
+            return Ok(cur);
+        };
+        let start = self.d.block(m, held)?;
+        let way = gate.ways.len();
+        hold(m, held, std::mem::size_of::<(BlockId, BlockId)>() * 2)?;
+        gate.ways.push((cur, start));
+        gate.numbers.push(int(parts, self.w.i32, way as u64, m)?);
+        for (x, v) in pending {
+            let ty = (self.body.insts.get(*x))
+                .map(|i| i.ty)
+                .ok_or_else(|| invariant("a parameter"))?;
+            let zero = zero_of(parts, ty, m)?;
+            let phi = InstKind::Phi {
+                incoming: Box::new([]),
+                fmf: FastMath::NONE,
+            };
+            let phi = self.d.make(ty, phi, m, held)?;
+            hold(
+                m,
+                held,
+                std::mem::size_of::<(u32, usize, Value, Value)>() * 2,
+            )?;
+            gate.params.push((phi, way, *v, zero));
+            *v = Value::Inst(InstId::new(phi));
+            self.replace.insert(x.raw(), *v);
         }
-        Ok(())
+        let kind = InstKind::Br {
+            dest: gate.block,
+            hints: None,
+        };
+        self.d.push(cur, self.w.void, kind, m, held)?;
+        Ok(start)
     }
 
     /// Emit old block `b`.
@@ -2382,6 +2997,9 @@ impl Asm<'_> {
                 self.d.place(cur, x, m, held)?;
             }
         }
+        self.seg = self.segments.first.get(b.index()).copied().unwrap_or(0);
+        // The region of the shared function whose head this block is.
+        let mut entered: Option<usize> = None;
         // Stores of PHI results wait for the block's other PHIs.
         let mut pending: Vec<(InstId, Value)> = Vec::new();
         let ids: Vec<InstId> = block.inst_ids().collect();
@@ -2394,12 +3012,17 @@ impl Asm<'_> {
             let phi_like = matches!(inst.kind, InstKind::Phi { .. })
                 || matches!(marker, Some(Marker::Head { .. } | Marker::Param { .. }));
             if !phi_like {
+                if let Some(r) = entered.take() {
+                    cur = self.through_gate(parts, r, &mut pending, cur, m, held)?;
+                }
                 for (y, v) in pending.drain(..) {
                     self.keep(parts, (y, v), copy, cur, m, held)?;
                 }
             }
             match marker {
-                Some(Marker::Head { .. }) => {}
+                Some(Marker::Head { region, .. }) => {
+                    entered = self.rec.sharing(region).map(|_| region);
+                }
                 Some(Marker::Param { .. }) => {
                     let phi = self.d.push(
                         cur,
@@ -2412,6 +3035,9 @@ impl Asm<'_> {
                         held,
                     )?;
                     self.replace.insert(x.raw(), phi);
+                    if let Value::Inst(phi) = phi {
+                        self.param_phis.insert(x, phi.raw());
+                    }
                     self.params.entry(x).or_default();
                     pending.push((x, phi));
                 }
@@ -2421,9 +3047,10 @@ impl Asm<'_> {
                     };
                     let arg = call.args.first().copied();
                     let ret = signature(parts, fn_ty(parts, member)?)?.0;
+                    let own = self.rec.sharing(region).map(|_| member);
                     let rets = *self
                         .rets
-                        .get(&(region, ret))
+                        .get(&(region, ret, own))
                         .ok_or_else(|| invariant("a return type"))?;
                     let v = match arg {
                         Some(v) => Some(self.fix(parts, v, copy, cur, m, held)?),
@@ -2461,7 +3088,10 @@ impl Asm<'_> {
                 }
                 None => {
                     if copy.is_some()
-                        && matches!(self.reach.get(&x), Some(Reach::Alloca(_) | Reach::Remat))
+                        && matches!(
+                            self.reach.get(&x),
+                            Some(Reach::Alloca(_) | Reach::Var(_) | Reach::Remat)
+                        )
                     {
                         continue;
                     }
@@ -2649,6 +3279,9 @@ impl Asm<'_> {
         for v in raw {
             args.push(self.fix(parts, v, copy, cur, m, held)?);
         }
+        if self.rec.sharing(r).is_some() {
+            return self.shared_call(parts, (x, ty), (r, copy, cur), (marker, &args), m, held);
+        }
         let machines = self.machines;
         let mc = machines.get(r).ok_or_else(|| invariant("region"))?;
         let number = mc
@@ -2659,7 +3292,6 @@ impl Asm<'_> {
         let frames = mc.frames;
         let w = self.w;
         let depth = *self.depth.get(r).ok_or_else(|| invariant("region"))?;
-        let stack = *self.stack.get(r).ok_or_else(|| invariant("region"))?;
         let d = self
             .d
             .push(cur, w.i32, InstKind::load(depth, None), m, held)?;
@@ -2677,6 +3309,7 @@ impl Asm<'_> {
         let push = self.d.block(m, held)?;
         let over = self.d.block(m, held)?;
         let cont = self.d.block(m, held)?;
+        self.seg += 1;
         self.d.push(
             cur,
             w.void,
@@ -2689,12 +3322,7 @@ impl Asm<'_> {
             m,
             held,
         )?;
-        let at = self.field(parts, (r, stack, next), 0, push, m, held)?;
-        let id = int(parts, w.i32, number as u64, m)?;
-        self.d
-            .push(push, w.void, InstKind::store(id, at, None), m, held)?;
-        self.d
-            .push(push, w.void, InstKind::store(next, depth, None), m, held)?;
+        self.push(parts, (r, next), number as u64, push, m, held)?;
         self.enter(r, marker, &args, push, m, held)?;
         self.d.push(
             over,
@@ -2708,7 +3336,7 @@ impl Asm<'_> {
         )?;
         let rets = *self
             .rets
-            .get(&(r, ty))
+            .get(&(r, ty, None))
             .ok_or_else(|| invariant("a call's return type"))?;
         if let Some(value) = rets.value {
             let zero = zero_of(parts, ty, m)?;
@@ -2725,10 +3353,75 @@ impl Asm<'_> {
             self.replace.insert(x.raw(), phi);
             self.keep(parts, (x, phi), copy, cont, m, held)?;
         }
+        let switch = (rets.switch).ok_or_else(|| invariant("a recursion without a switch"))?;
         self.cases
-            .entry(rets.switch)
+            .entry(switch)
             .or_default()
             .push((number as u64, cont));
+        Ok(cont)
+    }
+
+    /// In `b`, go on in region `r`'s frame `next`, for its call `number`.
+    fn push(
+        &mut self,
+        parts: &mut ModuleParts,
+        (r, next): (usize, Value),
+        number: u64,
+        b: BlockId,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<(), Error> {
+        let w = self.w;
+        let depth = *self.depth.get(r).ok_or_else(|| invariant("region"))?;
+        let stack = *self.stack.get(r).ok_or_else(|| invariant("region"))?;
+        let at = self.field(parts, (r, stack, next), 0, b, m, held)?;
+        let id = int(parts, w.i32, number, m)?;
+        self.d
+            .push(b, w.void, InstKind::store(id, at, None), m, held)?;
+        self.d
+            .push(b, w.void, InstKind::store(next, depth, None), m, held)?;
+        Ok(())
+    }
+
+    /// The call `x`, whose result is of type `ty`, of a shared function (`marker`'s) with `args`,
+    /// in copy `copy` of region `r`, which `cur` ends at: its number stored, its branch, and its
+    /// continuation, which this returns. A function's calls are numbered from 0.
+    fn shared_call(
+        &mut self,
+        parts: &mut ModuleParts,
+        (x, ty): (InstId, TypeId),
+        (r, copy, cur): (usize, Option<(usize, FuncId)>, BlockId),
+        (marker, args): (Marker, &[Value]),
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<BlockId, Error> {
+        let Marker::Enter { member, .. } = marker else {
+            return Err(invariant("a shared call that enters no function"));
+        };
+        let rets = *(self.rets.get(&(r, ty, Some(member))))
+            .ok_or_else(|| invariant("a shared function without its return"))?;
+        let switch = (rets.switch).ok_or_else(|| invariant("a call of the entry's own body"))?;
+        let at = self.cases.get(&switch).map_or(0, Vec::len) as u64;
+        let w = self.w;
+        let depth = *self.depth.get(r).ok_or_else(|| invariant("region"))?;
+        let d = (self.d).push(cur, w.i32, InstKind::load(depth, None), m, held)?;
+        let kind = InstKind::bin(BinOp::Add, d, w.one);
+        let next = self.d.push(cur, w.i32, kind, m, held)?;
+        self.push(parts, (r, next), at, cur, m, held)?;
+        self.enter(r, marker, args, cur, m, held)?;
+        let cont = self.d.block(m, held)?;
+        self.seg += 1;
+        if let Some(value) = rets.value {
+            let phi = InstKind::Phi {
+                incoming: Box::new([(value, rets.pop)]),
+                fmf: FastMath::NONE,
+            };
+            let phi = self.d.push(cont, ty, phi, m, held)?;
+            self.replace.insert(x.raw(), phi);
+            self.keep(parts, (x, phi), copy, cont, m, held)?;
+        }
+        hold(m, held, std::mem::size_of::<(u64, BlockId)>() * 2)?;
+        self.cases.entry(switch).or_default().push((at, cont));
         Ok(cont)
     }
 
@@ -2762,26 +3455,23 @@ impl Asm<'_> {
             .get(r)
             .map(|g| g.root)
             .ok_or_else(|| invariant("region"))?;
+        let own = self.rec.sharing(r);
         let depth = *self.depth.get(r).ok_or_else(|| invariant("region"))?;
-        self.d.push(
-            cur,
-            self.w.void,
-            InstKind::store(self.w.zero, depth, None),
-            m,
-            held,
-        )?;
+        let store = InstKind::store(self.w.zero, depth, None);
+        self.d.push(cur, self.w.void, store, m, held)?;
         self.enter(r, root, &args, cur, m, held)?;
         let cont = self.d.block(m, held)?;
         let rets = *self
             .rets
-            .get(&(r, ty))
+            .get(&(r, ty, own))
             .ok_or_else(|| invariant("a root's return type"))?;
         if let Some(value) = rets.value {
+            let exit = (rets.exit).ok_or_else(|| invariant("a root without its way out"))?;
             let phi = self.d.push(
                 cont,
                 ty,
                 InstKind::Phi {
-                    incoming: Box::new([(value, rets.exit)]),
+                    incoming: Box::new([(value, exit)]),
                     fmf: FastMath::NONE,
                 },
                 m,
@@ -2795,7 +3485,12 @@ impl Asm<'_> {
     }
 
     /// Fill what the blocks left open, and lay the draft out as a body.
-    fn finish(self, m: &mut Meter, held: &mut usize) -> Result<Body, Error> {
+    fn finish(
+        self,
+        parts: &mut ModuleParts,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Body, Error> {
         let Asm {
             body,
             w,
@@ -2803,6 +3498,9 @@ impl Asm<'_> {
             replace,
             tail,
             rets,
+            returning,
+            gates,
+            param_phis,
             params,
             returns,
             cases,
@@ -2810,7 +3508,10 @@ impl Asm<'_> {
             ..
         } = self;
         // Each return type's exit: to the root's continuation for the root's type.
-        for (&(r, ty), rets) in &rets {
+        for (&(r, ty, _), rets) in &rets {
+            let Some(exit) = rets.exit else {
+                continue;
+            };
             let kind = match roots.get(&r) {
                 Some(&(cont, root_ty)) if root_ty == ty => InstKind::Br {
                     dest: cont,
@@ -2818,9 +3519,27 @@ impl Asm<'_> {
                 },
                 _ => InstKind::Unreachable,
             };
-            d.push(rets.exit, w.void, kind, m, held)?;
+            d.push(exit, w.void, kind, m, held)?;
         }
         for (switch, list) in cases {
+            if let Some(&(ret, unreach)) = returning.get(&switch) {
+                let ways: Vec<BlockId> = list.iter().map(|&(_, cont)| cont).collect();
+                let v = Value::Inst(InstId::new(switch));
+                let from = d.choose(parts, w, (ret, v, unreach), &ways, m, held)?;
+                // A continuation's PHI of the answer names the block that leads to it.
+                for (cont, from) in ways.into_iter().zip(from) {
+                    let first = d.blocks.get(cont.index()).and_then(|b| b.first()).copied();
+                    if let Some(InstKind::Phi { incoming, .. }) = first
+                        .and_then(|i| d.insts.get_mut(i as usize))
+                        .map(|i| &mut i.kind)
+                    {
+                        for (_, b) in incoming.iter_mut() {
+                            *b = from;
+                        }
+                    }
+                }
+                continue;
+            }
             if let Some(InstKind::Switch { cases, .. }) =
                 d.insts.get_mut(switch as usize).map(|i| &mut i.kind)
             {
@@ -2834,12 +3553,41 @@ impl Asm<'_> {
                 *incoming = list.into_boxed_slice();
             }
         }
+        for gate in gates.into_values() {
+            let from = |v: &dyn Fn(usize) -> Value| -> Box<[(Value, BlockId)]> {
+                (gate.ways.iter().enumerate())
+                    .map(|(way, &(head, _))| (v(way), head))
+                    .collect()
+            };
+            let mut set = |phi: u32, edges: Box<[(Value, BlockId)]>, m: &mut Meter| {
+                hold(
+                    m,
+                    held,
+                    edges.len() * std::mem::size_of::<(Value, BlockId)>(),
+                )?;
+                if let Some(InstKind::Phi { incoming, .. }) =
+                    d.insts.get_mut(phi as usize).map(|i| &mut i.kind)
+                {
+                    *incoming = edges;
+                }
+                d.place(gate.block, phi, m, held)
+            };
+            let number = |way: usize| *gate.numbers.get(way).unwrap_or(&w.zero);
+            set(gate.to, from(&number), m)?;
+            for &(phi, own, value, zero) in &gate.params {
+                let taken = |way: usize| if way == own { value } else { zero };
+                set(phi, from(&taken), m)?;
+            }
+            let ways: Vec<BlockId> = gate.ways.iter().map(|w| w.1).collect();
+            let to = Value::Inst(InstId::new(gate.to));
+            d.choose(parts, w, (gate.block, to, gate.unreach), &ways, m, held)?;
+        }
         for (param, list) in params {
-            let Some(&Value::Inst(phi)) = replace.get(&param.raw()) else {
+            let Some(&phi) = param_phis.get(&param) else {
                 return Err(invariant("a parameter without a PHI"));
             };
             if let Some(InstKind::Phi { incoming, .. }) =
-                d.insts.get_mut(phi.index()).map(|i| &mut i.kind)
+                d.insts.get_mut(phi as usize).map(|i| &mut i.kind)
             {
                 *incoming = list.into_boxed_slice();
             }

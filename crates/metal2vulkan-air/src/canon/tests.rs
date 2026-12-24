@@ -38,6 +38,7 @@ mod opencl;
 mod private_memory;
 mod private_reach;
 mod sampler_tables;
+mod shared_calls;
 mod static_divisions;
 mod static_vectors;
 mod table_copies;
@@ -1066,7 +1067,10 @@ fn the_inline_cap_is_hit_before_the_body_is_built() {
     f.ret(None);
     let k = f.finish();
     let module = m.finish().unwrap();
-    let abi = abi(vec![kernel(k, Vec::new())], Vec::new());
+    // A kernel keeps its functions as one body each instead; no other stage does.
+    let mut entry = kernel(k, Vec::new());
+    entry.stage = Stage::Vertex { patch: None };
+    let abi = abi(vec![entry], Vec::new());
     let mut meter = meter();
     let err = specialize(module, &abi, &request(&[]), &mut meter).unwrap_err();
     assert_eq!(err, Error::LimitExceeded(Limit::InlinedInstructions));
