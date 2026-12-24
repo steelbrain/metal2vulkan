@@ -22,167 +22,25 @@ use std::collections::HashMap;
 
 use crate::budget::Meter;
 use crate::error::{DiagName, Error};
-use crate::graph::{Cfg, Graph};
+use crate::graph::Cfg;
 use crate::ir::{Arena, BlockId, Body, Callee, Const, ConstId, ConstTable, Constant, FuncId};
 use crate::ir::{Function, GlobalId, Idx, InstId, InstKind, ModuleParts, Type, TypeId, Value};
 
 use super::erase;
 use super::fold::Folder;
-use super::link::{Candidate, Stubs};
+use super::recursion::Calls;
 use super::rewrite::{filled, hold, invariant, rebuilt, scoped, BodyEdit};
 use super::sccp::{self, Demand, FcState, Lat, Returns};
 
-/// The functions' direct calls, and the entry and every function whose address is taken as the
-/// calls of a node of their own, the last.
-struct Calls {
-    /// Per node, then one past the last: its first callee in `to`.
-    start: Vec<u32>,
-    to: Vec<FuncId>,
-}
-
-impl Calls {
-    /// The calls of `parts`, one of a stub being one of what the stub calls, and the roots:
-    /// `roots`, and each function a pointer may name, in an operand or a global's initializer.
-    fn of(
-        parts: &ModuleParts,
-        stubs: &Stubs,
-        roots: Vec<FuncId>,
-        m: &mut Meter,
-        held: &mut usize,
-    ) -> Result<Calls, Error> {
-        let mut calls = Calls {
-            start: Vec::new(),
-            to: Vec::new(),
-        };
-        let mut named = Named::new(parts, m, held)?;
-        named.funcs = roots;
-        for g in parts.globals.values() {
-            m.tick(1)?;
-            g.init.iter().for_each(|&c| named.name(c));
-        }
-        m.reserve(&mut calls.start, parts.funcs.len() + 2)?;
-        for f in parts.funcs.values() {
-            calls.start.push(ids(calls.to.len())?);
-            for inst in f.body.iter().flat_map(|b| b.insts.values()) {
-                m.tick(1)?;
-                inst.kind.for_each_value(|v| {
-                    if let Value::Const(c) = v {
-                        named.name(c);
-                    }
-                });
-                if let Some((g, _)) = callee(stubs, &inst.kind) {
-                    m.grow(&mut calls.to, 1)?;
-                    calls.to.push(g);
-                }
-            }
-        }
-        calls.start.push(ids(calls.to.len())?);
-        named.read(parts, stubs, m)?;
-        named.charge(m, held)?;
-        let roots = named.funcs;
-        m.grow(&mut calls.to, roots.len())?;
-        calls.to.extend(roots);
-        calls.start.push(ids(calls.to.len())?);
-        *held += calls.start.capacity() * std::mem::size_of::<u32>()
-            + calls.to.capacity() * std::mem::size_of::<FuncId>();
-        Ok(calls)
+/// The function `kind` calls directly.
+fn callee(kind: &InstKind) -> Option<FuncId> {
+    match kind {
+        InstKind::Call(call) => match call.callee {
+            Callee::Direct(f) => Some(f),
+            _ => None,
+        },
+        _ => None,
     }
-
-    /// The entry and every function whose address is taken.
-    fn roots(&self) -> impl Iterator<Item = FuncId> + '_ {
-        let roots = self.successors(self.entry());
-        roots.filter_map(|n| FuncId::from_index(n as usize))
-    }
-}
-
-/// The functions constants name.
-pub(super) struct Named {
-    /// Per constant: whether it was named.
-    seen: Vec<bool>,
-    /// The named constants not read yet.
-    work: Vec<ConstId>,
-    /// The functions the constants read so far hold the address of: of a stub's or a
-    /// dynamic-library import's, what a call to it calls ([`Stubs::target`]).
-    pub funcs: Vec<FuncId>,
-}
-
-impl Named {
-    pub fn new(parts: &ModuleParts, m: &mut Meter, held: &mut usize) -> Result<Named, Error> {
-        Ok(Named {
-            seen: filled(m, held, parts.consts.len(), false)?,
-            work: Vec::new(),
-            funcs: Vec::new(),
-        })
-    }
-
-    /// Name constant `c`: read once, however often it is named.
-    pub fn name(&mut self, c: ConstId) {
-        if let Some(slot) = self.seen.get_mut(c.index()).filter(|s| !**s) {
-            *slot = true;
-            self.work.push(c);
-        }
-    }
-
-    /// Read the constants named since the last read, with their elements and operands: each
-    /// function one holds the address of joins `funcs`.
-    pub fn read(&mut self, parts: &ModuleParts, stubs: &Stubs, m: &mut Meter) -> Result<(), Error> {
-        while let Some(c) = self.work.pop() {
-            m.tick(1)?;
-            let Some(k) = parts.consts.get(c) else {
-                return Err(invariant("constant out of range"));
-            };
-            if let Const::FuncAddr(f) = k.value {
-                self.funcs.push(stubs.target(f));
-            }
-            k.value.children().iter().for_each(|&c| self.name(c));
-        }
-        Ok(())
-    }
-
-    /// Charge what the lists take: each constant is listed once at most, each function by one
-    /// constant.
-    pub fn charge(&self, m: &mut Meter, held: &mut usize) -> Result<(), Error> {
-        hold(
-            m,
-            held,
-            self.work.capacity() * std::mem::size_of::<ConstId>()
-                + self.funcs.capacity() * std::mem::size_of::<FuncId>(),
-        )
-    }
-}
-
-impl Graph for Calls {
-    type Node = u32;
-
-    fn node_count(&self) -> usize {
-        self.start.len().saturating_sub(1)
-    }
-
-    fn entry(&self) -> u32 {
-        u32::try_from(self.start.len().saturating_sub(2)).unwrap_or(u32::MAX)
-    }
-
-    fn successors(&self, node: u32) -> impl Iterator<Item = u32> + '_ {
-        let at = |n: u32| self.start.get(n as usize).copied().unwrap_or(0) as usize;
-        let to = self.to.get(at(node)..at(node.saturating_add(1)));
-        to.unwrap_or(&[]).iter().map(|f| f.raw())
-    }
-}
-
-fn ids(n: usize) -> Result<u32, Error> {
-    u32::try_from(n).map_err(|_| invariant("ids"))
-}
-
-/// The function `kind` calls directly, and whether as named: a stub's is what the stub calls.
-fn callee(stubs: &Stubs, kind: &InstKind) -> Option<(FuncId, bool)> {
-    let InstKind::Call(call) = kind else {
-        return None;
-    };
-    let Callee::Direct(f) = call.callee else {
-        return None;
-    };
-    let g = stubs.target(f);
-    Some((g, g == f))
 }
 
 /// What the live calls found so far say of the functions they call.
@@ -219,14 +77,14 @@ impl Found {
     }
 }
 
-/// Cut the code no run of the bound constants takes from each function the entry `func` can
-/// reach: through a direct call the cut leaves, or, as any call through a pointer may, through a
-/// linked function's word (`candidates`) or its address, which leaves its parameters varying.
-/// `fcs` is what is known of the function constants, `name` the entry's; a function cut is erased
-/// by `emap` too. Returns, per function, whether the entry can reach it, charged to `held`.
+/// Cut the code no run of the bound constants takes from each function the entry can reach
+/// (`calls`): through a direct call the cut leaves, or through a pointer, which leaves its
+/// parameters varying. `fcs` is what is known of the function constants, `name` the entry's; a
+/// function cut is erased by `emap` too. Returns, per function, whether the entry can reach it,
+/// charged to `held`.
 pub(super) fn narrow(
     parts: &mut ModuleParts,
-    (func, candidates, stubs): (FuncId, &[Candidate], &Stubs),
+    calls: &Calls,
     (fcs, name): (&HashMap<GlobalId, FcState>, &DiagName),
     emap: &[ConstId],
     m: &mut Meter,
@@ -240,32 +98,31 @@ pub(super) fn narrow(
             copies: filled(m, scratch, count, 0)?,
             args: filled(m, scratch, count, Vec::new())?,
         };
-        let mut roots = vec![func];
-        roots.extend(candidates.iter().filter_map(|c| c.def.as_ref().ok()));
-        let calls = Calls::of(parts, stubs, roots, m, scratch)?;
-        let order = Cfg::build(&calls, m)?;
+        for &f in &calls.roots {
+            m.tick(1)?;
+            found.call(f, Vec::new(), 1);
+        }
+        if calls.edges.iter().all(Vec::is_empty) {
+            // Inlining copies nothing: SCCP over the entry alone decides as much.
+            return Ok(found);
+        }
+        let order = Cfg::build(calls, m)?;
         *scratch += order.ledger_bytes();
+        let func = |n: u32| calls.funcs.get(n as usize).copied();
         // Callers come first, but where a call closes a cycle, which inlining refuses: what such a
         // caller passes says nothing.
         let calling = |n: &u32| order.successors(*n).any(|to| order.is_retreating(*n, to));
         let cyclic = order.rpo().filter(calling);
-        let cyclic = cyclic.flat_map(|n| order.successors(n));
-        let cyclic = cyclic.filter_map(|n| FuncId::from_index(n as usize));
-        for f in cyclic.chain(calls.roots()) {
+        for f in cyclic.flat_map(|n| order.successors(n)).filter_map(func) {
             m.tick(1)?;
             found.call(f, Vec::new(), 1);
-        }
-        let called = |n: u32| n != calls.entry() && order.successors(n).len() > 0;
-        if !order.rpo().any(called) {
-            // Inlining copies nothing: SCCP over the entry alone decides as much.
-            return Ok(found);
         }
         let ty = parts.types.intern(Type::Int(1), m)?;
         let value = Const::Undef;
         let undef = parts.consts.intern(Constant { ty, value }, m)?;
         let mut returns = Returns::default();
         let taint = sccp::undefined_constants(&parts.consts, fcs, m, scratch)?;
-        for f in order.rpo().filter_map(|n| FuncId::from_index(n as usize)) {
+        for f in order.rpo().filter_map(func) {
             m.tick(1)?;
             let Some(body) = parts.funcs.get(f).and_then(|f| f.body.as_deref()) else {
                 continue;
@@ -292,8 +149,8 @@ pub(super) fn narrow(
                 };
                 let ours = (body, args.as_slice());
                 let demand = Demand::new(ours, &parts.funcs, &taint, &mut returns, m, held)?;
-                match run.follow(demand, &mut cx, (stubs, &mut found), m, held)? {
-                    true if run.pays((&parts.funcs, stubs), m)? => {
+                match run.follow(demand, &mut cx, &mut found, m, held)? {
+                    true if run.pays(&parts.funcs, m)? => {
                         let params = match parts.funcs.get(f).map(|f| parts.types.get(f.ty)) {
                             Some(Some(Type::Function { params, .. })) => &**params,
                             _ => &[],
@@ -368,7 +225,7 @@ impl Run<'_> {
         &mut self,
         mut demand: Demand<'_>,
         cx: &mut sccp::Context<'_>,
-        (stubs, found): (&Stubs, &mut Found),
+        found: &mut Found,
         m: &mut Meter,
         held: &mut usize,
     ) -> Result<bool, Error> {
@@ -383,11 +240,11 @@ impl Run<'_> {
             }
             for (_, inst) in body.block_insts(b) {
                 m.tick(1)?;
-                let Some((g, named)) = callee(stubs, &inst.kind) else {
+                let Some(g) = callee(&inst.kind) else {
                     continue;
                 };
                 let mut args = Vec::new();
-                if let (InstKind::Call(call), true) = (&inst.kind, named) {
+                if let InstKind::Call(call) = &inst.kind {
                     m.reserve(&mut args, call.args.len())?;
                     *held += call.args.len() * std::mem::size_of::<Lat>();
                     for &v in &call.args {
@@ -411,7 +268,7 @@ impl Run<'_> {
                 if self.order.is_retreating(b, to) {
                     for inst in body.insts.values() {
                         m.tick(1)?;
-                        if let Some((g, _)) = callee(stubs, &inst.kind) {
+                        if let Some(g) = callee(&inst.kind) {
                             found.call(g, Vec::new(), self.copies);
                         }
                     }
@@ -428,11 +285,7 @@ impl Run<'_> {
     /// Whether cutting the function saves more than it costs, the function's rebuild: the dead
     /// blocks call a function inlining would copy, or their copies hold as many instructions as
     /// the live ones do.
-    fn pays(
-        &self,
-        (funcs, stubs): (&Arena<FuncId, Function>, &Stubs),
-        m: &mut Meter,
-    ) -> Result<bool, Error> {
+    fn pays(&self, funcs: &Arena<FuncId, Function>, m: &mut Meter) -> Result<bool, Error> {
         let (mut dead, mut live) = (0usize, 0usize);
         for (b, block) in self.body.blocks.iter() {
             m.tick(1)?;
@@ -443,7 +296,7 @@ impl Run<'_> {
             dead = dead.saturating_add(block.len());
             for (_, inst) in self.body.block_insts(b) {
                 m.tick(1)?;
-                let g = callee(stubs, &inst.kind).and_then(|(g, _)| funcs.get(g));
+                let g = callee(&inst.kind).and_then(|g| funcs.get(g));
                 if g.is_some_and(|g| g.body.is_some()) {
                     return Ok(true);
                 }

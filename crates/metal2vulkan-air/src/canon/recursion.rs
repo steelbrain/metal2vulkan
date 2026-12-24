@@ -100,7 +100,6 @@ use crate::graph::{Graph, Sccs};
 use super::devirt::{constant_target, declare, FunctionWords};
 use super::inline;
 use super::link::{Candidate, Stubs};
-use super::live::Named;
 use super::rewrite::{filled, hold, invariant, retarget, scoped};
 
 /// The frames of a stack at `maxCallStackDepth` `k`, the activations it holds: Metal's stack, `k`
@@ -210,14 +209,35 @@ struct Region {
 }
 
 /// The call graph of the defined functions the entry reaches.
-struct CallGraph {
-    funcs: Vec<FuncId>,
+pub(super) struct Calls {
+    /// Each node's function: the entry's is the first.
+    pub funcs: Vec<FuncId>,
     /// Per node, its callees.
-    edges: Vec<Vec<u32>>,
-    entry: u32,
+    pub edges: Vec<Vec<u32>>,
+    /// The entry and the nodes' functions a call through a pointer may call: what calls one of
+    /// these passes is not known.
+    pub roots: Vec<FuncId>,
 }
 
-impl Graph for CallGraph {
+impl Calls {
+    /// The bytes the lists hold.
+    fn bytes(&self) -> usize {
+        let edges = self
+            .edges
+            .iter()
+            .map(|e| e.capacity() * std::mem::size_of::<u32>());
+        (self.funcs.capacity() + self.roots.capacity()) * std::mem::size_of::<FuncId>()
+            + self.edges.capacity() * std::mem::size_of::<Vec<u32>>()
+            + edges.sum::<usize>()
+    }
+
+    /// Free the graph [`prepare`] charged.
+    pub fn release(self, m: &mut Meter) {
+        m.release(self.bytes());
+    }
+}
+
+impl Graph for Calls {
     type Node = u32;
 
     fn node_count(&self) -> usize {
@@ -225,7 +245,7 @@ impl Graph for CallGraph {
     }
 
     fn entry(&self) -> u32 {
-        self.entry
+        0
     }
 
     fn successors(&self, node: u32) -> impl Iterator<Item = u32> + '_ {
@@ -235,7 +255,7 @@ impl Graph for CallGraph {
 
 /// A call graph with the calls among `nodes` alone.
 struct Among<'a> {
-    g: &'a CallGraph,
+    g: &'a Calls,
     nodes: &'a BTreeSet<u32>,
 }
 
@@ -247,7 +267,7 @@ impl Graph for Among<'_> {
     }
 
     fn entry(&self) -> u32 {
-        self.g.entry
+        self.g.entry()
     }
 
     fn successors(&self, node: u32) -> impl Iterator<Item = u32> + '_ {
@@ -274,9 +294,65 @@ fn signature(parts: &ModuleParts, ty: TypeId) -> Result<(TypeId, Vec<TypeId>), E
     }
 }
 
+/// The functions constants name.
+struct Named {
+    /// Per constant: whether it was named.
+    seen: Vec<bool>,
+    /// The named constants not read yet.
+    work: Vec<ConstId>,
+    /// The functions the constants read so far hold the address of: of a stub's or a
+    /// dynamic-library import's, what a call to it calls ([`Stubs::target`]).
+    funcs: Vec<FuncId>,
+}
+
+impl Named {
+    fn new(parts: &ModuleParts, m: &mut Meter, held: &mut usize) -> Result<Named, Error> {
+        Ok(Named {
+            seen: filled(m, held, parts.consts.len(), false)?,
+            work: Vec::new(),
+            funcs: Vec::new(),
+        })
+    }
+
+    /// Name constant `c`: read once, however often it is named.
+    fn name(&mut self, c: ConstId) {
+        if let Some(slot) = self.seen.get_mut(c.index()).filter(|s| !**s) {
+            *slot = true;
+            self.work.push(c);
+        }
+    }
+
+    /// Read the constants named since the last read, with their elements and operands: each
+    /// function one holds the address of joins `funcs`.
+    fn read(&mut self, parts: &ModuleParts, stubs: &Stubs, m: &mut Meter) -> Result<(), Error> {
+        while let Some(c) = self.work.pop() {
+            m.tick(1)?;
+            let Some(k) = parts.consts.get(c) else {
+                return Err(invariant("constant out of range"));
+            };
+            if let Const::FuncAddr(f) = k.value {
+                self.funcs.push(stubs.target(f));
+            }
+            k.value.children().iter().for_each(|&c| self.name(c));
+        }
+        Ok(())
+    }
+
+    /// Charge what the lists take: each constant is listed once at most, each function by one
+    /// constant.
+    fn charge(&self, m: &mut Meter, held: &mut usize) -> Result<(), Error> {
+        hold(
+            m,
+            held,
+            self.work.capacity() * std::mem::size_of::<ConstId>()
+                + self.funcs.capacity() * std::mem::size_of::<FuncId>(),
+        )
+    }
+}
+
 /// The node of defined function `h` in `g`, made when it has none (`node` holds each function's).
 fn graph_node(
-    g: &mut CallGraph,
+    g: &mut Calls,
     node: &mut [Option<u32>],
     h: FuncId,
     m: &mut Meter,
@@ -303,6 +379,9 @@ pub(super) struct Prepared {
     pub recursion: Option<Recursion>,
     /// The word each function a call through a pointer may call is carried as.
     pub words: FunctionWords,
+    /// The call graph, charged to the ledger: `None` where a recursive part's calls were changed
+    /// to its markers.
+    pub calls: Option<Calls>,
 }
 
 /// Find the recursive parts of the call graph `entry` reaches and make their markers (step 1 of
@@ -349,10 +428,10 @@ fn prepare_in(
     // (`taken`), so such a function is a node once a call of its type is, and its edges are
     // added once every body is read.
     let mut node: Vec<Option<u32>> = filled(m, held, parts.funcs.len(), None)?;
-    let mut g = CallGraph {
+    let mut g = Calls {
         funcs: vec![entry],
         edges: vec![Vec::new()],
-        entry: 0,
+        roots: vec![entry],
     };
     if let Some(slot) = node.get_mut(entry.index()) {
         *slot = Some(0);
@@ -364,6 +443,8 @@ fn prepare_in(
     let mut taken_stubs: BTreeSet<FuncId> = BTreeSet::new();
     let mut indirect: BTreeSet<TypeId> = BTreeSet::new();
     let mut through: Vec<(u32, TypeId)> = Vec::new();
+    // The functions called through their constant address.
+    let mut pointed: BTreeSet<FuncId> = BTreeSet::new();
     // The functions whose address a body takes as a value (a call's callee is no value).
     let mut named = Named::new(parts, m, held)?;
     let mut next = 0usize;
@@ -400,7 +481,12 @@ fn prepare_in(
                 }
                 Callee::Indirect { callee, fn_ty } => {
                     match constant_target(parts, stubs, callee, fn_ty) {
-                        Some(h) => out.push(h),
+                        Some(h) => {
+                            if pointed.insert(h) {
+                                hold(m, held, std::mem::size_of::<FuncId>() * 2)?;
+                            }
+                            out.push(h);
+                        }
                         None => {
                             for &(_, h) in held_by.get(&fn_ty).into_iter().flatten() {
                                 out.push(h);
@@ -489,9 +575,15 @@ fn prepare_in(
     if comps.is_empty() {
         // Metal reserves the linked functions' frames whether or not they recurse.
         metal_stack(k, others)?;
+        pointed.extend(taken_any);
+        pointed.extend(held_by.values().flatten().map(|&(_, f)| f));
+        let called = (g.funcs.iter().skip(1)).filter(|f| pointed.contains(f));
+        g.roots.extend(called);
+        m.charge(g.bytes())?;
         return Ok(Prepared {
             recursion: None,
             words,
+            calls: Some(g),
         });
     }
     let mut r = Recursion {
@@ -566,6 +658,7 @@ fn prepare_in(
     Ok(Prepared {
         recursion: Some(r),
         words,
+        calls: None,
     })
 }
 
@@ -583,7 +676,7 @@ struct Reached<'a> {
 /// into them ([`folds`]). A component's words are its members' that have one ([`FunctionWords`]:
 /// a table can hold it, or its address is taken), by type.
 fn components(
-    g: &CallGraph,
+    g: &Calls,
     sccs: &Sccs<u32>,
     (words, parts): (&FunctionWords, &ModuleParts),
     reached: &Reached<'_>,
@@ -594,7 +687,7 @@ fn components(
     let mut folding = Vec::new();
     for c in 0..u32::try_from(sccs.len()).map_err(|_| invariant("components"))? {
         m.tick(1)?;
-        if !sccs.is_cyclic(c) || sccs.members(c).any(|n| n == g.entry) {
+        if !sccs.is_cyclic(c) || sccs.members(c).any(|n| n == g.entry()) {
             continue;
         }
         let nodes: BTreeSet<u32> = sccs.members(c).collect();
@@ -642,7 +735,7 @@ fn components(
 /// is not visible into its caller (`apply` into the `prec` that passes its own address to it), so a
 /// recursion through one has the linked functions' frames alone.
 fn folds(
-    g: &CallGraph,
+    g: &Calls,
     nodes: &BTreeSet<u32>,
     reached: &Reached<'_>,
     m: &mut Meter,

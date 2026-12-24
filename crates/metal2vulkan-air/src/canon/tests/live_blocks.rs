@@ -365,10 +365,11 @@ fn solved(seed: u64, narrowed: bool) -> (Solved, Vec<Option<BTreeSet<u64>>>) {
     let name = DiagName::new("k");
     let emap = erase::erase_consts(&mut parts.consts, m).unwrap();
     if narrowed {
-        let stubs = Stubs::default();
+        let what = (&[][..], 1);
+        let prepared = recursion::prepare(&mut parts, &Stubs::default(), k, what, 1, m);
+        let calls = prepared.unwrap().calls.unwrap();
         let mut held = 0;
-        let what = (k, &[][..], &stubs);
-        let reached = live::narrow(&mut parts, what, (&fcs, &name), &emap, m, &mut held);
+        let reached = live::narrow(&mut parts, &calls, (&fcs, &name), &emap, m, &mut held);
         erase_functions(&mut parts, Some(&reached.unwrap()), &emap, m).unwrap();
     } else {
         erase_functions(&mut parts, None, &emap, m).unwrap();

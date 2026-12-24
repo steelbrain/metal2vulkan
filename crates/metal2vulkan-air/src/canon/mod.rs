@@ -512,6 +512,7 @@ pub fn specialize_dynamic(
     let recursion::Prepared {
         mut recursion,
         words,
+        calls,
     } = recursion::prepare(
         &mut parts,
         &stubs,
@@ -541,19 +542,22 @@ pub fn specialize_dynamic(
     // functions left are what inlining takes, and only they are erased. A recursive part's calls
     // are already recorded, so its bodies stay whole.
     scoped(m, |m, held| {
-        let reached = match &recursion {
-            None => Some(live::narrow(
+        let reached = match &calls {
+            Some(calls) => Some(live::narrow(
                 &mut parts,
-                (func, &candidates, &stubs),
+                calls,
                 (&fcs, &name),
                 &emap,
                 m,
                 held,
             )?),
-            Some(_) => None,
+            None => None,
         };
         erase_functions(&mut parts, reached.as_deref(), &emap, m)
     })?;
+    if let Some(calls) = calls {
+        calls.release(m);
+    }
     let body = inlined_entry(&mut parts, func, &emap, m);
     // Devirtualization: calls through constant function addresses and visible-function tables
     // become direct calls, which inlining then takes, until none is made.
