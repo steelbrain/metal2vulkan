@@ -706,7 +706,6 @@ mod on_device {
                 test.depth_write_enabled = true;
                 let test = device.new_depth_stencil_state(&test);
                 let ok = |r: Result<(), Error>| r.unwrap_or_else(|e| panic!("{what}: {e}"));
-                let interrupts = || device.counters().metrics().rendering_interrupts;
                 let render = |interrupted: bool| {
                     let resolved = color(&device, 1);
                     let mut p = pass(&color(&device, 4), None);
@@ -722,7 +721,7 @@ mod on_device {
                     } else {
                         p.sample_positions = positions.to_vec();
                     }
-                    let before = interrupts();
+                    let before = device.counters().metrics().rendering_interrupts;
                     let command_buffer = queue.command_buffer().expect("a command buffer");
                     let mut e = (command_buffer.render_command_encoder(&p))
                         .unwrap_or_else(|error| panic!("{what}: {error}"));
@@ -772,7 +771,8 @@ mod on_device {
                     barrier(&mut e);
                     draw(&mut e, 6);
                     e.end_encoding();
-                    let interrupted = interrupts() - before;
+                    let interrupts = command_buffer.metrics_for_test().rendering_interrupts;
+                    let interrupted = interrupts - before;
                     ran(&what, &command_buffer);
                     (texels(&resolved), interrupted)
                 };

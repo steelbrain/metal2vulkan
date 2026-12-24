@@ -424,8 +424,8 @@ pub(crate) struct Building {
     /// The last index buffer kept, by its object's address, which the recording keeps, and the
     /// segment it was noted for ([`Building::keep_index`]).
     index_kept: Option<(usize, usize)>,
-    /// What the encoders counted since the last one ended, added to the device's counters as each
-    /// ends ([`CommandBuffer::close_encoder`]).
+    /// What the recording counted, added to the device's counters once, as it commits or drops, so
+    /// that neither a command nor an encoder's end writes a counter the device's threads share.
     tally: Tally,
     /// The drawables acquired by [`CommandBuffer::acquire_drawable`], each with whether it came
     /// from a committed present (`from_present`) and its acquisition generation, for rollback if
@@ -1027,11 +1027,8 @@ impl CommandBuffer {
         Ok(building)
     }
 
-    /// Gives back what an encoder recorded into, adding what it counted to the device's counters:
-    /// once an encoder, so that no command it recorded wrote a counter the device's threads share.
-    /// It presents the drawables presented meanwhile.
+    /// Gives back what an encoder recorded into. It presents the drawables presented meanwhile.
     pub(crate) fn close_encoder(&self, mut building: Box<Building>) {
-        (building.device.core().counters).add(&mut building.tally);
         let mut state = self.state();
         if !state.presents.is_empty() {
             for presented in state.presents.drain(..) {
@@ -1852,6 +1849,18 @@ impl CommandBuffer {
             }
             Ok(())
         })
+    }
+
+    /// For the device tests: the device's metrics with what this command buffer counted so far
+    /// among them, which otherwise joins them as it commits.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn metrics_for_test(&self) -> crate::Metrics {
+        self.building(|building| {
+            let counters = &building.device.core().counters;
+            counters.add(&mut building.tally);
+            Ok(counters.metrics())
+        })
+        .expect("a command buffer that records")
     }
 
     /// For the device tests: whether it holds Shared memory's coherence state as it records
@@ -3172,12 +3181,12 @@ impl Building {
         }
     }
 
-    /// Counts one more of `metric`, added to the device's counters once the encoder ends.
+    /// Counts one more of `metric`, added to the device's counters once the command buffer commits.
     pub(crate) fn count(&mut self, metric: Metric) {
         self.tally.count(metric);
     }
 
-    /// Counts `n` more of `metric`, added to the device's counters once the encoder ends.
+    /// Counts `n` more of `metric`, added to the device's counters once the command buffer commits.
     pub(crate) fn count_by(&mut self, metric: Metric, n: u64) {
         self.tally.count_by(metric, n);
     }
@@ -4219,6 +4228,7 @@ impl Drop for CbInner {
             stamps,
             acquires,
             presents,
+            mut tally,
             ..
         }) = state.building.take().map(|building| *building)
         {
@@ -4232,6 +4242,7 @@ impl Drop for CbInner {
                 drawable.unacquire(*from_present, *generation);
             }
             let core = device.core();
+            core.counters.add(&mut tally);
             gpu.clear().give_back(core);
             if let Some(pair) = stamps {
                 core.stamps.give_back(pair);

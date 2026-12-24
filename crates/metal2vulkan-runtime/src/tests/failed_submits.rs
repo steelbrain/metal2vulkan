@@ -523,7 +523,8 @@ fn a_heap_texture_the_failed_command_buffer_moved_in_place_is_moved_for_its_next
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         blit.end_encoding();
         assert_eq!(failed.alias_checks_for_test(), [0], "{name}: no check");
-        assert_eq!(moves() - start, 1, "{name}: T's move in place");
+        let in_place = failed.metrics_for_test().heap_moves - start;
+        assert_eq!(in_place, 1, "{name}: T's move in place");
         device.core().stands.fail_submits.store(2, Relaxed);
         assert_eq!(
             run(name, &failed),

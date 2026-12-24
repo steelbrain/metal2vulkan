@@ -2435,12 +2435,12 @@ entry:
         });
     }
 
-    /// What an encoder's commands count reaches the device's counters once, at the encoder's
-    /// end: 2,000 dispatches that each read the one before's writes move none of them while the
-    /// encoder is open, and its end adds the pass, the 1,999 barriers between them, the push and
-    /// the 1,999 pushes held.
+    /// What an encoder's commands count reaches the device's counters once, with its command
+    /// buffer: 2,000 dispatches that each read the one before's writes and the encoder's end move
+    /// none of them, and what the command buffer adds holds the pass, the 1,999 barriers between
+    /// them, the push and the 1,999 pushes held.
     #[test]
-    fn every_device_counts_an_encoders_dispatches_at_its_end() {
+    fn every_device_counts_an_encoders_dispatches_once() {
         each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let state = step(&device);
@@ -2470,7 +2470,12 @@ entry:
                 "{name}: passes, barriers, pushes, pushes held and ring writes while it is open"
             );
             encoder.end_encoding();
-            let ended = counters.metrics();
+            assert_eq!(
+                counted(&counters.metrics()),
+                counted(&before),
+                "{name}: the same once it ended"
+            );
+            let ended = command_buffer.metrics_for_test();
             assert_eq!(
                 (
                     ended.passes - before.passes,
@@ -2479,13 +2484,13 @@ entry:
                     ended.pushes_held - before.pushes_held,
                 ),
                 (1, count - 1, 1, count - 1),
-                "{name}: passes, barriers, pushes and pushes held at its end"
+                "{name}: passes, barriers, pushes and pushes held of the encoder"
             );
             run(name, &command_buffer);
             let chained = |start: u32| (0..count).fold(start, |x, _| x.wrapping_mul(2) + 1);
             let expected: Vec<u32> = (0..WORDS as u32).map(chained).collect();
             assert_eq!(words(&x), expected, "{name}");
-            println!("{name}: 2,000 dispatches counted once, at the encoder's end");
+            println!("{name}: 2,000 dispatches counted once");
         });
     }
 

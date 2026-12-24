@@ -62,6 +62,11 @@ mod on_device {
         device.counters().metrics().heap_moves
     }
 
+    /// [`moves`] with those `command_buffer`, still open, recorded.
+    fn moves_with(command_buffer: &CommandBuffer) -> u64 {
+        command_buffer.metrics_for_test().heap_moves
+    }
+
     /// A Private block and a heap over all of it.
     fn heap(name: &str, device: &Device) -> (Block, HeapRange) {
         let len = MemoryClass::Private.block_len();
@@ -139,7 +144,8 @@ mod on_device {
             write(name, &b, &kernels, &q, &inputs[1]);
             assert_eq!(a.alias_checks_for_test(), [1], "{name}: A");
             assert_eq!(b.alias_checks_for_test(), [1], "{name}: B");
-            assert_eq!(moves(&device), before, "{name}: nothing moves in place");
+            assert_eq!(moves_with(&a), before, "{name}: A moves nothing in place");
+            assert_eq!(moves_with(&b), before, "{name}: nor does B");
             run(name, &b);
             run(name, &a);
             assert_eq!(moves(&device) - before, 2, "{name}: Q's move, then P's");
@@ -728,7 +734,7 @@ mod on_device {
             write(name, &cb, &kernels, &q, &inputs[1]);
             write(name, &cb, &kernels, &p, &inputs[0]);
             assert_eq!(cb.alias_checks_for_test(), [1], "{name}: P's first write");
-            assert_eq!(moves(&device) - before, 2, "{name}: Q and P in place");
+            assert_eq!(moves_with(&cb) - before, 2, "{name}: Q and P in place");
             run(name, &cb);
             assert_eq!(moves(&device) - before, 3, "{name}: and P's check");
             drop((p, q, inputs, queue));
@@ -767,7 +773,7 @@ mod on_device {
                 fill(&cb);
                 write(name, &cb, &kernels, &t, &texels);
             }
-            let in_place = moves(&device) - before;
+            let in_place = moves_with(&cb) - before;
             fill(&cb);
             run(name, &cb);
             let before = moves(&device);
@@ -856,7 +862,7 @@ mod on_device {
                 Err(error) => panic!("{name}: the texture buffer's write: {error}"),
             }
             write(name, &cb, &kernels, &t, &t_in);
-            let in_place = moves(&device) - before;
+            let in_place = moves_with(&cb) - before;
             done(store(&cb));
             run(name, &cb);
             let before = moves(&device);
@@ -1103,7 +1109,7 @@ mod on_device {
             encoder.end_encoding();
             assert_eq!(cb.alias_checks_for_test(), [1], "{name}: Q's write");
             assert_eq!(
-                moves(&device) - before,
+                moves_with(&cb) - before,
                 1,
                 "{name}: P in place, in the pass"
             );
@@ -1330,7 +1336,7 @@ mod on_device {
             done(blit.copy_from_buffer_to_buffer(&b, 0, &counts, 0, 8));
             blit.end_encoding();
             write(name, &cb, &kernels, &t, &t_in);
-            let in_place = moves(&device) - before;
+            let in_place = moves_with(&cb) - before;
             counted(&cb);
             run(name, &cb);
             let samples = floats(&counts)[0].to_bits();
@@ -2126,7 +2132,7 @@ mod on_device {
                 if dispatched {
                     read(name, &cb, &kernels, &source, &b);
                 }
-                let after = device.counters().metrics().rendering_interrupts;
+                let after = cb.metrics_for_test().rendering_interrupts;
                 counted.push((
                     what,
                     device.counters().takeovers() - before,

@@ -106,6 +106,8 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: dispatch {k}: {error}"));
             }
             encoder.end_encoding();
+            // The sets it wrote are among the device's metrics from here on.
+            command_buffer.metrics_for_test();
             command_buffer
         }
 

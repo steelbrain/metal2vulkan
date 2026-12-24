@@ -1319,7 +1319,7 @@ pub(crate) mod on_device {
                     let encoder = (command_buffer.render_command_encoder(&first))
                         .unwrap_or_else(|error| panic!("{name}: {error}"));
                     encoder.end_encoding();
-                    let before = device.counters().metrics();
+                    let before = command_buffer.metrics_for_test();
                     resolve(&command_buffer);
                     let after = device.counters().metrics();
                     assert_eq!(after.resolves - before.resolves, 1, "{name}: one resolve");

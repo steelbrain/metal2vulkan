@@ -99,16 +99,15 @@ mod on_device {
                 e.end_encoding();
                 drawn
             };
-            let counters = device.counters();
             // Level 1 as colour 0, cleared, and level 2 as colour 1, loaded.
             let mut both = pass(&chain, None);
             both.color_attachments[0].level = 1;
             both.color_attachments[1] = both.color_attachments[0].clone();
             both.color_attachments[1].level = 2;
             both.color_attachments[1].load_action = LoadAction::Load;
-            let before = counters.metrics();
+            let before = cb.metrics_for_test();
             let beside_drawn = draw(&both, &beside);
-            let after = counters.metrics();
+            let after = cb.metrics_for_test();
             println!(
                 "{name}: feedback loop {}: the draw beside level 2's attachment {beside_drawn:?}, \
                  reads through the loop {}, copies into a shadow {}",
@@ -279,10 +278,9 @@ mod on_device {
             let (positions, colors) = vertices(&device, &mut buffers);
             let queue = device.new_command_queue(4).expect("a queue");
             let cb = queue.command_buffer().expect("a command buffer");
-            let counters = device.counters();
             // One draw over the whole target, sampling the pyramid; its copies into a shadow.
             let copies = |at: &RenderPassDescriptor, pipeline: &RenderPipelineState| {
-                let before = counters.metrics().attachment_read_copies;
+                let before = cb.metrics_for_test().attachment_read_copies;
                 let mut e = cb.render_command_encoder(at).expect("a pass");
                 e.set_render_pipeline_state(pipeline).expect("pipeline");
                 e.set_vertex_buffer(Some(&positions), 0, 0)
@@ -292,7 +290,7 @@ mod on_device {
                     .expect("the pyramid");
                 (e.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0)).expect("a draw");
                 e.end_encoding();
-                counters.metrics().attachment_read_copies - before
+                cb.metrics_for_test().attachment_read_copies - before
             };
             let level = |level: u32| {
                 let mut at = pass(&chain, None);

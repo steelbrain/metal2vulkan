@@ -913,8 +913,8 @@ mod on_device {
                 pass.color_attachments[0].texture = Some(root.clone());
                 pass.color_attachments[0].load_action = LoadAction::Load;
                 pass.render_target_array_length = 2;
+                let before = command.metrics_for_test();
                 let mut enc = command.render_command_encoder(&pass).unwrap();
-                let before = counters.metrics();
                 enc.set_vertex_bytes(&index.to_le_bytes(), 0).unwrap();
                 enc.set_fragment_texture(Some(source), 0).unwrap();
                 enc.set_render_pipeline_state(&pipeline).unwrap();

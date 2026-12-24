@@ -261,8 +261,6 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
     fn every_device_counts_the_dispatches_that_push_level_fields() {
         let (writes, counts) = (library(LEVEL_WRITE), library(LEVEL_COUNT));
         each_device(|name, _, device| {
-            let counters = device.counters();
-            let pushed = || counters.metrics().level_field_commands;
             let writes = state(name, &device, &writes);
             let counts = kernel_state(name, &device, &counts, "level_count");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
@@ -276,6 +274,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
             let call = |result: Result<(), Error>| {
                 result.unwrap_or_else(|error| panic!("{name}: {error}"))
             };
+            let pushed = || command_buffer.metrics_for_test().level_field_commands;
             let before = pushed();
             let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -394,8 +393,6 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
         descriptor.color_attachments[0] =
             Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         each_device(|name, _, device| {
-            let counters = device.counters();
-            let pushed = || counters.metrics().level_field_commands;
             let state = render_state(name, &device, &descriptor);
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -418,13 +415,14 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
             call(encoder.set_vertex_buffer(Some(&positions), 0, 0));
             call(encoder.set_vertex_buffer(Some(&colors), 0, 1));
             call(encoder.set_fragment_texture(Some(&texture), 0));
-            let before = pushed();
+            let before = device.counters().metrics().level_field_commands;
             for level in [1u32, 2, 5] {
                 call(encoder.set_fragment_bytes(&level.to_le_bytes(), 0));
                 call(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
             }
             encoder.end_encoding();
-            assert_eq!(pushed() - before, 3, "{name}: the draws");
+            let pushed = command_buffer.metrics_for_test().level_field_commands;
+            assert_eq!(pushed - before, 3, "{name}: the draws");
             ran(name, &command_buffer);
             holds(name, &texture, |level, x, y| match (level, x, y) {
                 (1 | 2, 0, 0) => [1.0, 2.0, level as f32, 1.0],

@@ -1240,7 +1240,7 @@ mod on_device {
                 ok(encoder.set_vertex_buffer(Some(&buffer), 0, 1));
                 ok(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
                 encoder.end_encoding();
-                let after = counters.metrics();
+                let after = command_buffer.metrics_for_test();
                 ran(name, &command_buffer);
                 let counts = [
                     after.rendering_interrupts - before.rendering_interrupts,
@@ -1316,7 +1316,7 @@ mod on_device {
             ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
             ok(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
             encoder.end_encoding();
-            let after = counters.metrics();
+            let after = command_buffer.metrics_for_test();
             ran(name, &command_buffer);
             let counts = [
                 after.rendering_interrupts - before.rendering_interrupts,

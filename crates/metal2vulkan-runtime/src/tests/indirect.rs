@@ -698,12 +698,14 @@ pub(crate) mod on_device {
         );
         ok(name, e.set_render_pipeline_state(state));
         e.set_cull_mode(CullMode::None);
-        let executed = || device.counters().metrics().indirect_execution_commands;
-        let before = executed();
+        let before = device.counters().metrics().indirect_execution_commands;
         body(&mut e);
         e.end_encoding();
+        let executed = command_buffer
+            .metrics_for_test()
+            .indirect_execution_commands;
         assert!(
-            command_buffer.orders_memory() || executed() == before,
+            command_buffer.orders_memory() || executed == before,
             "{name}: an execution, which writes its preprocess buffer"
         );
         ran(name, &command_buffer);
@@ -2592,7 +2594,6 @@ pub(crate) mod on_device {
         encode(name, device, &encoding, &commands, at, N);
         let out = buffers.of(device, &STORED);
         let queue = device.new_command_queue(4).expect("a queue");
-        let interrupts = || device.counters().metrics().rendering_interrupts;
         let generated = generates(name, device);
         // `opens`: its first draw opens a secondary, where the samples are transient.
         let render = |what: &str, opens: bool, body: &dyn Fn(&mut RenderCommandEncoder)| {
@@ -2603,7 +2604,7 @@ pub(crate) mod on_device {
                 resolving(&mut d, 0, (&source, &into), black());
                 log_begins();
             }
-            let before = interrupts();
+            let before = device.counters().metrics().rendering_interrupts;
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut e = ok(name, command_buffer.render_command_encoder(&d));
             e.set_cull_mode(CullMode::None);
@@ -2619,7 +2620,8 @@ pub(crate) mod on_device {
                 let first: &[usize] = if opens { &[0] } else { &[] };
                 assert_eq!(at, first, "{name}: {what}: {begins:?}");
             }
-            let interrupted = interrupts() - before;
+            let interrupts = command_buffer.metrics_for_test().rendering_interrupts;
+            let interrupted = interrupts - before;
             ran(name, &command_buffer);
             (read(&into, if resolved { 4 } else { 16 }), interrupted)
         };

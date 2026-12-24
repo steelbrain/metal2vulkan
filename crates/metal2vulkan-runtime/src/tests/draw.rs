@@ -1137,11 +1137,11 @@ pub(crate) mod on_device {
         });
     }
 
-    /// What an encoder's commands count reaches the device's counters once, at the encoder's
-    /// end: 2,000 draws move none of them while the encoder is open, and its end adds the pass,
-    /// the push and the 1,999 pushes held.
+    /// What an encoder's commands count reaches the device's counters once, with its command
+    /// buffer: 2,000 draws and the encoder's end move none of them, and what the command buffer
+    /// adds holds the pass, the push and the 1,999 pushes held.
     #[test]
-    fn every_device_counts_an_encoders_draws_at_its_end() {
+    fn every_device_counts_an_encoders_draws_once() {
         let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device(|name, _, device| {
@@ -1179,7 +1179,12 @@ pub(crate) mod on_device {
                 "{name}: passes, barriers, pushes, pushes held and ring writes while it is open"
             );
             encoder.end_encoding();
-            let ended = counters.metrics();
+            assert_eq!(
+                counted(&counters.metrics()),
+                counted(&before),
+                "{name}: the same once it ended"
+            );
+            let ended = command_buffer.metrics_for_test();
             assert_eq!(
                 (
                     ended.passes - before.passes,
@@ -1187,7 +1192,7 @@ pub(crate) mod on_device {
                     ended.pushes_held - before.pushes_held,
                 ),
                 (1, 1, 1_999),
-                "{name}: passes, pushes and pushes held at its end"
+                "{name}: passes, pushes and pushes held of the encoder"
             );
             ran(name, &command_buffer);
             let want = texels(|_, y| match y {
@@ -1195,7 +1200,7 @@ pub(crate) mod on_device {
                 _ => BLACK,
             });
             assert_eq!(read(&color, 4), want, "{name}: the texels");
-            println!("{name}: 2,000 draws counted once, at the encoder's end");
+            println!("{name}: 2,000 draws counted once");
         });
     }
 
@@ -5074,11 +5079,10 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                     .expect("a clear")
                     .end_encoding();
             }
-            let counters = device.counters();
             let bytes = |level: u32| u64::from(WIDTH >> level).pow(2) * 4;
             let total: u64 = (0..LEVELS).map(bytes).sum();
             let check = |texture: &Texture, level, load, mut copies, mut size| {
-                let before = counters.metrics();
+                let before = cb.metrics_for_test();
                 let mut dst = pass(texture, None);
                 dst.color_attachments[0].level = level;
                 dst.color_attachments[0].load_action = load;
@@ -5092,7 +5096,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 e.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)
                     .expect("a draw");
                 e.end_encoding();
-                let after = counters.metrics();
+                let after = cb.metrics_for_test();
                 if device.core().capabilities.feedback_loop {
                     (copies, size) = (0, 0);
                 }
@@ -5285,7 +5289,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                     .end_encoding();
             };
             let sample = |cb: &CommandBuffer, level: u32, previous: Option<u32>| {
-                let before = counters.metrics();
+                let before = cb.metrics_for_test();
                 let mut dst = pass(&chain, None);
                 dst.color_attachments[0].level = level;
                 let load = previous.is_some_and(|l| l > level);
@@ -5302,7 +5306,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 e.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)
                     .expect("a draw");
                 e.end_encoding();
-                let after = counters.metrics();
+                let after = cb.metrics_for_test();
                 let (copies, size) = match (device.core().capabilities.feedback_loop, previous) {
                     (true, _) => (0, 0),
                     (false, None) => (u64::from(LEVELS - 1), total - bytes(level)),
@@ -5362,7 +5366,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             // `Building::aliases` must clear `shadow_levels` so draw 1 copies all levels instead
             // of reusing level 2's shadow.
             {
-                let before = counters.metrics();
+                let before = cb.metrics_for_test();
                 let mut dst = pass(&chain, None);
                 dst.color_attachments[0].level = 3;
                 let mut e = cb.render_command_encoder(&dst).expect("a pass");
@@ -5377,7 +5381,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 e.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)
                     .expect("draw 1");
                 e.end_encoding();
-                let after = counters.metrics();
+                let after = cb.metrics_for_test();
                 let want = match device.core().capabilities.feedback_loop {
                     true => (0, 0),
                     false => (u64::from(LEVELS - 1), total - bytes(3)),
@@ -5398,7 +5402,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             sample(&cb, 1, None);
             sample(&cb, 2, Some(1));
             {
-                let before = counters.metrics();
+                let before = cb.metrics_for_test();
                 let mut dst = pass(&chain, None);
                 dst.color_attachments[0].level = 3;
                 let mut e = cb.render_command_encoder(&dst).expect("a pass");
@@ -5415,7 +5419,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
                 e.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0)
                     .expect("draw 2");
                 e.end_encoding();
-                let after = counters.metrics();
+                let after = cb.metrics_for_test();
                 let want = match device.core().capabilities.feedback_loop {
                     true => (0, 0),
                     false => (1, bytes(2)),

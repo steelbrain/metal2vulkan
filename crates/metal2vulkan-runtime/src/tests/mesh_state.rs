@@ -555,8 +555,7 @@ mod on_device {
             let mut d = two_colors(&colors);
             d.visibility_result_buffer = Some(visibility.clone());
             let queue = device.new_command_queue(4).expect("a queue");
-            let interrupts = || device.counters().metrics().rendering_interrupts;
-            let before = interrupts();
+            let before = device.counters().metrics().rendering_interrupts;
             let ok = |result: Result<(), Error>| {
                 result.unwrap_or_else(|error| panic!("{name}: {error}"))
             };
@@ -577,7 +576,8 @@ mod on_device {
             }
             ok(e.draw_primitives(PrimitiveType::Triangle, 0, 6, 1, 0));
             e.end_encoding();
-            assert_eq!(interrupts() - before, 1, "{name}: the interruption");
+            let interrupts = command_buffer.metrics_for_test().rendering_interrupts;
+            assert_eq!(interrupts - before, 1, "{name}: the interruption");
             ran(name, &command_buffer);
 
             let mut want = [[[0u32; 4]; (SIDE * SIDE) as usize]; 2];

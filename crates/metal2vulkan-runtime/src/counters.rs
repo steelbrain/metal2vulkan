@@ -430,8 +430,8 @@ impl<const N: usize> Default for Kinds<N> {
 }
 
 /// What a command buffer's recording counts as its encoders record, added to the device's
-/// counters once an encoder ends ([`Counters::add`]): no command an encoder records writes a
-/// counter the device's threads share.
+/// counters once, as the command buffer commits or drops ([`Counters::add`]): no command an
+/// encoder records, and no encoder's end, writes a counter the device's threads share.
 pub(crate) struct Tally {
     counts: [u64; METRICS],
     /// The metrics counted since the tally was last added, a bit each: metric `m`'s bit `m % 64`
@@ -728,8 +728,8 @@ pub struct OverCopyKind {
 /// A cheap handle that stays readable after the device is torn down, so a test can read the
 /// gauges at zero once it is gone. Reads are relaxed: each value is exact once the work that
 /// moves it has stopped, and close while it runs. What an encoder's commands count (its passes,
-/// barriers, pushes, ring writes, dispatches without effects and synchronizes) arrives when the
-/// encoder ends, all at once.
+/// barriers, pushes, ring writes, dispatches without effects and synchronizes) arrives when its
+/// command buffer commits, or drops uncommitted, all at once.
 #[derive(Clone)]
 pub struct Counters {
     atomics: Arc<Atomics>,
