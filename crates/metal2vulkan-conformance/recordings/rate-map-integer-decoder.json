@@ -62,12 +62,12 @@
                       }
                     },
                     {
-                      "name": "map",
+                      "name": "parameter-data",
                       "observed": {
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "8b4a521852c31908f9c8332ffc7c43a392f0bced1f004cb632a66fb618eb0a19"
+                          "hex": "6fa0e71813dc80a9276dfc325f3f0a29b98336fef86c24eb19c25993bddbbd77"
                         }
                       }
                     },
@@ -84,42 +84,7 @@
                   ]
                 },
                 {
-                  "name": "map",
-                  "observed": {
-                    "value": {
-                      "variant": {
-                        "name": "Ok",
-                        "payload": "absent"
-                      }
-                    }
-                  }
-                },
-                {
-                  "name": "parameter-size",
-                  "observed": {
-                    "value": {
-                      "variant": {
-                        "name": "Ok",
-                        "payload": {
-                          "uint": 24624
-                        }
-                      }
-                    }
-                  }
-                },
-                {
                   "name": "parameter-buffer",
-                  "observed": {
-                    "value": {
-                      "variant": {
-                        "name": "Ok",
-                        "payload": "absent"
-                      }
-                    }
-                  }
-                },
-                {
-                  "name": "copy-parameter-data",
                   "observed": {
                     "value": {
                       "variant": {

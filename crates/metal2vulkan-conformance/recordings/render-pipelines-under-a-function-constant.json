@@ -757,42 +757,10 @@
                   ]
                 },
                 {
-                  "name": "attribute-read-unstated/pipeline",
+                  "name": "attribute-read-unstated/pipeline-refused",
                   "observed": {
                     "value": {
-                      "variant": {
-                        "name": "Err",
-                        "payload": {
-                          "variant": {
-                            "name": "NewRenderPipelineState",
-                            "payload": {
-                              "lines": [
-                                "Vertex attribute color(1) is missing from the vertex descriptor"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
-                },
-                {
-                  "name": "attribute-read-unstated",
-                  "observed": {
-                    "value": {
-                      "variant": {
-                        "name": "Err",
-                        "payload": {
-                          "variant": {
-                            "name": "NewRenderPipelineState",
-                            "payload": {
-                              "lines": [
-                                "Vertex attribute color(1) is missing from the vertex descriptor"
-                              ]
-                            }
-                          }
-                        }
-                      }
+                      "bool": true
                     }
                   }
                 },
@@ -1719,82 +1687,18 @@
                   ]
                 },
                 {
-                  "name": "unattached-color-input-dead/pipeline",
+                  "name": "unattached-color-input-dead/pipeline-refused",
                   "observed": {
                     "value": {
-                      "variant": {
-                        "name": "Err",
-                        "payload": {
-                          "variant": {
-                            "name": "NewRenderPipelineState",
-                            "payload": {
-                              "lines": [
-                                "Shaders reads from a color attachment whose pixel format is MTLPixelFormatInvalid"
-                              ]
-                            }
-                          }
-                        }
-                      }
+                      "bool": true
                     }
                   }
                 },
                 {
-                  "name": "unattached-color-input-dead",
+                  "name": "unattached-color-input-read/pipeline-refused",
                   "observed": {
                     "value": {
-                      "variant": {
-                        "name": "Err",
-                        "payload": {
-                          "variant": {
-                            "name": "NewRenderPipelineState",
-                            "payload": {
-                              "lines": [
-                                "Shaders reads from a color attachment whose pixel format is MTLPixelFormatInvalid"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
-                },
-                {
-                  "name": "unattached-color-input-read/pipeline",
-                  "observed": {
-                    "value": {
-                      "variant": {
-                        "name": "Err",
-                        "payload": {
-                          "variant": {
-                            "name": "NewRenderPipelineState",
-                            "payload": {
-                              "lines": [
-                                "Shaders reads from a color attachment whose pixel format is MTLPixelFormatInvalid"
-                              ]
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
-                },
-                {
-                  "name": "unattached-color-input-read",
-                  "observed": {
-                    "value": {
-                      "variant": {
-                        "name": "Err",
-                        "payload": {
-                          "variant": {
-                            "name": "NewRenderPipelineState",
-                            "payload": {
-                              "lines": [
-                                "Shaders reads from a color attachment whose pixel format is MTLPixelFormatInvalid"
-                              ]
-                            }
-                          }
-                        }
-                      }
+                      "bool": true
                     }
                   }
                 },

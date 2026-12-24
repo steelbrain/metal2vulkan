@@ -138,89 +138,15 @@
                   }
                 },
                 {
-                  "name": "ib_half_cell/outcome",
+                  "name": "ib_half_cell/status",
                   "observed": {
-                    "value": "absent"
-                  },
-                  "children": [
-                    {
-                      "name": "dispatch_type",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Serial",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "status",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Completed",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "error",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "None",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "step/0/setComputePipelineState",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "step/1/setTexture",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "step/2/setImageblockWidth",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "step/3/dispatchThreads",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": "absent"
-                          }
-                        }
+                    "value": {
+                      "variant": {
+                        "name": "Completed",
+                        "payload": "absent"
                       }
                     }
-                  ]
+                  }
                 },
                 {
                   "name": "ib_half_cell/read-back",
@@ -305,89 +231,15 @@
                   }
                 },
                 {
-                  "name": "ib_half2_cell/outcome",
+                  "name": "ib_half2_cell/status",
                   "observed": {
-                    "value": "absent"
-                  },
-                  "children": [
-                    {
-                      "name": "dispatch_type",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Serial",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "status",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Completed",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "error",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "None",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "step/0/setComputePipelineState",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "step/1/setTexture",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "step/2/setImageblockWidth",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
-                      "name": "step/3/dispatchThreads",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Ok",
-                            "payload": "absent"
-                          }
-                        }
+                    "value": {
+                      "variant": {
+                        "name": "Completed",
+                        "payload": "absent"
                       }
                     }
-                  ]
+                  }
                 },
                 {
                   "name": "ib_half2_cell/read-back",
