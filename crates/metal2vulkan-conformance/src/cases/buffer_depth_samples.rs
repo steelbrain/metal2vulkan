@@ -344,7 +344,7 @@ impl Row {
                 level_count: 1,
                 slice: 0,
                 slice_count: 1,
-                flatten: false,
+                kind: None,
             }),
             _ => texture,
         };

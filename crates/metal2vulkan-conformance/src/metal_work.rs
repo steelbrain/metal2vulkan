@@ -55,7 +55,7 @@
 
 use crate::case::{Answer, Failure};
 use crate::work::{
-    error_word, Done, Plane, Rect, Resource, Step, Storage, TextureKind, TextureSpec, Work,
+    error_word, packed, Done, Plane, Rect, Resource, Step, Storage, TextureKind, TextureSpec, Work,
 };
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject, Sel};
@@ -220,6 +220,22 @@ fn options(storage: Storage) -> (MTLStorageMode, MTLResourceOptions) {
     crate::metal_side::storage_mode(storage)
 }
 
+/// Metal's name of a [`TextureKind`].
+fn texture_type(kind: TextureKind) -> MTLTextureType {
+    match kind {
+        TextureKind::Type1D => MTLTextureType::Type1D,
+        TextureKind::Type1DArray => MTLTextureType::Type1DArray,
+        TextureKind::Type2D => MTLTextureType::Type2D,
+        TextureKind::Type2DArray => MTLTextureType::Type2DArray,
+        TextureKind::Cube => MTLTextureType::TypeCube,
+        TextureKind::CubeArray => MTLTextureType::TypeCubeArray,
+        TextureKind::Type3D => MTLTextureType::Type3D,
+        TextureKind::Type2DMultisample => MTLTextureType::Type2DMultisample,
+        TextureKind::Type2DMultisampleArray => MTLTextureType::Type2DMultisampleArray,
+        TextureKind::TextureBuffer => MTLTextureType::TypeTextureBuffer,
+    }
+}
+
 /// The descriptor `spec` names, field for field as the runtime's side's interpreter builds it: the same
 /// usage, the same array length, levels, samples and storage, so neither side can read a shape the
 /// other does not.
@@ -255,15 +271,7 @@ fn descriptor(spec: &TextureSpec) -> Answer<Retained<MTLTextureDescriptor>> {
             false,
         )
     };
-    descriptor.setTextureType(match spec.kind {
-        TextureKind::Type2D => MTLTextureType::Type2D,
-        TextureKind::Type2DArray => MTLTextureType::Type2DArray,
-        TextureKind::Cube => MTLTextureType::TypeCube,
-        TextureKind::Type3D => MTLTextureType::Type3D,
-        TextureKind::Type2DMultisample => MTLTextureType::Type2DMultisample,
-        TextureKind::Type2DMultisampleArray => MTLTextureType::Type2DMultisampleArray,
-        TextureKind::TextureBuffer => MTLTextureType::TypeTextureBuffer,
-    });
+    descriptor.setTextureType(texture_type(spec.kind));
     // SAFETY: each setter writes one field of a descriptor this call owns; nothing reads it until
     // the texture is made.
     unsafe {
@@ -276,6 +284,18 @@ fn descriptor(spec: &TextureSpec) -> Answer<Retained<MTLTextureDescriptor>> {
     descriptor.setStorageMode(storage);
     descriptor.setAllowGPUOptimizedContents(spec.gpu_optimized);
     Ok(descriptor)
+}
+
+/// `heapTextureSizeAndAlignWithDescriptor:` of each of `specs`: its size and its alignment.
+fn heap_sizes(
+    device: &ProtocolObject<dyn MTLDevice>,
+    specs: &[TextureSpec],
+) -> Answer<Vec<(u64, u64)>> {
+    let sized = |spec: &TextureSpec| {
+        let sized = device.heapTextureSizeAndAlignWithDescriptor(&*descriptor(spec)?);
+        Ok((sized.size as u64, sized.align as u64))
+    };
+    specs.iter().map(sized).collect()
 }
 
 /// Make one resource.
@@ -360,6 +380,19 @@ fn make(
             let sized = device.heapTextureSizeAndAlignWithDescriptor(&descriptor);
             heap_of(sized.size as u64, *storage)
         }
+        Resource::PackedHeap { specs, storage } => {
+            let (_, size) = packed(&heap_sizes(device, specs)?);
+            heap_of(size, *storage)
+        }
+        Resource::PackedTexture { heap, specs, at } => {
+            let (offsets, _) = packed(&heap_sizes(device, specs)?);
+            let placed = Resource::HeapTexture {
+                heap: *heap,
+                spec: specs[*at],
+                offset: offsets[*at],
+            };
+            make(device, made, &placed)
+        }
         Resource::HeapBuffer {
             heap,
             length,
@@ -436,14 +469,10 @@ fn make(
             level_count,
             slice,
             slice_count,
-            flatten,
+            kind,
         } => {
             let held = texture_at(*texture)?;
-            let kind = if *flatten {
-                MTLTextureType::Type2DMultisample
-            } else {
-                held.textureType()
-            };
+            let kind = kind.map_or(held.textureType(), texture_type);
             let levels = objc2_foundation::NSRange::new(*level as usize, *level_count as usize);
             let slices = objc2_foundation::NSRange::new(*slice as usize, *slice_count as usize);
             // SAFETY: the view's format is of the texture's own size class, which the case states,

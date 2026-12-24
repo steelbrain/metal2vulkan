@@ -30,7 +30,7 @@ use crate::measured::{hex_bytes, public_fixture};
 use crate::recording::ShaderRef;
 use crate::replay::NOTICES_SITE;
 use crate::transcript::{Digest, DigestKind, Node, Observed, Sites, Transcript, Value};
-use crate::work::{Clear, Rect, Resource, Step, TextureSpec, Work};
+use crate::work::{Clear, Rect, Resource, Step, TextureKind, TextureSpec, Work};
 
 /// Where the carried values were measured.
 const MEASURED_IN: &str = "the probe ms.m (an Apple M3 Max, macOS 27.0.1)";
@@ -272,14 +272,14 @@ fn row_work(r: &Row) -> Result<Work, String> {
         // the kernel reads one slice as a 2D multisample texture.
         let source = match (format, array) {
             (None, false) => texture,
-            (format, flatten) => work.add(Resource::View {
+            (format, _) => work.add(Resource::View {
                 texture,
                 format: format.unwrap_or(r.format),
                 level: 0,
                 level_count: 1,
                 slice: layer,
                 slice_count: 1,
-                flatten,
+                kind: array.then_some(TextureKind::Type2DMultisample),
             }),
         };
         work.step(Step::ReadSamples {

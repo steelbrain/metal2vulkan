@@ -16,7 +16,9 @@
 use super::{gpu_times, waited_for, RtDevice, WAIT};
 use crate::case::{Answer, Failure};
 use crate::texture_query::Storage;
-use crate::work::{Clear, Done, Plane, Rect, Resource, Step, TextureKind, TextureSpec, Work};
+use crate::work::{
+    packed, Clear, Done, Plane, Rect, Resource, Step, TextureKind, TextureSpec, Work,
+};
 use metal2vulkan::metal::PixelFormat;
 use metal2vulkan_devtools::{engine_dir, try_llvm_assemble};
 use metal2vulkan_runtime as rt;
@@ -64,6 +66,22 @@ pub(super) fn storage_mode(storage: Storage) -> rt::StorageMode {
     }
 }
 
+/// The runtime's name of a [`TextureKind`].
+fn texture_type(kind: TextureKind) -> rt::TextureType {
+    match kind {
+        TextureKind::Type1D => rt::TextureType::Type1D,
+        TextureKind::Type1DArray => rt::TextureType::Type1DArray,
+        TextureKind::Type2D => rt::TextureType::Type2D,
+        TextureKind::Type2DArray => rt::TextureType::Type2DArray,
+        TextureKind::Cube => rt::TextureType::Cube,
+        TextureKind::CubeArray => rt::TextureType::CubeArray,
+        TextureKind::Type3D => rt::TextureType::Type3D,
+        TextureKind::Type2DMultisample => rt::TextureType::Type2DMultisample,
+        TextureKind::Type2DMultisampleArray => rt::TextureType::Type2DMultisampleArray,
+        TextureKind::TextureBuffer => rt::TextureType::TextureBuffer,
+    }
+}
+
 /// The descriptor `spec` names. The runtime's descriptor has no `allowGPUOptimizedContents`
 /// ([`Side::texture`](crate::case::Side::texture) on this side says why it asks nothing).
 fn descriptor(spec: &TextureSpec) -> Answer<rt::TextureDescriptor> {
@@ -79,20 +97,11 @@ fn descriptor(spec: &TextureSpec) -> Answer<rt::TextureDescriptor> {
             Failure::named("NoSuchTextureUsage", format!("{stated}: {problem:?}"))
         })?;
     }
-    let texture_type = match spec.kind {
-        TextureKind::Type2D => rt::TextureType::Type2D,
-        TextureKind::Type2DArray => rt::TextureType::Type2DArray,
-        TextureKind::Cube => rt::TextureType::Cube,
-        TextureKind::Type3D => rt::TextureType::Type3D,
-        TextureKind::Type2DMultisample => rt::TextureType::Type2DMultisample,
-        TextureKind::Type2DMultisampleArray => rt::TextureType::Type2DMultisampleArray,
-        TextureKind::TextureBuffer => rt::TextureType::TextureBuffer,
-    };
     let (width, height) = (
         narrow(spec.width, "a width")?,
         narrow(spec.height, "a height")?,
     );
-    let mut d = rt::TextureDescriptor::new(texture_type, format, width, height);
+    let mut d = rt::TextureDescriptor::new(texture_type(spec.kind), format, width, height);
     d.depth = narrow(spec.depth.max(1), "a depth")?;
     d.array_length = narrow(spec.slices.max(1), "an array length")?;
     d.mipmap_level_count = narrow(spec.levels.max(1), "a level count")?;
@@ -258,6 +267,15 @@ pub(super) fn heap_of(
     Ok((block, range))
 }
 
+/// `heapTextureSizeAndAlign` of each of `specs`: its size and its alignment.
+fn heap_sizes(on: &RtDevice, specs: &[TextureSpec]) -> Answer<Vec<(u64, u64)>> {
+    let sized = |spec: &TextureSpec| {
+        let sized = (on.device.heap_texture_size_and_align(&descriptor(spec)?)).map_err(of_rt)?;
+        Ok((sized.size, sized.align))
+    };
+    specs.iter().map(sized).collect()
+}
+
 /// Make one resource, of the ones `made` already holds.
 fn make(on: &RtDevice, made: &[Made], resource: &Resource) -> Answer<Made> {
     let buffer_at = |at: usize| match made.get(at) {
@@ -295,6 +313,19 @@ fn make(on: &RtDevice, made: &[Made], resource: &Resource) -> Answer<Made> {
         Resource::HeapForTexture { spec, storage } => {
             let sized = (device.heap_texture_size_and_align(&descriptor(spec)?)).map_err(of_rt)?;
             heap(on, sized.size, *storage)
+        }
+        Resource::PackedHeap { specs, storage } => {
+            let (_, size) = packed(&heap_sizes(on, specs)?);
+            heap(on, size, *storage)
+        }
+        Resource::PackedTexture { heap, specs, at } => {
+            let (offsets, _) = packed(&heap_sizes(on, specs)?);
+            let placed = Resource::HeapTexture {
+                heap: *heap,
+                spec: specs[*at],
+                offset: offsets[*at],
+            };
+            make(on, made, &placed)
         }
         Resource::HeapBuffer {
             heap,
@@ -341,16 +372,13 @@ fn make(on: &RtDevice, made: &[Made], resource: &Resource) -> Answer<Made> {
             level_count,
             slice,
             slice_count,
-            flatten,
+            kind,
         } => {
             let parent = texture_at(*texture)?;
             let format = PixelFormat::try_from(*format).map_err(|problem| {
                 Failure::named("NoSuchPixelFormat", format!("{format}: {problem:?}"))
             })?;
-            let kind = match flatten {
-                true => rt::TextureType::Type2DMultisample,
-                false => parent.descriptor().texture_type,
-            };
+            let kind = kind.map_or(parent.descriptor().texture_type, texture_type);
             let (level, slice) = (narrow(*level, "a level")?, narrow(*slice, "a slice")?);
             let levels = level..level + narrow(*level_count, "a level count")?;
             let slices = slice..slice + narrow(*slice_count, "a slice count")?;

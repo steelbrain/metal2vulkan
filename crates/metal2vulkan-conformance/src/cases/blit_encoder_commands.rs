@@ -274,7 +274,7 @@ impl Case for BlitEncoderCommands {
                     level_count,
                     slice,
                     slice_count,
-                    flatten,
+                    kind,
                 } => {
                     let mut words = Vec::new();
                     for word in [
@@ -284,7 +284,7 @@ impl Case for BlitEncoderCommands {
                         *level_count,
                         *slice,
                         *slice_count,
-                        u64::from(*flatten),
+                        u64::from(kind.is_some()),
                     ] {
                         words.extend(word.to_le_bytes());
                     }
@@ -612,7 +612,7 @@ fn mipmaps(viewed: Option<PixelFormat>) -> Work {
             level_count: MIP_LEVELS,
             slice: 0,
             slice_count: 1,
-            flatten: false,
+            kind: None,
         }),
         None => texture,
     };

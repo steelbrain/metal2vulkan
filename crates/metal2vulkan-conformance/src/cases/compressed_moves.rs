@@ -981,7 +981,7 @@ pub fn fingerprint(work: &Work) -> Vec<u8> {
                 level_count,
                 slice,
                 slice_count,
-                flatten,
+                kind,
             } => {
                 out.extend(b"newTextureViewWithPixelFormat");
                 for value in [
@@ -991,7 +991,7 @@ pub fn fingerprint(work: &Work) -> Vec<u8> {
                     *level_count,
                     *slice,
                     *slice_count,
-                    u64::from(*flatten),
+                    u64::from(kind.is_some()),
                 ] {
                     word(&mut out, value);
                 }

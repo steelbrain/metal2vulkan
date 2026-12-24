@@ -461,9 +461,12 @@ fn descriptor_words(spec: &TextureSpec) -> Vec<u8> {
 /// into a catch-all whose bytes nobody chose.
 fn texture_type(kind: TextureKind) -> &'static str {
     match kind {
+        TextureKind::Type1D => "MTLTextureType1D",
+        TextureKind::Type1DArray => "MTLTextureType1DArray",
         TextureKind::Type2D => "MTLTextureType2D",
         TextureKind::Type2DArray => "MTLTextureType2DArray",
         TextureKind::Cube => "MTLTextureTypeCube",
+        TextureKind::CubeArray => "MTLTextureTypeCubeArray",
         TextureKind::Type3D => "MTLTextureType3D",
         TextureKind::Type2DMultisample => "MTLTextureType2DMultisample",
         TextureKind::Type2DMultisampleArray => "MTLTextureType2DMultisampleArray",

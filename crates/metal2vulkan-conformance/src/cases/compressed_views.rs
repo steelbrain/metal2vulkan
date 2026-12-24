@@ -204,7 +204,7 @@ fn plan(format: &Format, shape: &Shape, seed: u64) -> Plan {
         level_count: shape.levels,
         slice: 0,
         slice_count: shape.slices(),
-        flatten: false,
+        kind: None,
     });
     let mut model = Model::default();
 

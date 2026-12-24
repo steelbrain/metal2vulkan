@@ -255,6 +255,7 @@ pub mod texture_buffer_fills;
 pub mod texture_buffer_tails;
 pub mod texture_descriptor_pairs;
 pub mod texture_fills;
+pub mod texture_programs;
 pub mod texture_view_casts;
 pub mod texture_views;
 pub mod textures;
@@ -470,6 +471,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         compute_threadgroups::all(),
         buffer_blits::all(),
         blit_encoder_commands::all(),
+        texture_programs::all(),
         compute_encoder_commands::all(),
         boxed(compute_orders::all()),
         boxed(linked_functions::all()),
