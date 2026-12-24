@@ -18,6 +18,12 @@ fn each_refusal_enum_answers_its_declared_basis() {
     assert_eq!(Refusal::MemorylessView.basis(), MetalMeasured);
     assert_eq!(Limit::LodClampVariants { max: 4000 }.basis(), Ours);
     assert_eq!(Limit::LevelElements { max: 4096 }.basis(), Ours);
+    let overlapping = Limit::OverlappingCopy {
+        size: 1 << 20,
+        shift: 1,
+        max: 65_536,
+    };
+    assert_eq!(overlapping.basis(), Ours);
 }
 
 /// A refusal enum's variant answers its own; a device that lacks the floor's mechanism `Device`;

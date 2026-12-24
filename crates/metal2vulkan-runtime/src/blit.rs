@@ -62,7 +62,7 @@ use crate::copy_out;
 use crate::counters::{home_moves, Metric};
 use crate::device::Core;
 use crate::encoder::{recording, Resource};
-use crate::error::{ChromaPairsGap, Error, Gap, Refusal, TextureBytesCause, TwoPlaneGap};
+use crate::error::{ChromaPairsGap, Error, Gap, Limit, Refusal, TextureBytesCause, TwoPlaneGap};
 use crate::fence::Fence;
 use crate::floor::DriverBug;
 use crate::hazard::Access;
@@ -935,11 +935,12 @@ impl BlitCommandEncoder {
     /// it, as memmove does and an Apple M3 Max does, in chunks no longer than the shift between
     /// the two ranges, one `vkCmdCopyBuffer` a chunk, the chunk at the end the shift points to
     /// first, a barrier between two; a shift of `n` bytes takes `size / n` commands,
-    /// rounded up. The same bytes copy nothing.
+    /// rounded up, 65,536 at most. The same bytes copy nothing.
     ///
     /// Err: [`Refusal::OtherDevice`] for another device's buffer; [`Refusal::BufferCopyRange`] for
     /// a range past either buffer's end; [`Refusal::BufferCopyOverlap`] for one buffer's ranges
-    /// that share bytes;
+    /// that share bytes; [`Limit::OverlappingCopy`] for two buffers' ranges that meet so closely
+    /// that the copy takes more than 65,536 commands;
     /// [`Error::Vulkan`] where the command buffer cannot record.
     pub fn copy_from_buffer_to_buffer(
         &mut self,
@@ -1419,8 +1420,9 @@ impl BlitCommandEncoder {
     /// command buffer not yet committed executes or copies, and of
     /// [`IndirectCommandsKind::WrittenByFunction`](crate::IndirectCommandsKind::WrittenByFunction)
     /// for one of a primitive type other than triangles, or of a stride, into a buffer a command
-    /// buffer not yet committed declares with a write; [`Error::Vulkan`] where the command buffer
-    /// cannot record.
+    /// buffer not yet committed declares with a write; [`Limit::OverlappingCopy`] for commands of
+    /// one buffer copied so few places on that it takes more than 65,536 copies; [`Error::Vulkan`]
+    /// where the command buffer cannot record.
     pub fn copy_indirect_command_buffer(
         &mut self,
         source: &IndirectCommandBuffer,
@@ -2327,7 +2329,7 @@ impl Span {
 /// the shift between them ([`BufferChunks`]).
 ///
 /// Err: [`Refusal::BufferCopyRange`]; [`Refusal::BufferCopyOverlap`] for one buffer's ranges
-/// whose bytes meet.
+/// whose bytes meet; [`Limit::OverlappingCopy`] for more than [`OVERLAP_COPIES`] chunks.
 pub(crate) fn buffer_to_buffer(
     source: Span,
     source_offset: u64,
@@ -2363,16 +2365,29 @@ pub(crate) fn buffer_to_buffer(
     if meets && from == to {
         return Ok(None);
     }
+    let chunk = match meets {
+        true => from.abs_diff(to),
+        false => size,
+    };
+    if size.div_ceil(chunk) > OVERLAP_COPIES {
+        return Err(Error::Limit(Limit::OverlappingCopy {
+            size,
+            shift: chunk,
+            max: OVERLAP_COPIES,
+        }));
+    }
     Ok(Some(BufferChunks {
         from,
         to,
         size,
-        chunk: match meets {
-            true => from.abs_diff(to),
-            false => size,
-        },
+        chunk,
     }))
 }
+
+/// The most chunks of a copy between two buffers whose ranges meet. Each is a command and a barrier
+/// that the call records, so a shift of a few bytes under a long range would hold the encoding
+/// thread and the command buffer's memory without bound.
+pub(crate) const OVERLAP_COPIES: u64 = 65_536;
 
 /// A copy between buffers, checked: `size` bytes from `from` to `to` in the `VkBuffer`s shaders
 /// reach, one `vkCmdCopyBuffer` a chunk of `chunk` bytes, the last chunk the rest. Ranges apart

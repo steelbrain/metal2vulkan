@@ -79,7 +79,7 @@ use crate::blit::{
     buffer_copy, buffer_to_buffer, fill_range, texture_copy, BufferChunks, BufferCopy,
     BufferLayout, ImageCopy, Lies, Side, Slabs, Span, TexturePlace,
 };
-use crate::error::{Error, Gap, Refusal, TextureBytesCause};
+use crate::error::{Error, Gap, Limit, Refusal, TextureBytesCause};
 use crate::texture::{CopyUnit, Placed, Rows};
 use crate::{PixelFormat, TextureDescriptor, TextureType};
 use ash::vk::{self, Handle};
@@ -1384,6 +1384,32 @@ fn a_copy_between_buffers_takes_ranges_inside_both_and_cuts_two_buffers_bytes_th
         buffer_to_buffer(span(one, 0, 64), 8, span(one, 4, 64), 4, 32, false),
         Ok(None)
     ));
+    // 65,536 chunks at most: the last range that takes them, a byte more, and 2 GiB moved by one
+    // byte, either way. Ranges apart are one chunk at any length.
+    let whole = span(one, 0, 1 << 32);
+    for (from, to, size, chunks) in [
+        (0, 1, 65_536, Some(65_536)),
+        (0, 1, 65_537, None),
+        (4, 0, 262_144, Some(65_536)),
+        (4, 0, 262_145, None),
+        (0, 1, 1 << 31, None),
+        (1, 0, 1 << 31, None),
+        (0, 1 << 31, 1 << 31, Some(1)),
+    ] {
+        let copy = buffer_to_buffer(whole, from, whole, to, size, false);
+        match (copy, chunks) {
+            (Ok(Some(copy)), Some(chunks)) => assert_eq!(copy.regions().count(), chunks),
+            (Err(Error::Limit(limit)), None) => assert_eq!(
+                limit,
+                Limit::OverlappingCopy {
+                    size,
+                    shift: from.abs_diff(to),
+                    max: 65_536,
+                }
+            ),
+            (copy, _) => panic!("{from} to {to}, {size} bytes: {copy:?}"),
+        }
+    }
 }
 
 #[test]

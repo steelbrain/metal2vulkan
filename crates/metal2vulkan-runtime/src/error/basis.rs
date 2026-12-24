@@ -152,6 +152,7 @@ impl Limit {
             Limit::DeviceSamplers { .. } => RefusalBasis::Device,
             Limit::LodClampVariants { .. } => RefusalBasis::Ours,
             Limit::LevelElements { .. } => RefusalBasis::Ours,
+            Limit::OverlappingCopy { .. } => RefusalBasis::Ours,
             Limit::MemoryAllocations { .. } => RefusalBasis::Device,
             Limit::HostMemory { .. } => RefusalBasis::Ours,
             Limit::AllocationNotMapped { .. } => RefusalBasis::Ours,

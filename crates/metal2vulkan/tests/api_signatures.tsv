@@ -8855,6 +8855,7 @@ variant	metal2vulkan-runtime::Limit::NoCaptureReplay	NoCaptureReplay { gap: Repl
 variant	metal2vulkan-runtime::Limit::NoExport	NoExport { handle: ExportHandle }
 variant	metal2vulkan-runtime::Limit::NoImport	NoImport { handle: ImportHandle }
 variant	metal2vulkan-runtime::Limit::ObjectThreadgroups	ObjectThreadgroups { groups: [u32; 3], max: u64 }
+variant	metal2vulkan-runtime::Limit::OverlappingCopy	OverlappingCopy { size: u64, shift: u64, max: u64 }
 variant	metal2vulkan-runtime::Limit::ReplayAddress	ReplayAddress { wanted: u64, address: u64 }
 variant	metal2vulkan-runtime::Limit::SparseAddressSpace	SparseAddressSpace { len: u64, live: u64, max: u64 }
 variant	metal2vulkan-runtime::Limit::TextureContentsSamples	TextureContentsSamples { sample_count: u32, counts: u32 }

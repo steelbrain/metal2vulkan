@@ -5912,7 +5912,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   (`VUID-vkCmdCopyBuffer-pRegions-00117`), so the copy goes in chunks no longer than the shift
   between the two ranges, one `vkCmdCopyBuffer` a chunk, the chunk at the end the shift points to
   first, a barrier between two: a shift of n bytes takes the size over n commands,
-  rounded up. Two ranges on the same bytes copy nothing. Copies in a row, each writing no byte
+  rounded up, and a copy that takes more than 65,536 is `Limit::OverlappingCopy` (Known gaps of blit
+  encoders). Two ranges on the same bytes copy nothing. Copies in a row, each writing no byte
   another of them reads or writes, share one pair of barriers and may run at once: the first that
   meets one of them, or any other command, waits for them all. Such a run holds 32 ranges, those
   that go on where another ends counted as one, and the copy past them starts the next run (Known
@@ -5980,6 +5981,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 
   With gaps the bound costs at most 0.13 ms (the Iris Xe), where the runs save 2.2 to 3.5 ms.
   Copies with gaps on both sides fill a run after 16.
+- A copy between two buffers whose ranges meet, or of an indirect command buffer's commands onto its
+  own, that takes more than 65,536 `vkCmdCopyBuffer`s is refused (`Limit::OverlappingCopy`), where
+  Metal copies the bytes: such a copy takes one for each shift's length of its range, so 64 KiB
+  moved by one byte go and one byte more does not. Trigger: a guest's copy the limit counts.
 - `generate_mipmaps` draws a level (above) of a 2D texture or 2D array that shaders read
   (`ShaderRead`, or a render target, which this runtime samples), through no swizzle, and whose
   image is a colour attachment: a render target's, or one of a format the device renders. A cube, a

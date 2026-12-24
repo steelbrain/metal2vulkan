@@ -32,7 +32,7 @@ Columns:
 | The translation deadline | 1 | 1 | 0 | 0 | 0 | 1 | 0 |
 | Devices below the runtime's floor | 7 | 7 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 123 | 123 | 0 | 0 | 0 | 0 | 0 |
-| The runtime's `Limit` | 27 | 27 | 0 | 0 | 0 | 0 | 0 |
+| The runtime's `Limit` | 28 | 28 | 0 | 0 | 0 | 0 | 0 |
 | The runtime's `Gap` | 30 | 30 | 0 | 0 | 0 | 0 | 0 |
 
 ## Totals by basis
@@ -45,7 +45,7 @@ Columns:
 | The translation deadline | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 |
 | Devices below the runtime's floor | 0 | 0 | 0 | 7 | 0 | 0 | 0 | 0 |
 | The runtime's `Refusal` | 40 | 30 | 0 | 0 | 53 | 0 | 0 | 0 |
-| The runtime's `Limit` | 0 | 0 | 0 | 20 | 7 | 0 | 0 | 0 |
+| The runtime's `Limit` | 0 | 0 | 0 | 20 | 8 | 0 | 0 | 0 |
 | The runtime's `Gap` | 0 | 0 | 0 | 2 | 28 | 0 | 0 | 0 |
 
 ## 1. Translator and front-end refusals (`Unsupported`: a `Feature` and its `Needs`)
@@ -351,6 +351,7 @@ Columns:
 | `DeviceSamplers` | A sampler state whose device samplers would take the device past its `maxSamplerAllocationCount`, less the sampler arrays' two defaults... | at the device's limit | `device`: the device's `maxSamplerAllocationCount` | 1: `crates/metal2vulkan-runtime/src/sampler.rs (take)` | `-` |
 | `LodClampVariants` | A sampler state bound with LOD clamps of its own past the variants the runtime holds at once | every device (a public call's own check of its arguments) | `ours`: the runtime's 4,000 variant elements | 1: `crates/metal2vulkan-runtime/src/arrays.rs (place_variant)` | `-` |
 | `LevelElements` | A dispatch or a draw that binds a texture of more than one level to a slot its function writes or reads at a level other than the constant 0 (MSL... | every device (a public call's own check of its arguments) | `ours`: the runtime's 65,536 level elements, 4,096 runs of 16 | 2: `crates/metal2vulkan-runtime/src/arrays.rs (place_levels)`, `crates/metal2vulkan-runtime/src/texture.rs (hold_levels)` | `-` |
+| `OverlappingCopy` | A copy between two buffers over the same memory whose ranges meet (`BlitCommandEncoder::copy_from_buffer_to_buffer`), or of an indirect command... | every device (a public call's own check of its arguments) | `ours`: the runtime's 65,536 commands for one copy | 1: `crates/metal2vulkan-runtime/src/blit.rs (buffer_to_buffer)` | `-` |
 | `MemoryAllocations` | A `VkDeviceMemory` allocation past the device's `maxMemoryAllocationCount` live ones, refused before the driver is called | at the device's limit | `device`: the device's `maxMemoryAllocationCount` | 3: `crates/metal2vulkan-runtime/src/memory.rs (allocate)`, `crates/metal2vulkan-runtime/src/texture.rs (explicit_import)` (+1) | `-` |
 | `HostMemory` | An allocation that would take the bytes the runtime holds in host memory past the consumer's limit, refused before the driver is called | every device (a public call's own check of its arguments) | `ours`: the consumer's host-memory limit, a contract value it gives the device | 3: `crates/metal2vulkan-runtime/src/memory.rs (ahead)`, `crates/metal2vulkan-runtime/src/memory.rs (charge_host)` (+1) | `-` |
 | `AllocationNotMapped` | A take that no free range fits made an allocation that the consumer's `BlockMappings::map` did not map | every device (a public call's own check of its arguments) | `ours`: the consumer's hook gave the allocation no place in its own address range | 2: `crates/metal2vulkan-runtime/src/memory.rs (own)`, `crates/metal2vulkan-runtime/src/memory.rs (take_replayed)` | `-` |
@@ -675,6 +676,7 @@ Each refusal's sites, with the function that builds it.
 - `rt:Limit::DeviceSamplers`: `crates/metal2vulkan-runtime/src/sampler.rs (take)`
 - `rt:Limit::LodClampVariants`: `crates/metal2vulkan-runtime/src/arrays.rs (place_variant)`
 - `rt:Limit::LevelElements`: `crates/metal2vulkan-runtime/src/arrays.rs (place_levels)`; `crates/metal2vulkan-runtime/src/texture.rs (hold_levels)`
+- `rt:Limit::OverlappingCopy`: `crates/metal2vulkan-runtime/src/blit.rs (buffer_to_buffer)`
 - `rt:Limit::MemoryAllocations`: `crates/metal2vulkan-runtime/src/memory.rs (allocate)`; `crates/metal2vulkan-runtime/src/texture.rs (explicit_import)`; `crates/metal2vulkan-runtime/src/texture.rs (transient_oom)`
 - `rt:Limit::HostMemory`: `crates/metal2vulkan-runtime/src/memory.rs (ahead)`; `crates/metal2vulkan-runtime/src/memory.rs (charge_host)`; `crates/metal2vulkan-runtime/src/places.rs (place)`
 - `rt:Limit::AllocationNotMapped`: `crates/metal2vulkan-runtime/src/memory.rs (own)`; `crates/metal2vulkan-runtime/src/memory.rs (take_replayed)`

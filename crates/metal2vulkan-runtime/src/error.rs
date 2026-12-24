@@ -3381,6 +3381,23 @@ pub enum Limit {
         /// The most textures that hold runs at once.
         max: u32,
     },
+    /// A copy between two buffers over the same memory whose ranges meet
+    /// ([`BlitCommandEncoder::copy_from_buffer_to_buffer`](crate::BlitCommandEncoder::copy_from_buffer_to_buffer)),
+    /// or of an indirect command buffer's commands onto commands of its own
+    /// ([`BlitCommandEncoder::copy_indirect_command_buffer`](crate::BlitCommandEncoder::copy_indirect_command_buffer)),
+    /// that takes more commands than the runtime records for one: it copies in chunks no longer
+    /// than the shift between the ranges, as no Vulkan copy reads a byte it writes, so 1 MiB moved
+    /// by 4 bytes takes 262,144. Metal copies them.
+    ///
+    /// Basis: ours (the runtime's 65,536 commands for one copy).
+    OverlappingCopy {
+        /// The bytes to copy.
+        size: u64,
+        /// The bytes between the ranges' starts.
+        shift: u64,
+        /// The most commands of one copy.
+        max: u64,
+    },
     /// A `VkDeviceMemory` allocation past the device's `maxMemoryAllocationCount` live ones,
     /// refused before the driver is called: each block, each imported block, each texture's own
     /// memory, the staging regions of [`Texture::replace_region`](crate::Texture::replace_region)
@@ -4702,6 +4719,11 @@ impl fmt::Display for Limit {
             Limit::LevelElements { max } => write!(
                 f,
                 "none of the {max} runs of 16 level elements holds the texture's levels"
+            ),
+            Limit::OverlappingCopy { size, shift, max } => write!(
+                f,
+                "a copy of {size} bytes to {shift} bytes on in the same memory takes more than the \
+                 {max} commands of one copy"
             ),
             Limit::MemoryAllocations { max } => {
                 write!(f, "the device holds {max} memory allocations already")

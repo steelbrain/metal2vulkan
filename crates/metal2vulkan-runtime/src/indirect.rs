@@ -1686,7 +1686,8 @@ pub(crate) fn reset_regions(
 /// or `None` for an empty range and one onto itself: their records, which both buffers hold in one
 /// layout, as memmove copies them ([`buffer_to_buffer`]).
 ///
-/// Err: [`Refusal::CommandRange`], [`Refusal::CommandSlots`] and [`Refusal::CommandStates`].
+/// Err: [`Refusal::CommandRange`], [`Refusal::CommandSlots`] and [`Refusal::CommandStates`];
+/// [`Limit::OverlappingCopy`](crate::Limit::OverlappingCopy).
 pub(crate) fn command_copy(
     source: &IndirectCommandBuffer,
     range: Range<u32>,
