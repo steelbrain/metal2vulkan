@@ -70,7 +70,10 @@ pub fn all() -> Vec<Box<dyn Case>> {
             Degradation::TessellationTriangleOrder,
         ])),
         Box::new(Scene::new("draw-facts-raster-order", raster_order)),
-        Box::new(Scene::new("draw-facts-float-atomics", float_atomics)),
+        Box::new(
+            Scene::new("draw-facts-float-atomics", float_atomics)
+                .announcing(&[Degradation::DeviceInterpolation]),
+        ),
         Box::new(Scene::new("draw-facts-covered-line", covered_line)),
         Box::new(Scene::new("draw-facts-mesh-layers", mesh_layers)),
         Box::new(Scene::new(
