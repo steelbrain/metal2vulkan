@@ -4140,7 +4140,7 @@ impl Side for MetalSide {
                     format!("command buffer {}", command_buffer.0),
                 )
             })?;
-        waited(&command_buffer);
+        waited(command_buffer);
         Ok(Value::unit_variant(status_word(command_buffer.status())))
     }
 
