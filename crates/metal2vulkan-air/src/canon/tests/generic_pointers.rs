@@ -1,6 +1,7 @@
 //! MSL 4.1's generic pointers become pointers of the one space every pointer they may hold comes
-//! from, their space queries answered; a generic pointer of two spaces, or of one only the run
-//! knows, is refused as `GenericPointer`, naming how and at which instruction.
+//! from, their space queries answered, and one of two spaces as the run decides a pointer of each;
+//! one of a space only the run knows, or of two and stored, is refused as `GenericPointer`, naming
+//! how and at which instruction.
 
 use super::*;
 use crate::error::{DiagName, GenericPointer};
@@ -21,6 +22,8 @@ enum Held {
     NullOrLocal,
     /// `in` or the thread's own array as word 0 of `in` decides.
     Mixed,
+    /// As `Mixed`, stored to a second array of the thread's and loaded back.
+    MixedStored,
     /// `in`, made generic, stored to the thread's array and loaded back.
     Loaded,
     /// As `Loaded`, stored twice: no one store decides the load (`canon::forward`).
@@ -140,6 +143,14 @@ fn queried(held: Held) -> Result<Entry, Error> {
         Held::Mixed => {
             let mine = cast(&mut f, local);
             pick(&mut f, input, mine)
+        }
+        Held::MixedStored => {
+            let mine = cast(&mut f, local);
+            let either = pick(&mut f, input, mine);
+            let other = f.push(thread, InstKind::alloca(words, one, None));
+            store(&mut f, either, other);
+            store(&mut f, either, other);
+            load(&mut f, generic, other)
         }
         Held::Loaded => {
             store(&mut f, input, local);
@@ -476,9 +487,52 @@ fn a_query_of_a_variable_or_null_is_the_condition_that_picks() {
     }
 }
 
+/// A device or a thread pointer, as word 0 of `in` picks, is read by one load a space, each in an
+/// arm of a branch on which it is, never both; the queries are the run's.
 #[test]
-fn a_generic_pointer_of_two_spaces_or_of_memory_is_refused() {
-    assert!(refused(queried(Held::Mixed), GenericPointer::TwoSpaces));
+fn a_generic_pointer_of_two_spaces_is_read_in_the_arm_of_its_space() {
+    let e = queried(Held::Mixed).unwrap_or_else(|e| panic!("{e}"));
+    let text = body_text(&e);
+    assert!(!names_generic(&e), "{text}");
+    let body = e.module.func(e.func).unwrap().body.as_ref().unwrap();
+    let reads = |at: BlockId| {
+        let block = body.blocks.get(at).unwrap();
+        let load = |i: InstId| match body.insts.get(i).map(|i| &i.kind) {
+            Some(InstKind::Load { ptr, .. }) => body.value_ty(e.module.consts(), &[], *ptr),
+            _ => None,
+        };
+        block.inst_ids().filter_map(load).collect::<Vec<_>>()
+    };
+    let arms: Vec<Vec<TypeId>> = body
+        .blocks
+        .ids()
+        .filter_map(|b| match body.terminator(b).map(|t| &t.kind) {
+            Some(InstKind::CondBr { t, f, .. }) => Some([reads(*t), reads(*f)]),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let [device, thread] = &arms[..] else {
+        panic!("one branch: {text}");
+    };
+    let space = |t: &TypeId| match e.module.types().get(*t) {
+        Some(Type::Ptr { space }) => *space,
+        other => panic!("{other:?}"),
+    };
+    assert!(
+        matches!(&device[..], [t] if space(t) == AddrSpace::Device)
+            && matches!(&thread[..], [t] if space(t) == AddrSpace::Thread),
+        "{text}"
+    );
+    assert_eq!(stored(&e), [None, None, None], "{text}");
+}
+
+#[test]
+fn a_generic_pointer_of_two_spaces_in_memory_or_of_memory_is_refused() {
+    assert!(refused(
+        queried(Held::MixedStored),
+        GenericPointer::TwoSpaces
+    ));
     assert!(refused(queried(Held::AnySlot), GenericPointer::TwoSpaces));
     assert!(refused(queried(Held::Overwritten), GenericPointer::Memory));
     assert!(refused(queried(Held::Escaped), GenericPointer::Memory));

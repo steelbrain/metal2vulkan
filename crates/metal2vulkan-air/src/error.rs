@@ -1172,8 +1172,9 @@ pub enum LowerFamily {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum GenericPointer {
-    /// Pointers of two address spaces reach it: a `select` or `phi` of a device and a thread
-    /// pointer, as the run picks.
+    /// Pointers of two address spaces reach it, as the run picks, and something reads it that
+    /// taking it apart into a pointer of each does not cover: it is stored, held in an aggregate,
+    /// passed to a call or an atomic, made an integer or ordered against another.
     TwoSpaces,
     /// It is loaded from memory other than a thread allocation whose every use the translation
     /// sees and whose generic pointers no other write may overlap, or is an atomic operation's

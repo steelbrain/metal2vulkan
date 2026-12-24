@@ -22,11 +22,12 @@
 //!   parameter, brings in a space only the run knows, and so does an aggregate a load or a call
 //!   gives for each of its leaves.
 //!
-//! A group that pointers of two spaces enter, or one a space only the run knows, is
-//! `Unsupported{GenericPointer(..)}` at the instruction where it does, naming how
-//! ([`GenericPointer`]): no Vulkan pointer holds either. So is a generic pointer passed to a call
-//! other than a query (the callee's type names the generic space) or returned, alone or in an
-//! aggregate (`Call`).
+//! A generic pointer into one of two or three spaces as the run decides is first taken apart into
+//! a pointer of each ([`split`]). A group that pointers of two spaces still enter, or one a space
+//! only the run knows, is `Unsupported{GenericPointer(..)}` at the instruction where it does,
+//! naming how ([`GenericPointer`]): no Vulkan pointer holds either. So is a generic pointer passed
+//! to a call other than a query (the callee's type names the generic space) or returned, alone or
+//! in an aggregate (`Call`).
 //!
 //! Each generic pointer then is its group's pointer type, and a group that no space enters a
 //! thread pointer (it addresses nothing); an aggregate or a vector value's type is its type with
@@ -56,6 +57,7 @@ use super::rewrite::{entry_params, filled, invariant, rebuilt, scoped, BodyEdit}
 mod cells;
 mod leaves;
 mod plan;
+mod split;
 
 use plan::{plan, Plan};
 
@@ -299,6 +301,21 @@ enum NotNull {
     Run,
 }
 
+/// The [`Plan`] of `body`, the body of the entry `name` whose parameters are of types `params`.
+fn planned(
+    (name, body, params): (&DiagName, &Body, &[TypeId]),
+    parts: &ModuleParts,
+    m: &mut Meter,
+) -> Result<Option<Plan>, Error> {
+    let cx = Cx {
+        name,
+        body,
+        parts,
+        params,
+    };
+    scoped(m, |m, held| plan(&cx, m, held))
+}
+
 /// `body` with every generic pointer a pointer of its group's space (module docs), and whether a
 /// query folded (SCCP then folds what it decides). `func` is the entry whose body it is.
 pub(super) fn resolve(
@@ -309,15 +326,27 @@ pub(super) fn resolve(
     m: &mut Meter,
 ) -> Result<(Body, bool), Error> {
     let params = entry_params(parts, func)?.to_vec();
-    let planned = scoped(m, |m, held| {
-        let cx = Cx {
-            name,
-            body: &body,
-            parts,
-            params: &params,
-        };
-        plan(&cx, m, held)
-    })?;
+    let mut apart = false;
+    let (body, planned) = match planned((name, &body, &params), parts, m) {
+        Err(Error::Unsupported(e))
+            if e.feature == Feature::GenericPointer(GenericPointer::TwoSpaces) =>
+        {
+            // Pointers of two spaces taken apart, where that leaves none.
+            let Some(split) = scoped(m, |m, held| {
+                split::split((name, &body, &params), parts, m, held)
+            })?
+            else {
+                return Err(Error::Unsupported(e));
+            };
+            body.release(m);
+            apart = true;
+            match planned((name, &split, &params), parts, m) {
+                Err(Error::Unsupported(_)) => return Err(Error::Unsupported(e)),
+                other => (split, other?),
+            }
+        }
+        other => (body, other?),
+    };
     let Some(plan) = planned else {
         return Ok((body, false));
     };
@@ -325,7 +354,7 @@ pub(super) fn resolve(
         rewrite(&body, parts, (name, &params), &plan, m, held)
     })?;
     body.release(m);
-    Ok((edited, plan.folds))
+    Ok((edited, plan.folds || apart))
 }
 
 /// Whether `kind` is a query or a comparison of generic pointers, whose space is its pointer's,

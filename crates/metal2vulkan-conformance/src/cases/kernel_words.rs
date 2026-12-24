@@ -14,10 +14,9 @@
 //!
 //! Nothing here can fault a GPU: one threadgroup a row, every loop bounded by a constant of the
 //! source, every access inside its buffer, and every sample of a texture under an address mode
-//! that takes any coordinate. Three kernels of the fixtures are left out: `pooled_context`, which
-//! reads through a pointer an argument buffer holds, `thread_bits_wild`, whose pointers Metal does
-//! not define, and `generic_mixed`, which the translator refuses by name (`GenericPointer`, a
-//! pointer of the thread's space or the device's as the run decides).
+//! that takes any coordinate. Two kernels of the fixtures are left out: `pooled_context`, which
+//! reads through a pointer an argument buffer holds, and `thread_bits_wild`, whose pointers Metal
+//! does not define.
 
 use crate::allowance::Allowance;
 use crate::case::{
@@ -145,7 +144,6 @@ fn floats(values: impl IntoIterator<Item = f32>) -> Vec<u8> {
 }
 
 fn generic_rows() -> Vec<Row> {
-    let inputs = || vec![floats((0..16u8).map(f32::from))];
     [
         ("generic_spaces", 8),
         ("generic_null", 4),
@@ -156,8 +154,27 @@ fn generic_rows() -> Vec<Row> {
         ("generic_functor", 4),
     ]
     .into_iter()
-    .map(|(entry, words)| Row::new(entry, 8, Element::F32, words, inputs()))
+    .map(|(entry, words)| Row::new(entry, 8, Element::F32, words, counts_up()))
     .collect()
+}
+
+/// `in[i] = i`, as the mixed generic pointers read it.
+fn counts_up() -> Vec<Vec<u8>> {
+    vec![floats((0..16u8).map(f32::from))]
+}
+
+/// A generic pointer into the thread's or the device's memory as the run decides.
+fn generic_mixed_rows() -> Vec<Row> {
+    let words = Row::new("generic_mixed", 8, Element::F32, 1, counts_up());
+    vec![words]
+}
+
+/// The same written through, null, and in a third space round a loop.
+fn mixed_pointer_rows() -> Vec<Row> {
+    [("mixed_store", 8), ("mixed_null", 4), ("mixed_three", 2)]
+        .into_iter()
+        .map(|(entry, words)| Row::new(entry, 8, Element::F32, words, counts_up()))
+        .collect()
 }
 
 /// `in[i] = i + 0.5`, as both thread-pointer fixtures read it.
@@ -304,6 +321,16 @@ pub fn all() -> Vec<KernelWords> {
             "kernel-words-generic-pointers",
             "generic_pointers",
             generic_rows,
+        ),
+        case(
+            "kernel-words-generic-mixed",
+            "generic_pointers",
+            generic_mixed_rows,
+        ),
+        case(
+            "kernel-words-mixed-pointers",
+            "mixed_pointers",
+            mixed_pointer_rows,
         ),
         case("kernel-words-pooled-cells", "pooled_cells", pooled_rows),
         bits(

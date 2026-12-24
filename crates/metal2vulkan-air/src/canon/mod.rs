@@ -49,9 +49,10 @@
 //!    pointer loaded from a constant table at an index only the run knows is the `select` chain over
 //!    the table's elements, and SCCP runs again where one was (`const_tables`). **Generic
 //!    pointers**: then each pointer of MSL 4.1's generic address space becomes a pointer of the
-//!    one space every pointer it may hold comes from, its space queries answered, and SCCP runs
-//!    again where one was; a generic pointer of two spaces, or of one only the run knows, is
-//!    `Unsupported{GenericPointer(..)}` (`generic`). A call whose immediates were not constants where it was
+//!    one space every pointer it may hold comes from, or, where the run picks among spaces, a
+//!    pointer of each and which it is; its space queries are answered, and SCCP runs again where
+//!    one was. A generic pointer of a space no cast in the entry names, or of two where it is more
+//!    than read, written, compared and queried, is `Unsupported{GenericPointer(..)}` (`generic`). A call whose immediates were not constants where it was
 //!    decoded (`Callee::Unbound`: an internal function's parameter passed on to the intrinsic) is
 //!    bound where they now are, each inlined copy with its own call site's constants. A value use of an unsupplied
 //!    constant that survives is `Error::NeedsInput(FunctionConstant)`. **Unrolling**: a loop whose

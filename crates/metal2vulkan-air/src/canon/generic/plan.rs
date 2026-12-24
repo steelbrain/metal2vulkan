@@ -35,7 +35,7 @@ pub(super) struct Plan {
 }
 
 /// The generic operands of `kind` that share the result's group (or, for an `icmp`, each other's).
-fn linked(kind: &InstKind) -> Vec<Value> {
+pub(super) fn linked(kind: &InstKind) -> Vec<Value> {
     match kind {
         InstKind::Gep { base, .. } => vec![*base],
         InstKind::Cast {
