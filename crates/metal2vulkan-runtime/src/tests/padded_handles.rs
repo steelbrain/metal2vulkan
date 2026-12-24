@@ -3,9 +3,10 @@
 //! 4 by 4 plane whose padding bits are ones:
 //!
 //! - every read, sample at a level, at a gradient and at a draw's derivatives, gather, constexpr
-//!   sample, pixel-coordinate sample and `half` sample answers the same bits through slots and
+//!   sample, pixel-coordinate sample and `half` sample answers the same value through slots and
 //!   through an argument buffer, whichever way the encoder names the plane: `use_resource`,
-//!   `use_heap` of the heap that holds it, or a slot of another function;
+//!   `use_heap` of the heap that holds it, or a slot of another function. The last bit of a
+//!   filtered value is the driver's own in each function it compiles;
 //! - a plane made between two dispatches of one encoder that change nothing else is noticed;
 //! - a function that writes integer textures alone through handles makes no content for a plane;
 //! - an exported surface's plane made at an index counts among the living planes, as a texture
@@ -36,6 +37,8 @@ mod on_device {
     const N: u32 = 4;
     /// The accesses one thread of the fixture makes.
     const ACCESSES: usize = 10;
+    /// The access that answers a `half`.
+    const HALF: usize = 7;
 
     /// Texel `(x, y)`'s two codes: no two texels hold the same.
     fn codes(x: u32, y: u32) -> [u32; 2] {
@@ -193,8 +196,15 @@ mod on_device {
         }
     }
 
+    /// The largest difference between two values.
+    fn apart(a: [f32; 4], b: [f32; 4]) -> f32 {
+        a.into_iter()
+            .zip(b)
+            .fold(0.0, |most, (a, b)| most.max((a - b).abs()))
+    }
+
     /// Every access of a plane named by the heap that holds it, or by a slot of another function,
-    /// answers the bits it answers through slots, and a draw's samples with their own derivatives
+    /// answers the value it answers through slots, and a draw's samples with their own derivatives
     /// the bits they answer of a plane named by itself. The conformance suite's `padded-plane-*`
     /// cases hold the accesses through slots and of a plane named by itself, and the draws' values,
     /// to Metal's.
@@ -249,22 +259,24 @@ mod on_device {
                 ] {
                     let sampler = sampler(&device, 1, filters, edge);
                     let what = format!("{name}: {format:?} {filters:?} {edge:?}");
-                    let bits = |plane, named| -> Vec<[[u32; 4]; ACCESSES]> {
-                        (functions
-                            .accesses(&what, &device, (plane, named), &sampler)
-                            .iter())
-                        .map(|accesses| accesses.map(|value| value.map(f32::to_bits)))
-                        .collect()
-                    };
-                    let slots = bits(&plane, Named::Slot);
+                    let values =
+                        |plane, named| functions.accesses(&what, &device, (plane, named), &sampler);
+                    let slots = values(&plane, Named::Slot);
                     for (plane, named) in [
                         (&plane, Named::Resource),
                         (&placed, Named::Heap(block.id)),
                         (&plane, Named::Bound),
                     ] {
-                        let got = bits(plane, named);
-                        for (i, point) in POINTS.iter().enumerate() {
-                            assert_eq!(got[i], slots[i], "{what}: {named:?}: at {point:?}");
+                        let got = values(plane, named);
+                        for ((got, slots), point) in got.iter().zip(&slots).zip(POINTS) {
+                            for (i, (got, slot)) in got.iter().zip(slots).enumerate() {
+                                let step = if i == HALF { 5e-4 } else { 1e-6 };
+                                assert!(
+                                    apart(*got, *slot) <= step,
+                                    "{what}: {named:?}: access {i} at {point:?}: {got:?}, through \
+                                     slots {slot:?}"
+                                );
+                            }
                         }
                     }
                 }
