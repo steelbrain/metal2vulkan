@@ -42,7 +42,7 @@ Its limits, measured rather than asserted:
 | of those exercised, no case reaching it loosens anything | 391 |
 | of those exercised, a case reaching it loosens some site | 244 |
 | case modules | 274 |
-| committed recordings | 1861 |
+| committed recordings | 1862 |
 | of those, our side answers nothing of the case on any venue | 119 |
 | distinct SDK items the Metal leg reaches, of any status | 837 |
 | of those, reached only where this cannot name the family | 3 |
@@ -94,12 +94,12 @@ What this axis cannot see, measured rather than asserted:
 | their values | 761 |
 | of those, unreachable: no case can put them to Metal | 51 |
 | so reachable by some case | 710 |
-| values compared | 679 |
+| values compared | 680 |
 | share of the reachable compared | 96% |
 | values only the suite's shared sources name | 15 |
-| values no source names and no recording holds | 16 |
+| values no source names and no recording holds | 15 |
 | of the types above, those the suite also spells through its own vocabulary | 16 |
-| types every reachable value of which is compared | 44 |
+| types every reachable value of which is compared | 45 |
 | types no value of which is compared | 2 |
 
 The share is weakly informative on its own: `MTLPixelFormat`, `MTLDataType`, `MTLAttributeFormat`, `MTLVertexFormat` hold 506 of the 761 values between them, so an aggregate over types this uneven is mostly theirs. The per-type table is the one to read.
@@ -118,7 +118,6 @@ Deepest gap first, which is the order the work list reads in. *answered*, *at a 
 | `MTLPixelFormat` | 301 | 265 | 7 | 157 | 201 | 0 | 35 | 1 |
 | `MTLReadWriteTextureTier` | 3 | 2 | 1 | 0 | 2 | 0 | 0 | 1 |
 | `MTLResourceUsage` | 3 | 2 | 0 | 0 | 2 | 0 | 0 | 1 |
-| `MTLTriangleFillMode` | 3 | 2 | 0 | 0 | 2 | 0 | 0 | 1 |
 | `MTLCommandBufferStatus` | 6 | 0 | 0 | 0 | 0 | 6 | 0 | 0 |
 | `MTLPurgeableState` | 4 | 1 | 0 | 0 | 1 | 3 | 0 | 0 |
 | `MTLSparseTextureRegionAlignmentMode` | 2 | 0 | 0 | 0 | 0 | 2 | 0 | 0 |
@@ -165,6 +164,7 @@ Deepest gap first, which is the order the work list reads in. *answered*, *at a 
 | `MTLTextureSwizzle` | 6 | 6 | 0 | 0 | 6 | 0 | 0 | 0 |
 | `MTLTextureType` | 10 | 10 | 7 | 0 | 10 | 0 | 0 | 0 |
 | `MTLTextureUsage` | 9 | 9 | 0 | 0 | 9 | 0 | 0 | 0 |
+| `MTLTriangleFillMode` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
 | `MTLVertexFormat` | 54 | 54 | 2 | 52 | 20 | 0 | 0 | 0 |
 | `MTLVertexStepFunction` | 5 | 5 | 2 | 2 | 5 | 0 | 0 | 0 |
 | `MTLVisibilityResultMode` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
@@ -206,7 +206,6 @@ The work list. A name here is a value of Metal's that no committed recording hol
 - **`MTLPixelFormat`**, 1 of 301: `MTLPixelFormatDepth24Unorm_Stencil8`
 - **`MTLReadWriteTextureTier`**, 1 of 3: `MTLReadWriteTextureTier1`
 - **`MTLResourceUsage`**, 1 of 3: `MTLResourceUsageSample`
-- **`MTLTriangleFillMode`**, 1 of 3: `MTLTriangleFillModePoints`
 
 And the values only the suite's shared sources name, which some case reaches and this cannot attribute:
 
@@ -392,12 +391,12 @@ An implemented container no case's Metal leg touches. These are the families of 
 | | |
 |---|---|
 | case modules | 274 |
-| committed recordings | 1861 |
+| committed recordings | 1862 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 1355 |
-| cases whose Metal answer is `metal_run` | 1747 |
+| cases running a committed shader fixture | 1356 |
+| cases whose Metal answer is `metal_run` | 1748 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 27 |
@@ -413,7 +412,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | Metal call sites in the leg | 1985 |
 | distinct selectors the leg sends | 698 |
 | of those, resolved to an item of the coverage map | 680 |
-| oracles the recordings name | `apple-m3-max` ×1861 |
+| oracles the recordings name | `apple-m3-max` ×1862 |
 
 ## By family
 
@@ -578,7 +577,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `pixel_samplers` | 20 | 20 | 0 | every field | 52 |
 | `primitive_places` | 2 | 2 | 0 | every field | 124 |
 | `primitive_type_crossings` | 1 | 1 | 0 | every field | 123 |
-| `private_render_state` | 6 | 6 | 0 | every field | 0 |
+| `private_render_state` | 7 | 7 | 0 | every field | 0 |
 | `pvrtc_cpu_order` | 6 | 6 | 6 | nothing | 40 |
 | `pvrtc_rows` | 8 | 8 | 8 | nothing | 40 |
 | `quad_helpers` | 1 | 1 | 0 | 1 tolerance(s): `Degradation` | 123 |

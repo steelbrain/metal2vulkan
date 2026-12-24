@@ -53,7 +53,7 @@ fn a_line_draws_at_metal_s_width_within_the_device_s() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::device::lock;
-    use crate::render::{PipelineCall, Raster};
+    use crate::render::{PipelineCall, Polygon, Raster};
     use crate::tests::command::on_device::{each_device_and_without, ran, Without};
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, pass, state, texels_of, Buffers,
@@ -467,7 +467,10 @@ mod on_device {
                         continue;
                     }
                     let raster = Raster {
-                        lines,
+                        polygon: match lines {
+                            true => Polygon::Edges,
+                            false => Polygon::Fill,
+                        },
                         ..Raster::default()
                     };
                     let before = lock(&compiled.passes).len();

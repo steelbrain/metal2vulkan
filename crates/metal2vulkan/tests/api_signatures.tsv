@@ -6243,6 +6243,7 @@ method	metal2vulkan-runtime::Device::supports_function_pointers	pub fn supports_
 method	metal2vulkan-runtime::Device::supports_function_pointers_from_render	pub fn supports_function_pointers_from_render(&self) -> bool
 method	metal2vulkan-runtime::Device::supports_provoking_vertex_mode	pub fn supports_provoking_vertex_mode(&self) -> bool
 method	metal2vulkan-runtime::Device::supports_texture_sample_count	pub fn supports_texture_sample_count(&self, count: u32) -> bool
+method	metal2vulkan-runtime::Device::supports_triangle_fill_mode	pub fn supports_triangle_fill_mode(&self, mode: TriangleFillMode) -> bool
 method	metal2vulkan-runtime::Device::take_block	pub fn take_block(&self, class: MemoryClass, len: u64) -> Result<Block, Error>
 method	metal2vulkan-runtime::Device::take_block_replayed	pub fn take_block_replayed(&self, capture: memory::BlockCaptureInfo, identity: &[u8]) -> Result<Block, Error>
 method	metal2vulkan-runtime::Device::texture_copy_cause	pub fn texture_copy_cause(&self, buffer: PlannedBuffer, descriptor: &TextureDescriptor, offset: u64, bytes_per_row: u64) -> Result<Option<OverCause>, Error>
@@ -10497,6 +10498,7 @@ variant	metal2vulkan::pipeline::SpecKey::ObjectFlatLocalSize	ObjectFlatLocalSize
 variant	metal2vulkan::pipeline::SpecKey::ObjectLocalSize	ObjectLocalSize(Axis)
 variant	metal2vulkan::pipeline::SpecKey::ObjectMultiRegion	ObjectMultiRegion
 variant	metal2vulkan::pipeline::SpecKey::PointClass	PointClass
+variant	metal2vulkan::pipeline::SpecKey::PolygonPoints	PolygonPoints
 variant	metal2vulkan::pipeline::SpecKey::SampleCount	SampleCount
 variant	metal2vulkan::pipeline::SpecKey::TexelBufferWords	TexelBufferWords { stage: Stage, handles: bool }
 variant	metal2vulkan::pipeline::SpecKey::TextureRows	TextureRows { stage: Stage }

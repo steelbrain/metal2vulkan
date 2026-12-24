@@ -104,8 +104,8 @@ use crate::pass::{
 use crate::pipeline::{address_word, FieldValue, WordsRun, PUSH_STAGES};
 use crate::record::{memory_barrier, Reach};
 use crate::render::{
-    BindingStride, DrawBinding, DrawPlace, Draws, Fold, IdPlace, OffsetLayout, OffsetUse, Raster,
-    RenderCompiled, RenderPipelineState, FRAGMENT, MESH, OBJECT, TABLES, VERTEX,
+    BindingStride, DrawBinding, DrawPlace, Draws, Fold, IdPlace, OffsetLayout, OffsetUse, Polygon,
+    Raster, RenderCompiled, RenderPipelineState, FRAGMENT, MESH, OBJECT, TABLES, VERTEX,
 };
 use crate::ring::Placed;
 use crate::sampler::SamplerState;
@@ -3514,21 +3514,27 @@ impl RenderCommandEncoder {
     /// width too, are the device's line rule's ([`PrecisionNote::DeviceLineRasterization`]).
     pub const LINE_NOTE: PrecisionNote = PrecisionNote::DeviceLineRasterization;
 
-    /// `setTriangleFillMode:` for the encoder's later draws: `Fill`, Metal's default, or `Lines`,
+    /// `setTriangleFillMode:` for the encoder's later draws: `Fill`, Metal's default, `Lines`,
     /// each triangle's edges drawn as lines of the encoder's line width by Bresenham's rule, as its
-    /// lines are ([`LINE_NOTE`](Self::LINE_NOTE)), through a `VkPipeline` of the draw's class made
-    /// for it by the content's first draw under it. Draws of lines and points take no fill mode,
-    /// as in Metal. The mode of raw value 2 (`Points`), which no SDK header declares, is taken as
-    /// `Fill` on every device (docs/API.md, accepted differences): Metal draws a triangle's
-    /// vertices as points under it on some Macs and fills the triangle on others.
+    /// lines are ([`LINE_NOTE`](Self::LINE_NOTE)), or `Points`, the raw value 2 that no SDK header
+    /// declares and Apple's OpenGL sends, each triangle's vertices drawn as points of one pixel,
+    /// whatever `[[point_size]]` its function writes, each fragment reading the triangle's flat
+    /// inputs and primitive ID. Both cull the triangle first, and each draws through a `VkPipeline`
+    /// of the draw's class made for it by the content's first draw under it. Draws of lines and
+    /// points take no fill mode, as in Metal. On a device without it
+    /// ([`Device::supports_triangle_fill_mode`](crate::Device::supports_triangle_fill_mode))
+    /// `Points` is taken as `Fill`, which Metal draws under it on some Macs (docs/API.md, accepted
+    /// differences).
     ///
     /// Err: [`Gap::Draw`] of [`DrawKind::FillMode`] for `Lines` on a device without
     /// `fillModeNonSolid` (`floor`'s fill modes); the encoder's mode is unchanged.
     pub fn set_triangle_fill_mode(&mut self, mode: TriangleFillMode) -> Result<(), Error> {
         let profile = self.core.translator.profile();
-        let lines = match (mode, state::polygon_mode(mode, profile)) {
-            (TriangleFillMode::Fill | TriangleFillMode::Points, _) => false,
-            (TriangleFillMode::Lines, Ok(_)) => true,
+        let taken = state::polygon_mode(mode, profile).is_ok();
+        let polygon = match (mode, taken) {
+            (TriangleFillMode::Fill, _) | (TriangleFillMode::Points, false) => Polygon::Fill,
+            (TriangleFillMode::Lines, true) => Polygon::Edges,
+            (TriangleFillMode::Points, true) => Polygon::Vertices,
             _ => {
                 return Err(Error::Unsupported(Gap::Draw {
                     kind: DrawKind::FillMode,
@@ -3536,7 +3542,7 @@ impl RenderCommandEncoder {
             }
         };
         self.set_raster(Raster {
-            lines,
+            polygon,
             ..self.raster
         });
         Ok(())

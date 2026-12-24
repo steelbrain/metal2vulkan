@@ -7297,7 +7297,7 @@ cache is answered compile-required on both.
   `dynamicPrimitiveTopologyUnrestricted`, which the floor does not require, and no second form is
   chosen by it; on a device with graphics pipeline libraries that make is the class's front
   library, which compiles the vertex stage alone, and a link, Render pipeline states), and its `VkPipeline` under the depth clip mode `Clamp` or the triangle fill mode
-  `Lines`, or for the last provoking vertex, at its first draw under it (Known gaps of
+  `Lines` or `Points`, or for the last provoking vertex, at its first draw under it (Known gaps of
   render pipeline states). Each such make at a dispatch or a draw is a first-use wait, and on a
   cold cache it compiles in that call, where Metal changes these with no compile: on a cold play,
   `Metrics::first_use_waits` against `Metrics::made_ahead_variants` reads what the consumer's
@@ -7753,10 +7753,13 @@ cache is answered compile-required on both.
   makes or takes its own and waits for no make but its own. Most render contents in the replay
   streams draw only triangles, and a few draw lines and triangles; a content drawn only as lines
   makes a triangle `VkPipeline` it never uses. A draw under the
-  depth clip mode `Clamp` or the triangle fill mode `Lines` takes its class's `VkPipeline` for that
-  state, which the content's first such draw makes and waits for (`first_use_raster_waits`). The
+  depth clip mode `Clamp` or the triangle fill mode `Lines` or `Points` takes its class's
+  `VkPipeline` for that state, which the content's first such draw makes and waits for (`first_use_raster_waits`). The
   fill mode is a triangle's alone, in Metal and in Vulkan, so a draw of lines or points takes the
   clip mode alone, and a triangle's edges under `Lines` are drawn by Bresenham's rule as lines are.
+  A triangle's vertices under `Points` are drawn one pixel wide, as Metal draws them: a vertex
+  function that writes a `[[point_size]]` has a module for draws of points and one for every other
+  draw, whose `PointSize` is 1 (`SpecKey::PointClass`, `SpecKey::PolygonPoints`).
   A draw of lines or triangles for the last provoking vertex takes a `VkPipeline` made for that
   vertex, in the same way, where the state's fragment function reads a flat input or
   `[[barycentric_coord]]`; any other state draws through one `VkPipeline` under both modes, and
@@ -7773,8 +7776,9 @@ cache is answered compile-required on both.
   and `back_libraries_made`), a make that meets another thread's make of it in flight waits for
   that one (a make that takes a library made counts it found, `front_libraries_found`,
   `back_libraries_found`), and each lives as long as its content (`Gauges::libraries`, at most
-  68 a content), freed after every `VkPipeline` linked from it. So a content's first draw of lines
-  or of points, under `Clamp` or `Lines`, or for the last vertex, makes that front, which compiles the vertex stage
+  84 a content), freed after every `VkPipeline` linked from it. So a content's first draw of lines
+  or of points, under `Clamp`, `Lines` or `Points`, or for the last vertex, makes that front,
+  which compiles the vertex stage
   alone, and a link, and compiles the fragment stage no more. Each library holds a stage with the
   state it meets, the vertex stage with its vertex input and the fragment stage with its
   attachments, since a stage compiled without its neighbour state's runs extra code at each draw;
@@ -7988,11 +7992,16 @@ cache is answered compile-required on both.
   in a pixel alone in its quad, whose resolved colours were a quarter of Metal's at each sample
   index and Metal's own where the loop interpolated at an offset; no query tells it apart, and the
   draw runs.
-- The depth clip mode `Clamp`, the triangle fill mode `Lines` and the last provoking vertex, which
+- The depth clip mode `Clamp`, the triangle fill modes `Lines` and `Points` and the last
+  provoking vertex, which
   Vulkan 1.3 bakes into a
   `VkPipeline`, are each a `VkPipeline` of the draw's class that a content's first draw under them
   makes (for the vertex, only a content whose fragment function reads a flat input or
   `[[barycentric_coord]]`), which Metal does not: that draw waits for it (`Metrics::first_use_raster_waits`).
+- RADV answers `[[front_facing]]` true for every triangle drawn under the fill mode `Lines` or
+  `Points` (Mesa 26.3.2), where Metal, and Vulkan's text, give the triangle's own facing. Culling
+  is right: only a fragment function that reads the facing of a back face it draws differs, and
+  the draw runs. No query tells it.
 - Under the depth clip mode `Clamp`, the depth a fragment function writes is the device's depth
   clamp's, clamped to the viewport's range. Metal stores a negative NaN there as 0, below a range
   above 0.
@@ -10508,15 +10517,18 @@ sample; elsewhere it refuses the function at creation, an `Error::Translation` n
 
 ### Fill modes
 
-The triangle fill mode `Lines` has one form, a pipeline's `polygonMode` `LINE`. Where the device
-reports the feature below, device creation enables it, and the render encoder sets the mode;
-elsewhere `set_triangle_fill_mode` refuses it, `Gap::Draw` of `DrawKind::FillMode` (Known gaps of
-render encoders). The fill mode of raw value 2, which no SDK header declares, is taken as
-`Fill` on every device (docs/API.md, accepted differences), and asks no feature.
+The triangle fill mode `Lines` has one form, a pipeline's `polygonMode` `LINE`, and the one of raw
+value 2 (`TriangleFillMode::Points`), which no SDK header declares and Apple's OpenGL sends, one
+form, `POINT`. Where the device reports the feature below, device creation enables it, and the
+render encoder sets either mode; on a portability-subset device `POINT` also asks its
+`pointPolygons`, and a mesh function's triangles and a patch's ask `maintenance5`, which sizes a
+point whose module writes no size 1 pixel. Elsewhere `set_triangle_fill_mode` refuses `Lines`,
+`Gap::Draw` of `DrawKind::FillMode` (Known gaps of render encoders), and draws raw value 2 as `Fill`
+(docs/API.md, accepted differences). `Device::supports_triangle_fill_mode` answers for each mode.
 
 | Fill-mode feature | Structure | Used for |
 |---|---|---|
-| `fillModeNonSolid` | `VkPhysicalDeviceFeatures` | the triangle fill mode `Lines`, each triangle's edges drawn as lines |
+| `fillModeNonSolid` | `VkPhysicalDeviceFeatures` | the triangle fill mode `Lines`, each triangle's edges drawn as lines, and the one of raw value 2, its vertices drawn as points |
 
 ### Alpha to one
 

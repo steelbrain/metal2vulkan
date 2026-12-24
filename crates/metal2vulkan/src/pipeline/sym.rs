@@ -363,6 +363,14 @@ pub enum SpecKey {
     /// whatever the size. A runtime sets it true for a pipeline of `VK_PRIMITIVE_TOPOLOGY_POINT_LIST`
     /// alone.
     PointClass,
+    /// Boolean: the pipeline draws triangles (default false). Declared by a vertex function that
+    /// writes a `[[point_size]]` it does not state as the constant 1. Where it is true the function
+    /// stores a `PointSize` of 1, the size Metal draws a triangle's vertices at as points
+    /// (`VK_POLYGON_MODE_POINT`) whatever the function writes; under any other polygon mode a
+    /// triangle or a line reads no size. A runtime sets it true for a pipeline of a triangle
+    /// topology that may take that polygon mode, and false for one of
+    /// `VK_PRIMITIVE_TOPOLOGY_POINT_LIST`.
+    PolygonPoints,
 }
 
 impl SpecKey {

@@ -378,7 +378,8 @@ fn require(profile: &DeviceProfile, feature: VkFeature, what: Feature) -> Result
 /// (`VUID-VkPipelineRasterizationStateCreateInfo-pointPolygons-04458`). The M3 Max draws each
 /// point one pixel wide whatever `[[point_size]]` the vertex function writes; Vulkan sizes it by
 /// the `PointSize` the last pre-rasterization stage writes where the device's
-/// `polygonModePointSize` is set.
+/// `polygonModePointSize` is set, so a pipeline of triangles specializes that size to 1
+/// (`SpecKey::PolygonPoints`).
 pub fn polygon_mode(
     mode: TriangleFillMode,
     profile: &DeviceProfile,

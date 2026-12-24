@@ -460,6 +460,9 @@ pub(crate) mod on_device {
         GeneratedCommands,
         /// `wideLines`: every line draws 1 pixel wide.
         WideLines,
+        /// `fillModeNonSolid`: the triangle fill mode `Lines` is refused, and the one of raw value
+        /// 2 fills.
+        NonSolid,
         /// `VK_EXT_provoking_vertex`: an encoder refuses the last provoking vertex.
         ProvokingVertex,
     }
@@ -476,7 +479,7 @@ pub(crate) mod on_device {
                 Without::StencilExport => STENCIL_EXPORT,
                 Without::FeedbackLoop => FEEDBACK_LOOP,
                 Without::GeneratedCommands => &[crate::dgc::NAME],
-                Without::WideLines => &[],
+                Without::WideLines | Without::NonSolid => &[],
             }
         }
 
@@ -485,9 +488,17 @@ pub(crate) mod on_device {
             fn narrow(features: &mut crate::floor::Features) {
                 features.core.wide_lines = ash::vk::FALSE;
             }
+            fn solid(features: &mut crate::floor::Features) {
+                features.core.fill_mode_non_solid = ash::vk::FALSE;
+            }
+            let reported: Option<fn(&mut crate::floor::Features)> = match self {
+                Without::WideLines => Some(narrow),
+                Without::NonSolid => Some(solid),
+                _ => None,
+            };
             DeviceOptions {
                 without: self.extensions(),
-                reported: matches!(self, Without::WideLines).then_some(narrow),
+                reported,
                 ..DeviceOptions::default()
             }
         }
@@ -500,14 +511,20 @@ pub(crate) mod on_device {
                 Without::FeedbackLoop => ", without the feedback loop",
                 Without::GeneratedCommands => ", without generated commands",
                 Without::WideLines => ", without wide lines",
+                Without::NonSolid => ", without fill modes",
                 Without::ProvokingVertex => ", without the last provoking vertex",
             }
         }
 
         /// Whether `device` enabled one of the extensions, or the feature.
         fn took(self, device: &Device) -> bool {
-            if matches!(self, Without::WideLines) {
-                return device.core().capabilities.wide_lines;
+            let capabilities = &device.core().capabilities;
+            match self {
+                Without::WideLines => return capabilities.wide_lines,
+                Without::NonSolid => {
+                    return capabilities.features.core.fill_mode_non_solid == ash::vk::TRUE
+                }
+                _ => {}
             }
             (device.extensions().iter()).any(|name| self.extensions().contains(&name.as_c_str()))
         }

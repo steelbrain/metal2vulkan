@@ -205,7 +205,11 @@ the runtime's, the command line's, the compile worker's and every validation too
   position and a `[[point_size]]` it computes declares `SpecKey::PointClass`, default false: at
   true a vertex whose size is not greater than 0 takes a position outside the clip volume, so its
   point draws nothing, as Metal draws a point of size 0. A runtime sets it for a pipeline of the
-  point topology alone, since the same function's lines and triangles have no size. `MetalDeviceProperties::max_threads_per_threadgroup` is
+  point topology alone, since the same function's lines and triangles have no size. One that writes
+  a `[[point_size]]` it does not state as 1 declares `SpecKey::PolygonPoints`, default false: at true
+  it stores a size of 1, at which Metal draws a triangle's vertices as points whatever the function
+  writes; a runtime sets it for a pipeline of a triangle topology that takes `VK_POLYGON_MODE_POINT`.
+  `MetalDeviceProperties::max_threads_per_threadgroup` is
   the capped `maxComputeWorkGroupInvocations` on every axis. A texture slot's `gpuResourceID` is pushed as
   its `PushField::SlotGuestBase`, and its texture is the element at the ID's index of set 1's two
   fixed arrays, the same layout for every pipeline ([RESOURCE-ID.md](RESOURCE-ID.md)); it binds no
@@ -3886,14 +3890,16 @@ named states the rule in full.
   driver covers there. Measured, where a line of the conformance case
   `primitive-type-restart-indices` runs through the boundary point (3.5, 1.0), Metal on an Apple M3
   Max covers the lower pixel and NVIDIA's driver on an RTX 5080 the upper.
-- **The triangle fill mode of raw value 2 fills the triangle, on every device.**
+- **The triangle fill mode of raw value 2 fills the triangle on a device without point polygons.**
   `MTLTriangleFillMode` declares `Fill` (0) and `Lines` (1) alone (`MTLRenderCommandEncoder.h`),
   and Apple's OpenGL renderer sends 2 for `glPolygonMode(GL_POINT)`. Measured, Metal draws a
   triangle's vertices as points of one pixel under it on an Apple M3 Max and an Intel UHD Graphics
-  630, and fills the triangle on an AMD Radeon Pro 5300M. The runtime takes it as `Fill`
-  (`RenderCommandEncoder::set_triangle_fill_mode`), the answer that needs no device feature and no
-  pipeline of its own. A form that draws the vertices as points waits for a guest's report that the
-  points answer matters.
+  630, and fills the triangle on an AMD Radeon Pro 5300M. The runtime draws the points
+  (`RenderCommandEncoder::set_triangle_fill_mode`; the conformance case
+  `private-render-state-fill-points`) but on a device without `fillModeNonSolid`, or a
+  portability-subset one without `pointPolygons`, where it fills, and says so
+  (`Device::supports_triangle_fill_mode`); and, for a mesh function's triangles and for patches, on
+  one without `maintenance5`, which gives a point no module sizes the size 1.
 - **A memory-writing fragment function runs as many times as the device runs it.** An Apple M3
   Max was measured to run a memory-writing fragment once per covered sample (`a2c_report`, which
   reads `[[sample_mask]]`, and `multisample_counter`, which declares a sample-qualified varying it

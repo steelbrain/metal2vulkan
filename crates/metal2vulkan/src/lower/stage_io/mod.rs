@@ -1756,7 +1756,7 @@ pub fn emit_return(
                 let part = output_part(cx, fb, x, returned, o)?;
                 let part =
                     match point_size_object(&cx.plan.families.stage_io.objects, o.link.object) {
-                        true => metal_point_size(fb, part)?,
+                        true => vertex_point_size(fb, part)?,
                         false => part,
                     };
                 if depth == Some(o.link.object) {
@@ -1885,6 +1885,26 @@ pub(crate) fn metal_point_size(fb: &mut FunctionBuilder<'_>, size: SValue) -> BR
     let held = fb.select(past, limit, size)?;
     let positive = fb.binary(BinOp::FOrdGreaterThan, size, zero)?;
     fb.select(positive, held, one)
+}
+
+/// The point size a vertex function stores of its `[[point_size]]` `size`: [`metal_point_size`]'s
+/// for a pipeline that draws points, and 1.0 for one that draws a triangle's vertices as points
+/// (`VK_POLYGON_MODE_POINT`), which Vulkan sizes by the same output and Metal draws one pixel wide
+/// whatever the function writes (an Apple M3 Max). `SpecKey::PolygonPoints` names the second; a
+/// function that states 1.0 needs neither.
+fn vertex_point_size(fb: &mut FunctionBuilder<'_>, size: SValue) -> BResult<SValue> {
+    let stored = metal_point_size(fb, size)?;
+    let stated = fb.member_source(size).unwrap_or(size);
+    let one = u64::from(1.0f32.to_bits());
+    if fb.const_scalar(stated)? == Some(one) {
+        return Ok(stored);
+    }
+    let f32_ = fb.f32_ty()?;
+    let one = fb.scalar_value(f32_, one)?;
+    let bool_ = fb.module().ty(SType::Bool)?;
+    let polygons = (fb.module()).spec(SpecKey::PolygonPoints, bool_, ConstBits(0))?;
+    let polygons = fb.module().const_value(polygons)?;
+    fb.select(polygons, one, stored)
 }
 
 /// The clip-space x of a point that draws nothing ([`sized_position`]), at a w of 1: outside the

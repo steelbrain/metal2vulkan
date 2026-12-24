@@ -508,7 +508,14 @@ pub(super) fn point_size_stores(words: &[u32]) -> Vec<Option<bool>> {
             _ => None,
         })
         .map(|value| {
-            defined(value).map(|(op, o)| match (op, o) {
+            // A size a pipeline of polygon points replaces with 1 (`SpecKey::PolygonPoints`).
+            let sized = match defined(value) {
+                Some((169, [_, _, _, one, sized])) if constant(*one) == Some(1.0f32.to_bits()) => {
+                    *sized
+                }
+                _ => value,
+            };
+            defined(sized).map(|(op, o)| match (op, o) {
                 (169, [_, _, _, held, one]) => {
                     constant(*one) == Some(1.0f32.to_bits())
                         && matches!(
@@ -567,6 +574,29 @@ fn a_computed_point_size_declares_the_point_class() {
             let a = compile(bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
             validate(&a, &alone(&a, &p), &p);
             let key = SpecKey::PointClass;
+            assert_eq!(a.interface.declares_spec(key), declared, "{stem} {entry}");
+        }
+    }
+}
+
+/// A vertex function that writes a `[[point_size]]`, computed or the constant 3, declares
+/// `SpecKey::PolygonPoints`, false by default, under which it stores a size of 1; a function
+/// without a size, which stores 1 as it is, declares none.
+#[test]
+fn a_written_point_size_declares_the_points_of_polygons() {
+    use crate::pipeline::sym::SpecKey;
+    let bc = fixture();
+    let sized = llvm_assemble(&engine_dir().join("primitive_sizes_and_positions.ll"));
+    for stem in PROFILES {
+        let p = profile(stem).expect("profile");
+        for (bc, entry, declared) in [
+            (&sized, "psp_point", true),
+            (&bc, "stage_io_vertex", true),
+            (&bc, "stage_io_vertex_position", false),
+        ] {
+            let a = compile(bc, entry, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
+            validate(&a, &alone(&a, &p), &p);
+            let key = SpecKey::PolygonPoints;
             assert_eq!(a.interface.declares_spec(key), declared, "{stem} {entry}");
         }
     }

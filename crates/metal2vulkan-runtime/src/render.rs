@@ -976,6 +976,28 @@ fn within(stated: u32, (invocations, width): (u32, u32), multiple: u32) -> Optio
     (workgroup > 0).then_some((answer.min(workgroup), workgroup))
 }
 
+/// What a pipeline draws of a triangle: `polygonMode`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) enum Polygon {
+    /// Its area, `FILL`.
+    #[default]
+    Fill,
+    /// Its edges, `LINE`.
+    Edges,
+    /// Its vertices, `POINT`.
+    Vertices,
+}
+
+impl Polygon {
+    fn mode(self) -> vk::PolygonMode {
+        match self {
+            Polygon::Fill => vk::PolygonMode::FILL,
+            Polygon::Edges => vk::PolygonMode::LINE,
+            Polygon::Vertices => vk::PolygonMode::POINT,
+        }
+    }
+}
+
 /// What the render encoder sets that a `VkPipeline` bakes: `setDepthClipMode:`,
 /// `setTriangleFillMode:` and `setProvokingVertexMode:`, in
 /// `VkPipelineRasterizationStateCreateInfo`, which only `VK_EXT_extended_dynamic_state3` makes
@@ -986,8 +1008,8 @@ fn within(stated: u32, (invocations, width): (u32, u32), multiple: u32) -> Optio
 pub(crate) struct Raster {
     /// `MTLDepthClipModeClamp`: `depthClampEnable`.
     pub(crate) clamp: bool,
-    /// `MTLTriangleFillModeLines`: `polygonMode` `LINE`.
-    pub(crate) lines: bool,
+    /// `MTLTriangleFillMode`: `polygonMode`, of triangles and patches alone.
+    pub(crate) polygon: Polygon,
     /// The pass rasterizes at positions of its own (`crate::positions`): the pipeline chains
     /// `VkPipelineSampleLocationsStateCreateInfoEXT` with `sampleLocationsEnable`, the locations
     /// its dynamic state (`VK_DYNAMIC_STATE_SAMPLE_LOCATIONS_EXT`), which the encoder records
@@ -1027,7 +1049,7 @@ struct Cells {
     /// The cells of the other `VkPipeline`s, each by its class's list topology and its raster
     /// state, each made by the first draw that takes it: the line and the point class's at the
     /// default raster state where the descriptor names neither, and those under other raster
-    /// states. At most 27: the triangle or patch class's fifteen other raster states, eight of the
+    /// states. At most 35: the triangle or patch class's 23 other raster states, eight of the
     /// line class and four of the point class. The lock is held to find or enter a cell, never
     /// across a make ([`Cells::later_cell`]).
     later: Mutex<Vec<(vk::PrimitiveTopology, Raster, Arc<Main>)>>,
@@ -1106,11 +1128,11 @@ impl Part {
 
 /// A render content's graphics pipeline libraries, each in its [`Main`] cell by its [`Part`],
 /// shared by every `VkPipeline` of the content that links it and freed with the content after
-/// them. At most 68: a front for each module set (the plain modules and the words twin's) and
-/// form at each class's raster states, which are eight of the triangle or patch class, four of the
-/// line class and two of the point class (56), and a back for each module set, form and positions
-/// (8). Without a fragment function no state reads the provoking vertex, so a front for four, two
-/// and two raster states and for each positions (64), and a back for each form and positions
+/// them. At most 84: a front for each module set (the plain modules and the words twin's) and
+/// form at each class's raster states, which are 12 of the triangle or patch class, four of the
+/// line class and two of the point class (72), and a back for each module set, form and positions
+/// (8). Without a fragment function no state reads the provoking vertex, so a front for six, two
+/// and two raster states and for each positions (80), and a back for each form and positions
 /// (4). The lock is held only to find or enter a cell, never across a make, as in
 /// [`Cells::later_cell`].
 #[derive(Default)]
@@ -1391,8 +1413,9 @@ pub(crate) struct Module {
     pub(crate) module: vk::ShaderModule,
     /// Of the module's words, its entry's flags and its subgroup size, for the pipeline cache.
     pub(crate) key: Key,
-    /// The stage's module for draws of points, where it declares `SpecKey::PointClass`: a point
-    /// whose size is not greater than 0 draws nothing.
+    /// The stage's module for draws of points, where it declares `SpecKey::PointClass` or
+    /// `SpecKey::PolygonPoints`: a point has the size the function writes, and one whose size is
+    /// not greater than 0 draws nothing.
     pub(crate) points: Option<vk::ShaderModule>,
     pub(crate) entry: &'static CStr,
     pub(crate) stage: vk::ShaderStageFlags,
@@ -3167,6 +3190,25 @@ impl RenderCompiled {
         self.mesh.map_or(class, |mesh| mesh.drawn())
     }
 
+    /// What a draw of `class` under the encoder's `mode` draws of its primitives: `mode` for
+    /// triangles and patches, a mesh function's among them, and `Fill` for lines and points, which
+    /// have none. `Vertices` draws one pixel at each, Metal's size. A vertex function of the
+    /// triangle class stores that size (`SpecKey::PolygonPoints`, [`stage_module`]); the module of
+    /// a mesh function or of a post-tessellation one stores none, which is 1 under `maintenance5`'s
+    /// feature alone, so on a device without it those fill, as on one without `POINT`.
+    fn polygon(&self, class: vk::PrimitiveTopology, mode: Polygon) -> Polygon {
+        use vk::PrimitiveTopology as T;
+        let sizes = || {
+            let features = &self.core.capabilities.features;
+            self.mesh.is_none() && class == T::TRIANGLE_LIST
+                || features.maintenance5.maintenance5 == vk::TRUE
+        };
+        match self.drawn(class) {
+            T::TRIANGLE_LIST | T::PATCH_LIST if mode != Polygon::Vertices || sizes() => mode,
+            _ => Polygon::Fill,
+        }
+    }
+
     /// Whether the content's `VkPipeline` for draws of `topology` under `raster` takes the line
     /// width as dynamic state (`VK_DYNAMIC_STATE_LINE_WIDTH`), which its draws then record: on a
     /// device with `wideLines` (`floor::Capabilities::wide_lines`), one that rasterizes and draws
@@ -3179,7 +3221,7 @@ impl RenderCompiled {
             return false;
         }
         let drawn = self.drawn(self.class(topology));
-        drawn == T::LINE_LIST || raster.lines && drawn != T::POINT_LIST
+        drawn == T::LINE_LIST || raster.polygon == Polygon::Edges && drawn != T::POINT_LIST
     }
 
     /// Whether the fragment function may read `[[position]]`'s z or w (`reads_position_depth`),
@@ -3242,13 +3284,12 @@ impl RenderCompiled {
             }));
         }
         let class = self.class(topology);
-        let polygons = matches!(class, T::TRIANGLE_LIST | T::PATCH_LIST);
         // The default state, which nearly every draw has, is every class's own.
         let raster = match raster == Raster::default() {
             true => raster,
             false => Raster {
                 clamp: raster.clamp,
-                lines: raster.lines && polygons,
+                polygon: self.polygon(class, raster.polygon),
                 positions: raster.positions,
                 last: raster.last && self.shows_vertex_order && self.drawn(class) != T::POINT_LIST,
             },
@@ -3731,20 +3772,23 @@ impl RenderCompiled {
         use vk::GraphicsPipelineLibraryFlagsEXT as L;
         let Raster {
             clamp,
-            lines,
+            polygon,
             positions,
             last,
         } = raster;
+        let lines = polygon == Polygon::Edges;
         let bits = [clamp, lines, positions, inputs];
         let bits = (bits.iter()).fold(0, |all, &bit| all << 1 | u64::from(bit));
         let whole = subset.is_empty();
         let front = whole || subset.contains(L::PRE_RASTERIZATION_SHADERS);
         let back = whole || subset.contains(L::FRAGMENT_OUTPUT_INTERFACE);
         // Set for a pipeline that takes the line width alone, so any other keeps the key it has
-        // on a device without `wideLines`, and for one of the last vertex alone, so one of the
-        // first keeps the key it has on a device without that mode.
+        // on a device without `wideLines`, for one of the last vertex alone, so one of the
+        // first keeps the key it has on a device without that mode, and for one of `Points`.
         let line_width = front && self.takes_line_width(topology, raster);
+        let points = polygon == Polygon::Vertices;
         let bits = bits | u64::from(line_width) << 4 | u64::from(last) << 5;
+        let bits = bits | u64::from(points) << 6;
         let mut taken = (stages.iter())
             .filter(|module| takes(subset, module.stage))
             .peekable();
@@ -3800,17 +3844,13 @@ impl RenderCompiled {
         let viewport = vk::PipelineViewportStateCreateInfo::default();
         // `Clamp` keeps what lies past the near and far planes and clamps its depth to the
         // viewport's range, as Vulkan's depth clamp does (`depthClamp`, Floor); `Lines` draws each
-        // triangle's edges as lines (`fillModeNonSolid`, which the encoder asks of the device
-        // before it sets the mode).
-        let polygon_mode = match raster.lines {
-            true => vk::PolygonMode::LINE,
-            false => vk::PolygonMode::FILL,
-        };
+        // triangle's edges as lines and `Points` its vertices as points (`fillModeNonSolid`, which
+        // the encoder asks of the device before it sets the mode).
         // A content that folds the depth range clips by its clip distances, and clamps its depth
         // to the viewport's `[0, 1]` (`Fixed::fold`), under the `Clip` mode alone (the encoder).
         let mut rasterization = vk::PipelineRasterizationStateCreateInfo::default()
             .depth_clamp_enable(raster.clamp || fixed.fold)
-            .polygon_mode(polygon_mode)
+            .polygon_mode(raster.polygon.mode())
             .rasterizer_discard_enable(fixed.discard)
             .line_width(1.0);
         // Lines, of the line class or a mesh function that emits them, or a triangle's edges under
@@ -3823,7 +3863,8 @@ impl RenderCompiled {
         let mut line = vk::PipelineRasterizationLineStateCreateInfoEXT::default()
             .line_rasterization_mode(vk::LineRasterizationModeEXT::BRESENHAM);
         let drawn = self.drawn(topology);
-        let draws_lines = raster.lines || drawn == vk::PrimitiveTopology::LINE_LIST;
+        let edges = raster.polygon == Polygon::Edges;
+        let draws_lines = edges || drawn == vk::PrimitiveTopology::LINE_LIST;
         if draws_lines && !lines_by_device_rule(fixed) {
             rasterization = rasterization.push_next(&mut line);
         }
@@ -4005,8 +4046,10 @@ impl RenderCompiled {
 /// one row (`ObjectLocalSize` and `ObjectFlatLocalSize`, `LocalSize` and `FlatLocalSize`), the
 /// object function's grid read from its region (`ObjectMultiRegion` 1) and the mesh function's
 /// from the grid its task stage launches (`MultiRegion` 0), so the driver is handed no
-/// specialization, as a kernel's module is. A stage that declares `SpecKey::PointClass` has a
-/// second module for draws of points, that constant true ([`Module::points`]).
+/// specialization, as a kernel's module is. A stage that declares `SpecKey::PointClass` or
+/// `SpecKey::PolygonPoints` has a second module for draws of points ([`Module::points`]), the first
+/// true and the second false; the module of every other draw takes the opposite of each, so a
+/// triangle's vertices drawn as points are one pixel wide.
 ///
 /// Err: [`RenderPipelineKind::Specialization`] for a constant a draw does not set, a
 /// threadgroup memory length of an object or mesh function among them; the translator's error of the specialization; [`Error::Vulkan`] where the module's create fails.
@@ -4018,15 +4061,15 @@ fn stage_module(
 ) -> Result<Module, Error> {
     let [object, threads] = mesh.map_or([0; 2], |mesh| mesh.workgroups);
     let mut values = Vec::new();
-    let mut points = None;
+    let mut points = Vec::new();
     for constant in &stage.specialization.constants {
         let value: u32 = match (constant.key, constant.size) {
             (SpecKey::SampleCount, 4) => samples,
             (SpecKey::AmplificationCount, 4) => 1,
             (SpecKey::TexelBufferWords { .. }, 4) => u32::from(words),
-            (SpecKey::PointClass, 4) => {
-                points = Some(values.len());
-                0
+            (key @ (SpecKey::PointClass | SpecKey::PolygonPoints), 4) => {
+                points.push(values.len());
+                u32::from(key == SpecKey::PolygonPoints)
             }
             (SpecKey::ObjectLocalSize(Axis::X) | SpecKey::ObjectFlatLocalSize, 4) if object > 0 => {
                 object
@@ -4049,7 +4092,7 @@ fn stage_module(
     let mut key = None;
     let mut make = |values: &[(u32, u64)]| {
         let words = specialize(&stage.spirv, values).map_err(Error::translation)?;
-        // The module for draws of points differs from the other in its one constant, and a
+        // The module for draws of points differs from the other in those constants alone, and a
         // pipeline's key holds the draws' class.
         key.get_or_insert_with(|| Key::of(&words));
         let info = vk::ShaderModuleCreateInfo::default().code(&words);
@@ -4070,8 +4113,12 @@ fn stage_module(
         flags,
         subgroup_size: stage.required_subgroup_size,
     };
-    if let Some(constant) = points.and_then(|at| values.get_mut(at)) {
-        constant.1 = 1;
+    if !points.is_empty() {
+        for at in points {
+            if let Some((_, value)) = values.get_mut(at) {
+                *value = 1 - *value;
+            }
+        }
         match make(&values) {
             Ok(module) => made.points = Some(module),
             Err(error) => {

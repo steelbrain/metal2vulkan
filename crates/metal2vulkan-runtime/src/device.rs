@@ -34,7 +34,7 @@ use crate::times::{StampPools, Ticks};
 use crate::visibility::OcclusionPools;
 use ash::vk;
 use metal2vulkan::device::{ApiVersion, DeviceDescription, KERNEL_BUFFER_BINDINGS};
-use metal2vulkan::metal::{ArgumentBuffersTier, ReadWriteTextureTier};
+use metal2vulkan::metal::{ArgumentBuffersTier, ReadWriteTextureTier, TriangleFillMode};
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::{c_char, CString};
@@ -1225,6 +1225,17 @@ impl Device {
             .metal_properties()
             .raster_sample_counts;
         count.is_power_of_two() && count <= 64 && counts.as_raw() & count != 0
+    }
+
+    /// No Metal counterpart: whether an encoder draws under `mode`
+    /// ([`RenderCommandEncoder::set_triangle_fill_mode`](crate::RenderCommandEncoder::set_triangle_fill_mode)).
+    /// `Fill` on every device; `Lines` where the device has `fillModeNonSolid`, and it is refused
+    /// elsewhere; `Points`, the raw value 2 that no SDK header declares, where it has
+    /// `fillModeNonSolid` and, on a portability-subset device, `pointPolygons`, and it draws `Fill`
+    /// elsewhere.
+    pub fn supports_triangle_fill_mode(&self, mode: TriangleFillMode) -> bool {
+        let profile = self.shared.core.translator.profile();
+        metal2vulkan::metal::state::polygon_mode(mode, profile).is_ok()
     }
 
     /// No Metal counterpart: whether an encoder takes

@@ -1,6 +1,6 @@
 //! `private-render-state-*`: the private fixed-function state OpenGL on Metal sets, Apple SPI of
 //! `MTLRenderPipelineDescriptor` and `MTLRenderCommandEncoder`: the line width, the sample mask, the
-//! alpha test, the logic operation, the OpenGL mode and the provoking vertex.
+//! alpha test, the logic operation, the OpenGL mode, the provoking vertex and the fill mode of points.
 //!
 //! - `private-render-state-line-width`: lines along the axes, at widths of whole pixels up to 6,
 //!   which every device with `wideLines` draws. A horizontal line from `x = 2 + 1/16` to
@@ -26,6 +26,12 @@
 //!   `[[barycentric_coord]]` weighs a strip's vertices; a mode changed between the draws of an
 //!   encoder, set before its pipeline state, and the mode the next encoder starts at. Each texel
 //!   read lies inside its primitive, clear of its edges.
+//! - `private-render-state-fill-points`: the pixels a triangle draws under the fill mode of raw
+//!   value 2, one at each vertex, of a list, a strip, instances and an indexed draw, with the flat
+//!   inputs under each provoking vertex mode; of a vertex function that writes a point size of 5;
+//!   under each winding and cull mode, with the face each fragment reads; of a mesh function's
+//!   triangles; that lines and points draw as they are; and that the mode holds across draws and
+//!   ends with its encoder. Every triangle's vertices lie at pixels' centres.
 //!
 //! The rules are the probes' (`line_widths.m`, `logic_operation.m`, `opengl_mode.m`). Nothing here
 //! can fault a GPU: small targets, no loop, every fetch inside its buffer.
@@ -61,6 +67,10 @@ pub fn all() -> Vec<Box<dyn Case>> {
                 Degradation::DeviceInterpolation,
                 Degradation::DevicePointSize,
             ]),
+        ),
+        Box::new(
+            Scene::new("private-render-state-fill-points", fill_points)
+                .announcing(&[Degradation::DevicePointSize]),
         ),
     ]
 }
@@ -1043,4 +1053,207 @@ fn weights(b: &mut Bench<'_>, vertex: &str, fragment: &str) -> Result<(), Abort>
         shows_ids(b, &format!("ids-{mode}"), targets[2], &MIDDLES)?;
     }
     Ok(())
+}
+
+// ---- The fill mode of points ---------------------------------------------------------------------
+
+/// Vertices at pixel centres: a strip of two triangles and a triangle wound the other way; then the
+/// ends of a line through the centres of its row.
+const DOTS: [[f32; 2]; 9] = [
+    [3.5, 3.5],
+    [13.5, 3.5],
+    [3.5, 13.5],
+    [13.5, 13.5],
+    [18.5, 3.5],
+    [18.5, 13.5],
+    [28.5, 3.5],
+    [4.0625, 8.5],
+    [12.0625, 8.5],
+];
+
+/// The fill mode of raw value 2.
+const POINTS: RenderStep = RenderStep::FillMode(TriangleFillMode::Points);
+
+/// [`Placed::of`] with [`DOTS`]' vertices.
+fn dots(b: &mut Bench<'_>, vertex: &str) -> Result<Placed, Abort> {
+    let placed = Placed::of(b, vertex, false)?;
+    let points = b.floats(DOTS.as_flattened())?;
+    Ok(Placed { points, ..placed })
+}
+
+/// Emit which pixels of `target` hold a fragment, by one more than the ID of the vertex its flat
+/// inputs are read from.
+fn shows_drawn(b: &mut Bench<'_>, name: &str, target: Handle) -> Result<(), Abort> {
+    let texels = b.texels(target, SIDES, Element::U32, 4)?;
+    let drawn = (texels.chunks(16))
+        .map(|texel| texel[12] * (texel[4] + 1))
+        .collect();
+    b.shows(name, drawn, Element::U8, SIDES[0]);
+    Ok(())
+}
+
+fn fill_points(b: &mut Bench<'_>) {
+    use PrimitiveType::{Line, Point, Triangle, TriangleStrip};
+    for (name, vertex, draws) in [
+        ("triangles", "pi_place", vec![from(Triangle, 0, 6, 1)]),
+        ("strip", "pi_place", vec![from(TriangleStrip, 0, 4, 1)]),
+        ("instances", "pi_place", vec![from(Triangle, 0, 6, 2)]),
+        ("line", "pi_place", vec![from(Line, 7, 2, 1)]),
+        ("points", "pi_points", vec![from(Point, 0, 7, 1)]),
+    ] {
+        b.row(name, |b| {
+            let placed = dots(b, vertex)?;
+            for (mode, set) in [("first", FIRST), ("last", LAST)] {
+                let mut steps = vec![POINTS, set];
+                steps.extend(draws.iter().cloned());
+                let target = placed.drawn(b, steps)?;
+                shows_drawn(b, mode, target)?;
+            }
+            Ok(())
+        });
+    }
+    b.row("indexed", |b| {
+        let placed = dots(b, "pi_place")?;
+        let indices = b.words(&[2, 0, 3, 6, 5, 4])?;
+        let list = RenderStep::DrawIndexed {
+            primitive: Triangle,
+            count: 6,
+            index_type: IndexType::UInt32,
+            indices,
+            offset: 0,
+            instances: 1,
+            base_vertex: 0,
+            base_instance: 0,
+        };
+        let target = placed.drawn(b, vec![POINTS, list])?;
+        shows_drawn(b, "drawn", target)
+    });
+    // Fill ends the mode, and so does the encoder: read at the vertices and inside the filled
+    // triangle, whose own edges run through centres.
+    let read = [[3, 3], [13, 3], [3, 13], [5, 5], [20, 5], [21, 6]];
+    b.row("then-filled", |b| {
+        let placed = dots(b, "pi_place")?;
+        let steps = vec![
+            POINTS,
+            from(Triangle, 0, 3, 1),
+            RenderStep::FillMode(TriangleFillMode::Fill),
+            from(Triangle, 4, 3, 1),
+        ];
+        let target = placed.drawn(b, steps)?;
+        shows_ids(b, "drawn", target, &read)
+    });
+    b.row("a-new-encoder", |b| {
+        let placed = dots(b, "pi_place")?;
+        let target = b.target(&TargetSpec::plain(PixelFormat::RGBA32Uint, SIDES))?;
+        let mut first = placed.bound().to_vec();
+        first.extend([POINTS, from(Triangle, 0, 3, 1)]);
+        let mut next = placed.bound().to_vec();
+        next.push(from(Triangle, 4, 3, 1));
+        b.render(&[
+            RenderWork::Pass(
+                RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]).drawing(first),
+            ),
+            RenderWork::Pass(RenderPass::clearing(vec![PassColor::loaded(target)]).drawing(next)),
+        ])?;
+        shows_ids(b, "drawn", target, &read)
+    });
+    // A vertex function that writes a point size, whose points are that wide and whose triangles'
+    // are not.
+    for (name, primitive, wide) in [
+        ("sized-triangle", Triangle, 5.0),
+        ("sized-points", Point, 5.0),
+        ("unsized-triangle", Triangle, 0.0),
+    ] {
+        b.row(name, |b| {
+            let format = PixelFormat::R8Unorm;
+            let colors = [Some(ColorState::new(format))];
+            let spec = RenderPipelineSpec::new("psp_point", "psp_white", &colors);
+            let pipeline = b.pipeline("primitive_sizes_and_positions", &spec)?;
+            let clip: Vec<f32> = (DOTS[..3].iter())
+                .flat_map(|[x, y]| [x / 16.0 - 1.0, 1.0 - y / 16.0, 0.5, 1.0])
+                .collect();
+            let clip = b.floats(&clip)?;
+            let size = b.floats(&[wide])?;
+            let target = b.target(&TargetSpec::plain(format, SIDES))?;
+            b.render(&[RenderWork::Pass(
+                RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]).drawing(vec![
+                    RenderStep::Pipeline(pipeline),
+                    RenderStep::vertex_buffer(clip, 0),
+                    RenderStep::vertex_buffer(size, 1),
+                    POINTS,
+                    from(primitive, 0, 3, 1),
+                ]),
+            )])?;
+            b.shows_texels("drawn", target, SIDES, Element::U8, 1)
+        });
+    }
+    // Tile `x` of the target draws under its own winding and cull mode: a front face the code 255,
+    // a back face 51.
+    b.row("faces", |b| {
+        const TILE: u32 = 16;
+        let format = PixelFormat::R8Unorm;
+        let size = [6 * TILE, TILE];
+        let of = b.library("a2_front_facing")?;
+        let colors = [Some(ColorState::new(format))];
+        let fragment = StageFunction::of(of, "a2_front_facing");
+        let spec =
+            RenderPipelineSpec::of(StageFunction::named("pi_place"), Some(fragment), &colors);
+        let pipeline = b.pipeline(LINES, &spec)?;
+        let points = b.floats(DOTS.as_flattened())?;
+        let frame = b.floats(&[TILE as f32, TILE as f32, 0.0, 0.0])?;
+        let faces = b.floats(&[1.0, 0.0, 0.0, 1.0, 0.2, 0.0, 0.0, 1.0])?;
+        let mut steps = vec![
+            RenderStep::Pipeline(pipeline),
+            RenderStep::vertex_buffer(points, 0),
+            RenderStep::vertex_buffer(frame, 1),
+            RenderStep::fragment_buffer(faces, 0),
+            POINTS,
+        ];
+        let mut at = 0.0;
+        for winding in [Winding::Clockwise, Winding::CounterClockwise] {
+            for cull in [CullMode::None, CullMode::Front, CullMode::Back] {
+                let tile = f64::from(TILE);
+                steps.extend([
+                    RenderStep::Viewport(ViewportRect::new([at, 0.0], [tile, tile])),
+                    RenderStep::FrontFacing(winding),
+                    RenderStep::Cull(cull),
+                    from(Triangle, 0, 3, 1),
+                ]);
+                at += tile;
+            }
+        }
+        let target = b.target(&TargetSpec::plain(format, size))?;
+        b.render(&[RenderWork::Pass(
+            RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]).drawing(steps),
+        )])?;
+        b.shows_texels("front", target, size, Element::U8, 1)
+    });
+    b.row("triangles-of-a-mesh-function", |b| {
+        let functions = MeshFunctions {
+            object: None,
+            mesh: "provoking_triangles",
+            fragment: "provoking_fragment",
+            attachments: 1,
+            depth: false,
+            constants: None,
+        };
+        let pipeline = b.mesh_pipeline("mesh_provoking", &functions)?;
+        // Each corner, a pixel's edge across in the function's own viewport, at a centre.
+        let steps = vec![
+            RenderStep::Pipeline(pipeline),
+            RenderStep::Viewport(ViewportRect::new([0.5, 0.0], [32.0, 8.0])),
+            POINTS,
+            RenderStep::DrawMeshThreadgroups {
+                groups: [1; 3],
+                mesh: [12, 1, 1],
+            },
+        ];
+        let target = cleared_and_drawn(b, steps)?;
+        let texels = b.texels(target, SIDES, Element::U32, 4)?;
+        let drawn = (texels.chunks(16))
+            .map(|texel| texel[12] * (texel[0] + 1))
+            .collect();
+        b.shows("drawn", drawn, Element::U8, SIDES[0]);
+        Ok(())
+    });
 }
