@@ -424,6 +424,9 @@ pub trait Backend {
 #[derive(Debug)]
 pub enum PlayError {
     Stream(StreamError),
+    /// The libraries the play would make whose bytes no record and no blob directory holds, each
+    /// once, with the position of the first call that makes it. Nothing played.
+    AbsentLibraries(Vec<(Hash, u64)>),
     /// A selector, argument or descriptor key the backend does not implement.
     Refused {
         selector: String,
@@ -449,6 +452,18 @@ impl fmt::Display for PlayError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             PlayError::Stream(error) => write!(f, "stream: {error}"),
+            PlayError::AbsentLibraries(absent) => {
+                let named: Vec<String> = (absent.iter())
+                    .map(|(hash, position)| {
+                        format!("{} (call {position})", super::value::hex(hash))
+                    })
+                    .collect();
+                write!(
+                    f,
+                    "libraries in no record and no blob directory: {}",
+                    named.join(", ")
+                )
+            }
             PlayError::Refused { selector, why } => write!(f, "refused {selector}: {why}"),
             PlayError::Runtime { selector, error } => write!(f, "{selector}: {error}"),
             PlayError::Managed(why) => write!(f, "refused the managed form: {why}"),
@@ -1506,6 +1521,9 @@ impl<'b, B: Backend> Player<'b, B> {
     /// the stream reaches only as texels (`texel_only`), and lay out each placement heap for the
     /// runtime's answers (`relay`). A stream error ends the reading: the play meets it where it
     /// lies, as it meets a placement whose size the runtime does not answer.
+    ///
+    /// Err: the libraries the play would make up to its last frame whose bytes are nowhere, all of
+    /// them at once ([`PlayError::AbsentLibraries`]).
     fn read_ahead(&mut self, stream: &StreamReader) -> Result<(), PlayError> {
         let mut ahead = stream.reopened()?;
         let mut position = 0;
@@ -1522,7 +1540,21 @@ impl<'b, B: Backend> Player<'b, B> {
         // copy between a buffer and a texture, by the object and its making's position.
         let mut over: HashSet<(u64, u64)> = HashSet::new();
         let mut named: HashSet<(u64, u64)> = HashSet::new();
+        // The frames ended so far, and the libraries whose bytes are nowhere.
+        let mut frames = 0;
+        let mut absent: Vec<(Hash, u64)> = Vec::new();
         while let Ok(Some(call)) = ahead.next_call() {
+            if &*call.selector == "m2v.present" {
+                frames += 1;
+            }
+            if let ("newLibraryWithData:error:", Some(Value::Blob(hash))) =
+                (&*call.selector, call.args.first())
+            {
+                let played = self.last_frame.is_none_or(|last| frames <= last);
+                if played && !ahead.holds(hash) && absent.iter().all(|(known, _)| known != hash) {
+                    absent.push((*hash, position));
+                }
+            }
             self.prepass.see(position, &call);
             if &*call.selector == "MTLCreateSystemDefaultDevice" {
                 made_on.entry(call.result).or_default();
@@ -1595,6 +1627,9 @@ impl<'b, B: Backend> Player<'b, B> {
                 },
             }
             position += 1;
+        }
+        if !absent.is_empty() {
+            return Err(PlayError::AbsentLibraries(absent));
         }
         self.texel_only = over.difference(&named).copied().collect();
         let most = made_on.iter().filter(|(_, &made)| made > 0);

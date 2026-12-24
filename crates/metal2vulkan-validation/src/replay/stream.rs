@@ -459,6 +459,13 @@ impl StreamReader {
         })
     }
 
+    /// Whether a record read so far holds blob `hash`, or the blob directory a file of its name.
+    pub(super) fn holds(&self, hash: &Hash) -> bool {
+        self.blobs.contains_key(hash)
+            || (self.blob_dir.as_ref())
+                .is_some_and(|dir| dir.join(super::value::hex(hash)).exists())
+    }
+
     /// The data of blob `hash`: from the stream where a record held it, else from the blob
     /// directory.
     pub fn blob(&mut self, hash: &Hash) -> Result<Vec<u8>, StreamError> {

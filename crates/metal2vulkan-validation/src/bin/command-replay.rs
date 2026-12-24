@@ -1088,7 +1088,7 @@ fn run<B: Backend>(
         Err(error) => {
             report.line(&format!("error {error}{note}"));
             match error {
-                PlayError::Stream(_) => 2,
+                PlayError::Stream(_) | PlayError::AbsentLibraries(_) => 2,
                 _ => 1,
             }
         }

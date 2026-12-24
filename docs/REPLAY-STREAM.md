@@ -541,7 +541,10 @@ and the (name id, value) answer pairs.
   bytes passed (for a universal file that is not the runtime's `Library::content_hash`, which
   hashes the AIR slice). The blob record may be left out; the player then reads the data from its
   blob directory (`--blobs DIR`, one file per blob named by its lowercase hex hash) and checks it
-  against the hash.
+  against the hash. A recorder that leaves it out writes that file, which goes wherever the stream
+  goes. The player looks for every library's bytes before it plays the first call: where some are in
+  neither place it plays nothing and names them all, each with the position of the call that makes it.
+  A play that ends before a library's frame (`--until-frame`) asks nothing of it.
 
 ## 10. The player
 

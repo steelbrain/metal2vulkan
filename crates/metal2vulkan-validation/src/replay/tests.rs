@@ -491,6 +491,67 @@ fn a_blob_left_out_is_read_from_the_blob_directory() {
     assert_eq!(reader.blob(&hash).unwrap(), data);
 }
 
+/// A play whose libraries' bytes are in no record and no blob directory names every one of them,
+/// once, before its first call; it plays where its last frame comes before the first of them, and
+/// where the blob directory holds them.
+#[test]
+fn a_play_names_every_absent_library_before_its_first_call() {
+    let dir = ScratchDir::new("replay-absent").unwrap();
+    let [held, first, second] = [&b"held"[..], b"first", b"second"].map(<[u8]>::to_vec);
+    let hash = |data: &[u8]| -> [u8; 32] { Sha256::digest(data).into() };
+    let path = written(&dir, "s.m2vr", |w| {
+        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+        let held = w.blob(&held)?;
+        w.call("newLibraryWithData:error:", 1, 2, &[Value::Blob(held)], &[])?;
+        w.call("m2v.present", 1, 0, &[Value::Nil], &[])?;
+        for (result, data) in [(3, &first), (4, &second), (5, &first)] {
+            w.call(
+                "newLibraryWithData:error:",
+                1,
+                result,
+                &[Value::Blob(hash(data))],
+                &[],
+            )?;
+        }
+        Ok(())
+    });
+    let blobs = dir.path().join("blobs");
+    std::fs::create_dir(&blobs).unwrap();
+    let play = |last: Option<usize>| {
+        let mut reader =
+            StreamReader::open(std::slice::from_ref(&path), Some(blobs.clone())).unwrap();
+        let mut backend = Kept::default();
+        let player = Player::new(&mut backend);
+        match last {
+            Some(last) => player.until_frame(last).play(&mut reader),
+            None => player.play(&mut reader),
+        }
+    };
+    let (report, ended) = play(None);
+    let error = ended.unwrap_err();
+    let (first_at, second_at) = ((hash(&first), 3), (hash(&second), 4));
+    assert!(
+        matches!(&error, PlayError::AbsentLibraries(absent) if *absent == [first_at, second_at]),
+        "{error}"
+    );
+    let named = error.to_string();
+    assert!(
+        named.contains(&hex(&first_at.0)) && named.contains(&hex(&second_at.0)),
+        "{named}"
+    );
+    assert_eq!(report.total.stream["calls"], 0, "nothing played");
+    play(Some(0)).1.expect("the frame before the first of them");
+    std::fs::write(blobs.join(hex(&first_at.0)), &first).unwrap();
+    let (_, ended) = play(None);
+    let absent = ended.unwrap_err();
+    assert!(
+        matches!(&absent, PlayError::AbsentLibraries(absent) if *absent == [second_at]),
+        "{absent}"
+    );
+    std::fs::write(blobs.join(hex(&second_at.0)), &second).unwrap();
+    play(None).1.expect("every library's bytes are there");
+}
+
 /// Ranges nest: an address in a buffer inside a block goes with the buffer, one in the block alone
 /// with the block, one past every range nowhere. A removed block leaves its buffers.
 #[test]
