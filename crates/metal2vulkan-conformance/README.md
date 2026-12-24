@@ -332,7 +332,7 @@ one.
 | `texture_fills`' heap runs | Every byte of the heap one two-plane fill changed, where the per-format digest elided the run | run on Metal, through the fill's SPI selector |
 | `two_plane_heap_blits` | What a blit moved between two-plane textures placed in a heap | run on Metal |
 | `heap_plane_targets` | What a fragment function reads, through programmable blending, of an `RGB10A8_2P_XR10` target placed in a heap over a texture rendered just before it, twice in one command buffer | run on Metal |
-| `resolve_read_only` | Every byte of the buffer under a shader-read-only texture that a pass resolved four samples into, and a blit's read of the texture in the same command buffer | run on Metal |
+| `resolve_read_only` | Every byte of the buffer under a shader-read-only texture that a pass resolved four samples into, directly and through a view of it, and a blit's read of the texture in the same command buffer | run on Metal |
 | `two_plane_copies` | What a blit or a fill moved across a two-plane surface's rows | run on Metal where the case fills nothing; carried where it does (`fillTexture:` is Apple SPI) |
 | `mesh_draws` | The texels each mesh threadgroup's primitive drew, and the grids Metal draws nothing for | run on Metal |
 | `mesh_barriers` | Whether a reader draw sees a writer draw's words across a memory barrier | run on Metal |

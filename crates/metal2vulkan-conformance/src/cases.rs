@@ -555,7 +555,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         pass_attachment_pairs::all(),
         pass_bound_pairs::all(),
         pass_sequence_actions::all(),
-        boxed([resolve_read_only::ResolveReadOnly]),
+        boxed(resolve_read_only::all()),
         resolve_then_load::all(),
         pass_start_reads::all(),
         attached_depth_reads::all(),

@@ -15,6 +15,9 @@
 //!
 //! - [`READS`] reads every texel through `fpv_swz_read`: red, green and blue the codes' values,
 //!   alpha the byte over 255.
+//! - [`VIEWED`] reads every texel the same way through a view of the texture in its own format, which
+//!   takes both planes as the texture does. Its codes and alpha bytes are those of 0 and 1 alone,
+//!   which every device reads exactly.
 //! - [`GATHERS`] gathers alpha through `fpv_swz_gather_w` at positions a third of a texel apart,
 //!   from a texel before the texture to a texel past it, under a linear sampler state clamped to
 //!   the edge: each of the footprint's four texels' alpha bytes, which the alpha plane's element
@@ -35,12 +38,16 @@ use crate::case::{
 };
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
+use crate::texture::TextureRequest;
 use crate::transcript::{Digest, Node, Observed, Sites, Value};
 use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
 use metal2vulkan::metal::{PixelFormat, SamplerAddressMode, SamplerMinMagFilter};
 
 /// The reads case's name.
 pub const READS: &str = "xr10-surface-planes";
+
+/// The name of the case that reads through a view.
+pub const VIEWED: &str = "xr10-surface-planes-view";
 
 /// The alpha gathers case's name.
 pub const GATHERS: &str = "xr10-surface-planes-gather-w";
@@ -67,17 +74,27 @@ const SEED: u64 = 11;
 /// format does not read.
 const CONVERSION: (YCbCrRange, YCbCrMatrix) = (YCbCrRange::Full, YCbCrMatrix::Bt601);
 
-/// One case: the reads, or the alpha gathers.
+/// One case: the reads, of the texture or of a view of it, or the alpha gathers.
 pub struct Xr10SurfacePlanes {
     name: &'static str,
     gather: bool,
+    view: bool,
 }
 
 /// Every case of the family.
 pub fn all() -> Vec<Box<dyn Case>> {
-    [(READS, false), (GATHERS, true)]
-        .map(|(name, gather)| Box::new(Xr10SurfacePlanes { name, gather }) as Box<dyn Case>)
-        .into()
+    [
+        (READS, false, false),
+        (GATHERS, true, false),
+        (VIEWED, false, true),
+    ]
+    .map(|(name, gather, view)| Box::new(Xr10SurfacePlanes { name, gather, view }) as Box<dyn Case>)
+    .into()
+}
+
+/// The view of the texture in its own format, over its one level and slice.
+fn view() -> TextureRequest<'static> {
+    TextureRequest::read_2d(FORMAT.as_raw(), W as u32, H as u32)
 }
 
 /// The bytes of the surface: each texel's colour word, little-endian, its red, green and blue
@@ -102,7 +119,40 @@ fn surface_bytes() -> Vec<u8> {
     bytes
 }
 
+/// The bytes of the surface the view is of: as [`surface_bytes`], each code [`ZERO_CODE`]'s or
+/// [`ONE_CODE`]'s and each alpha byte 0 or 255 by the noise's low bit.
+fn exact_bytes() -> Vec<u8> {
+    let mut bytes = surface_bytes();
+    let code = |noise: u32| match noise & 1 {
+        0 => ZERO_CODE,
+        _ => ONE_CODE,
+    };
+    for y in 0..H {
+        for x in 0..W {
+            let at = (y * ROW + 4 * x) as usize;
+            let word = u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+            let exact = (code(word >> 22) << 20) | (code(word >> 12) << 10) | code(word >> 2);
+            bytes[at..at + 4].copy_from_slice(&exact.to_le_bytes());
+            let alpha = (ALPHA_AT + y * ROW + x) as usize;
+            bytes[alpha] = if bytes[alpha] & 1 == 0 { 0 } else { 0xff };
+        }
+    }
+    bytes
+}
+
+/// The `BGR10_XR` codes of 0 and 1.
+const ZERO_CODE: u32 = 384;
+const ONE_CODE: u32 = 894;
+
 impl Xr10SurfacePlanes {
+    /// The surface's bytes.
+    fn surface(&self) -> Vec<u8> {
+        match self.view {
+            false => surface_bytes(),
+            true => exact_bytes(),
+        }
+    }
+
     /// The kernel the case runs, and the columns and rows of its dispatch's results.
     fn dispatch(&self) -> (&'static str, u64, u64) {
         match self.gather {
@@ -165,7 +215,7 @@ impl Case for Xr10SurfacePlanes {
             },
             Input::bytes("ostype", &OSTYPE),
             Input::bytes("format", &FORMAT.as_raw().to_le_bytes()),
-            Input::bytes("surface", &surface_bytes()),
+            Input::bytes("surface", &self.surface()),
         ];
         match self.sampler() {
             None => inputs.push(Input::bytes("texels", &texels())),
@@ -173,6 +223,9 @@ impl Case for Xr10SurfacePlanes {
                 inputs.push(Input::bytes("sampler", &sampler.words()));
                 inputs.push(Input::bytes("positions", &positions()));
             }
+        }
+        if self.view {
+            inputs.push(Input::bytes("view", &view().words()));
         }
         inputs.push(Input::bytes("buffer:blank", &[BLANK]));
         Ok(inputs)
@@ -195,7 +248,7 @@ impl Case for Xr10SurfacePlanes {
             true => positions(),
         };
         let at = made(sites, "positions", side.buffer(&at))?;
-        let surface = made(sites, "surface", side.buffer(&surface_bytes()))?;
+        let surface = made(sites, "surface", side.buffer(&self.surface()))?;
         let texture = made(
             sites,
             "texture",
@@ -211,6 +264,10 @@ impl Case for Xr10SurfacePlanes {
                 },
             ),
         )?;
+        let texture = match self.view {
+            false => texture,
+            true => made(sites, "view", side.texture(&view().viewing(texture)))?,
+        };
         let threads = columns * rows;
         let length = threads as usize * 16;
         let output = made(sites, "output", side.buffer(&vec![BLANK; length]))?;
