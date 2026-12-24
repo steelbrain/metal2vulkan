@@ -2685,13 +2685,17 @@ pub(crate) mod on_device {
         }
 
         /// Lets the busy work end: the host signals the semaphore to 1. A second call changes
-        /// nothing.
+        /// nothing, nor does one after the driver ended the wait by itself (KosmicKrisp's after
+        /// 4 s): the validation layer takes the semaphore for signalled once the batch completed.
         pub(crate) fn open(&self) {
             let device = &self.device.core().device;
             // SAFETY: the semaphore is the device's timeline semaphore.
             let value = unsafe { device.get_semaphore_counter_value(self.semaphore) }
                 .expect("the semaphore's value");
-            if value == 0 {
+            // SAFETY: the fence is the device's, live until this value drops.
+            let waited =
+                unsafe { device.get_fence_status(self.gate) }.expect("the gate's batch's fence");
+            if value == 0 && !waited {
                 let signal = vk::SemaphoreSignalInfo::default()
                     .semaphore(self.semaphore)
                     .value(1);
