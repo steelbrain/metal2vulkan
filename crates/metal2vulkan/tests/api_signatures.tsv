@@ -6016,10 +6016,11 @@ method	metal2vulkan-air::tensor_ops::DataType::from_raw	pub fn from_raw(raw: u64
 method	metal2vulkan-air::tensor_ops::DataType::from_token	pub fn from_token(token: &str) -> Option<DataType>
 method	metal2vulkan-air::tensor_ops::DataType::is_integer	pub const fn is_integer(self) -> bool
 method	metal2vulkan-air::tensor_ops::Descriptor::from_fields	pub fn from_fields(fields: [u64; 7]) -> Option<Descriptor>
+method	metal2vulkan-air::tensor_ops::Descriptor::of_global	pub fn of_global(consts: &ConstTable, global: &Global) -> Option<Descriptor>
 method	metal2vulkan-air::tensor_ops::DescriptorType::from_raw	pub fn from_raw(raw: u64) -> Option<DescriptorType>
 method	metal2vulkan-air::tensor_ops::MatMul2dFn::arity	pub fn arity(&self) -> Option<usize>
 method	metal2vulkan-air::tensor_ops::MatMul2dFn::descriptor_by_value	pub fn descriptor_by_value(&self) -> bool
-method	metal2vulkan-air::tensor_ops::MatMul2dFn::of_declaration	pub fn of_declaration(symbol: &[u8], section: Option<&[u8]>) -> Option<MatMul2dFn>
+method	metal2vulkan-air::tensor_ops::MatMul2dFn::of_function	pub fn of_function(symbols: &Symbols, function: &Function) -> Option<MatMul2dFn>
 method	metal2vulkan-air::tensor_ops::MatMul2dFn::parse	pub fn parse(rest: &str) -> MatMul2dFn
 method	metal2vulkan-air::tensor_ops::OperandForm::elem	pub const fn elem(self) -> DataType
 method	metal2vulkan-air::tensor_ops::OperandForm::is_cooperative	pub const fn is_cooperative(self) -> bool

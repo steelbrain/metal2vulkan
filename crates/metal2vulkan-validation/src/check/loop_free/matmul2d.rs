@@ -21,8 +21,7 @@ use std::collections::BTreeSet;
 
 use metal2vulkan_air::intrinsics::LlvmIntrinsic;
 use metal2vulkan_air::ir::{
-    Body, Call, Callee, CastOp, Const, ConstExpr, ConstId, Function, InstId, InstKind, Module,
-    Section, Value,
+    Body, Call, Callee, CastOp, Const, ConstExpr, Function, InstId, InstKind, Module, Value,
 };
 use metal2vulkan_air::tensor_ops::{Descriptor, Inner, MatMul2dFn, DESCRIPTOR_BYTES};
 
@@ -35,14 +34,7 @@ pub(super) fn bounded_leaf(
     call: &Call,
     decl: &Function,
 ) -> bool {
-    let symbols = module.symbols();
-    let section = match decl.section {
-        Some(Section::Other(sym)) => symbols.get(sym),
-        _ => None,
-    };
-    let Some(form) =
-        MatMul2dFn::of_declaration(symbols.get(decl.name).unwrap_or_default(), section)
-    else {
+    let Some(form) = MatMul2dFn::of_function(module.symbols(), decl) else {
         return false;
     };
     if form.arity() != Some(call.args.len()) {
@@ -181,19 +173,7 @@ fn constant_descriptor(module: &Module, v: Value) -> Option<Descriptor> {
             _ => return None,
         }
     };
-    if !global.constant {
-        return None;
-    }
-    let fields = match &module.consts().get(global.init?)?.value {
-        Const::Aggregate(fields) => fields,
-        _ => return None,
-    };
-    let fields: &[ConstId; 7] = fields.as_ref().try_into().ok()?;
-    let mut values = [0u64; 7];
-    for (slot, &field) in values.iter_mut().zip(fields) {
-        *slot = int(module, Value::Const(field))?;
-    }
-    Descriptor::from_fields(values)
+    Descriptor::of_global(module.consts(), global)
 }
 
 fn is_memcpy(call: &Call) -> bool {
@@ -218,13 +198,8 @@ fn is_run(module: &Module, call: &Call) -> bool {
     let Some(decl) = module.func(f).filter(|d| d.body.is_none()) else {
         return false;
     };
-    let symbols = module.symbols();
-    let section = match decl.section {
-        Some(Section::Other(sym)) => symbols.get(sym),
-        _ => None,
-    };
     matches!(
-        MatMul2dFn::of_declaration(symbols.get(decl.name).unwrap_or_default(), section),
+        MatMul2dFn::of_function(module.symbols(), decl),
         Some(MatMul2dFn::Run(_))
     )
 }

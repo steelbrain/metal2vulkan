@@ -35,7 +35,7 @@ use crate::error::{Error, Feature, Limit, Unsupported};
 use crate::intrinsics::{AirIntrinsic, TexOp};
 use crate::ir::{Arena, BlockId, Body, Callee, Const, ConstTable, Constant, FuncId};
 use crate::ir::{Call, ModuleParts, Value};
-use crate::ir::{Function, Idx, Inst, InstId, InstKind, Section, Symbols};
+use crate::ir::{Function, Idx, Inst, InstId, InstKind, Symbols};
 use crate::ir::{Type, TypeId, TypeTable};
 use crate::tensor_ops::MatMul2dFn;
 
@@ -108,11 +108,7 @@ impl Families {
             let Some(name) = parts.symbols.get(f.name).filter(|_| f.body.is_none()) else {
                 continue;
             };
-            let section = match f.section {
-                Some(Section::Other(s)) => parts.symbols.get(s),
-                _ => None,
-            };
-            out.matmul2d |= MatMul2dFn::of_declaration(name, section).is_some();
+            out.matmul2d |= MatMul2dFn::of_function(&parts.symbols, f).is_some();
             let op = std::str::from_utf8(name).ok().and_then(AirIntrinsic::parse);
             match op {
                 Some(AirIntrinsic::Tensor(_)) => out.matmul2d = true,

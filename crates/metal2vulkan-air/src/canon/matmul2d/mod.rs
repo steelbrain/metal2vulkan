@@ -47,7 +47,7 @@ use crate::error::Error;
 use crate::error::{DiagName, Location};
 use crate::intrinsics::{AirIntrinsic, LlvmIntrinsic, Tensor};
 use crate::ir::{
-    ArgIdx, Body, Call, Callee, Const, FuncId, InstId, InstKind, ModuleParts, Section, Type, Value,
+    ArgIdx, Body, Call, Callee, Const, FuncId, InstId, InstKind, ModuleParts, Type, Value,
 };
 use crate::tensor_ops::{Descriptor, MatMul2dFn, DESCRIPTOR_BYTES, RESERVED_INDEX};
 
@@ -110,12 +110,7 @@ fn site<'b>(parts: &ModuleParts, kind: &'b InstKind) -> Option<(Site, &'b Call)>
         } => Some((Site::Tensor(t), call)),
         Callee::Direct(f) => {
             let func = parts.funcs.get(f).filter(|f| f.body.is_none())?;
-            let section = match func.section {
-                Some(Section::Other(s)) => parts.symbols.get(s),
-                _ => None,
-            };
-            let name = parts.symbols.get(func.name)?;
-            MatMul2dFn::of_declaration(name, section).map(|f| (Site::MatMul(f), call))
+            MatMul2dFn::of_function(&parts.symbols, func).map(|f| (Site::MatMul(f), call))
         }
         _ => None,
     }
@@ -136,22 +131,7 @@ fn descriptor_at(parts: &ModuleParts, v: Value, copies: &Copies) -> Option<Descr
     let Const::GlobalAddr(g) = parts.consts.get(c)?.value else {
         return None;
     };
-    let global = parts.globals.get(g).filter(|g| g.constant)?;
-    let init = parts.consts.get(global.init?)?;
-    let Const::Aggregate(fields) = &init.value else {
-        return None;
-    };
-    let mut values = [0u64; 7];
-    if fields.len() != values.len() {
-        return None;
-    }
-    for (slot, &f) in values.iter_mut().zip(fields.iter()) {
-        *slot = match parts.consts.get(f)?.value {
-            Const::Int(x) => x,
-            _ => return None,
-        };
-    }
-    Descriptor::from_fields(values)
+    Descriptor::of_global(&parts.consts, parts.globals.get(g)?)
 }
 
 /// For every object a `run` reads its descriptor from, its one whole copy (an `llvm.memcpy` of 20
