@@ -1860,11 +1860,21 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         device: &Device,
         usage: TextureUsage,
     ) -> (Block, Buffer, Texture) {
+        (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
+        copied_in_grant(name, device, usage)
+    }
+
+    /// [`copied`]'s three on a device that has granted index 4096 already: a grant lasts as long
+    /// as the device, so a test that makes them more than once grants it once.
+    fn copied_in_grant(
+        name: &str,
+        device: &Device,
+        usage: TextureUsage,
+    ) -> (Block, Buffer, Texture) {
         let cpu =
             (device.take_block(MemoryClass::Shared, 1)).unwrap_or_else(|e| panic!("{name}: {e}"));
         let buffer =
             (device.new_buffer(cpu.id, 0, LEN, Some(0))).unwrap_or_else(|e| panic!("{name}: {e}"));
-        (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
         let mut d = descriptor();
         d.usage = usage;
         let texture = (buffer.new_texture(&d, Some(4096), 0, pitch(device)))
@@ -2525,11 +2535,12 @@ entry:
     /// retires while none lives: the most measured, 47 for the draw on an RTX 3090, an RTX 2080 and
     /// an RTX 5080 Laptop GPU, plus a tenth, rounded up. Lavapipe measured 44 in the lavapipe image
     /// (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), and no device more than 7 for the
-    /// dispatch. The work it holds is the runtime's own, a look at what the command's last run left in its segment
-    /// (`Building::overs_after_again`), which walks none of its written slots: both arms make the
-    /// same Vulkan calls, though a driver's own instructions on the encoding thread for them may
-    /// differ between two arms that are alike (the RTX 5080 Laptop's two untracked dispatch arms
-    /// under 615.71.09 once: 8,651 and 8,564), which the test allows as the untracked arms' spread.
+    /// dispatch. The work it holds is the runtime's own, a look at what the command's last run left
+    /// in its segment (`Building::overs_after_again`), which walks none of its written slots: both
+    /// arms make the same Vulkan calls. A driver's own instructions on the encoding thread for
+    /// them may differ between two arms that are alike: NVIDIA's take one of two values about 80
+    /// apart (the RTX 3090's dispatch 7,961 or 7,879), and which arm takes which changes. So each
+    /// arm is the least of its rounds, and the test allows what the untracked arms still differ by.
     const TRACKED_TWO_WRITES_INSTRUCTIONS: u64 = 52;
 
     /// The user-space instructions a draw and a dispatch retire on the encoding thread, each
@@ -2539,15 +2550,16 @@ entry:
     /// untracked (`over::Overs::untracked`), and while one lives over a block of its own that none
     /// of their buffers lies in, the first run's spans recorded (`over::Overs::after`) and found
     /// again by each run after it. The same state, kernel and buffers in each arm; the untracked
-    /// arm runs before the tracked one and again after the texture is gone, each arm checking the
-    /// words it wrote. Printed, and the
-    /// tracked arm held to at most [`TRACKED_TWO_WRITES_INSTRUCTIONS`] past the lesser untracked
-    /// count, and the untracked arms' spread (the greater less the lesser) beside it, a spread
-    /// past the bar itself failing as a measure too noisy to read on the device, in an optimised
-    /// build where the kernel offers the counter (Linux; `crate::tests::budget`).
+    /// arm runs before the tracked one and again after the texture is gone, eight rounds of the
+    /// three, each arm checking the words it wrote and counted by the least of its rounds.
+    /// Printed, and the tracked arm held to at most [`TRACKED_TWO_WRITES_INSTRUCTIONS`] past the
+    /// lesser untracked count, and the untracked arms' spread (the greater less the lesser) beside
+    /// it, a spread past the bar itself failing as a measure too noisy to read on the device, in an
+    /// optimised build where the kernel offers the counter (Linux; `crate::tests::budget`).
     #[test]
     fn every_device_tracks_writes_while_a_texture_over_a_buffer_lives_at_little_cost() {
         const COUNTED: u32 = 512;
+        const ROUNDS: usize = 8;
         let bitcode = llvm_assemble_text(TWO_WRITES);
         let library = Library::from_air(&bitcode).expect("the library");
         let function = |name| {
@@ -2582,12 +2594,15 @@ entry:
                 (0..WORDS as u32).collect(),
                 (0..WORDS as u32).map(|index| !index).collect(),
             ];
+            (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
             let mut over = None;
-            // [draw, dispatch] per arm: untracked, tracked, untracked again.
-            let mut per: Vec<[u64; 2]> = Vec::new();
-            for tracked in [false, true, false] {
+            // [draw, dispatch] per arm, the least of its rounds: untracked, tracked, untracked
+            // again.
+            let mut per = [[u64::MAX; 2]; 3];
+            let arms = [false, true, false].into_iter().enumerate();
+            for (arm, tracked) in arms.cycle().take(3 * ROUNDS) {
                 if tracked {
-                    over = Some(copied(name, &device, TextureUsage::SHADER_READ));
+                    over = Some(copied_in_grant(name, &device, TextureUsage::SHADER_READ));
                 } else if let Some((cpu, buffer, texture)) = over.take() {
                     drop((texture, buffer));
                     (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -2640,17 +2655,20 @@ entry:
                         );
                     }
                 }
-                per.push([draws, dispatches].map(|count| count / u64::from(COUNTED)));
+                for (least, count) in per[arm].iter_mut().zip([draws, dispatches]) {
+                    *least = (*least).min(count / u64::from(COUNTED));
+                }
             }
-            let (before, alive, after) = (per[0], per[1], per[2]);
+            let [before, alive, after] = per;
             let untracked = [0, 1].map(|at| before[at].min(after[at]));
             let spread = [0, 1].map(|at| before[at].abs_diff(after[at]));
             let more = [0, 1].map(|at| alive[at].saturating_sub(untracked[at]));
             println!(
-                "{name}: user-space instructions a draw and a dispatch, each writing two buffers: \
-                 {} and {} while no texture over a buffer in an image of its own lives, {} and {} \
-                 while one lives over another block, {} and {} once it is gone; {} and {} more \
-                 while it lives, the untracked arms {} and {} apart",
+                "{name}: user-space instructions a draw and a dispatch, each writing two buffers, \
+                 the least of {ROUNDS} rounds: {} and {} while no texture over a buffer in an \
+                 image of its own lives, {} and {} while one lives over another block, {} and {} \
+                 once it is gone; {} and {} more while it lives, the untracked arms {} and {} \
+                 apart",
                 before[0],
                 before[1],
                 alive[0],
