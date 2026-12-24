@@ -1235,8 +1235,9 @@ pub(crate) enum GateAt {
     /// The block-maker thread with a release whose wait is over out of its queue and the pool's
     /// lock dropped, before it hands it on.
     Held,
-    /// The cut of an idle recorder ([`crate::record::Recorders::cut_idle`]), the recorder out of
-    /// the idle ones, before the driver's calls.
+    /// The cut of an idle recorder ([`crate::record::Recorders::cut_idle`]) or the release of its
+    /// pools' memory ([`crate::record::Recorders::release_idle`]), the recorder out of the idle
+    /// ones, before the driver's calls.
     Cut,
     /// The host thread ([`crate::complete::run_host`]) that found the completion thread waiting on
     /// the GPU, before its round reads the completion side's state.
@@ -3496,12 +3497,13 @@ pub(crate) fn stock(core: &Core) {
 /// own give it ([`crate::indirect::Indirect::due`], [`crate::ring::Ring::due`]), or a further
 /// staging region that is due ([`crate::submit::Work::idle_region`]). Each pass hands on the
 /// objects or frees at most one thing given back, and then weighs the idle rule, so what is idle
-/// goes while releases keep coming, one free a pass of each. Once the device is quiet ([`QUIET_NANOS`]) it frees everything idle,
-/// the further staging regions and the ring's idle blocks past the first included, but the reserve
-/// of a class that holds a block, and the first staging region while the device holds a block of
-/// the pool, and the idle recorders' command buffers over their bound
-/// ([`crate::record::Recorders::cut_idle`]), and makes nothing ahead of need until the device's
-/// next event. Each of its allocations and frees starts once the submit calls inside the driver as
+/// goes while releases keep coming, one free a pass of each. Once the device is quiet
+/// ([`QUIET_NANOS`]) it frees everything idle, the further staging regions and the ring's idle
+/// blocks past the first included, but the reserve of a class that holds a block, and the first
+/// staging region while the device holds a block of the pool, and the idle recorders' command
+/// buffers over their bound ([`crate::record::Recorders::cut_idle`]), and makes nothing ahead of
+/// need until the device's next event. In use and quiet alike, the pools of a recorder no command
+/// buffer took for a while release their memory ([`crate::record::Recorders::due`]). Each of its allocations and frees starts once the submit calls inside the driver as
 /// its previous one returned have returned ([`maker_call`]), and what it made is handed on as its
 /// call returns. It sleeps until the next change, until what is idle is due by the clock, until the
 /// device's events reach the count at which it is due ([`Pool::event`]), or until the device would
@@ -3870,7 +3872,7 @@ fn oldest_over(
 
 /// What a step of the idle rule did ([`idle_step`]).
 enum Idle {
-    /// It freed one thing: command buffers of an idle recorder, a preprocess region,
+    /// It freed one thing: command buffers or pool memory of an idle recorder, a preprocess region,
     /// a parameter ring block, an idle allocation or a staging region.
     Freed,
     /// It freed nothing: the next is due at this wake, or nothing it weighs is idle (no part).
@@ -3879,8 +3881,9 @@ enum Idle {
 
 /// One step of the idle rule, both classes, in `pass`: once the device is quiet, it cuts an idle
 /// recorder where those hold more command buffers than their bound
-/// ([`crate::record::Recorders::cut_idle`]); else it frees a preprocess region that is due
-/// ([`crate::indirect::Indirect::due`]); else a parameter ring block past the first that is due
+/// ([`crate::record::Recorders::cut_idle`]); else it releases the memory of an idle recorder's
+/// pools that is due ([`crate::record::Recorders::due`]); else it frees a preprocess region that is
+/// due ([`crate::indirect::Indirect::due`]); else a parameter ring block past the first that is due
 /// ([`crate::ring::Ring::due`]); else the next allocation the rule gives ([`Pool::rule`]) whose
 /// wait is over, a class whose next one waits for work moving on to the other and setting `held`;
 /// else a staging region that is due ([`crate::submit::Work::idle_region`]): a further one that
@@ -3906,6 +3909,18 @@ fn idle_step<'a>(
         return (pool.lock(), Idle::Freed);
     }
     let mut wake = Wake::default();
+    match core.recorders.due(core) {
+        Some(Ok(())) => {
+            // As above.
+            let free = Freeing::begin(pool, &mut state);
+            drop(state);
+            core.recorders.release_idle(core);
+            free.ended();
+            return (pool.lock(), Idle::Freed);
+        }
+        Some(Err(due)) => wake = wake.min(due),
+        None => {}
+    }
     let regions = || (core.indirect.as_ref()).and_then(|indirect| indirect.due(pass));
     let ring = || core.ring.due(pass);
     for due in [&regions as &dyn Fn() -> _, &ring] {

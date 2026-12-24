@@ -3519,6 +3519,13 @@ counted! {
     /// within a second after the device freed an idle one past its bound of idle regions (64
     /// MiB): regions given back and made again, each at its own `vkAllocateMemory`.
     preprocess_regions_remade: u64 = PreprocessRegionsRemade,
+    /// No Metal counterpart: recorders (a command buffer's command pools) reset with
+    /// `VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT`: one given back while 48 idle ones kept their
+    /// pools' memory, and an idle one that no command buffer took for 10 to 20 seconds. Each has its
+    /// driver allocate again at its next use. What the reset gives back is the driver's: Mesa's
+    /// KosmicKrisp frees what commands were encoded into, and its RADV, ANV, NVK and lavapipe
+    /// nothing (26.3.2, by their source).
+    recorder_releases: u64 = RecorderReleases,
     /// No Metal counterpart: cache data of kernels past the stage bound that
     /// [`Device::fill_stage`](crate::Device::fill_stage) took from the consumer's helper and kept
     /// for the pipeline's makes: in the cache directory, one entry each, or in memory
@@ -4414,7 +4421,7 @@ counted! {
     /// is done, which ends the count where it is not) to its `vkFreeMemory`'s return, the
     /// consumer's [`BlockMappings::unmap`](crate::BlockMappings::unmap) of an allocation included.
     /// A quiet device's cut of an idle recorder's command buffers counts too, to its
-    /// `vkTrimCommandPool`'s return.
+    /// `vkTrimCommandPool`'s return, and the release of one's pools, to their resets'.
     /// An idle allocation leaves the idle bytes as its free begins and [`blocks`](Self::blocks) as
     /// it ends, so while this is above 0, `blocks` counts memory that nothing holds any more. Metal
     /// has no counterpart.

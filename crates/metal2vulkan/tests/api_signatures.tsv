@@ -3199,6 +3199,7 @@ macro-member	metal2vulkan-runtime::Metrics::pushes_held	pushes_held: u64 = Pushe
 macro-member	metal2vulkan-runtime::Metrics::queue_lock_wait_max_nanos	queue_lock_wait_max_nanos: u64 = QueueLockWaitMaxNanos,
 macro-member	metal2vulkan-runtime::Metrics::queue_lock_wait_nanos	queue_lock_wait_nanos: u64 = QueueLockWaitNanos,
 macro-member	metal2vulkan-runtime::Metrics::record_retries	record_retries: u64 = RecordRetries,
+macro-member	metal2vulkan-runtime::Metrics::recorder_releases	recorder_releases: u64 = RecorderReleases,
 macro-member	metal2vulkan-runtime::Metrics::render_content_make_max_nanos	render_content_make_max_nanos: u64 = RenderContentMakeMaxNanos,
 macro-member	metal2vulkan-runtime::Metrics::render_content_make_nanos	render_content_make_nanos: u64 = RenderContentMakeNanos,
 macro-member	metal2vulkan-runtime::Metrics::render_content_makes	render_content_makes: u64 = RenderContentMakes,

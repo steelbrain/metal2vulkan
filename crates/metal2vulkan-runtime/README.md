@@ -376,7 +376,7 @@ in its memory.
   one keeps its pool's memory and its table for its next use; past them the recorder drops its
   table and the reset asks the driver to release the pool's memory, which Mesa's RADV does not do
   (Mesa 26.3.2, by its source: it keeps a buffer of 80 KiB and one of 16 KiB or more, or what they
-  grew to, for each command buffer).
+  grew to, for each command buffer), nor its ANV, NVK and lavapipe.
   A take takes one that kept its memory first. The 48 is the most recorders measured idle at once
   in a steady play, 36, plus a third: 36 on an RTX 5080, 31 on a Radeon RX 7900 XTX and 28 on an
   Iris Xe, so in those plays no recorder of steady use took the releasing reset. Its CPU cost per
@@ -393,6 +393,22 @@ in its memory.
   place of 1.3 ms, where frames of four or eight recorders took the same either way. With 32 kept,
   a frame of up to 32 command buffers, from one recorder, four or eight, took what it takes with
   none cut, on all three. A frame of more makes those past the bound again.
+  A driver may keep the memory that commands are encoded into with the pool rather than behind each
+  command buffer: Mesa's KosmicKrisp does (26.3.2, by its source), at the most the pool ever needed,
+  and only a reset that releases memory, or the pool's end, gives it back. So an idle recorder that
+  kept its pools' memory gives it back 10 to 20 seconds after its last use: the block-maker thread
+  watches windows of 10 seconds, in use and on a quiet device alike, and resets the pools of each
+  recorder that nothing took through one so that they release their memory, its table dropped with
+  it. The command buffers stay. A pause of less than 10 seconds costs nothing, nor does a program
+  that needs as many recorders at least once in each window. The first frame after a longer pause
+  has the driver allocate that memory again, about 0.1 ms a command buffer on an Apple M3 Max
+  (KosmicKrisp 26.3.1, beside other work): a frame of 8 command buffers took 4.2 to 5.0 ms in place
+  of 3.2 to 3.5 ms, one of 20 took 7.7 to 9.0 ms in place of 5.2 to 5.6 ms, and one of 32, from one
+  recorder, four or eight, 7.2 to 10.2 ms in place of 3.3 to 4.8 ms (medians of two runs of 40).
+  On an RTX 2080 (NVIDIA 620.85.02) it costs nothing that shows: a frame of 40 command buffers, 32
+  of whose recorders had released, took 2.30 ms in place of 2.31 ms.
+  `Metrics::recorder_releases` counts the recorders reset so, those of a burst past the 48
+  included.
 - An allocation (one of the pool, a texture's own, a parameter ring block, a staging region, the
   zero source or an execution's preprocess region (Indirect command buffers); an import or an export
   makes its call once) whose call in its own memory type fails for want of memory (out of device

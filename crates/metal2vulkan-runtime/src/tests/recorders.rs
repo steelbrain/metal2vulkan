@@ -3,7 +3,9 @@
 //! leaves `WARM` idle that kept their pools' memory and their tables, and the rest up to
 //! `IDLE_MAX` idle with both released; the reaper destroys those past `IDLE_MAX`. Recorders taken
 //! within the warm ones are taken from them and come back among them, and the released ones record
-//! again. A command buffer of many segments leaves its recorder with a command buffer for each;
+//! again. Those that nothing took through a window of `WATCH_NANOS` release theirs too, in use and
+//! on a quiet device; a program whose needs come back within one releases nothing.
+//! A command buffer of many segments leaves its recorder with a command buffer for each;
 //! once the device is quiet the idle recorders keep `QUIET_SPARE` past their first ones, and the
 //! driver's memory behind the others goes back. A frame like the one before it makes no command
 //! buffer anew, in use or after a quiet second. A completed handler's own reads and uploads of
@@ -14,8 +16,10 @@ pub(crate) mod on_device {
     use crate::device::Core;
     use crate::hazard::Access;
     use crate::memory::QUIET_NANOS;
-    use crate::record::{self, Recorder, IDLE_MAX, QUIET_SPARE, WARM};
-    use crate::tests::command::on_device::{each_device, fill, finished, within, word, Arena};
+    use crate::record::{self, Recorder, IDLE_MAX, QUIET_SPARE, WARM, WATCH_NANOS};
+    use crate::tests::command::on_device::{
+        each_device, fill, finished, pass_events, within, word, Arena,
+    };
     use crate::{
         Buffer, CommandBuffer, CommandQueue, Device, IndexClass, PixelFormat, Region, StorageMode,
         TextureDescriptor, TextureType,
@@ -164,6 +168,8 @@ pub(crate) mod on_device {
         each_device(|name, _, device| {
             let core = device.core();
             core.pool.await_internals();
+            // No window passes for the ones nothing takes.
+            let _clock = core.pool.hold_idle_clock();
             let cold = IDLE_MAX - WARM;
             give_back(core, recorded(core, IDLE_MAX + 8));
             assert_eq!(
@@ -193,6 +199,68 @@ pub(crate) mod on_device {
                 "recorders burst: {name}: {} given back, {WARM} idle kept their memory, {cold} \
                  released it",
                 IDLE_MAX + 8
+            );
+        });
+    }
+
+    /// The recorders nothing takes give their pools' memory back, and none that a take reaches
+    /// within a window ([`WATCH_NANOS`]) does. A device in use takes 3 recorders at once each half
+    /// second, and 20 every tenth time: none is released in four windows. Then never more than 3:
+    /// two windows later the other 17 are released, each once. Then nothing: a quiet second releases
+    /// none, and two windows the 3. A burst of 20 again makes no command buffer anew.
+    #[test]
+    fn recorders_nothing_takes_release_their_memory() {
+        const MOST: usize = 20;
+        const STEP: u64 = QUIET_NANOS / 2;
+        let steps = WATCH_NANOS / STEP;
+        each_device(|name, _, device| {
+            let core = device.core();
+            core.pool.await_internals();
+            let clock = core.pool.hold_idle_clock();
+            let releases = || device.counters().metrics().recorder_releases;
+            let frame = |count: usize| {
+                give_back(core, recorded(core, count));
+                // The device stays in use: its events are never a second apart.
+                pass_events(&device, 1);
+                clock.advance(STEP);
+                assert!(!core.pool.is_quiet(), "{name}: in use");
+            };
+            for step in 0..4 * steps {
+                frame(if step % 10 == 0 { MOST } else { 3 });
+            }
+            assert_eq!(
+                (core.recorders.idle(), releases()),
+                ([(MOST, MOST), (0, 0)], 0),
+                "{name}: {MOST} at once every {} ms (kept, released; releases)",
+                10 * STEP / 1_000_000
+            );
+            for _ in 0..2 * steps + 2 {
+                frame(3);
+            }
+            let left = MOST - 3;
+            assert_eq!(
+                (core.recorders.idle(), releases()),
+                ([(3, 3), (left, 0)], left as u64),
+                "{name}: 3 at once through two windows"
+            );
+            clock.advance(QUIET_NANOS);
+            assert!(core.pool.is_quiet(), "{name}: a quiet second");
+            assert_eq!(releases(), left as u64, "{name}: a quiet second");
+            for _ in 0..2 {
+                clock.advance(WATCH_NANOS);
+            }
+            assert_eq!(
+                (core.recorders.idle(), releases()),
+                ([(0, 0), (MOST, 0)], MOST as u64),
+                "{name}: quiet through two windows"
+            );
+            let anew = core.recorders.anew();
+            give_back(core, recorded(core, MOST));
+            assert_eq!(core.recorders.idle(), [(MOST, MOST), (0, 0)], "{name}");
+            assert_eq!(core.recorders.anew(), anew, "{name}: made anew");
+            println!(
+                "recorders released: {name}: of {MOST}, none in four windows of use, {left} in two \
+                 of less, 3 in two of none"
             );
         });
     }

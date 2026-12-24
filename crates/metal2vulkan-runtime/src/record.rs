@@ -6,6 +6,7 @@ use crate::counters::{Counters, Gauge, Metric};
 use crate::device::{lock, Core};
 use crate::error::Error;
 use crate::hazard::Hazards;
+use crate::memory::{Due, Wake};
 use crate::reaper::{Free, Job};
 use crate::submit::short_of_memory;
 use crate::times::{self, Pair};
@@ -27,6 +28,14 @@ pub(crate) const WARM: usize = 48;
 /// anew where its command buffers record no more than 32 segments past one each and the frame
 /// before was like it. The runtime's README (Memory blocks and buffers) has the measurement.
 pub(crate) const QUIET_SPARE: usize = 32;
+
+/// The window of the watch over the warm recorders ([`Recorders::due`]), in nanoseconds of
+/// [`host_time`](crate::host_time): 10 seconds. One that no take reached through a window releases
+/// its pools' memory, so 10 to 20 seconds after its last use. The price is its next use's, where the
+/// driver allocates that memory again, for each command buffer: once in a window at most, and never
+/// for a program that pauses for less. The runtime's README (Memory blocks and buffers) has the
+/// measurement.
+pub(crate) const WATCH_NANOS: u64 = 10_000_000_000;
 
 /// A command pool and the command buffers of it, one level's. The first `used` are recording,
 /// recorded or spent by a failed begin; the pool's reset recycles them all.
@@ -506,6 +515,11 @@ fn retire(core: &Core, recorder: Recorder) {
 struct Idle {
     warm: Vec<Recorder>,
     cold: Vec<Recorder>,
+    /// When the window of the watch began ([`Recorders::due`]), on the idle rule's clock
+    /// (`crate::memory::Pool::clock`): at the block-maker thread's first look that found one warm.
+    watched: Option<u64>,
+    /// The fewest warm since then: no take reached so many of `warm`, from its first.
+    unreached: usize,
 }
 
 impl Idle {
@@ -513,6 +527,25 @@ impl Idle {
     fn over(&self) -> usize {
         let spare = (self.warm.iter().chain(&self.cold)).map(Recorder::spare);
         spare.sum::<usize>().saturating_sub(QUIET_SPARE)
+    }
+
+    /// When the pools of the warm recorder that takes reach last are to release their memory, at
+    /// `now`: once no take has reached it through a window of [`WATCH_NANOS`]. A window begins as
+    /// the one before it ends. `None` where none is warm.
+    fn due(&mut self, now: u64) -> Option<Due> {
+        if let Some(from) = self.watched {
+            let until = from.saturating_add(WATCH_NANOS);
+            if now < until {
+                return Some(Due::At(until));
+            }
+            if self.unreached > 0 {
+                return Some(Due::Now);
+            }
+        }
+        let warm = !self.warm.is_empty();
+        self.watched = warm.then_some(now);
+        self.unreached = self.warm.len();
+        warm.then(|| Due::At(now.saturating_add(WATCH_NANOS)))
     }
 }
 
@@ -540,7 +573,9 @@ impl Recorders {
         (self.taken).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let popped = {
             let mut idle = lock(&self.idle);
-            idle.warm.pop().or_else(|| idle.cold.pop())
+            let popped = idle.warm.pop().or_else(|| idle.cold.pop());
+            idle.unreached = idle.unreached.min(idle.warm.len());
+            popped
         };
         if let Some(recorder) = popped {
             (core.counters).fall_by(Gauge::IdleRecorderCommandBuffers, recorder.held());
@@ -571,7 +606,8 @@ impl Recorders {
     ///
     /// One that comes back on a device already quiet (a command buffer dropped uncommitted, or one
     /// whose handlers ran on past the quiet time) wakes the block-maker thread to cut it
-    /// ([`cut_idle`](Self::cut_idle)).
+    /// ([`cut_idle`](Self::cut_idle)). The first warm one wakes it too where it does not watch them
+    /// yet ([`due`](Self::due)).
     pub(crate) fn give_back(&self, core: &Core, mut recorder: Recorder) {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         (self.resets).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -606,18 +642,25 @@ impl Recorders {
         if reset.is_err() {
             return retire(core, recorder);
         }
-        self.put(core, recorder, warm, None);
-        core.pool.idled();
+        if !warm {
+            core.counters.count(Metric::RecorderReleases);
+        }
+        match self.put(core, recorder, warm, None) {
+            true => core.pool.nudge(),
+            false => core.pool.idled(),
+        }
     }
 
     /// Puts `recorder`, reset, among the idle ones, those whose pools kept their memory where
     /// `warm` and there is room there, as the last of its list or, where it was cut, at its place
-    /// `at`; past [`IDLE_MAX`] it goes to the reaper.
-    fn put(&self, core: &Core, recorder: Recorder, warm: bool, at: Option<usize>) {
+    /// `at`; past [`IDLE_MAX`] it goes to the reaper. Whether one is warm and the block-maker
+    /// thread does not watch them.
+    fn put(&self, core: &Core, recorder: Recorder, warm: bool, at: Option<usize>) -> bool {
         let mut idle = lock(&self.idle);
         if idle.warm.len() + idle.cold.len() >= IDLE_MAX {
             drop(idle);
-            return retire(core, recorder);
+            retire(core, recorder);
+            return false;
         }
         // Under the lock, so the take that finds it falls the gauge after this.
         (core.counters).rise_by(Gauge::IdleRecorderCommandBuffers, recorder.held());
@@ -627,6 +670,7 @@ impl Recorders {
         };
         // Takes and give-backs meanwhile were at the list's end.
         list.insert(at.map_or(list.len(), |at| at.min(list.len())), recorder);
+        !idle.warm.is_empty() && idle.watched.is_none()
     }
 
     /// Whether the idle recorders hold more than [`QUIET_SPARE`] command buffers past the first of
@@ -674,6 +718,56 @@ impl Recorders {
             recorder.primaries.cut(core, left);
         }
         self.put(core, recorder, warm, Some(at));
+    }
+
+    /// In a pass of the idle rule on the block-maker thread (`crate::memory`'s `idle_step`):
+    /// whether an idle recorder's pools are to release their memory
+    /// ([`release_idle`](Self::release_idle)), or when the next look at them is (`Err`), in use and
+    /// on a quiet device alike. `None` where no time brings it.
+    pub(crate) fn due(&self, core: &Core) -> Option<Result<(), Wake>> {
+        let mut idle = lock(&self.idle);
+        idle.due(core.pool.clock()).map(|due| match due {
+            Due::Now => Ok(()),
+            due => Err(Wake::of(due)),
+        })
+    }
+
+    /// Where one is [due](Self::due): the pools of the warm recorder that takes reach last release
+    /// their memory (`VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT`), and it goes among the released
+    /// ones, its hazard table dropped as theirs are. It keeps its command buffers, so its next use
+    /// makes none anew. A trim gives back what stands behind freed command buffers alone: Mesa's
+    /// KosmicKrisp (26.3.2, by its source) keeps the memory that commands are encoded into with the
+    /// pool, at the most it ever needed, and lets it go at this reset or with the pool. The driver's
+    /// calls run as [`cut_idle`](Self::cut_idle)'s do.
+    pub(crate) fn release_idle(&self, core: &Core) {
+        let mut recorder = {
+            let mut idle = lock(&self.idle);
+            if idle.due(core.pool.clock()) != Some(Due::Now) {
+                return;
+            }
+            let recorder = idle.warm.remove(0);
+            idle.unreached = idle.unreached.saturating_sub(1);
+            (core.counters).fall_by(Gauge::IdleRecorderCommandBuffers, recorder.held());
+            recorder
+        };
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        (core.pool).meet(|at| matches!(at, crate::memory::GateAt::Cut));
+        let release = vk::CommandPoolResetFlags::RELEASE_RESOURCES;
+        // SAFETY: an idle recorder's command buffers are not pending, and only its taker records
+        // from its pools.
+        let mut reset = unsafe { recorder.primaries.reset(&core.device, release) };
+        if let (Ok(()), Some(secondaries)) = (reset, &mut recorder.secondaries) {
+            // SAFETY: as above.
+            reset = unsafe { secondaries.reset(&core.device, release) };
+        }
+        recorder.hazards = Hazards::default();
+        match reset {
+            Ok(()) => {
+                core.counters.count(Metric::RecorderReleases);
+                self.put(core, recorder, false, None);
+            }
+            Err(_) => retire(core, recorder),
+        }
     }
 
     /// For the device tests: how many command pool resets ([`give_back`](Self::give_back)) began.
