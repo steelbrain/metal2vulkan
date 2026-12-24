@@ -3268,6 +3268,9 @@ pub struct MeshFunctions<'a> {
     pub attachments: u32,
     /// Whether the pipeline takes a depth attachment, of `MTLPixelFormatDepth32Float`.
     pub depth: bool,
+    /// The values every function is made with (`newFunctionWithName:constantValues:error:`);
+    /// `None` for functions made by their names alone.
+    pub constants: Option<&'a [crate::function_facts::ConstantValue]>,
 }
 
 /// A mesh render pipeline a case makes **for its reflection**: the three stages, and the colour

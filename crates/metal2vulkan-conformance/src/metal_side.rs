@@ -442,6 +442,28 @@ fn our_stage_input_attributes(
     Ok(Some(found))
 }
 
+/// The function `entry` of `library`: `newFunctionWithName:constantValues:error:` where a case
+/// states constants, else `newFunctionWithName:`.
+fn made_function(
+    library: &ProtocolObject<dyn MTLLibrary>,
+    entry: &str,
+    constants: Option<&[ConstantValue]>,
+) -> Answer<Retained<ProtocolObject<dyn MTLFunction>>> {
+    let name = NSString::from_str(entry);
+    match constants {
+        Some(constants) => library
+            .newFunctionWithName_constantValues_error(&name, &constant_values(constants))
+            .map_err(|error| {
+                Failure::named(
+                    "NewFunctionWithConstantValues",
+                    error.localizedDescription().to_string(),
+                )
+            }),
+        None => (library.newFunctionWithName(&name))
+            .ok_or_else(|| Failure::named("NoSuchFunction", entry.to_owned())),
+    }
+}
+
 /// The `MTLFunctionConstantValues` the case's values build, each through the setter its
 /// [`ConstantAt`] names.
 fn constant_values(values: &[ConstantValue]) -> Retained<MTLFunctionConstantValues> {
@@ -9339,19 +9361,7 @@ impl MetalSide {
         let function = |stage: &StageFunction<'_>| {
             let named = stage.library.unwrap_or(library);
             let held = self.held_library(named)?;
-            let entry = NSString::from_str(stage.entry);
-            match stage.constants {
-                Some(constants) => held
-                    .newFunctionWithName_constantValues_error(&entry, &constant_values(constants))
-                    .map_err(|error| {
-                        Failure::named(
-                            "NewFunctionWithConstantValues",
-                            error.localizedDescription().to_string(),
-                        )
-                    }),
-                None => (held.newFunctionWithName(&entry))
-                    .ok_or_else(|| Failure::named("NoSuchFunction", stage.entry.to_owned())),
-            }
+            made_function(&held, stage.entry, stage.constants)
         };
         let descriptor = MTLRenderPipelineDescriptor::new();
         descriptor.setVertexFunction(Some(&*function(vertex)?));
@@ -9463,11 +9473,7 @@ impl MetalSide {
         functions: &MeshFunctions<'_>,
     ) -> Answer<Retained<MTLMeshRenderPipelineDescriptor>> {
         let library = self.held_library(library)?;
-        let function = |name: &str| {
-            library
-                .newFunctionWithName(&NSString::from_str(name))
-                .ok_or_else(|| Failure::named("NoSuchFunction", name.to_owned()))
-        };
+        let function = |name: &str| made_function(&library, name, functions.constants);
         let descriptor = MTLMeshRenderPipelineDescriptor::new();
         // SAFETY: each function is of this library, and the descriptor is this call's own.
         unsafe {

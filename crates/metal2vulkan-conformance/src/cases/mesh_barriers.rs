@@ -200,6 +200,7 @@ impl MeshBarriers {
                     fragment: writer_fragment,
                     attachments: 1,
                     depth: false,
+                    constants: None,
                 },
             )
             .map_err(|failure| stop(format!("{at}/writer-pipeline"), failure))?;
@@ -213,6 +214,7 @@ impl MeshBarriers {
                     fragment: FRAGMENT,
                     attachments: 1,
                     depth: false,
+                    constants: None,
                 },
             )
             .map_err(|failure| stop(format!("{at}/reader-pipeline"), failure))?;

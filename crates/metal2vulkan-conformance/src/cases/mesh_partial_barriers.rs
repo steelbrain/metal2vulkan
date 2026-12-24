@@ -197,6 +197,7 @@ impl MeshPartialBarriers {
             fragment: FRAGMENT,
             attachments: 1,
             depth: false,
+            constants: None,
         }
     }
 

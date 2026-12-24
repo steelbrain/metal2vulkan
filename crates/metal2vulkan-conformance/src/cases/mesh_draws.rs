@@ -372,6 +372,7 @@ impl MeshDraws {
             fragment: FRAGMENT,
             attachments: ATTACHMENTS,
             depth: false,
+            constants: None,
         }
     }
 

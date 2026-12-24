@@ -157,6 +157,7 @@ pub mod mesh_depth_bias;
 pub mod mesh_draws;
 pub mod mesh_ids_and_indices;
 pub mod mesh_lines;
+pub mod mesh_members;
 pub mod mesh_narrower_inputs;
 pub mod mesh_partial_barriers;
 pub mod mesh_pipeline_descriptors;
@@ -319,6 +320,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(stage_words::all()),
         boxed([rate_map_decoders::RateMapDecoder]),
         boxed([imageblock_cells::ImageblockCells]),
+        boxed([mesh_members::MeshMembers]),
         boxed([ushort_grid::case()]),
         boxed([half_derivatives::case()]),
         boxed([stage_in_regions::stage_in_region_clamps()]),

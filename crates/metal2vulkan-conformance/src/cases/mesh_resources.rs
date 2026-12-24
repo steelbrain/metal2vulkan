@@ -279,6 +279,7 @@ impl Case for MeshResources {
             fragment: FRAGMENT,
             attachments: 1,
             depth: false,
+            constants: None,
         };
         let pipeline = made(sites, "pipeline", side.mesh_pipeline(library, &functions))?;
         let sampler = made(sites, "sampler", side.sampler(&sampler()))?;

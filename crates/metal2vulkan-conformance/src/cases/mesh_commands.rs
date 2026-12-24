@@ -105,6 +105,7 @@ impl MeshCommands {
                 fragment: FRAGMENT,
                 attachments: ATTACHMENTS,
                 depth: false,
+                constants: None,
             },
             MeshFunctions {
                 object: None,
@@ -112,6 +113,7 @@ impl MeshCommands {
                 fragment: FRAGMENT,
                 attachments: ATTACHMENTS,
                 depth: false,
+                constants: None,
             },
         ]
     }
@@ -422,6 +424,7 @@ impl UnorderedDraws {
                 fragment: BARRIER_FRAGMENT,
                 attachments: 1,
                 depth: false,
+                constants: None,
             },
             MeshFunctions {
                 object: Some("mesh_barrier_object"),
@@ -429,6 +432,7 @@ impl UnorderedDraws {
                 fragment: BARRIER_FRAGMENT,
                 attachments: 1,
                 depth: false,
+                constants: None,
             },
         ]
     }

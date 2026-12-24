@@ -133,6 +133,7 @@ impl Case for MeshLines {
             fragment: FRAGMENT,
             attachments: 1,
             depth: false,
+            constants: None,
         };
         let meshed = made(
             sites,

@@ -90,6 +90,7 @@ impl Case for MeshNarrowerInputs {
             fragment: FRAGMENT,
             attachments: 1,
             depth: false,
+            constants: None,
         };
         let pipeline = made(sites, "pipeline", side.mesh_pipeline(library, &functions))?;
         let steps = [

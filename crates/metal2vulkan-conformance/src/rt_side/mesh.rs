@@ -74,6 +74,18 @@ impl RtSide<'_> {
     ) -> Answer<Handle> {
         let mut descriptor = self.mesh_stages(library, functions.object, functions.mesh)?;
         descriptor.fragment = Some(self.kernel(library, functions.fragment)?);
+        if let Some(constants) = functions.constants {
+            let stages = [
+                Some(&mut descriptor.mesh),
+                descriptor.object.as_mut(),
+                descriptor.fragment.as_mut(),
+            ];
+            for stage in stages.into_iter().flatten() {
+                if let rt::StageSource::Function(function) = stage {
+                    function.constants = crate::function_facts::constant_values(constants);
+                }
+            }
+        }
         for at in 0..functions.attachments as usize {
             let slot = (descriptor.color_attachments.get_mut(at))
                 .ok_or_else(|| Failure::named("NoSuchAttachment", format!("color {at}")))?;

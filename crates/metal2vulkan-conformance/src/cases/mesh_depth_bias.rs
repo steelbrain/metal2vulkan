@@ -141,6 +141,7 @@ impl Case for MeshDepthBias {
                 fragment: FRAGMENT,
                 attachments: 1,
                 depth: true,
+                constants: None,
             };
             let pipeline = made(
                 sites,
