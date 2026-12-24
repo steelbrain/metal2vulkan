@@ -26,7 +26,7 @@ use crate::pipeline::testing::{
     compile, engine_dir, fixtures_dir, link_and_validate, llvm_assemble, metal_assemble, meter,
     AssembleError,
 };
-use crate::spirv::testing::committed_profiles;
+use crate::spirv::testing::{every_committed_profile, first_of_each_compile};
 use crate::tests::engine_workgroup_layout::assert_no_explicit_layout;
 
 /// `.ll` files directly in `dir`, sorted by name.
@@ -117,7 +117,8 @@ fn entries(name: &str, bitcode: &[u8]) -> Vec<String> {
 
 /// Part `part` of `of` of the fixtures `metal_as` selects (the `.air.ll` ones, or the others).
 fn check_part(metal_as: bool, part: usize, of: usize) {
-    let profiles = committed_profiles().expect("committed profiles");
+    let profiles = every_committed_profile().expect("committed profiles");
+    let firsts = first_of_each_compile(profiles.iter().map(|(_, p)| p));
     let (mut valid, mut refused, mut skipped) = (0usize, 0usize, 0usize);
     let selected = fixtures()
         .into_iter()
@@ -138,12 +139,16 @@ fn check_part(metal_as: bool, part: usize, of: usize) {
             }
         };
         for entry in entries(&name, &bitcode) {
-            for (stem, p) in &profiles {
-                match compiles(&bitcode, &name, &entry, stem, p) {
-                    true => valid += 1,
-                    false => refused += 1,
-                }
+            let mut compiled: Vec<bool> = Vec::with_capacity(profiles.len());
+            for (at, (stem, p)) in profiles.iter().enumerate() {
+                compiled.push(match firsts[at] {
+                    first if first < at => compiled[first],
+                    _ => compiles(&bitcode, &name, &entry, stem, p),
+                });
             }
+            let modules = compiled.iter().filter(|ok| **ok).count();
+            valid += modules;
+            refused += compiled.len() - modules;
         }
     }
     if skipped > 0 {

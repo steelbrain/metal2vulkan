@@ -4,7 +4,7 @@
 //! `half2`, `ushort2`, `uchar4`). Compiled under projections that pull them from source buffers
 //! with each step (per vertex, per instance at rates 1 and 3, constant), the module passes L3
 //! (`spirv-val` and requirements within the profile) on every committed profile it compiles on,
-//! and the artifact states what the binder must supply: each source buffer's address and bounds,
+//! and the artifact states what the consumer must supply: each source buffer's address and bounds,
 //! the stride push fields, the base instance by builtin or push field by the profile's
 //! `shaderDrawParameters`, and the runtime facts. A source buffer that is also the
 //! function's `scale` argument shares the argument's slot, widened to `Whole`; a source buffer is
@@ -803,7 +803,7 @@ fn a_label_pipeline_reads_its_integer_attribute_as_float() {
         let dev = Device::from_queries(desc).expect("device");
         let p = match dev.compile_render_pipeline(&d, &Budget::standard()) {
             Ok(p) => p,
-            // A device without the depth and stencil format (roadmap-2022).
+            // A device without the depth and stencil format (`runtime-floor`).
             Err(Error::Unsupported(u)) if u.feature == Feature::Format => {
                 assert!(
                     !dev.profile().supports_format(

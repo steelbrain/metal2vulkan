@@ -187,6 +187,9 @@ Edit the source, then regenerate:
 | `crates/metal2vulkan/src/spv.rs`, `crates/metal2vulkan/src/spirv_binary/table.rs` | `scripts/regen-spirv-grammar/regen-spirv-grammar.sh` | Khronos SPIRV-Headers' grammar JSON, and `items.txt` beside the script |
 | `crates/metal2vulkan-validation/profiles/*.json` | `scripts/regen-device-profiles/` | gpuinfo reports and local captures |
 
+The validation suite runs the profiles' lint and the suites of the `scripts/regen-*` generators that
+have one (`tests/integration/generator_scripts.rs`), so it needs a `python3`.
+
 `crates/metal2vulkan/tests/api_signatures.tsv` is written the same way: the signature-level public
 surface of the three published crates, by
 `python3 scripts/api-signatures/signatures.py --bless` (`--check` to verify, `--selftest` for the
@@ -200,7 +203,7 @@ where the belief that Metal refuses that input comes from and cites its evidence
 (`crates/metal2vulkan/tests/refusal_surface.rs`, which says what it cannot see; a basis that is
 not settled is `Basis: unknown (why)`, never nothing); `docs/API.md` must list every degrade code
 with its category and quote `examples/api_preview.rs` verbatim in its `rust` blocks; and
-`docs/METAL-COVERAGE.md` must carry the coverage table's totals.
+`docs/METAL-COVERAGE.md` must be what the coverage table writes.
 
 ## Changes
 

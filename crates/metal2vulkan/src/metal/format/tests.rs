@@ -586,8 +586,7 @@ fn selection_on_every_committed_profile_is_sound() {
 
 /// Vulkan's mandatory format support makes these mappings total on every committed profile that
 /// reports the format. Which combined depth/stencil format is an attachment is a choice the
-/// Required Format Support tables leave to the device, so a requirements profile (the `vk12-*`
-/// floors, `roadmap-2022`) lists neither; `device::tests::required_formats` checks the choice on
+/// Required Format Support tables leave to the device, so a floor lists neither; `device::tests::required_formats` checks the choice on
 /// every device report.
 #[test]
 fn mandatory_formats_map_on_every_committed_profile() {

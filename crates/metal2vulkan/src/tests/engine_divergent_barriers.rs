@@ -38,7 +38,7 @@ use crate::spirv::testing::barriers::workgroup_barriers;
 use crate::spirv::testing::spirv_dis;
 
 /// Profiles whose kernels run on subgroups (`moltenvk-m3`, Intel, AMD, NVIDIA) and whose
-/// simdgroups are emulated (`lavapipe`, `roadmap-2022`).
+/// simdgroups are emulated (`lavapipe`, `runtime-floor`).
 const PROFILES: [&str; 6] = [
     "moltenvk-m3",
     "intel-irisxe-rplp-anv",

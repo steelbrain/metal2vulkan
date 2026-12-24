@@ -7,9 +7,9 @@
 //! or a field (`Type.name`), or several of these, comma-separated. This test looks each up in the
 //! published surface, `crates/metal2vulkan/tests/api_signatures.tsv`, which that crate's own test
 //! holds to the sources. A renamed or removed counterpart fails here until the table says so. So
-//! does an item of the crates that a row's note names, in backquotes, whatever the row's status. It
-//! also holds the table's vocabulary (status, size) and the generated document's totals to the
-//! table. `coverage.py --sdk` checks the table's names against the SDK on a Mac.
+//! does an item of the crates that a row's note names, in backquotes, whatever the row's status.
+//! `coverage.py --check` holds the table's vocabulary and the generated document to the table, and
+//! `coverage.py --sdk`, on a Mac, the table's names to the SDK.
 
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
@@ -113,34 +113,26 @@ fn every_item_a_note_of_the_coverage_map_names_exists() {
     );
 }
 
-/// Every implemented row's counterpart is an item its crate publishes, and every row is well
-/// formed.
+/// Every implemented row's counterpart is an item its crate publishes.
 #[test]
 fn every_counterpart_the_coverage_map_names_exists() {
     let runtime = published(&["metal2vulkan-runtime"]);
     let translator = published(&["metal2vulkan", "metal2vulkan-air"]);
     let mut missing = Vec::new();
     for row in rows() {
+        if row["status"] != "I" {
+            continue;
+        }
         let what = format!("{} {}", row["container"], row["name"]);
-        match row["status"].as_str() {
-            "I" => {
-                let items = match row["crate"].as_str() {
-                    "runtime" => &runtime,
-                    "translator" => &translator,
-                    other => panic!("{what}: crate {other:?}"),
-                };
-                let counterpart = row["counterpart"].as_str();
-                let found = counterpart.split(", ").all(|piece| items.contains(piece));
-                if !found {
-                    missing.push(format!("{what}: {} {counterpart}", row["crate"]));
-                }
-            }
-            "M" => assert!(
-                ["S", "M", "L", "XL"].contains(&row["size"].as_str()) && !row["group"].is_empty(),
-                "{what}: a missing row needs a size and a group"
-            ),
-            "O" => assert!(!row["note"].is_empty(), "{what}: out of scope says why"),
-            other => panic!("{what}: status {other:?}"),
+        let items = match row["crate"].as_str() {
+            "runtime" => &runtime,
+            "translator" => &translator,
+            other => panic!("{what}: crate {other:?}"),
+        };
+        let counterpart = row["counterpart"].as_str();
+        let found = counterpart.split(", ").all(|piece| items.contains(piece));
+        if !found {
+            missing.push(format!("{what}: {} {counterpart}", row["crate"]));
         }
     }
     assert!(
@@ -150,23 +142,8 @@ fn every_counterpart_the_coverage_map_names_exists() {
     );
 }
 
-/// docs/METAL-COVERAGE.md's totals are the table's (`coverage.py` writes it).
+/// The table is well formed and docs/METAL-COVERAGE.md is what it writes.
 #[test]
-fn the_coverage_documents_totals_are_the_tables() {
-    let rows = rows();
-    let doc = fs::read_to_string(root().join("docs/METAL-COVERAGE.md")).unwrap();
-    for (status, name) in [
-        ("I", "implemented"),
-        ("M", "missing"),
-        ("O", "out of scope"),
-    ] {
-        let count = rows.iter().filter(|r| r["status"] == status).count();
-        let line = format!("| {name} | {count} |");
-        assert!(
-            doc.contains(&line),
-            "docs/METAL-COVERAGE.md lacks `{line}`: run scripts/metal-coverage/coverage.py"
-        );
-    }
-    let all = format!("| all | {} |", rows.len());
-    assert!(doc.contains(&all), "docs/METAL-COVERAGE.md lacks `{all}`");
+fn the_coverage_document_is_what_the_table_writes() {
+    crate::generator_scripts::python(&["scripts/metal-coverage/coverage.py", "--check"]);
 }

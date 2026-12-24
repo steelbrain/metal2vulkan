@@ -231,22 +231,47 @@ pub fn assert_valid(m: TypedModule, profile: &DeviceProfile) -> Vec<u32> {
     }
 }
 
-/// Every committed device profile (`validation/profiles/*.json`, read-only), derived through
-/// `Device::from_queries`, sorted by file stem: derived once per test process, since deriving a
-/// device computes its fingerprint and a test may ask for the profiles once per case it checks (a
-/// sixth of such a test's time).
+/// The committed device profiles (`validation/profiles/*.json`, read-only) a test of the
+/// translator goes over, sorted by file stem: of those that share a fingerprint, which covers
+/// everything of a profile a translation reads, the one with the shortest stem, the first of
+/// equals ([`every_committed_profile`] has them all). Derived once per test process, since
+/// deriving a device computes its fingerprint and a test may ask for the profiles once per case it
+/// checks (a sixth of such a test's time).
 pub fn committed_profiles() -> Result<Vec<(String, DeviceProfile)>, String> {
-    static DERIVED: OnceLock<Result<Vec<(String, DeviceProfile)>, String>> = OnceLock::new();
-    DERIVED
+    static DISTINCT: OnceLock<Result<Vec<(String, DeviceProfile)>, String>> = OnceLock::new();
+    DISTINCT
         .get_or_init(|| {
-            let mut out = Vec::new();
-            for (stem, desc) in committed_descriptions()? {
-                let dev = Device::from_queries(desc.clone()).map_err(|e| format!("{stem}: {e}"))?;
-                out.push((stem.clone(), dev.profile().clone()));
-            }
-            Ok(out)
+            let mut all = every_committed_profile()?;
+            all.sort_by_key(|(stem, _)| stem.len());
+            let mut seen = std::collections::BTreeSet::new();
+            all.retain(|(_, profile)| seen.insert(profile.fingerprint()));
+            all.sort_by(|a, b| a.0.cmp(&b.0));
+            Ok(all)
         })
         .clone()
+}
+
+/// Every committed device profile, derived through `Device::from_queries`, sorted by file stem.
+pub fn every_committed_profile() -> Result<Vec<(String, DeviceProfile)>, String> {
+    let mut out = Vec::new();
+    for (stem, desc) in committed_descriptions()? {
+        let dev = Device::from_queries(desc.clone()).map_err(|e| format!("{stem}: {e}"))?;
+        out.push((stem.clone(), dev.profile().clone()));
+    }
+    Ok(out)
+}
+
+/// For each of `profiles`, the position of the first one with its fingerprint: its own, or an
+/// earlier one's. A table with a column for every committed profile compiles on that first one
+/// alone, and its cell is the later one's too.
+#[cfg(test)]
+pub fn first_of_each_compile<'a>(
+    profiles: impl IntoIterator<Item = &'a DeviceProfile>,
+) -> Vec<usize> {
+    let mut seen = std::collections::BTreeMap::new();
+    (profiles.into_iter().enumerate())
+        .map(|(at, profile)| *seen.entry(profile.fingerprint()).or_insert(at))
+        .collect()
 }
 
 /// [`committed_profiles`] that take threadgroup memory: those with

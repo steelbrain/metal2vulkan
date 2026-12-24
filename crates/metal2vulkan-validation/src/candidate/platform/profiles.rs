@@ -93,26 +93,7 @@ pub struct ProfileRestriction {
     /// Whether a format entry of the file states `VkFormatProperties3`: without one the profile
     /// says nothing about the `VkFormatFeatureFlags2`-only bits ([`ProfileRestriction::hidden`]).
     pub states_format_flags2: bool,
-    /// Whether the file is a requirements document extracted from Vulkan-Profiles
-    /// (`provenance.source` `khronos`), which states only what its profile requires.
-    pub requirements_only: bool,
-    /// Whether its profile lists the block its regeneration completes a requirements document with
-    /// ([`LAYER_PRESENTATION_BLOCK`]); a requirements document without it the layer cannot present
-    /// as the product reads it ([`ProfileRestriction::presentation_gap`]).
-    pub completed_for_layer: bool,
 }
-
-/// The provenance kind of a requirements document extracted verbatim from Vulkan-Profiles
-/// (`scripts/regen-device-profiles`): the other kinds state every member the product reads (a
-/// device report or capture states its device's every member; a derived profile states its base
-/// version's every member and, in `m2v_unrequired_properties`, the ones the base leaves open).
-const REQUIREMENTS_SOURCE: &str = "khronos";
-
-/// The capability block `scripts/regen-device-profiles` completes a requirements document with
-/// (`LAYER_PRESENTATION_BLOCK` there): each feature its core version (up to 1.2) requires that it
-/// omits, and each member the product reads of the device-property structures of the extensions it
-/// lists that it omits, at the value the product reads.
-pub const LAYER_PRESENTATION_BLOCK: &str = "m2v_layer_presentation";
 
 /// The extension whose `VkFormatProperties3` carries the format feature bits `VkFormatProperties`
 /// cannot (the storage reads and writes without a format, depth-comparison sampling).
@@ -171,21 +152,6 @@ impl ProfileRestriction {
                 format.get("VkFormatProperties3").is_some()
                     || format.get("VkFormatProperties3KHR").is_some()
             });
-        let requirements_only = document
-            .get("provenance")
-            .and_then(|provenance| provenance.get("source"))
-            .and_then(Value::as_str)
-            == Some(REQUIREMENTS_SOURCE);
-        let completed_for_layer = document
-            .get("profiles")
-            .and_then(|profiles| profiles.get(&profile_name))
-            .and_then(|profile| profile.get("capabilities"))
-            .and_then(Value::as_array)
-            .is_some_and(|blocks| {
-                blocks
-                    .iter()
-                    .any(|block| block.as_str() == Some(LAYER_PRESENTATION_BLOCK))
-            });
         Ok(ProfileRestriction {
             stem: stem.into(),
             profile_name,
@@ -194,8 +160,6 @@ impl ProfileRestriction {
             description,
             extension_names,
             states_format_flags2,
-            requirements_only,
-            completed_for_layer,
         })
     }
 
@@ -208,34 +172,6 @@ impl ProfileRestriction {
     /// Vulkan 1.2 runs at 1.2.
     pub fn context_version(&self) -> ApiVersion {
         self.description.api_version.max(ApiVersion::V1_2)
-    }
-
-    /// Why the layer cannot present this profile as the product reads it, if it cannot: a tooling
-    /// gap, not a device's. A restriction to it is then refused before any device is read
-    /// ([`restrict_devices_to`]). The restricted context requires the description it queries through the layer to be the profile
-    /// as the product reads it ([`check_restricted`]), so every member the product reads must come
-    /// from the file, on every device. A requirements document
-    /// ([`ProfileRestriction::requirements_only`]) states only what its profile requires: the
-    /// product reads a member it omits as its version's guarantee, or as none, and a feature its
-    /// version requires as present, while the layer reports the device's own value for an omitted
-    /// member (of a structure the context queries) and an omitted feature as absent. Its
-    /// regeneration states every such member
-    /// ([`ProfileRestriction::completed_for_layer`]), at the profile's own version, which the
-    /// context runs at ([`ProfileRestriction::context_version`]); one that does not is refused.
-    pub fn presentation_gap(&self) -> Option<String> {
-        if !self.requirements_only || self.completed_for_layer {
-            return None;
-        }
-        let version = self.context_version();
-        Some(format!(
-            "tooling gap: the executor's Vulkan {}.{} context cannot present requirements \
-             document {} as the product reads it (provenance source {REQUIREMENTS_SOURCE}, not \
-             completed by {LAYER_PRESENTATION_BLOCK}: it states only what the profile requires, \
-             and the profiles layer reports the device's own value for each member it omits and \
-             each feature it omits as absent, where the product reads the version's guarantee or \
-             none, and a feature the version requires as present)",
-            version.major, version.minor, self.stem
-        ))
     }
 
     /// Of the extension names a device `presents` through the layer, the ones the restricted
@@ -281,23 +217,12 @@ static RESTRICTION: OnceLock<Option<ProfileRestriction>> = OnceLock::new();
 /// `--profiles-layer P`). It must be called before any context opens: the choice is made once per
 /// process, and a context already opened without it, or an earlier restriction, refuses it.
 pub fn restrict_devices_to(stem: &str) -> Result<(), String> {
-    let restriction = presentable(stem)?;
+    let restriction = ProfileRestriction::committed(stem)?;
     RESTRICTION.set(Some(restriction)).map_err(|_| {
         "the device restriction is already decided: pass --profiles-layer once, before any \
          device opens"
             .to_string()
     })
-}
-
-/// Committed profile `stem` as a restriction the layer can present
-/// ([`ProfileRestriction::presentation_gap`]): what a command restricted to it (`--profiles-layer
-/// P`, a batch before its first run) refuses otherwise, before any device is read.
-pub fn presentable(stem: &str) -> Result<ProfileRestriction, String> {
-    let restriction = ProfileRestriction::committed(stem)?;
-    match restriction.presentation_gap() {
-        Some(gap) => Err(gap),
-        None => Ok(restriction),
-    }
 }
 
 /// The restriction of every context this process opens ([`restrict_devices_to`]); reading it

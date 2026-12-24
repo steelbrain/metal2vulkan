@@ -50,10 +50,9 @@ enum Stage {
 }
 
 /// Committed profiles of each kind.
-const PROFILES: [(&str, Stage); 10] = [
+const PROFILES: [(&str, Stage); 9] = [
     ("intel-irisxe-rplp-anv", Stage::Widest),
     ("intel-irisxe-anv", Stage::Widest),
-    ("intel-uhd770-rpls-anv", Stage::Widest),
     ("intel-arl-anv", Stage::Widest),
     ("amd-780m-radv", Stage::Pins),
     ("nvidia-rtx50-linux", Stage::Pins),
@@ -109,12 +108,7 @@ fn the_widest_pin_s_emulated_kernels_take_the_partial_threadgroups_variant() {
     let library = Library::from_air(&bc).expect("library");
     let mut inputs = LoweringInputs::new();
     inputs.partial_threadgroups = true;
-    for stem in [
-        "intel-irisxe-rplp-anv",
-        "intel-irisxe-anv",
-        "intel-uhd770-rpls-anv",
-        "intel-arl-anv",
-    ] {
+    for stem in ["intel-irisxe-rplp-anv", "intel-irisxe-anv", "intel-arl-anv"] {
         let dev = Device::from_queries(description(stem).expect("committed description"))
             .expect("device");
         for form in ["float", "uint"] {

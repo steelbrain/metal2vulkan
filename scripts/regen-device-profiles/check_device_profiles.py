@@ -43,7 +43,6 @@ SHA256 = re.compile(r"^[0-9a-f]{64}$")
 REQUIRED = {
     "gpuinfo": {"report_id", "url", "raw_url", "sha256", "device_name", "driver_version",
                 "api_version", "os", "converter", "registry", "unmapped"},
-    "khronos": {"url", "sha256", "source_profile", "source_profile_version"},
     "derived": {"base_url", "base_sha256", "base_profile", "registry", "rule",
                 "dropped_features", "required_formats"},
     "vulkaninfo": {"command", "sha256", "source_profile", "device_name", "driver_version",
@@ -101,10 +100,9 @@ def check_provenance(name, provenance, source, findings):
         if source is not None and (source.get("report") != report
                                    or source.get("sha256") != provenance.get("sha256")):
             findings.append(f"{name}: provenance disagrees with the script's pin")
-    elif kind in ("khronos", "vulkaninfo") and source is not None:
+    elif kind == "vulkaninfo" and source is not None:
         if source.get("sha256") != provenance.get("sha256"):
             findings.append(f"{name}: provenance sha256 disagrees with the script's pin")
-    if kind == "vulkaninfo" and source is not None:
         declared = (source.get("formats") or {}).get("sha256")
         recorded = (provenance.get("formats") or {}).get("sha256")
         if declared != recorded:

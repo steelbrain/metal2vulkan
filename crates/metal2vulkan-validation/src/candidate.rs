@@ -45,11 +45,10 @@ pub fn restrict_devices_to(stem: &str) -> Result<(), String> {
     platform::restrict_devices_to(stem)
 }
 
-/// Refuses committed profile `stem` as a restriction when the profiles layer cannot present it as
-/// the product reads it (a requirements document): what `restrict_devices_to` checks first, and a
-/// batch restricted to it checks before its first run, so no run is tried.
-pub fn check_presentable(stem: &str) -> Result<(), String> {
-    platform::check_presentable(stem)
+/// Refuses a `stem` that names no committed profile: what `restrict_devices_to` checks first, and
+/// a batch restricted to it checks before its first run, so no run is tried.
+pub fn check_committed(stem: &str) -> Result<(), String> {
+    platform::check_committed(stem)
 }
 
 /// The `VkFormatProperties3` supplement of a venue profile's `vulkaninfo --json` capture
@@ -171,7 +170,7 @@ mod platform {
         None
     }
 
-    pub fn check_presentable(_stem: &str) -> Result<(), String> {
+    pub fn check_committed(_stem: &str) -> Result<(), String> {
         Err("profile restriction is supported only on Linux and macOS".into())
     }
 

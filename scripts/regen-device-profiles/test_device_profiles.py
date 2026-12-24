@@ -147,7 +147,7 @@ class WithholdTest(unittest.TestCase):
         self.assertEqual(regen.withhold_host_identity(again), doc)
 
     def test_a_document_without_host_identity_gains_no_provenance(self):
-        doc = {"provenance": {"source": "khronos"},
+        doc = {"provenance": {"source": "vulkaninfo"},
                "capabilities": {"block": {"properties": {
                    "VkPhysicalDeviceProperties": {"limits": {"maxImageDimension1D": 4096}}}}}}
         expected = json.loads(json.dumps(doc))
@@ -163,8 +163,10 @@ class CheckTest(unittest.TestCase):
     def minimal(self, stem):
         return {
             "$schema": regen.SCHEMA,
-            "provenance": {"source": "khronos", "url": "u", "sha256": "0" * 64,
-                           "source_profile": "VP_X_y", "source_profile_version": 1},
+            "provenance": {"source": "vulkaninfo", "command": "c", "sha256": "0" * 64,
+                           "source_profile": "VP_X_y", "device_name": "d", "driver_version": "v",
+                           "api_version": "1.2.0", "host": "h", "captured": "2026-01-01",
+                           "transforms": []},
             "capabilities": {"block": {"features": {}}},
             "profiles": {regen.profile_name(stem): {
                 "version": 1, "api-version": "1.2.0", "label": "l", "description": "d",
@@ -295,179 +297,6 @@ class DeriveTest(unittest.TestCase):
         self.assertEqual(block["properties"]["VkPhysicalDeviceProperties"],
                          {"limits": {"strictLines": False}})
 
-
-PRESENTATION_REGISTRY = b"""<registry>
-<types>
-  <type category="struct" name="VkPhysicalDeviceSubgroupSizeControlProperties" structextends="VkPhysicalDeviceProperties2">
-    <member><type>VkStructureType</type> <name>sType</name></member>
-    <member optional="true"><type>void</type>* <name>pNext</name></member>
-    <member><type>uint32_t</type> <name>minSubgroupSize</name></member>
-    <member><type>uint32_t</type> <name>maxSubgroupSize</name></member>
-    <member><type>uint32_t</type> <name>maxComputeWorkgroupSubgroups</name></member>
-    <member><type>VkShaderStageFlags</type> <name>requiredSubgroupSizeStages</name></member>
-  </type>
-  <type category="struct" name="VkPhysicalDeviceSubgroupSizeControlPropertiesEXT" alias="VkPhysicalDeviceSubgroupSizeControlProperties"/>
-  <type category="struct" name="VkPhysicalDeviceMaintenance4Properties" structextends="VkPhysicalDeviceProperties2">
-    <member><type>VkStructureType</type> <name>sType</name></member>
-    <member optional="true"><type>void</type>* <name>pNext</name></member>
-    <member><type>VkDeviceSize</type> <name>maxBufferSize</name></member>
-  </type>
-  <type category="struct" name="VkPhysicalDeviceMaintenance4PropertiesKHR" alias="VkPhysicalDeviceMaintenance4Properties"/>
-</types>
-<feature api="vulkan" name="VK_VERSION_1_0">
-  <require><feature name="robustBufferAccess" struct="VkPhysicalDeviceFeatures"/></require>
-</feature>
-<feature api="vulkan" name="VK_VERSION_1_2">
-  <require>
-    <feature name="shaderSubgroupExtendedTypes" struct="VkPhysicalDeviceShaderSubgroupExtendedTypesFeatures"/>
-    <feature name="shaderSubgroupExtendedTypes" struct="VkPhysicalDeviceVulkan12Features"/>
-  </require>
-  <require depends="VK_KHR_x"><feature name="conditional" struct="VkPhysicalDeviceVulkan12Features"/></require>
-</feature>
-<feature api="vulkan" name="VK_VERSION_1_3">
-  <require><feature name="robustImageAccess" struct="VkPhysicalDeviceVulkan13Features"/></require>
-</feature>
-<extensions>
-  <extension name="VK_EXT_subgroup_size_control" number="226" supported="vulkan">
-    <require><type name="VkPhysicalDeviceSubgroupSizeControlPropertiesEXT"/></require>
-  </extension>
-  <extension name="VK_KHR_maintenance4" number="414" supported="vulkan">
-    <require><type name="VkPhysicalDeviceMaintenance4PropertiesKHR"/></require>
-  </extension>
-</extensions>
-</registry>"""
-
-
-class LayerPresentationTest(unittest.TestCase):
-    """A requirements document is completed with what the product reads that it omits, at the
-    reader's value, so the profiles layer reports it as the product reads it."""
-
-    # A few core members the product reads, in place of CORE_PROPERTIES.
-    CORE = {
-        "VkPhysicalDeviceProperties": (0, {"limits": {"maxImageDimension3D": 256,
-                                                      "minTexelOffset": -8}}),
-        "VkPhysicalDeviceVulkan12Properties": (2, {"filterMinmaxSingleComponentFormats": False}),
-        "VkPhysicalDeviceVulkan13Properties": (3, {"maxBufferSize": 1073741824}),
-    }
-    STATED_CORE = {
-        "VkPhysicalDeviceProperties": {"limits": {"maxImageDimension3D": 2048,
-                                                  "minTexelOffset": -8}},
-        "VkPhysicalDeviceVulkan12Properties": {"filterMinmaxSingleComponentFormats": True},
-    }
-
-    def setUp(self):
-        self.registry = regen.Registry(PRESENTATION_REGISTRY)
-
-    def present(self, capabilities, api_version="1.2.148"):
-        with mock.patch.dict(regen.CORE_PROPERTIES, self.CORE, clear=True):
-            return regen.layer_presentation(self.registry, capabilities, api_version, "toy")
-
-    def test_omitted_required_features_and_read_properties_are_stated(self):
-        capabilities = {"base": {
-            "extensions": {"VK_EXT_subgroup_size_control": 1},
-            "features": {"VkPhysicalDeviceFeatures": {"robustBufferAccess": True}},
-            "properties": {
-                "VkPhysicalDeviceProperties": {"limits": {"maxImageDimension3D": 2048}},
-                "VkPhysicalDeviceSubgroupSizeControlPropertiesEXT": {"maxSubgroupSize": 64},
-            },
-        }}
-        block, named = self.present(capabilities)
-        # Features stated once, in the core structure; nothing conditional, nothing of a later
-        # version, nothing already stated; and likewise the core properties.
-        self.assertEqual(block, {
-            "features": {"VkPhysicalDeviceVulkan12Features": {
-                "shaderSubgroupExtendedTypes": True}},
-            "properties": {
-                "VkPhysicalDeviceProperties": {"limits": {"minTexelOffset": -8}},
-                "VkPhysicalDeviceVulkan12Properties": {
-                    "filterMinmaxSingleComponentFormats": False},
-                "VkPhysicalDeviceSubgroupSizeControlPropertiesEXT": {
-                    "minSubgroupSize": 0,
-                    "maxComputeWorkgroupSubgroups": 0,
-                    "requiredSubgroupSizeStages": [],
-                },
-            },
-        })
-        self.assertEqual(named, [
-            "VkPhysicalDeviceProperties.limits.minTexelOffset",
-            "VkPhysicalDeviceSubgroupSizeControlPropertiesEXT.maxComputeWorkgroupSubgroups",
-            "VkPhysicalDeviceSubgroupSizeControlPropertiesEXT.minSubgroupSize",
-            "VkPhysicalDeviceSubgroupSizeControlPropertiesEXT.requiredSubgroupSizeStages",
-            "VkPhysicalDeviceVulkan12Features.shaderSubgroupExtendedTypes",
-            "VkPhysicalDeviceVulkan12Properties.filterMinmaxSingleComponentFormats",
-        ])
-
-    def test_a_later_version_adds_its_requirements_and_structures(self):
-        capabilities = {"base": {
-            "features": {"VkPhysicalDeviceFeatures": {"robustBufferAccess": True},
-                         "VkPhysicalDeviceVulkan12Features": {
-                             "shaderSubgroupExtendedTypes": True}},
-            "properties": self.STATED_CORE,
-        }}
-        self.assertEqual(self.present(capabilities), ({}, []))
-        block, named = self.present(capabilities, "1.3.204")
-        self.assertEqual(block, {
-            "features": {"VkPhysicalDeviceVulkan13Features": {"robustImageAccess": True}},
-            "properties": {"VkPhysicalDeviceVulkan13Properties": {"maxBufferSize": 1073741824}},
-        })
-        self.assertEqual(named, ["VkPhysicalDeviceVulkan13Features.robustImageAccess",
-                                 "VkPhysicalDeviceVulkan13Properties.maxBufferSize"])
-
-    def test_a_format_several_blocks_state_is_stated_at_their_union(self):
-        # The profiles layer keeps the last block's entry of a format; the product's reader ORs
-        # every block's flags. A format stated once, or whose last entry is the union, needs
-        # nothing.
-        sampled = {"VkFormatProperties": {"optimalTilingFeatures": [
-            "VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT"], "bufferFeatures": [
-            "VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT"]}}
-        storage = {"VkFormatProperties": {"optimalTilingFeatures": [
-            "VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT"]}}
-        capabilities = {
-            "base": {"features": {"VkPhysicalDeviceFeatures": {"robustBufferAccess": True},
-                                  "VkPhysicalDeviceVulkan12Features": {
-                                      "shaderSubgroupExtendedTypes": True}},
-                     "properties": self.STATED_CORE},
-            "required": {"formats": {"VK_FORMAT_R8_UNORM": sampled,
-                                     "VK_FORMAT_R8_UINT": sampled,
-                                     "VK_FORMAT_R16_UNORM": storage}},
-            "conditional": {"formats": {"VK_FORMAT_R8_UNORM": storage,
-                                        "VK_FORMAT_R8_UINT": sampled}},
-        }
-        block, named = self.present(capabilities)
-        self.assertEqual(block, {"formats": {"VK_FORMAT_R8_UNORM": {"VkFormatProperties": {
-            "optimalTilingFeatures": ["VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
-                                      "VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT"],
-            "bufferFeatures": ["VK_FORMAT_FEATURE_UNIFORM_TEXEL_BUFFER_BIT"]}}}})
-        self.assertEqual(named, ["formats.VK_FORMAT_R8_UNORM"])
-        capabilities["conditional"]["formats"]["VK_FORMAT_R8_UNORM"] = {
-            "VkFormatProperties2": {"formatProperties": {}}}
-        with self.assertRaises(SystemExit):
-            self.present(capabilities)
-
-    def test_a_member_a_stated_feature_makes_exact_is_stated_at_that_value(self):
-        core = dict(self.CORE)
-        core["VkPhysicalDeviceProperties"] = (0, {"limits": {"maxDrawIndexedIndexValue": 16777215}})
-        features = {"VkPhysicalDeviceFeatures": {"robustBufferAccess": True},
-                    "VkPhysicalDeviceVulkan12Features": {"shaderSubgroupExtendedTypes": True}}
-        with mock.patch.dict(regen.CORE_PROPERTIES, core, clear=True):
-            block, _ = regen.layer_presentation(
-                self.registry, {"base": {"features": features}}, "1.2.148", "toy")
-            self.assertEqual(block["properties"]["VkPhysicalDeviceProperties"],
-                             {"limits": {"maxDrawIndexedIndexValue": 16777215}})
-            features["VkPhysicalDeviceFeatures"]["fullDrawIndexUint32"] = True
-            block, _ = regen.layer_presentation(
-                self.registry, {"base": {"features": features}}, "1.2.148", "toy")
-            self.assertEqual(block["properties"]["VkPhysicalDeviceProperties"],
-                             {"limits": {"maxDrawIndexedIndexValue": 4294967295}})
-
-    def test_a_version_whose_structures_are_not_modelled_fails_regeneration(self):
-        with self.assertRaises(SystemExit):
-            self.present({"base": {}}, "1.4.309")
-
-    def test_an_omitted_member_of_an_unmodelled_structure_fails_regeneration(self):
-        capabilities = {"base": {"extensions": {"VK_KHR_maintenance4": 1}}}
-        with self.assertRaises(SystemExit):
-            self.present(capabilities)
 
 FORMAT_REGISTRY = b"""<registry>
 <types>

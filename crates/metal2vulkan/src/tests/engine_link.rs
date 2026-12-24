@@ -6,7 +6,7 @@
 //! location, colors at their attachments, and both modules pass L3 under the pipeline's table.
 //! The pipeline-level refusals (a foreign projection, a color attachment of another class, a
 //! dual-source blend without its second output) are typed. A kernel reached by device address
-//! states that the binder must build the resident root table. No GPU is used.
+//! states that the consumer must build the resident root table. No GPU is used.
 //!
 //! `llvm-as` assembles the fixtures; a missing tool skips visibly.
 
@@ -889,7 +889,6 @@ fn color_conversions_are_left_to_the_device() {
     for stem in [
         "amd-780m-radv",
         "intel-irisxe-rplp-anv",
-        "intel-uhd770-rpls-anv",
         "nvidia-rtx5080-laptop",
         "lavapipe",
     ] {

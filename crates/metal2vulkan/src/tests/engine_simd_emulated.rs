@@ -1,8 +1,7 @@
 //! Simdgroups emulated through workgroup memory.
 //!
 //! A kernel whose device cannot run a 32-lane simdgroup on subgroups (`lavapipe` cannot pin 32
-//! lanes, nor `roadmap-2022`, whose subgroups are 4 lanes; `vk12-floor` has no subgroup
-//! operations) is planned in the `Emulated` tier: simdgroup
+//! lanes; the floors state no subgroup of more than one) is planned in the `Emulated` tier: simdgroup
 //! `k` is the linear threads `[32k, 32k + 32)`, and every operation that reads other lanes
 //! publishes through a workgroup scratch between workgroup barriers. A kernel whose every
 //! cross-lane operation stays inside its quad takes lavapipe's 8-lane subgroups instead
@@ -1357,7 +1356,7 @@ fn simd_divergent_runs_predicated_on_lavapipe() {
 }
 
 #[test]
-fn simd_divergent_runs_predicated_on_roadmap_2022() {
+fn simd_divergent_runs_predicated_on_the_runtime_floor() {
     simd_divergent_runs_predicated("runtime-floor");
 }
 
@@ -1508,7 +1507,7 @@ fn the_static_length_is_rounded_up_to_16_bytes_as_metal_reports_it() {
 /// threadgroup memory as its static length, as Metal reports it.
 #[test]
 fn the_scratch_must_fit_beside_the_threadgroup_memory() {
-    // roadmap-2022: 16 KiB. An arena of exactly 16 KiB leaves nothing for the scratch.
+    // runtime-floor: 16 KiB. An arena of exactly 16 KiB leaves nothing for the scratch.
     let Some(full) = arena_kernel(4096) else {
         return;
     };

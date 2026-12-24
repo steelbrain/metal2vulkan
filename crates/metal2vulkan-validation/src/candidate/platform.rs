@@ -31,9 +31,9 @@ pub use runtime_render::execute_runtime_render;
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), target_os = "linux"))]
 pub(crate) use runtime_render::execute_runtime_render_logged;
 
-/// Whether the profiles layer can present committed profile `stem` ([`profiles::presentable`]).
-pub fn check_presentable(stem: &str) -> Result<(), String> {
-    profiles::presentable(stem).map(drop)
+/// Whether `stem` is a committed profile ([`profiles::ProfileRestriction::committed`]).
+pub fn check_committed(stem: &str) -> Result<(), String> {
+    profiles::ProfileRestriction::committed(stem).map(drop)
 }
 
 // Metal render encoders define clockwise primitives as front-facing unless the application

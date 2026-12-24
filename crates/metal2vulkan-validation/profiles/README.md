@@ -67,15 +67,6 @@ Reading notes for consumers of these files:
   reads, and `VK_LAYER_KHRONOS_profiles` sets, that the base leaves without a requirement. That
   is the value a reader takes for the absent member; stated, the layer (which keeps the device's
   own value for a member a profile omits) reports it too.
-- The block `m2v_layer_presentation` of a requirements document (a `khronos` source of the
-  generator; no committed file is one) is not from the profile's source either: it states each feature the profile's core version requires
-  that the profile omits, and each member the product reads of the core property structures of
-  its version and of the property structures of the extensions it lists that it omits, at the
-  value the product's reader takes for the absent member (`provenance.layer_presentation` lists
-  them). The product's reading does not change; the
-  profiles layer, which reports the device's own value for an omitted member and an omitted
-  feature as absent, then reports the profile as the product reads it. Validation refuses to
-  restrict a device to a requirements document (`khronos`) without it.
 - A file states what its source reports, not what the driver honors. `moltenvk-m3` states
   `robustBufferAccess` as MoltenVK reports it, but MoltenVK adds no bounds check for it: on the
   captured device out-of-bounds storage and uniform buffer accesses, buffer atomics, and vertex

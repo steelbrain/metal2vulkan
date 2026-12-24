@@ -60,6 +60,7 @@ use crate::pipeline::{
     TileRenderPipelineDescriptor, VertexAttributeDescriptor, VertexBufferLayoutDescriptor,
     VertexDescriptor,
 };
+use crate::spirv::testing::first_of_each_compile;
 use crate::Budget;
 
 use super::public_fixtures_engine::{assemble, fixtures, refusal};
@@ -716,11 +717,14 @@ fn observe(devices: &[(String, Device)]) -> Observed {
         .filter(|f| f.subjects.is_empty())
         .map(|f| f.name.clone())
         .collect();
+    let firsts = first_of_each_compile(devices.iter().map(|(_, dev)| dev.profile()));
+    let compiled: Vec<usize> = (0..devices.len()).filter(|&d| firsts[d] == d).collect();
     let jobs: Vec<(usize, usize, usize)> = fixtures
         .iter()
         .enumerate()
         .flat_map(|(fi, f)| {
-            (0..f.subjects.len()).flat_map(move |si| (0..devices.len()).map(move |d| (fi, si, d)))
+            let compiled = &compiled;
+            (0..f.subjects.len()).flat_map(move |si| compiled.iter().map(move |&d| (fi, si, d)))
         })
         .collect();
     let cells = parallel(jobs.len(), |j| {
@@ -731,15 +735,20 @@ fn observe(devices: &[(String, Device)]) -> Observed {
         cell(f, subject, stem, dev, name)
     });
     let mut rows: BTreeMap<(String, String), Row> = BTreeMap::new();
-    for ((fi, si, _), c) in jobs.iter().zip(cells) {
-        let f = &fixtures[*fi];
-        rows.entry((f.name.clone(), f.subjects[*si].0.clone()))
-            .or_insert_with(|| Row {
+    for (jobs, cells) in jobs
+        .chunks(compiled.len())
+        .zip(cells.chunks(compiled.len()))
+    {
+        let (fi, si, _) = jobs[0];
+        let f = &fixtures[fi];
+        let of = |d: &usize| cells[compiled.partition_point(|at| at < d)].clone();
+        rows.insert(
+            (f.name.clone(), f.subjects[si].0.clone()),
+            Row {
                 source: f.source.clone(),
-                cells: Vec::new(),
-            })
-            .cells
-            .push(c);
+                cells: firsts.iter().map(of).collect(),
+            },
+        );
     }
     let profiles = devices
         .iter()

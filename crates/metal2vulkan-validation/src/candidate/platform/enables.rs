@@ -372,7 +372,7 @@ pub(super) struct FeatureChain {
     /// promoted ([`Structure::in_vulkan13`]) to and from the device: the query reads them here
     /// and spreads them into those structures' fields, and creation gathers the enabled ones here.
     /// The profiles layer reports a promoted structure only where the profile states it, and a
-    /// requirements document states its version's features in this one.
+    /// profile may state its version's features in this one.
     pub(super) v13: vk::PhysicalDeviceVulkan13Features<'static>,
     pub(super) subgroup_size_control: vk::PhysicalDeviceSubgroupSizeControlFeatures<'static>,
     pub(super) demote: vk::PhysicalDeviceShaderDemoteToHelperInvocationFeatures<'static>,

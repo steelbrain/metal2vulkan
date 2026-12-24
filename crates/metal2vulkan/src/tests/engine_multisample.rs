@@ -394,8 +394,8 @@ fn multisampled_fragments_read_the_pixel_center_or_are_refused() {
 /// too, where the device has the pixel form: Vulkan evaluates an undecorated input at an
 /// implementation-defined position in the pixel, Metal at its center. `stage_io_fragment` at four
 /// samples reads them through `InterpolateAtOffset` on every committed profile with interpolation
-/// functions, requiring the centered offset's property; at one sample nowhere. (`roadmap-2022` and
-/// `vk12-floor` lack the pipeline's depth format.)
+/// functions, requiring the centered offset's property; at one sample nowhere. (A
+/// floor lacks the pipeline's depth format.)
 #[test]
 fn a_pixel_rate_center_varying_reads_the_pixel_center_where_the_device_has_the_form() {
     let Some(lib) = library("stage_io") else {
@@ -519,7 +519,7 @@ fn programmable_blending_beside_position_w_compiles_noted() {
     }
     for stem in [
         "amd-780m-radv",
-        "intel-uhd770-rpls-anv",
+        "intel-irisxe-rplp-anv",
         "nvidia-rtx5080-laptop",
     ] {
         assert!(compiled.iter().any(|s| s == stem), "{stem}: {compiled:?}");

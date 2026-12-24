@@ -22,7 +22,6 @@ per-profile checks; nothing in the product reads them at runtime.
 | Kind | Input | Transformation |
 |---|---|---|
 | `gpuinfo` | raw vulkan.gpuinfo.org report, `api/v2/getreport.php?id=N`, pinned by SHA-256 | typed conversion through the pinned Vulkan-Headers `vk.xml` |
-| `khronos` | a pinned KhronosGroup/Vulkan-Profiles file | one profile and its capability blocks, verbatim; profile renamed; a profile that states no formats gets the Required Format Support tables (below); a source marked `layer_presentation` gets the block `m2v_layer_presentation`: each feature its core version requires that it omits, and each member the product reads of the core property structures of its version (`CORE_PROPERTIES`, or the value a feature it states makes exact, `FEATURE_EXACT_PROPERTIES`) and of the property structures of the extensions it lists (`EXTENSION_PROPERTIES`) that it omits, at the value the product's reader takes, and each format several of its blocks state, at the union of their flags (the layer keeps the last block's entry of a format; the reader ORs them), so that `VK_LAYER_KHRONOS_profiles` reports the profile as the product reads it (the regeneration fails on a version or an extension property structure the product reads whose values it does not model) |
 | `derived` | `VP_LUNARG_minimum_requirements_1_2` (`vk12-floor`) or `_1_3` (`runtime-floor`) | features reduced to `vk.xml`'s unconditional requirements through the source's minor version; for a source marked `complete_required`, each such requirement the base omits stated in the block `m2v_required_features` (`provenance.added_features`); for `runtime-floor`, the block `m2v_runtime_floor`: what `metal2vulkan-runtime`'s floor requires (`RUNTIME_FLOOR`, held equal to `floor.rs` by the runtime's `the_floor_profile_states_exactly_the_floor`); where a feature a block requires makes a property exact or conditions a limit (`FEATURE_EXACT_PROPERTIES`, `FEATURE_LIMITS`: the Required Limits table's value for a device with the feature), that value in place of the base's (`provenance.feature_limits`); a base value the Vulkan 1.2 specification contradicts replaced by the specification's (`SPEC_CORRECTIONS`, named in `provenance.spec_corrections`; the regeneration fails when the base states another value or none); plus the Vulkan 1.2 Required Format Support tables (below), and the block `m2v_unrequired_properties`: the weakest value the specification permits for each property the product reads, and `VK_LAYER_KHRONOS_profiles` sets, that the base leaves without a requirement (strict lines, quad operations in all stages), which the layer would otherwise take from the device |
 | `vulkaninfo` | a local `vulkaninfo --json` capture, and for a Vulkan 1.3+ device its `corpus-vulkan --capture-formats` supplement | the capture's profile (a portability-subset one where the device has the subset); identical queue families collapsed (schema `uniqueItems`); an extension the pinned registry does not define and a pointer member written as `NULL` removed and named in `provenance.unmapped`; each format's `VkFormatProperties3` from the supplement |
 
@@ -46,14 +45,14 @@ which must match one of three forms exactly (a feature condition, a choice betwe
 choice between whole tables); anything else fails the regeneration. Formats required to support
 `SAMPLED_IMAGE` also get `TRANSFER_SRC`/`TRANSFER_DST` (the section's own sentence).
 
-A requirements profile that states no formats (`derived`, and `khronos` without a `formats`
-section) gets the block `m2v_vulkan12_required_formats` (every unconditional entry), one block
+A `derived` profile, whose base states no formats, gets the block
+`m2v_vulkan12_required_formats` (every unconditional entry), one block
 `m2v_vulkan12_required_formats_if_<feature>` per feature it requires that makes conditional
 entries unconditional, and `provenance.required_formats`: the pin, the rule, and every
-conditional requirement (`any_of` tables, at least one of which holds in full; `if_feature` when
-it binds only a device with that feature). A choice between formats or tables has no single-device
-form, so no profile states it; the Rust test `device::tests::required_formats` checks every
-committed profile against both parts.
+conditional requirement (`any_of` tables, at least one of which holds in full; `if_feature`
+when it binds only a device with that feature). A choice between formats or tables has no
+single-device form, so no profile states it; the Rust test `device::tests::required_formats`
+checks every committed profile against both parts.
 
 The `vulkaninfo` capture opens a device, so the script never takes it. Capture it by hand on the
 host whose profile it records. `vulkaninfo --json` never writes `VkFormatProperties3`, so a source

@@ -124,9 +124,7 @@ fn homes_kernel(arena: u32, typed: u32) -> String {
 #[test]
 fn many_arena_and_typed_allocas_are_found_without_a_scan() {
     let mut prof = p("moltenvk-m3");
-    prof.edit(|f| {
-        f.function_storage = crate::device::profile::FunctionStorage::Assumed(192 * 1024)
-    });
+    prof.edit(|f| f.function_storage = 192 * 1024);
     let work = |n: u32| {
         let bc = assemble(&format!("homes_{n}"), &homes_kernel(n, n))?;
         Some(
@@ -225,8 +223,7 @@ fn reads_body(accesses: u32) -> String {
 /// once, so the slots are placed in work linear in their number. A table is at most
 /// [`LARGEST_TABLE`] buffers (Metal's 31 buffer entries), so the moves are bounded by Metal's
 /// table: tables of 15 and 30 buffers beside `out` on `lavapipe` held to 30 storage buffers per
-/// stage (`roadmap-2022`'s) translate, pass L3, and
-/// charge under 2.2 times the work units for twice the buffers. Previously
+/// stage translate, pass L3, and charge under 2.2 times the work units for twice the buffers. Previously
 /// each move recounted every slot and placed every push field, unmetered, so the units are the same
 /// there; the measured times (at 2^12 and 2^13 buffers, a table no Metal function binds) were
 /// measured.

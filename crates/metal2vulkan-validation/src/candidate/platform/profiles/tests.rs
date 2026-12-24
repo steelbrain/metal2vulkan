@@ -7,14 +7,11 @@ use metal2vulkan::device::{VkExtension, VkFeature};
 use metal2vulkan::vk;
 
 /// What a context restricted to committed profile `stem` refuses of a device described by
-/// `device` before it reads the device through the layer: the profile's presentation gap, else
-/// what the profile states beyond the device at the context's version.
+/// `device` before it reads the device through the layer: what the profile states beyond the
+/// device at the context's version.
 fn gaps_of(stem: &str, device: &DeviceDescription) -> Vec<String> {
     let restriction = ProfileRestriction::committed(stem).unwrap();
-    match restriction.presentation_gap() {
-        Some(gap) => vec![gap],
-        None => gaps_at(&restriction, device, restriction.context_version()),
-    }
+    gaps_at(&restriction, device, restriction.context_version())
 }
 
 const AT_1_2: ApiVersion = ApiVersion::V1_2;

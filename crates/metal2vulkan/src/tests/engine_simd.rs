@@ -458,7 +458,6 @@ fn a_quad_only_kernel_takes_the_size_the_device_gives_below_32() {
             "intel-arl-anv",
             "intel-irisxe-anv",
             "intel-irisxe-rplp-anv",
-            "intel-uhd770-rpls-anv",
             "lavapipe",
         ]
     );

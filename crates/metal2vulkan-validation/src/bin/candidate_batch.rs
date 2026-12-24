@@ -236,10 +236,10 @@ fn main(mode: &str, args: Vec<String>) -> Result<(), String> {
             Ok(())
         }
         "--batch" => {
-            // A profile the layer cannot present refuses every run alike: refused here, before
-            // any, so no run fails and none is retried.
+            // An unknown profile refuses every run alike: refused here, before any, so no run
+            // fails and none is retried.
             if let Some(profile) = &restricted_to {
-                metal2vulkan_validation::candidate::check_presentable(profile)?;
+                metal2vulkan_validation::candidate::check_committed(profile)?;
             }
             let device = match DeviceType::parse(
                 device_type

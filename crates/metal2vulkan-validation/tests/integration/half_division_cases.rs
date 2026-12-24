@@ -3,8 +3,8 @@
 //! dividend `base + 64 r + c / 16`, `base` its function constant 0, and the 4096 divisors from
 //! `4096 (c mod 16)`, so a grid 1024 wide covers 64 dividends a row, each by all 65536 divisors,
 //! and the cases' bases and heights must tile the 65536 dividends with no gap and no overlap. The
-//! dividends are cut in eighths so that each case's command buffer stays a fraction of Metal's
-//! bound on a CPU device (`.config/nextest.toml`).
+//! dividends are cut in eighths so that each case's command buffer stays a fraction of the
+//! time Metal gives one.
 
 use base64::Engine as _;
 use metal2vulkan_validation::case::{AuthoredCase, ScalarType};

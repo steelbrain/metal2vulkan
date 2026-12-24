@@ -254,6 +254,27 @@ fn fingerprints_distinguish_committed_profiles() {
     );
 }
 
+/// The profiles the translator's tests go over hold one of each fingerprint, and of the two pairs
+/// that share one the profile those tests name.
+#[test]
+fn the_tests_go_over_one_profile_of_each_fingerprint() {
+    let distinct = crate::spirv::testing::committed_profiles().expect("profiles");
+    let every = crate::spirv::testing::every_committed_profile().expect("profiles");
+    let left_out: Vec<_> = (every.iter().map(|(stem, _)| stem.as_str()))
+        .filter(|stem| !distinct.iter().any(|(kept, _)| kept == stem))
+        .collect();
+    assert_eq!(
+        left_out,
+        ["amd-780m-hawkpoint-radv", "intel-uhd770-rpls-anv"]
+    );
+    let prints = |profiles: &[(String, crate::device::DeviceProfile)]| {
+        let prints = profiles.iter().map(|(_, profile)| profile.fingerprint());
+        prints.collect::<std::collections::BTreeSet<_>>()
+    };
+    assert_eq!(prints(&distinct).len(), distinct.len());
+    assert_eq!(prints(&distinct), prints(&every));
+}
+
 /// The allocation sizes are no profile field: they follow the machine's installed memory on
 /// integrated GPUs, and no translation reads them, so a description that differs only in them
 /// derives the same profile and fingerprint on every committed profile, while the Metal-facing

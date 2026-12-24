@@ -55,8 +55,8 @@ impl Capture {
 
     /// Whether the capture states the member the registry calls `name` supported. A member no
     /// block states is not supported: a capture holds every member of every structure it read, so
-    /// an absent one is a structure the device does not expose (the requirement documents,
-    /// `roadmap-2022` and `vk12-floor`, state almost none).
+    /// an absent one is a structure the device does not expose (the floors,
+    /// `runtime-floor` and `vk12-floor`, state almost none).
     fn states(&self, name: &str) -> bool {
         self.members.get(name).copied().unwrap_or(false)
     }
