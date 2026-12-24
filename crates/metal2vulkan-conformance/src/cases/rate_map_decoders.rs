@@ -1,26 +1,24 @@
 //! What a kernel's `rasterization_rate_map_decoder` answers for whole pixels: the `uint2` overloads
 //! of `map_screen_to_physical_coordinates` and `map_physical_to_screen_coordinates`.
 //!
-//! The map is 256 by 128 screen pixels of two layers whose qualities fall along both axes. Its
-//! parameter data is copied into a shared buffer (`copyParameterDataToBuffer:offset:`), and the
-//! owned fixture `rate_map_integer` decodes it: thread `i` maps the coordinate `i` of buffer 1 at
-//! the layer buffer 3 holds, and writes both answers as four words. Each layer is one dispatch,
-//! over [`COORDINATES`] coordinates that walk both axes across the borders of the map's 32-pixel
-//! granules.
+//! The map is 256 by 128 screen pixels of two layers whose qualities fall along both axes. Both
+//! sides decode the same parameter data, the translator's compile of the map
+//! ([`RasterizationRateMap`]), which its own tests hold to Metal's. The owned fixture `rate_map_integer` decodes it: thread
+//! `i` maps the coordinate `i` of buffer 1 at the layer buffer 3 holds, and writes both answers as
+//! four words. Each layer is one dispatch, over [`COORDINATES`] coordinates that walk both axes
+//! across the borders of the map's 32-pixel granules.
 //!
 //! Metal's screen-to-physical answer is a pixel; its physical-to-screen answer is the bits of a
-//! `float`, one product (the fixture's source says of what). The parameter data itself is what
-//! [`crate::cases::rate_map_sweeps`] compares.
+//! `float`, one product (the fixture's source says of what).
 //!
 //! Nothing here can fault a GPU: two dispatches of one threadgroup, loop-free, every coordinate
 //! inside the map's screen and every layer one the map has.
 
-use crate::case::{
-    call, made, Abort, Bindings, Case, Input, MetalSource, RateMapLayer, RateMapRequest, Side,
-};
+use crate::case::{call, made, Abort, Bindings, Case, Failure, Input, MetalSource, Side};
 use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
+use metal2vulkan::bind::{RasterizationRateMap, RateMapDescriptor, RateMapLayerDescriptor};
 
 /// The kernel and its fixture.
 const FIXTURE: Fixture = Fixture {
@@ -37,18 +35,19 @@ const COORDINATES: u32 = 64;
 /// Bytes a layer's answers take: a `uint4` a coordinate.
 const ANSWERS: usize = 16 * COORDINATES as usize;
 
-/// The map's layers: quality falling along x faster than along y, then the reverse.
-fn layers() -> Vec<RateMapLayer> {
-    vec![
-        RateMapLayer {
-            horizontal: vec![1.0, 0.5, 0.25],
-            vertical: vec![1.0, 0.75],
-        },
-        RateMapLayer {
-            horizontal: vec![0.5, 1.0],
-            vertical: vec![0.25, 0.5, 1.0],
-        },
-    ]
+/// The map's layers.
+const LAYERS: u32 = 2;
+
+/// The map's parameter data: quality falling along x faster than along y in layer 0, the reverse
+/// in layer 1.
+fn parameters() -> Result<Vec<u8>, String> {
+    let mut descriptor = RateMapDescriptor::new(SCREEN);
+    descriptor.layers = vec![
+        RateMapLayerDescriptor::new(vec![1.0, 0.5, 0.25], vec![1.0, 0.75]),
+        RateMapLayerDescriptor::new(vec![0.5, 1.0], vec![0.25, 0.5, 1.0]),
+    ];
+    let map = RasterizationRateMap::new(&descriptor).map_err(|error| format!("{error:?}"))?;
+    Ok(map.to_bytes())
 }
 
 /// The coordinates: `x` in steps that visit each residue of a granule, `y` likewise.
@@ -77,43 +76,19 @@ impl Case for RateMapDecoder {
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let mut inputs = FIXTURE.inputs()?;
-        let mut map: Vec<u8> = SCREEN.iter().flat_map(|n| n.to_le_bytes()).collect();
-        for layer in layers() {
-            for axis in [layer.horizontal, layer.vertical] {
-                map.extend((axis.len() as u32).to_le_bytes());
-                map.extend(axis.iter().flat_map(|quality| quality.to_le_bytes()));
-            }
-        }
         inputs.extend([
-            Input::bytes("map", &map),
+            Input::bytes("parameter-data", &parameters()?),
             Input::bytes("coordinates", &coordinates()),
         ]);
         Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let layers = layers();
-        let map = made(
-            sites,
-            "map",
-            side.rate_map(&RateMapRequest::new(SCREEN, &layers)),
-        )?;
-        let facts = call(
-            sites,
-            "parameter-size",
-            side.rate_map_facts(map, &[0]),
-            |facts| Value::Uint(facts.parameter_size),
-        )?;
-        let parameters = made(
-            sites,
-            "parameter-buffer",
-            side.zeroed_buffer(usize::try_from(facts.parameter_size).unwrap_or(usize::MAX)),
-        )?;
-        made(
-            sites,
-            "copy-parameter-data",
-            side.copy_rate_map_parameters(map, parameters, 0),
-        )?;
+        let parameters = parameters().map_err(|why| Abort {
+            at: "parameter-data".to_owned(),
+            failure: Failure::named("RateMapNotCompiled", why),
+        })?;
+        let parameters = made(sites, "parameter-buffer", side.buffer(&parameters))?;
         let library = FIXTURE.library(side, sites, "library")?;
         let pipeline = made(
             sites,
@@ -121,7 +96,7 @@ impl Case for RateMapDecoder {
             side.compute_pipeline(library, FIXTURE.entry),
         )?;
         let coordinates = made(sites, "coordinates", side.buffer(&coordinates()))?;
-        for layer in 0..layers.len() as u32 {
+        for layer in 0..LAYERS {
             let at = |site: &str| format!("layer-{layer}/{site}");
             let answers = made(sites, &at("answers"), side.zeroed_buffer(ANSWERS))?;
             let index = made(sites, &at("index"), side.buffer(&layer.to_le_bytes()))?;

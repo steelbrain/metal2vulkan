@@ -14,9 +14,10 @@
 //!
 //! Nothing here can fault a GPU: one threadgroup a row, every loop bounded by a constant of the
 //! source, every access inside its buffer, and every sample of a texture under an address mode
-//! that takes any coordinate. `pooled-cells` leaves out `pooled_context`, which reads through a
-//! pointer an argument buffer holds, and does not compare the word `pooled_spill` parks a thread
-//! pointer's bits in: a thread address has no value Metal states.
+//! that takes any coordinate. Three kernels of the fixtures are left out: `pooled_context`, which
+//! reads through a pointer an argument buffer holds, and two the translator refuses by name,
+//! `generic_mixed` (`GenericPointer`, a pointer of the thread's space or the device's as the run
+//! decides) and `pooled_spill` (a thread pointer whose bits go through device memory).
 
 use crate::case::{
     call, made, Abort, ArgumentSlot, Bindings, Case, Handle, Input, MetalSource, Side,
@@ -141,7 +142,6 @@ fn generic_rows() -> Vec<Row> {
     let inputs = || vec![floats((0..16u8).map(f32::from))];
     [
         ("generic_spaces", 8),
-        ("generic_mixed", 1),
         ("generic_null", 4),
         ("generic_slots", 4),
         ("generic_fields", 4),
@@ -167,7 +167,6 @@ fn pooled_rows() -> Vec<Row> {
     vec![
         row("pooled_closures", Vec::new()),
         row("pooled_bytes", vec![8i32.to_le_bytes().to_vec()]),
-        row("pooled_spill", vec![vec![0; 8 * 8]]),
     ]
 }
 

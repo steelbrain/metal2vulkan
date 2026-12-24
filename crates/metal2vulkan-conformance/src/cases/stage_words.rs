@@ -13,18 +13,20 @@
 //! so every byte compares exactly. A buffer or texture the function writes holds [`FILL`] in every
 //! byte before the pass, so a word a discarded fragment left alone is compared like any other.
 //!
-//! A row whose pipeline a side refuses answers that refusal at its own site. Metal refuses two of
-//! them: the vertex function that reads attribute 1 behind a vertex descriptor without it, and the
-//! fragment function that declares a color input the pipeline has no attachment for, whether or not
-//! it reads the input.
+//! Metal refuses three of the rows' pipelines: the vertex function that reads attribute 1 behind a
+//! vertex descriptor without it, and the fragment function that declares a color input the pipeline
+//! has no attachment for, whether or not it reads the input. Such a row ([`Row::refused`]) holds
+//! whether its pipeline was refused, and draws nothing.
 //!
 //! Nothing here can fault a GPU: one or two triangles a row into one small target, every index a
 //! pixel's own, and the one loop bounded at 4 steps by the source.
 
+use crate::allowance::Allowance;
 use crate::case::{
     call, made, pipeline_or_refused, Abort, Case, Handle, Input, MetalSource, Side, TextureRole,
     TextureSpec,
 };
+use crate::degradation::Degradation;
 use crate::fixture::Fixture;
 use crate::function_facts::ConstantValue;
 use crate::recording::ShaderRef;
@@ -34,6 +36,9 @@ use crate::render::{
 };
 use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, VertexFormat};
+
+/// The name of the case that draws `specialized_stages`.
+const UNDER_A_CONSTANT: &str = "render-pipelines-under-a-function-constant";
 
 /// The target's extent, and the written texture's.
 const SIZE: [u32; 2] = [16, 8];
@@ -92,6 +97,8 @@ struct Row {
     /// Whether the function writes texture 0.
     texture: bool,
     draws: usize,
+    /// Whether Metal refuses the row's pipeline, so that the answer is the refusal alone.
+    refused: bool,
 }
 
 impl Row {
@@ -106,6 +113,7 @@ impl Row {
             buffers,
             texture: false,
             draws: 1,
+            refused: false,
         }
     }
 
@@ -205,10 +213,17 @@ fn constant_rows() -> Vec<Row> {
             std::iter::once(source()).chain(more).collect(),
         )
     };
+    let unattached = |name, on| Row {
+        refused: true,
+        ..fetch(name, "sps_unattached_fetch", on, Vec::new())
+    };
     vec![
         attribute("attribute-gated-off-unstated", false, 1),
         attribute("attribute-gated-off-stated", false, 2),
-        attribute("attribute-read-unstated", true, 1),
+        Row {
+            refused: true,
+            ..attribute("attribute-read-unstated", true, 1)
+        },
         attribute("attribute-read-stated", true, 2),
         Row {
             name: "bool-varyings",
@@ -242,18 +257,8 @@ fn constant_rows() -> Vec<Row> {
             true,
             vec![written(1)],
         ),
-        fetch(
-            "unattached-color-input-dead",
-            "sps_unattached_fetch",
-            false,
-            Vec::new(),
-        ),
-        fetch(
-            "unattached-color-input-read",
-            "sps_unattached_fetch",
-            true,
-            Vec::new(),
-        ),
+        unattached("unattached-color-input-dead", false),
+        unattached("unattached-color-input-read", true),
     ]
 }
 
@@ -291,7 +296,7 @@ pub fn all() -> Vec<StageWords> {
             rows: effect_rows,
         },
         StageWords {
-            name: "render-pipelines-under-a-function-constant",
+            name: UNDER_A_CONSTANT,
             fixture: "specialized_stages",
             rows: constant_rows,
         },
@@ -314,6 +319,17 @@ impl Case for StageWords {
 
     fn metal_source(&self) -> MetalSource {
         MetalSource::Run
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        // The notice set alone, which loosens no value: a device may order a color input's read
+        // between draws alone, and each draw is one fullscreen triangle, which overlaps itself
+        // nowhere.
+        let kind = Degradation::UnorderedFetchWithinDraw;
+        match self.name {
+            UNDER_A_CONSTANT => vec![crate::replay::notice_allowance(kind.code())],
+            _ => Vec::new(),
+        }
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
@@ -367,11 +383,12 @@ impl Case for StageWords {
         for row in &rows {
             let at = |site: &str| format!("{}/{site}", row.name);
             let constants = row.constants();
-            let pipeline = match pipeline_or_refused(
-                sites,
-                &at("pipeline"),
-                side.render_pipeline(library, &row.pipeline_spec(constants.as_deref())),
-            ) {
+            let pipeline = side.render_pipeline(library, &row.pipeline_spec(constants.as_deref()));
+            if row.refused {
+                sites.value(&at("pipeline-refused"), Value::Bool(pipeline.is_err()));
+                continue;
+            }
+            let pipeline = match pipeline_or_refused(sites, &at("pipeline"), pipeline) {
                 Ok(pipeline) => pipeline,
                 Err(failure) => {
                     sites.push(Node::leaf(row.name, Observed::value(failure.recorded())));

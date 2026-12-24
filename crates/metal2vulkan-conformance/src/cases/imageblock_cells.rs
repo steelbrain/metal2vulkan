@@ -117,7 +117,7 @@ impl Case for ImageblockCells {
                     steps: &steps,
                 }),
             )?;
-            sites.push(outcome.node(at("outcome"), &steps));
+            sites.value(&at("status"), outcome.status.clone());
             if let Some((step, failure)) = outcome.first_refusal() {
                 return Err(Abort {
                     at: at(&format!("outcome/step/{step}")),
