@@ -176,17 +176,6 @@
                   },
                   "children": [
                     {
-                      "name": "dispatch_type",
-                      "observed": {
-                        "value": {
-                          "variant": {
-                            "name": "Concurrent",
-                            "payload": "absent"
-                          }
-                        }
-                      }
-                    },
-                    {
                       "name": "status",
                       "observed": {
                         "value": {

@@ -68,6 +68,16 @@
                           "hex": "5545412ee9a21a04712910d53fc1447c73ff94a29ddd1268131b4ed30d1dbe07"
                         }
                       }
+                    },
+                    {
+                      "name": "running-bytes",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3e990d45c83fa01d9bf0c64b79ed7678df3c723614f0f7eccdc3d196fa3073e9"
+                        }
+                      }
                     }
                   ]
                 },
