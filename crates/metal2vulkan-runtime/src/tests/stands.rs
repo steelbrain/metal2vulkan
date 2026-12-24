@@ -9,6 +9,9 @@ use std::sync::{Arc, Mutex};
 /// `stands`).
 #[derive(Default)]
 pub(crate) struct Stands {
+    /// Whether the device was lost, however it was told (`complete::lose` sets it): what a test
+    /// reads of it once the device is gone.
+    pub(crate) lost: Arc<AtomicBool>,
     /// How many more Private allocations of the Private type fail as out of device memory, before
     /// the driver is called.
     pub(crate) fail_private: AtomicU32,

@@ -618,9 +618,11 @@ pub(crate) mod on_device {
 
     /// Runs `body` on `device` of `instance`, just made, once the block-maker thread's first work
     /// and the reaper's are done, then checks, once `body` has dropped it, that every gauge reaches
-    /// zero, that no pair of timestamps read as not available (`readback::timestamps`) and that no
-    /// wait of the completion thread ran behind the counter it had read
-    /// (`Metrics::waits_behind_counter`), and prints the forms it ran in under the test's name.
+    /// zero, that no wait of the completion thread ran behind the counter it had read
+    /// (`Metrics::waits_behind_counter`) and, on a device not lost meanwhile, that no pair of
+    /// timestamps read as not available (`readback::timestamps`), and prints the forms it ran in
+    /// under the test's name. A lost device's may: work it never ran wrote no timestamps, and the
+    /// completion thread learns of such a loss by reading them (`crate::complete`).
     fn run_settled(
         instance: &Instance,
         name: &str,
@@ -641,13 +643,18 @@ pub(crate) mod on_device {
             Some(calibrated) => calibrated.name().to_string_lossy().into_owned(),
             None => "completion pairings".to_owned(),
         };
+        let lost = Arc::clone(&device.core().stands.lost);
         body(name, instance, device);
         within("the teardown", || counters.gauges() == Gauges::default());
         let metrics = counters.metrics();
         assert_eq!(
-            (metrics.stamps_not_available, metrics.waits_behind_counter),
-            (0, 0),
-            "{name}: timestamps read as not available, and waits behind the counter"
+            metrics.waits_behind_counter, 0,
+            "{name}: waits behind the counter"
+        );
+        assert!(
+            metrics.stamps_not_available == 0 || lost.load(Ordering::SeqCst),
+            "{name}: {} pairs of timestamps read as not available on a device not lost",
+            metrics.stamps_not_available
         );
         let test = test_name();
         let (calibrations, pairings) = (metrics.calibrations, metrics.completion_pairings);

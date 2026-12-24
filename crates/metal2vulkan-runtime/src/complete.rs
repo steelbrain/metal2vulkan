@@ -843,6 +843,8 @@ impl Done {
 /// lost, so before any command buffer ends with it.
 pub(crate) fn lose(core: &Core, call: Option<Timed>, loss: impl FnOnce() -> DeviceLoss) {
     core.done.lock().loss_seen(core, call);
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    core.stands.lost.store(true, Ordering::SeqCst);
     let loss = loss();
     core.work.lose(loss);
     let mut state = core.done.lock();
@@ -935,18 +937,20 @@ impl Retiree {
     /// A completed command buffer's two timestamps, where it recorded both: the read does not
     /// wait (`readback::timestamps`), so a pair a cancelled submission never wrote reads as none.
     fn stamps(&self, core: &Core) -> Option<(u64, u64)> {
-        // For the device tests: a lost device's answer (`Stands::lost_answers`). Lavapipe's read
-        // waits for the work the tests hold, where a driver answers that it wrote none.
-        #[cfg(all(test, m2v_cpu_icd))]
-        if core.stands.lost_answers.load(Ordering::SeqCst) {
-            return None;
-        }
         match &self.item {
             Item::Command {
                 error: None,
                 stamps: Some((pair, 2)),
                 ..
             } => {
+                // For the device tests: a lost device's answer (`Stands::lost_answers`), counted
+                // as a pair read as not available is. Lavapipe's read waits for the work the tests
+                // hold, where a driver answers that it wrote none.
+                #[cfg(all(test, m2v_cpu_icd))]
+                if core.stands.lost_answers.load(Ordering::SeqCst) {
+                    core.counters.count(Metric::StampsNotAvailable);
+                    return None;
+                }
                 // SAFETY: the pair's pool is the device's, and only this command buffer's
                 // retirement resets its two queries, after this read.
                 unsafe { pair.times(&core.device, &core.counters) }

@@ -25,7 +25,7 @@ use ash::vk;
 /// Max did, for most command buffers; it is below the floor). Such a pair leaves the GPU times 0
 /// with no other sign, so the caller counts each pair that reads as not available
 /// (`Metrics::stamps_not_available`): every play reports the count, and every device test holds it
-/// at 0.
+/// at 0 on a device not lost.
 ///
 /// Bound: the values only decide that command buffer's `GPUStartTime`, through arithmetic defined
 /// for every value that gives a time no later than its `GPUEndTime`.
