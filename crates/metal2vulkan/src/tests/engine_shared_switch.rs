@@ -15,16 +15,15 @@
 
 use std::collections::BTreeMap;
 
-use super::engine_word_phases::{bounds_word, slot_word, ZERO_UNMAPPED};
+use super::engine_word_phases::{bounds_word, slot_word};
 use crate::device::profile::DeviceProfile;
 use crate::lower::dispatch::region_bytes;
 use crate::lower::select::Plan;
 use crate::metal::bicubic::BicubicTexels;
 use crate::metal::PixelFormat;
-use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceSlot, SlotClass};
 use crate::pipeline::testing::{
-    compile, compile_kept, link_and_validate, llvm_assemble_text, profile,
+    compile, compile_kept, link_and_validate, llvm_assemble_text, profile, HEADER,
 };
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
@@ -215,30 +214,23 @@ fn address(i: usize) -> u64 {
 /// `[[buffer(i)]]` holding `init[i]` at [`address`]`(i)`, and texture slot `k`'s resource ID
 /// naming element `k` of the set-1 array, its format's bits `classes[k]`, each pushed.
 fn identity_resources(plan: &Plan, init: &[Vec<u8>], classes: &[u32], lanes: u32) -> Resources {
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        let PushLoc::Push { offset } = f.loc else {
-            panic!("{f:?} past the push window");
-        };
-        let o = offset as usize;
-        let bytes: Vec<u8> = match f.field {
-            PushField::SlotGuestBase(s) if s.class == SlotClass::Buffer => {
-                slot_word(address(s.index as usize)).to_le_bytes().to_vec()
-            }
-            PushField::SlotGuestBase(s) if s.class == SlotClass::Texture => {
-                u64::from(s.index).to_le_bytes().to_vec()
-            }
-            PushField::BicubicTexels(s) => classes[s.index as usize].to_le_bytes().to_vec(),
-            PushField::ConstexprSampler(_) => 0u32.to_le_bytes().to_vec(),
-            PushField::SlotBounds(s) => bounds_word(init[s.index as usize].len(), 0).to_vec(),
-            PushField::ZeroAddress => ZERO_UNMAPPED.to_le_bytes().to_vec(),
-            PushField::DispatchRegion => region_bytes([0; 3], [lanes, 1, 1], [1, 1, 1])
+    let push = super::identity_harness::push_block(plan, |field| match field {
+        PushField::SlotGuestBase(s) if s.class == SlotClass::Buffer => {
+            Some(slot_word(address(s.index as usize)).to_le_bytes().to_vec())
+        }
+        PushField::SlotGuestBase(s) if s.class == SlotClass::Texture => {
+            Some(u64::from(s.index).to_le_bytes().to_vec())
+        }
+        PushField::BicubicTexels(s) => Some(classes[s.index as usize].to_le_bytes().to_vec()),
+        PushField::ConstexprSampler(_) => Some(0u32.to_le_bytes().to_vec()),
+        PushField::SlotBounds(s) => Some(bounds_word(init[s.index as usize].len(), 0).to_vec()),
+        PushField::DispatchRegion => Some(
+            region_bytes([0; 3], [lanes, 1, 1], [1, 1, 1])
                 .expect("packs")
                 .to_vec(),
-            other => panic!("unexpected push field {other:?}"),
-        };
-        push[o..o + bytes.len()].copy_from_slice(&bytes);
-    }
+        ),
+        _ => None,
+    });
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([1, 1, 1]));
     let buffers = init

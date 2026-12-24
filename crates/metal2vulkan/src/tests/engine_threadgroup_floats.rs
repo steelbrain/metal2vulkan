@@ -5,8 +5,6 @@
 //!   `float4`), the arena is a `Workgroup` `float` array of its own words: one access chain and one
 //!   typed load or store per lane, with no check. A static arena and one of `[[threadgroup(n)]]`
 //!   regions both. Every answer is exact, in both scheduling orders.
-//! - No arena access is checked: a composed arena's (an `int` word's) accesses and atomic take
-//!   the arena's sink, and a typed threadgroup object's index its flat sink.
 //! - The array is Metal's allocation rounded up to 64 bytes, and the sink past it within the
 //!   device's limit: a region filling `maxComputeSharedMemorySize` is planned, one byte more is
 //!   refused, and a static arena's array is its own words and the sink's. An arena filling the
@@ -22,10 +20,9 @@ use crate::device::profile::DeviceProfile;
 use crate::device::Device;
 use crate::lower::select::Plan;
 use crate::memory::arena::TgWords;
-use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
-    compile, description, link_and_validate, llvm_assemble_text, typed_module,
+    compile, description, link_and_validate, llvm_assemble_text, typed_module, HEADER,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
@@ -252,20 +249,7 @@ pub(super) fn resources_of(plan: &Plan, spec: &[(SpecKey, u64)], out_words: usiz
     s.extend(spec.iter().copied());
     // Zero push bytes: the output is bound at its start, and the dispatch is one region at the
     // grid's origin.
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        assert!(
-            super::identity_harness::fills(f.field)
-                || matches!(
-                    (f.field, f.loc),
-                    (
-                        PushField::SlotBindOffset(_) | PushField::DispatchRegion,
-                        PushLoc::Push { .. }
-                    )
-                ),
-            "unexpected push field {f:?}"
-        );
-    }
+    let push = super::identity_harness::push_block(plan, super::identity_harness::no_region);
     super::identity_harness::bind_plan(
         plan,
         Resources {

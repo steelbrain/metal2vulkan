@@ -12,11 +12,10 @@ use crate::error::{Error, Feature, LowerFamily, Unsupported};
 use crate::library::FunctionArtifact;
 use crate::lower::select::Plan;
 use crate::metal::PixelFormat;
-use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, le_words, link_and_validate, llvm_assemble_text, profile, spirv_insts, texture_slot,
-    typed_module, uses,
+    typed_module, uses, DATALAYOUT,
 };
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
@@ -61,15 +60,7 @@ fn refused_texture(r: Result<std::sync::Arc<FunctionArtifact>, Error>, what: &st
 fn resources(plan: &Plan, init: &[Vec<u8>]) -> Resources {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([1, 1, 1]));
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        match (f.field, f.loc) {
-            (PushField::SlotBindOffset(_) | PushField::DispatchRegion, PushLoc::Push { .. }) => {}
-            // Filled for the images placed (`identity_harness::bind`).
-            (field, _) if identity_harness::fills(field) => {}
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
+    let push = super::identity_harness::push_block(plan, super::identity_harness::no_region);
     let buffers: Vec<Buffer> = init
         .iter()
         .enumerate()

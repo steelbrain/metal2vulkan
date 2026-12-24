@@ -18,8 +18,7 @@ use crate::device::profile::DeviceProfile;
 use crate::error::{Error, Needs};
 use crate::lower::select::Plan;
 use crate::metal::PixelFormat;
-use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, engine_fixture, le_words, link_and_validate, texture_slot, typed_module, unrobust,
 };
@@ -57,15 +56,7 @@ fn module(bc: &[u8], entry: &str, stem: &str, p: &DeviceProfile) -> Option<(Plan
 fn resources(plan: &Plan, init: &[Vec<u8>]) -> Resources {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([1, 1, 1]));
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        match (f.field, f.loc) {
-            (PushField::SlotBindOffset(_) | PushField::DispatchRegion, PushLoc::Push { .. }) => {}
-            // Filled for the images placed (`identity_harness::bind`).
-            (field, _) if identity_harness::fills(field) => {}
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
+    let push = super::identity_harness::push_block(plan, super::identity_harness::no_region);
     let buffers = init
         .iter()
         .enumerate()

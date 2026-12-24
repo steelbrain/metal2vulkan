@@ -7,9 +7,8 @@
 
 use std::collections::BTreeMap;
 
-use super::engine_word_phases::{bounds_word, identity_profiles, slot_word, ZERO_UNMAPPED};
+use super::engine_word_phases::{bounds_word, identity_profiles, slot_word};
 use crate::lower::dispatch::region_bytes;
-use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{compile_kept, engine_dir, llvm_assemble};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
@@ -67,33 +66,22 @@ fn accesses_up_to_2_gib_land_at_their_own_words() {
     {
         let (_, plan, module) =
             compile_kept(&bc, FIXTURE, p).unwrap_or_else(|e| panic!("{stem}: {e}"));
-        let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
         let region = region_bytes([0; 3], [THREADS, 1, 1], [THREADS, 1, 1]).expect("packs");
-        for f in &plan.push.fields {
-            let PushLoc::Push { offset } = f.loc else {
-                panic!("{stem}: {f:?} spilled");
-            };
-            let o = offset as usize;
-            match f.field {
-                PushField::SlotGuestBase(s) => {
-                    let address = if s.index == 0 { IDX } else { SLOT };
-                    push[o..o + 8].copy_from_slice(&slot_word(address).to_le_bytes());
-                }
-                // The index buffer's words, and the slot's 2 GiB.
-                PushField::SlotBounds(s) => {
-                    let bytes = match s.index {
-                        0 => 4 * (LOADS.len() + STORES.len()),
-                        _ => 4 * AT_2_GIB as usize,
-                    };
-                    push[o..o + 8].copy_from_slice(&bounds_word(bytes, 0));
-                }
-                PushField::ZeroAddress => {
-                    push[o..o + 8].copy_from_slice(&ZERO_UNMAPPED.to_le_bytes())
-                }
-                PushField::DispatchRegion => push[o..o + 32].copy_from_slice(&region),
-                _ => panic!("{stem}: unexpected push field {f:?}"),
+        let push = super::identity_harness::push_block(&plan, |field| match field {
+            PushField::SlotGuestBase(s) => {
+                let address = if s.index == 0 { IDX } else { SLOT };
+                Some(slot_word(address).to_le_bytes().to_vec())
             }
-        }
+            PushField::SlotBounds(s) => {
+                let bytes = match s.index {
+                    0 => 4 * (LOADS.len() + STORES.len()),
+                    _ => 4 * AT_2_GIB as usize,
+                };
+                Some(bounds_word(bytes, 0).to_vec())
+            }
+            PushField::DispatchRegion => Some(region.to_vec()),
+            _ => None,
+        });
         let mut bytes = [
             LOADS
                 .iter()

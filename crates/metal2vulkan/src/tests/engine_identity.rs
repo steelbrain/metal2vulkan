@@ -17,98 +17,16 @@
 //!   `NumWorkgroups · L`) store the same answers, and a ragged grid split into a region of its
 //!   threadgroup size and an edge region of fewer threads, at 1 with Metal's threadgroup size in
 //!   the region, stores Metal's answers.
-//! - A kernel's partial-threadgroups variant (`partial`, generated) dispatched at its whole
-//!   threadgroup size over a ragged grid, its pushed region flagged `NONUNIFORM`, answers each
-//!   edge threadgroup's own size, and its invocations past the grid store nothing.
-//! - A kernel's `[[stage_in]]` attribute on its partial-threadgroups variant
-//!   (`engine/kernel_stage_in`'s `stage_in_fetch`, and `engine/kernel_stage_in_groups`'
-//!   `stage_in_neighbour`, whose barrier the variant walks predicated), over one partial
-//!   threadgroup of 25 threads of 1,024, a stage-in region that clamps nothing and a source buffer
-//!   that ends at the last thread's element: on the CPU interpreter no invocation fetches past the
-//!   buffer or stores past the output, and each kernel stores Metal's answers.
-//! - The partial-threadgroups variant of a kernel that does not observe its threadgroup partition
-//!   (`edge`, generated) runs its grid in tiles (`RuntimeFact::GridTiles`), its module holds
-//!   no division by a value the driver does not know, and over grids ragged along every axis,
-//!   along one, and whole, in `grid_tile`'s tiles, it stores each thread's Metal position once and
-//!   nothing past the grid; an indirect dispatch runs at its own size.
-//!   `Device::kernel_observes_partition` answers what its compile does.
 //! - A kernel's texture slots (`tex`, generated: a read, a write, a width and an `is_null_texture`)
 //!   are the elements of the two fixed set-1 arrays at the indices their pushed resource IDs hold,
 //!   with no descriptor of their own. It passes L3 and, on the CPU interpreter, reads and writes
 //!   the textures there, answers the width and `is_null_texture` by the index (0 for nil), and,
 //!   where the shader checks reads (no `robustImageAccess2`), takes a format's missing alpha out of
 //!   bounds from the word, as `tests/resource_words.tsv` gives it.
-//! - A kernel's texture buffers (`engine/ob1_texel_buffer`, `engine/texture_ops`' `texel_buffers`,
-//!   and an argument buffer's in `engine/rlm_runtime_limits`' `rlm_member_texture_buffer`) are the
-//!   elements of set 1's texel-buffer arrays at the indices their resource IDs hold, a read one
-//!   the uniform array's and a written one the storage array's, with no fact of the bound texture
-//!   buffer. Each passes L3.
-//! - A kernel's texture atomic (`ta`, generated: `atomic_fetch_add` on a `texture2d<uint,
-//!   access::read_write>`) declares its slot `R32ui`, a class whose variable is the storage-image
-//!   array's. It passes L3 and, on the CPU interpreter, adds to the texels of the element its
-//!   pushed resource ID names and answers the texels they held, guarded by the element's size on
-//!   a device without robust image access.
-//! - A kernel's `sparse_sample`, `sparse_gather` and `sparse_read` of texture slots
-//!   (`engine/a2_sparse_status`) observe each one's residency as the constant resident word, with
-//!   no specialization constant and no sparse instruction. It passes L3.
-//! - A kernel's plain `ulong` texture slots (`engine/unk_ulong_rw`'s `unk_ulong_access`: two
-//!   reads and a write) are `RG32` unsigned images, the sampled array's unsigned class and the
-//!   storage array's declared `Rg32ui`. It passes L3 and, on the CPU interpreter, joins each
-//!   read's two words and splits the write's at the elements their pushed resource IDs name.
-//! - A slot's read through a runtime sampler that clamps to its border color
-//!   (`engine/kernel_read_through`'s `rt_arg`) takes the border texels from bits 0-11 of the
-//!   slot's resource ID's word, with no `BorderTexels` specialization or fact. It passes L3 and,
-//!   on the CPU interpreter, reads Metal's border texel of `R32Float`, `RGBA8Unorm`, `A8Unorm`
-//!   and a swizzled `RGBA8Unorm` under each border color, and the texel inside the texture.
-//! - An argument buffer's texture read through a sampler that clamps to its border color
-//!   (`engine/kernel_read_through`'s `rt_heap_zero`, `rt_heap_ow` and `rt_heap_arg`: a constexpr
-//!   `clamp_to_zero` sampler, a constexpr opaque-white border and the runtime sampler) takes the
-//!   border texels from bits 0-11 of the word of the resource ID its member holds, which its
-//!   handle carries, with no handle table and no `BorderTexels` fact. Each passes L3 and, on the
-//!   CPU interpreter, reads Metal's border texels of the same formats for its colors.
 //! - The same kernel with its textures in an argument buffer (`tex` with `ab`) reads their
 //!   resource IDs from the buffer's members, at its pushed address, and answers the same at the
 //!   same elements, with no handle table and no descriptor; IDs whose indices are 65,536 past
 //!   the arrays read the elements at their low 16 bits.
-//! - A kernel's slots that nothing writes (`read_only`, generated: an unaliased `device` buffer it
-//!   only reads and a `constant` one) are loaded through `NonWritable` device-address places; a
-//!   written slot, and a `device` slot the AIR does not declare unaliased, are not. It passes L3
-//!   and computes its answer on the CPU interpreter.
-//! - A kernel sampling a texture slot through a runtime sampler slot (the harness's
-//!   `sample_down`) takes the texture and the sampler from set 1's arrays at the indices their
-//!   pushed resource IDs hold, the sampler from the plain array, with no descriptor, no
-//!   specialization constant and no fact of the bound sampler; it passes L3.
-//! - A kernel sampling through a constexpr sampler (the harness's `sample_up`, and the same
-//!   kernel through a pixel sampler) takes the sampler from the plain array at the index the
-//!   consumer pushes for it (`PushField::ConstexprSampler`), whose device sampler is normalized;
-//!   it passes L3.
-//! - A kernel writing integer texels to a storage slot without a format (`ic`, generated)
-//!   saturates each lane to the channel widths the consumer pushes
-//!   (`PushField::TextureIntegerChannels`), with no fact, on the CPU interpreter.
-//! - A storage slot read without a format (`engine/rrp_swizzled_storage`'s `rrp_sw_rwread_f`) on
-//!   the Iris Xe, which reads storage so by the formats' own bits alone, is declared without a
-//!   format where every read-write tier format has the read bit, and refused where one lacks it.
-//! - A kernel that samples 2D textures through a bicubic constexpr sampler at normalized
-//!   coordinates (`engine/bcu_formats`, `float` and `half` results) reads how the filter treats
-//!   each slot's bound format from the slot's pushed field (`PushField::BicubicTexels`). It
-//!   passes L3. So
-//!   does one that samples at pixel coordinates too (`engine/bcu_address`), and one that samples
-//!   1D textures beside 2D ones (`engine/bcu_forms`, `engine/bcx_rules`): a 1D slot's field too.
-//! - A kernel that samples, compares or fetches through a pixel sampler a texture its argument
-//!   buffer holds, through a runtime sampler slot or a constexpr sampler (`engine/handles`' heap
-//!   samplings, `examples/heap_samples`' `hs_sample`, and a generated comparison, alone and beside
-//!   a sample of the same depth texture without comparison), takes the
-//!   texture from its class's set-1 array at the index the member's resource ID holds and the
-//!   sampler from the set-1 sampler array of its use at the index the slot's pushed resource ID or
-//!   the constexpr sampler's pushed index names, with no heap sampler binding and nothing in set
-//!   0; each passes L3. Constexpr samplers a lane chooses among, where they are one array of
-//!   samplers, are still refused as `Unsupported{IdentityDomains}`, not implemented, naming that
-//!   form.
-//! - A kernel that samples an argument buffer's texture through the sampler the argument buffer
-//!   holds beside it (`engine/tail_argument_samplers`, `engine/tail_argument_cube_gradient`) takes
-//!   the sampler's resource ID as its handle: the element of the set-1 sampler array of its use at
-//!   the ID's index, element 0 where the index is past the arrays, and the word's fields from the
-//!   ID's high word; each passes L3.
 //! - A kernel that encodes compute commands into an indirect command buffer it reaches through an
 //!   argument buffer (`engine/icb_replay_encode`) is refused as
 //!   `Unsupported{GpuEncodedIndirectCommands}`, not implemented: the feature it uses, not the
@@ -117,10 +35,6 @@
 //!   `stage_in_region_short`: `[[grid_origin]]` and `[[grid_size]]`, with no `[[stage_in]]`)
 //!   reads it from its pushed field (`PushField::StageInRegion`), with no descriptor; it passes
 //!   L3 and, on the CPU interpreter, every thread stores the region's origin and size.
-//! - A kernel's emulated-simdgroup variant (`engine/gsm2_simd_products`'s `simd_float_products`)
-//!   opens every barrier of its exchanges under a branch on `1 < N`; on the CPU interpreter a
-//!   threadgroup of one thread passes no barrier, and threadgroups of one and of 80 threads (a
-//!   partial simdgroup of 16) answer Metal's products.
 //! - A kernel that reads program-scope constants through memory (`blob_words`, generated: a
 //!   `ushort3` constant read as `half3`, as `as_type` folds into the load, and a word table read
 //!   as 2-byte units at offsets only the run knows) holds the constant blob as the module's own
@@ -235,34 +149,24 @@ fn a_buffer_kernel_reads_each_slot_at_its_pushed_device_address() {
         assert!(a.interface.descriptors.is_empty(), "{stem}");
         assert_eq!(plan.push.argument_table_size, 0, "{stem}");
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
-        let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
         let mut read = Vec::new();
         // The grid builtin's region, as the identity domains fill it: base 0, the threadgroup
         // size, and the grid.
         let region = region_bytes([0; 3], [GROUP * GROUPS, 1, 1], [GROUP, 1, 1]).expect("packs");
-        for f in &plan.push.fields {
-            let o = match f.loc {
-                PushLoc::Push { offset } => offset as usize,
-                PushLoc::ArgumentTable { .. } => panic!("{stem}: {f:?} spilled"),
-            };
-            match f.field {
-                PushField::SlotGuestBase(s) => {
-                    let (base, bind) = at[s.index as usize];
-                    push[o..o + 8].copy_from_slice(&slot_word(base + bind).to_le_bytes());
-                    read.push(s);
-                }
-                PushField::SlotBounds(s) => {
-                    let (_, bind) = at[s.index as usize];
-                    let bytes = [bits.len(), halves.len(), out.len()][s.index as usize];
-                    push[o..o + 8].copy_from_slice(&bounds_word(bytes, bind));
-                }
-                PushField::ZeroAddress => {
-                    push[o..o + 8].copy_from_slice(&ZERO_UNMAPPED.to_le_bytes())
-                }
-                PushField::DispatchRegion => push[o..o + 32].copy_from_slice(&region),
-                _ => panic!("{stem}: unexpected push field {f:?}"),
+        let push = super::identity_harness::push_block(&plan, |field| match field {
+            PushField::SlotGuestBase(s) => {
+                let (base, bind) = at[s.index as usize];
+                read.push(s);
+                Some(slot_word(base + bind).to_le_bytes().to_vec())
             }
-        }
+            PushField::SlotBounds(s) => {
+                let (_, bind) = at[s.index as usize];
+                let bytes = [bits.len(), halves.len(), out.len()][s.index as usize];
+                Some(bounds_word(bytes, bind).to_vec())
+            }
+            PushField::DispatchRegion => Some(region.to_vec()),
+            _ => None,
+        });
         read.sort();
         assert_eq!(
             read,
@@ -310,22 +214,15 @@ fn run_slots(
     bytes: &[Vec<u8>],
 ) -> Vec<Vec<u8>> {
     link_and_validate(a, p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
     let region = region_bytes([0; 3], [1, 1, 1], [1, 1, 1]).expect("packs");
-    for f in &plan.push.fields {
-        let PushLoc::Push { offset } = f.loc else {
-            panic!("{stem}: {f:?} spilled");
-        };
-        let o = offset as usize;
-        match f.field {
-            PushField::SlotGuestBase(s) => {
-                let (address, bound) = at[s.index as usize];
-                push[o..o + 8].copy_from_slice(&slot_word(address + bound).to_le_bytes());
-            }
-            PushField::DispatchRegion => push[o..o + 32].copy_from_slice(&region),
-            _ => panic!("{stem}: unexpected push field {f:?}"),
+    let push = super::identity_harness::push_block(plan, |field| match field {
+        PushField::SlotGuestBase(s) => {
+            let (address, bound) = at[s.index as usize];
+            Some(slot_word(address + bound).to_le_bytes().to_vec())
         }
-    }
+        PushField::DispatchRegion => Some(region.to_vec()),
+        _ => None,
+    });
     let buffers = (at.iter().zip(bytes))
         .map(|(&(address, _), bytes)| Buffer {
             slot: None,
@@ -350,7 +247,7 @@ fn run_slots(
 /// way.
 #[test]
 fn a_slot_pointer_used_as_a_value_is_its_metal_address() {
-    use super::engine_pointer_memory::{assemble, kernel};
+    use super::engine_pointer_memory::kernel;
     let body = "  %p = getelementptr inbounds i8, ptr addrspace(1) %b0, i64 20
   %q = getelementptr inbounds i8, ptr addrspace(1) %b1, i64 -4
   %lt = icmp ult ptr addrspace(1) %b0, %b1
@@ -368,7 +265,7 @@ fn a_slot_pointer_used_as_a_value_is_its_metal_address() {
   store i32 %v, ptr addrspace(1) %o3, align 4
 ";
     let name = "slot_values";
-    let bc = assemble(name, &kernel(name, 3, body, ""));
+    let bc = llvm_assemble_text(&kernel(name, 3, body, ""));
     // (the buffer's device address, the bind offset): slot 0 just below 2^31 and slot 1 just
     // above it, the output above 4 GiB, so a dropped high word shows.
     let at = [
@@ -452,7 +349,7 @@ const JOINED_LOADS: [JoinedLoads<'_>; 10] = [
 /// 4 GiB, so units past the first cross into the next 4 GiB.
 #[test]
 fn neighbouring_loads_of_a_block_are_read_from_one_pointer() {
-    use super::engine_pointer_memory::{assemble, kernel};
+    use super::engine_pointer_memory::kernel;
     let name = "joined_loads";
     let at = [(0xFFFF_FF00u64, 0xF0u64), (0x3_0000_2000, 0)];
     for (what, loads, between, (want_loads, want_pointers)) in JOINED_LOADS {
@@ -479,7 +376,7 @@ fn neighbouring_loads_of_a_block_are_read_from_one_pointer() {
             "  store i32 %a{}, ptr addrspace(1) %b1, align 4\n",
             loads.len()
         );
-        let bc = assemble(name, &kernel(name, 2, &body, ""));
+        let bc = llvm_assemble_text(&kernel(name, 2, &body, ""));
         let end = loads.iter().map(|(o, half)| o + if *half { 2 } else { 4 });
         let end = end.max().expect("loads");
         let mut memory: Vec<u8> = (0..0xF0 + end).map(|i| (i * 37 + 11) as u8).collect();
@@ -522,7 +419,7 @@ fn neighbouring_loads_of_a_block_are_read_from_one_pointer() {
 /// it: the memory plan proves the offset, whatever holds the pointer.
 #[test]
 fn a_load_through_a_selected_pointer_joins_at_its_one_offset() {
-    use super::engine_pointer_memory::{assemble, kernel};
+    use super::engine_pointer_memory::kernel;
     let name = "joined_select";
     let body = "  %c = icmp eq i32 %t, 0
   %p = getelementptr inbounds i32, ptr addrspace(1) %b0, i64 1
@@ -535,7 +432,7 @@ fn a_load_through_a_selected_pointer_joins_at_its_one_offset() {
   %a = add i32 %m, %y
   store i32 %a, ptr addrspace(1) %b1, align 4
 ";
-    let bc = assemble(name, &kernel(name, 2, body, ""));
+    let bc = llvm_assemble_text(&kernel(name, 2, body, ""));
     let at = [(0x1_0000_1000u64, 0), (0x3_0000_2000, 0)];
     let words = [5u32, 7, 11];
     let bytes = [
@@ -870,26 +767,14 @@ fn an_integer_write_saturates_to_the_pushed_channel_widths() {
             (rgba8, [255, 255, 5, 255]),
             (0, [300, 70_000, 5, 0x8000_0000]),
         ] {
-            let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-            for field in &plan.push.fields {
-                let PushLoc::Push { offset } = field.loc else {
-                    panic!("{stem}: {field:?} spilled");
-                };
-                let o = offset as usize;
-                match field.field {
-                    PushField::SlotGuestBase(_) => {
-                        push[o..o + 8].copy_from_slice(&resource_id(2, 0).to_le_bytes())
-                    }
-                    PushField::TextureIntegerChannels(_) => {
-                        push[o..o + 4].copy_from_slice(&word.to_le_bytes())
-                    }
-                    PushField::DispatchRegion => {
-                        let region = region_bytes([0; 3], L, L).expect("packs");
-                        push[o..o + 32].copy_from_slice(&region);
-                    }
-                    other => panic!("{stem}: unexpected push field {other:?}"),
+            let push = super::identity_harness::push_block(&plan, |field| match field {
+                PushField::SlotGuestBase(_) => Some(resource_id(2, 0).to_le_bytes().to_vec()),
+                PushField::TextureIntegerChannels(_) => Some(word.to_le_bytes().to_vec()),
+                PushField::DispatchRegion => {
+                    Some(region_bytes([0; 3], L, L).expect("packs").to_vec())
                 }
-            }
+                _ => None,
+            });
             let mut images: Vec<Image> = (0..2)
                 .map(|e| texture(*storage, e, [1, 1], |_, _| [0; 4], None))
                 .collect();
@@ -966,37 +851,21 @@ fn a_storage_cube_written_by_face_is_the_2d_array_element_of_its_faces() {
             .next()
             .unwrap_or_else(|| panic!("{stem}: no storage class"));
         assert!(classes.next().is_none(), "{stem}: two storage classes");
-        let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-        for field in &plan.push.fields {
-            let PushLoc::Push { offset } = field.loc else {
-                panic!("{stem}: {field:?} spilled");
-            };
-            let o = offset as usize;
-            match field.field {
-                PushField::SlotGuestBase(s) => {
-                    let bytes = match (s.class, s.index) {
-                        (SlotClass::Texture, 0) => resource_id(C, 0),
-                        (SlotClass::Texture, 1) => resource_id(A, 0),
-                        (SlotClass::Buffer, 2) => slot_word(OUT),
-                        _ => panic!("{stem}: unexpected slot {s:?}"),
-                    };
-                    push[o..o + 8].copy_from_slice(&bytes.to_le_bytes());
-                }
-                PushField::SlotBounds(_) => push[o..o + 8].copy_from_slice(&bounds_word(8, 0)),
-                PushField::ZeroAddress => {
-                    push[o..o + 8].copy_from_slice(&ZERO_UNMAPPED.to_le_bytes())
-                }
-                PushField::DispatchRegion => {
-                    let region = region_bytes([0; 3], L, L).expect("packs");
-                    push[o..o + 32].copy_from_slice(&region);
-                }
-                // 0: the images' channels are 32-bit, so each lane stores as written.
-                PushField::TextureIntegerChannels(_) => {
-                    push[o..o + 4].copy_from_slice(&0u32.to_le_bytes())
-                }
-                other => panic!("{stem}: unexpected push field {other:?}"),
+        let push = super::identity_harness::push_block(&plan, |field| match field {
+            PushField::SlotGuestBase(s) => {
+                let bytes = match (s.class, s.index) {
+                    (SlotClass::Texture, 0) => resource_id(C, 0),
+                    (SlotClass::Texture, 1) => resource_id(A, 0),
+                    (SlotClass::Buffer, 2) => slot_word(OUT),
+                    _ => panic!("{stem}: unexpected slot {s:?}"),
+                };
+                Some(bytes.to_le_bytes().to_vec())
             }
-        }
+            PushField::SlotBounds(_) => Some(bounds_word(8, 0).to_vec()),
+            PushField::DispatchRegion => Some(region_bytes([0; 3], L, L).expect("packs").to_vec()),
+            PushField::TextureIntegerChannels(_) => Some(0u32.to_le_bytes().to_vec()),
+            _ => None,
+        });
         let mut images: Vec<Image> = (0..C)
             .map(|e| texture(*storage, e, [1, 1], |_, _| [0; 4], None))
             .collect();
@@ -1074,42 +943,24 @@ fn a_storage_slot_written_at_a_run_time_level_is_an_element_of_its_run() {
         // pushing its resource ID's index, its level count and its run's first element.
         let dispatch = |lod: u32, side: u32, (id, count, first): (u32, u32, u32)| {
             let l = [side, side, 1];
-            let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-            for field in &plan.push.fields {
-                let PushLoc::Push { offset } = field.loc else {
-                    panic!("{stem}: {field:?} spilled");
-                };
-                let o = offset as usize;
-                match field.field {
-                    PushField::SlotGuestBase(s) => {
-                        let word = match (s.class, s.index) {
-                            (SlotClass::Texture, 0) => resource_id(id, 0),
-                            (SlotClass::Buffer, 1) => slot_word(LOD),
-                            _ => panic!("{stem}: unexpected slot {s:?}"),
-                        };
-                        push[o..o + 8].copy_from_slice(&word.to_le_bytes());
-                    }
-                    PushField::SlotBounds(_) => push[o..o + 8].copy_from_slice(&bounds_word(4, 0)),
-                    PushField::ZeroAddress => {
-                        push[o..o + 8].copy_from_slice(&ZERO_UNMAPPED.to_le_bytes())
-                    }
-                    PushField::DispatchRegion => {
-                        let region = region_bytes([0; 3], l, l).expect("packs");
-                        push[o..o + 32].copy_from_slice(&region);
-                    }
-                    PushField::TextureLevels(_) => {
-                        push[o..o + 4].copy_from_slice(&count.to_le_bytes())
-                    }
-                    PushField::TextureLevelBase(_) => {
-                        push[o..o + 4].copy_from_slice(&first.to_le_bytes())
-                    }
-                    // 0: the images' channels are 32-bit, so each lane stores as written.
-                    PushField::TextureIntegerChannels(_) => {
-                        push[o..o + 4].copy_from_slice(&0u32.to_le_bytes())
-                    }
-                    other => panic!("{stem}: unexpected push field {other:?}"),
+            let push = super::identity_harness::push_block(&plan, |field| match field {
+                PushField::SlotGuestBase(s) => {
+                    let word = match (s.class, s.index) {
+                        (SlotClass::Texture, 0) => resource_id(id, 0),
+                        (SlotClass::Buffer, 1) => slot_word(LOD),
+                        _ => panic!("{stem}: unexpected slot {s:?}"),
+                    };
+                    Some(word.to_le_bytes().to_vec())
                 }
-            }
+                PushField::SlotBounds(_) => Some(bounds_word(4, 0).to_vec()),
+                PushField::DispatchRegion => {
+                    Some(region_bytes([0; 3], l, l).expect("packs").to_vec())
+                }
+                PushField::TextureLevels(_) => Some(count.to_le_bytes().to_vec()),
+                PushField::TextureLevelBase(_) => Some(first.to_le_bytes().to_vec()),
+                PushField::TextureIntegerChannels(_) => Some(0u32.to_le_bytes().to_vec()),
+                _ => None,
+            });
             let images: Vec<Image> = (0..12)
                 .map(|e| {
                     let side = match e {
@@ -3160,25 +3011,14 @@ entry:\n\
 /// The push bytes of a [`grid_kernel`]: its output at `out.0`, `out.1` bytes long, and the region
 /// `region`.
 fn grid_push(plan: &Plan, out: (u64, usize), region: [u8; 32]) -> Vec<u8> {
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        let PushLoc::Push { offset } = f.loc else {
-            panic!("{f:?} spilled");
-        };
-        let o = offset as usize;
-        match f.field {
-            PushField::SlotGuestBase(s) if s == buffer_ref(0) => {
-                push[o..o + 8].copy_from_slice(&slot_word(out.0).to_le_bytes())
-            }
-            PushField::SlotBounds(s) if s == buffer_ref(0) => {
-                push[o..o + 8].copy_from_slice(&bounds_word(out.1, 0))
-            }
-            PushField::ZeroAddress => push[o..o + 8].copy_from_slice(&ZERO_UNMAPPED.to_le_bytes()),
-            PushField::DispatchRegion => push[o..o + 32].copy_from_slice(&region),
-            _ => panic!("unexpected push field {f:?}"),
+    super::identity_harness::push_block(plan, |field| match field {
+        PushField::SlotGuestBase(s) if s == buffer_ref(0) => {
+            Some(slot_word(out.0).to_le_bytes().to_vec())
         }
-    }
-    push
+        PushField::SlotBounds(s) if s == buffer_ref(0) => Some(bounds_word(out.1, 0).to_vec()),
+        PushField::DispatchRegion => Some(region.to_vec()),
+        _ => None,
+    })
 }
 
 /// The output's address in the grid tests.
@@ -3676,33 +3516,19 @@ fn a_stage_in_kernels_partial_threadgroup_fetches_inside_its_buffer() {
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {entry}: L3: {e}"));
             let (plan, module) = typed_module_with(bc, entry, &p, &inputs)
                 .unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
-            let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-            for f in &plan.push.fields {
-                let PushLoc::Push { offset } = f.loc else {
-                    panic!("{stem} {entry}: {f:?} spilled");
-                };
-                let o = offset as usize;
-                // The output at slot 0, the source at slot 1: each slot's address and length.
+            let push = super::identity_harness::push_block(&plan, |field| {
                 let at = |s: SlotRef| match s.index {
                     0 => (OUT, want.len()),
                     _ => (SRC, source.len()),
                 };
-                match f.field {
-                    PushField::SlotGuestBase(s) => {
-                        push[o..o + 8].copy_from_slice(&slot_word(at(s).0).to_le_bytes())
-                    }
-                    PushField::SlotBounds(s) => {
-                        push[o..o + 8].copy_from_slice(&bounds_word(at(s).1, 0))
-                    }
-                    PushField::SlotBindOffset(_) => push[o..o + 4].fill(0),
-                    PushField::ZeroAddress => {
-                        push[o..o + 8].copy_from_slice(&ZERO_UNMAPPED.to_le_bytes())
-                    }
-                    PushField::DispatchRegion => push[o..o + 32].copy_from_slice(&region),
-                    PushField::StageInRegion => push[o..o + 32].copy_from_slice(&region_in),
-                    _ => panic!("{stem} {entry}: unexpected push field {f:?}"),
+                match field {
+                    PushField::SlotGuestBase(s) => Some(slot_word(at(s).0).to_le_bytes().to_vec()),
+                    PushField::SlotBounds(s) => Some(bounds_word(at(s).1, 0).to_vec()),
+                    PushField::DispatchRegion => Some(region.to_vec()),
+                    PushField::StageInRegion => Some(region_in.to_vec()),
+                    _ => None,
                 }
-            }
+            });
             let res = Resources {
                 buffers: vec![
                     Buffer {
@@ -4106,32 +3932,22 @@ fn the_emulated_tiers_barriers_run_only_in_a_threadgroup_of_several_threads() {
                 want.extend([product, inclusive, exclusive, negated].map(f32::to_bits));
             }
             let region = region_bytes([0; 3], [n, 1, 1], [n, 1, 1]).expect("packs");
-            let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-            for f in &plan.push.fields {
-                let PushLoc::Push { offset } = f.loc else {
-                    panic!("{f:?} spilled");
-                };
-                let o = offset as usize;
-                match f.field {
-                    PushField::SlotGuestBase(s) if s == buffer_ref(0) => {
-                        push[o..o + 8].copy_from_slice(&slot_word(INPUT).to_le_bytes())
-                    }
-                    PushField::SlotGuestBase(s) if s == buffer_ref(1) => {
-                        push[o..o + 8].copy_from_slice(&slot_word(OUT).to_le_bytes())
-                    }
-                    PushField::SlotBounds(s) if s == buffer_ref(0) => {
-                        push[o..o + 8].copy_from_slice(&bounds_word(input.len(), 0))
-                    }
-                    PushField::SlotBounds(s) if s == buffer_ref(1) => {
-                        push[o..o + 8].copy_from_slice(&bounds_word(16 * n as usize, 0))
-                    }
-                    PushField::ZeroAddress => {
-                        push[o..o + 8].copy_from_slice(&ZERO_UNMAPPED.to_le_bytes())
-                    }
-                    PushField::DispatchRegion => push[o..o + 32].copy_from_slice(&region),
-                    _ => panic!("unexpected push field {f:?}"),
+            let push = super::identity_harness::push_block(&plan, |field| match field {
+                PushField::SlotGuestBase(s) if s == buffer_ref(0) => {
+                    Some(slot_word(INPUT).to_le_bytes().to_vec())
                 }
-            }
+                PushField::SlotGuestBase(s) if s == buffer_ref(1) => {
+                    Some(slot_word(OUT).to_le_bytes().to_vec())
+                }
+                PushField::SlotBounds(s) if s == buffer_ref(0) => {
+                    Some(bounds_word(input.len(), 0).to_vec())
+                }
+                PushField::SlotBounds(s) if s == buffer_ref(1) => {
+                    Some(bounds_word(16 * n as usize, 0).to_vec())
+                }
+                PushField::DispatchRegion => Some(region.to_vec()),
+                _ => None,
+            });
             let res = Resources {
                 buffers: vec![
                     Buffer {
@@ -4304,32 +4120,21 @@ fn unwritten_slots_are_loaded_through_non_writable_places() {
             let (read_only, writable, stores) = device_address_loads(&a.module.words);
             assert_eq!((read_only, writable), loads, "{what}: loads");
             assert_eq!(stores, 0, "{what}: a store through a NonWritable place");
-            let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-            for f in &plan.push.fields {
-                let PushLoc::Push { offset } = f.loc else {
-                    panic!("{what}: {f:?} spilled");
-                };
-                let o = offset as usize;
-                match f.field {
-                    PushField::SlotGuestBase(s) => {
-                        push[o..o + 8]
-                            .copy_from_slice(&slot_word(AT[s.index as usize]).to_le_bytes());
-                    }
-                    // `data`'s 16 bytes, `out`'s word and the count's.
-                    PushField::SlotBounds(s) => {
-                        let bytes = [data.len(), 4, 4][s.index as usize];
-                        push[o..o + 8].copy_from_slice(&bounds_word(bytes, 0));
-                    }
-                    PushField::ZeroAddress => {
-                        push[o..o + 8].copy_from_slice(&ZERO_UNMAPPED.to_le_bytes())
-                    }
-                    PushField::DispatchRegion => {
-                        let region = region_bytes([0; 3], [1, 1, 1], [1, 1, 1]).expect("packs");
-                        push[o..o + 32].copy_from_slice(&region);
-                    }
-                    _ => panic!("{what}: unexpected push field {f:?}"),
+            let push = super::identity_harness::push_block(&plan, |field| match field {
+                PushField::SlotGuestBase(s) => {
+                    Some(slot_word(AT[s.index as usize]).to_le_bytes().to_vec())
                 }
-            }
+                PushField::SlotBounds(s) => {
+                    let bytes = [data.len(), 4, 4][s.index as usize];
+                    Some(bounds_word(bytes, 0).to_vec())
+                }
+                PushField::DispatchRegion => Some(
+                    region_bytes([0; 3], [1, 1, 1], [1, 1, 1])
+                        .expect("packs")
+                        .to_vec(),
+                ),
+                _ => None,
+            });
             let buffer = |at: u64, bytes: Vec<u8>| Buffer {
                 slot: None,
                 address: Some(at),
@@ -4481,7 +4286,7 @@ const BLOB_LANES: [f32; 3] = [1.0, 2.5, -0.75];
 /// read past the words.
 #[test]
 fn the_constant_blob_is_the_modules_words_under_the_identity_domains() {
-    use super::engine_pointer_memory::{assemble, kernel};
+    use super::engine_pointer_memory::kernel;
     let decls = "@k = internal addrspace(2) constant <3 x i16> <i16 15360, i16 16640, i16 -17920>, align 8
 @w = internal addrspace(2) constant [4 x i32] [i32 131073, i32 262147, i32 393221, i32 524295], align 4
 ";
@@ -4505,7 +4310,7 @@ fn the_constant_blob_is_the_modules_words_under_the_identity_domains() {
   store i32 %vz, ptr addrspace(1) %q1, align 4
 ";
     let name = "blob_words";
-    let bc = assemble(name, &kernel(name, 1, body, decls));
+    let bc = llvm_assemble_text(&kernel(name, 1, body, decls));
     const THREADS: u32 = 9;
     let address = 0x3_0000_2000u64;
     let out = vec![0xEEu8; 8 * THREADS as usize];
@@ -4522,27 +4327,13 @@ fn the_constant_blob_is_the_modules_words_under_the_identity_domains() {
         assert!(a.interface.descriptors.is_empty(), "{stem}");
         assert_eq!(plan.private_bytes, 32, "{stem}");
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
-        let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
         let region = region_bytes([0; 3], [THREADS, 1, 1], [THREADS, 1, 1]).expect("packs");
-        for f in &plan.push.fields {
-            let PushLoc::Push { offset } = f.loc else {
-                panic!("{stem}: {f:?} spilled");
-            };
-            let o = offset as usize;
-            match f.field {
-                PushField::SlotGuestBase(_) => {
-                    push[o..o + 8].copy_from_slice(&slot_word(address).to_le_bytes());
-                }
-                PushField::SlotBounds(_) => {
-                    push[o..o + 8].copy_from_slice(&bounds_word(out.len(), 0));
-                }
-                PushField::ZeroAddress => {
-                    push[o..o + 8].copy_from_slice(&ZERO_UNMAPPED.to_le_bytes())
-                }
-                PushField::DispatchRegion => push[o..o + 32].copy_from_slice(&region),
-                _ => panic!("{stem}: unexpected push field {f:?}"),
-            }
-        }
+        let push = super::identity_harness::push_block(&plan, |field| match field {
+            PushField::SlotGuestBase(_) => Some(slot_word(address).to_le_bytes().to_vec()),
+            PushField::SlotBounds(_) => Some(bounds_word(out.len(), 0).to_vec()),
+            PushField::DispatchRegion => Some(region.to_vec()),
+            _ => None,
+        });
         let res = Resources {
             buffers: vec![Buffer {
                 slot: None,

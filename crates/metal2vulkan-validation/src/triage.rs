@@ -237,47 +237,6 @@ impl AuthoringCapabilitySummary {
     }
 }
 
-/// Select sources from the versioned triage cache by an exact tooling requirement.
-///
-/// This query touches only SQLite. The caller can then use indexed byte locations to read the
-/// bounded set of source rows it intends to audit.
-pub fn select_cached_requirement(
-    index: &Path,
-    requirement: ToolingRequirement,
-    limit: usize,
-) -> Result<Vec<String>, String> {
-    select_cached_requirement_after(index, requirement, None, limit)
-}
-
-pub fn select_cached_requirement_after(
-    index: &Path,
-    requirement: ToolingRequirement,
-    after: Option<&str>,
-    limit: usize,
-) -> Result<Vec<String>, String> {
-    let connection = Connection::open(index)
-        .map_err(|error| format!("open index {}: {error}", index.display()))?;
-    ensure_cache_table(&connection)?;
-    let mut statement = connection
-        .prepare(
-            "SELECT s.air_sha256 FROM sources s JOIN triage_analysis t USING (air_sha256) \
-             WHERE t.analyzer_abi=?1 AND (?2 IS NULL OR s.air_sha256>?2) AND EXISTS (\
-               SELECT 1 FROM json_each(t.result_json, '$.tooling_requirements') r \
-               WHERE r.value=?3\
-             ) ORDER BY s.air_sha256 LIMIT ?4",
-        )
-        .map_err(|error| format!("prepare cached requirement query: {error}"))?;
-    let hashes = statement
-        .query_map(
-            params![ANALYZER_ABI, after, requirement.as_str(), limit as i64],
-            |row| row.get::<_, String>(0),
-        )
-        .map_err(|error| format!("query cached requirement {requirement}: {error}"))?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("read cached requirement {requirement}: {error}"))?;
-    Ok(hashes)
-}
-
 /// Select a supported structural family for focused regression auditing.
 ///
 /// Audit targets are deliberately independent of [`ToolingRequirement`]: gaining support must not
@@ -1149,45 +1108,6 @@ entry:
 "#,
         );
         assert!(classify(&row).unwrap().tooling_requirements.is_empty());
-    }
-
-    #[test]
-    fn cached_requirement_selection_never_reads_source_bodies() {
-        let scratch = ScratchDir::new("triage-requirement-selection").unwrap();
-        let index = scratch.path().join("index.sqlite");
-        let connection = Connection::open(&index).unwrap();
-        connection
-            .execute_batch(
-                "CREATE TABLE sources (air_sha256 TEXT PRIMARY KEY, stage TEXT NOT NULL);\n\
-                 CREATE TABLE triage_analysis (\n\
-                   air_sha256 TEXT PRIMARY KEY,\n\
-                   analyzer_abi TEXT NOT NULL,\n\
-                   result_json TEXT NOT NULL\n\
-                 );\n\
-                 INSERT INTO sources VALUES ('a', 'Kernel'), ('b', 'Kernel');",
-            )
-            .unwrap();
-        let mut matching = classify(&source(
-            "define void @main() { ret void }\n!0 = !{i32 0, !\"air.visible_function_table\"}",
-        ))
-        .unwrap();
-        matching.tooling_requirements = vec![ToolingRequirement::IndirectCommandBuffer];
-        let unrelated = classify(&source("define void @main() { ret void }")).unwrap();
-        drop(connection);
-        write_cached(&index, [("a", &matching), ("b", &unrelated)]).unwrap();
-        assert_eq!(
-            select_cached_requirement(&index, ToolingRequirement::IndirectCommandBuffer, 200)
-                .unwrap(),
-            ["a"]
-        );
-        assert!(select_cached_requirement_after(
-            &index,
-            ToolingRequirement::IndirectCommandBuffer,
-            Some("a"),
-            200,
-        )
-        .unwrap()
-        .is_empty());
     }
 
     #[test]

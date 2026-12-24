@@ -20,9 +20,8 @@
 use std::collections::BTreeMap;
 
 use super::engine_pointer_memory::{assemble, kernel};
-use super::engine_word_phases::{bounds_word, identity_profiles, slot_word, ZERO_UNMAPPED};
+use super::engine_word_phases::{bounds_word, identity_profiles, slot_word};
 use crate::lower::dispatch::region_bytes;
-use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{compile_kept, le_bytes, link_and_validate};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
@@ -74,32 +73,24 @@ fn runs(bc: &[u8], name: &str, threads: u32, slots: &[Slot]) -> Vec<(String, Vec
             "{stem} {name}: every slot is reached at its device address"
         );
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem} {name}: L3: {e}"));
-        let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
         let mut read = Vec::new();
-        for f in &plan.push.fields {
-            let PushLoc::Push { offset } = f.loc else {
-                panic!("{stem} {name}: {f:?} spilled");
-            };
-            let o = offset as usize;
-            match f.field {
-                PushField::SlotGuestBase(s) => {
-                    let slot = &slots[s.index as usize];
-                    push[o..o + 8].copy_from_slice(&slot_word(slot.at()).to_le_bytes());
-                    read.push(s.index);
-                }
-                PushField::SlotBounds(s) => {
-                    let slot = &slots[s.index as usize];
-                    push[o..o + 8].copy_from_slice(&bounds_word(slot.bytes.len(), slot.bind));
-                }
-                PushField::ZeroAddress => {
-                    push[o..o + 8].copy_from_slice(&ZERO_UNMAPPED.to_le_bytes())
-                }
-                PushField::DispatchRegion => push[o..o + 32].copy_from_slice(
-                    &region_bytes([0; 3], [threads, 1, 1], [threads, 1, 1]).expect("packs"),
-                ),
-                _ => panic!("{stem} {name}: unexpected push field {f:?}"),
+        let push = super::identity_harness::push_block(&plan, |field| match field {
+            PushField::SlotGuestBase(s) => {
+                let slot = &slots[s.index as usize];
+                read.push(s.index);
+                Some(slot_word(slot.at()).to_le_bytes().to_vec())
             }
-        }
+            PushField::SlotBounds(s) => {
+                let slot = &slots[s.index as usize];
+                Some(bounds_word(slot.bytes.len(), slot.bind).to_vec())
+            }
+            PushField::DispatchRegion => Some(
+                region_bytes([0; 3], [threads, 1, 1], [threads, 1, 1])
+                    .expect("packs")
+                    .to_vec(),
+            ),
+            _ => None,
+        });
         read.sort();
         assert_eq!(
             read,

@@ -23,11 +23,10 @@ use crate::error::{Error, Feature, LowerFamily, Needs};
 use crate::library::FunctionArtifact;
 use crate::lower::select::Plan;
 use crate::metal::PixelFormat;
-use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
     compile, engine_dir, le_words, link_and_validate, llvm_assemble_text, metal_assemble, moltenvk,
-    moltenvk_msl_compile, skip_missing, spirv_insts, try_llvm_assemble, typed_module, uses,
+    moltenvk_msl_compile, skip_missing, spirv_insts, try_llvm_assemble, typed_module, uses, HEADER,
 };
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
@@ -177,15 +176,7 @@ fn fl(x: f32) -> u32 {
 fn resources(plan: &Plan, init: &[Vec<u8>]) -> Resources {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([1, 1, 1]));
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        match (f.field, f.loc) {
-            (PushField::SlotBindOffset(_) | PushField::DispatchRegion, PushLoc::Push { .. }) => {}
-            // Filled for the images placed (`identity_harness::bind`).
-            (field, _) if identity_harness::fills(field) => {}
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
+    let push = super::identity_harness::push_block(plan, super::identity_harness::no_region);
     let buffers: Vec<Buffer> = init
         .iter()
         .enumerate()

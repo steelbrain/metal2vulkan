@@ -18,11 +18,10 @@ use crate::device::Device;
 use crate::error::{Error, Feature};
 use crate::lower::access::local::Home;
 use crate::lower::select::{LowerInputs, Plan};
-use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
     compile, compile_with, description, link_and_validate, llvm_assemble_text, typed_module,
-    typed_module_with,
+    typed_module_with, HEADER,
 };
 use crate::spirv::interp::{run, Buffer, Config, InterpError, Order, Resources};
 use crate::spirv::ir::{ConstKind, Constant, GlobalKind, StorageClass, TypedModule};
@@ -163,20 +162,7 @@ fn resources(plan: &Plan, words: usize, spec: &[(SpecKey, u64)]) -> Resources {
     s.extend(spec.iter().copied());
     // Zero push bytes: the output is bound at its start, and the dispatch is one region at the
     // grid's origin.
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        assert!(
-            super::identity_harness::fills(f.field)
-                || matches!(
-                    (f.field, f.loc),
-                    (
-                        PushField::SlotBindOffset(_) | PushField::DispatchRegion,
-                        PushLoc::Push { .. }
-                    )
-                ),
-            "unexpected push field {f:?}"
-        );
-    }
+    let push = super::identity_harness::push_block(plan, super::identity_harness::no_region);
     super::identity_harness::bind_plan(
         plan,
         Resources {

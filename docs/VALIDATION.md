@@ -488,13 +488,13 @@ move the runtime's pairing of its GPU clock with the host's; each leg's line in 
 crossed ones (`TWO_QUEUE_CROSSED`). A parked gauge's change between `@100` and `@200` is named on
 the leg's line and fails no leg; its `@drop` still fails.
 
-The harness's first-use records (`harness-new/<set>/first_use_*`: how many of the runtime's first
+The harness's first-use records (`harness-new/authored/first_use_*`: how many of the runtime's first
 pipeline uses waited, and for how long) depend on the driver's shader cache, which outlives a run.
 The harness times the runtime's rows in one process, `harness --runtime new`, with a fresh empty
 cache directory (`MESA_SHADER_CACHE_DIR` for Mesa, `__GL_SHADER_DISK_CACHE_PATH` for NVIDIA), and a
 fresh empty store for the runtime's own pipelines (the harness's `--store`), so its first uses and
 its `create_state` row are cold. The count (`first_use_waits`) is held equal to the base's
-(`EQUAL_METRICS`): 10 in each process of the authored set on all 8 cards. No rule reads the times
+(`EQUAL_METRICS`): 10 in each process on all 8 cards. No rule reads the times
 (`first_use_wait_total`, `first_use_wait_longest`): each wait is a driver compile on the encoding
 thread against the cold cache, and two processes of one commit on one card read 25,841 and 16,975 us
 in all (the Radeon 780M).
@@ -643,7 +643,7 @@ worker under the 20-second and 500-MiB ceilings, resumable in bounded batches (`
 | `specialization --profile P...` | Rows translated under planned function-constant value sets and the pipeline inputs their AIR states, not only with none |
 | `authored-compile [--bless \| --bless-additions \| --case ID]` | Every committed authored case compiled, with the requests its executor builds, as the runtime compiles them (a kernel for its dispatch's threadgroup size under its stage-input descriptor, as the module the runtime runs for the case's own dispatch: where it does not observe its threadgroup partition, its partial-threadgroups variant, the one module the runtime makes and runs for it; where it does, its plain module for a whole grid and that variant for a `dispatchThreads` grid that is not a whole number of threadgroups; under the inputs the runtime's state lowers it under: its constant-space arguments through uniform buffers on a profile that binds them so, its stage-input descriptor narrowed to the attributes it reads, and none of the inputs a dispatch's bindings add; a draw with no variant), on each profile of `corpus/authored-compile.tsv`; each kernel case also compiles its partial-threadgroups variant, which the runtime makes with every kernel's state (for a kernel that observes its partition, on emulated simdgroups where the case's threadgroup ends in a partial simdgroup of the variant; for one that does not, or a case whose own grid is ragged, its case row's module compiled again), recorded on a row of its own (`<case_id>/partial_threadgroups`). It fails on any changed cell. It also checks the case checker's layoutless trace against the translator: a case whose entry reads a handle out of a buffer that binds no argument buffer, which the checker did not raise for `layoutless_buffer_handle`, fails as an under-raise (`class=under_raise`, its key the cause) where the translator refuses a row of it as a pointer cell or for an argument-buffer cause other than `HeapFeatures`; a case the checker refuses for that requirement alone keeps the refusal as its cell, and its own row is probed on each profile in order up to the first refusal: one that compiles on every profile is reported as an over-raise (`authored-compile-over-raise`, `over_raises`), never failing the run. The check sees only the committed authored cases: a corpus row no case authors is never compiled here, so neither direction is checked for it. The table is re-blessed on `development` |
 | `bitcode-reader` | The bitcode reader's decode compared with `llvm-dis`, and the intrinsic census |
-| focused audits (`rasterization-rate-maps`, `sample-rate`, `ulong-textures`, `layoutless-buffer-handles`, `fragment-varyings`, `linked-functions`, `tile-functions`, `mesh-draws`, `barriers`) | One structural family, selected by current facts, translated in batches |
+| focused audits (`indirect-commands`, `rasterization-rate-maps`, `sample-rate`, `ulong-textures`, `layoutless-buffer-handles`, `fragment-varyings`, `linked-functions`, `tile-functions`, `mesh-draws`, `barriers`) | One structural family, its rows selected by their cached facts and classified again from their sources, with each row's shape and requirements; a row no longer of the family fails it (`--audit translation --hash-file` translates the rows it prints) |
 
 The translation, specialization and authored-compile audits, and `corpus-pipeline`, compile for a
 committed profile as the runtime's device describes it (`engine::runtime_description`): read at

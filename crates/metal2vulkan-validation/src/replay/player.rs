@@ -11,7 +11,6 @@ use super::covers::{self, Covers, SlotStage};
 use super::dumps::{self, Part};
 use super::heaps::{placement_heap, placement_offset, places_texture, relay, Layout, Placements};
 use super::managed::ManagedRefusal;
-use super::pixels::Shape;
 use super::prepass::{Ahead, Prepass};
 use super::stream::{Call, StreamError, StreamReader};
 use super::value::{Hash, Value};
@@ -470,6 +469,14 @@ impl From<StreamError> for PlayError {
     fn from(error: StreamError) -> Self {
         PlayError::Stream(error)
     }
+}
+
+/// What a play knows of a texture it read: its `MTLPixelFormat`'s raw value and its size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shape {
+    pub pixel_format: u64,
+    pub width: u64,
+    pub height: u64,
 }
 
 /// A present's shown texture whose bytes the player kept (`Player::keeping_presents`): the
@@ -1384,7 +1391,7 @@ impl<'b, B: Backend> Player<'b, B> {
     /// The player that, at the `m2v.present` of each frame in `frames` (counted from 0 as
     /// `Report::frames` counts them), checks the texture the present shows as an `m2v.check` of
     /// it with no recorded checksum would: a `Check` of that frame, so two plays' pictures there
-    /// compare by digest (`compare_plays`). The readback is the player's own work, out of every
+    /// compare by digest. The readback is the player's own work, out of every
     /// count, and its time is the frame's `read`: a play timed for a verdict checks no present.
     pub fn checking_presents(mut self, frames: impl IntoIterator<Item = u64>) -> Self {
         self.checked_presents = frames.into_iter().collect();
@@ -1393,7 +1400,7 @@ impl<'b, B: Backend> Player<'b, B> {
 
     /// The player that, at each present it checks (`checking_presents`), also writes the shown
     /// texture's bytes to `frame-F.bytes` in `dir` and reports its shape (`Report::shown`), so
-    /// two plays' pictures that differ there can be read texel by texel (`shown_differences`).
+    /// two plays' pictures that differ there can be read texel by texel.
     /// The bytes are the program's picture: they stay where the play ran.
     pub fn keeping_presents(mut self, dir: PathBuf) -> Self {
         self.presents_dir = Some(dir);

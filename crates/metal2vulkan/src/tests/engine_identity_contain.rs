@@ -22,7 +22,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::engine_word_phases::{identity_profiles, slot_word};
 use crate::lower::dispatch::region_bytes;
-use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{buffer_ref, compile_kept, link_and_validate, llvm_assemble_text};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
@@ -273,14 +272,7 @@ fn a_function_that_only_stores_a_pointer_is_pushed_no_zero_range() {
   %q = getelementptr inbounds i64, ptr addrspace(1) %dst, i64 %z\n\
   store ptr addrspace(1) %p, ptr addrspace(1) %q, align 8\n\
   ret void\n";
-    let bc = match llvm_assemble_text(&format!("{head}{body}{tail}")) {
-        Ok(bc) => bc,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(e) => panic!("a stored pointer: {e:?}"),
-    };
+    let bc = llvm_assemble_text(&format!("{head}{body}{tail}"));
     let profiles = identity_profiles();
     assert!(!profiles.is_empty());
     for (stem, p) in &profiles {
@@ -289,8 +281,8 @@ fn a_function_that_only_stores_a_pointer_is_pushed_no_zero_range() {
         link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
         let fields: BTreeSet<PushField> = plan.push.fields.iter().map(|f| f.field).collect();
         let pushed = [
-            PushField::SlotGuestBase(slot(0)),
-            PushField::SlotBounds(slot(1)),
+            PushField::SlotGuestBase(buffer_ref(0)),
+            PushField::SlotBounds(buffer_ref(1)),
             PushField::ZeroAddress,
         ];
         assert_eq!(
@@ -369,30 +361,23 @@ fn dispatch(k: u32, bounds: [(u32, u32); 2], (data_at, out_at): (u64, u64)) -> (
         .find(|(stem, _)| stem == "lavapipe")
         .expect("lavapipe");
     let (_, plan, module) = compile_kept(&bc, "contain", &p).unwrap_or_else(|e| panic!("{e}"));
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        let PushLoc::Push { offset } = f.loc else {
-            panic!("{stem}: {f:?} spilled");
-        };
-        let o = offset as usize;
-        match f.field {
-            PushField::SlotGuestBase(s) => {
-                let at = [data_at, out_at, K][s.index as usize];
-                push[o..o + 8].copy_from_slice(&slot_word(at).to_le_bytes());
-            }
-            PushField::SlotBounds(s) => {
-                let (before, length) = bounds[s.index as usize];
-                push[o..o + 4].copy_from_slice(&before.to_le_bytes());
-                push[o + 4..o + 8].copy_from_slice(&length.to_le_bytes());
-            }
-            PushField::ZeroAddress => push[o..o + 8].copy_from_slice(&ZERO.to_le_bytes()),
-            PushField::DispatchRegion => {
-                let region = region_bytes([0; 3], [THREADS, 1, 1], [THREADS, 1, 1]).expect("packs");
-                push[o..o + 32].copy_from_slice(&region);
-            }
-            _ => panic!("{stem}: unexpected push field {f:?}"),
+    let push = super::identity_harness::push_block(&plan, |field| match field {
+        PushField::ZeroAddress => Some(ZERO.to_le_bytes().to_vec()),
+        PushField::SlotGuestBase(s) => {
+            let at = [data_at, out_at, K][s.index as usize];
+            Some(slot_word(at).to_le_bytes().to_vec())
         }
-    }
+        PushField::SlotBounds(s) => {
+            let (before, length) = bounds[s.index as usize];
+            Some([before.to_le_bytes(), length.to_le_bytes()].concat())
+        }
+        PushField::DispatchRegion => Some(
+            region_bytes([0; 3], [THREADS, 1, 1], [THREADS, 1, 1])
+                .expect("packs")
+                .to_vec(),
+        ),
+        _ => None,
+    });
     // `data`'s words; at `DATA + 32` (the cases before the bind offset) the 32 bytes below the
     // slot's address are `data` too.
     let data: Vec<u8> = (0..DATA_WORDS as u32)

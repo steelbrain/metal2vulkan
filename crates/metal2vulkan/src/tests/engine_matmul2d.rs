@@ -47,9 +47,8 @@ use crate::library::{FunctionArtifact, FunctionConstantValue, FunctionConstantVa
 use crate::lower::select::Plan;
 use crate::metal::DataType;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
-use crate::pipeline::interface::PushLoc;
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile_kept_specialized, engine_dir, engine_fixture, le_words, link_and_validate,
     llvm_assemble_text, meter, profile,
@@ -297,17 +296,7 @@ impl Kernel {
 fn resources(plan: &Plan, threads: u32, init: &[Vec<u8>]) -> Resources {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([threads, 1, 1]));
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        assert!(
-            matches!(f.loc, PushLoc::Push { .. })
-                && (matches!(
-                    f.field,
-                    PushField::SlotBindOffset(_) | PushField::DispatchRegion
-                ) || super::identity_harness::fills(f.field)),
-            "unexpected push field {f:?}"
-        );
-    }
+    let push = super::identity_harness::push_block(plan, super::identity_harness::no_region);
     let buffers = init
         .iter()
         .zip(0u32..)
@@ -601,9 +590,6 @@ fn fused_sums_of(
         engine_fixture(fixture)
     } else {
         respelled(fixture, mode.respellings())
-    };
-    let Some(bc) = bc else {
-        return;
     };
     let mut rng = Rng(0xf1_0a7);
     for (v, &(format, tr)) in variants.iter().enumerate() {

@@ -21,11 +21,10 @@ use crate::lower::dispatch::LocalSizeForm;
 use crate::lower::select::Plan;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
     compile, compile_kept, description, engine_dir, engine_fixture, link_and_validate,
-    llvm_assemble_text, moltenvk, profile, spirv_insts, typed_module, wave64,
+    llvm_assemble_text, moltenvk, profile, spirv_insts, typed_module, wave64, HEADER,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
@@ -37,16 +36,7 @@ fn run_all(plan: &Plan, m: &TypedModule, local: [u32; 3], lanes: SubgroupSize) -
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants(local));
     let n: u32 = local.iter().product();
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        assert!(matches!(f.loc, PushLoc::Push { .. }), "{f:?}");
-        // A zero residual: buffer 0 is bound at its start.
-        assert!(
-            super::identity_harness::fills(f.field)
-                || matches!(f.field, PushField::SlotBindOffset(_)),
-            "unexpected push field {f:?}"
-        );
-    }
+    let push = super::identity_harness::push_block(plan, |_| None);
     let res = Resources {
         buffers: vec![Buffer {
             slot: Some(ResourceSlot {
@@ -982,7 +972,7 @@ fn simd_sums_and_scans_emit_no_subgroup_arithmetic() {
         link_and_validate(&a, p).unwrap_or_else(|e| panic!("{kernel}: L3: {e}"));
         let words = &a.module.words;
         let mut ops = BTreeMap::new();
-        for inst in spirv_insts(&words) {
+        for inst in spirv_insts(words) {
             let op = inst[0] & 0xFFFF;
             if (333..=366).contains(&op) {
                 *ops.entry(op).or_insert(0) += 1;

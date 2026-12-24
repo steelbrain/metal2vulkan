@@ -42,9 +42,8 @@ use crate::device::profile::DeviceProfile;
 use crate::lower::select::{LowerInputs, Plan};
 use crate::metal::format::storage_image_choice;
 use crate::metal::PixelFormat;
-use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
-use crate::pipeline::testing::{compile_with, llvm_assemble_text, typed_module_with};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
+use crate::pipeline::testing::{compile_with, llvm_assemble_text, typed_module_with, HEADER};
 use crate::spirv::interp::{run, run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::committed_profiles;
@@ -126,15 +125,7 @@ fn slot(kind: ResourceKind, index: u32) -> ResourceSlot {
 fn resources(plan: &Plan, ids: &BTreeMap<SlotRef, u64>) -> Resources {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([LOCAL, 1, 1]));
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        match (f.field, f.loc) {
-            (PushField::SlotBindOffset(_) | PushField::DispatchRegion, PushLoc::Push { .. }) => {}
-            // Filled for the images placed (`identity_harness::bind`).
-            (field, _) if identity_harness::fills(field) => {}
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
+    let push = super::identity_harness::push_block(plan, super::identity_harness::no_region);
     let src: Vec<u8> = (0..N).flat_map(|h| (h as u16).to_le_bytes()).collect();
     let buffer = |index: u32, bytes: Vec<u8>| Buffer {
         slot: Some(slot(ResourceKind::Buffer, index)),
@@ -498,14 +489,7 @@ fn our_moves() -> Vec<OurMove> {
 fn move_resources(plan: &Plan, threads: u32) -> Resources {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([MOVE_LOCAL, 1, 1]));
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        match (f.field, f.loc) {
-            (PushField::SlotBindOffset(_) | PushField::DispatchRegion, PushLoc::Push { .. }) => {}
-            (field, _) if super::identity_harness::fills(field) => {}
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
+    let push = super::identity_harness::push_block(plan, super::identity_harness::no_region);
     let patterns: Vec<u8> = all_ones_exponent()
         .iter()
         .flat_map(|h| h.to_le_bytes())

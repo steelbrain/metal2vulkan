@@ -21,11 +21,10 @@ use std::collections::BTreeMap;
 use crate::error::{Error, Feature, LowerFamily, Needs};
 use crate::lower::select::Plan;
 use crate::metal::PixelFormat;
-use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, compile_given_storage_format, kernel_meta, le_words, link_and_validate,
-    llvm_assemble_text, profile, typed_module,
+    llvm_assemble_text, profile, typed_module, HEADER,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
@@ -56,18 +55,7 @@ fn kernel(name: &str, buffers: u32, types: &str, body: &str) -> String {
 fn resources(plan: &Plan, bufs: &[Vec<u32>]) -> Resources {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([THREADS, 1, 1]));
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        match (f.field, f.loc) {
-            (PushField::SlotBindOffset(_), PushLoc::Push { offset }) => {
-                push[offset as usize..offset as usize + 4].fill(0)
-            }
-            // Each buffer's address, nonzero so it never compares equal to null, and its length
-            // ([`run_both`] binds them).
-            (other, _) if super::identity_harness::fills(other) => {}
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
+    let push = super::identity_harness::push_block(plan, |_| None);
     let buffers: Vec<Buffer> = bufs
         .iter()
         .enumerate()

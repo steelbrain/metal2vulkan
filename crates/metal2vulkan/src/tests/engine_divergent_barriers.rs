@@ -16,8 +16,6 @@
 //! predicated. An invocation that leaves a predicated loop before the others keeps the value it
 //! reads after the loop: the walk runs the loop's later trips for it too, so `spirv::carry` ends
 //! no value at their tops. No GPU is used.
-//!
-//! `llvm-as` assembles the kernels; a missing tool skips visibly.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,11 +24,10 @@ use metal2vulkan_devtools::loop_kernels;
 use crate::device::subgroup::Tier;
 use crate::lower::select::{LowerInputs, Plan};
 use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, compile_with, engine_dir, link_and_validate, llvm_assemble, profile, typed_module,
-    typed_module_with, AssembleError, Scratch,
+    compile, compile_with, engine_dir, le_bytes, le_words, link_and_validate, llvm_assemble,
+    profile, typed_module, typed_module_with, Scratch,
 };
 use crate::spirv::interp::{run, BarrierRule, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
@@ -51,27 +48,16 @@ const PROFILES: [&str; 6] = [
 /// The poison every output word starts as.
 const POISON: u32 = 0xABAB_ABAB;
 
-fn assemble_file(path: &std::path::Path, what: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(path) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {what}: {why}"),
-    }
-}
-
 /// `body` (the kernel `name`'s definition, parameters `%limits`, `%out`, `%t`) in a module with
 /// the threadgroup arrays `@a` and `@b`, the barrier and simd declarations, and the kernel's AIR
 /// metadata (`loop_kernels::module`), assembled.
-pub(super) fn kernel(name: &str, body: &str) -> Option<Vec<u8>> {
+pub(super) fn kernel(name: &str, body: &str) -> Vec<u8> {
     let text = loop_kernels::module(name, body);
     let scratch = Scratch::new(&format!("m2v-divergent-barriers-{name}"));
     let dir = scratch.path();
     let path = dir.join("kernel.ll");
     std::fs::write(&path, text).expect("write");
-    assemble_file(&path, name)
+    llvm_assemble(&path)
 }
 
 /// `if (t < limits[0]) { a[t] = 3t + 1; barrier; out[t] = a[(t + 1) % limits[0]]; } else
@@ -426,35 +412,12 @@ fn cases(kernel: &str, tier: Tier) -> Vec<Case> {
     out
 }
 
-fn bytes(w: &[u32]) -> Vec<u8> {
-    w.iter().flat_map(|x| x.to_le_bytes()).collect()
-}
-
-fn words(b: &[u8]) -> Vec<u32> {
-    b.as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
-}
-
 /// The output words after one workgroup of `c.n` threads ran `m` (planned as `plan`) with
 /// `lanes`-wide subgroups under Vulkan's barrier rule, identical in both scheduling orders.
 pub(super) fn run_case(plan: &Plan, m: &TypedModule, c: Case, lanes: SubgroupSize) -> Vec<u32> {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([c.n, 1, 1]));
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        assert!(matches!(f.loc, PushLoc::Push { .. }), "{f:?}");
-        assert!(
-            super::identity_harness::fills(f.field)
-                || matches!(
-                    f.field,
-                    PushField::SlotBindOffset(_) | PushField::DispatchRegion
-                ),
-            "unexpected push field {f:?}"
-        );
-    }
+    let push = super::identity_harness::push_block(plan, super::identity_harness::no_region);
     let slot = |index| {
         Some(ResourceSlot {
             stage: Stage::Kernel,
@@ -467,12 +430,12 @@ pub(super) fn run_case(plan: &Plan, m: &TypedModule, c: Case, lanes: SubgroupSiz
             Buffer {
                 slot: slot(0),
                 address: None,
-                bytes: bytes(&c.limits),
+                bytes: le_bytes(&c.limits),
             },
             Buffer {
                 slot: slot(1),
                 address: None,
-                bytes: bytes(&vec![POISON; c.n as usize]),
+                bytes: le_bytes(&vec![POISON; c.n as usize]),
             },
         ],
         push,
@@ -492,7 +455,7 @@ pub(super) fn run_case(plan: &Plan, m: &TypedModule, c: Case, lanes: SubgroupSiz
         outs.push(o.buffers);
     }
     assert_eq!(outs[0], outs[1], "{c:?} {lanes:?}: order independent");
-    words(&outs[0][1])
+    le_words(&outs[0][1])
 }
 
 /// Compile `kernel` on `stem`, validate it, check its barriers against the module's own
@@ -552,7 +515,7 @@ fn divergent_barriers_run_predicated_on_every_profile() {
         ("simd_then_if_barrier_k", SIMD_THEN_IF_BARRIER),
     ];
     for (name, body) in kernels {
-        let Some(bc) = kernel(name, body) else { return };
+        let bc = kernel(name, body);
         for stem in PROFILES {
             check(stem, &bc, name, true);
         }
@@ -564,9 +527,7 @@ fn divergent_barriers_run_predicated_on_every_profile() {
 /// each with its simdgroups emulated, as a threadgroup that ends in a partial simdgroup runs.
 #[test]
 fn a_branch_behind_a_shared_guard_reads_its_blocks_simd_result() {
-    let Some(bc) = kernel("simd_result_branches_k", SIMD_RESULT_BRANCHES) else {
-        return;
-    };
+    let bc = kernel("simd_result_branches_k", SIMD_RESULT_BRANCHES);
     let mut emulated = LowerInputs::new();
     emulated.emulated_simdgroups = true;
     for stem in PROFILES {
@@ -580,9 +541,7 @@ fn a_branch_behind_a_shared_guard_reads_its_blocks_simd_result() {
 /// many blocks and branches it is: one before the first barrier, one between the two, one after.
 #[test]
 fn the_blocks_between_two_barriers_share_one_guard() {
-    let Some(bc) = kernel("blocks_between_k", BLOCKS_BETWEEN) else {
-        return;
-    };
+    let bc = kernel("blocks_between_k", BLOCKS_BETWEEN);
     for stem in PROFILES {
         let p = profile(stem).expect("profile");
         let a = compile(&bc, "blocks_between_k", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
@@ -607,9 +566,7 @@ fn the_blocks_between_two_barriers_share_one_guard() {
 /// after the loop: no store at a later trip's top, which it runs not live, ends that value.
 #[test]
 fn a_thread_that_leaves_a_vote_loop_early_keeps_its_last_trips_value() {
-    let Some(bc) = kernel("loop_leaver_k", loop_kernels::LOOP_LEAVER) else {
-        return;
-    };
+    let bc = kernel("loop_leaver_k", loop_kernels::LOOP_LEAVER);
     for stem in PROFILES {
         check(stem, &bc, "loop_leaver_k", true);
     }
@@ -618,12 +575,7 @@ fn a_thread_that_leaves_a_vote_loop_early_keeps_its_last_trips_value() {
 /// The owned fixture: threads returning before the first and between the two barriers.
 #[test]
 fn early_returns_before_barriers_run_predicated_on_every_profile() {
-    let Some(bc) = assemble_file(
-        &engine_dir().join("a3_early_return_barrier.ll"),
-        "a3_early_return_barrier",
-    ) else {
-        return;
-    };
+    let bc = llvm_assemble(&engine_dir().join("a3_early_return_barrier.ll"));
     for stem in PROFILES {
         check(stem, &bc, "a3_early_return_barrier", true);
     }
@@ -633,9 +585,7 @@ fn early_returns_before_barriers_run_predicated_on_every_profile() {
 /// vote word, no fact.
 #[test]
 fn uniform_barriers_are_not_predicated() {
-    let Some(bc) = kernel("uniform_barriers_k", UNIFORM_BARRIERS) else {
-        return;
-    };
+    let bc = kernel("uniform_barriers_k", UNIFORM_BARRIERS);
     for stem in PROFILES {
         check(stem, &bc, "uniform_barriers_k", false);
         let p = profile(stem).expect("profile");
@@ -657,7 +607,7 @@ fn only_a_barrier_in_a_loop_takes_the_vote_word() {
         ("loop_barrier_k", LOOP_BARRIER, true),
         ("continue_barrier_k", CONTINUE_BARRIER, true),
     ] {
-        let Some(bc) = kernel(name, body) else { return };
+        let bc = kernel(name, body);
         for stem in PROFILES {
             let p = profile(stem).expect("profile");
             let (plan, _) = typed_module(&bc, name, &p).expect("plan");

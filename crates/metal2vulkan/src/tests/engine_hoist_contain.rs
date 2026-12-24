@@ -42,7 +42,6 @@ use super::engine_identity_contain::accesses;
 use super::engine_word_phases::{bound_identity_profiles, identity_profiles, slot_word};
 use crate::lower::dispatch::region_bytes;
 use crate::lower::select::LowerInputs;
-use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
     buffer_ref, compile_kept, compile_kept_with, link_and_validate, llvm_assemble_text,
@@ -272,7 +271,7 @@ enum Extra {
 /// One dispatch on lavapipe's address form with `flag`'s word `flag` and `extra` bound as
 /// `extra`: `out`'s words, or the trap the interpreter caught.
 fn dispatch(bc: &[u8], flag: u32, extra: Extra) -> Result<Vec<u32>, String> {
-    let (stem, p) = identity_profiles()
+    let (_, p) = identity_profiles()
         .into_iter()
         .find(|(stem, _)| stem == "lavapipe")
         .expect("lavapipe");
@@ -291,30 +290,23 @@ fn dispatch(bc: &[u8], flag: u32, extra: Extra) -> Result<Vec<u32>, String> {
         _ => extra_bytes.len() as u32,
     };
     let out_bytes = 4 * THREADS;
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        let PushLoc::Push { offset } = f.loc else {
-            panic!("{stem}: {f:?} spilled");
-        };
-        let o = offset as usize;
-        match f.field {
-            PushField::SlotGuestBase(s) => {
-                let at = [FLAG, extra_at, OUT][s.index as usize];
-                push[o..o + 8].copy_from_slice(&slot_word(at).to_le_bytes());
-            }
-            PushField::SlotBounds(s) => {
-                let length = [4, extra_len, out_bytes][s.index as usize];
-                push[o..o + 4].copy_from_slice(&0u32.to_le_bytes());
-                push[o + 4..o + 8].copy_from_slice(&length.to_le_bytes());
-            }
-            PushField::ZeroAddress => push[o..o + 8].copy_from_slice(&ZERO.to_le_bytes()),
-            PushField::DispatchRegion => {
-                let region = region_bytes([0; 3], [THREADS, 1, 1], [THREADS, 1, 1]).expect("packs");
-                push[o..o + 32].copy_from_slice(&region);
-            }
-            _ => panic!("{stem}: unexpected push field {f:?}"),
+    let push = super::identity_harness::push_block(&plan, |field| match field {
+        PushField::ZeroAddress => Some(ZERO.to_le_bytes().to_vec()),
+        PushField::SlotGuestBase(s) => {
+            let at = [FLAG, extra_at, OUT][s.index as usize];
+            Some(slot_word(at).to_le_bytes().to_vec())
         }
-    }
+        PushField::SlotBounds(s) => {
+            let length = [4, extra_len, out_bytes][s.index as usize];
+            Some([0u32.to_le_bytes(), length.to_le_bytes()].concat())
+        }
+        PushField::DispatchRegion => Some(
+            region_bytes([0; 3], [THREADS, 1, 1], [THREADS, 1, 1])
+                .expect("packs")
+                .to_vec(),
+        ),
+        _ => None,
+    });
     let buffer = |address: u64, bytes: Vec<u8>| Buffer {
         slot: None,
         address: Some(address),
@@ -464,7 +456,7 @@ const W_AT: u64 = 0x4_0000_0000;
 /// One dispatch of `wide` kernel `bc` (`k` of `bytes` bytes) on lavapipe's address form, with
 /// `src`'s flag `flag` and `k` bound as `k`: `out`'s words, or the trap the interpreter caught.
 fn dispatch_wide(bc: &[u8], bytes: usize, flag: u32, k: K) -> Result<Vec<u32>, String> {
-    let (stem, p) = identity_profiles()
+    let (_, p) = identity_profiles()
         .into_iter()
         .find(|(stem, _)| stem == "lavapipe")
         .expect("lavapipe");
@@ -483,30 +475,23 @@ fn dispatch_wide(bc: &[u8], bytes: usize, flag: u32, k: K) -> Result<Vec<u32>, S
         _ => k_bytes.len() as u32,
     };
     let out_bytes = 4 * THREADS;
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        let PushLoc::Push { offset } = f.loc else {
-            panic!("{stem}: {f:?} spilled");
-        };
-        let o = offset as usize;
-        match f.field {
-            PushField::SlotGuestBase(s) => {
-                let at = [OUT, k_at, SRC][s.index as usize];
-                push[o..o + 8].copy_from_slice(&slot_word(at).to_le_bytes());
-            }
-            PushField::SlotBounds(s) => {
-                let length = [out_bytes, k_len, 16][s.index as usize];
-                push[o..o + 4].copy_from_slice(&0u32.to_le_bytes());
-                push[o + 4..o + 8].copy_from_slice(&length.to_le_bytes());
-            }
-            PushField::ZeroAddress => push[o..o + 8].copy_from_slice(&ZERO.to_le_bytes()),
-            PushField::DispatchRegion => {
-                let region = region_bytes([0; 3], [THREADS, 1, 1], [THREADS, 1, 1]).expect("packs");
-                push[o..o + 32].copy_from_slice(&region);
-            }
-            _ => panic!("{stem}: unexpected push field {f:?}"),
+    let push = super::identity_harness::push_block(&plan, |field| match field {
+        PushField::ZeroAddress => Some(ZERO.to_le_bytes().to_vec()),
+        PushField::SlotGuestBase(s) => {
+            let at = [OUT, k_at, SRC][s.index as usize];
+            Some(slot_word(at).to_le_bytes().to_vec())
         }
-    }
+        PushField::SlotBounds(s) => {
+            let length = [out_bytes, k_len, 16][s.index as usize];
+            Some([0u32.to_le_bytes(), length.to_le_bytes()].concat())
+        }
+        PushField::DispatchRegion => Some(
+            region_bytes([0; 3], [THREADS, 1, 1], [THREADS, 1, 1])
+                .expect("packs")
+                .to_vec(),
+        ),
+        _ => None,
+    });
     let buffer = |address: u64, bytes: Vec<u8>| Buffer {
         slot: None,
         address: Some(address),

@@ -17,7 +17,7 @@ use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::sym::{
     HandleClass, ImageAccess, ImageDim, ResourceKind, SampledType, StorageFormatClass,
 };
-use crate::pipeline::testing::{compile_kept, link_and_validate, llvm_assemble_text};
+use crate::pipeline::testing::{compile_kept, link_and_validate, llvm_assemble_text, HEADER};
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Resources};
 
 /// A kernel over the `texture2d_array<uint, read_write>` argument buffer 0 holds: `heap_levels`
@@ -187,7 +187,7 @@ fn a_read_write_heap_textures_level_count_is_the_sampled_views_at_its_element() 
                     bytes: bytes.clone(),
                 })
                 .to_vec(),
-            push: push(&plan, &what, [(ARGS, args.len()), (OUT, out.len())]),
+            push: push(&plan, [(ARGS, args.len()), (OUT, out.len())]),
             spec: BTreeMap::from(crate::pipeline::threadgroup_constants([THREADS, 1, 1])),
         };
         let (got, _) = run_with_images(&module, &Config::default(), res, images)

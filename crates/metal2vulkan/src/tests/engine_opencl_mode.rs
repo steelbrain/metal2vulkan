@@ -264,7 +264,7 @@ fn kernel() -> FunctionDescriptor {
 fn function(text: &str, entry: &str) -> FunctionDescriptor {
     let bitcode = metal2vulkan_devtools::llvm_assemble_text(text);
     let lib = Library::from_air(&bitcode).expect("library");
-    FunctionDescriptor::new(lib.function(entry))
+    FunctionDescriptor::new(lib.function(entry).expect("the function"))
 }
 
 /// The compute descriptor of `kernel`, in OpenCL mode where `open_cl_mode`.
@@ -665,9 +665,8 @@ fn an_opencl_mode_kernel_binds_its_1d_images_as_2d_textures() {
 /// consumer's refusal (the runtime's `Gap::OpenClLineTexture`).
 #[test]
 fn an_opencl_mode_kernels_1d_images_read_their_2d_textures_under_the_identity_domains() {
-    use super::engine_word_phases::{bounds_word, identity_profiles, slot_word, ZERO_UNMAPPED};
+    use super::engine_word_phases::{bounds_word, identity_profiles, slot_word};
     use crate::lower::dispatch::region_bytes;
-    use crate::pipeline::interface::PushLoc;
     use crate::pipeline::link::{link, LinkInputs};
     use crate::pipeline::sym::{
         HandleClass, ImageAccess, ImageDim, ImageHandleClass, PushField, ResourceKind, SampledType,
@@ -729,33 +728,24 @@ fn an_opencl_mode_kernels_1d_images_read_their_2d_textures_under_the_identity_do
         ) else {
             panic!("{stem}: the classes' slots");
         };
-        let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-        for f in &plan.push.fields {
-            let PushLoc::Push { offset } = f.loc else {
-                panic!("{stem}: {f:?} spilled");
-            };
-            let o = offset as usize;
-            match f.field {
-                PushField::SlotGuestBase(s) => {
-                    let word = match (s.class, s.index) {
-                        (SlotClass::Texture, 0) => u64::from(A),
-                        (SlotClass::Texture, 1) => u64::from(B),
-                        (SlotClass::Buffer, HIDDEN) => slot_word(OUT),
-                        _ => panic!("{stem}: unexpected slot {s:?}"),
-                    };
-                    push[o..o + 8].copy_from_slice(&word.to_le_bytes());
-                }
-                PushField::SlotBounds(_) => push[o..o + 8].copy_from_slice(&bounds_word(32, 0)),
-                PushField::ZeroAddress => {
-                    push[o..o + 8].copy_from_slice(&ZERO_UNMAPPED.to_le_bytes())
-                }
-                PushField::DispatchRegion => {
-                    let region = region_bytes([0; 3], [1; 3], [1; 3]).expect("packs");
-                    push[o..o + 32].copy_from_slice(&region);
-                }
-                other => panic!("{stem}: unexpected push field {other:?}"),
+        let push = super::identity_harness::push_block(&plan, |field| match field {
+            PushField::SlotGuestBase(s) => {
+                let word = match (s.class, s.index) {
+                    (SlotClass::Texture, 0) => u64::from(A),
+                    (SlotClass::Texture, 1) => u64::from(B),
+                    (SlotClass::Buffer, HIDDEN) => slot_word(OUT),
+                    _ => panic!("{stem}: unexpected slot {s:?}"),
+                };
+                Some(word.to_le_bytes().to_vec())
             }
-        }
+            PushField::SlotBounds(_) => Some(bounds_word(32, 0).to_vec()),
+            PushField::DispatchRegion => Some(
+                region_bytes([0; 3], [1; 3], [1; 3])
+                    .expect("packs")
+                    .to_vec(),
+            ),
+            _ => None,
+        });
         let mut images: Vec<Image> = (0..A)
             .map(|e| Image::new(*plane, [1, 1, 1], 1, 1, 1).at_element(e))
             .collect();

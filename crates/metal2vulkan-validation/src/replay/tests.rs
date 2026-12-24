@@ -2,14 +2,12 @@
 //! is asked (no device). The runtime backend's tests are device tests (`replay::rt_replay`).
 
 use super::addresses::AddressMap;
-use super::compare::{compare_plays, shown_differences};
 use super::covers::SlotStage;
 use super::dumps::{compare_dumps, CommandBufferList, Difference, Part};
 use super::new_runtime::indices::Indices;
 use super::new_runtime::places::Waiting;
 use super::new_runtime::second::merge;
 use super::new_runtime::{gauge_records, judged_records, Ended};
-use super::pixels::{difference, Shape};
 use super::player::{
     Backend, Check, CounterRead, Counters, Counts, End, Gauges, IdDiffers, Made, PlayError, Player,
     ReadCopy, Relaid, Report, Shown, GAUGE_FRAMES, WAIT_COMPLETED,
@@ -191,39 +189,25 @@ fn unknown_kinds_and_versions_are_refused() {
     ));
 }
 
-/// A stream's recording range is its sidecar's where it has one, else the row of the table that
-/// names its first segment's file name and length, else the whole stream; a sidecar that reads as
-/// neither form is an error.
+/// A stream's recording range is its sidecar's where it has one, else the whole stream; a sidecar
+/// that reads as neither form is an error.
 #[test]
-fn a_recording_range_comes_from_the_sidecar_then_the_table() {
+fn a_recording_range_comes_from_the_sidecar() {
     use super::range::{recording_range, sidecar, RangeSource, RecordingRange};
     let dir = ScratchDir::new("replay-range").unwrap();
     let first = dir.path().join("s.0000.m2vr");
-    let mut writer = StreamWriter::new(File::create(&first).unwrap()).unwrap();
-    writer.call("commit", 1, 0, &[], &[]).unwrap();
-    writer.finish().unwrap();
-    let length = std::fs::metadata(&first).unwrap().len();
-    let table = [("x", "s.0000.m2vr", length, RecordingRange::LastFrame(7))];
-    let other = [("x", "s.0000.m2vr", length + 1, RecordingRange::LastFrame(7))];
-    let found = |table: &[super::range::RangeRow]| recording_range(&first, table).unwrap();
-    assert_eq!(
-        found(&table),
-        (RecordingRange::LastFrame(7), RangeSource::Table("x"))
-    );
-    assert_eq!(
-        found(&other),
-        (RecordingRange::Whole, RangeSource::Unstated)
-    );
+    let found = || recording_range(&first).unwrap();
+    assert_eq!(found(), (RecordingRange::Whole, RangeSource::Unstated));
     assert_eq!(sidecar(&first), dir.path().join("s.range"));
     std::fs::write(sidecar(&first), "whole\n").unwrap();
-    assert_eq!(found(&table), (RecordingRange::Whole, RangeSource::Sidecar));
+    assert_eq!(found(), (RecordingRange::Whole, RangeSource::Sidecar));
     std::fs::write(sidecar(&first), "last-frame 3\n").unwrap();
     assert_eq!(
-        found(&table),
+        found(),
         (RecordingRange::LastFrame(3), RangeSource::Sidecar)
     );
     std::fs::write(sidecar(&first), "frames 3\n").unwrap();
-    let why = recording_range(&first, &table).unwrap_err();
+    let why = recording_range(&first).unwrap_err();
     assert!(why.ends_with("is neither last-frame F nor whole"), "{why}");
 }
 
@@ -274,18 +258,16 @@ fn an_unknown_managed_form_plays_as_one_copy_on_no_gpu_unless_asked_on_purpose()
     assert_eq!(cpu, Ok((One, ManagedSource::Setting)));
 }
 
-/// A play ends at the recording range's last frame, or earlier at `--until-frame`; past the range
-/// only where asked, and a whole stream's play ends only where `--until-frame` says.
+/// A play ends at the recording range's last frame, or earlier at `--until-frame`; a whole stream's
+/// play ends only where `--until-frame` says.
 #[test]
-fn a_play_ends_at_the_recording_range_unless_asked_past_it() {
+fn a_play_ends_at_the_recording_range() {
     use super::range::RecordingRange::{LastFrame, Whole};
-    assert_eq!(LastFrame(1128).last_frame(false, None), Some(1128));
-    assert_eq!(LastFrame(1128).last_frame(false, Some(1200)), Some(1128));
-    assert_eq!(LastFrame(1128).last_frame(false, Some(100)), Some(100));
-    assert_eq!(LastFrame(1128).last_frame(true, None), None);
-    assert_eq!(LastFrame(1128).last_frame(true, Some(1200)), Some(1200));
-    assert_eq!(Whole.last_frame(false, None), None);
-    assert_eq!(Whole.last_frame(false, Some(5)), Some(5));
+    assert_eq!(LastFrame(1128).last_frame(None), Some(1128));
+    assert_eq!(LastFrame(1128).last_frame(Some(1200)), Some(1128));
+    assert_eq!(LastFrame(1128).last_frame(Some(100)), Some(100));
+    assert_eq!(Whole.last_frame(None), None);
+    assert_eq!(Whole.last_frame(Some(5)), Some(5));
 }
 
 /// A render pipeline record's tessellation state and call-stack depths: the recorder's pinned
@@ -3137,8 +3119,7 @@ fn a_surface_s_receiver_buffer_is_not_compared() {
 }
 
 /// A listed frame's present checks the texture it shows, at that present, as a check with no
-/// recorded checksum: a check of that frame, which two plays' digests compare by
-/// (`compare_plays`); an unlisted present, and a listed one of nil, read nothing.
+/// recorded checksum: a check of that frame, which two plays' digests compare by; an unlisted present, and a listed one of nil, read nothing.
 #[test]
 fn a_listed_present_checks_the_shown_texture() {
     let build = |w: &mut StreamWriter<File>| {
@@ -3234,74 +3215,6 @@ fn a_kept_present_writes_the_shown_texture_s_bytes_and_each_end_its_time() {
         let time: u64 = time.expect("a time").parse().unwrap();
         assert!(time > 1_700_000_000_000_000_000, "{end}");
     }
-}
-
-/// A picture difference's size: the texels that differ and their share, the largest difference
-/// of each channel in the format's units, in its channels' order, and the box the differing
-/// texels lie in; a packed format reads its channels from its words; with no shape, bytes.
-#[test]
-fn a_picture_difference_is_sized_by_texels_channels_and_box() {
-    // BGRA8Unorm, 3 by 2: texel (1, 0) is 7 redder, texel (2, 1) 2 bluer.
-    let a = vec![0u8; 24];
-    let mut b = a.clone();
-    b[4 + 2] = 7;
-    b[12 + 8] = 2;
-    let bgra = Shape {
-        pixel_format: 80,
-        width: 3,
-        height: 2,
-    };
-    assert_eq!(
-        difference(Some(bgra), &a, &b),
-        "2 of 6 texels of format 80 3x2 differ (33.33%); largest difference per channel B 2, G 0, \
-         R 7, A 0 (levels of 1/255); box x 1..2, y 0..1"
-    );
-    // RGB10A2Unorm, one texel: red from 0 to 1023, alpha from 0 to 3.
-    let packed = Shape {
-        pixel_format: 90,
-        width: 1,
-        height: 1,
-    };
-    let word = (0x3ffu32 | (0x3 << 30)).to_le_bytes();
-    assert_eq!(
-        difference(Some(packed), &[0; 4], &word),
-        "1 of 1 texels of format 90 1x1 differ (100.00%); largest difference per channel R 1023, \
-         G 0, B 0, A 3 (levels of 1/1023, A of 1/3); box x 0..0, y 0..0"
-    );
-    assert_eq!(
-        difference(None, &[1, 2, 3], &[1, 5, 3]),
-        "1 of 3 bytes differ (33.33%); largest difference per channel byte 3 (bytes); box x 1..1, \
-         y 0..0"
-    );
-    assert_eq!(
-        difference(None, &[1], &[1, 2]),
-        "sizes differ: a 1 bytes, b 2 bytes"
-    );
-}
-
-/// The compare sizes a frame's picture difference where both reports name the shown texture they
-/// kept and the frame's digests differ; equal digests print nothing.
-#[test]
-fn two_plays_kept_pictures_that_differ_are_sized() {
-    let dir = ScratchDir::new("replay-shown-differences").unwrap();
-    let (a_kept, b_kept) = (dir.path().join("a"), dir.path().join("b"));
-    for (kept, red) in [(&a_kept, 0u8), (&b_kept, 9)] {
-        std::fs::create_dir_all(kept).unwrap();
-        std::fs::write(kept.join("frame-1.bytes"), [0, 0, red, 255, 0, 0, 0, 255]).unwrap();
-        std::fs::write(kept.join("frame-2.bytes"), [1; 8]).unwrap();
-    }
-    let report = |frame_1: &str| {
-        format!(
-            "shown #4 frame 1 format 80 width 2 height 1\ncheck #4 frame 1 {frame_1} unrecorded\n\
-             shown #4 frame 2 format 80 width 2 height 1\ncheck #4 frame 2 cc unrecorded\n"
-        )
-    };
-    let lines = shown_differences(&report("aa"), &report("bb"), &a_kept, &b_kept);
-    assert_eq!(
-        lines,
-        ["pixels at frame 1: 1 of 2 texels of format 80 2x1 differ (50.00%); largest difference \
-          per channel B 0, G 0, R 9, A 0 (levels of 1/255); box x 0..0, y 0..0"]
-    );
 }
 
 /// A play of `build` on `backend` that dumps command buffers 20 to 29 into `dir`.
@@ -4023,42 +3936,4 @@ fn a_read_of_a_buffer_with_two_copies_says_which_copy_it_took() {
     assert_eq!((crossed.compared, crossed.agrees()), (1, false));
     let differ = "copies differ: cb20-obj3: a read its CPU copy, b its device copy, read back";
     assert_eq!(crossed.lines()[0], differ);
-}
-
-/// Two plays' reports compared: a verdict at a frame with equal player-side counts and equal
-/// digests (other executed counts may differ); none where the skips differ, where a frame has no
-/// digest in both or where the digests differ.
-#[test]
-fn two_plays_compare_for_a_verdict_only_where_counts_and_digests_agree() {
-    let report = |busy: u64, skipped: u64, sha: &str, extra: &str| {
-        format!(
-            "managed two copies (the stream's device identity): played as recorded\n\
-             frame 0 stream calls=10 draws=1 dispatches=0 executed barriers={busy} skipped_draws=0\n\
-             end 0 wall_nanos=100 times stream=1 gpu_busy={busy} live\n\
-             check #7 frame 0 aa match\n\
-             frame 1 stream calls=5 draws=1 dispatches=0 executed skipped_draws={skipped}\n\
-             end 1 wall_nanos=90 times gpu_busy=30 live\n\
-             check #7 frame 1 {sha} match\n\
-             frame 2 stream calls=5 draws=1 dispatches=0 executed\n\
-             end 2 wall_nanos=90 times gpu_busy=30 live\n{extra}"
-        )
-    };
-    let a = report(50, 0, "bb", "");
-    let (lines, verdict) = compare_plays(&a, &report(40, 0, "bb", ""), Some(0));
-    assert!(verdict, "{lines:?}");
-    let line = "verdict at frame 0: b is 20.0% faster than a by GPU-busy time (a 50 ns, b 40 ns); \
-                wall a 100 ns, b 100 ns";
-    assert_eq!(lines.last().map(String::as_str), Some(line), "{lines:?}");
-    let (lines, verdict) = compare_plays(&a, &report(50, 1, "bb", ""), Some(1));
-    assert!(!verdict);
-    let line = "no verdict at frame 1: counts differ (executed.skipped_draws a=0 b=1)";
-    assert_eq!(lines.last().map(String::as_str), Some(line), "{lines:?}");
-    let (lines, verdict) = compare_plays(&a, &a, Some(2));
-    assert!(!verdict);
-    let line = "no verdict at frame 2: no digest there in both plays";
-    assert_eq!(lines.last().map(String::as_str), Some(line), "{lines:?}");
-    let (lines, verdict) = compare_plays(&a, &report(50, 0, "cc", ""), Some(1));
-    assert!(!verdict);
-    let line = "no verdict at frame 1: the digests differ";
-    assert_eq!(lines.last().map(String::as_str), Some(line), "{lines:?}");
 }

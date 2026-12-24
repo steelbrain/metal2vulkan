@@ -22,10 +22,8 @@ use crate::lower::access::local::{LocalStrategy, TypedAccess};
 use crate::lower::access::AccessStrategy;
 use crate::lower::select::Plan;
 use crate::lower::strategy::Strategy;
-use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
-    buffer_slot, check_l3, llvm_assemble, llvm_assemble_text, profile, typed_module,
+    buffer_slot, check_l3, llvm_assemble, llvm_assemble_text, profile, typed_module, DATALAYOUT,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
@@ -71,17 +69,7 @@ fn resources(plan: &Plan, local: (u64, u64), bufs: &[Vec<u32>]) -> Resources {
         side(local.1),
         1,
     ]));
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        match (f.field, f.loc) {
-            (PushField::SlotBindOffset(_), PushLoc::Push { offset }) => {
-                push[offset as usize..offset as usize + 4].fill(0)
-            }
-            (PushField::DispatchRegion, PushLoc::Push { .. }) => {}
-            (field, _) if super::identity_harness::fills(field) => {}
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
+    let push = super::identity_harness::push_block(plan, super::identity_harness::no_region);
     super::identity_harness::bind_plan(
         plan,
         Resources {

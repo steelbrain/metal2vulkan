@@ -7,10 +7,9 @@ use std::collections::BTreeMap;
 
 use crate::air::intrinsics::GlobalVar;
 use crate::error::{Error, Feature, LowerFamily, Needs};
-use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, typed_module,
+    compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, typed_module, HEADER,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::testing::committed_profiles;
@@ -264,15 +263,7 @@ fn run_kernel(bc: &[u8], local: [u32; 3], words: usize) -> Vec<u32> {
     let (plan, m) = typed_module(bc, "k", &p).expect("plan");
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants(local));
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        assert!(matches!(f.loc, PushLoc::Push { .. }), "{f:?}");
-        assert!(
-            super::identity_harness::fills(f.field)
-                || matches!(f.field, PushField::SlotBindOffset(_)),
-            "unexpected push field {f:?}"
-        );
-    }
+    let push = super::identity_harness::push_block(&plan, |_| None);
     let res = Resources {
         buffers: vec![Buffer {
             slot: Some(ResourceSlot {
@@ -381,7 +372,7 @@ fn a_global_builtin_read_at_an_unknown_lane_is_refused() {
 /// compiles on each.
 #[test]
 fn a_fragment_s_global_quad_lane_is_refused_as_its_own_feature() {
-    let fixture = |stem: &str| Some(llvm_assemble(&engine_dir().join(format!("{stem}.ll"))));
+    let fixture = |stem: &str| llvm_assemble(&engine_dir().join(format!("{stem}.ll")));
     let (quad, width) = (
         fixture("gsm_global_builtins_fragment_quad"),
         fixture("gsm_global_builtins_fragment"),

@@ -547,10 +547,10 @@ and the (name id, value) answer pairs.
 
 `command-replay play --stream FILE --out DIR --device-type cpu|gpu --shader-cache DIR
 [--blobs DIR] [--managed one-copy|two-copy] [--wrong-managed-form yes|no]
-[--until-frame F] [--past-range yes|no] [--states-only yes|no] [--state-log FILE]
+[--until-frame F] [--states-only yes|no] [--state-log FILE]
 [--state-threads N] [--state-keys KEY,...] [--state-digests yes|no] [--gpu-wait-timeout SECONDS]
 [--video-handle dma-buf|opaque-fd|opaque-win32] [--check-presents F,...] [--read-device-copies yes|no]
-[--prepass-width N] [--live-texture FORMAT] [--dump-command-buffers LIST --dump-dir DIR]` plays a
+[--dump-command-buffers LIST --dump-dir DIR]` plays a
 stream (its first
 segment) on one device through the runtime, and writes `DIR/report.txt`, whose first line names
 the play's mode: `mode full: every call`, or with `--states-only yes`, `mode states-only: the
@@ -573,18 +573,10 @@ the translator's key, as a `begin` line names it) and passes over every other st
 `error` line and exit status 2.
 With `--state-digests yes` (no where it is not given), a render state's `modules` line ends in
 `digest HEX`, its content digest (`RenderPipelineState::content_digest`), which two builds share
-where they translate the state alike. `--prepass-width N` sets the threads of the player's own
-that stand in for a consumer's pre-pass, each preparing a compute dispatch ahead of its encoding
+where they translate the state alike. Four threads of the player's own stand in for a
+consumer's pre-pass, each preparing a compute dispatch ahead of its encoding
 (`ComputePipelineState::prepare_dispatch`) once its command buffer and its state are made, while
-the play goes on: 4 where it is not given, 0 for none; the report's `prepass width` line says how
-many ran. `--live-texture FORMAT` (an `MTLPixelFormat` name) holds one 2 by 2 2D texture of that
-format, shader-read usage and no index of its own (for a format the runtime holds as its planes,
-a 64 by 16 texture over a Shared buffer's two planes at the texture class's last index, as Metal
-makes one over a surface's planes), live from the device's start to its end; no
-recorded call reaches it, but contents the runtime chooses by what lives on the device run as they
-would beside it (a 4:2:2 texture's handles content, counted in the `chroma_contents` and
-`chroma_launches` metrics; a two-plane texture's, in `two_plane_contents` and
-`two_plane_launches`), so two plays with and without it measure that choice. `--video-handle`
+the play goes on. `--video-handle`
 names the consumer's decoder route, the handle its video surfaces are made
 with (a dma-buf where it is not given; below), and the handle and multiples its exported surfaces
 are made with in place of the recorded ones (where it is not given, the recorded ones). Each wait on the device's work is bounded by `--gpu-wait-timeout` (10 seconds
@@ -605,11 +597,10 @@ signals stays held, as the calls past the stop may signal it: the report names i
 `held #ID ...` line and the play ends as it would without it, where at the stream's end such a
 command buffer is an invalid stream. With `--check-presents F,...` it checks, at the `m2v.present` of each listed frame (counted from
 0), the texture the present shows, as an `m2v.check` of it with no recorded checksum would: a
-`check ID frame F SHA256 unrecorded` line, which `compare-plays` reads as the frame's digest
-(below); it also writes the bytes it read to `presents/frame-F.bytes` in the `--out` directory
+`check ID frame F SHA256 unrecorded` line; it also writes the bytes it read to `presents/frame-F.bytes` in the `--out` directory
 and names them with a `shown ID frame F format P width W height H` line (`P` the
 `MTLPixelFormat`'s raw value; `shape unknown` where the backend gives none), so two plays'
-pictures that differ there can be sized (below). The bytes are the program's picture: they stay
+pictures that differ there can be compared. The bytes are the program's picture: they stay
 on the host that played them. A present of nil checks nothing. The readback is the player's own work, in none of the
 counts, nor is anything else the runtime counts while it runs (the clear of a texture made before
 it, for one, which goes with the next submission, here the readback's), so a play's totals compare
@@ -627,16 +618,11 @@ through a view of the luma plane, checks them against the picture's SHA-256s, an
 command buffer that uses none of the surface. Played, each of its frames agrees with the hand-over
 contract (below) where the surface is made, and each check matches where the stand-in wrote.
 
-- **The recording range.** A play ends at the stream's recording range by default: through the
-  frame its sidecar (section 1) states, else the frame the player's table `RECORDED_RANGES`
-  states for it (the streams recorded before sidecars, found by their first segment's file name
-  and byte length), else the whole stream. `--past-range yes` plays past it, to the stream's end
-  or to `--until-frame F`; without it, `--until-frame F` stops the play at the earlier of `F` and
-  the range. The
-  report's `range` line says which range the play used, where it came from, and whether the play
-  ends there or `--past-range yes` takes it past; a play that ends at the range says
-  `until-frame F` as `--until-frame` does. A sidecar that reads as neither `last-frame F` nor
-  `whole` is an error.
+- **The recording range.** A play ends at the stream's recording range: through the frame its
+  sidecar (section 1) states, else the whole stream. `--until-frame F` stops the play at the earlier
+  of `F` and the range. The report's `range` line says which range the play used and where it came
+  from; a play that ends at the range says `until-frame F` as `--until-frame` does. A sidecar that
+  reads as neither `last-frame F` nor `whole` is an error.
 - **The display library.** The report's line after `range` is `display library the stream's
   sidecar, N bytes, sha256 HEX, git blob ID` where the stream has `NAME.display.metallib` (section
   1), which names the file the play ran by its SHA-256 and its git blob id in the host's tree, and
@@ -1168,9 +1154,8 @@ contract (below) where the surface is made, and each check matches where the sta
 `report.txt` holds one line per item: the mode line (`mode full: every call` or `mode
 states-only: ...`) first, then the line `recorded before the recorder's completion fix: the
 stream may differ from what the program did` where the stream's header lacks bit 1 (section
-6), then `range last-frame F (SOURCE); the play ends there`, `range last-frame F (SOURCE);
---past-range yes plays past it` or `range whole (SOURCE)`, where `SOURCE` is `the stream's
-sidecar`, `the player's table, stream LABEL` or `no sidecar and no table row`, then
+6), then `range last-frame F (SOURCE); the play ends there` or `range whole (SOURCE)`, where
+`SOURCE` is `the stream's sidecar` or `no sidecar`, then
 `device NAME runtime rt buffer alignment N` (the alignment Vulkan's memory requirements give the
 runtime's buffers, `Device::buffer_alignment`), then on a device that keeps a
 device copy of each Managed buffer, `managed digests: ...` (above), then
@@ -1436,24 +1421,11 @@ This compare says whether two plays of a range of command buffers agree; a whole
 checksum does not, as a buffer partly under a cover would differ under it and a difference outside
 the cover would show only as the same mismatch.
 
-**Two plays compared for a timing verdict.** `command-replay compare-plays --a REPORT --b REPORT
-[--frame F]` reads two plays' reports (each a `report.txt` or the directory holding it), of one
-stream on two devices or two commits, and prints `frames a N b M; both B; counts equal in E, unequal
-in U` and `unequal frame F: KEY a=X b=Y` for the first eight frames whose player-side counts differ
-(the frame line's `stream` `calls`, `draws` and `dispatches`, and every `executed` count of a skip,
-`skipped_…`, or a refusal, `…_refusals`; a count a report lacks is 0); `digests: D frames with
-checks in both; equal in E, differ in X` and `digests differ at frame F` for the first eight
-frames whose `check` lines differ. With `--frame F` it ends with
-`verdict at frame F: b is P% faster|slower than a by GPU-busy time (a A ns, b B ns); wall a W ns,
-b V ns` (or `level`), or `no verdict at frame F: WHY`. Without `--frame`, for each frame whose
-digests differ and whose shown texture both plays kept (`shown` lines, and `presents` beside each
-report), it ends with `pixels at frame F: N of M texels of format P WxH differ (S%); largest
-difference per channel C D, ... (UNITS); box x X0..X1, y Y0..Y1`: the texels that differ and
-their share, the largest difference of each channel in the format's units and in its channels'
-order, and the box the differing texels lie in (the bytes compared as bytes for a format it
-does not read). A timing verdict between two plays needs both of:
+**Two plays compared for a timing verdict.** A verdict on the time of two plays of one stream, on
+two devices or two commits, is read from their reports, and needs both of:
 
-1. the frame's player-side counts equal in both;
+1. the frame's player-side counts equal in both: the frame line's `stream` `calls`, `draws` and
+   `dispatches`, and every `executed` count of a skip, `skipped_…`, or a refusal, `…_refusals`;
 2. equal digests at the judged frame: its `check` lines alike in both. A frame with no check in
    both plays gets no verdict until a play adds one: a stream's own `m2v.check`, or the shown
    texture that `--check-presents` checks at the frame's present, in a play of each arm apart
@@ -1476,6 +1448,4 @@ on a Radeon RX 7900 XTX, and the same benchmark recorded on that XTX took 10.7 s
 exit 0 through their last frame.
 
 Stale reads bar no verdict: Metal leaves those bytes undefined and every play takes them by one
-rule. Where the digests differ, they are the first suspect. The exit status is 0 where the
-frame `--frame` names has a verdict (or none is named), 1 where it has none and 2 for a bad
-command line or an unreadable report.
+rule. Where the digests differ, they are the first suspect.

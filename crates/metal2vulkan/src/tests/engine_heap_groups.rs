@@ -3,52 +3,23 @@
 //! Under the identity domains such a group, a 2D texture's or a cube array's alike, queries the
 //! element its resource ID names, which the CPU interpreter answers with that element's size. No
 //! device is opened.
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
-
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use std::collections::BTreeMap;
 
-use super::engine_word_phases::{bounds_word, identity_profiles, slot_word, ZERO_UNMAPPED};
+use super::engine_word_phases::{bounds_word, identity_profiles, slot_word};
 use crate::lower::dispatch::region_bytes;
 use crate::lower::select::Plan;
 use crate::metal::resource_word::TextureWord;
 use crate::metal::{PixelFormat, TextureSwizzleChannels};
-use crate::pipeline::interface::PushLoc;
 use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::sym::{
     HandleClass, ImageHandleClass, PushField, ResourceKind, SampledType, SlotClass,
 };
-use crate::pipeline::testing::{compile_kept, link_and_validate, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{compile_kept, link_and_validate, llvm_assemble_text, HEADER};
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Resources};
 
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
-
-fn assembled(name: &str, r: Result<Vec<u8>, AssembleError>) -> Option<Vec<u8>> {
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    }
-}
-
-fn assemble(name: &str, body: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-heap-binder-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, format!("{HEADER}{body}")).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    assembled(name, r)
+fn assemble(body: &str) -> Vec<u8> {
+    llvm_assemble_text(&format!("{HEADER}{body}"))
 }
 
 /// Two kernels that only query an argument buffer's texture: `abq_2d` a `texture2d<float>`'s
@@ -111,9 +82,7 @@ pub(super) const THREADS: u32 = 4;
 /// count of the cube array there (2), from each thread, and nothing past them.
 #[test]
 fn a_query_only_argument_buffer_texture_answers_its_elements_size() {
-    let Some(bc) = assemble("query_only", QUERY_ONLY_KERNELS) else {
-        return;
-    };
+    let bc = assemble(QUERY_ONLY_KERNELS);
     let profiles = identity_profiles();
     assert!(
         !profiles.is_empty(),
@@ -164,7 +133,7 @@ fn a_query_only_argument_buffer_texture_answers_its_elements_size() {
                         bytes: bytes.clone(),
                     })
                     .to_vec(),
-                push: push(&plan, &what, [(ARGS, args.len()), (OUT, out.len())]),
+                push: push(&plan, [(ARGS, args.len()), (OUT, out.len())]),
                 spec: BTreeMap::from(crate::pipeline::threadgroup_constants([THREADS, 1, 1])),
             };
             let (got, _) = run_with_images(&module, &Config::default(), res, images)
@@ -178,29 +147,21 @@ fn a_query_only_argument_buffer_texture_answers_its_elements_size() {
 
 /// The push bytes of identity plan `plan`, buffer slot `i` bound at the start of `slots[i]`
 /// (its address and length), over one threadgroup of [`THREADS`].
-pub(super) fn push(plan: &Plan, what: &str, slots: [(u64, usize); 2]) -> Vec<u8> {
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        let PushLoc::Push { offset } = f.loc else {
-            panic!("{what}: {f:?} spilled");
-        };
-        let o = offset as usize;
-        match f.field {
-            PushField::SlotGuestBase(s) if s.class == SlotClass::Buffer => {
-                let (at, _) = slots[s.index as usize];
-                push[o..o + 8].copy_from_slice(&slot_word(at).to_le_bytes());
-            }
-            PushField::SlotBounds(s) => {
-                let (_, len) = slots[s.index as usize];
-                push[o..o + 8].copy_from_slice(&bounds_word(len, 0));
-            }
-            PushField::ZeroAddress => push[o..o + 8].copy_from_slice(&ZERO_UNMAPPED.to_le_bytes()),
-            PushField::DispatchRegion => {
-                let region = region_bytes([0; 3], [THREADS, 1, 1], [THREADS, 1, 1]).expect("packs");
-                push[o..o + 32].copy_from_slice(&region);
-            }
-            other => panic!("{what}: unexpected push field {other:?}"),
+pub(super) fn push(plan: &Plan, slots: [(u64, usize); 2]) -> Vec<u8> {
+    super::identity_harness::push_block(plan, |field| match field {
+        PushField::SlotGuestBase(s) if s.class == SlotClass::Buffer => {
+            let (at, _) = slots[s.index as usize];
+            Some(slot_word(at).to_le_bytes().to_vec())
         }
-    }
-    push
+        PushField::SlotBounds(s) => {
+            let (_, len) = slots[s.index as usize];
+            Some(bounds_word(len, 0).to_vec())
+        }
+        PushField::DispatchRegion => Some(
+            region_bytes([0; 3], [THREADS, 1, 1], [THREADS, 1, 1])
+                .expect("packs")
+                .to_vec(),
+        ),
+        _ => None,
+    })
 }

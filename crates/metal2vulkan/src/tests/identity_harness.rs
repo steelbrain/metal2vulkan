@@ -149,6 +149,34 @@ pub(crate) fn field_at(
     })
 }
 
+/// `plan`'s push block: what `answer` gives for each field, the unmapped zero range for
+/// `ZeroAddress`, and zero for the others [`fills`] names, which [`bind`] writes. A field past the
+/// push window and one nothing answers fail.
+#[track_caller]
+pub(crate) fn push_block(
+    plan: &Plan,
+    mut answer: impl FnMut(PushField) -> Option<Vec<u8>>,
+) -> Vec<u8> {
+    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
+    for f in &plan.push.fields {
+        let PushLoc::Push { offset } = f.loc else {
+            panic!("{f:?}: past the push window");
+        };
+        let zero = (f.field == PushField::ZeroAddress).then(|| ZERO_UNMAPPED.to_le_bytes());
+        match answer(f.field).or(zero.map(Vec::from)) {
+            Some(bytes) => push[offset as usize..][..bytes.len()].copy_from_slice(&bytes),
+            None => assert!(fills(f.field), "unexpected push field {f:?}"),
+        }
+    }
+    push
+}
+
+/// What [`push_block`] asks a test whose kernel reads its dispatch's region and no value of it:
+/// zeros.
+pub(crate) fn no_region(field: PushField) -> Option<Vec<u8>> {
+    (field == PushField::DispatchRegion).then(|| vec![0; 32])
+}
+
 /// `res` completed for module `m`: its buffers [`address`]ed, and each of `m`'s push members
 /// that [`fills`] names holding its [`field`].
 pub(crate) fn bind(m: &TypedModule, res: Resources, ids: &BTreeMap<SlotRef, u64>) -> Resources {

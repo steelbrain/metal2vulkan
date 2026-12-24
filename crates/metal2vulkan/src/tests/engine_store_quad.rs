@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 use super::engine_access::{eight_threads, views_of};
 use super::engine_store_quad_exchange::exchanges;
 use super::engine_word_phases::{
-    bound_identity_profiles, bounds_word, identity_profiles, slot_word, ZERO_UNMAPPED,
+    bound_identity_profiles, bounds_word, identity_profiles, slot_word,
 };
 use crate::air::ir::InstKind;
 use crate::air::Entry;
@@ -27,7 +27,6 @@ use crate::device::profile::DeviceProfile;
 use crate::library::FunctionConstantValues;
 use crate::lower::dispatch::region_bytes;
 use crate::lower::select::Plan;
-use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
     buffer_slot, check_l3, engine_fixture, meter, specialized_entry, typed_module,
@@ -137,32 +136,24 @@ fn run_out(plan: &Plan, m: &TypedModule, w: u32, bind: u32) -> Result<Vec<u32>, 
     }
     let binds = [0u32, bind, 0];
     let contents = [input, out, args];
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
     let region = region_bytes([0; 3], [THREADS, 1, 1], [THREADS, 1, 1]).expect("packs");
-    for f in &plan.push.fields {
-        let PushLoc::Push { offset } = f.loc else {
-            return Err(format!("{f:?} spilled"));
-        };
-        let o = offset as usize;
+    let push = super::identity_harness::push_block(plan, |field| {
         let slot = |s: u32| s as usize;
-        match f.field {
-            PushField::SlotBindOffset(s) => {
-                push[o..o + 4].copy_from_slice(&binds[slot(s.index)].to_le_bytes());
-            }
+        match field {
+            PushField::SlotBindOffset(s) => Some(binds[slot(s.index)].to_le_bytes().to_vec()),
             PushField::SlotGuestBase(s) => {
                 let at = ADDRESSES[slot(s.index)] + u64::from(binds[slot(s.index)]);
-                push[o..o + 8].copy_from_slice(&slot_word(at).to_le_bytes());
+                Some(slot_word(at).to_le_bytes().to_vec())
             }
             PushField::SlotBounds(s) => {
                 let bounds =
                     bounds_word(contents[slot(s.index)].len(), binds[slot(s.index)].into());
-                push[o..o + 8].copy_from_slice(&bounds);
+                Some(bounds.to_vec())
             }
-            PushField::ZeroAddress => push[o..o + 8].copy_from_slice(&ZERO_UNMAPPED.to_le_bytes()),
-            PushField::DispatchRegion => push[o..o + 32].copy_from_slice(&region),
-            _ => return Err(format!("unexpected push field {f:?}")),
+            PushField::DispatchRegion => Some(region.to_vec()),
+            _ => None,
         }
-    }
+    });
     let res = Resources {
         buffers: (0..3u32)
             .zip(contents)

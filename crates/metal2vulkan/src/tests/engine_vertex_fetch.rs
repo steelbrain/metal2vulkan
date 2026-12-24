@@ -612,23 +612,10 @@ fn a_far_argument_is_not_shared() {
 
 /// The push bytes of `plan`: zero bind residuals and the stride.
 fn push_bytes(plan: &Plan) -> Vec<u8> {
-    let mut out = vec![0u8; 128];
-    for f in &plan.push.fields {
-        let PushLoc::Push { offset } = f.loc else {
-            panic!("{:?} spilled to the ArgumentTable", f.field);
-        };
-        let at = offset as usize;
-        match f.field {
-            PushField::SlotBindOffset(_) => {}
-            PushField::VertexBufferStride(_) => {
-                out[at..at + 4].copy_from_slice(&STRIDE.to_le_bytes())
-            }
-            // Filled for the buffers bound (`identity_harness::bind_plan`).
-            field if super::identity_harness::fills(field) => {}
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
-    out
+    super::identity_harness::push_block(plan, |field| match field {
+        PushField::VertexBufferStride(_) => Some(STRIDE.to_le_bytes().to_vec()),
+        _ => None,
+    })
 }
 
 /// The device address of the interpreter's allocation the source buffer and `buf` are bound to.

@@ -26,8 +26,7 @@ use crate::device::subgroup::Tier;
 use crate::device::DeviceProfile;
 use crate::lower::select::Plan;
 use crate::pipeline::artifact::PrecisionNote;
-use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, compile_kept, le_bytes, le_words, link_and_validate, llvm_assemble_text, profile,
     typed_module, wave64,
@@ -252,18 +251,7 @@ fn run_case(
 ) -> Result<Vec<u32>, InterpError> {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([N as u32, 1, 1]));
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        assert!(matches!(f.loc, PushLoc::Push { .. }), "{f:?}");
-        assert!(
-            super::identity_harness::fills(f.field)
-                || matches!(
-                    f.field,
-                    PushField::SlotBindOffset(_) | PushField::DispatchRegion
-                ),
-            "unexpected push field {f:?}"
-        );
-    }
+    let push = super::identity_harness::push_block(plan, super::identity_harness::no_region);
     let slot = |index| {
         Some(ResourceSlot {
             stage: Stage::Kernel,

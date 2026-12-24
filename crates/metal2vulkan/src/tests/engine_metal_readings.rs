@@ -17,11 +17,10 @@
 use std::collections::BTreeMap;
 
 use crate::lower::select::Plan;
-use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
     compile, engine_dir, le_words, link_and_validate, llvm_assemble, llvm_assemble_text, moltenvk,
-    spirv_insts, typed_module,
+    spirv_insts, typed_module, HEADER,
 };
 use crate::spirv::interp::{
     run as interp_run, run_with_images, Buffer, Config, Image, Order, Resources,
@@ -171,21 +170,15 @@ fn resources(plan: &Plan, init: &[Vec<u8>]) -> Resources {
     };
     let word = identity_harness::word(crate::metal::PixelFormat::RGBA32Float);
     let ids = BTreeMap::from([(texture, identity_harness::resource_id(0, word))]);
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        let PushLoc::Push { offset } = f.loc else {
-            panic!("{f:?} past the push window");
-        };
-        let o = offset as usize;
-        match f.field {
-            field if identity_harness::fills(field) => {
-                let bytes = identity_harness::field(field, &buffers, &ids).expect("filled");
-                push[o..o + bytes.len()].copy_from_slice(&bytes);
-            }
-            PushField::DispatchRegion => {}
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
+    let push = super::identity_harness::push_block(plan, |field| match field {
+        field if identity_harness::fills(field) => Some(
+            identity_harness::field(field, &buffers, &ids)
+                .expect("filled")
+                .to_vec(),
+        ),
+        PushField::DispatchRegion => Some(vec![0; 32]),
+        _ => None,
+    });
     Resources {
         buffers,
         push,

@@ -86,11 +86,6 @@ impl Pool {
             let _ = queue.send(item);
         }
     }
-
-    /// The pre-pass's width: its threads.
-    pub(super) fn width(&self) -> usize {
-        self.threads.len()
-    }
 }
 
 impl Drop for Pool {

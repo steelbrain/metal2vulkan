@@ -19,7 +19,6 @@ use std::collections::BTreeMap;
 use super::engine_word_phases::identity_profiles;
 use crate::lower::dispatch::region_bytes;
 use crate::lower::select::Plan;
-use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile_kept, link_and_validate, llvm_assemble_text, meter, profile,
@@ -295,19 +294,14 @@ const IDENTITY_BUFFER: u64 = 0x1_0000_0000;
 /// (`identity_harness::bind`) and the dispatch's region.
 fn run_identity(m: &TypedModule, plan: &Plan, words: &[u32], stem: &str) -> Vec<u32> {
     let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        let PushLoc::Push { offset } = f.loc else {
-            panic!("{stem}: {f:?} spilled");
-        };
-        let o = offset as usize;
-        match f.field {
-            field if super::identity_harness::fills(field) => {}
-            PushField::DispatchRegion => push[o..o + 32]
-                .copy_from_slice(&region_bytes([0; 3], [1, 1, 1], [1, 1, 1]).expect("packs")),
-            _ => panic!("{stem}: unexpected push field {f:?}"),
-        }
-    }
+    let push = super::identity_harness::push_block(plan, |field| match field {
+        PushField::DispatchRegion => Some(
+            region_bytes([0; 3], [1, 1, 1], [1, 1, 1])
+                .expect("packs")
+                .to_vec(),
+        ),
+        _ => None,
+    });
     let res = Resources {
         buffers: vec![Buffer {
             slot: Some(ResourceSlot {

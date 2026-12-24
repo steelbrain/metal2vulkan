@@ -28,8 +28,7 @@ use std::path::Path;
 
 use crate::device::DeviceProfile;
 use crate::lower::select::Plan;
-use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, engine_dir, fixtures_dir, link_and_validate, link_standalone, llvm_assemble,
     llvm_assemble_text, meter, opaque_fixtures, profile, typed_module,
@@ -542,17 +541,7 @@ fn thread_atomic_words(t: u32) -> [u32; 24] {
 fn one_buffer(plan: &Plan, words: usize, threads: u32) -> Resources {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([threads, 1, 1]));
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        match (f.field, f.loc) {
-            // The buffer is bound at its start.
-            (PushField::SlotBindOffset(_), PushLoc::Push { offset }) => {
-                push[offset as usize..offset as usize + 4].fill(0)
-            }
-            (field, _) if super::identity_harness::fills(field) => {}
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
+    let push = super::identity_harness::push_block(plan, |_| None);
     super::identity_harness::bind_plan(
         plan,
         Resources {

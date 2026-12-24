@@ -2,188 +2,6 @@
 //! cfg selects: streams the tests write (`docs/REPLAY-STREAM.md`), each played and its report
 //! printed as `REPLAY <test> <line>`.
 //!
-//! - A draw of a render pipeline state, its vertices in buffers bound to the vertex stage, covers
-//!   a pass's target that its setter records clear to red: a blit copies the target to a buffer,
-//!   which the stream checks green, and nothing is skipped.
-//! - A draw of points after it plays, nothing skipped.
-//! - `barrierAfterQueueStages:beforeStages:` plays on a render, a compute and a blit encoder as the
-//!   runtime's `barrier_after_queue_stages`, which takes no stages: the draw after it plays, the
-//!   target reads green, and nothing is skipped.
-//! - A draw from an indirect buffer plays as the runtime's, indexed (of 16-bit and of 32-bit
-//!   indices) or not, nothing skipped: it reads its arguments at their offset, and its indices from
-//!   the index buffer's offset and the arguments' first index, so it draws from the vertex they
-//!   name, and the target reads green.
-//! - A copy of whole surfaces between textures (`copyFromTexture:...sliceCount:levelCount:`) plays
-//!   as the runtime's region copies, each slice and level the source level's whole extent: the
-//!   copied surfaces read back as the bytes each source surface was written.
-//! - A render encoder's residency declarations play through the runtime: after each of its eight
-//!   `useResource`, `useResources`, `useHeap` and `useHeaps` forms, with stages and without, of
-//!   buffers, a texture and a heap, with read, read and sample, and read and write usage, a draw
-//!   plays, nothing refused or skipped. A skipped texture they name is a skipped call, alone or in
-//!   a list, and binds nothing: the draw after them plays.
-//! - A texture over a surface's planes that reads across them, whose make the recording's run
-//!   refused (its result 0), makes nothing and skips nothing: the draw after it plays.
-//! - A pipeline state the recording's run refused (its result 0) that the runtime makes is
-//!   dropped and counted by its selector: the draw after it plays.
-//! - An indirect command buffer the recording's run refused (its result 0) makes nothing and is
-//!   counted, and a nil in a residency list uses nothing: the draw after them plays.
-//! - A texture buffer the device makes is a skipped texture, counted by its cause: the draw
-//!   after it plays.
-//! - `setLineWidth:` plays: at width 1 a draw of lines after it plays; at width 2 a draw of
-//!   triangles plays and one of lines is the runtime's gap, skipped and counted, and the report
-//!   says the play is no verdict past it: its gap, frame and call.
-//! - `setSamplePositions:count:` on a pass descriptor plays through the runtime's descriptor: on
-//!   a device that answers `programmableSamplePositionsSupported` yes, two passes over a 4-sample
-//!   target, one at Metal's default positions and one at four others, play, nothing refused or
-//!   skipped.
-//! - A pass's visibility results play as the runtime's: in a `Reset` pass, `Counting` and
-//!   `Boolean` modes before draws of the whole target write its 16 samples into their words, and
-//!   a word no mode took keeps its bytes, nothing skipped; the backend's gauges read the one
-//!   occlusion pool at the frame's end and none at the device's drop. A mode at an offset the
-//!   encoder took before is the runtime's refusal, Metal's own, skipped and counted by its kind;
-//!   an `Accumulate` pass's modes add into their words, as the runtime does: a `Counting` count
-//!   into the word's low 32 bits, a `Boolean` one ORed in.
-//! - A compute encoder's residency declarations play through the runtime: after
-//!   `useResource:usage:`, `useResources:count:usage:`, `useHeap:` and `useHeaps:count:`, a
-//!   dispatch plays, nothing refused or skipped.
-//! - A compute pipeline state the runtime answers with a typed gap is skipped and counted by the
-//!   gap, and a dispatch of it is skipped, and the play goes on.
-//! - A texture make the runtime answers with a typed gap (an `Unspecialized` texture) makes a
-//!   skipped object, counted by the gap, and a draw while it is bound is skipped; a make the
-//!   recording's run refused (result 0) is counted as refused there too where the runtime answers
-//!   a gap, and is dropped and counted by its pixel format where the runtime makes it. The play
-//!   goes on.
-//! - A compute pipeline state made in OpenCL mode (`openClMode`) plays as the runtime makes one:
-//!   its kernel, in the shape Apple's OpenCL compiler writes, reads the dispatch's global offset
-//!   from the first hidden buffer, its arguments passed by value 3 past their indices, and writes
-//!   the buffer bound 3 past its own, nothing skipped, its one dispatch in the form the device's
-//!   own answer gives a kernel's buffers (bound, or at their addresses), which the test prints.
-//! - Each pipeline state's making is split by the runtime's counters into the translator's time,
-//!   the driver's and the rest, beside what it made: a kernel's first state and a render state
-//!   are of contents new to the device, which lowered their functions and made a `VkPipeline`,
-//!   with both halves' times, and a second state of the kernel is held, which made nothing and
-//!   took no driver time; the slowest are listed by object, with their stages' kinds.
-//! - A compute encoder's `setStageInRegion:` plays: the runtime takes it.
-//! - The host's library from source is made of its display library where the backend has it, a
-//!   function of it with it; without it both are skipped.
-//! - A sampler bound with LOD clamps whose samples read as its own plays with them (its own
-//!   clamps, and (0, 1000) over its (0, FLT_MAX)); one bound with clamps that read otherwise is
-//!   the runtime's typed gap, skipped and counted, and the draw after it is skipped.
-//! - The range forms of buffer and texture binds bind from the range's location, each slot as its
-//!   single-slot form does: vertex buffers at their offsets draw; fragment buffers at location 1
-//!   fill slots 1 and 2 (an offset of slot 2 plays, one of slot 0 is refused); a skipped texture
-//!   bound to the vertex stage at location 1 skips the draws until a nil at location 1 takes it
-//!   off; a fragment function reads the texture at the slot its range names; a kernel reads and
-//!   writes the textures a compute encoder's ranges bind.
-//! - A Managed buffer of a stream recorded with two copies keeps both on any device (the player's
-//!   own second copy where the device has one): a blit's fill reaches the GPU's copy and not the
-//!   CPU's, an announcement with no write puts the CPU's bytes back into the GPU's copy at the next
-//!   commit that names the buffer, and a synchronize brings the GPU's bytes into the CPU's copy.
-//!   An announcement is taken at the first commit whose encoders name the buffer, with the bytes
-//!   written by then: a commit of another buffer between them takes nothing of it.
-//! - A check of a two-copy stream's Managed buffer names the copy it read: its CPU copy, which a
-//!   blit's fill does not reach, or where the play reads device copies, its device copy, read
-//!   back, which holds the fill; a Shared buffer's check names none. On a device that keeps a
-//!   device copy, the backend's header line says which copy the play reads.
-//! - A two-copy stream's Managed buffers start their GPU copies from the bytes they were made with:
-//!   a no-copy descriptor buffer and a copied one, each made with 7s and written 7s before its
-//!   first use with no `didModifyRange:`, read as 7s through a blit.
-//! - A Private buffer, which has no CPU mapping, reads back through a copy into a Shared buffer of
-//!   the play's own: a blit's fill of it reads as the fill's bytes.
-//! - In a stream whose header marks its announced bytes recorded, an announcement after a
-//!   read-back puts the stream's bytes into the GPU's copy, not the bytes read back, which a check
-//!   reads until then; without the mark it puts the bytes read back.
-//! - Sampler states take the lowest index of their class that no live object holds and the
-//!   program did not reserve: made and released past the class's 3,999 indices, they reuse the
-//!   released ones. A reserved index is taken only where the stream names it, by a descriptor's
-//!   resource index or by the ID the program saw of the state.
-//! - A texture over a surface, a view of the runtime's texture under the surface's range, takes the
-//!   index its descriptor names, inside a reservation of every storage-capable index (as a program
-//!   that reserves Metal's texture IDs 1 to 16,320 for its own textures makes them): made and
-//!   released past the class's 4,095 indices, each takes its own.
-//! - Two textures of different formats over one surface's plane share its texels: what a kernel
-//!   writes through the one, a later kernel reads through the other. A texture of another extent
-//!   over the range starts from those texels by byte offset, a copy from the guest's RAM into the
-//!   range reaches it, and a binding of the older extent's texture after it is counted.
-//! - A buffer placed in a block of the stream that the runtime may take from a released block's
-//!   bytes reads zero where nothing wrote it: the player zeroes each block and heap of the stream
-//!   once at its making, as the live system does.
-//! - A sampler state placed at an index a held commit owes (its command buffer waits for an event
-//!   only a later record signals) takes it without waiting where its descriptor is the one placed
-//!   there last, as Metal hands an equal descriptor the same ID. Otherwise it is kept back: it
-//!   takes the highest free sampler index, counted on a line of its own, whether the held command
-//!   buffer named the released state or, committed before the release, named nothing.
-//! - A command buffer that names a sampler state after a later one took its index owes the index
-//!   nothing: of two live sampler states placed at one index, the index is the later one's.
-//! - A play that ends with a command buffer held (it waits for an event no record signals, and
-//!   holds a sampler state, whose handle holds the device) ends its device all the same: the
-//!   backend's end quiesces it and drops every handle, and the gauges read zero.
-//! - A buffer's linear texture (the SPI `newLinearTextureWithDescriptor:offset:bytesPerRow:
-//!   bytesPerImage:`) of a 2D descriptor plays as the public texture over the buffer, and one of a
-//!   2D array, whose slices Metal lays out itself, as the runtime's typed gap of it: an ordinary
-//!   texture in its place, counted, or nothing where the recording's run refused it.
-//! - A no-copy buffer plays by its creator. A bytes-form one is made over host pages the player
-//!   imports: a texture over it is the runtime's counted copy (one copy of its 64 bytes, on the
-//!   imported side), a blit of the texture reads the stream's bytes, and the imports end with the
-//!   device. A descriptor-form one is a pool buffer with no import: recorded inside a block's
-//!   recorded range, a buffer of the block, which reads the bytes written into the block there;
-//!   outside every block, a place of its own, a texture over which reads the stream's bytes with
-//!   no copy on the imported side. The report's gap line bounds the ones that may be the program's
-//!   own memory by those outside every block with a pinned address and no `zeroFrom`.
-//! - Buffers keep the slack of their recorded granule: two recorded at addresses of 32 KiB and
-//!   64 KiB granules take places that span their lengths rounded up to those granules, the slack
-//!   the places hold the sum of both.
-//! - A word that looks like an address (its value lies in a live recorded range, as two 32-bit
-//!   indices can) plays as written, and is counted.
-//! - A tiled texture over a buffer (the SPI `newTiledTextureWithDescriptor:offset:bytesPerRow:`)
-//!   plays as the runtime's: of two levels, it takes the buffer's bytes into its first level and
-//!   makes its second from them at its first use, and blits of both levels read the expected
-//!   texels; of one level, a write of the buffer reaches it only at the first use after its
-//!   `didModifyData`; and over a Private buffer, where the recording got nil, it is none.
-//! - A states-only play writes each pipeline state's make as it happens (`with_states`): on two
-//!   threads of the backend's own, each of three render states' makes writes its begin line, then
-//!   its modules line, then its end line, made, and each begin's key is the name of the record
-//!   its content wrote under `renders/`; with one of those keys listed, only that state is made,
-//!   on the play's thread, and the other two are passed over, each on a pass line. With the
-//!   digests on, each modules line ends in its state's content digest: three contents, three
-//!   digests, which a second play on a device of its own, on two threads, writes again; without
-//!   them, no modules line carries one.
-//! - A dump of a listed command buffer holds the colour attachment its pass stored: the draw's
-//!   Private target, read back through a blit, green at every texel, and covering nothing.
-//! - A layered pass plays as the runtime builds it, not skipped: a draw renders the layer its
-//!   vertex function selects, the clear covers the other, and a blit and a dump read both slices.
-//! - Patch draws play as the runtime's: `drawPatches:` from an indirect buffer, and
-//!   `drawIndexedPatches:` directly and from an indirect buffer, each with no patch index buffer
-//!   and with one, nothing skipped. A post-tessellation vertex function writes each patch's
-//!   control points and patch index, which match Metal's: control points read through the
-//!   control-point index buffer at its offset, patch indices through the patch index buffer, and
-//!   factors at the patch's position.
-//! - The exported-surface snippet (`snippets::video_surfaces`) plays for each fd handle: where the
-//!   runtime makes the surface, each of its three frames reads back the picture the
-//!   stand-in for the other API wrote (its checks match our bytes), and each frame's hand-overs
-//!   (`external_acquires`, `external_releases`) are what the runtime's documented contract gives
-//!   for the frame's records; where the device exports no such handle, the refusal is counted.
-//! - Texture buffers over a Shared buffer (`newTextureWithDescriptor:offset:bytesPerRow:` of a
-//!   texture buffer's descriptor) of five formats, one made to be read, one to be written and one
-//!   to be both, each read, written, and read then written by the owned fixture `tb_word_formats`,
-//!   play with the IDs the stream recorded (each its index and `TextureWord::of_texture_buffer` of
-//!   its format, width and usage, which is the same on every device), no `id` line, and the texels
-//!   and values the CPU decodes, whichever form the device holds each in
-//!   (`metal::format::texel_buffer_form` of its format and usage: its own view or words), which the
-//!   test prints. Words decode to the CPU's values bit for bit; an own view's values are the
-//!   device's own conversion of each code, `PrecisionNote::DeviceTexelConversion`, which the
-//!   fixture's state records, within that note's recorded bound of the CPU's (lavapipe multiplies
-//!   by the reciprocal: one ulp). The texture buffer made to be read and written is words wherever
-//!   its format's own view reads none without a format (the Iris Xe's `BGRA8Unorm` and
-//!   `B5G6R5Unorm`), so each format plays on every device.
-//!
-//! - A queue of the count the program asked for (`newCommandQueueWithMaxCommandBufferCount:`, and
-//!   the host's queue kept apart of one, `m2v.newCommandQueueUnsharedWithMaxCommandBufferCount:`)
-//!   is the runtime's queue of that count, and `newCommandQueue` its queue of 64: each gives that
-//!   many command buffers made and not completed, and the next waits until one goes, as the
-//!   runtime answers it. A count of 0, which the runtime refuses, ends the play with the runtime's
-//!   refusal at that call, and one past `u32`, which the runtime cannot take, with the player's.
-//!
 //! The runtime's device is opened behind the hang tripwire, as every device open in this crate
 //! is (`gpu.rs`), its kernels kept in a cache the test owns ([`ScratchCache`]). Every device a test
 //! opens runs under the Khronos validation layer, as the candidate runs do (`candidate::LayerOn`):
@@ -305,10 +123,7 @@ pub(in crate::replay) fn rt_device(cache: &ScratchCache) -> metal2vulkan_runtime
     device
 }
 
-fn written(
-    dir: &ScratchDir,
-    build: impl FnOnce(&mut StreamWriter<File>) -> std::io::Result<()>,
-) -> PathBuf {
+fn written(dir: &ScratchDir, build: impl FnOnce(&mut StreamWriter<File>) -> Written) -> PathBuf {
     flagged(dir, 0, build)
 }
 
@@ -316,7 +131,7 @@ fn written(
 fn flagged(
     dir: &ScratchDir,
     flags: u32,
-    build: impl FnOnce(&mut StreamWriter<File>) -> std::io::Result<()>,
+    build: impl FnOnce(&mut StreamWriter<File>) -> Written,
 ) -> PathBuf {
     let path = dir.path().join("stream.m2vr");
     let file = File::create(&path).unwrap();
@@ -392,31 +207,27 @@ fn uints(fields: &[(&str, u64)]) -> Value {
     )
 }
 
-fn floats(values: &[f32]) -> Value {
-    Value::Bytes(values.iter().flat_map(|v| v.to_le_bytes()).collect())
+fn floats(values: &[f32]) -> Vec<u8> {
+    values.iter().flat_map(|v| v.to_le_bytes()).collect()
 }
 
 /// The render fixture's `colored_vertex` (a vertex function of positions and colours by vertex
 /// index, from buffers 0 and 1) and `colored_fragment` (its colour), in a metallib. A metallib
 /// function's module declares that function as its one entry, so each function's module is the
 /// fixture with its entry lists cut to that function's, assembled in `dir`.
-fn render_library(dir: &ScratchDir) -> Vec<u8> {
-    library(dir, &[("colored_vertex", 0, 1), ("colored_fragment", 1, 2)])
+fn render_library() -> Vec<u8> {
+    library(&[("colored_vertex", 0, 1), ("colored_fragment", 1, 2)])
 }
 
 /// A metallib of `functions` of the runtime examples ([`library_of`]).
-fn library(dir: &ScratchDir, functions: &[(&'static str, u8, usize)]) -> Vec<u8> {
+fn library(functions: &[(&'static str, u8, usize)]) -> Vec<u8> {
     let ll = metal2vulkan_devtools::fixtures_dir().join("examples/runtime_examples.ll");
-    library_of(dir, &ll, functions)
+    library_of(&ll, functions)
 }
 
 /// A metallib of `functions` of the fixture `ll`, each `(name, type code, list)`: `list` 0 the
 /// kernels', 1 the vertex functions', 2 the fragment functions'.
-pub(super) fn library_of(
-    dir: &ScratchDir,
-    ll: &Path,
-    functions: &[(&'static str, u8, usize)],
-) -> Vec<u8> {
+pub(super) fn library_of(ll: &Path, functions: &[(&'static str, u8, usize)]) -> Vec<u8> {
     let text = std::fs::read_to_string(ll).unwrap();
     let lists = ["!air.kernel = ", "!air.vertex = ", "!air.fragment = "];
     let function = |name: &'static str, type_code, list: &str| {
@@ -431,12 +242,10 @@ pub(super) fn library_of(
                 .then_some(node)
         });
         module.push_str(&format!("{list}!{{{}}}\n", node.expect("the entry node")));
-        let path = dir.path().join(format!("{name}.ll"));
-        std::fs::write(&path, module).unwrap();
         MtlbFunction {
             name,
             type_code,
-            bitcode: wrap(&metal2vulkan_devtools::llvm_assemble(&path).unwrap()),
+            bitcode: wrap(&metal2vulkan_devtools::llvm_assemble_text(&module)),
             constants: Vec::new(),
             public: Vec::new(),
             tags: Vec::new(),
@@ -448,29 +257,261 @@ pub(super) fn library_of(
     metallib(&made)
 }
 
-/// A stream of a draw into a pass, its target copied to a buffer that the stream checks green
-/// (`green`); with `points`, a draw of points (call 19) after the draw.
-fn draw_into_a_pass(dir: &ScratchDir, green: &[u8], then: Then) -> PathBuf {
-    draw_with_clamps(dir, green, then, None)
+/// What writing calls into a stream answers.
+type Written = std::io::Result<()>;
+
+/// The device (#1) and its queue (#2), with which most streams begin.
+fn opened(w: &mut StreamWriter<File>) -> Written {
+    w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
+    w.call("newCommandQueue", 1, 2, &[], &[])
 }
 
-/// What [`draw_with_clamps`]' stream draws after its triangle.
-#[derive(Clone, Copy)]
-enum Then {
-    Nothing,
-    /// The triangle's vertices as points: call 19.
-    Points,
-    /// A heap (#16, call 19) and a texture (#17, call 20), the eight residency declarations of a
-    /// render encoder naming them and the vertex buffers (calls 21 to 28), and the triangle again
-    /// (call 29).
-    Uses,
-    /// `setLineWidth:` of the width (call 19), the triangle again (call 20), and its first two
-    /// vertices as a line (call 21).
-    Lines(f32),
-    /// `barrierAfterQueueStages:beforeStages:` on the render encoder (call 19) and the triangle
-    /// again (call 20); after the pass, a compute encoder (#16, call 22) with the barrier (call
-    /// 23) and nothing else, and the barrier on the blit encoder (call 26) before its copy.
-    Barriers,
+/// `library` (#3) and its functions `names`, from #4.
+fn functions(w: &mut StreamWriter<File>, library: &[u8], names: &[&str]) -> Written {
+    let data = [Value::Blob(w.blob(library)?)];
+    w.call("newLibraryWithData:error:", 1, 3, &data, &[])?;
+    for (id, name) in (4..).zip(names) {
+        let name = [Value::Str((*name).into())];
+        w.call("newFunctionWithName:", 3, id, &name, &[])?;
+    }
+    Ok(())
+}
+
+/// Render pipeline state `id` of the vertex function #4 and the fragment function #5, by the
+/// short descriptor: the two and colour 0's pixel format.
+fn render_state(w: &mut StreamWriter<File>, id: u64, format: u64) -> Written {
+    let pipeline = Value::Map(vec![
+        ("vertex".into(), Value::Object(4)),
+        ("fragment".into(), Value::Object(5)),
+        ("color0PixelFormat".into(), Value::Uint(format)),
+    ]);
+    let made = "newRenderPipelineStateWithDescriptor:error:";
+    w.call(made, 1, id, &[pipeline], &[])
+}
+
+/// The functions #4 and #5 of [`render_library`].
+fn colored(w: &mut StreamWriter<File>) -> Written {
+    let names = ["colored_vertex", "colored_fragment"];
+    functions(w, &render_library(), &names)
+}
+
+/// Texture `id` of [`four_by_four`]'s descriptor.
+fn target(w: &mut StreamWriter<File>, id: u64, format: u64, usage: u64) -> Written {
+    let descriptor = [four_by_four(format, usage)];
+    w.call("newTextureWithDescriptor:", 1, id, &descriptor, &[])
+}
+
+/// The descriptor of a 4 by 4 Private 2D texture of pixel format `format` and `usage`.
+fn four_by_four(format: u64, usage: u64) -> Value {
+    uints(&[
+        ("textureType", 2),
+        ("pixelFormat", format),
+        ("width", 4),
+        ("height", 4),
+        ("usage", usage),
+        ("storageMode", 2),
+    ])
+}
+
+/// Shared buffer `id` made of `bytes`.
+fn buffer_of(w: &mut StreamWriter<File>, id: u64, bytes: &[u8]) -> Written {
+    let length = Value::Uint(bytes.len() as u64);
+    let args = [Value::Bytes(bytes.to_vec()), length, Value::Uint(0)];
+    w.call("newBufferWithBytes:length:options:", 1, id, &args, &[])
+}
+
+/// Pass descriptor `id` over a 4 by 4 target, `fields` its other fields: colour attachment 0 is
+/// texture `target`, cleared to `clear` and stored.
+fn clearing_pass(
+    w: &mut StreamWriter<File>,
+    [id, target]: [u64; 2],
+    clear: [f64; 4],
+    fields: &[(&str, Value)],
+) -> Written {
+    w.call("MTLRenderPassDescriptor.new", 0, id, &[], &[])?;
+    let size = ["renderTargetWidth", "renderTargetHeight"].map(|side| (side, Value::Uint(4)));
+    let pass = (size.iter().chain(fields)).map(|(key, value)| ((*key).into(), value.clone()));
+    w.call("m2v.setPass", id, 0, &[Value::Map(pass.collect())], &[])?;
+    let clear = ["red", "green", "blue", "alpha"].into_iter().zip(clear);
+    let clear = clear.map(|(key, value)| (key.into(), Value::F64(value)));
+    let color = Value::Map(vec![
+        ("level".into(), Value::Uint(0)),
+        ("loadAction".into(), Value::Uint(2)),
+        ("storeAction".into(), Value::Uint(1)),
+        ("texture".into(), Value::Object(target)),
+        ("clearColor".into(), Value::Map(clear.collect())),
+    ]);
+    let args = [Value::Uint(0), color];
+    w.call("m2v.setColorAttachment", id, 0, &args, &[])
+}
+
+/// Command buffer `made` with render encoder `encoder` of pass descriptor `pass`, its pipeline
+/// state `state`.
+fn rendering(w: &mut StreamWriter<File>, [made, encoder, pass, state]: [u64; 4]) -> Written {
+    w.call("commandBuffer", 2, made, &[], &[])?;
+    let pass = [Value::Object(pass)];
+    let begun = "renderCommandEncoderWithDescriptor:";
+    w.call(begun, made, encoder, &pass, &[])?;
+    let state = [Value::Object(state)];
+    w.call("setRenderPipelineState:", encoder, 0, &state, &[])
+}
+
+/// `buffer` bound at `offset` to render encoder `encoder`'s vertex slot `index`.
+fn vertex_buffer(w: &mut StreamWriter<File>, encoder: u64, at: [u64; 3]) -> Written {
+    let [buffer, offset, index] = at;
+    let args = [
+        Value::Object(buffer),
+        Value::Uint(offset),
+        Value::Uint(index),
+    ];
+    w.call("setVertexBuffer:offset:atIndex:", encoder, 0, &args, &[])
+}
+
+/// `encoder` ended, and its command buffer `made` committed and waited for.
+fn finished(w: &mut StreamWriter<File>, encoder: u64, made: u64) -> Written {
+    w.call("endEncoding", encoder, 0, &[], &[])?;
+    w.call("commit", made, 0, &[], &[])?;
+    w.call(WAIT_COMPLETED, made, 0, &[], &[])
+}
+
+/// Blit encoder `encoder` copies slice `slice` of the 4 by 4 texture `texture`, whose texels are 4
+/// bytes, to `offset` in `buffer`, its rows 16 bytes apart.
+fn copied(
+    w: &mut StreamWriter<File>,
+    encoder: u64,
+    [texture, slice]: [u64; 2],
+    [buffer, offset]: [u64; 2],
+) -> Written {
+    let copy = [
+        Value::Object(texture),
+        Value::Uint(slice),
+        Value::Uint(0),
+        uints(&[("x", 0), ("y", 0), ("z", 0)]),
+        uints(&[("width", 4), ("height", 4), ("depth", 1)]),
+        Value::Object(buffer),
+        Value::Uint(offset),
+        Value::Uint(16),
+        Value::Uint(64),
+    ];
+    let selector = "copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:\
+                    destinationOffset:destinationBytesPerRow:destinationBytesPerImage:";
+    w.call(selector, encoder, 0, &copy, &[])
+}
+
+/// `m2v.check` of `buffer`: it holds `bytes`.
+fn checked(w: &mut StreamWriter<File>, buffer: u64, bytes: &[u8]) -> Written {
+    let sum = Value::List(vec![Value::Bytes(Sha256::digest(bytes).to_vec())]);
+    let answer = [("sha256", sum)];
+    w.call("m2v.check", 0, 0, &[Value::Object(buffer)], &answer)
+}
+
+/// Each check of `report` read the bytes the stream recorded.
+#[track_caller]
+fn matched(report: &Report) {
+    assert!(!report.checks.is_empty(), "no check");
+    for check in &report.checks {
+        assert_eq!(Some(check.sha256), check.recorded, "#{}", check.object);
+    }
+}
+
+/// `report`'s play skipped nothing.
+#[track_caller]
+fn none_skipped(report: &Report) {
+    assert_eq!(report.first_skip, None);
+    let skipped: Vec<_> = (report.total.executed.iter())
+        .filter(|&(name, count)| name.starts_with("skipped_") && count > 0)
+        .collect();
+    assert!(skipped.is_empty(), "{skipped:?}");
+}
+
+/// The bytes of a 4 by 4 RGBA8Unorm target drawn green.
+fn green() -> Vec<u8> {
+    [0u8, 255, 0, 255].repeat(16)
+}
+
+/// A draw of one triangle from vertex 0: the selector and its arguments.
+const DRAW: &str = "drawPrimitives:vertexStart:vertexCount:";
+const TRIANGLE: [Value; 3] = [Value::Uint(3), Value::Uint(0), Value::Uint(3)];
+
+/// Nothing written.
+fn nothing(_: &mut StreamWriter<File>) -> Written {
+    Ok(())
+}
+
+/// A stream of a draw of `colored_vertex` and `fragment` (a function of the runtime examples) into
+/// a 4 by 4 RGBA8Unorm target (#7) its pass clears to red, the target copied to buffer #10, which
+/// the stream checks against `expected`. The positions (#8) start 16 bytes into their buffer,
+/// after four floats of -1, which as positions draw nothing; the colours (#9) are green. `make`
+/// writes calls before command buffer #12, `encode` those of its render encoder #13 after its
+/// pipeline state (#6): the binds and the draws. Their objects take ids from 15. With `make`
+/// writing nothing, the first call of `encode` is call 16.
+fn range_draw(
+    dir: &ScratchDir,
+    fragment: &'static str,
+    expected: &[u8],
+    make: impl FnOnce(&mut StreamWriter<File>) -> Written,
+    encode: impl FnOnce(&mut StreamWriter<File>) -> Written,
+) -> PathBuf {
+    let copy = |w: &mut StreamWriter<File>| {
+        w.call("blitCommandEncoder", 12, 14, &[], &[])?;
+        copied(w, 14, [7, 0], [10, 0])
+    };
+    written(dir, |w| drawn(w, fragment, expected, (make, encode, copy)))
+}
+
+/// [`range_draw`]'s stream, where the third of `writes` writes the calls after the render
+/// encoder's end: a blit encoder #14 that copies the target to buffer #10, which the stream ends.
+fn drawn(
+    w: &mut StreamWriter<File>,
+    fragment: &'static str,
+    expected: &[u8],
+    writes: (
+        impl FnOnce(&mut StreamWriter<File>) -> Written,
+        impl FnOnce(&mut StreamWriter<File>) -> Written,
+        impl FnOnce(&mut StreamWriter<File>) -> Written,
+    ),
+) -> Written {
+    let (make, encode, copy) = writes;
+    opened(w)?;
+    let library = library(&[("colored_vertex", 0, 1), (fragment, 1, 2)]);
+    functions(w, &library, &["colored_vertex", fragment])?;
+    render_state(w, 6, 70)?;
+    // RGBA8Unorm, shader-read and render-target.
+    target(w, 7, 70, 5)?;
+    let positions = [-1.0, -1.0, -1.0, -1.0, -1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+    buffer_of(w, 8, &floats(&positions))?;
+    buffer_of(w, 9, &floats(&[0.0, 1.0, 0.0, 1.0].repeat(3)))?;
+    let shared = [Value::Uint(64), Value::Uint(0)];
+    w.call("newBufferWithLength:options:", 1, 10, &shared, &[])?;
+    clearing_pass(w, [11, 7], [1.0, 0.0, 0.0, 1.0], &[])?;
+    make(w)?;
+    rendering(w, [12, 13, 11, 6])?;
+    encode(w)?;
+    w.call("endEncoding", 13, 0, &[], &[])?;
+    copy(w)?;
+    finished(w, 14, 12)?;
+    checked(w, 10, expected)
+}
+
+/// [`range_draw`]'s stream of `colored_fragment`, its target checked green.
+fn green_draw(
+    dir: &ScratchDir,
+    make: impl FnOnce(&mut StreamWriter<File>) -> Written,
+    encode: impl FnOnce(&mut StreamWriter<File>) -> Written,
+) -> PathBuf {
+    range_draw(dir, "colored_fragment", &green(), make, encode)
+}
+
+/// [`range_draw`]'s vertices bound one slot at a time: the positions at 16 bytes into theirs.
+fn vertices(w: &mut StreamWriter<File>) -> Written {
+    vertex_buffer(w, 13, [8, 16, 0])?;
+    vertex_buffer(w, 13, [9, 0, 1])
+}
+
+/// [`vertices`] and the triangle they are: with `make` writing nothing, the draw is call 18.
+fn triangle(w: &mut StreamWriter<File>) -> Written {
+    vertices(w)?;
+    w.call(DRAW, 13, 0, &TRIANGLE, &[])
 }
 
 /// `barrierAfterQueueStages:beforeStages:`, whose arguments are two raw `MTLStages`.
@@ -489,250 +530,57 @@ fn stages(after: u64, before: u64) -> [Value; 2] {
     [Value::Uint(after), Value::Uint(before)]
 }
 
-/// [`draw_into_a_pass`]'s stream; where `clamp` is given, a sampler state of the default
-/// descriptor (#15) bound at fragment slot 0 with LOD clamps 0 and `clamp` before the draw.
-fn draw_with_clamps(dir: &ScratchDir, green: &[u8], then: Then, clamp: Option<f32>) -> PathBuf {
-    written(dir, |w| {
-        let library = w.blob(&render_library(dir))?;
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
-        w.call(
-            "newLibraryWithData:error:",
-            1,
-            3,
-            &[Value::Blob(library)],
-            &[],
-        )?;
-        let vertex = [Value::Str("colored_vertex".into())];
-        w.call("newFunctionWithName:", 3, 4, &vertex, &[])?;
-        let fragment = [Value::Str("colored_fragment".into())];
-        w.call("newFunctionWithName:", 3, 5, &fragment, &[])?;
-        // The short descriptor: the two functions and colour 0's format, RGBA8Unorm.
-        let pipeline = Value::Map(vec![
-            ("vertex".into(), Value::Object(4)),
-            ("fragment".into(), Value::Object(5)),
-            ("color0PixelFormat".into(), Value::Uint(70)),
-        ]);
-        let made = "newRenderPipelineStateWithDescriptor:error:";
-        w.call(made, 1, 6, &[pipeline], &[])?;
-        // RGBA8Unorm, 4 by 4, shader-read and render-target, Private.
-        let target = uints(&[
-            ("textureType", 2),
-            ("pixelFormat", 70),
-            ("width", 4),
-            ("height", 4),
-            ("usage", 5),
-            ("storageMode", 2),
-        ]);
-        w.call("newTextureWithDescriptor:", 1, 7, &[target], &[])?;
-        // One triangle over the whole target, green at each corner.
-        let positions = floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0, 0.0, 0.0]);
-        let colors = floats(&[0.0, 1.0, 0.0, 1.0].repeat(3));
-        for (id, bytes) in [(8, positions), (9, colors)] {
-            let Value::Bytes(data) = &bytes else {
-                unreachable!("bytes");
-            };
-            let args = [
-                bytes.clone(),
-                Value::Uint(data.len() as u64),
-                Value::Uint(0),
-            ];
-            w.call("newBufferWithBytes:length:options:", 1, id, &args, &[])?;
-        }
-        let shared = [Value::Uint(64), Value::Uint(0)];
-        w.call("newBufferWithLength:options:", 1, 10, &shared, &[])?;
-        w.call("MTLRenderPassDescriptor.new", 0, 11, &[], &[])?;
-        let pass = uints(&[("renderTargetWidth", 4), ("renderTargetHeight", 4)]);
-        w.call("m2v.setPass", 11, 0, &[pass], &[])?;
-        let Value::Map(mut color) = uints(&[("level", 0), ("loadAction", 2), ("storeAction", 1)])
-        else {
-            unreachable!("a map");
-        };
-        color.push(("texture".into(), Value::Object(7)));
-        let red = [("red", 1.0), ("green", 0.0), ("blue", 0.0), ("alpha", 1.0)]
-            .map(|(key, value)| (key.into(), Value::F64(value)));
-        color.push(("clearColor".into(), Value::Map(red.to_vec())));
-        let args = [Value::Uint(0), Value::Map(color)];
-        w.call("m2v.setColorAttachment", 11, 0, &args, &[])?;
-        w.call("commandBuffer", 2, 12, &[], &[])?;
-        let pass = [Value::Object(11)];
-        w.call("renderCommandEncoderWithDescriptor:", 12, 13, &pass, &[])?;
-        w.call("setRenderPipelineState:", 13, 0, &[Value::Object(6)], &[])?;
-        for (buffer, index) in [(8, 0), (9, 1)] {
-            let args = [Value::Object(buffer), Value::Uint(0), Value::Uint(index)];
-            w.call("setVertexBuffer:offset:atIndex:", 13, 0, &args, &[])?;
-        }
-        if let Some(clamp) = clamp {
-            w.call(
-                "newSamplerStateWithDescriptor:",
-                1,
-                15,
-                &[sampler(None)],
-                &[],
-            )?;
-            let args = [
-                Value::List(vec![Value::Object(15)]),
-                Value::List(vec![Value::F32(0.0)]),
-                Value::List(vec![Value::F32(clamp)]),
-                uints(&[("location", 0), ("length", 1)]),
-            ];
-            let bind = "setFragmentSamplerStates:lodMinClamps:lodMaxClamps:withRange:";
-            w.call(bind, 13, 0, &args, &[])?;
-        }
-        // MTLPrimitiveTypeTriangle, from vertex 0, three vertices.
-        let draw = [Value::Uint(3), Value::Uint(0), Value::Uint(3)];
-        w.call("drawPrimitives:vertexStart:vertexCount:", 13, 0, &draw, &[])?;
-        match then {
-            Then::Nothing => {}
-            Then::Points => {
-                // MTLPrimitiveTypePoint: call 19.
-                let draw = [Value::Uint(0), Value::Uint(0), Value::Uint(3)];
-                w.call("drawPrimitives:vertexStart:vertexCount:", 13, 0, &draw, &[])?;
-            }
-            Then::Uses => {
-                let block = [Value::Uint(0x1_0000), Value::Uint(0)];
-                w.call("m2v.newBlockWithLength:storageMode:", 1, 16, &block, &[])?;
-                // RGBA8Unorm, 4 by 4, shader-read, Private.
-                let texture = uints(&[
-                    ("textureType", 2),
-                    ("pixelFormat", 70),
-                    ("width", 4),
-                    ("height", 4),
-                    ("usage", 1),
-                    ("storageMode", 2),
-                ]);
-                w.call("newTextureWithDescriptor:", 1, 17, &[texture], &[])?;
-                // MTLResourceUsageRead, Read | Sample and Read | Write; MTLRenderStageVertex,
-                // Fragment and both.
-                let [read, sampled, written] = [1, 5, 3].map(Value::Uint);
-                let [vertex, fragment, both] = [1, 2, 3].map(Value::Uint);
-                let heap = Value::Object(16);
-                let heaps = Value::List(vec![Value::Object(16)]);
-                let list = |ids: [(&str, u64); 2]| {
-                    Value::List(ids.map(|(kind, id)| resource(kind, id)).to_vec())
-                };
-                let uses = [
-                    (
-                        "useResource:usage:",
-                        vec![resource("Buffer", 8), read.clone()],
-                    ),
-                    (
-                        "useResource:usage:stages:",
-                        vec![resource("Texture", 17), sampled, fragment],
-                    ),
-                    (
-                        "useResources:count:usage:",
-                        vec![list([("Buffer", 8), ("Buffer", 9)]), written],
-                    ),
-                    (
-                        "useResources:count:usage:stages:",
-                        vec![list([("Buffer", 9), ("Texture", 17)]), read, both.clone()],
-                    ),
-                    ("useHeap:", vec![heap.clone()]),
-                    ("useHeap:stages:", vec![heap, vertex]),
-                    ("useHeaps:count:", vec![heaps.clone()]),
-                    ("useHeaps:count:stages:", vec![heaps, both]),
-                ];
-                for (selector, args) in uses {
-                    w.call(selector, 13, 0, &args, &[])?;
-                }
-                w.call("drawPrimitives:vertexStart:vertexCount:", 13, 0, &draw, &[])?;
-            }
-            Then::Lines(width) => {
-                w.call("setLineWidth:", 13, 0, &[Value::F32(width)], &[])?;
-                w.call("drawPrimitives:vertexStart:vertexCount:", 13, 0, &draw, &[])?;
-                // MTLPrimitiveTypeLine, vertices 0 and 1, along the target's bottom edge.
-                let line = [Value::Uint(1), Value::Uint(0), Value::Uint(2)];
-                w.call("drawPrimitives:vertexStart:vertexCount:", 13, 0, &line, &[])?;
-            }
-            Then::Barriers => {
-                let after = DISPATCH_STAGE | BLIT_STAGE;
-                let before = VERTEX_STAGE | FRAGMENT_STAGE;
-                w.call(QUEUE_BARRIER, 13, 0, &stages(after, before), &[])?;
-                w.call("drawPrimitives:vertexStart:vertexCount:", 13, 0, &draw, &[])?;
-            }
-        }
-        w.call("endEncoding", 13, 0, &[], &[])?;
-        if let Then::Barriers = then {
-            w.call("computeCommandEncoder", 12, 16, &[], &[])?;
-            let after = FRAGMENT_STAGE;
-            w.call(QUEUE_BARRIER, 16, 0, &stages(after, DISPATCH_STAGE), &[])?;
-            w.call("endEncoding", 16, 0, &[], &[])?;
-        }
-        w.call("blitCommandEncoder", 12, 14, &[], &[])?;
-        if let Then::Barriers = then {
-            w.call(QUEUE_BARRIER, 14, 0, &stages(ALL_STAGES, BLIT_STAGE), &[])?;
-        }
-        let copy = [
-            Value::Object(7),
-            Value::Uint(0),
-            Value::Uint(0),
-            uints(&[("x", 0), ("y", 0), ("z", 0)]),
-            uints(&[("width", 4), ("height", 4), ("depth", 1)]),
-            Value::Object(10),
-            Value::Uint(0),
-            Value::Uint(16),
-            Value::Uint(64),
-        ];
-        let selector = "copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:\
-                        destinationOffset:destinationBytesPerRow:destinationBytesPerImage:";
-        w.call(selector, 14, 0, &copy, &[])?;
-        w.call("endEncoding", 14, 0, &[], &[])?;
-        w.call("commit", 12, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 12, 0, &[], &[])?;
-        let sum = Value::List(vec![Value::Bytes(Sha256::digest(green).to_vec())]);
-        w.call("m2v.check", 0, 0, &[Value::Object(10)], &[("sha256", sum)])
-    })
-}
-
-#[test]
-fn a_draw_into_a_pass_plays_on_the_new_runtime() {
-    let dir = ScratchDir::new("rt-replay-draw").unwrap();
-    let green: Vec<u8> = [0u8, 255, 0, 255].repeat(16);
-    let path = draw_into_a_pass(&dir, &green, Then::Nothing);
-    let (report, _) = play("draw", &path);
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
-    let executed = &report.total.executed;
-    for skipped in [
-        "skipped_encoders",
-        "skipped_render_states",
-        "skipped_draws",
-        "skipped_calls",
-        "skipped_objects",
-    ] {
-        assert_eq!(executed[skipped], 0, "{skipped}: {executed:?}");
-    }
-    assert!(executed["passes"] >= 1, "{executed:?}");
-    assert_eq!(report.first_skip, None);
-}
-
 /// `barrierAfterQueueStages:beforeStages:` plays on each encoder kind that has it, as the
 /// runtime's `barrier_after_queue_stages`, which takes no stages: on the render encoder between
 /// two draws, on a compute encoder that holds nothing else, and on the blit encoder before its
-/// copy. The play goes on past each, the target reads green and nothing is skipped.
+/// copy. The play goes on past each, the target its pass clears red reads green and nothing is
+/// skipped.
 #[test]
 fn a_barrier_after_queue_stages_plays_on_each_encoder_kind() {
     let dir = ScratchDir::new("rt-replay-queue-barriers").unwrap();
-    let green: Vec<u8> = [0u8, 255, 0, 255].repeat(16);
-    let path = draw_into_a_pass(&dir, &green, Then::Barriers);
+    let encode = |w: &mut StreamWriter<File>| {
+        triangle(w)?;
+        let after = DISPATCH_STAGE | BLIT_STAGE;
+        let before = VERTEX_STAGE | FRAGMENT_STAGE;
+        w.call(QUEUE_BARRIER, 13, 0, &stages(after, before), &[])?;
+        w.call(DRAW, 13, 0, &TRIANGLE, &[])
+    };
+    let copy = |w: &mut StreamWriter<File>| {
+        w.call("computeCommandEncoder", 12, 16, &[], &[])?;
+        let between = stages(FRAGMENT_STAGE, DISPATCH_STAGE);
+        w.call(QUEUE_BARRIER, 16, 0, &between, &[])?;
+        w.call("endEncoding", 16, 0, &[], &[])?;
+        w.call("blitCommandEncoder", 12, 14, &[], &[])?;
+        w.call(QUEUE_BARRIER, 14, 0, &stages(ALL_STAGES, BLIT_STAGE), &[])?;
+        copied(w, 14, [7, 0], [10, 0])
+    };
+    let path = written(&dir, |w| {
+        drawn(w, "colored_fragment", &green(), (nothing, encode, copy))
+    });
     let (report, _) = play("queue-barriers", &path);
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    matched(&report);
     let stream = &report.total.stream;
     // The render, compute and blit encoders.
     assert_eq!(stream["encoders"], 3, "{stream:?}");
     assert_eq!(stream["draws"], 2, "{stream:?}");
-    let executed = &report.total.executed;
-    for skipped in [
-        "skipped_encoders",
-        "skipped_render_states",
-        "skipped_draws",
-        "skipped_calls",
-        "skipped_objects",
-        "skipped_render_commands",
-    ] {
-        assert_eq!(executed[skipped], 0, "{skipped}: {executed:?}");
+    assert!(report.total.executed["passes"] >= 1, "{report:?}");
+    none_skipped(&report);
+}
+
+/// `path` played, its command buffer #12 dumped: the report and the dump's directory.
+fn dumped(test: &str, path: PathBuf) -> (Report, ScratchDir) {
+    let dumps = ScratchDir::new(&format!("rt-replay-{test}-out")).unwrap();
+    let cache = ScratchCache::new().unwrap();
+    let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
+    let mut reader = StreamReader::open(&[path], None).unwrap();
+    let listed = CommandBufferList::parse("12").unwrap();
+    let player = Player::new(&mut backend).dumping(listed, dumps.path().to_path_buf());
+    let (report, ended) = player.play(&mut reader);
+    for line in report.lines().iter().chain(&backend.lines()) {
+        eprintln!("REPLAY {test} {line}");
     }
-    assert_eq!(report.first_skip, None);
+    ended.unwrap();
+    (report, dumps)
 }
 
 /// A dump of the draw's command buffer (#12) holds its pass's colour attachment (#7, stored), a
@@ -741,21 +589,9 @@ fn a_barrier_after_queue_stages_plays_on_each_encoder_kind() {
 #[test]
 fn a_dump_holds_the_colour_attachment_a_pass_stored() {
     let dir = ScratchDir::new("rt-replay-dump-colour").unwrap();
-    let green: Vec<u8> = [0u8, 255, 0, 255].repeat(16);
-    let path = draw_into_a_pass(&dir, &green, Then::Nothing);
-    let dumps = ScratchDir::new("rt-replay-dump-colour-out").unwrap();
-    let cache = ScratchCache::new().unwrap();
-    let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
-    let mut reader = StreamReader::open(&[path], None).unwrap();
-    let listed = CommandBufferList::parse("12").unwrap();
-    let player = Player::new(&mut backend).dumping(listed, dumps.path().to_path_buf());
-    let (report, ended) = player.play(&mut reader);
-    for line in report.lines() {
-        eprintln!("REPLAY dump-colour {line}");
-    }
-    ended.unwrap();
+    let (_, dumps) = dumped("dump-colour", green_draw(&dir, nothing, triangle));
     let read = |name: &str| std::fs::read(dumps.path().join(name)).unwrap();
-    assert_eq!(read("cb12-obj7.bin"), green);
+    assert_eq!(read("cb12-obj7.bin"), green());
     assert_eq!(read("cb12-obj7.cover"), b"-");
 }
 
@@ -775,24 +611,12 @@ fn layered_slices() -> Vec<u8> {
 fn layered_pass(dir: &ScratchDir) -> PathBuf {
     written(dir, |w| {
         let ll = metal2vulkan_devtools::engine_dir().join("rt6_layered.ll");
-        let functions = [("rt6_layered_vertex", 0, 1), ("rt6_layered_fragment", 1, 2)];
-        let library = w.blob(&library_of(dir, &ll, &functions))?;
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
-        let made = [Value::Blob(library)];
-        w.call("newLibraryWithData:error:", 1, 3, &made, &[])?;
-        for (id, (name, _, _)) in [4, 5].into_iter().zip(functions) {
-            let name = [Value::Str(name.into())];
-            w.call("newFunctionWithName:", 3, id, &name, &[])?;
-        }
+        let [vertex, fragment] = ["rt6_layered_vertex", "rt6_layered_fragment"];
+        opened(w)?;
+        let library = library_of(&ll, &[(vertex, 0, 1), (fragment, 1, 2)]);
+        functions(w, &library, &[vertex, fragment])?;
         // Colour 0's format R32Uint.
-        let pipeline = Value::Map(vec![
-            ("vertex".into(), Value::Object(4)),
-            ("fragment".into(), Value::Object(5)),
-            ("color0PixelFormat".into(), Value::Uint(53)),
-        ]);
-        let made = "newRenderPipelineStateWithDescriptor:error:";
-        w.call(made, 1, 6, &[pipeline], &[])?;
+        render_state(w, 6, 53)?;
         // A 2D array of two slices, R32Uint, 4 by 4, shader-read and render-target, Private.
         let target = uints(&[
             ("textureType", 3),
@@ -805,74 +629,21 @@ fn layered_pass(dir: &ScratchDir) -> PathBuf {
         ]);
         w.call("newTextureWithDescriptor:", 1, 7, &[target], &[])?;
         // The layer instance 0 renders into.
-        let layers = [
-            Value::Bytes(1u32.to_le_bytes().to_vec()),
-            Value::Uint(4),
-            Value::Uint(0),
-        ];
-        w.call("newBufferWithBytes:length:options:", 1, 8, &layers, &[])?;
+        buffer_of(w, 8, &1u32.to_le_bytes())?;
         let shared = [Value::Uint(128), Value::Uint(0)];
         w.call("newBufferWithLength:options:", 1, 10, &shared, &[])?;
-        w.call("MTLRenderPassDescriptor.new", 0, 11, &[], &[])?;
-        let pass = uints(&[
-            ("renderTargetArrayLength", 2),
-            ("renderTargetWidth", 4),
-            ("renderTargetHeight", 4),
-        ]);
-        w.call("m2v.setPass", 11, 0, &[pass], &[])?;
-        let Value::Map(mut color) = uints(&[
-            ("level", 0),
-            ("slice", 0),
-            ("loadAction", 2),
-            ("storeAction", 1),
-        ]) else {
-            unreachable!("a map");
-        };
-        color.push(("texture".into(), Value::Object(7)));
-        let clear = [("red", 7.0), ("green", 0.0), ("blue", 0.0), ("alpha", 0.0)]
-            .map(|(key, value)| (key.into(), Value::F64(value)));
-        color.push(("clearColor".into(), Value::Map(clear.to_vec())));
-        let args = [Value::Uint(0), Value::Map(color)];
-        w.call("m2v.setColorAttachment", 11, 0, &args, &[])?;
-        w.call("commandBuffer", 2, 12, &[], &[])?;
-        w.call(
-            "renderCommandEncoderWithDescriptor:",
-            12,
-            13,
-            &[Value::Object(11)],
-            &[],
-        )?;
-        w.call("setRenderPipelineState:", 13, 0, &[Value::Object(6)], &[])?;
-        let bound = [Value::Object(8), Value::Uint(0), Value::Uint(0)];
-        w.call("setVertexBuffer:offset:atIndex:", 13, 0, &bound, &[])?;
-        // MTLPrimitiveTypeTriangle, from vertex 0, three vertices, one instance.
-        let draw = [Value::Uint(3), Value::Uint(0), Value::Uint(3)];
-        w.call("drawPrimitives:vertexStart:vertexCount:", 13, 0, &draw, &[])?;
+        let layers = [("renderTargetArrayLength", Value::Uint(2))];
+        clearing_pass(w, [11, 7], [7.0, 0.0, 0.0, 0.0], &layers)?;
+        rendering(w, [12, 13, 11, 6])?;
+        vertex_buffer(w, 13, [8, 0, 0])?;
+        w.call(DRAW, 13, 0, &TRIANGLE, &[])?;
         w.call("endEncoding", 13, 0, &[], &[])?;
         w.call("blitCommandEncoder", 12, 14, &[], &[])?;
-        let selector = "copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:\
-                        destinationOffset:destinationBytesPerRow:destinationBytesPerImage:";
         for slice in 0..2 {
-            let copy = [
-                Value::Object(7),
-                Value::Uint(slice),
-                Value::Uint(0),
-                uints(&[("x", 0), ("y", 0), ("z", 0)]),
-                uints(&[("width", 4), ("height", 4), ("depth", 1)]),
-                Value::Object(10),
-                Value::Uint(slice * 64),
-                Value::Uint(16),
-                Value::Uint(64),
-            ];
-            w.call(selector, 14, 0, &copy, &[])?;
+            copied(w, 14, [7, slice], [10, slice * 64])?;
         }
-        w.call("endEncoding", 14, 0, &[], &[])?;
-        w.call("commit", 12, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 12, 0, &[], &[])?;
-        let sum = Value::List(vec![Value::Bytes(
-            Sha256::digest(layered_slices()).to_vec(),
-        )]);
-        w.call("m2v.check", 0, 0, &[Value::Object(10)], &[("sha256", sum)])
+        finished(w, 14, 12)?;
+        checked(w, 10, &layered_slices())
     })
 }
 
@@ -884,31 +655,10 @@ fn layered_pass(dir: &ScratchDir) -> PathBuf {
 #[test]
 fn a_layered_pass_plays_and_its_draw_renders_the_layer_it_selects() {
     let dir = ScratchDir::new("rt-replay-layered").unwrap();
-    let path = layered_pass(&dir);
-    let dumps = ScratchDir::new("rt-replay-layered-out").unwrap();
-    let cache = ScratchCache::new().unwrap();
-    let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
-    let mut reader = StreamReader::open(&[path], None).unwrap();
-    let listed = CommandBufferList::parse("12").unwrap();
-    let player = Player::new(&mut backend).dumping(listed, dumps.path().to_path_buf());
-    let (report, ended) = player.play(&mut reader);
-    for line in report.lines().iter().chain(&backend.lines()) {
-        eprintln!("REPLAY layered {line}");
-    }
-    ended.unwrap();
-    let executed = &report.total.executed;
-    for skipped in [
-        "skipped_encoders",
-        "skipped_render_states",
-        "skipped_draws",
-        "skipped_calls",
-        "skipped_objects",
-    ] {
-        assert_eq!(executed[skipped], 0, "{skipped}: {executed:?}");
-    }
-    assert!(executed["passes"] >= 1, "{executed:?}");
-    assert_eq!(report.first_skip, None);
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    let (report, dumps) = dumped("layered", layered_pass(&dir));
+    assert!(report.total.executed["passes"] >= 1, "{report:?}");
+    none_skipped(&report);
+    matched(&report);
     let read = |name: &str| std::fs::read(dumps.path().join(name)).unwrap();
     assert_eq!(read("cb12-obj7.bin"), layered_slices());
     assert_eq!(read("cb12-obj7.cover"), b"-");
@@ -980,13 +730,12 @@ fn patch_slots(draw: PatchDraw, indexed_patches: bool) -> Vec<u8> {
 fn patch_draws(dir: &ScratchDir, draw: PatchDraw) -> PathBuf {
     written(dir, |w| {
         let ll = metal2vulkan_devtools::engine_dir().join("tess_indexed_patches.ll");
-        let library = w.blob(&library_of(dir, &ll, &[("tess_indexed_patches", 0, 1)]))?;
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
-        let made = [Value::Blob(library)];
-        w.call("newLibraryWithData:error:", 1, 3, &made, &[])?;
-        let name = [Value::Str("tess_indexed_patches".into())];
-        w.call("newFunctionWithName:", 3, 4, &name, &[])?;
+        opened(w)?;
+        functions(
+            w,
+            &library_of(&ll, &[("tess_indexed_patches", 0, 1)]),
+            &["tess_indexed_patches"],
+        )?;
         let (index_type, index_size) = draw.index_type();
         // Buffer 1: one `MTLVertexFormatFloat` per `MTLVertexStepFunctionPerPatchControlPoint`.
         let layouts = vec![uints(&[
@@ -1028,15 +777,7 @@ fn patch_draws(dir: &ScratchDir, draw: PatchDraw) -> PathBuf {
         let made = "newRenderPipelineStateWithDescriptor:error:";
         w.call(made, 1, 5, &[pipeline], &[])?;
         // RGBA8Unorm, 4 by 4, shader-read and render-target, Private.
-        let target = uints(&[
-            ("textureType", 2),
-            ("pixelFormat", 70),
-            ("width", 4),
-            ("height", 4),
-            ("usage", 5),
-            ("storageMode", 2),
-        ]);
-        w.call("newTextureWithDescriptor:", 1, 6, &[target], &[])?;
+        target(w, 6, 70, 5)?;
         // Triangle factors in half precision, 1 at every edge and inside; an edge of 0 culls
         // positions 1 and 4.
         let one = 0x3c00u16;
@@ -1075,32 +816,16 @@ fn patch_draws(dir: &ScratchDir, draw: PatchDraw) -> PathBuf {
             (13, zeros),
         ];
         for (id, bytes) in buffers {
-            let length = bytes.len() as u64;
-            let args = [Value::Bytes(bytes), Value::Uint(length), Value::Uint(0)];
-            w.call("newBufferWithBytes:length:options:", 1, id, &args, &[])?;
+            buffer_of(w, id, &bytes)?;
         }
-        w.call("MTLRenderPassDescriptor.new", 0, 14, &[], &[])?;
-        let pass = uints(&[("renderTargetWidth", 4), ("renderTargetHeight", 4)]);
-        w.call("m2v.setPass", 14, 0, &[pass], &[])?;
-        let Value::Map(mut color) = uints(&[("level", 0), ("loadAction", 2), ("storeAction", 1)])
-        else {
-            unreachable!("a map");
-        };
-        color.push(("texture".into(), Value::Object(6)));
-        let args = [Value::Uint(0), Value::Map(color)];
-        w.call("m2v.setColorAttachment", 14, 0, &args, &[])?;
-        w.call("commandBuffer", 2, 15, &[], &[])?;
-        let pass = [Value::Object(14)];
-        w.call("renderCommandEncoderWithDescriptor:", 15, 16, &pass, &[])?;
-        w.call("setRenderPipelineState:", 16, 0, &[Value::Object(5)], &[])?;
-        let points = [Value::Object(8), Value::Uint(0), Value::Uint(1)];
-        w.call("setVertexBuffer:offset:atIndex:", 16, 0, &points, &[])?;
+        clearing_pass(w, [14, 6], [0.0; 4], &[])?;
+        rendering(w, [15, 16, 14, 5])?;
+        vertex_buffer(w, 16, [8, 0, 1])?;
         let factors = [Value::Object(7), Value::Uint(0), Value::Uint(0)];
         let set = "setTessellationFactorBuffer:offset:instanceStride:";
         w.call(set, 16, 0, &factors, &[])?;
         for (out, patches) in [(12, None), (13, Some(9))] {
-            let bound = [Value::Object(out), Value::Uint(0), Value::Uint(0)];
-            w.call("setVertexBuffer:offset:atIndex:", 16, 0, &bound, &[])?;
+            vertex_buffer(w, 16, [out, 0, 0])?;
             let (patches, offset) = match patches {
                 Some(id) => (Value::Object(id), Value::Uint(4)),
                 None => (Value::Nil, Value::Uint(0)),
@@ -1145,13 +870,9 @@ fn patch_draws(dir: &ScratchDir, draw: PatchDraw) -> PathBuf {
             };
             w.call(selector, 16, 0, &args, &[])?;
         }
-        w.call("endEncoding", 16, 0, &[], &[])?;
-        w.call("commit", 15, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 15, 0, &[], &[])?;
+        finished(w, 16, 15)?;
         for (out, indexed_patches) in [(12, false), (13, true)] {
-            let sum = Sha256::digest(patch_slots(draw, indexed_patches));
-            let sum = Value::List(vec![Value::Bytes(sum.to_vec())]);
-            w.call("m2v.check", 0, 0, &[Value::Object(out)], &[("sha256", sum)])?;
+            checked(w, out, &patch_slots(draw, indexed_patches))?;
         }
         Ok(())
     })
@@ -1163,17 +884,7 @@ fn patch_draws_play(test: &str, draw: PatchDraw) {
     let dir = ScratchDir::new(&format!("rt-replay-{test}")).unwrap();
     let path = patch_draws(&dir, draw);
     let (report, _) = play(test, &path);
-    let executed = &report.total.executed;
-    for skipped in [
-        "skipped_encoders",
-        "skipped_render_states",
-        "skipped_draws",
-        "skipped_calls",
-        "skipped_objects",
-    ] {
-        assert_eq!(executed[skipped], 0, "{draw:?} {skipped}: {executed:?}");
-    }
-    assert_eq!(report.first_skip, None, "{draw:?}");
+    none_skipped(&report);
     assert_eq!(report.checks.len(), 2, "{draw:?}");
     for check in &report.checks {
         assert_eq!(Some(check.sha256), check.recorded, "{draw:?}");
@@ -1212,8 +923,7 @@ fn an_indirect_indexed_patch_draw_plays_on_the_new_runtime() {
 fn a_play_reports_the_runtime_s_command_buffer_stages() {
     let dir = ScratchDir::new("rt-replay-stages").unwrap();
     let path = written(&dir, |w| {
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        opened(w)?;
         let made = [Value::Uint(4), Value::Uint(0)];
         w.call("newBufferWithLength:options:", 1, 3, &made, &[])?;
         let range = uints(&[("location", 0), ("length", 4)]);
@@ -1299,158 +1009,66 @@ fn a_play_reports_the_runtime_s_command_buffer_stages() {
 #[test]
 fn a_draw_of_points_plays_on_the_new_runtime() {
     let dir = ScratchDir::new("rt-replay-points").unwrap();
-    let green: Vec<u8> = [0u8, 255, 0, 255].repeat(16);
-    let path = draw_into_a_pass(&dir, &green, Then::Points);
+    let path = green_draw(&dir, nothing, |w| {
+        triangle(w)?;
+        // MTLPrimitiveTypePoint.
+        let points = [Value::Uint(0), Value::Uint(0), Value::Uint(3)];
+        w.call(DRAW, 13, 0, &points, &[])
+    });
     let (report, _) = play("points", &path);
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
-    let executed = &report.total.executed;
-    for skipped in ["skipped_render_commands", "skipped_draws", "skipped_calls"] {
-        assert_eq!(executed[skipped], 0, "{skipped}: {executed:?}");
-    }
-    assert_eq!(report.first_skip, None);
+    matched(&report);
+    none_skipped(&report);
 }
 
 /// A stream of the render fixture's triangle drawn from an indirect buffer into a pass whose
-/// target its setter clears red, the target copied to a buffer that the stream checks green
-/// (`green`). Vertex 0 is a blue one at the target's centre, and vertices 1 to 3 the green
-/// triangle over the whole target, so only a draw from vertex 1 covers it green. With `indexed`
-/// none, `drawPrimitives:indirectBuffer:indirectBufferOffset:` reads
+/// target its setter clears red, checked green ([`green_draw`]). Vertex 0 is a blue one at the
+/// target's centre, and vertices 1 to 3 the green triangle over the whole target, so only a draw
+/// from vertex 1 covers it green. With `indexed` none,
+/// `drawPrimitives:indirectBuffer:indirectBufferOffset:` reads
 /// `MTLDrawPrimitivesIndirectArguments` at byte 16 of #15: three vertices of one instance from
 /// vertex 1. With `UInt16` or `UInt32` (`MTLIndexType` 0 or 1),
 /// `drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:indirectBuffer:
 /// indirectBufferOffset:` reads `MTLDrawIndexedPrimitivesIndirectArguments` at byte 20 of #15:
 /// three indices of one instance from index 1 of #16 past its offset of one index, whose indices
 /// 7, 7, 1, 2, 3 make indices 1, 2 and 3 of the draw vertices 1, 2 and 3.
-fn indirect_draw(dir: &ScratchDir, green: &[u8], indexed: Option<u64>) -> PathBuf {
-    written(dir, |w| {
-        let library = w.blob(&render_library(dir))?;
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
-        w.call(
-            "newLibraryWithData:error:",
-            1,
-            3,
-            &[Value::Blob(library)],
-            &[],
-        )?;
-        let vertex = [Value::Str("colored_vertex".into())];
-        w.call("newFunctionWithName:", 3, 4, &vertex, &[])?;
-        let fragment = [Value::Str("colored_fragment".into())];
-        w.call("newFunctionWithName:", 3, 5, &fragment, &[])?;
-        let pipeline = Value::Map(vec![
-            ("vertex".into(), Value::Object(4)),
-            ("fragment".into(), Value::Object(5)),
-            ("color0PixelFormat".into(), Value::Uint(70)),
-        ]);
-        let made = "newRenderPipelineStateWithDescriptor:error:";
-        w.call(made, 1, 6, &[pipeline], &[])?;
-        // RGBA8Unorm, 4 by 4, shader-read and render-target, Private.
-        let target = uints(&[
-            ("textureType", 2),
-            ("pixelFormat", 70),
-            ("width", 4),
-            ("height", 4),
-            ("usage", 5),
-            ("storageMode", 2),
-        ]);
-        w.call("newTextureWithDescriptor:", 1, 7, &[target], &[])?;
-        let positions = floats(&[0.0, 0.0, -1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
-        let colors: Vec<f32> = ([0.0, 0.0, 1.0, 1.0].into_iter())
-            .chain([0.0, 1.0, 0.0, 1.0].repeat(3))
-            .collect();
-        let colors = floats(&colors);
-        let words =
-            |values: &[u32]| -> Vec<u8> { values.iter().flat_map(|v| v.to_le_bytes()).collect() };
-        let (arguments, indices) = match indexed {
-            None => (words(&[99, 99, 99, 99, 3, 1, 1, 0]), None),
-            Some(index_type) => {
-                let indices: &[u32] = &[7, 7, 1, 2, 3];
-                let indices: Vec<u8> = match index_type {
-                    0 => indices
-                        .iter()
-                        .flat_map(|&i| (i as u16).to_le_bytes())
-                        .collect(),
-                    _ => words(indices),
-                };
-                (words(&[99, 99, 99, 99, 99, 3, 1, 1, 0, 0]), Some(indices))
-            }
+fn indirect_draw(dir: &ScratchDir, indexed: Option<u64>) -> PathBuf {
+    let words =
+        |values: &[u32]| -> Vec<u8> { values.iter().flat_map(|v| v.to_le_bytes()).collect() };
+    let make = |w: &mut StreamWriter<File>| {
+        let positions = [0.0, 0.0, -1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
+        buffer_of(w, 17, &floats(&positions))?;
+        let green = [0.0, 1.0, 0.0, 1.0].repeat(3);
+        buffer_of(w, 18, &floats(&[vec![0.0, 0.0, 1.0, 1.0], green].concat()))?;
+        let Some(index_type) = indexed else {
+            return buffer_of(w, 15, &words(&[99, 99, 99, 99, 3, 1, 1, 0]));
         };
-        let buffers = [(8, positions), (9, colors), (15, Value::Bytes(arguments))];
-        let indices = indices.map(|indices| (16, Value::Bytes(indices)));
-        for (id, bytes) in buffers.into_iter().chain(indices) {
-            let Value::Bytes(data) = &bytes else {
-                unreachable!("bytes");
-            };
-            let length = data.len() as u64;
-            let args = [bytes.clone(), Value::Uint(length), Value::Uint(0)];
-            w.call("newBufferWithBytes:length:options:", 1, id, &args, &[])?;
-        }
-        let shared = [Value::Uint(64), Value::Uint(0)];
-        w.call("newBufferWithLength:options:", 1, 10, &shared, &[])?;
-        w.call("MTLRenderPassDescriptor.new", 0, 11, &[], &[])?;
-        let pass = uints(&[("renderTargetWidth", 4), ("renderTargetHeight", 4)]);
-        w.call("m2v.setPass", 11, 0, &[pass], &[])?;
-        let Value::Map(mut color) = uints(&[("level", 0), ("loadAction", 2), ("storeAction", 1)])
-        else {
-            unreachable!("a map");
+        buffer_of(w, 15, &words(&[99, 99, 99, 99, 99, 3, 1, 1, 0, 0]))?;
+        let indices: Vec<u8> = match index_type {
+            0 => [7u16, 7, 1, 2, 3].map(u16::to_le_bytes).concat(),
+            _ => words(&[7, 7, 1, 2, 3]),
         };
-        color.push(("texture".into(), Value::Object(7)));
-        let red = [("red", 1.0), ("green", 0.0), ("blue", 0.0), ("alpha", 1.0)]
-            .map(|(key, value)| (key.into(), Value::F64(value)));
-        color.push(("clearColor".into(), Value::Map(red.to_vec())));
-        let args = [Value::Uint(0), Value::Map(color)];
-        w.call("m2v.setColorAttachment", 11, 0, &args, &[])?;
-        w.call("commandBuffer", 2, 12, &[], &[])?;
-        let pass = [Value::Object(11)];
-        w.call("renderCommandEncoderWithDescriptor:", 12, 13, &pass, &[])?;
-        w.call("setRenderPipelineState:", 13, 0, &[Value::Object(6)], &[])?;
-        for (buffer, index) in [(8, 0), (9, 1)] {
-            let args = [Value::Object(buffer), Value::Uint(0), Value::Uint(index)];
-            w.call("setVertexBuffer:offset:atIndex:", 13, 0, &args, &[])?;
-        }
+        buffer_of(w, 16, &indices)
+    };
+    green_draw(dir, make, |w| {
+        vertex_buffer(w, 13, [17, 0, 0])?;
+        vertex_buffer(w, 13, [18, 0, 1])?;
         // MTLPrimitiveTypeTriangle.
-        match indexed {
-            None => {
-                let draw = [Value::Uint(3), Value::Object(15), Value::Uint(16)];
-                let selector = "drawPrimitives:indirectBuffer:indirectBufferOffset:";
-                w.call(selector, 13, 0, &draw, &[])?;
-            }
-            Some(index_type) => {
-                let size = if index_type == 0 { 2 } else { 4 };
-                let draw = [
-                    Value::Uint(3),
-                    Value::Uint(index_type),
-                    Value::Object(16),
-                    Value::Uint(size),
-                    Value::Object(15),
-                    Value::Uint(20),
-                ];
-                let selector = "drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:\
-                                indirectBuffer:indirectBufferOffset:";
-                w.call(selector, 13, 0, &draw, &[])?;
-            }
-        }
-        w.call("endEncoding", 13, 0, &[], &[])?;
-        w.call("blitCommandEncoder", 12, 14, &[], &[])?;
-        let copy = [
-            Value::Object(7),
-            Value::Uint(0),
-            Value::Uint(0),
-            uints(&[("x", 0), ("y", 0), ("z", 0)]),
-            uints(&[("width", 4), ("height", 4), ("depth", 1)]),
-            Value::Object(10),
-            Value::Uint(0),
-            Value::Uint(16),
-            Value::Uint(64),
+        let Some(index_type) = indexed else {
+            let draw = [Value::Uint(3), Value::Object(15), Value::Uint(16)];
+            let selector = "drawPrimitives:indirectBuffer:indirectBufferOffset:";
+            return w.call(selector, 13, 0, &draw, &[]);
+        };
+        let draw = [
+            Value::Uint(3),
+            Value::Uint(index_type),
+            Value::Object(16),
+            Value::Uint(if index_type == 0 { 2 } else { 4 }),
+            Value::Object(15),
+            Value::Uint(20),
         ];
-        let selector = "copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:\
-                        destinationOffset:destinationBytesPerRow:destinationBytesPerImage:";
-        w.call(selector, 14, 0, &copy, &[])?;
-        w.call("endEncoding", 14, 0, &[], &[])?;
-        w.call("commit", 12, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 12, 0, &[], &[])?;
-        let sum = Value::List(vec![Value::Bytes(Sha256::digest(green).to_vec())]);
-        w.call("m2v.check", 0, 0, &[Value::Object(10)], &[("sha256", sum)])
+        let selector = "drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:\
+                        indirectBuffer:indirectBufferOffset:";
+        w.call(selector, 13, 0, &draw, &[])
     })
 }
 
@@ -1458,25 +1076,9 @@ fn indirect_draw(dir: &ScratchDir, green: &[u8], indexed: Option<u64>) -> PathBu
 /// indices, at their offsets, nothing skipped, and the target reads green.
 fn indirect_draw_plays(test: &str, indexed: Option<u64>) {
     let dir = ScratchDir::new(&format!("rt-replay-{test}")).unwrap();
-    let green: Vec<u8> = [0u8, 255, 0, 255].repeat(16);
-    let path = indirect_draw(&dir, &green, indexed);
-    let (report, _) = play(test, &path);
-    let executed = &report.total.executed;
-    for skipped in [
-        "skipped_encoders",
-        "skipped_render_states",
-        "skipped_draws",
-        "skipped_calls",
-        "skipped_objects",
-    ] {
-        assert_eq!(executed[skipped], 0, "{indexed:?} {skipped}: {executed:?}");
-    }
-    assert_eq!(report.first_skip, None, "{indexed:?}");
-    assert_eq!(
-        Some(report.checks[0].sha256),
-        report.checks[0].recorded,
-        "{indexed:?}"
-    );
+    let (report, _) = play(test, &indirect_draw(&dir, indexed));
+    none_skipped(&report);
+    matched(&report);
 }
 
 /// `drawPrimitives:indirectBuffer:indirectBufferOffset:` plays as the runtime's
@@ -1509,11 +1111,10 @@ fn an_indirect_indexed_draw_of_32_bit_indices_plays_on_the_new_runtime() {
 #[test]
 fn a_colour_attachment_s_depth_plane_plays_on_the_new_runtime() {
     let dir = ScratchDir::new("rt-replay-depth-plane").unwrap();
-    let green: Vec<u8> = [0u8, 255, 0, 255].repeat(16);
+    let green = green();
     let red: Vec<u8> = [255u8, 0, 0, 255].repeat(16);
     let path = written(&dir, |w| {
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        opened(w)?;
         // RGBA8Unorm, shader-read and render-target, Private: a 3D texture four planes deep and a
         // 2D one.
         for (id, kind, depth) in [(3, 7, 4), (4, 2, 1)] {
@@ -1585,18 +1186,9 @@ fn a_colour_attachment_s_depth_plane_plays_on_the_new_runtime() {
             ];
             w.call(selector, 24, 0, &copy, &[])?;
         }
-        w.call("endEncoding", 24, 0, &[], &[])?;
-        w.call("commit", 20, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 20, 0, &[], &[])?;
+        finished(w, 24, 20)?;
         for (buffer, texels) in [(5, &green), (6, &red), (7, &red)] {
-            let sum = Value::List(vec![Value::Bytes(Sha256::digest(texels).to_vec())]);
-            w.call(
-                "m2v.check",
-                0,
-                0,
-                &[Value::Object(buffer)],
-                &[("sha256", sum)],
-            )?;
+            checked(w, buffer, texels)?;
         }
         Ok(())
     });
@@ -1605,12 +1197,8 @@ fn a_colour_attachment_s_depth_plane_plays_on_the_new_runtime() {
     for (at, check) in report.checks.iter().enumerate() {
         assert_eq!(Some(check.sha256), check.recorded, "check {at}");
     }
-    let executed = &report.total.executed;
-    for skipped in ["skipped_encoders", "skipped_calls", "skipped_objects"] {
-        assert_eq!(executed[skipped], 0, "{skipped}: {executed:?}");
-    }
-    assert!(executed["passes"] >= 3, "{executed:?}");
-    assert_eq!(report.first_skip, None);
+    assert!(report.total.executed["passes"] >= 3, "{report:?}");
+    none_skipped(&report);
 }
 
 /// A render encoder's eight residency declarations (calls 21 to 28) play through the runtime, as
@@ -1622,15 +1210,52 @@ fn a_colour_attachment_s_depth_plane_plays_on_the_new_runtime() {
 #[test]
 fn a_render_encoder_s_residency_declarations_play_through_the_runtime() {
     let dir = ScratchDir::new("rt-replay-render-uses").unwrap();
-    let green: Vec<u8> = [0u8, 255, 0, 255].repeat(16);
-    let path = draw_into_a_pass(&dir, &green, Then::Uses);
+    let make = |w: &mut StreamWriter<File>| {
+        let block = [Value::Uint(0x1_0000), Value::Uint(0)];
+        w.call("m2v.newBlockWithLength:storageMode:", 1, 16, &block, &[])?;
+        // RGBA8Unorm, shader-read.
+        target(w, 17, 70, 1)
+    };
+    let path = green_draw(&dir, make, |w| {
+        triangle(w)?;
+        // MTLResourceUsageRead, Read | Sample and Read | Write; MTLRenderStageVertex, Fragment
+        // and both.
+        let [read, sampled, written] = [1, 5, 3].map(Value::Uint);
+        let [vertex, fragment, both] = [1, 2, 3].map(Value::Uint);
+        let heap = Value::Object(16);
+        let heaps = Value::List(vec![Value::Object(16)]);
+        let list =
+            |ids: [(&str, u64); 2]| Value::List(ids.map(|(kind, id)| resource(kind, id)).to_vec());
+        let uses = [
+            (
+                "useResource:usage:",
+                vec![resource("Buffer", 8), read.clone()],
+            ),
+            (
+                "useResource:usage:stages:",
+                vec![resource("Texture", 17), sampled, fragment],
+            ),
+            (
+                "useResources:count:usage:",
+                vec![list([("Buffer", 8), ("Buffer", 9)]), written],
+            ),
+            (
+                "useResources:count:usage:stages:",
+                vec![list([("Buffer", 9), ("Texture", 17)]), read, both.clone()],
+            ),
+            ("useHeap:", vec![heap.clone()]),
+            ("useHeap:stages:", vec![heap, vertex]),
+            ("useHeaps:count:", vec![heaps.clone()]),
+            ("useHeaps:count:stages:", vec![heaps, both]),
+        ];
+        for (selector, args) in uses {
+            w.call(selector, 13, 0, &args, &[])?;
+        }
+        w.call(DRAW, 13, 0, &TRIANGLE, &[])
+    });
     let (report, _) = play("render-uses", &path);
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
-    let executed = &report.total.executed;
-    for skipped in ["skipped_render_commands", "skipped_draws", "skipped_calls"] {
-        assert_eq!(executed[skipped], 0, "{skipped}: {executed:?}");
-    }
-    assert_eq!(report.first_skip, None);
+    matched(&report);
+    none_skipped(&report);
 }
 
 /// `setLineWidth:` plays: at width 1 the triangle and the line after it play, nothing skipped; at
@@ -1638,24 +1263,24 @@ fn a_render_encoder_s_residency_declarations_play_through_the_runtime() {
 /// report says the play is no verdict past it.
 #[test]
 fn a_line_width_plays_and_a_line_drawn_at_another_width_is_skipped() {
-    let green: Vec<u8> = [0u8, 255, 0, 255].repeat(16);
+    // The triangle (call 18), the width (19), the triangle again (20) and the line (21).
+    let drawn = |dir: &ScratchDir, width: f32| {
+        green_draw(dir, nothing, |w| {
+            triangle(w)?;
+            w.call("setLineWidth:", 13, 0, &[Value::F32(width)], &[])?;
+            w.call(DRAW, 13, 0, &TRIANGLE, &[])?;
+            // MTLPrimitiveTypeLine, vertices 0 and 1, along the target's bottom edge.
+            let line = [Value::Uint(1), Value::Uint(0), Value::Uint(2)];
+            w.call(DRAW, 13, 0, &line, &[])
+        })
+    };
     let dir = ScratchDir::new("rt-replay-line-width-1").unwrap();
-    let (report, _) = play(
-        "line-width-1",
-        &draw_into_a_pass(&dir, &green, Then::Lines(1.0)),
-    );
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
-    let executed = &report.total.executed;
-    for skipped in ["skipped_render_commands", "skipped_draws", "skipped_calls"] {
-        assert_eq!(executed[skipped], 0, "{skipped}: {executed:?}");
-    }
-    assert_eq!(report.first_skip, None);
+    let (report, _) = play("line-width-1", &drawn(&dir, 1.0));
+    matched(&report);
+    none_skipped(&report);
     let dir = ScratchDir::new("rt-replay-line-width-2").unwrap();
-    let (report, lines) = play(
-        "line-width-2",
-        &draw_into_a_pass(&dir, &green, Then::Lines(2.0)),
-    );
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    let (report, lines) = play("line-width-2", &drawn(&dir, 2.0));
+    matched(&report);
     let executed = &report.total.executed;
     assert_eq!(executed["skipped_render_commands"], 1, "{executed:?}");
     assert_eq!(report.first_skip, Some((0, 21)));
@@ -1680,8 +1305,7 @@ fn sample_positions_play_through_the_runtime_s_descriptor() {
     }
     let dir = ScratchDir::new("rt-replay-sample-positions").unwrap();
     let path = written(&dir, |w| {
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        opened(w)?;
         // RGBA8Unorm, 4 by 4, 2D multisample of 4 samples, render-target, Private.
         let target = uints(&[
             ("textureType", 4),
@@ -1743,12 +1367,8 @@ fn sample_positions_play_through_the_runtime_s_descriptor() {
         w.call(WAIT_COMPLETED, 6, 0, &[], &[])
     });
     let (report, _, ()) = play_on(device, "sample-positions", &path, |_| ());
-    let executed = &report.total.executed;
-    for skipped in ["skipped_encoders", "skipped_calls", "skipped_objects"] {
-        assert_eq!(executed[skipped], 0, "{skipped}: {executed:?}");
-    }
-    assert!(executed["passes"] >= 2, "{executed:?}");
-    assert_eq!(report.first_skip, None);
+    assert!(report.total.executed["passes"] >= 2, "{report:?}");
+    none_skipped(&report);
 }
 
 /// A word of a visibility result buffer that no mode wrote: its bytes as made.
@@ -1763,89 +1383,35 @@ const UNWRITTEN: u64 = 0xaaaa_aaaa_aaaa_aaaa;
 /// the frame.
 fn visibility_results(dir: &ScratchDir, kind: u64, revisit: bool, words: [u64; 3]) -> PathBuf {
     written(dir, |w| {
-        let library = w.blob(&render_library(dir))?;
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
-        let library = [Value::Blob(library)];
-        w.call("newLibraryWithData:error:", 1, 3, &library, &[])?;
-        let vertex = [Value::Str("colored_vertex".into())];
-        w.call("newFunctionWithName:", 3, 4, &vertex, &[])?;
-        let fragment = [Value::Str("colored_fragment".into())];
-        w.call("newFunctionWithName:", 3, 5, &fragment, &[])?;
-        let pipeline = Value::Map(vec![
-            ("vertex".into(), Value::Object(4)),
-            ("fragment".into(), Value::Object(5)),
-            ("color0PixelFormat".into(), Value::Uint(70)),
-        ]);
-        let made = "newRenderPipelineStateWithDescriptor:error:";
-        w.call(made, 1, 6, &[pipeline], &[])?;
-        // RGBA8Unorm, 4 by 4, render-target, Private.
-        let target = uints(&[
-            ("textureType", 2),
-            ("pixelFormat", 70),
-            ("width", 4),
-            ("height", 4),
-            ("usage", 4),
-            ("storageMode", 2),
-        ]);
-        w.call("newTextureWithDescriptor:", 1, 7, &[target], &[])?;
+        opened(w)?;
+        colored(w)?;
+        render_state(w, 6, 70)?;
+        // RGBA8Unorm, render-target.
+        target(w, 7, 70, 4)?;
         // One triangle over the whole target, and the visibility result buffer.
-        let positions = floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]);
-        let colors = floats(&[0.0, 1.0, 0.0, 1.0].repeat(3));
-        let unwritten = Value::Bytes(vec![0xaa; 24]);
-        for (id, bytes) in [(8, positions), (9, colors), (10, unwritten)] {
-            let Value::Bytes(data) = &bytes else {
-                unreachable!("bytes");
-            };
-            let args = [
-                bytes.clone(),
-                Value::Uint(data.len() as u64),
-                Value::Uint(0),
-            ];
-            w.call("newBufferWithBytes:length:options:", 1, id, &args, &[])?;
-        }
-        w.call("MTLRenderPassDescriptor.new", 0, 11, &[], &[])?;
-        let Value::Map(mut pass) = uints(&[
-            ("renderTargetWidth", 4),
-            ("renderTargetHeight", 4),
-            ("visibilityResultType", kind),
-        ]) else {
-            unreachable!("a map");
-        };
-        pass.push(("visibilityResultBuffer".into(), Value::Object(10)));
-        w.call("m2v.setPass", 11, 0, &[Value::Map(pass)], &[])?;
-        let Value::Map(mut color) = uints(&[("level", 0), ("loadAction", 0), ("storeAction", 1)])
-        else {
-            unreachable!("a map");
-        };
-        color.push(("texture".into(), Value::Object(7)));
-        let args = [Value::Uint(0), Value::Map(color)];
-        w.call("m2v.setColorAttachment", 11, 0, &args, &[])?;
-        w.call("commandBuffer", 2, 12, &[], &[])?;
-        let pass = [Value::Object(11)];
-        w.call("renderCommandEncoderWithDescriptor:", 12, 13, &pass, &[])?;
-        w.call("setRenderPipelineState:", 13, 0, &[Value::Object(6)], &[])?;
-        for (buffer, index) in [(8, 0), (9, 1)] {
-            let args = [Value::Object(buffer), Value::Uint(0), Value::Uint(index)];
-            w.call("setVertexBuffer:offset:atIndex:", 13, 0, &args, &[])?;
-        }
+        buffer_of(w, 8, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]))?;
+        buffer_of(w, 9, &floats(&[0.0, 1.0, 0.0, 1.0].repeat(3)))?;
+        buffer_of(w, 10, &[0xaa; 24])?;
+        let visibility = [
+            ("visibilityResultType", Value::Uint(kind)),
+            ("visibilityResultBuffer", Value::Object(10)),
+        ];
+        clearing_pass(w, [11, 7], [0.0; 4], &visibility)?;
+        rendering(w, [12, 13, 11, 6])?;
+        vertex_buffer(w, 13, [8, 0, 0])?;
+        vertex_buffer(w, 13, [9, 0, 1])?;
         // MTLVisibilityResultModeCounting at 0, then MTLVisibilityResultModeBoolean at 8, each
-        // before a draw of the triangle (MTLPrimitiveTypeTriangle, from vertex 0, three).
+        // before a draw of the triangle.
         let mode = "setVisibilityResultMode:offset:";
-        let draw = [Value::Uint(3), Value::Uint(0), Value::Uint(3)];
         for (raw, offset) in [(2, 0), (1, 8)] {
             w.call(mode, 13, 0, &[Value::Uint(raw), Value::Uint(offset)], &[])?;
-            w.call("drawPrimitives:vertexStart:vertexCount:", 13, 0, &draw, &[])?;
+            w.call(DRAW, 13, 0, &TRIANGLE, &[])?;
         }
         if revisit {
             w.call(mode, 13, 0, &[Value::Uint(2), Value::Uint(0)], &[])?;
         }
-        w.call("endEncoding", 13, 0, &[], &[])?;
-        w.call("commit", 12, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 12, 0, &[], &[])?;
-        let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
-        let sum = Value::List(vec![Value::Bytes(Sha256::digest(&bytes).to_vec())]);
-        w.call("m2v.check", 0, 0, &[Value::Object(10)], &[("sha256", sum)])?;
+        finished(w, 13, 12)?;
+        checked(w, 10, &words.map(u64::to_le_bytes).concat())?;
         w.call("m2v.present", 1, 0, &[Value::Nil], &[])
     })
 }
@@ -1880,17 +1446,8 @@ fn a_pass_s_visibility_results_play_on_the_new_runtime() {
         .iter()
         .find(|(gauge, _)| *gauge == "occlusion_pools");
     assert_eq!(pools, Some(&("occlusion_pools", 0)), "{:?}", ended.gauges);
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
-    let executed = &report.total.executed;
-    for skipped in [
-        "skipped_encoders",
-        "skipped_render_commands",
-        "skipped_draws",
-        "skipped_calls",
-    ] {
-        assert_eq!(executed[skipped], 0, "{skipped}: {executed:?}");
-    }
-    assert_eq!(report.first_skip, None);
+    matched(&report);
+    none_skipped(&report);
 }
 
 /// A mode at an offset the encoder took before (call 22) is the runtime's refusal, Metal's own:
@@ -1901,7 +1458,7 @@ fn a_visibility_result_mode_the_runtime_refuses_is_counted_by_its_kind() {
     let dir = ScratchDir::new("rt-replay-visibility-revisit").unwrap();
     let path = visibility_results(&dir, 0, true, [16, 16, UNWRITTEN]);
     let (report, lines) = play("visibility-revisit", &path);
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    matched(&report);
     assert_eq!(report.total.executed["skipped_render_commands"], 1);
     assert_eq!(report.first_skip, Some((0, 22)));
     let line =
@@ -1921,35 +1478,15 @@ fn an_accumulate_pass_s_visibility_results_add_into_their_words() {
     let counted = (UNWRITTEN & !0xffff_ffff) | ((low + 16) & 0xffff_ffff);
     let path = visibility_results(&dir, 1, false, [counted, UNWRITTEN | 16, UNWRITTEN]);
     let (report, _) = play("visibility-accumulate", &path);
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    matched(&report);
     let executed = &report.total.executed;
     assert_eq!(executed["skipped_render_commands"], 0, "{executed:?}");
     assert_eq!(executed["skipped_draws"], 0, "{executed:?}");
     assert_eq!(report.first_skip, None);
 }
 
-/// `--live-texture` of a format the runtime holds as its planes (`RGB8_420_2P`) holds a texture
-/// held as its planes, which the device counts live (`rt::Gauges::two_plane_textures`), so a play
-/// runs the contents it chooses beside one; a device whose limits hold no second-plane array
-/// refuses it as `Gap::YCbCrPlanes`. Ending the play drops it.
-#[test]
-fn a_live_two_plane_texture_counts_live_through_the_play() {
-    use metal2vulkan_runtime as rt;
-    let cache = ScratchCache::new().unwrap();
-    let device = rt_device(&cache);
-    let counters = device.counters();
-    let backend = NewRuntime::new(device, gpu::TEST_DEVICE).unwrap();
-    match backend.with_live_texture(rt::PixelFormat::RGB84202P) {
-        Ok(backend) => {
-            assert_eq!(counters.gauges().two_plane_textures, 1);
-            let ended = backend.end();
-            assert!(ended.zero, "{:?}", ended.gauges);
-        }
-        Err(rt::Error::Unsupported(rt::Gap::YCbCrPlanes { .. })) => {}
-        Err(error) => panic!("{error}"),
-    }
-}
-
+/// The host's library from source is made of its display library where the backend has it, a
+/// function of it with it; without it both are skipped.
 #[test]
 fn the_host_s_library_from_source_is_made_of_its_display_library() {
     let dir = ScratchDir::new("rt-replay-display").unwrap();
@@ -1973,29 +1510,40 @@ fn the_host_s_library_from_source_is_made_of_its_display_library() {
         let executed = &report.total.executed;
         (executed["skipped_objects"], executed["skipped_calls"])
     };
-    assert_eq!(played(Some(render_library(&dir))), (0, 0));
+    assert_eq!(played(Some(render_library())), (0, 0));
     // Without it, the library is skipped, and so is the call on it that makes the function.
     assert_eq!(played(None), (1, 1));
 }
 
+/// A sampler state bound with LOD clamps plays with them, its own, clamps that read as its own,
+/// and others: the draw after each bind plays, the target green and nothing skipped.
 #[test]
 fn a_sampler_bound_with_lod_clamps_plays_with_them() {
     let dir = ScratchDir::new("rt-replay-clamps").unwrap();
-    let green: Vec<u8> = [0u8, 255, 0, 255].repeat(16);
-    // The sampler's own clamps, (0, 1000), which reads as its own (0, FLT_MAX), and (0, 2), which
-    // the state's variant of those clamps samples with: each binds, and the draw plays.
+    // A sampler state of the default descriptor (#15) at fragment slot 0. Its own clamps,
+    // (0, 1000), which reads as its own (0, FLT_MAX), and (0, 2), which the state's variant of
+    // those clamps samples with: each binds, and the draw plays.
     for (test, clamp) in [
         ("clamps-own", f32::MAX),
         ("clamps-1000", 1000.0),
         ("clamps-2", 2.0),
     ] {
-        let (report, _) = play(
-            test,
-            &draw_with_clamps(&dir, &green, Then::Nothing, Some(clamp)),
-        );
-        assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
-        let executed = &report.total.executed;
-        assert_eq!(executed["skipped_draws"], 0, "{executed:?}");
+        let made = "newSamplerStateWithDescriptor:";
+        let make = |w: &mut StreamWriter<File>| w.call(made, 1, 15, &[sampler(None)], &[]);
+        let path = green_draw(&dir, make, |w| {
+            let bound = [
+                Value::List(vec![Value::Object(15)]),
+                Value::List(vec![Value::F32(0.0)]),
+                Value::List(vec![Value::F32(clamp)]),
+                range(0, 1),
+            ];
+            let bind = "setFragmentSamplerStates:lodMinClamps:lodMaxClamps:withRange:";
+            w.call(bind, 13, 0, &bound, &[])?;
+            triangle(w)
+        });
+        let (report, _) = play(test, &path);
+        matched(&report);
+        none_skipped(&report);
     }
 }
 
@@ -2004,140 +1552,23 @@ fn range(location: u64, length: u64) -> Value {
     uints(&[("location", location), ("length", length)])
 }
 
-/// A draw of one triangle from vertex 0: the selector and its arguments.
-const DRAW: &str = "drawPrimitives:vertexStart:vertexCount:";
-const TRIANGLE: [Value; 3] = [Value::Uint(3), Value::Uint(0), Value::Uint(3)];
-
-/// A stream of a draw of `colored_vertex` and `fragment` (a function of the runtime examples) into
-/// a 4 by 4 RGBA8Unorm target (#7) its pass clears to red, the target copied to buffer #10, which
-/// the stream checks against `expected`. The positions (#8) start 16 bytes into their buffer,
-/// after four floats of -1, which as positions draw nothing; the colours (#9) are green. `make`
-/// writes calls before command buffer #12, `encode` those of its render encoder #13 after its
-/// pipeline state (#6): the binds and the draws. Their objects take ids from 15.
-fn range_draw(
-    dir: &ScratchDir,
-    fragment: &'static str,
-    expected: &[u8],
-    make: impl FnOnce(&mut StreamWriter<File>) -> std::io::Result<()>,
-    encode: impl FnOnce(&mut StreamWriter<File>) -> std::io::Result<()>,
-) -> PathBuf {
-    written(dir, |w| {
-        let functions = [("colored_vertex", 0, 1), (fragment, 1, 2)];
-        let library = w.blob(&library(dir, &functions))?;
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
-        let data = [Value::Blob(library)];
-        w.call("newLibraryWithData:error:", 1, 3, &data, &[])?;
-        for (id, name) in [(4, "colored_vertex"), (5, fragment)] {
-            let name = [Value::Str(name.into())];
-            w.call("newFunctionWithName:", 3, id, &name, &[])?;
-        }
-        let pipeline = Value::Map(vec![
-            ("vertex".into(), Value::Object(4)),
-            ("fragment".into(), Value::Object(5)),
-            ("color0PixelFormat".into(), Value::Uint(70)),
-        ]);
-        let made = "newRenderPipelineStateWithDescriptor:error:";
-        w.call(made, 1, 6, &[pipeline], &[])?;
-        let target = uints(&[
-            ("textureType", 2),
-            ("pixelFormat", 70),
-            ("width", 4),
-            ("height", 4),
-            ("usage", 5),
-            ("storageMode", 2),
-        ]);
-        w.call("newTextureWithDescriptor:", 1, 7, &[target], &[])?;
-        let positions = [-1.0, -1.0, -1.0, -1.0, -1.0, -1.0, 3.0, -1.0, -1.0, 3.0];
-        let colors = [0.0, 1.0, 0.0, 1.0].repeat(3);
-        for (id, values) in [(8, &positions[..]), (9, &colors[..])] {
-            let bytes = floats(values);
-            let length = Value::Uint(4 * values.len() as u64);
-            let args = [bytes, length, Value::Uint(0)];
-            w.call("newBufferWithBytes:length:options:", 1, id, &args, &[])?;
-        }
-        let shared = [Value::Uint(64), Value::Uint(0)];
-        w.call("newBufferWithLength:options:", 1, 10, &shared, &[])?;
-        w.call("MTLRenderPassDescriptor.new", 0, 11, &[], &[])?;
-        let pass = uints(&[("renderTargetWidth", 4), ("renderTargetHeight", 4)]);
-        w.call("m2v.setPass", 11, 0, &[pass], &[])?;
-        let Value::Map(mut color) = uints(&[("level", 0), ("loadAction", 2), ("storeAction", 1)])
-        else {
-            unreachable!("a map");
-        };
-        color.push(("texture".into(), Value::Object(7)));
-        let red = [("red", 1.0), ("green", 0.0), ("blue", 0.0), ("alpha", 1.0)]
-            .map(|(key, value)| (key.into(), Value::F64(value)));
-        color.push(("clearColor".into(), Value::Map(red.to_vec())));
-        let args = [Value::Uint(0), Value::Map(color)];
-        w.call("m2v.setColorAttachment", 11, 0, &args, &[])?;
-        make(w)?;
-        w.call("commandBuffer", 2, 12, &[], &[])?;
-        let pass = [Value::Object(11)];
-        w.call("renderCommandEncoderWithDescriptor:", 12, 13, &pass, &[])?;
-        w.call("setRenderPipelineState:", 13, 0, &[Value::Object(6)], &[])?;
-        encode(w)?;
-        w.call("endEncoding", 13, 0, &[], &[])?;
-        w.call("blitCommandEncoder", 12, 14, &[], &[])?;
-        let copy = [
-            Value::Object(7),
-            Value::Uint(0),
-            Value::Uint(0),
-            uints(&[("x", 0), ("y", 0), ("z", 0)]),
-            uints(&[("width", 4), ("height", 4), ("depth", 1)]),
-            Value::Object(10),
-            Value::Uint(0),
-            Value::Uint(16),
-            Value::Uint(64),
-        ];
-        let selector = "copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:\
-                        destinationOffset:destinationBytesPerRow:destinationBytesPerImage:";
-        w.call(selector, 14, 0, &copy, &[])?;
-        w.call("endEncoding", 14, 0, &[], &[])?;
-        w.call("commit", 12, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 12, 0, &[], &[])?;
-        let sum = Value::List(vec![Value::Bytes(Sha256::digest(expected).to_vec())]);
-        w.call("m2v.check", 0, 0, &[Value::Object(10)], &[("sha256", sum)])
-    })
-}
-
-/// [`range_draw`]'s vertices bound one slot at a time: the positions at 16 bytes into theirs.
-fn vertices(w: &mut StreamWriter<File>) -> std::io::Result<()> {
-    for (buffer, offset, index) in [(8, 16, 0), (9, 0, 1)] {
-        let args = [
-            Value::Object(buffer),
-            Value::Uint(offset),
-            Value::Uint(index),
-        ];
-        w.call("setVertexBuffer:offset:atIndex:", 13, 0, &args, &[])?;
-    }
-    Ok(())
-}
-
 /// `setVertexBuffers:offsets:withRange:` binds each buffer at its offset, from the range's
 /// location: the positions 16 bytes into theirs at slot 0 and the colours at slot 1 draw the green
 /// triangle over the whole target.
 #[test]
 fn vertex_buffers_bound_through_a_range_take_their_offsets_and_slots() {
     let dir = ScratchDir::new("rt-replay-vertex-buffers-range").unwrap();
-    let green = [0u8, 255, 0, 255].repeat(16);
-    let path = range_draw(
-        &dir,
-        "colored_fragment",
-        &green,
-        |_| Ok(()),
-        |w| {
-            let args = [
-                Value::List(vec![Value::Object(8), Value::Object(9)]),
-                Value::List(vec![Value::Uint(16), Value::Uint(0)]),
-                range(0, 2),
-            ];
-            w.call("setVertexBuffers:offsets:withRange:", 13, 0, &args, &[])?;
-            w.call(DRAW, 13, 0, &TRIANGLE, &[])
-        },
-    );
+    let path = green_draw(&dir, nothing, |w| {
+        let args = [
+            Value::List(vec![Value::Object(8), Value::Object(9)]),
+            Value::List(vec![Value::Uint(16), Value::Uint(0)]),
+            range(0, 2),
+        ];
+        w.call("setVertexBuffers:offsets:withRange:", 13, 0, &args, &[])?;
+        w.call(DRAW, 13, 0, &TRIANGLE, &[])
+    });
     let (report, _) = play("vertex-buffers-range", &path);
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    matched(&report);
     assert_eq!(report.first_skip, None);
 }
 
@@ -2146,30 +1577,23 @@ fn vertex_buffers_bound_through_a_range_take_their_offsets_and_slots() {
 /// where nothing is bound, is the runtime's refusal.
 #[test]
 fn fragment_buffers_bound_through_a_range_fill_the_slots_from_its_location() {
-    let green = [0u8, 255, 0, 255].repeat(16);
     let stream = |dir: &ScratchDir, offset_at: u64| {
-        range_draw(
-            dir,
-            "colored_fragment",
-            &green,
-            |_| Ok(()),
-            |w| {
-                vertices(w)?;
-                let args = [
-                    Value::List(vec![Value::Object(8), Value::Object(9)]),
-                    Value::List(vec![Value::Uint(0), Value::Uint(0)]),
-                    range(1, 2),
-                ];
-                w.call("setFragmentBuffers:offsets:withRange:", 13, 0, &args, &[])?;
-                let offset = [Value::Uint(16), Value::Uint(offset_at)];
-                w.call("setFragmentBufferOffset:atIndex:", 13, 0, &offset, &[])?;
-                w.call(DRAW, 13, 0, &TRIANGLE, &[])
-            },
-        )
+        green_draw(dir, nothing, |w| {
+            vertices(w)?;
+            let args = [
+                Value::List(vec![Value::Object(8), Value::Object(9)]),
+                Value::List(vec![Value::Uint(0), Value::Uint(0)]),
+                range(1, 2),
+            ];
+            w.call("setFragmentBuffers:offsets:withRange:", 13, 0, &args, &[])?;
+            let offset = [Value::Uint(16), Value::Uint(offset_at)];
+            w.call("setFragmentBufferOffset:atIndex:", 13, 0, &offset, &[])?;
+            w.call(DRAW, 13, 0, &TRIANGLE, &[])
+        })
     };
     let dir = ScratchDir::new("rt-replay-fragment-buffers-range").unwrap();
     let (report, _) = play("fragment-buffers-range", &stream(&dir, 2));
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    matched(&report);
     let dir = ScratchDir::new("rt-replay-fragment-buffers-range-0").unwrap();
     let cache = ScratchCache::new().unwrap();
     let mut backend = NewRuntime::new(rt_device(&cache), gpu::TEST_DEVICE).unwrap();
@@ -2185,12 +1609,12 @@ fn fragment_buffers_bound_through_a_range_fill_the_slots_from_its_location() {
 
 /// A texture the play skips (#16): RGB10A8_2P_XR10 over a surface of two planes (buffer #15's),
 /// which reads across them.
-fn across_planes(w: &mut StreamWriter<File>) -> std::io::Result<()> {
+fn across_planes(w: &mut StreamWriter<File>) -> Written {
     across_planes_as(w, 16)
 }
 
 /// [`across_planes`]'s make, its result `result` (0: the recording's run refused it).
-fn across_planes_as(w: &mut StreamWriter<File>, result: u64) -> std::io::Result<()> {
+fn across_planes_as(w: &mut StreamWriter<File>, result: u64) -> Written {
     let pages = [Value::Uint(4096), Value::Uint(0)];
     w.call("newBufferWithLength:options:", 1, 15, &pages, &[])?;
     let texture = uints(&[
@@ -2230,14 +1654,10 @@ fn across_planes_as(w: &mut StreamWriter<File>, result: u64) -> std::io::Result<
 #[test]
 fn a_refused_texture_across_a_surface_s_planes_makes_nothing() {
     let dir = ScratchDir::new("rt-replay-across-planes-refused").unwrap();
-    let green = [0u8, 255, 0, 255].repeat(16);
     let refused = |w: &mut StreamWriter<File>| across_planes_as(w, 0);
-    let path = range_draw(&dir, "colored_fragment", &green, refused, |w| {
-        vertices(w)?;
-        w.call(DRAW, 13, 0, &TRIANGLE, &[])
-    });
+    let path = green_draw(&dir, refused, triangle);
     let (report, _) = play("across-planes-refused", &path);
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    matched(&report);
     let executed = &report.total.executed;
     assert_eq!(
         executed["skipped_surfaces_across_planes"], 0,
@@ -2252,7 +1672,6 @@ fn a_refused_texture_across_a_surface_s_planes_makes_nothing() {
 #[test]
 fn a_state_the_recording_refused_is_made_dropped_and_counted() {
     let dir = ScratchDir::new("rt-replay-refused-state").unwrap();
-    let green = [0u8, 255, 0, 255].repeat(16);
     let refused = |w: &mut StreamWriter<File>| {
         let pipeline = Value::Map(vec![
             ("vertex".into(), Value::Object(4)),
@@ -2267,12 +1686,9 @@ fn a_state_the_recording_refused_is_made_dropped_and_counted() {
             &[],
         )
     };
-    let path = range_draw(&dir, "colored_fragment", &green, refused, |w| {
-        vertices(w)?;
-        w.call(DRAW, 13, 0, &TRIANGLE, &[])
-    });
+    let path = green_draw(&dir, refused, triangle);
     let (report, lines) = play("refused-state", &path);
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    matched(&report);
     let line = "made where the recording's run refused them, dropped \
                 newRenderPipelineStateWithDescriptor:error: 1, the first at frame 0, call ";
     assert!(lines.iter().any(|l| l.starts_with(line)), "{lines:?}");
@@ -2284,21 +1700,20 @@ fn a_state_the_recording_refused_is_made_dropped_and_counted() {
 #[test]
 fn a_refused_indirect_command_buffer_makes_nothing_and_its_nil_uses_nothing() {
     let dir = ScratchDir::new("rt-replay-refused-icb").unwrap();
-    let green = [0u8, 255, 0, 255].repeat(16);
     let refused = |w: &mut StreamWriter<File>| {
         let descriptor = uints(&[("commandTypes", 15), ("maxVertexBufferBindCount", 31)]);
         let at = [descriptor, Value::Uint(64), Value::Uint(0)];
         let made = "newIndirectCommandBufferWithDescriptor:maxCommandCount:options:";
         w.call(made, 1, 0, &at, &[])
     };
-    let path = range_draw(&dir, "colored_fragment", &green, refused, |w| {
+    let path = green_draw(&dir, refused, |w| {
         let uses = [Value::List(vec![Value::Nil]), Value::Uint(3)];
         w.call("useResources:count:usage:", 13, 0, &uses, &[])?;
         vertices(w)?;
         w.call(DRAW, 13, 0, &TRIANGLE, &[])
     });
     let (report, lines) = play("refused-icb", &path);
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    matched(&report);
     let line = "not made, as the recording's run refused them, \
                 newIndirectCommandBufferWithDescriptor:maxCommandCount:options: 1, the first at \
                 frame 0, call ";
@@ -2312,7 +1727,6 @@ fn a_refused_indirect_command_buffer_makes_nothing_and_its_nil_uses_nothing() {
 #[test]
 fn a_device_s_texture_buffer_is_a_skipped_texture() {
     let dir = ScratchDir::new("rt-replay-device-texture-buffer").unwrap();
-    let green = [0u8, 255, 0, 255].repeat(16);
     let made = |w: &mut StreamWriter<File>| {
         let texture = uints(&[
             ("textureType", 9),
@@ -2324,12 +1738,9 @@ fn a_device_s_texture_buffer_is_a_skipped_texture() {
         ]);
         w.call("newTextureWithDescriptor:", 1, 16, &[texture], &[])
     };
-    let path = range_draw(&dir, "colored_fragment", &green, made, |w| {
-        vertices(w)?;
-        w.call(DRAW, 13, 0, &TRIANGLE, &[])
-    });
+    let path = green_draw(&dir, made, triangle);
     let (report, lines) = play("device-texture-buffer", &path);
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    matched(&report);
     let line = "skipped textures TextureBuffer of the device's own bytes 1, the first at frame 0";
     assert!(lines.iter().any(|l| l.starts_with(line)), "{lines:?}");
     assert_eq!(report.total.executed["skipped_draws"], 0);
@@ -2343,8 +1754,7 @@ fn a_device_s_texture_buffer_is_a_skipped_texture() {
 #[test]
 fn a_render_encoder_s_residency_declarations_count_a_skipped_object_as_a_skipped_call() {
     let dir = ScratchDir::new("rt-replay-render-uses-skipped").unwrap();
-    let green = [0u8, 255, 0, 255].repeat(16);
-    let path = range_draw(&dir, "colored_fragment", &green, across_planes, |w| {
+    let path = green_draw(&dir, across_planes, |w| {
         vertices(w)?;
         // MTLResourceUsageRead; MTLRenderStageFragment.
         let (read, fragment) = (Value::Uint(1), Value::Uint(2));
@@ -2355,7 +1765,7 @@ fn a_render_encoder_s_residency_declarations_count_a_skipped_object_as_a_skipped
         w.call(DRAW, 13, 0, &TRIANGLE, &[])
     });
     let (report, _) = play("render-uses-skipped", &path);
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    matched(&report);
     let executed = &report.total.executed;
     assert_eq!(
         executed["skipped_surfaces_across_planes"], 1,
@@ -2373,8 +1783,7 @@ fn a_render_encoder_s_residency_declarations_count_a_skipped_object_as_a_skipped
 fn a_skipped_texture_bound_to_the_vertex_stage_through_a_range_skips_draws_while_its_slot_holds_it()
 {
     let dir = ScratchDir::new("rt-replay-vertex-textures-range").unwrap();
-    let green = [0u8, 255, 0, 255].repeat(16);
-    let path = range_draw(&dir, "colored_fragment", &green, across_planes, |w| {
+    let path = green_draw(&dir, across_planes, |w| {
         vertices(w)?;
         let bind = "setVertexTextures:withRange:";
         let skipped = [Value::List(vec![Value::Object(16)]), range(1, 1)];
@@ -2397,7 +1806,7 @@ fn a_skipped_texture_bound_to_the_vertex_stage_through_a_range_skips_draws_while
         w.call(DRAW, 13, 0, &TRIANGLE, &[])
     });
     let (report, _) = play("vertex-textures-range", &path);
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    matched(&report);
     let executed = &report.total.executed;
     assert_eq!(
         executed["skipped_surfaces_across_planes"], 1,
@@ -2416,17 +1825,7 @@ fn a_skipped_texture_bound_to_the_vertex_stage_through_a_range_skips_draws_while
 #[test]
 fn a_texture_make_the_runtime_answers_with_a_gap_is_a_skipped_object_and_the_play_goes_on() {
     let dir = ScratchDir::new("rt-replay-texture-gap").unwrap();
-    let green = [0u8, 255, 0, 255].repeat(16);
-    let texture = |pixel_format| {
-        uints(&[
-            ("textureType", 2),
-            ("pixelFormat", pixel_format),
-            ("width", 4),
-            ("height", 4),
-            ("usage", 4),
-            ("storageMode", 2),
-        ])
-    };
+    let texture = |pixel_format| four_by_four(pixel_format, 4);
     let make = |w: &mut StreamWriter<File>| {
         // MTLPixelFormatUnspecialized; MTLPixelFormatRGBA8Unorm.
         let (unspecialized, plain) = (texture(263), texture(70));
@@ -2435,7 +1834,7 @@ fn a_texture_make_the_runtime_answers_with_a_gap_is_a_skipped_object_and_the_pla
         w.call(made, 1, 0, &[unspecialized], &[])?;
         w.call(made, 1, 0, &[plain], &[])
     };
-    let path = range_draw(&dir, "colored_fragment", &green, make, |w| {
+    let path = green_draw(&dir, make, |w| {
         vertices(w)?;
         let bind = "setFragmentTexture:atIndex:";
         w.call(bind, 13, 0, &[Value::Object(15), Value::Uint(0)], &[])?;
@@ -2444,7 +1843,7 @@ fn a_texture_make_the_runtime_answers_with_a_gap_is_a_skipped_object_and_the_pla
         w.call(DRAW, 13, 0, &TRIANGLE, &[])
     });
     let (report, lines) = play("texture-gap", &path);
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    matched(&report);
     let executed = &report.total.executed;
     for (counted, expected) in [
         ("skipped_textures", 1),
@@ -2533,7 +1932,7 @@ fn fragment_textures_bound_through_a_range_are_read_at_the_slot_its_location_nam
         w.call(DRAW, 13, 0, &TRIANGLE, &[])
     });
     let (report, _) = play("fragment-textures-range", &path);
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    matched(&report);
 }
 
 /// A compute encoder's `setTextures:withRange:` binds from the range's location: the destination
@@ -2544,18 +1943,8 @@ fn a_kernel_reads_and_writes_the_textures_a_range_binds() {
     let dir = ScratchDir::new("rt-replay-kernel-textures-range").unwrap();
     let source = [0x10, 0x20, 0x30, 0x40].repeat(4);
     let path = written(&dir, |w| {
-        let library = w.blob(&library(&dir, &[("invert_texels", 2, 0)]))?;
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
-        w.call(
-            "newLibraryWithData:error:",
-            1,
-            3,
-            &[Value::Blob(library)],
-            &[],
-        )?;
-        let kernel = [Value::Str("invert_texels".into())];
-        w.call("newFunctionWithName:", 3, 4, &kernel, &[])?;
+        opened(w)?;
+        functions(w, &library(&[("invert_texels", 2, 0)]), &["invert_texels"])?;
         let made = "newComputePipelineStateWithFunction:error:";
         w.call(made, 1, 5, &[Value::Object(4)], &[])?;
         // Shared RGBA8Unorm, 2 by 2: the source shader-read, the destination shader-write.
@@ -2599,9 +1988,7 @@ fn a_kernel_reads_and_writes_the_textures_a_range_binds() {
         let size = |n| uints(&[("width", n), ("height", n), ("depth", 1)]);
         let dispatch = "dispatchThreadgroups:threadsPerThreadgroup:";
         w.call(dispatch, 10, 0, &[size(1), size(2)], &[])?;
-        w.call("endEncoding", 10, 0, &[], &[])?;
-        w.call("commit", 9, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 9, 0, &[], &[])
+        finished(w, 10, 9)
     });
     // The destination's two rows of two texels, as far apart as half the read's length.
     let (report, lines, rows) = play_then("kernel-textures-range", &path, |backend| {
@@ -2716,13 +2103,12 @@ fn texture_buffer_stream(dir: &ScratchDir, case: &TexelBufferCase) -> PathBuf {
     let ll = metal2vulkan_devtools::engine_dir().join("tb_word_formats.ll");
     let texels = tb_texels(case);
     written(dir, |w| {
-        let library = w.blob(&library_of(dir, &ll, &[("tb_word_formats", 2, 0)]))?;
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
-        let data = [Value::Blob(library)];
-        w.call("newLibraryWithData:error:", 1, 3, &data, &[])?;
-        let kernel = [Value::Str("tb_word_formats".into())];
-        w.call("newFunctionWithName:", 3, 4, &kernel, &[])?;
+        opened(w)?;
+        functions(
+            w,
+            &library_of(&ll, &[("tb_word_formats", 2, 0)]),
+            &["tb_word_formats"],
+        )?;
         let made = "newComputePipelineStateWithFunction:error:";
         w.call(made, 1, 5, &[Value::Object(4)], &[])?;
         let mut bytes = vec![TB_SENTINEL; 4096];
@@ -2805,9 +2191,7 @@ fn texture_buffer_stream(dir: &ScratchDir, case: &TexelBufferCase) -> PathBuf {
             &[size(TB_THREADS as u64), size(TB_THREADS as u64)],
             &[],
         )?;
-        w.call("endEncoding", 31, 0, &[], &[])?;
-        w.call("commit", 30, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 30, 0, &[], &[])
+        finished(w, 31, 30)
     })
 }
 
@@ -2821,16 +2205,26 @@ fn within_texel_conversion(got: f32, want: f32, bits: u32) -> bool {
     ulp || (bits < 8 && (got - want).abs() <= 0.18 * code)
 }
 
-/// Texture buffers of five formats play with the IDs the stream recorded and the CPU's texels and
-/// values, in the form the device holds each (the module's docs).
+/// Texture buffers over a Shared buffer (`newTextureWithDescriptor:offset:bytesPerRow:` of a
+/// texture buffer's descriptor) of five formats, one made to be read, one to be written and one to
+/// be both, each read, written, and read then written by the owned fixture `tb_word_formats`, play
+/// with the IDs the stream recorded (each its index and `TextureWord::of_texture_buffer` of its
+/// format, width and usage, which is the same on every device), no `id` line, and the texels and
+/// values the CPU decodes, whichever form the device holds each in
+/// (`metal::format::texel_buffer_form` of its format and usage: its own view or words), which the
+/// test prints. Words decode to the CPU's values bit for bit; an own view's values are the
+/// device's own conversion of each code, `PrecisionNote::DeviceTexelConversion`, which the
+/// fixture's state records, within that note's recorded bound of the CPU's (lavapipe multiplies by
+/// the reciprocal: one ulp). The texture buffer made to be read and written is words wherever its
+/// format's own view reads none without a format (the Iris Xe's `BGRA8Unorm` and `B5G6R5Unorm`),
+/// so each format plays on every device.
 #[test]
 fn texture_buffers_play_with_their_recorded_ids_and_the_cpu_s_texels() {
     // An own view's values are the device's conversion of each code, which the fixture's state
     // records as `PrecisionNote::DeviceTexelConversion`; the test takes them within its bound.
     {
-        let dir = ScratchDir::new("rt-replay-texture-buffer-notes").unwrap();
         let ll = metal2vulkan_devtools::engine_dir().join("tb_word_formats.ll");
-        let bytes = library_of(&dir, &ll, &[("tb_word_formats", 2, 0)]);
+        let bytes = library_of(&ll, &[("tb_word_formats", 2, 0)]);
         let library = metal2vulkan_runtime::Library::from_metallib(&bytes).unwrap();
         let cache = ScratchCache::new().unwrap();
         let device = rt_device(&cache);
@@ -2957,14 +2351,9 @@ fn a_compute_encoder_s_residency_declarations_play_through_the_runtime() {
     let dir = ScratchDir::new("rt-replay-compute-uses").unwrap();
     let workloads = metal2vulkan_devtools::fixtures_dir().join("harness/workloads.ll");
     let path = written(&dir, |w| {
-        let library = library_of(&dir, &workloads, &[("scale_offset", 2, 0)]);
-        let library = w.blob(&library)?;
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
-        let library = [Value::Blob(library)];
-        w.call("newLibraryWithData:error:", 1, 3, &library, &[])?;
-        let kernel = [Value::Str("scale_offset".into())];
-        w.call("newFunctionWithName:", 3, 4, &kernel, &[])?;
+        let library = library_of(&workloads, &[("scale_offset", 2, 0)]);
+        opened(w)?;
+        functions(w, &library, &["scale_offset"])?;
         let made = "newComputePipelineStateWithFunction:error:";
         w.call(made, 1, 5, &[Value::Object(4)], &[])?;
         let made = [Value::Uint(64), Value::Uint(0)];
@@ -2996,30 +2385,19 @@ fn a_compute_encoder_s_residency_declarations_play_through_the_runtime() {
         let size = |n| uints(&[("width", n), ("height", 1), ("depth", 1)]);
         let dispatch = "dispatchThreads:threadsPerThreadgroup:";
         w.call(dispatch, 9, 0, &[size(4), size(4)], &[])?;
-        w.call("endEncoding", 9, 0, &[], &[])?;
-        w.call("commit", 8, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 8, 0, &[], &[])
+        finished(w, 9, 8)
     });
     let (report, _) = play("compute-uses", &path);
-    let executed = &report.total.executed;
-    for skipped in ["skipped_dispatches", "skipped_calls"] {
-        assert_eq!(executed[skipped], 0, "{skipped}: {executed:?}");
-    }
-    assert_eq!(report.first_skip, None);
+    none_skipped(&report);
 }
 
+/// A render pipeline state the runtime answers with a typed gap is skipped and counted by the gap.
 #[test]
 fn a_render_state_the_runtime_does_not_build_is_counted_by_its_gap() {
     let dir = ScratchDir::new("rt-replay-state-gap").unwrap();
     let path = written(&dir, |w| {
-        let library = w.blob(&render_library(&dir))?;
         w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        let library = [Value::Blob(library)];
-        w.call("newLibraryWithData:error:", 1, 3, &library, &[])?;
-        let vertex = [Value::Str("colored_vertex".into())];
-        w.call("newFunctionWithName:", 3, 4, &vertex, &[])?;
-        let fragment = [Value::Str("colored_fragment".into())];
-        w.call("newFunctionWithName:", 3, 5, &fragment, &[])?;
+        colored(w)?;
         // Colour 0 RGBA8Unorm (the short descriptor's key) rasterized at 3 samples, which no
         // Vulkan sample count is: the runtime refuses it.
         let pipeline = Value::Map(vec![
@@ -3037,22 +2415,18 @@ fn a_render_state_the_runtime_does_not_build_is_counted_by_its_gap() {
     assert!(lines.iter().any(|l| l.starts_with(line)), "{lines:?}");
 }
 
+/// A compute pipeline state the runtime answers with a typed gap is skipped and counted by the
+/// gap, and a dispatch of it is skipped, and the play goes on.
 #[test]
 fn a_compute_state_the_runtime_does_not_build_is_counted_and_its_dispatch_skipped() {
     let dir = ScratchDir::new("rt-replay-compute-gap").unwrap();
     let path = written(&dir, |w| {
-        let library = w.blob(&library(&dir, &[("scale_and_offset", 2, 0)]))?;
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
-        w.call(
-            "newLibraryWithData:error:",
-            1,
-            3,
-            &[Value::Blob(library)],
-            &[],
+        opened(w)?;
+        functions(
+            w,
+            &library(&[("scale_and_offset", 2, 0)]),
+            &["scale_and_offset"],
         )?;
-        let kernel = [Value::Str("scale_and_offset".into())];
-        w.call("newFunctionWithName:", 3, 4, &kernel, &[])?;
         // More threads a threadgroup than Metal's most, 1,024.
         let state = Value::Map(vec![
             ("function".into(), Value::Object(4)),
@@ -3067,9 +2441,7 @@ fn a_compute_state_the_runtime_does_not_build_is_counted_and_its_dispatch_skippe
         let size = |n| uints(&[("width", n), ("height", 1), ("depth", 1)]);
         let dispatch = "dispatchThreadgroups:threadsPerThreadgroup:";
         w.call(dispatch, 7, 0, &[size(1), size(1)], &[])?;
-        w.call("endEncoding", 7, 0, &[], &[])?;
-        w.call("commit", 6, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 6, 0, &[], &[])
+        finished(w, 7, 6)
     });
     let (report, lines) = play("compute-gap", &path);
     let executed = &report.total.executed;
@@ -3142,13 +2514,8 @@ fn a_compute_state_of_opencl_mode_plays_its_kernel_as_opencl_mode_binds_it() {
     let ll = dir.path().join("opencl_by_value.ll");
     std::fs::write(&ll, OPENCL_BY_VALUE).unwrap();
     let path = written(&dir, |w| {
-        let library = w.blob(&library_of(&dir, &ll, &[("__entry_v", 2, 0)]))?;
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
-        let library = [Value::Blob(library)];
-        w.call("newLibraryWithData:error:", 1, 3, &library, &[])?;
-        let kernel = [Value::Str("__entry_v".into())];
-        w.call("newFunctionWithName:", 3, 4, &kernel, &[])?;
+        opened(w)?;
+        functions(w, &library_of(&ll, &[("__entry_v", 2, 0)]), &["__entry_v"])?;
         let state = Value::Map(vec![
             ("function".into(), Value::Object(4)),
             ("openClMode".into(), Value::Bool(true)),
@@ -3161,7 +2528,7 @@ fn a_compute_state_of_opencl_mode_plays_its_kernel_as_opencl_mode_binds_it() {
             "m2v.write",
             6,
             0,
-            &[Value::Uint(0), floats(&[-1.0; 4])],
+            &[Value::Uint(0), Value::Bytes(floats(&[-1.0; 4]))],
             &[],
         )?;
         w.call("commandBuffer", 2, 7, &[], &[])?;
@@ -3186,9 +2553,7 @@ fn a_compute_state_of_opencl_mode_plays_its_kernel_as_opencl_mode_binds_it() {
         let size = |n| uints(&[("width", n), ("height", 1), ("depth", 1)]);
         let dispatch = "dispatchThreadgroups:threadsPerThreadgroup:";
         w.call(dispatch, 8, 0, &[size(1), size(3)], &[])?;
-        w.call("endEncoding", 8, 0, &[], &[])?;
-        w.call("commit", 7, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 7, 0, &[], &[])
+        finished(w, 8, 7)
     });
     let cache = ScratchCache::new().unwrap();
     let device = rt_device(&cache);
@@ -3199,15 +2564,12 @@ fn a_compute_state_of_opencl_mode_plays_its_kernel_as_opencl_mode_binds_it() {
         [word(0), word(4), word(8), word(12)]
     });
     assert_eq!(words, [-1.0, 3.75, 3.75, 3.75], "{lines:?}");
-    let executed = &report.total.executed;
-    for skipped in ["skipped_compute_states", "skipped_dispatches"] {
-        assert_eq!(executed[skipped], 0, "{skipped}: {executed:?}");
-    }
-    assert_eq!(report.first_skip, None);
+    none_skipped(&report);
     let [form, other] = match binds {
         true => ["bound_dispatches", "address_dispatches"],
         false => ["address_dispatches", "bound_dispatches"],
     };
+    let executed = &report.total.executed;
     eprintln!("REPLAY opencl-mode form {form}: the device binds kernel buffers {binds}");
     assert_eq!(
         (executed[form], executed[other]),
@@ -3227,6 +2589,11 @@ fn split_after(line: &str, label: &str) -> [f64; 4] {
     numbers[..4].try_into().unwrap()
 }
 
+/// Each pipeline state's making is split by the runtime's counters into the translator's time, the
+/// driver's and the rest, beside what it made: a kernel's first state and a render state are of
+/// contents new to the device, which lowered their functions and made a `VkPipeline`, with both
+/// halves' times, and a second state of the kernel is held, which made nothing and took no driver
+/// time; the slowest are listed by object, with their stages' kinds.
 #[test]
 fn each_pipeline_state_s_making_is_split_into_the_translator_s_and_the_driver_s_time() {
     let dir = ScratchDir::new("rt-replay-makes").unwrap();
@@ -3236,7 +2603,7 @@ fn each_pipeline_state_s_making_is_split_into_the_translator_s_and_the_driver_s_
         ("colored_fragment", 1, 2),
     ];
     let path = written(&dir, |w| {
-        let library = w.blob(&library(&dir, &functions))?;
+        let library = w.blob(&library(&functions))?;
         w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
         let library = [Value::Blob(library)];
         w.call("newLibraryWithData:error:", 1, 3, &library, &[])?;
@@ -3311,12 +2678,12 @@ fn each_pipeline_state_s_making_is_split_into_the_translator_s_and_the_driver_s_
     }
 }
 
+/// A compute encoder's `setStageInRegion:` plays: the runtime takes it.
 #[test]
 fn a_stage_in_region_plays_on_a_compute_encoder() {
     let dir = ScratchDir::new("rt-replay-stage-in").unwrap();
     let path = written(&dir, |w| {
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        opened(w)?;
         w.call("commandBuffer", 2, 3, &[], &[])?;
         w.call("computeCommandEncoder", 3, 4, &[], &[])?;
         let region = Value::Map(vec![
@@ -3327,9 +2694,7 @@ fn a_stage_in_region_plays_on_a_compute_encoder() {
             ),
         ]);
         w.call("setStageInRegion:", 4, 0, &[region], &[])?;
-        w.call("endEncoding", 4, 0, &[], &[])?;
-        w.call("commit", 3, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 3, 0, &[], &[])
+        finished(w, 4, 3)
     });
     let (report, _) = play("stage-in", &path);
     let executed = &report.total.executed;
@@ -3337,6 +2702,10 @@ fn a_stage_in_region_plays_on_a_compute_encoder() {
     assert_eq!(report.first_skip, None);
 }
 
+/// A Managed buffer of a stream recorded with two copies keeps both on any device (the player's
+/// own second copy where the device has one): a blit's fill reaches the GPU's copy and not the
+/// CPU's, an announcement with no write puts the CPU's bytes back into the GPU's copy at the next
+/// commit that names the buffer, and a synchronize brings the GPU's bytes into the CPU's copy.
 #[test]
 fn a_two_copy_stream_s_managed_buffer_keeps_both_copies() {
     let dir = ScratchDir::new("rt-replay-two-copies").unwrap();
@@ -3416,7 +2785,7 @@ fn a_two_copy_stream_s_managed_buffer_keeps_both_copies() {
 /// it again, unchanged, as a program that sets a counter back to 0 before each round does: 7s
 /// filled into #3, `didModifyRange:` with no write, and a copy of #3 into Shared #4, which a check
 /// reads. `identity` is its `hasUnifiedMemory` record, where it has one.
-fn announced_unchanged(w: &mut StreamWriter<File>, identity: Option<bool>) -> std::io::Result<()> {
+fn announced_unchanged(w: &mut StreamWriter<File>, identity: Option<bool>) -> Written {
     w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
     if let Some(unified) = identity {
         let answer = [("hasUnifiedMemory", Value::Bool(unified))];
@@ -3442,9 +2811,7 @@ fn announced_unchanged(w: &mut StreamWriter<File>, identity: Option<bool>) -> st
         w.call("commandBuffer", 2, cb, &[], &[])?;
         w.call("blitCommandEncoder", cb, cb + 1, &[], &[])?;
         w.call(selector, cb + 1, 0, &args, &[])?;
-        w.call("endEncoding", cb + 1, 0, &[], &[])?;
-        w.call("commit", cb, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, cb, 0, &[], &[])?;
+        finished(w, cb + 1, cb)?;
     }
     w.call("m2v.check", 0, 0, &[Value::Object(4)], &[])
 }
@@ -3551,9 +2918,7 @@ fn a_two_copy_stream_s_announcement_is_taken_at_the_first_commit_that_names_the_
             w.call("commandBuffer", 2, cb, &[], &[])?;
             w.call("blitCommandEncoder", cb, cb + 1, &[], &[])?;
             w.call(selector, cb + 1, 0, &args, &[])?;
-            w.call("endEncoding", cb + 1, 0, &[], &[])?;
-            w.call("commit", cb, 0, &[], &[])?;
-            w.call(WAIT_COMPLETED, cb, 0, &[], &[])
+            finished(w, cb + 1, cb)
         };
         write(w, 0)?;
         w.call("didModifyRange:", 3, 0, std::slice::from_ref(&range), &[])?;
@@ -3573,6 +2938,10 @@ fn a_two_copy_stream_s_announcement_is_taken_at_the_first_commit_that_names_the_
     assert_eq!(Some(check.sha256), check.recorded, "#4: {lines:?}");
 }
 
+/// A check of a two-copy stream's Managed buffer names the copy it read: its CPU copy, which a
+/// blit's fill does not reach, or where the play reads device copies, its device copy, read back,
+/// which holds the fill; a Shared buffer's check names none. On a device that keeps a device copy,
+/// the backend's header line says which copy the play reads.
 #[test]
 fn a_check_of_a_managed_buffer_names_the_copy_it_read() {
     let dir = ScratchDir::new("rt-replay-read-copies").unwrap();
@@ -3592,9 +2961,7 @@ fn a_check_of_a_managed_buffer_names_the_copy_it_read() {
         w.call("commandBuffer", 2, 10, &[], &[])?;
         w.call("blitCommandEncoder", 10, 11, &[], &[])?;
         w.call("fillBuffer:range:value:", 11, 0, &fill, &[])?;
-        w.call("endEncoding", 11, 0, &[], &[])?;
-        w.call("commit", 10, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 10, 0, &[], &[])?;
+        finished(w, 11, 10)?;
         w.call(
             "m2v.check",
             0,
@@ -3655,8 +3022,7 @@ fn a_copy_of_whole_surfaces_plays_as_region_copies() {
     let surfaces = [(0, 0, 0), (0, 1, 64), (1, 0, 80), (1, 1, 144)];
     let bytes: Vec<u8> = (0..160u32).map(|i| (i * 7 + 3) as u8).collect();
     let path = written(&dir, |w| {
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        opened(w)?;
         for (id, slices) in [(3, 2), (4, 3)] {
             let texture = uints(&[
                 ("textureType", 3),
@@ -3736,27 +3102,21 @@ fn a_copy_of_whole_surfaces_plays_as_region_copies() {
                             destinationBytesPerImage:";
             w.call(selector, 8, 0, &read, &[])?;
         }
-        w.call("endEncoding", 8, 0, &[], &[])?;
-        w.call("commit", 7, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 7, 0, &[], &[])?;
-        let sum = Value::List(vec![Value::Bytes(Sha256::digest(&bytes).to_vec())]);
-        w.call("m2v.check", 0, 0, &[Value::Object(6)], &[("sha256", sum)])
+        finished(w, 8, 7)?;
+        checked(w, 6, &bytes)
     });
     let (report, _) = play("surfaces", &path);
-    let executed = &report.total.executed;
-    for skipped in ["skipped_blits", "skipped_calls", "skipped_objects"] {
-        assert_eq!(executed[skipped], 0, "{skipped}: {executed:?}");
-    }
-    assert_eq!(report.first_skip, None);
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    none_skipped(&report);
+    matched(&report);
 }
 
+/// A Private buffer, which has no CPU mapping, reads back through a copy into a Shared buffer of
+/// the play's own: a blit's fill of it reads as the fill's bytes.
 #[test]
 fn a_private_buffer_reads_back_through_a_copy() {
     let dir = ScratchDir::new("rt-replay-private-read").unwrap();
     let path = written(&dir, |w| {
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        opened(w)?;
         // #3 Private (MTLResourceStorageModePrivate, 2 << 4), 16 bytes, filled with 0x5a.
         let made = [Value::Uint(16), Value::Uint(32)];
         w.call("newBufferWithLength:options:", 1, 3, &made, &[])?;
@@ -3765,9 +3125,7 @@ fn a_private_buffer_reads_back_through_a_copy() {
         let range = uints(&[("location", 0), ("length", 16)]);
         let fill = [Value::Object(3), range, Value::Uint(0x5a)];
         w.call("fillBuffer:range:value:", 11, 0, &fill, &[])?;
-        w.call("endEncoding", 11, 0, &[], &[])?;
-        w.call("commit", 10, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 10, 0, &[], &[])
+        finished(w, 11, 10)
     });
     let (_, lines, bytes) = play_then("private-read", &path, |backend| backend.read(3));
     let bytes = bytes.unwrap_or_else(|error| panic!("#3 read back: {error}: {lines:?}"));
@@ -3782,18 +3140,9 @@ fn a_private_buffer_reads_back_through_a_copy() {
 fn a_private_shown_texture_is_checked_through_a_copy() {
     let dir = ScratchDir::new("rt-replay-private-shown").unwrap();
     let path = written(&dir, |w| {
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        opened(w)?;
         // RGBA8Unorm, 4 by 4, shader-read and render-target, Private.
-        let target = uints(&[
-            ("textureType", 2),
-            ("pixelFormat", 70),
-            ("width", 4),
-            ("height", 4),
-            ("usage", 5),
-            ("storageMode", 2),
-        ]);
-        w.call("newTextureWithDescriptor:", 1, 3, &[target], &[])?;
+        target(w, 3, 70, 5)?;
         w.call("MTLRenderPassDescriptor.new", 0, 4, &[], &[])?;
         let pass = uints(&[("renderTargetWidth", 4), ("renderTargetHeight", 4)]);
         w.call("m2v.setPass", 4, 0, &[pass], &[])?;
@@ -3816,9 +3165,7 @@ fn a_private_shown_texture_is_checked_through_a_copy() {
             &[Value::Object(4)],
             &[],
         )?;
-        w.call("endEncoding", 6, 0, &[], &[])?;
-        w.call("commit", 5, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 5, 0, &[], &[])?;
+        finished(w, 6, 5)?;
         w.call("m2v.present", 1, 0, &[Value::Object(3)], &[])
     });
     let cache = ScratchCache::new().unwrap();
@@ -3860,7 +3207,7 @@ fn level_copied(
     made: u64,
     from: u64,
     copies: &[(u64, [u64; 2], u64)],
-) -> std::io::Result<()> {
+) -> Written {
     w.call("commandBuffer", 2, made, &[], &[])?;
     w.call("blitCommandEncoder", made, made + 1, &[], &[])?;
     let blit = "copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:\
@@ -3880,9 +3227,7 @@ fn level_copied(
         ];
         w.call(blit, made + 1, 0, &copy, &[])?;
     }
-    w.call("endEncoding", made + 1, 0, &[], &[])?;
-    w.call("commit", made, 0, &[], &[])?;
-    w.call(WAIT_COMPLETED, made, 0, &[], &[])
+    finished(w, made + 1, made)
 }
 
 /// A checked present: its texture, its frame and its texels' digest.
@@ -3924,8 +3269,7 @@ fn a_tiled_texture_takes_its_buffer_s_bytes_and_levels_at_first_use() {
     let first: Vec<u8> = (0..2).flat_map(|_| (0..128).flat_map(colour)).collect();
     let second: Vec<u8> = (0..64).flat_map(|x| colour(2 * x)).collect();
     let path = written(&dir, |w| {
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        opened(w)?;
         let made = [Value::Uint(1024), Value::Uint(0)];
         w.call("newBufferWithLength:options:", 1, 3, &made, &[])?;
         let write = [Value::Uint(0), Value::Bytes(first.clone())];
@@ -3972,8 +3316,7 @@ fn a_tiled_texture_of_one_level_keeps_its_bytes_until_they_are_announced() {
     let dir = ScratchDir::new("rt-replay-tiled-one").unwrap();
     let [first, second] = [0x11u8, 0x99].map(|byte| vec![byte; 1024]);
     let path = written(&dir, |w| {
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        opened(w)?;
         let made = [Value::Uint(1024), Value::Uint(0)];
         w.call("newBufferWithLength:options:", 1, 3, &made, &[])?;
         let write = |bytes: &Vec<u8>| [Value::Uint(0), Value::Bytes(bytes.clone())];
@@ -4098,6 +3441,9 @@ fn read_back_then_announced(test: &str, flags: u32) -> Vec<crate::replay::Check>
     report.checks
 }
 
+/// In a stream whose header marks its announced bytes recorded, an announcement after a read-back
+/// puts the stream's bytes into the GPU's copy, not the bytes read back, which a check reads until
+/// then.
 #[test]
 fn a_marked_stream_s_announcement_after_a_read_back_puts_the_stream_s_bytes() {
     let flags = crate::replay::FLAG_ANNOUNCED_BYTES_RECORDED;
@@ -4107,6 +3453,8 @@ fn a_marked_stream_s_announcement_after_a_read_back_puts_the_stream_s_bytes() {
     }
 }
 
+/// In a stream whose header has no such mark, an announcement after a read-back puts the bytes
+/// read back into the GPU's copy.
 #[test]
 fn an_unmarked_stream_s_announcement_after_a_read_back_puts_the_bytes_read_back() {
     let checks = read_back_then_announced("rt-replay-unmarked", 0);
@@ -4119,6 +3467,9 @@ fn an_unmarked_stream_s_announcement_after_a_read_back_puts_the_bytes_read_back(
     assert_eq!(checks[1].sha256[..], Sha256::digest([9u8; 4])[..]);
 }
 
+/// Sampler states take the lowest index of their class that no live object holds and the program
+/// did not reserve: made and released past the class's 3,999 indices, they reuse the released
+/// ones.
 #[test]
 fn sampler_states_made_and_released_past_their_class_reuse_the_lowest_free_index() {
     let dir = ScratchDir::new("rt-replay-samplers").unwrap();
@@ -4137,6 +3488,8 @@ fn sampler_states_made_and_released_past_their_class_reuse_the_lowest_free_index
     assert_eq!(indices, [1, 2]);
 }
 
+/// A reserved sampler index is taken only where the stream names it, here by a descriptor's
+/// resource index.
 #[test]
 fn a_reserved_sampler_index_is_taken_only_where_the_stream_names_it() {
     let dir = ScratchDir::new("rt-replay-reserved").unwrap();
@@ -4155,6 +3508,10 @@ fn a_reserved_sampler_index_is_taken_only_where_the_stream_names_it() {
     assert_eq!(indices, [3, 2]);
 }
 
+/// A texture over a surface, a view of the runtime's texture under the surface's range, takes the
+/// index its descriptor names, inside a reservation of every storage-capable index (as a program
+/// that reserves Metal's texture IDs 1 to 16,320 for its own textures makes them): made and
+/// released past the class's 4,095 indices, each takes its own.
 #[test]
 fn surface_textures_take_the_reserved_index_their_descriptor_names() {
     let dir = ScratchDir::new("rt-replay-surfaces").unwrap();
@@ -4217,12 +3574,7 @@ fn surface_textures_take_the_reserved_index_their_descriptor_names() {
 
 /// A command buffer of queue #2 whose kernel (#5) reads `from` and writes the inverse into
 /// `to`, waited for.
-fn invert(
-    w: &mut StreamWriter<File>,
-    command_buffer: u64,
-    from: u64,
-    to: u64,
-) -> std::io::Result<()> {
+fn invert(w: &mut StreamWriter<File>, command_buffer: u64, from: u64, to: u64) -> Written {
     let encoder = command_buffer + 1;
     w.call("commandBuffer", 2, command_buffer, &[], &[])?;
     w.call("computeCommandEncoder", command_buffer, encoder, &[], &[])?;
@@ -4235,9 +3587,7 @@ fn invert(
     let size = |n| uints(&[("width", n), ("height", n), ("depth", 1)]);
     let dispatch = "dispatchThreadgroups:threadsPerThreadgroup:";
     w.call(dispatch, encoder, 0, &[size(1), size(2)], &[])?;
-    w.call("endEncoding", encoder, 0, &[], &[])?;
-    w.call("commit", command_buffer, 0, &[], &[])?;
-    w.call(WAIT_COMPLETED, command_buffer, 0, &[], &[])
+    finished(w, encoder, command_buffer)
 }
 
 /// Two textures over plane 0 of one surface (#6, 2 by 2 texels, 8 bytes a row): #8, RGBA8Unorm,
@@ -4257,13 +3607,8 @@ fn textures_over_one_surface_share_its_texels() {
     let read_through = [0x30, 0x20, 0x10, 0x40].repeat(4);
     let copied: Vec<u8> = (1..=8).collect();
     let path = written(&dir, |w| {
-        let library = w.blob(&library(&dir, &[("invert_texels", 2, 0)]))?;
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
-        let data = [Value::Blob(library)];
-        w.call("newLibraryWithData:error:", 1, 3, &data, &[])?;
-        let kernel = [Value::Str("invert_texels".into())];
-        w.call("newFunctionWithName:", 3, 4, &kernel, &[])?;
+        opened(w)?;
+        functions(w, &library(&[("invert_texels", 2, 0)]), &["invert_texels"])?;
         let function = [Value::Object(4)];
         let made = "newComputePipelineStateWithFunction:error:";
         w.call(made, 1, 5, &function, &[])?;
@@ -4334,9 +3679,7 @@ fn textures_over_one_surface_share_its_texels() {
         let piece = Value::List(vec![Value::Uint(0), Value::Bytes(copied.clone())]);
         let pieces = [Value::Object(6), Value::List(vec![piece])];
         w.call("m2v.copyFromGuestRam", 17, 0, &pieces, &[])?;
-        w.call("endEncoding", 17, 0, &[], &[])?;
-        w.call("commit", 16, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 16, 0, &[], &[])?;
+        finished(w, 17, 16)?;
         w.call(
             "newTextureWithDescriptor:",
             1,
@@ -4363,9 +3706,7 @@ fn textures_over_one_surface_share_its_texels() {
         let blit = "copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:\
                     destinationSlice:destinationLevel:destinationOrigin:";
         w.call(blit, 23, 0, &copy, &[])?;
-        w.call("endEncoding", 23, 0, &[], &[])?;
-        w.call("commit", 22, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 22, 0, &[], &[])?;
+        finished(w, 23, 22)?;
         w.call(
             "newTextureWithDescriptor:",
             1,
@@ -4440,18 +3781,8 @@ fn a_surface_picture_fills_its_shapes_at_their_first_use() {
     let first = [0x10, 0x20, 0x30, 0x40].repeat(4);
     let second = [0x50, 0x60, 0x70, 0x80].repeat(4);
     let path = written(&dir, |w| {
-        let library = w.blob(&library(&dir, &[("invert_texels", 2, 0)]))?;
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
-        w.call(
-            "newLibraryWithData:error:",
-            1,
-            3,
-            &[Value::Blob(library)],
-            &[],
-        )?;
-        let kernel = [Value::Str("invert_texels".into())];
-        w.call("newFunctionWithName:", 3, 4, &kernel, &[])?;
+        opened(w)?;
+        functions(w, &library(&[("invert_texels", 2, 0)]), &["invert_texels"])?;
         let made = "newComputePipelineStateWithFunction:error:";
         w.call(made, 1, 5, &[Value::Object(4)], &[])?;
         let pages = [Value::Uint(16), Value::Uint(0)];
@@ -4519,9 +3850,8 @@ fn a_surface_picture_fills_before_its_use_behind_another_queues_long_work() {
     let second = [0x50, 0x60, 0x70, 0x80].repeat(4);
     let path = written(&dir, |w| {
         let functions = [("invert_texels", 2, 0), ("scale_and_offset", 2, 0)];
-        let library = w.blob(&library(&dir, &functions))?;
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        let library = w.blob(&library(&functions))?;
+        opened(w)?;
         w.call("newCommandQueue", 1, 20, &[], &[])?;
         w.call(
             "newLibraryWithData:error:",
@@ -4686,8 +4016,7 @@ enum Held {
 /// for #6.
 fn held_placement(dir: &ScratchDir, descriptor: Value, held: Held) -> PathBuf {
     written(dir, |w| {
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        opened(w)?;
         w.call("newCommandQueue", 1, 3, &[], &[])?;
         w.call("newEvent", 1, 4, &[], &[])?;
         let made = "newSamplerStateWithDescriptor:";
@@ -4721,6 +4050,9 @@ fn held_placement(dir: &ScratchDir, descriptor: Value, held: Held) -> PathBuf {
     })
 }
 
+/// A sampler state placed at an index a held commit owes (its command buffer waits for an event
+/// only a later record signals) takes it without waiting where its descriptor is the one placed
+/// there last, as Metal hands an equal descriptor the same ID.
 #[test]
 fn an_equal_sampler_state_takes_an_index_a_held_commit_owes_without_waiting() {
     let dir = ScratchDir::new("rt-replay-equal-sampler").unwrap();
@@ -4756,6 +4088,9 @@ fn kept_back(test: &str, path: &Path) {
     );
 }
 
+/// A sampler state of another descriptor placed at an index a held commit owes is kept back: it
+/// takes the highest free sampler index, counted on a line of its own. The held command buffer
+/// named the released state.
 #[test]
 fn a_placement_a_held_commit_owes_is_kept_back_and_counted() {
     let dir = ScratchDir::new("rt-replay-held-placement").unwrap();
@@ -4765,6 +4100,7 @@ fn a_placement_a_held_commit_owes_is_kept_back_and_counted() {
     kept_back("held-placement", &held_placement(&dir, other, Held::Named));
 }
 
+/// The same of a held command buffer that, committed before the release, named nothing.
 #[test]
 fn an_index_released_after_a_held_commit_is_kept_back_though_it_names_nothing() {
     let dir = ScratchDir::new("rt-replay-held-unnamed").unwrap();
@@ -4912,7 +4248,7 @@ fn the_play_s_own_textures_take_its_video_and_exported_surface_planes() {
     let dir = ScratchDir::new("rt-replay-excess-planes").unwrap();
     // Pages #`pages` of a 64 by 64 two-plane 4:2:0 picture, with a texture over each plane,
     // #`pages + 1` and #`pages + 2`.
-    let video = |w: &mut StreamWriter<File>, pages: u64| -> std::io::Result<()> {
+    let video = |w: &mut StreamWriter<File>, pages: u64| -> Written {
         let made = [Value::Uint(6144), Value::Uint(32), Value::Nil];
         w.call(
             "m2v.newDmaBufBufferOfLengthPaddingUnobserved",
@@ -4958,34 +4294,33 @@ fn the_play_s_own_textures_take_its_video_and_exported_surface_planes() {
     // Exported surface #`surface` of `handle`, R8Unorm and RG8Unorm planes of shader read, with an
     // object of each plane, #`surface + 1` and #`surface + 2`; a dma-buf's at the pitch and start
     // multiples a video surface's are.
-    let exported =
-        |w: &mut StreamWriter<File>, surface: u64, handle: VideoHandle| -> std::io::Result<()> {
-            let planes = [(10, 64), (30, 32)].map(|(format, side)| {
-                uints(&[
-                    ("pixelFormat", format),
-                    ("width", side),
-                    ("height", side),
-                    ("usage", 1),
-                    ("rowsBelow", 0),
-                ])
-            });
-            let (pitch, start) = match handle {
-                VideoHandle::DmaBuf => (256, 256),
-                _ => (4, 1),
-            };
-            let spec = [
-                Value::Str(handle.record_name().into()),
-                Value::Uint(pitch),
-                Value::Uint(start),
-                Value::List(Vec::from(planes)),
-            ];
-            w.call("m2v.newExportedSurface", 1, surface, &spec, &[])?;
-            for plane in 0..2 {
-                let at = [Value::Uint(plane)];
-                w.call("m2v.surfacePlane", surface, surface + 1 + plane, &at, &[])?;
-            }
-            Ok(())
+    let exported = |w: &mut StreamWriter<File>, surface: u64, handle: VideoHandle| -> Written {
+        let planes = [(10, 64), (30, 32)].map(|(format, side)| {
+            uints(&[
+                ("pixelFormat", format),
+                ("width", side),
+                ("height", side),
+                ("usage", 1),
+                ("rowsBelow", 0),
+            ])
+        });
+        let (pitch, start) = match handle {
+            VideoHandle::DmaBuf => (256, 256),
+            _ => (4, 1),
         };
+        let spec = [
+            Value::Str(handle.record_name().into()),
+            Value::Uint(pitch),
+            Value::Uint(start),
+            Value::List(Vec::from(planes)),
+        ];
+        w.call("m2v.newExportedSurface", 1, surface, &spec, &[])?;
+        for plane in 0..2 {
+            let at = [Value::Uint(plane)];
+            w.call("m2v.surfacePlane", surface, surface + 1 + plane, &at, &[])?;
+        }
+        Ok(())
+    };
     let presents = |w: &mut StreamWriter<File>, count: usize| {
         (0..count).try_for_each(|_| w.call("m2v.present", 1, 0, &[Value::Nil], &[]))
     };
@@ -5041,8 +4376,7 @@ fn the_play_s_own_textures_take_its_video_and_exported_surface_planes() {
 fn a_play_that_ends_with_a_command_buffer_held_ends_its_device() {
     let dir = ScratchDir::new("rt-replay-end-held").unwrap();
     let path = written(&dir, |w| {
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        opened(w)?;
         w.call("newEvent", 1, 3, &[], &[])?;
         w.call(
             "newSamplerStateWithDescriptor:",
@@ -5084,6 +4418,8 @@ fn a_play_that_ends_with_a_command_buffer_held_ends_its_device() {
     }
 }
 
+/// A command buffer that names a sampler state after a later one took its index owes the index
+/// nothing: of two live sampler states placed at one index, the index is the later one's.
 #[test]
 fn a_command_buffer_naming_an_object_after_a_later_one_took_its_index_owes_it_nothing() {
     let dir = ScratchDir::new("rt-replay-displaced").unwrap();
@@ -5102,6 +4438,11 @@ fn a_command_buffer_naming_an_object_after_a_later_one_took_its_index_owes_it_no
     );
 }
 
+/// A buffer's linear texture (the SPI
+/// `newLinearTextureWithDescriptor:offset:bytesPerRow:bytesPerImage:`) of a 2D descriptor plays as
+/// the public texture over the buffer, and one of a 2D array, whose slices Metal lays out itself,
+/// as the runtime's typed gap of it: an ordinary texture in its place, counted, or nothing where
+/// the recording's run refused it.
 #[test]
 fn a_linear_texture_over_a_buffer_plays_where_2d_and_as_a_substitute_where_an_array() {
     let dir = ScratchDir::new("rt-replay-linear").unwrap();
@@ -5174,8 +4515,7 @@ fn a_bytes_form_no_copy_buffer_is_an_import_and_a_descriptor_form_one_a_pool_buf
         pages[row * 256..][..16].copy_from_slice(bytes);
     }
     let path = written(&dir, |w| {
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        opened(w)?;
         // #3 Shared, no-copy, its bytes as the stream gives them: in writes.
         let no_copy = [Value::Nil, Value::Uint(1024), Value::Uint(0), Value::Nil];
         let selector = "newBufferWithBytesNoCopy:length:options:deallocator:";
@@ -5298,9 +4638,7 @@ fn a_bytes_form_no_copy_buffer_is_an_import_and_a_descriptor_form_one_a_pool_buf
             ];
             w.call(selector, 9, 0, &copy, &[])?;
         }
-        w.call("endEncoding", 9, 0, &[], &[])?;
-        w.call("commit", 8, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 8, 0, &[], &[])?;
+        finished(w, 9, 8)?;
         let sum = Value::List(vec![Value::Bytes(Sha256::digest(&texels).to_vec())]);
         w.call(
             "m2v.check",
@@ -5312,8 +4650,7 @@ fn a_bytes_form_no_copy_buffer_is_an_import_and_a_descriptor_form_one_a_pool_buf
         w.call("m2v.check", 0, 0, &[Value::Object(14)], &[("sha256", sum)])?;
         let mut held = vec![0u8; 4096];
         held[..4].copy_from_slice(&[1, 2, 3, 4]);
-        let sum = Value::List(vec![Value::Bytes(Sha256::digest(&held).to_vec())]);
-        w.call("m2v.check", 0, 0, &[Value::Object(11)], &[("sha256", sum)])?;
+        checked(w, 11, &held)?;
         w.call("release", 6, 0, &[], &[])?;
         w.call("release", 3, 0, &[], &[])
     });
@@ -5441,6 +4778,7 @@ fn a_bytes_form_no_copy_buffer_is_an_import_and_a_descriptor_form_one_a_pool_buf
     assert!(ended.gauges.contains(&("imports", 0)), "{:?}", ended.gauges);
 }
 
+/// A sampler state takes the index of the ID the program saw of it.
 #[test]
 fn a_sampler_state_takes_the_index_of_the_id_the_program_saw() {
     let dir = ScratchDir::new("rt-replay-recorded").unwrap();
@@ -5458,6 +4796,9 @@ fn a_sampler_state_takes_the_index_of_the_id_the_program_saw() {
     assert!(report.ids.is_empty(), "{:?}", report.ids);
 }
 
+/// A buffer placed in a block of the stream that the runtime may take from a released block's
+/// bytes reads zero where nothing wrote it: the player zeroes each block and heap of the stream
+/// once at its making, as the live system does.
 #[test]
 fn a_buffer_placed_in_a_block_taken_again_reads_zero() {
     let dir = ScratchDir::new("rt-replay-zero-once").unwrap();
@@ -5487,11 +4828,10 @@ fn a_buffer_placed_in_a_block_taken_again_reads_zero() {
         w.call("m2v.newBlockWithLength:storageMode:", 1, 4, &block, &[])?;
         w.call(placed, 4, 5, &at(4), &[])?;
         let zeros = vec![0u8; piece as usize];
-        let sum = Value::List(vec![Value::Bytes(Sha256::digest(&zeros).to_vec())]);
-        w.call("m2v.check", 0, 0, &[Value::Object(5)], &[("sha256", sum)])
+        checked(w, 5, &zeros)
     });
     let (report, _) = play("zero-once", &path);
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    matched(&report);
     // Each block reads zero at its making, as the player's buffers zeroed it.
     let zeroed = report.total.executed["bytes_zeroed"];
     assert!(
@@ -5500,6 +4840,9 @@ fn a_buffer_placed_in_a_block_taken_again_reads_zero() {
     );
 }
 
+/// Buffers keep the slack of their recorded granule: two recorded at addresses of 32 KiB and 64
+/// KiB granules take places that span their lengths rounded up to those granules, the slack the
+/// places hold the sum of both.
 #[test]
 fn buffers_keep_the_slack_of_their_recorded_granule() {
     let dir = ScratchDir::new("rt-replay-granule").unwrap();
@@ -5567,8 +4910,7 @@ fn census_stream(dir: &ScratchDir) -> PathBuf {
         w.call("m2v.write", 3, 0, &write, &[])?;
         let mut whole = bytes.clone();
         whole.resize(0x100, 0);
-        let sum = Value::List(vec![Value::Bytes(Sha256::digest(&whole).to_vec())]);
-        w.call("m2v.check", 0, 0, &[Value::Object(3)], &[("sha256", sum)])
+        checked(w, 3, &whole)
     })
 }
 
@@ -5591,7 +4933,7 @@ fn census(report: &Report) -> [u64; 3] {
 fn a_data_word_in_a_live_range_plays_as_written_on_the_new_runtime() {
     let dir = ScratchDir::new("rt-replay-data-word").unwrap();
     let (report, _) = play("data-word", &census_stream(&dir));
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    matched(&report);
     assert_eq!(census(&report), [1, 1, 0]);
 }
 
@@ -5609,13 +4951,12 @@ fn a_noted_buffer_s_address_in_written_bytes_moves_and_a_kernel_follows_it() {
     let data: Vec<u32> = (0..64).map(|i| 3 * i + 1).collect();
     let path = written(&dir, |w| {
         let ll = metal2vulkan_devtools::engine_dir().join("ab_pointers.ll");
-        let library = w.blob(&library_of(&dir, &ll, &[("ab_address", 2, 0)]))?;
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
-        let data_of = [Value::Blob(library)];
-        w.call("newLibraryWithData:error:", 1, 3, &data_of, &[])?;
-        let kernel = [Value::Str("ab_address".into())];
-        w.call("newFunctionWithName:", 3, 4, &kernel, &[])?;
+        opened(w)?;
+        functions(
+            w,
+            &library_of(&ll, &[("ab_address", 2, 0)]),
+            &["ab_address"],
+        )?;
         let made = "newComputePipelineStateWithFunction:error:";
         w.call(made, 1, 5, &[Value::Object(4)], &[])?;
         let at = |address: u64, length: u64| {
@@ -5665,9 +5006,7 @@ fn a_noted_buffer_s_address_in_written_bytes_moves_and_a_kernel_follows_it() {
         let size = |width| uints(&[("width", width), ("height", 1), ("depth", 1)]);
         let dispatch = "dispatchThreadgroups:threadsPerThreadgroup:";
         w.call(dispatch, 11, 0, &[size(1), size(THREADS)], &[])?;
-        w.call("endEncoding", 11, 0, &[], &[])?;
-        w.call("commit", 10, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 10, 0, &[], &[])
+        finished(w, 11, 10)
     });
     let (report, lines, out) =
         play_then("noted-address", &path, |backend| backend.read(9).unwrap());
@@ -5689,8 +5028,7 @@ fn a_copy_back_to_the_guest_s_ram_plays_as_one_copy_then_a_cpu_copy_a_run() {
     let dir = ScratchDir::new("rt-replay-copy-back").unwrap();
     let bytes = vec![0x5a_u8; 100];
     let path = written(&dir, |w| {
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        opened(w)?;
         let made = [Value::Uint(100), Value::Uint(0)];
         w.call("newBufferWithLength:options:", 1, 3, &made, &[])?;
         let write = [Value::Uint(0), Value::Bytes(bytes.clone())];
@@ -5704,15 +5042,12 @@ fn a_copy_back_to_the_guest_s_ram_plays_as_one_copy_then_a_cpu_copy_a_run() {
         // Bytes 1..17, and 90..100, the buffer's last.
         let runs = Value::List(vec![run(1, 0x1000, 0x1010), run(90, 0x2000, 0x200a)]);
         w.call("m2v.copyToGuestRam", 5, 0, &[Value::Object(3), runs], &[])?;
-        w.call("endEncoding", 5, 0, &[], &[])?;
-        w.call("commit", 4, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 4, 0, &[], &[])?;
-        let sum = Value::List(vec![Value::Bytes(Sha256::digest(&bytes).to_vec())]);
-        w.call("m2v.check", 0, 0, &[Value::Object(3)], &[("sha256", sum)])
+        finished(w, 5, 4)?;
+        checked(w, 3, &bytes)
     });
     let (report, lines) = play("copy-back", &path);
     assert_eq!(report.first_skip, None);
-    assert_eq!(Some(report.checks[0].sha256), report.checks[0].recorded);
+    matched(&report);
     let executed = &report.total.executed;
     // 1..17 is the words 0..20, and 90..100 the words 88..100: one copy of 0..100.
     assert_eq!(executed["guest_ram_downloads"], 1);
@@ -5735,8 +5070,7 @@ fn a_copy_back_to_the_guest_s_ram_plays_as_one_copy_then_a_cpu_copy_a_run() {
 fn a_copy_from_the_guest_s_ram_plays_as_a_cpu_gather_then_one_copy() {
     let dir = ScratchDir::new("rt-replay-copy-in").unwrap();
     let path = written(&dir, |w| {
-        w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        w.call("newCommandQueue", 1, 2, &[], &[])?;
+        opened(w)?;
         // #3 Shared, #4 Private (MTLResourceStorageModePrivate, 2 << 4), 32 bytes each.
         let made = "newBufferWithLength:options:";
         w.call(made, 1, 3, &[Value::Uint(32), Value::Uint(0)], &[])?;
@@ -5748,9 +5082,7 @@ fn a_copy_from_the_guest_s_ram_plays_as_a_cpu_gather_then_one_copy() {
         let range = uints(&[("location", 0), ("length", 32)]);
         let fill = [Value::Object(4), range, Value::Uint(0x5a)];
         w.call("fillBuffer:range:value:", 11, 0, &fill, &[])?;
-        w.call("endEncoding", 11, 0, &[], &[])?;
-        w.call("commit", 10, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 10, 0, &[], &[])?;
+        finished(w, 11, 10)?;
         w.call("commandBuffer", 2, 20, &[], &[])?;
         w.call("blitCommandEncoder", 20, 21, &[], &[])?;
         let piece = |at: u64, byte: u8, len: usize| {
@@ -5764,9 +5096,7 @@ fn a_copy_from_the_guest_s_ram_plays_as_a_cpu_gather_then_one_copy() {
             vec![piece(0, 0xc0, 4), piece(16, 0xd0, 8), piece(9, 0xe0, 2)],
         );
         w.call("m2v.copyFromGuestRam", 21, 0, &private, &[])?;
-        w.call("endEncoding", 21, 0, &[], &[])?;
-        w.call("commit", 20, 0, &[], &[])?;
-        w.call(WAIT_COMPLETED, 20, 0, &[], &[])
+        finished(w, 21, 20)
     });
     let (report, lines, read) = play_then("copy-in", &path, |backend| {
         [backend.read(3), backend.read(4)]
@@ -5795,7 +5125,7 @@ fn a_copy_from_the_guest_s_ram_plays_as_a_cpu_gather_then_one_copy() {
 /// `didModifyRange:`, as a recorder writes every buffer's bytes before its first use; a blit
 /// copies each into Shared #4 and #6, which a check reads as the bytes each was made with: the
 /// recording device's GPU copy started from them.
-pub(super) fn made_with(w: &mut StreamWriter<File>) -> std::io::Result<()> {
+pub(super) fn made_with(w: &mut StreamWriter<File>) -> Written {
     w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
     let identity = [("hasUnifiedMemory", Value::Bool(false))];
     w.call("m2v.deviceIdentity", 1, 0, &[], &identity)?;
@@ -5841,6 +5171,9 @@ pub(super) fn made_with(w: &mut StreamWriter<File>) -> std::io::Result<()> {
     w.call("m2v.check", 0, 0, &checked, &answer)
 }
 
+/// A two-copy stream's Managed buffers start their GPU copies from the bytes they were made with:
+/// a no-copy descriptor buffer and a copied one, each made with 7s and written 7s before its first
+/// use with no `didModifyRange:`, read as 7s through a blit.
 #[test]
 fn a_two_copy_stream_s_managed_buffers_start_from_the_bytes_they_were_made_with() {
     let dir = ScratchDir::new("rt-replay-made-with").unwrap();
@@ -5991,22 +5324,10 @@ fn an_exported_surface_hands_each_picture_over_as_the_runtime_s_contract_says() 
 /// each another pixel format: RGBA8Unorm, BGRA8Unorm and RGBA16Float.
 fn three_render_states(dir: &ScratchDir) -> PathBuf {
     written(dir, |w| {
-        let library = w.blob(&render_library(dir))?;
         w.call("MTLCreateSystemDefaultDevice", 0, 1, &[], &[])?;
-        let library = [Value::Blob(library)];
-        w.call("newLibraryWithData:error:", 1, 3, &library, &[])?;
-        let vertex = [Value::Str("colored_vertex".into())];
-        w.call("newFunctionWithName:", 3, 4, &vertex, &[])?;
-        let fragment = [Value::Str("colored_fragment".into())];
-        w.call("newFunctionWithName:", 3, 5, &fragment, &[])?;
+        colored(w)?;
         for (object, format) in [(6, 70), (7, 80), (8, 115)] {
-            let pipeline = Value::Map(vec![
-                ("vertex".into(), Value::Object(4)),
-                ("fragment".into(), Value::Object(5)),
-                ("color0PixelFormat".into(), Value::Uint(format)),
-            ]);
-            let made = "newRenderPipelineStateWithDescriptor:error:";
-            w.call(made, 1, object, &[pipeline], &[])?;
+            render_state(w, object, format)?;
         }
         Ok(())
     })
@@ -6061,6 +5382,10 @@ fn key_of(line: &str) -> String {
     after.split(' ').next().unwrap().to_owned()
 }
 
+/// A states-only play writes each pipeline state's make as it happens (`with_states`): on two
+/// threads of the backend's own, each of three render states' makes writes its begin line, then
+/// its modules line, then its end line, made, and each begin's key is the name of the record its
+/// content wrote under `renders/`.
 #[test]
 fn a_states_only_play_on_its_threads_writes_each_make_between_its_lines() {
     let dir = ScratchDir::new("rt-replay-states-pool").unwrap();
@@ -6086,6 +5411,8 @@ fn a_states_only_play_on_its_threads_writes_each_make_between_its_lines() {
     assert!(backend.iter().any(|l| l == states), "{backend:?}");
 }
 
+/// A states-only play with one key listed ([`three_render_states`]): only that state is made, on
+/// the play's thread, and the other two are passed over, each on a pass line.
 #[test]
 fn a_states_only_play_of_listed_keys_makes_those_states_alone() {
     let dir = ScratchDir::new("rt-replay-states-keys").unwrap();
@@ -6125,6 +5452,9 @@ fn digests_of(lines: &[String]) -> BTreeSet<String> {
         .collect()
 }
 
+/// With the digests on, each modules line ends in its state's content digest: three contents,
+/// three digests, which a second play on a device of its own, on two threads, writes again;
+/// without them, no modules line carries one.
 #[test]
 fn a_states_only_play_writes_each_render_state_s_content_digest() {
     let dir = ScratchDir::new("rt-replay-states-digests").unwrap();
@@ -6178,6 +5508,12 @@ fn assert_holds(queue: &metal2vulkan_runtime::CommandQueue, count: usize) {
     taker.join().expect("the taker");
 }
 
+/// A queue of the count the program asked for (`newCommandQueueWithMaxCommandBufferCount:`, and
+/// the host's queue kept apart of one, `m2v.newCommandQueueUnsharedWithMaxCommandBufferCount:`) is
+/// the runtime's queue of that count, and `newCommandQueue` its queue of 64: each gives that many
+/// command buffers made and not completed, and the next waits until one goes, as the runtime
+/// answers it. A count of 0, which the runtime refuses, ends the play with the runtime's refusal
+/// at that call, and one past `u32`, which the runtime cannot take, with the player's.
 #[test]
 fn a_queue_plays_with_the_count_the_program_asked_for() {
     let test = "a_queue_plays_with_the_count_the_program_asked_for";

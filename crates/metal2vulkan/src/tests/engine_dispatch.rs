@@ -3,13 +3,11 @@
 //! The owned fixture `engine/dispatch_builtins` goes through the whole pipeline: each kernel
 //! compiles on the M1 profiles (or is refused exactly where its simd tier is), links, relocates,
 //! and passes L3; its artifact carries the specialization symbols; and its
-//! typed module runs on the CPU interpreter with the planner's specialization and push values,
-//! for `MultiRegion` 0 and 1 (a `dispatchThreads` edge region). Compute derivatives run on the
+//! typed module runs on the CPU interpreter with the consumer's specialization and push values, for
+//! `MultiRegion` 0 and 1 (a `dispatchThreads` edge region). Compute derivatives run on the
 //! interpreter's `DerivativeGroupLinearKHR` model. Synthetic kernels pin that each builtin
 //! parameter the body reads is derived once in the function's first block, and each push field
 //! the plan places is loaded once there, wherever its first use sits. No GPU is used.
-//!
-//! `llvm-as` assembles the fixture; a missing tool skips visibly.
 
 use std::collections::BTreeMap;
 
@@ -19,11 +17,10 @@ use crate::error::{Capability, Error, Feature, Needs};
 use crate::lower::dispatch::{region_bytes, LocalSizeForm};
 use crate::lower::select::Plan;
 use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, profile, typed_module, AssembleError,
-    Scratch,
+    compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, profile,
+    typed_module, HEADER,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize, TrapKind};
 use crate::spirv::ir::{Inst, StorageClass, Type, TypedModule};
@@ -40,15 +37,8 @@ const MARKERS: [&str; 6] = [
     "simdgroup_index_marker",
 ];
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("dispatch_builtins.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected dispatch_builtins.ll: {why}"),
-    }
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("dispatch_builtins.ll"))
 }
 
 /// One Vulkan dispatch of a kernel: exact local size, group count, and (with `MultiRegion = 1`)
@@ -77,26 +67,14 @@ fn run_word0(plan: &Plan, m: &TypedModule, d: &Dispatch) -> u32 {
 fn run_words(plan: &Plan, m: &TypedModule, d: &Dispatch, count: usize) -> Vec<u32> {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants(d.local));
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        let PushLoc::Push { offset } = f.loc else {
-            panic!("a field in the argument table");
-        };
-        let o = offset as usize;
-        match f.field {
-            PushField::DispatchRegion => {
-                if let Some((base, threads, l)) = d.multi {
-                    let b = region_bytes(base, threads, l).expect("pack");
-                    push[o..o + 32].copy_from_slice(&b);
-                }
-            }
-            // A zero residual: buffer 0 is bound at its start.
-            PushField::SlotBindOffset(_) => {}
-            // Buffer 0's address and length (`identity_harness::bind`).
-            other if super::identity_harness::fills(other) => {}
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
+    let push = super::identity_harness::push_block(plan, |field| match field {
+        PushField::DispatchRegion => Some(d.multi.map_or(vec![0; 32], |(base, threads, l)| {
+            region_bytes(base, threads, l).expect("pack").to_vec()
+        })),
+        // A zero residual: buffer 0 is bound at its start.
+        PushField::SlotBindOffset(_) => Some(Vec::new()),
+        _ => None,
+    });
     if d.multi.is_some() {
         spec.insert(SpecKey::MultiRegion, 1);
     }
@@ -135,7 +113,7 @@ fn run_words(plan: &Plan, m: &TypedModule, d: &Dispatch, count: usize) -> Vec<u3
 /// word (`lower::sync::barrier`'s total order).
 #[test]
 fn dispatch_kernels_compile_link_and_validate() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     for stem in PROFILES {
         let p = profile(stem).expect(stem);
         let a = compile(&bc, "device_fence_store", &p)
@@ -171,7 +149,7 @@ fn dispatch_kernels_compile_link_and_validate() {
 /// at workgroup scope.
 #[test]
 fn a_simdgroup_barrier_flattens_or_is_emulated_with_the_tier() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let (mut flattened, mut emulated) = (0, 0);
     for (stem, p) in committed_profiles().expect("profiles") {
         let tier = subgroup::tier(
@@ -235,16 +213,9 @@ pub(super) fn control_barrier_scopes(text: &str) -> Vec<String> {
     scopes
 }
 
-/// Assemble the engine fixture `name`, or `None` with a visible skip where `llvm-as` is missing.
-fn engine_fixture(name: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(name)) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    }
+/// The bitcode of the engine fixture `name`.
+fn engine_fixture(name: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(name))
 }
 
 /// The simdgroup barrier MSL before 3.2 spells, `air.simdgroup.barrier(mem_threadgroup, 1)`, has
@@ -255,9 +226,7 @@ fn engine_fixture(name: &str) -> Option<Vec<u8>> {
 /// `OpControlBarrier(Workgroup, Workgroup, …)`, and the kernel pins no subgroup.
 #[test]
 fn a_simdgroup_barrier_at_threadgroup_memory_scope_is_the_workgroup_barrier() {
-    let Some(bc) = engine_fixture("a4_simdgroup_barrier_skipped.ll") else {
-        return;
-    };
+    let bc = engine_fixture("a4_simdgroup_barrier_skipped.ll");
     let mut compiled = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         let a = compile(&bc, "a4_simdgroup_barrier_skipped", &p)
@@ -294,9 +263,7 @@ fn a_simdgroup_barrier_at_threadgroup_memory_scope_is_the_workgroup_barrier() {
 /// the workgroup's.
 #[test]
 fn air_2_8_barriers_of_device_and_thread_memory_scope_translate() {
-    let Some(bc) = engine_fixture("barrier_memory_scopes.ll") else {
-        return;
-    };
+    let bc = engine_fixture("barrier_memory_scopes.ll");
     let (mut pinned, mut emulated) = (0, 0);
     for (stem, p) in committed_profiles().expect("profiles") {
         let tier = subgroup::tier(
@@ -350,7 +317,7 @@ fn air_2_8_barriers_of_device_and_thread_memory_scope_translate() {
 /// is stored exactly when a thread's builtin matches.
 #[test]
 fn single_region_builtins_run_on_the_interpreter() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let p = profile("moltenvk-m3").expect("profile");
     let cases: [(&str, Dispatch, u32); 12] = [
         ("thread_index_marker", single([8, 1, 1], [1, 1, 1]), 105),
@@ -381,7 +348,7 @@ fn single_region_builtins_run_on_the_interpreter() {
 /// region does not contain thread 37 or threadgroup 2.
 #[test]
 fn edge_region_builtins_run_on_the_interpreter() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let p = profile("moltenvk-m3").expect("profile");
     let (t, l) = ([40, 1, 1], [16, 1, 1]);
     let interior = || Dispatch {
@@ -413,9 +380,7 @@ fn edge_region_builtins_run_on_the_interpreter() {
 /// vector: the 64 threads from 65520 on of a grid of 70000 write a position and a size each.
 #[test]
 fn a_ushort_grid_builtin_holds_its_low_bits() {
-    let Some(bc) = engine_fixture("kernel_ushort_grid.ll") else {
-        return;
-    };
+    let bc = engine_fixture("kernel_ushort_grid.ll");
     let threads = [70_000, 1, 1];
     let positions = Dispatch {
         local: [64, 1, 1],
@@ -445,7 +410,7 @@ fn a_ushort_grid_builtin_holds_its_low_bits() {
 /// flattened on `moltenvk-m3`, so thread 37 comes from the subgroup partition.
 #[test]
 fn barrier_kernels_run_on_the_interpreter() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let p = profile("moltenvk-m3").expect("profile");
     for (entry, local, want, form) in [
         (
@@ -480,25 +445,13 @@ fn barrier_kernels_run_on_the_interpreter() {
 
 /// `store_const` with extra calls before its return (a synthetic kernel: Metal does not expose
 /// derivatives in kernels), assembled from a scratch copy of the owned fixture.
-pub(super) fn store_const_with(tag: &str, calls: &[&str], decls: &[&str]) -> Option<Vec<u8>> {
+pub(super) fn store_const_with(calls: &[&str], decls: &[&str]) -> Vec<u8> {
     let text = std::fs::read_to_string(engine_dir().join("store_const.ll")).expect("read");
     let body = format!("{}\n  ret void\n}}", calls.join("\n"));
     let text = text.replacen("  ret void\n}", &body, 1);
     let decls = format!("\n{}\n\nattributes #0", decls.join("\n"));
     let text = text.replacen("\nattributes #0", &decls, 1);
-    let scratch = Scratch::new(&format!("m2v-engine-dispatch-{tag}"));
-    let dir = scratch.path();
-    let path = dir.join("kernel.ll");
-    std::fs::write(&path, text).expect("write");
-    let out = llvm_assemble(&path);
-    match out {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the kernel: {why}"),
-    }
+    llvm_assemble_text(&text)
 }
 
 pub(super) const DFDX: &str = "  %d = tail call float @air.dfdx.f32(float 1.000000e+00)";
@@ -516,23 +469,9 @@ const QUAD_SHUFFLE_DECL: &str = "declare i32 @air.quad_shuffle.u.i32(i32, i16)";
 /// the subgroup at the device's size (which would flatten it).
 #[test]
 fn compute_derivatives_need_the_linear_group_and_no_flattening() {
-    let Some(deriv) = store_const_with("dfdx", &[DFDX], &[DFDX_DECL]) else {
-        return;
-    };
-    let Some(with_simd) = store_const_with(
-        "dfdx-simd",
-        &[DFDX, SIMD_BARRIER],
-        &[DFDX_DECL, SIMD_BARRIER_DECL],
-    ) else {
-        return;
-    };
-    let Some(with_quad) = store_const_with(
-        "dfdx-quad",
-        &[DFDX, QUAD_SHUFFLE],
-        &[DFDX_DECL, QUAD_SHUFFLE_DECL],
-    ) else {
-        return;
-    };
+    let deriv = store_const_with(&[DFDX], &[DFDX_DECL]);
+    let with_simd = store_const_with(&[DFDX, SIMD_BARRIER], &[DFDX_DECL, SIMD_BARRIER_DECL]);
+    let with_quad = store_const_with(&[DFDX, QUAD_SHUFFLE], &[DFDX_DECL, QUAD_SHUFFLE_DECL]);
     let (mut ok, mut missing, mut flattened, mut kept) = (0, 0, 0, 0);
     for (stem, p) in committed_profiles().expect("profiles") {
         let linear = p.fields().images.compute_derivative_linear;
@@ -597,12 +536,10 @@ fn compute_derivatives_need_the_linear_group_and_no_flattening() {
     );
 }
 
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
-
 /// Kernel `deriv_k(device float *out [[buffer(0)]], uint t [[thread_index_in_threadgroup]])`
-/// storing `dfdx(P)`, `dfdy(P)`, and `fwidth(P)` to `out[3t..3t + 3]` for `P = float(t)` (or
-/// `float(t)²` when `square`), a synthetic kernel assembled from a scratch file.
-fn derivative_kernel(square: bool) -> Option<Vec<u8>> {
+/// storing `dfdx(P)`, `dfdy(P)`, and `fwidth(P)` to `out[3t.3t + 3]` for `P = float(t)` (or
+/// `float(t)²` when `square`), a synthetic kernel assembled.
+fn derivative_kernel(square: bool) -> Vec<u8> {
     let p = if square {
         "  %g = uitofp i32 %1 to float\n  %f = fmul float %g, %g\n"
     } else {
@@ -624,19 +561,7 @@ fn derivative_kernel(square: bool) -> Option<Vec<u8>> {
          !13 = !{{i32 1, !\"air.thread_index_in_threadgroup\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"t\"}}\n\
          !17 = !{{i32 2, i32 8, i32 0}}\n!18 = !{{!\"Metal\", i32 4, i32 0, i32 0}}\n"
     );
-    let scratch = Scratch::new(&format!("m2v-engine-derivative-{square}"));
-    let dir = scratch.path();
-    let path = dir.join("kernel.ll");
-    std::fs::write(&path, text).expect("write");
-    let out = llvm_assemble(&path);
-    match out {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the kernel: {why}"),
-    }
+    llvm_assemble_text(&text)
 }
 
 /// Run `deriv_k` (planned as `plan`) over one workgroup of `local` in both orders: buffer 0's
@@ -649,14 +574,7 @@ fn run_derivatives(
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants(local));
     let n: u32 = local.iter().product();
-    for f in &plan.push.fields {
-        assert!(
-            matches!(f.loc, PushLoc::Push { .. })
-                && (matches!(f.field, PushField::SlotBindOffset(_))
-                    || super::identity_harness::fills(f.field)),
-            "{f:?}"
-        );
-    }
+    let push = super::identity_harness::push_block(plan, |_| None);
     let res = Resources {
         buffers: vec![Buffer {
             slot: Some(ResourceSlot {
@@ -667,7 +585,7 @@ fn run_derivatives(
             address: None,
             bytes: vec![0; n as usize * 12],
         }],
-        push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
+        push,
         spec,
     };
     let res = super::identity_harness::bind(m, res, &BTreeMap::new());
@@ -699,9 +617,7 @@ fn run_derivatives(
 /// the interpreter refuses to pick one.
 #[test]
 fn compute_derivatives_run_on_the_linear_group_model() {
-    let (Some(linear), Some(square)) = (derivative_kernel(false), derivative_kernel(true)) else {
-        return;
-    };
+    let (linear, square) = (derivative_kernel(false), derivative_kernel(true));
     let mut ran = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         if !p.fields().images.compute_derivative_linear {
@@ -732,7 +648,7 @@ fn compute_derivatives_run_on_the_linear_group_model() {
 /// A synthetic kernel `k(device uint* out [[buffer(0)]], uint gid [[thread_position_in_grid]])`
 /// that reads word 0 and branches on it; `entry` is spliced into its first block, and `left` and
 /// `right` into the two arms.
-fn position_kernel(tag: &str, entry: &str, left: &str, right: &str) -> Option<Vec<u8>> {
+fn position_kernel(entry: &str, left: &str, right: &str) -> Vec<u8> {
     let body = format!(
         "{entry}  %v = load i32, ptr addrspace(1) %out, align 4
   %c = icmp eq i32 %v, 0
@@ -745,12 +661,12 @@ done:
   ret void
 "
     );
-    kernel_k(tag, &body)
+    kernel_k(&body)
 }
 
 /// The synthetic kernel `k(device uint* out [[buffer(0)]], uint gid [[thread_position_in_grid]])`
 /// whose body, from its first block's instructions on, is `body`, assembled from a scratch copy.
-fn kernel_k(tag: &str, body: &str) -> Option<Vec<u8>> {
+fn kernel_k(body: &str) -> Vec<u8> {
     let text = format!(
         "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"
 target triple = \"air64_v28-apple-macosx26.0.0\"
@@ -771,19 +687,7 @@ entry:
 !91 = !{{!\"Metal\", i32 4, i32 0, i32 0}}
 "
     );
-    let scratch = Scratch::new(&format!("m2v-engine-dispatch-{tag}"));
-    let dir = scratch.path();
-    let path = dir.join("kernel.ll");
-    std::fs::write(&path, text).expect("write");
-    let out = llvm_assemble(&path);
-    match out {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {tag}: {why}"),
-    }
+    llvm_assemble_text(&text)
 }
 
 /// The arms of [`position_kernel`] whose first uses of the position are in sibling blocks: the
@@ -827,18 +731,15 @@ fn input_loads(m: &TypedModule) -> BTreeMap<u32, usize> {
 /// the position is that one derives no builtin.
 #[test]
 fn a_dead_use_of_the_position_leaves_the_module_unchanged() {
-    let (Some(with), Some(without), Some(unread)) = (
-        position_kernel("dead", DEAD_USE, LEFT_USES, RIGHT_USES),
-        position_kernel("live", "", LEFT_USES, RIGHT_USES),
+    let (with, without, unread) = (
+        position_kernel(DEAD_USE, LEFT_USES, RIGHT_USES),
+        position_kernel("", LEFT_USES, RIGHT_USES),
         position_kernel(
-            "unread",
             DEAD_USE,
             "  store i32 5, ptr addrspace(1) %out, align 4\n",
             "",
         ),
-    ) else {
-        return;
-    };
+    );
     for (stem, p) in committed_profiles().expect("profiles") {
         let words = |bc: &[u8]| {
             let a = compile(bc, "k", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
@@ -864,12 +765,10 @@ fn a_position_first_used_in_sibling_arms_is_derived_once() {
     let live_entry = "  %e = add i32 %gid, 7
   store i32 %e, ptr addrspace(1) %out, align 4
 ";
-    let (Some(arms), Some(entry)) = (
-        position_kernel("arms", "", LEFT_USES, RIGHT_USES),
-        position_kernel("entry", live_entry, LEFT_USES, RIGHT_USES),
-    ) else {
-        return;
-    };
+    let (arms, entry) = (
+        position_kernel("", LEFT_USES, RIGHT_USES),
+        position_kernel(live_entry, LEFT_USES, RIGHT_USES),
+    );
     for (stem, p) in committed_profiles().expect("profiles") {
         for (what, bc) in [("arms", &arms), ("entry", &entry)] {
             let (_, m) = typed_module(bc, "k", &p).unwrap_or_else(|e| panic!("{stem} {what}: {e}"));
@@ -969,9 +868,7 @@ right:
 done:
   ret void
 ";
-    let Some(bc) = kernel_k("push-arms", body) else {
-        return;
-    };
+    let bc = kernel_k(body);
     let mut read = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         let (_, m) = typed_module(&bc, "k", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
@@ -1059,17 +956,7 @@ fn a_fragment_s_simdgroup_barrier_at_threadgroup_memory_scope_is_the_simdgroup_s
     let mut made = 0;
     for flags in [1, 4] {
         let texts = [1, 4].map(|scope| fragment_barrier(flags, scope));
-        let bitcodes =
-            texts.map(
-                |text| match crate::pipeline::testing::llvm_assemble_text(&text) {
-                    Ok(bc) => Some(bc),
-                    Err(AssembleError::Missing(why)) => {
-                        eprintln!("SKIPPED: {why}");
-                        None
-                    }
-                    Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected: {why}"),
-                },
-            );
+        let bitcodes = texts.map(|text| Some(crate::pipeline::testing::llvm_assemble_text(&text)));
         let [Some(before), Some(after)] = bitcodes else {
             return;
         };

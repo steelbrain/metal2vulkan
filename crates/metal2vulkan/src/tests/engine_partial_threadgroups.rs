@@ -6,7 +6,7 @@ use crate::budget::Budget;
 use crate::device::{Device, DeviceDescription};
 use crate::error::{Error, Feature, Unsupported};
 use crate::library::Library;
-use crate::pipeline::testing::{description, llvm_assemble_text, typed_module_with};
+use crate::pipeline::testing::{description, llvm_assemble_text, typed_module_with, HEADER};
 use crate::pipeline::{
     ComputePipeline, ComputePipelineDescriptor, FunctionDescriptor, LoweringInputs, StageSource,
 };
@@ -152,7 +152,6 @@ fn a_partial_threadgroup_s_shared_slice_holds_zero_past_its_threads() {
     use super::engine_imageblock::{fl, poisoned, shared_slice_kernel, texel, ORIGIN_GUARD};
     use crate::lower::dispatch::nonuniform_region_bytes;
     use crate::metal::PixelFormat;
-    use crate::pipeline::interface::PushLoc;
     use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
     use crate::spirv::interp::{run_with_images, Buffer, Config, Order, Resources};
     use crate::spirv::testing::committed_profiles;
@@ -173,17 +172,10 @@ fn a_partial_threadgroup_s_shared_slice_holds_zero_past_its_threads() {
         inputs.partial_threadgroups = true;
         let (plan, m) = typed_module_with(&bc, "shared_slice", &p, &inputs)
             .unwrap_or_else(|e| panic!("{stem}: {e}"));
-        let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-        for f in &plan.push.fields {
-            match (f.field, f.loc) {
-                (PushField::DispatchRegion, PushLoc::Push { offset }) => {
-                    let o = offset as usize;
-                    push[o..o + 32].copy_from_slice(&region);
-                }
-                (field, _) if identity_harness::fills(field) => {}
-                other => panic!("{stem}: unexpected push field {other:?}"),
-            }
-        }
+        let push = super::identity_harness::push_block(&plan, |field| match field {
+            PushField::DispatchRegion => Some(region.to_vec()),
+            _ => None,
+        });
         let mut spec = BTreeMap::from(crate::pipeline::threadgroup_constants([L, L, 1]));
         spec.insert(SpecKey::ImageblockWidth, u64::from(L));
         spec.insert(SpecKey::ImageblockHeight, u64::from(L));

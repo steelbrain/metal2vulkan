@@ -22,11 +22,10 @@ use crate::error::{Error, Feature, Needs, Unsupported};
 use crate::lower::select::{LowerInputs, Plan};
 use crate::metal::bicubic::{texels, BicubicTexels};
 use crate::metal::PixelFormat;
-use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
     compile, compile_with, count_op, engine_dir, link_and_validate, llvm_assemble_text, moltenvk,
-    profile, typed_module,
+    profile, typed_module, HEADER,
 };
 use crate::pipeline::PrecisionNote;
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
@@ -242,24 +241,16 @@ fn resources(plan: &Plan, init: &[Vec<u8>], class: BicubicTexels, pf: PixelForma
         TEXTURE,
         identity_harness::resource_id(0, identity_harness::word(pf)),
     )]);
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        let PushLoc::Push { offset } = f.loc else {
-            panic!("{f:?} past the push window");
-        };
-        let o = offset as usize;
-        match f.field {
-            PushField::BicubicTexels(TEXTURE) => {
-                push[o..o + 4].copy_from_slice(&class.0.to_le_bytes());
-            }
-            field if identity_harness::fills(field) => {
-                let bytes = identity_harness::field(field, &buffers, &ids).expect("filled");
-                push[o..o + bytes.len()].copy_from_slice(&bytes);
-            }
-            PushField::DispatchRegion => {}
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
+    let push = super::identity_harness::push_block(plan, |field| match field {
+        PushField::BicubicTexels(TEXTURE) => Some(class.0.to_le_bytes().to_vec()),
+        field if identity_harness::fills(field) => Some(
+            identity_harness::field(field, &buffers, &ids)
+                .expect("filled")
+                .to_vec(),
+        ),
+        PushField::DispatchRegion => Some(vec![0; 32]),
+        _ => None,
+    });
     Resources {
         buffers,
         push,

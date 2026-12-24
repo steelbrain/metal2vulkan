@@ -8,7 +8,6 @@
 //! chooses. The functions are `engine/fpc_pointer_functions`', which the pipeline links;
 //! `fpc_own_*` choose among the caller's own functions and link nothing.
 //!
-//! - Every kernel compiles and passes L3 on every committed profile.
 //! - On the CPU interpreter every kernel computes what Metal does (our probes ran the fixture's own
 //!   AIR): the select, phi, loop, array, comparison and threadgroup shapes; the integer round trip,
 //!   whose bits are each function's word, the same in every thread; the table shapes, an entry
@@ -29,8 +28,6 @@ use crate::error::{DiagName, Error, Limit, RuntimeInput};
 use crate::library::FunctionConstantValues;
 use crate::lower::select::LowerInputs;
 use crate::pipeline::compile::{compile_bitcode_linked, EntryRef, LinkedSource};
-use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
     buffer_slot, engine_fixture, le_words, link_and_validate, meter, profile,
     typed_module_linked_with,
@@ -118,14 +115,7 @@ fn dispatch(
     let (plan, m) = typed_module_linked_with(&fx.0, kernel, p, &linked, &depth(k))
         .unwrap_or_else(|e| panic!("{kernel}: {e}"));
     // Zero bind offsets, and a region the single-region dispatch does not read.
-    for f in &plan.push.fields {
-        match (f.field, f.loc) {
-            (PushField::SlotBindOffset(_) | PushField::DispatchRegion, PushLoc::Push { .. }) => {}
-            (field, _) if super::identity_harness::fills(field) => {}
-            other => panic!("{kernel}: unexpected push field {other:?}"),
-        }
-    }
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
+    let push = super::identity_harness::push_block(&plan, super::identity_harness::no_region);
     let spec = BTreeMap::from(crate::pipeline::threadgroup_constants([N, 1, 1]));
     let res = Resources {
         buffers: buffers

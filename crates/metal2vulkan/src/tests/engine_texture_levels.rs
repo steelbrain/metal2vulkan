@@ -21,7 +21,6 @@ use crate::air::intrinsics::ImageDim;
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
 use crate::device::requirements::VkLimit;
-use crate::device::Device;
 use crate::error::{
     Capability, Cause, Error, Feature, IdentityCause, LowerFamily, Needs, Unsupported,
 };
@@ -31,11 +30,10 @@ use crate::lower::texture::max_levels;
 use crate::metal::resource_word::TextureWord;
 use crate::metal::PixelFormat;
 use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotRef, SpecKey, Stage};
 use crate::pipeline::testing::{
     compile, engine_fixture, le_words, link_and_validate, llvm_assemble_text, profile,
-    profile_without, texture_ref, texture_slot, typed_module, uses,
+    profile_without, texture_ref, texture_slot, typed_module, uses, DATALAYOUT,
 };
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
@@ -166,34 +164,27 @@ fn push_bytes(
     buffers: &[Buffer],
     ids: &BTreeMap<SlotRef, u64>,
 ) -> Vec<u8> {
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        let PushLoc::Push { offset } = f.loc else {
-            panic!("{f:?} past the push window");
-        };
-        let o = offset as usize;
-        match f.field {
-            PushField::TextureLevels(slot) => {
-                let n = levels
-                    .iter()
-                    .find(|(s, _)| *s == slot.index)
-                    .map(|(_, n)| *n)
-                    .unwrap_or_else(|| panic!("no level count for {slot:?}"));
-                push[o..o + 4].copy_from_slice(&n.to_le_bytes());
-            }
-            PushField::TextureLevelBase(slot) => {
-                let base = placed.base.get(&slot.index).copied().unwrap_or(0);
-                push[o..o + 4].copy_from_slice(&base.to_le_bytes());
-            }
-            field if identity_harness::fills(field) => {
-                let bytes = identity_harness::field(field, buffers, ids).expect("filled");
-                push[o..o + bytes.len()].copy_from_slice(&bytes);
-            }
-            PushField::DispatchRegion => {}
-            other => panic!("unexpected push field {other:?}"),
+    super::identity_harness::push_block(plan, |field| match field {
+        PushField::TextureLevels(slot) => {
+            let n = levels
+                .iter()
+                .find(|(s, _)| *s == slot.index)
+                .map(|(_, n)| *n)
+                .unwrap_or_else(|| panic!("no level count for {slot:?}"));
+            Some(n.to_le_bytes().to_vec())
         }
-    }
-    push
+        PushField::TextureLevelBase(slot) => {
+            let base = placed.base.get(&slot.index).copied().unwrap_or(0);
+            Some(base.to_le_bytes().to_vec())
+        }
+        field if identity_harness::fills(field) => Some(
+            identity_harness::field(field, buffers, ids)
+                .expect("filled")
+                .to_vec(),
+        ),
+        PushField::DispatchRegion => Some(vec![0; 32]),
+        _ => None,
+    })
 }
 
 /// Run `m` in both scheduling orders (which must agree): the buffers and images after.

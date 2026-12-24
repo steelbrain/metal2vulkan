@@ -27,8 +27,7 @@ use std::collections::BTreeMap;
 use crate::device::subgroup::Tier;
 use crate::device::DeviceProfile;
 use crate::lower::select::Plan;
-use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile_kept, engine_fixture, le_bytes, le_words, link_and_validate, profile, typed_module_with,
 };
@@ -190,19 +189,7 @@ fn run_all(
 ) -> Vec<Vec<u8>> {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([n, 1, 1]));
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        assert!(matches!(f.loc, PushLoc::Push { .. }), "{f:?}");
-        // Single-region dispatch: the region is not read. Zero residuals.
-        assert!(
-            super::identity_harness::fills(f.field)
-                || matches!(
-                    f.field,
-                    PushField::SlotBindOffset(_) | PushField::DispatchRegion
-                ),
-            "unexpected push field {f:?}"
-        );
-    }
+    let push = super::identity_harness::push_block(plan, super::identity_harness::no_region);
     let buffers = bufs
         .iter()
         .enumerate()

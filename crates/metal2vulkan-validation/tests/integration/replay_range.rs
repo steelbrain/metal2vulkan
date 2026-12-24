@@ -38,9 +38,8 @@ fn report(dir: &Path, first: &Path, run: &str, extra: &[&str]) -> (Option<i32>, 
     (played.status.code(), text)
 }
 
-/// With no sidecar and no table row the range is the whole stream; a sidecar's `last-frame F` ends
-/// the play there unless `--past-range yes` takes it past; a sidecar of neither form stops the
-/// play before it starts.
+/// With no sidecar the range is the whole stream; a sidecar's `last-frame F` ends the play there; a
+/// sidecar of neither form stops the play before it starts.
 #[test]
 fn a_report_names_the_recording_range_the_play_used() {
     let dir = ScratchDir::new("replay-range-report").unwrap();
@@ -57,18 +56,11 @@ fn a_report_names_the_recording_range_the_play_used() {
         assert!(lines[3].starts_with("error device-type: "), "{text}");
         lines[1].clone()
     };
-    assert_eq!(
-        line("unstated", &[]),
-        "range whole (no sidecar and no table row)"
-    );
+    assert_eq!(line("unstated", &[]), "range whole (no sidecar)");
     std::fs::write(dir.path().join("s.range"), "last-frame 3\n").unwrap();
     assert_eq!(
         line("ends", &[]),
         "range last-frame 3 (the stream's sidecar); the play ends there"
-    );
-    assert_eq!(
-        line("past", &["--past-range", "yes"]),
-        "range last-frame 3 (the stream's sidecar); --past-range yes plays past it"
     );
     std::fs::write(dir.path().join("s.range"), "frames 3\n").unwrap();
     let (code, text) = report(dir.path(), &first, "bad", &[]);

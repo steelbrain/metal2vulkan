@@ -3,10 +3,9 @@
 //!
 //! `command-replay play --stream FILE --out DIR --device-type cpu|gpu --shader-cache DIR
 //! [--blobs DIR] [--managed one-copy|two-copy] [--wrong-managed-form yes|no]
-//! [--until-frame F] [--past-range yes|no] [--states-only yes|no] [--state-log FILE]
+//! [--until-frame F] [--states-only yes|no] [--state-log FILE]
 //! [--state-threads N] [--state-keys KEY,...] [--state-digests yes|no] [--gpu-wait-timeout SECONDS]
-//! [--video-handle dma-buf|opaque-fd|opaque-win32] [--check-presents F,...]
-//! [--live-texture FORMAT]` plays the stream
+//! [--video-handle dma-buf|opaque-fd|opaque-win32] [--check-presents F,...]` plays the stream
 //! whose first segment is `FILE` through the runtime (with `--states-only yes`, its device,
 //! library, function and pipeline state records and its presents alone, every other call passed
 //! over, and no judged metric), with
@@ -14,11 +13,6 @@
 //! route, the handle its video surfaces are made with (a dma-buf unless it says otherwise; an NT
 //! handle, `opaque-win32`, on a Windows host), and where given, the handle and multiples of the
 //! stream's exported surfaces in place of the recorded ones, and
-//! `--live-texture FORMAT` (an `MTLPixelFormat` name) holding one 2 by 2 texture of that format
-//! (64 by 16 over a buffer's two planes for a format the runtime holds as its planes) live from
-//! the device's start to its end, which no recorded call reaches (a measurement's
-//! arm: contents the runtime chooses by what lives on the device run as they would beside such
-//! a texture), and
 //! `--gpu-wait-timeout` bounding each device wait (10 s unless it says otherwise; a CPU device's
 //! work can take longer than a GPU's), `--managed`
 //! telling the runtime how the recording device kept Managed buffers where nothing else does (one
@@ -29,15 +23,14 @@
 //! stopping the play after frame `F`'s present (frames counted from 0; a command buffer committed by then and held on an event no call played
 //! signals is named on a `held` line, not an invalid stream), and `--check-presents` checking the texture each listed frame's
 //! present shows, at that present, as a recorded check of it would (a `check` line of the
-//! frame, compared by `compare-plays`, and the bytes read kept as `DIR/presents/frame-F.bytes`,
-//! which `compare-plays` sizes where two plays' digests differ; its readback's time is the
-//! frame's, so a timed play lists none). The play ends at the stream's recording range (its sidecar's, else
-//! its row of `RECORDED_RANGES`, else the whole stream) unless `--past-range yes` takes it past.
+//! frame, and the bytes read kept as `DIR/presents/frame-F.bytes`; its readback's time is the
+//! frame's, so a timed play lists none). The play ends at the stream's recording range (its
+//! sidecar's, else the whole stream).
 //! It writes `DIR/report.txt`, each line to the standard error too: first `mode full: every call`
 //! or `mode states-only: ...`, then, where the stream's
 //! header lacks `FLAG_COMPLETION_BYTES_RECORDED`, the line `recorded before the recorder's
 //! completion fix: the stream may differ from what the program did` by itself, then `range ...`
-//! (the recording range, where it came from, and whether the play ends there), then `device NAME
+//! (the recording range and where it came from), then `device NAME
 //! runtime rt buffer alignment N` (the device's buffer alignment, `Device::buffer_alignment`), each
 //! frame's `frame` and `end` lines as the frame ends
 //! (flushed, so a play that never ends leaves the frames it finished), `addresses ...` (the
@@ -111,10 +104,9 @@
 //! device that keeps a device copy of each Managed buffer, the report's `managed digests` line
 //! after its `device` line says which.
 //!
-//! The runtime's play stands in for a consumer's pre-pass: `--prepass-width N` threads of the
-//! player's own (4 where the command line names none, 0 for none) prepare each compute dispatch
-//! ahead of its encoding (`ComputePipelineState::prepare_dispatch`) once its command buffer and its
-//! state are made, while the play goes on. The report's `prepass width` line says how many ran.
+//! The runtime's play stands in for a consumer's pre-pass: four threads of the player's own
+//! prepare each compute dispatch ahead of its encoding (`ComputePipelineState::prepare_dispatch`)
+//! once its command buffer and its state are made, while the play goes on.
 //!
 //! `command-replay compare-dumps --a DIR --b DIR` compares two plays' dumps word by word, leaving
 //! out the words either play held covered, and prints a line per buffer that differs outside every
@@ -143,15 +135,14 @@
 //! GUEST DATA: a stream recorded from a guest, its blobs and the reports are the consumer's: they
 //! stay on the hosts the guest data rule allows and are never committed.
 
-use metal2vulkan_runtime as rt;
 use metal2vulkan_validation::gpu::wait::{parse_wait_timeout, set_wait_timeout, WAIT_TIMEOUT_FLAG};
 use metal2vulkan_validation::gpu::DeviceType;
 use metal2vulkan_validation::replay::{
-    compare_dumps, compare_plays, display_library, gauge_records, judged_records, recorded_managed,
-    recording_range, segments, shown_differences, Backend, CommandBufferList, CounterRead,
-    ManagedCopies, ManagedSetting, NewRuntime, PlayError, Player, RangeSource, RecordingRange,
-    StreamError, StreamReader, StreamWriter, Value, VideoHandle, FLAG_COMPLETION_BYTES_RECORDED,
-    RECORDED_MANAGED, RECORDED_RANGES,
+    compare_dumps, display_library, gauge_records, judged_records, recorded_managed,
+    recording_range, segments, Backend, CommandBufferList, CounterRead, ManagedCopies,
+    ManagedSetting, NewRuntime, PlayError, Player, RangeSource, RecordingRange, StreamError,
+    StreamReader, StreamWriter, Value, VideoHandle, FLAG_COMPLETION_BYTES_RECORDED,
+    RECORDED_MANAGED,
 };
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write as _;
@@ -163,14 +154,12 @@ use std::time::Instant;
 const USAGE: &str = "usage: command-replay play --stream FILE --out DIR --device-type cpu|gpu \
                      --shader-cache DIR [--blobs DIR] \
                      [--managed one-copy|two-copy] [--wrong-managed-form yes|no] \
-                     [--until-frame F] [--past-range yes|no] \
+                     [--until-frame F] \
                      [--states-only yes|no] [--state-log FILE] [--state-threads N] \
                      [--state-keys KEY,...] [--state-digests yes|no] [--gpu-wait-timeout SECONDS] [--video-handle dma-buf|opaque-fd|opaque-win32] \
-                     [--check-presents F,...] [--read-device-copies yes|no] [--prepass-width N] \
-                     [--live-texture FORMAT] \
+                     [--check-presents F,...] [--read-device-copies yes|no] \
                      [--dump-command-buffers LIST --dump-dir DIR]\n       \
                      command-replay compare-dumps --a DIR --b DIR\n       \
-                     command-replay compare-plays --a REPORT --b REPORT [--frame F]\n       \
                      command-replay dump \
                      --stream FILE [--blobs DIR]\n       \
                      command-replay shapes --stream FILE [--blobs DIR]\n       \
@@ -185,7 +174,6 @@ fn main() {
         "managed",
         "wrong-managed-form",
         "until-frame",
-        "past-range",
         "states-only",
         "state-log",
         "state-threads",
@@ -195,8 +183,6 @@ fn main() {
         "video-handle",
         "check-presents",
         "read-device-copies",
-        "prepass-width",
-        "live-texture",
         "dump-command-buffers",
         "dump-dir",
     ];
@@ -209,13 +195,6 @@ fn main() {
         Some("compare-dumps") => {
             with_options("compare-dumps", &args[1..], &["a", "b"], &[], compare)
         }
-        Some("compare-plays") => with_options(
-            "compare-plays",
-            &args[1..],
-            &["a", "b"],
-            &["frame"],
-            compare_two_plays,
-        ),
         Some("shapes") => with_options("shapes", &args[1..], &["stream"], &["blobs"], shapes),
         Some("snippet") if args.get(1).map(String::as_str) == Some("video-surfaces") => {
             with_options(
@@ -299,60 +278,6 @@ fn compare(options: &BTreeMap<String, String>) -> i32 {
             eprintln!("command-replay: compare-dumps: {error}");
             2
         }
-    }
-}
-
-/// `compare-plays`: two plays' reports (each a `report.txt` or the directory holding it) compared
-/// for a timing verdict, a line each, and with no frame named, the size of each picture difference
-/// whose bytes both plays kept (`shown_differences`); 0 where the frame `--frame` names has a verdict (or none is
-/// named), 1 where it has none, 2 where a report cannot be read.
-fn compare_two_plays(options: &BTreeMap<String, String>) -> i32 {
-    let frame = match options.get("frame").map(|f| f.parse::<u64>()) {
-        None => None,
-        Some(Ok(frame)) => Some(frame),
-        Some(Err(_)) => {
-            eprintln!("command-replay: --frame takes a frame number\n{USAGE}");
-            return 2;
-        }
-    };
-    let report = |name: &str| {
-        let path = PathBuf::from(&options[name]);
-        let path = match path.is_dir() {
-            true => path.join("report.txt"),
-            false => path,
-        };
-        std::fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))
-    };
-    let (a, b) = match (report("a"), report("b")) {
-        (Ok(a), Ok(b)) => (a, b),
-        (Err(why), _) | (_, Err(why)) => {
-            eprintln!("command-replay: compare-plays: {why}");
-            return 2;
-        }
-    };
-    let (lines, verdict) = compare_plays(&a, &b, frame);
-    for line in lines {
-        println!("{line}");
-    }
-    // The size of each picture difference, where both plays kept the shown texture's bytes in
-    // `presents` beside their reports: printed with the whole compare, so a verdict stays the last
-    // line of a compare at a frame.
-    if frame.is_none() {
-        let kept = |name: &str| {
-            let path = PathBuf::from(&options[name]);
-            let dir = match path.is_dir() {
-                true => path,
-                false => path.parent().map(Path::to_path_buf).unwrap_or_default(),
-            };
-            dir.join("presents")
-        };
-        for line in shown_differences(&a, &b, &kept("a"), &kept("b")) {
-            println!("{line}");
-        }
-    }
-    match verdict {
-        true => 0,
-        false => 1,
     }
 }
 
@@ -467,21 +392,16 @@ fn display_line(metallib: &[u8]) -> String {
     )
 }
 
-/// The report's `range` line: the recording range the play used, where it came from, and whether
-/// the play ends there or `--past-range yes` takes it past.
-fn range_line(range: RecordingRange, source: RangeSource, past: bool) -> String {
+/// The report's `range` line: the recording range the play used and where it came from.
+fn range_line(range: RecordingRange, source: RangeSource) -> String {
     let source = match source {
-        RangeSource::Sidecar => "the stream's sidecar".to_owned(),
-        RangeSource::Table(label) => format!("the player's table, stream {label}"),
-        RangeSource::Unstated => "no sidecar and no table row".to_owned(),
+        RangeSource::Sidecar => "the stream's sidecar",
+        RangeSource::Unstated => "no sidecar",
     };
-    match (range, past) {
-        (RecordingRange::Whole, _) => format!("range whole ({source})"),
-        (RecordingRange::LastFrame(last), false) => {
+    match range {
+        RecordingRange::Whole => format!("range whole ({source})"),
+        RecordingRange::LastFrame(last) => {
             format!("range last-frame {last} ({source}); the play ends there")
-        }
-        (RecordingRange::LastFrame(last), true) => {
-            format!("range last-frame {last} ({source}); --past-range yes plays past it")
         }
     }
 }
@@ -696,23 +616,14 @@ fn play(options: &BTreeMap<String, String>) -> i32 {
     if reader.flags() & FLAG_COMPLETION_BYTES_RECORDED == 0 {
         report.line(BEFORE_COMPLETION_FIX);
     }
-    let (range, source) = match recording_range(&PathBuf::from(&options["stream"]), RECORDED_RANGES)
-    {
+    let (range, source) = match recording_range(&PathBuf::from(&options["stream"])) {
         Ok(found) => found,
         Err(why) => {
             report.line(&format!("error range: {why}"));
             return 2;
         }
     };
-    let past = match options.get("past-range").map(String::as_str) {
-        None | Some("no") => false,
-        Some("yes") => true,
-        Some(other) => {
-            report.line(&format!("error past-range: {other} is neither yes nor no"));
-            return 2;
-        }
-    };
-    report.line(&range_line(range, source, past));
+    report.line(&range_line(range, source));
     // The host's display library, which its library from source of no arguments is made of.
     let display = display_library(&PathBuf::from(&options["stream"]));
     let display = match std::fs::read(&display) {
@@ -756,19 +667,6 @@ fn play(options: &BTreeMap<String, String>) -> i32 {
             return 2;
         }
     };
-    // The consumer's pre-pass the runtime's play stands in for: its threads, 4 where the
-    // command line names none, 0 for none.
-    let prepass = match options
-        .get("prepass-width")
-        .map(|width| width.parse::<usize>())
-    {
-        None => None,
-        Some(Ok(width)) => Some(width),
-        Some(Err(_)) => {
-            report.line("error prepass-width: not a count of threads");
-            return 2;
-        }
-    };
     let named = match options.get("managed").map(String::as_str) {
         None => None,
         Some("one-copy") => Some(ManagedCopies::One),
@@ -802,18 +700,6 @@ fn play(options: &BTreeMap<String, String>) -> i32 {
         named,
         wrong_on_purpose,
     };
-    let live = match options.get("live-texture") {
-        None => None,
-        Some(name) => match rt::PixelFormat::from_name(name) {
-            Some(format) => Some(format),
-            None => {
-                report.line(&format!(
-                    "error live-texture: {name} is no MTLPixelFormat name"
-                ));
-                return 2;
-            }
-        },
-    };
     let video = match options
         .get("video-handle")
         .map(|name| VideoHandle::parse(name))
@@ -839,7 +725,7 @@ fn play(options: &BTreeMap<String, String>) -> i32 {
             return 2;
         }
     };
-    let until = range.last_frame(past, until);
+    let until = range.last_frame(until);
     let presents = match options.get("check-presents").map(|listed| {
         let frames = listed.split(',').map(|frame| frame.parse::<u64>());
         frames.collect::<Result<Vec<_>, _>>()
@@ -895,22 +781,6 @@ fn play(options: &BTreeMap<String, String>) -> i32 {
                 Some(handle) => backend.with_video_handle(handle),
                 None => backend,
             };
-            let backend = match live {
-                Some(format) => match backend.with_live_texture(format) {
-                    Ok(backend) => {
-                        report.line(&format!(
-                            "live texture {} held through the play",
-                            format.name()
-                        ));
-                        backend
-                    }
-                    Err(error) => {
-                        report.line(&format!("error live-texture: {error}"));
-                        return 2;
-                    }
-                },
-                None => backend,
-            };
             if state_log.is_some() || state_threads > 0 || state_keys.is_some() || state_digests {
                 report.line(&format!(
                     "state makes on {}, {}{}",
@@ -932,8 +802,7 @@ fn play(options: &BTreeMap<String, String>) -> i32 {
                 ));
             }
             let backend = backend.with_states(state_log, state_threads, state_keys, state_digests);
-            let backend = backend.with_prepass(prepass.unwrap_or(4));
-            report.line(&format!("prepass width {}", backend.prepass_width()));
+            let backend = backend.with_prepass();
             match display {
                 Some(metallib) => backend.with_display_library(metallib),
                 None => backend,

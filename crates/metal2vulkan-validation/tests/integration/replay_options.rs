@@ -111,18 +111,6 @@ fn every_subcommand_refuses_an_option_it_does_not_take() {
                 "3",
             ],
         ),
-        (
-            not("--until-frame", "compare-plays"),
-            vec![
-                "compare-plays",
-                "--a",
-                &p.out,
-                "--b",
-                &p.out,
-                "--until-frame",
-                "3",
-            ],
-        ),
     ];
     refused(dir.path(), runs);
 }
@@ -179,20 +167,6 @@ fn every_subcommand_refuses_an_option_given_twice() {
         (
             twice("--a"),
             vec!["compare-dumps", "--a", &p.out, "--b", &p.out, "--a", &p.out],
-        ),
-        (
-            twice("--frame"),
-            vec![
-                "compare-plays",
-                "--a",
-                &p.out,
-                "--b",
-                &p.out,
-                "--frame",
-                "3",
-                "--frame",
-                "4",
-            ],
         ),
     ];
     refused(dir.path(), runs);

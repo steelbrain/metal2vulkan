@@ -26,10 +26,9 @@ use crate::device::profile::DeviceProfile;
 use crate::error::{DescriptorError, Error};
 use crate::library::Library;
 use crate::lower::select::Plan;
-use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, device, link_and_validate, llvm_assemble_text, typed_module,
+    compile, device, link_and_validate, llvm_assemble_text, typed_module, HEADER,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
 
@@ -123,18 +122,7 @@ fn vector_bytes(gid: u32) -> Vec<u8> {
 fn resources(plan: &Plan, bytes: Vec<u8>) -> Resources {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([THREADS, 1, 1]));
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for field in &plan.push.fields {
-        match (field.field, field.loc) {
-            (PushField::SlotBindOffset(_), PushLoc::Push { offset }) => {
-                push[offset as usize..offset as usize + 4].fill(0)
-            }
-            // A single-region dispatch: the region is unused.
-            (PushField::DispatchRegion, PushLoc::Push { .. }) => {}
-            (field, _) if super::identity_harness::fills(field) => {}
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
+    let push = super::identity_harness::push_block(plan, super::identity_harness::no_region);
     super::identity_harness::bind_plan(
         plan,
         Resources {

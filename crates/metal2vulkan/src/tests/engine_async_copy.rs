@@ -19,9 +19,8 @@ use crate::budget::SPIRV_WORDS;
 use crate::library::FunctionConstantValues;
 use crate::lower::select::Plan;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
-use crate::pipeline::interface::PushLoc;
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     engine_fixture, link_and_validate, meter, profile, typed_module_with,
 };
@@ -182,20 +181,7 @@ impl Kernel {
 fn resources(plan: &Plan, threads: u32, init: &[Vec<u8>]) -> Resources {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([threads, 1, 1]));
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        assert!(
-            super::identity_harness::fills(f.field)
-                || matches!(
-                    (f.field, f.loc),
-                    (
-                        PushField::SlotBindOffset(_) | PushField::DispatchRegion,
-                        PushLoc::Push { .. }
-                    )
-                ),
-            "unexpected push field {f:?}"
-        );
-    }
+    let push = super::identity_harness::push_block(plan, super::identity_harness::no_region);
     let buffers = init
         .iter()
         .zip(0u32..)

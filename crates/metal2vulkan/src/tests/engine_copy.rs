@@ -23,11 +23,10 @@ use std::collections::BTreeMap;
 
 use crate::device::profile::DeviceProfile;
 use crate::lower::select::Plan;
-use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
     check_l3, compile, fixtures_dir, le_bytes, le_words, llvm_assemble, llvm_assemble_text,
-    profile, spirv_insts, typed_module,
+    profile, spirv_insts, typed_module, DATALAYOUT,
 };
 use crate::spirv::interp::{run, Buffer, Config, InterpError, Order, Resources, TrapKind};
 use crate::spirv::ir::{GlobalKind, TypedModule};
@@ -69,18 +68,7 @@ fn resources(plan: &Plan, init: &[Vec<u8>], threads: u32, spec: &[(SpecKey, u64)
     let mut s = BTreeMap::new();
     s.extend(crate::pipeline::threadgroup_constants([threads, 1, 1]));
     s.extend(spec.iter().copied());
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        match (f.field, f.loc) {
-            (PushField::SlotBindOffset(_), PushLoc::Push { offset }) => {
-                push[offset as usize..offset as usize + 4].fill(0)
-            }
-            // A single-region dispatch: the region is unused.
-            (PushField::DispatchRegion, PushLoc::Push { .. }) => {}
-            (other, _) if super::identity_harness::fills(other) => {}
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
+    let push = super::identity_harness::push_block(plan, super::identity_harness::no_region);
     let buffers: Vec<Buffer> = init
         .iter()
         .enumerate()
@@ -944,7 +932,7 @@ fn a_copy_at_constant_arena_offsets_copies_words_without_checks() {
     const SELECTION_MERGE: u32 = crate::spv::Op::SelectionMerge as u32;
     let merges = |words: &[u32]| {
         let mut n = 0;
-        for inst in spirv_insts(&words) {
+        for inst in spirv_insts(words) {
             n += usize::from(inst[0] & 0xFFFF == SELECTION_MERGE);
         }
         n

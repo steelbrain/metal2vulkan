@@ -40,7 +40,6 @@ use crate::library::Library;
 use crate::lower::dispatch::{region_bytes, LocalSizeForm};
 use crate::lower::select::Plan;
 use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::interface::PushLoc;
 
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
@@ -106,35 +105,21 @@ fn run_all(
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants(local));
     let n: u32 = local.iter().product();
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        let PushLoc::Push { offset } = f.loc else {
-            panic!("{f:?} spilled");
-        };
-        let o = offset as usize;
-        match f.field {
-            // Zero residuals: each buffer is bound at its start.
-            PushField::SlotBindOffset(_) => {}
-            PushField::SlotGuestBase(s) => {
-                let word = super::engine_word_phases::slot_word(guest_base(s.index));
-                push[o..o + 8].copy_from_slice(&word.to_le_bytes());
-            }
-            // The output's word per thread, and the constant's one word.
-            PushField::SlotBounds(s) => {
-                let bytes = [n as usize * 4, 4][s.index as usize];
-                let word = super::engine_word_phases::bounds_word(bytes, 0);
-                push[o..o + 8].copy_from_slice(&word);
-            }
-            PushField::ZeroAddress => {
-                let word = super::engine_word_phases::ZERO_UNMAPPED;
-                push[o..o + 8].copy_from_slice(&word.to_le_bytes());
-            }
-            PushField::DispatchRegion => {
-                push[o..o + 32].copy_from_slice(&region_bytes([0; 3], local, local).expect("packs"))
-            }
-            _ => panic!("unexpected push field {f:?}"),
+    let push = super::identity_harness::push_block(plan, |field| match field {
+        PushField::SlotGuestBase(s) => {
+            let word = super::engine_word_phases::slot_word(guest_base(s.index));
+            Some(word.to_le_bytes().to_vec())
         }
-    }
+        PushField::SlotBounds(s) => {
+            let bytes = [n as usize * 4, 4][s.index as usize];
+            let word = super::engine_word_phases::bounds_word(bytes, 0);
+            Some(word.to_vec())
+        }
+        PushField::DispatchRegion => {
+            Some(region_bytes([0; 3], local, local).expect("packs").to_vec())
+        }
+        _ => None,
+    });
     // Bound at its slot, for a slot the kernel binds, and at its address, for one it reaches
     // there.
     let buffer = |index, bytes| Buffer {

@@ -36,18 +36,16 @@
 //! Lanes that do not run the multiply-add write nothing. No GPU is used.
 
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::subgroup::{OpBits, SimdClass, Tier};
 use crate::device::{Device, DeviceProfile};
 use crate::lower::arith::legal::{f16_to_f64, f64_to_f16};
 use crate::lower::select::Plan;
 use crate::pipeline::artifact::PrecisionNote;
-use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile_kept, description, engine_fixture, le_words, link_and_validate, llvm_assemble, profile,
-    spirv_insts, typed_module_with, wave64,
+    compile_kept, description, engine_fixture, le_words, link_and_validate, llvm_assemble_text,
+    profile, spirv_insts, typed_module_with, wave64, HEADER,
 };
 use crate::pipeline::LoweringInputs;
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
@@ -61,21 +59,6 @@ const PROFILES: [&str; 2] = ["lavapipe", "runtime-floor"];
 const POISON: u32 = 0xABAB_ABAB;
 
 const WIDTHS: [SubgroupSize; 3] = [SubgroupSize::W8, SubgroupSize::W16, SubgroupSize::W32];
-
-fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-partly-live-{}-{}-{name}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("k.ll");
-    std::fs::write(&ll, text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    r
-}
 
 /// The distributed layout: lane `l` holds row `row(l)`, columns `col(l)` and `col(l) + 1`.
 fn row(l: u32) -> usize {
@@ -267,19 +250,7 @@ fn run_all(
 ) -> Vec<Vec<u8>> {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([local, 1, 1]));
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        assert!(matches!(f.loc, PushLoc::Push { .. }), "{f:?}");
-        // Single-region dispatch: the region is not read. Zero residuals.
-        assert!(
-            super::identity_harness::fills(f.field)
-                || matches!(
-                    f.field,
-                    PushField::SlotBindOffset(_) | PushField::DispatchRegion
-                ),
-            "unexpected push field {f:?}"
-        );
-    }
+    let push = super::identity_harness::push_block(plan, super::identity_harness::no_region);
     let buffers = bufs
         .iter()
         .enumerate()
@@ -811,9 +782,7 @@ fn check_agx(
     compiled: CompiledAgx<'_>,
 ) {
     let stem = format!("{name}_{dim}x{dim}");
-    let Some(bc) = assemble_text(&stem, &agx_kernel(&stem, cond, dim)) else {
-        return;
-    };
+    let bc = llvm_assemble_text(&agx_kernel(&stem, cond, dim));
     let (plan, m) = compiled(&bc, &stem);
     let input = inputs(Input::B);
     let of = |x: &M8| {
@@ -938,9 +907,7 @@ fn multiply_adds_without_fast_flags_keep_their_signed_zeros() {
             ("fast", fast, false),
             ("nnan-ninf", one_short, true),
         ] {
-            let Some(bc) = assemble_text("agx_half_live", &text) else {
-                return;
-            };
+            let bc = llvm_assemble_text(&text);
             kernels.push((format!("agx_half_live {dim} {tag}"), bc, needs));
         }
     }
@@ -1023,9 +990,7 @@ fn a_narrow_subgroups_permanently_inactive_lanes_are_named_by_no_instruction() {
     let input = inputs(Input::B);
     for dim in [8, 4] {
         let name = format!("agx_vertex_{dim}x{dim}");
-        let Some(bc) = assemble_text(&name, &agx_vertex(&name, dim)) else {
-            return;
-        };
+        let bc = llvm_assemble_text(&agx_vertex(&name, dim));
         let (a, plan, m) = compile_kept(&bc, &name, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(plan.simd.1, Tier::PartialFragment, "{name}");

@@ -4,14 +4,12 @@
 mod addresses;
 mod args;
 mod binds;
-mod compare;
 mod covers;
 mod dumps;
 mod handover;
 mod heaps;
 mod managed;
 mod new_runtime;
-mod pixels;
 mod player;
 mod prepass;
 mod range;
@@ -20,7 +18,6 @@ mod stream;
 mod translator;
 mod value;
 
-pub use compare::{compare_plays, shown_differences};
 pub use covers::SlotStage;
 pub use dumps::{compare_dumps, CommandBufferList, Comparison, Difference, Part};
 pub use managed::{
@@ -28,17 +25,13 @@ pub use managed::{
     RECORDED_MANAGED,
 };
 pub use new_runtime::{gauge_records, judged_records, Ended, NewRuntime, VideoHandle, HELD};
-pub use pixels::Shape;
 pub use player::{
     Backend, Check, CounterRead, Counters, Counts, End, Gauges, IdDiffers, Made, PlayError, Player,
-    ReadCopy, Relaid, Report, Shown,
+    ReadCopy, Relaid, Report, Shape, Shown,
 };
 pub use player::{GAUGE_FRAMES, WAIT_COMPLETED};
 pub use prepass::{Ahead, AheadGrid};
-pub use range::{
-    display_library, recording_range, sidecar, RangeRow, RangeSource, RecordingRange,
-    RECORDED_RANGES,
-};
+pub use range::{display_library, recording_range, sidecar, RangeSource, RecordingRange};
 pub use snippets::{video_picture, video_surfaces, VIDEO_PICTURES};
 pub use stream::{
     segments, Call, StreamError, StreamReader, StreamWriter, FLAG_ANNOUNCED_BYTES_RECORDED,

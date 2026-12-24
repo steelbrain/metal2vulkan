@@ -31,8 +31,8 @@ use crate::device::requirements::VkFeature;
 use crate::error::{Error, Feature, Needs, Unsupported};
 use crate::lower::select::Plan;
 use crate::metal::PixelFormat;
-use crate::pipeline::interface::{PushLoc, SlotInterface};
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SampledType, SlotClass, Stage};
+use crate::pipeline::interface::SlotInterface;
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, SampledType, SlotClass, Stage};
 use crate::pipeline::testing::{
     compile, engine_fixture, link_and_validate, profile_without, spirv_insts, texture_slot,
     typed_module,
@@ -105,14 +105,7 @@ fn module(bc: &[u8], entry: &str, stem: &str, p: &DeviceProfile) -> Option<(Plan
 fn resources(plan: &Plan, out: usize) -> Resources {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([1, 1, 1]));
-    let push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
-    for f in &plan.push.fields {
-        match (f.field, f.loc) {
-            (PushField::SlotBindOffset(_) | PushField::DispatchRegion, PushLoc::Push { .. }) => {}
-            (field, PushLoc::Push { .. }) if identity_harness::fills(field) => {}
-            other => panic!("unexpected push field {other:?}"),
-        }
-    }
+    let push = super::identity_harness::push_block(plan, super::identity_harness::no_region);
     Resources {
         buffers: vec![Buffer {
             slot: Some(ResourceSlot {

@@ -4,15 +4,6 @@
 //! the row holds all four (the passing shape), and each failing shape adds one structure the
 //! exchange's precondition keeps the word stores for.
 //!
-//! - On every committed profile that binds its kernel buffers and runs ballots and shuffles in its
-//!   compute stage, the passing shape's module holds the exchange: one ballot and two shuffles, and
-//!   a second 16-byte store beside the aligned one. Each failing shape's holds no subgroup
-//!   instruction; neither does the passing shape's on the same profile without the shuffle or the
-//!   ballot class in its compute stage, nor at its device addresses. Every module passes
-//!   `spirv-val` (L3).
-//! - The exchange's artifact requires the ballot and shuffle capabilities, and those classes in the
-//!   compute stage, so a profile without them refuses it. The harness's `row_tail` kernel holds one
-//!   exchange on every exchanging profile and none elsewhere.
 //! - On the interpreter at 32 lanes, over 64 threads (two subgroups, so lane 31's neighbour is
 //!   outside its subgroup, and a row's last thread, which holds fewer than four, takes the other
 //!   way), with `out` bound at offsets 0, 4, 8 and 12 and rows whose starts take every residue of
@@ -21,14 +12,13 @@
 use std::collections::BTreeMap;
 
 use super::engine_store_quad::stores;
-use super::engine_word_phases::{bound_identity_profiles, bounds_word, slot_word, ZERO_UNMAPPED};
+use super::engine_word_phases::{bound_identity_profiles, bounds_word, slot_word};
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::{SpirvCapability, SubgroupOp, VkProperty};
 use crate::device::subgroup::OpBits;
 use crate::device::Device;
 use crate::lower::dispatch::region_bytes;
 use crate::lower::select::Plan;
-use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, Stage};
 use crate::pipeline::testing::{buffer_slot, check_l3, compile, description, typed_module};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
@@ -480,32 +470,24 @@ fn run_out(
     let aux = vec![0u8; 4 * THREADS as usize];
     let binds = [0u32, bind, 0, 0];
     let contents = [input, out, args, aux];
-    let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
     let region = region_bytes([0; 3], [THREADS, 1, 1], [THREADS, 1, 1]).expect("packs");
-    for f in &plan.push.fields {
-        let PushLoc::Push { offset } = f.loc else {
-            return Err(format!("{f:?} spilled"));
-        };
-        let o = offset as usize;
+    let push = super::identity_harness::push_block(plan, |field| {
         let slot = |s: u32| s as usize;
-        match f.field {
-            PushField::SlotBindOffset(s) => {
-                push[o..o + 4].copy_from_slice(&binds[slot(s.index)].to_le_bytes());
-            }
+        match field {
+            PushField::SlotBindOffset(s) => Some(binds[slot(s.index)].to_le_bytes().to_vec()),
             PushField::SlotGuestBase(s) => {
                 let at = ADDRESSES[slot(s.index)] + u64::from(binds[slot(s.index)]);
-                push[o..o + 8].copy_from_slice(&slot_word(at).to_le_bytes());
+                Some(slot_word(at).to_le_bytes().to_vec())
             }
             PushField::SlotBounds(s) => {
                 let bounds =
                     bounds_word(contents[slot(s.index)].len(), binds[slot(s.index)].into());
-                push[o..o + 8].copy_from_slice(&bounds);
+                Some(bounds.to_vec())
             }
-            PushField::ZeroAddress => push[o..o + 8].copy_from_slice(&ZERO_UNMAPPED.to_le_bytes()),
-            PushField::DispatchRegion => push[o..o + 32].copy_from_slice(&region),
-            _ => return Err(format!("unexpected push field {f:?}")),
+            PushField::DispatchRegion => Some(region.to_vec()),
+            _ => None,
         }
-    }
+    });
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants([THREADS, 1, 1]));
     let res = Resources {
