@@ -795,7 +795,7 @@ pub(crate) struct Segment {
     /// commit from what its encoder calls noted (`Building::list_handed`): the
     /// `vkQueueSubmit2` part that carries it acquires each from the other API's queue family at
     /// its start and releases it to that family at its end, before its signals
-    /// (`crate::submit::parts`).
+    /// (`crate::submit::Part`).
     pub(crate) handed: Vec<Handed>,
     /// It goes on with the encoder of the segment before it, which a check of a heap placement
     /// ended ([`Building::aliases`]): the encoder's bindings, noted for that one, are its too.

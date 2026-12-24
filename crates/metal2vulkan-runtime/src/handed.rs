@@ -1,5 +1,5 @@
 //! Memory another API shares with rt, which every `vkQueueSubmit2` part that uses it hands over
-//! (`crate::submit::parts`): a Direct3D 11 plane's image (`Device::import_d3d11_surface`, on
+//! (`crate::submit::Part`): a Direct3D 11 plane's image (`Device::import_d3d11_surface`, on
 //! Windows), an exported surface's plane in place
 //! ([`Device::new_exported_surface`](crate::Device::new_exported_surface)), and an exported block
 //! ([`Device::new_exported_block`](crate::Device::new_exported_block)), a copy-form surface's

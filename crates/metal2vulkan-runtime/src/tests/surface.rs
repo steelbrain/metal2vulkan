@@ -1084,7 +1084,7 @@ pub(crate) mod on_device {
     /// submissions as a queue keeps in flight, a copy between two buffers that uses no plane (A)
     /// and a read of both planes by a blit (B) join one group, sent member by member once a run of
     /// 1 s was seen (`QueueInner::ran`). The upload that leads the submission copies the block's
-    /// bytes into the planes' images for B, so the submission's parts (`submit::parts`) are the
+    /// bytes into the planes' images for B, so the submission's parts (`submit::Part`) are the
     /// uploads' own, ahead of the first member's, then one for each member: three
     /// `vkQueueSubmit2` calls and none more. The uploads' part reads the block and hands it over
     /// for that read, A's part uses none of it and takes no hand-over, and B's part hands it over
@@ -1980,7 +1980,7 @@ pub(crate) mod on_device {
     /// A group's hand-overs record in one recorder where it goes member by member, a part whose
     /// call fails among them: three command buffers that each bind an exported surface's plane in
     /// place, in a render pass that draws nothing, held behind busy work and sent member by
-    /// member, a part each (`submit::parts`), each its own `vkQueueSubmit2` that acquires the
+    /// member, a part each (`submit::Part`), each its own `vkQueueSubmit2` that acquires the
     /// plane at its head and releases it at its end. The first part's call goes; the second's
     /// fails out of memory, and so does its retry, so the parts from it go with the runtime's work
     /// alone, their hand-overs among it (`submit::withdraw`): five calls in all, the first member

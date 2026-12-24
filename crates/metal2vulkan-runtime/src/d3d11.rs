@@ -7,7 +7,7 @@
 //! Vulkan (section 12.5.2, below), so no upload moves it and every acquire, the first included,
 //! takes it from the general layout. Each `vkQueueSubmit2` that uses a plane takes it from
 //! `VK_QUEUE_FAMILY_EXTERNAL` at its start and gives it back at its end, before its signals
-//! (`crate::submit::parts`).
+//! (`crate::submit::Part`).
 
 use crate::device::{Core, Device};
 use crate::error::{Error, Gap, Limit, Refusal};

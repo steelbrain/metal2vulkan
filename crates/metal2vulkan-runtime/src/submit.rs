@@ -508,8 +508,8 @@ pub(crate) struct Upload {
     /// ([`submit`]).
     homing: Vec<Homing>,
     /// The flags of the restores it recorded ([`restore`](Self::restore)), each set where it goes
-    /// ahead of a group's command buffers with uploads that signal no value of their own
-    /// (`submit`): the restoring make then waits for the group's first part too.
+    /// with uploads that are a part of their own ahead of a group's ([`Part`], `submit`), for
+    /// `Metrics::restoring_makes_shared`.
     restores: Vec<Arc<AtomicBool>>,
     /// The buffer ranges its zero fills and other ordered writes wrote since its last barrier
     /// ([`Work::fill`], [`Work::write`]), at most one a call ([`UPLOAD_ENTRIES`]).
@@ -986,7 +986,7 @@ struct Batch {
     released: Vec<Arc<BufferInner>>,
     /// What its segments use of memory another API shares (`Segment::handed`), by the part each
     /// segment is in where it goes member by member: the leads before it, 0 for the part ahead of
-    /// the first lead's ([`parts`]). Empty where none uses any.
+    /// the first lead's ([`cut`]). Empty where none uses any.
     handed: Vec<Vec<Handed>>,
     /// What it flushes before it is submitted, where the Shared type is not host-coherent and
     /// a command buffer with a segment in it or a copy-in it carries reaches Shared memory
@@ -4033,92 +4033,125 @@ pub(crate) fn put_ahead<S, C>(
     kept
 }
 
-/// A submission's parts, each one `vkQueueSubmit2` with the progress value it signals, from its
-/// `segments`, the first `ahead` of them its uploads': one part, or, where the group goes member
-/// by member, `leads` holding where each command buffer that leads in it begins among the
-/// segments past the uploads, one ahead of the first lead's, with the uploads, and one for each
-/// lead (`WorkState::close`). Uploads the host waits for that use memory another API shares go
-/// as a part of their own: `leads` then begins with 0, and `submit` sends that part in the call
-/// of the part after it. The last part's value is `progress`'s `value`, which also covers
-/// the parts left empty, and each part's one above the one before. A segment with no commands,
-/// waits or signals is left out, and so is a part left empty.
+/// One part of a submission: what goes between one acquire and one release of memory another API
+/// shares, the end of which signals `value` of the progress semaphore. A group goes as one part,
+/// or, member by member, as one for each command buffer that leads in it, behind the one ahead of
+/// the first lead's ([`cut`]); its uploads go in its first part, or as a part of their own ahead of
+/// it (`submit`).
+pub(crate) struct Part<P> {
+    pub(crate) value: u64,
+    pub(crate) segments: Vec<Staged>,
+    /// What it acquires of such memory at its head, and what it releases at its end: both what it
+    /// uses, but where the uploads go as a part of their own.
+    pub(crate) acquires: Vec<P>,
+    pub(crate) releases: Vec<P>,
+    /// It goes in the `vkQueueSubmit2` of the part after it.
+    pub(crate) joins: bool,
+}
+
+/// A group's parts, in order: its `segments` cut where each of `starts` begins, the last part's
+/// value `value` and each other's one below the next's, each part acquiring and releasing what
+/// `handed` holds for it.
+pub(crate) fn cut<P: Clone>(
+    mut segments: Vec<Staged>,
+    starts: &[usize],
+    value: u64,
+    handed: Vec<Vec<P>>,
+) -> Vec<Part<P>> {
+    let mut pieces: Vec<Vec<Staged>> = Vec::with_capacity(starts.len() + 1);
+    pieces.extend((starts.iter().rev()).map(|&start| segments.split_off(start)));
+    pieces.push(segments);
+    let mut handed = handed.into_iter();
+    (value - starts.len() as u64..)
+        .zip(pieces.into_iter().rev())
+        .map(|(value, segments)| {
+            let used = handed.next().unwrap_or_default();
+            Part {
+                value,
+                segments,
+                acquires: used.clone(),
+                releases: used,
+                joins: false,
+            }
+        })
+        .collect()
+}
+
+/// The `vkQueueSubmit2` calls of a submission's `parts`, in order, each with the progress value it
+/// signals last: one a part, but for the parts that join the next's ([`Part::joins`]). A segment
+/// with no commands, waits or signals is left out, and so is a part of nothing: the last one left
+/// signals the last part's value, which covers those.
 ///
-/// `acquired[p]` holds what part `p` acquires of memory another API shares, `released[p]` what
-/// it releases, both what the part uses but where the uploads go as a part of their own
-/// (`submit`), and `hand` the command buffer that acquires (`true`) or releases (`false`) a list
+/// `hand` gives the command buffer that acquires (`true`) or releases (`false`) a list
 /// ([`Upload::hand_over`]), None where its make failed: each part acquires its list at its head,
 /// ahead of its uploads where it has them, and releases its list at its end, the release taking
 /// that part's last signals, its progress value among them, so it adds no submit info
 /// ([`infos`]) and the part's command buffers are seen complete only after it. An empty list
 /// takes no command buffer.
-pub(crate) fn parts<L: std::ops::Deref<Target = [P]>, P>(
-    mut segments: Vec<Staged>,
-    ahead: usize,
-    leads: &[usize],
-    (progress, value): (vk::Semaphore, u64),
-    (acquired, released): (&[L], &[L]),
+pub(crate) fn in_calls<P>(
+    mut parts: Vec<Part<P>>,
+    progress: vk::Semaphore,
     mut hand: impl FnMut(&[P], bool) -> Option<vk::CommandBuffer>,
 ) -> Vec<(u64, Vec<Staged>)> {
-    // Each part's progress value: the part ahead of the first lead's `value` less the leads,
-    // each lead's one above the one before.
-    let count = leads.len();
-    let mut parts: Vec<(u64, Vec<Staged>)> = Vec::with_capacity(1);
-    for (lead, &start) in leads.iter().enumerate().rev() {
-        let at = value - (count - 1 - lead) as u64;
-        parts.push((at, segments.split_off(start + ahead)));
+    let value = parts.last().map_or(0, |last| last.value);
+    parts.retain_mut(|part| {
+        part.segments.retain(|staged| !staged.is_empty());
+        !(part.segments.is_empty() && part.acquires.is_empty() && part.releases.is_empty())
+    });
+    match parts.last_mut() {
+        Some(last) => last.value = value,
+        None => parts.push(Part {
+            value,
+            segments: Vec::new(),
+            acquires: Vec::new(),
+            releases: Vec::new(),
+            joins: false,
+        }),
     }
-    parts.push((value - count as u64, segments));
-    parts.reverse();
-    let none: &[P] = &[];
-    for (at, (_, part)) in parts.iter_mut().enumerate() {
-        part.retain(|staged| !staged.is_empty());
-        let (acquire, release) = (
-            acquired.get(at).map_or(none, |list| &**list),
-            released.get(at).map_or(none, |list| &**list),
-        );
-        let head = match acquire.is_empty() {
-            true => None,
-            false => hand(acquire, true),
-        };
-        let tail = match release.is_empty() {
-            true => None,
-            false => hand(release, false),
-        };
+    let mut hand = |list: &[P], acquire| match list.is_empty() {
+        true => None,
+        false => hand(list, acquire),
+    };
+    let mut calls: Vec<(u64, Vec<Staged>)> = Vec::with_capacity(parts.len());
+    let mut open = false;
+    for part in parts {
+        let (head, tail) = (hand(&part.acquires, true), hand(&part.releases, false));
+        let mut segments = part.segments;
         if let Some(head) = head {
-            part.insert(0, Staged::of(head));
+            segments.insert(0, Staged::of(head));
         }
+        let mut last = segments.pop().unwrap_or_default();
         // The release goes after every segment of the part and takes its last signals.
         if let Some(tail) = tail {
-            let last = part.pop().unwrap_or_default();
             let release = Staged {
                 signals: last.signals,
                 ..Staged::of(tail)
             };
-            let last = Staged {
+            segments.push(Staged {
                 signals: Vec::new(),
                 ..last
-            };
-            part.extend([last, release]);
+            });
+            last = release;
         }
-    }
-    parts.retain(|(_, part)| !part.is_empty());
-    match parts.last_mut() {
-        Some((last, _)) => *last = value,
-        None => parts.push((value, vec![Staged::default()])),
-    }
-    for (at, part) in &mut parts {
-        let signal = at_all(progress, *at);
         // A batch signals a timeline semaphore once (Vulkan 1.4, section 7.2): where the
         // uploads' own value ends the part, nothing follows them, and the part's value takes its
         // place, above it.
-        if let Some(last) = part.last_mut() {
-            match (last.signals.iter_mut()).find(|own| own.semaphore == progress) {
-                Some(own) => *own = signal,
-                None => last.signals.push(signal),
-            }
+        let signal = at_all(progress, part.value);
+        match (last.signals.iter_mut()).find(|own| own.semaphore == progress) {
+            Some(own) => *own = signal,
+            None => last.signals.push(signal),
         }
+        segments.push(last);
+        match calls.last_mut().filter(|_| open) {
+            Some((value, call)) => {
+                *value = part.value;
+                call.extend(segments);
+            }
+            None => calls.push((part.value, segments)),
+        }
+        open = part.joins;
     }
-    parts
+    calls
 }
 
 /// Orders the zero fills of the uploads one submission carries, and the other writes of blocks the
@@ -4196,7 +4229,7 @@ fn submit(
         leans,
         mut spent,
         began,
-        mut segments,
+        segments,
         mut finished,
         watch,
         overs,
@@ -4254,14 +4287,6 @@ fn submit(
     order_fills(core, &uploads);
     // The command buffers withdrawn from the submission ([`withdraw`]).
     let mut withdrawn: Vec<Withdrawn> = Vec::new();
-    // For the device tests: the group's first segment waits for the test's semaphore
-    // (`Work::hold_next`).
-    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    if let Some(first) = segments.iter_mut().find(|staged| staged.command.is_some()) {
-        if let Some((semaphore, value)) = lock(&core.work.held_back).take() {
-            first.waits.push(at_all(semaphore, value));
-        }
-    }
     // What the uploads wrote is visible to every command after them, and to the host once the
     // submission completes: one barrier, at the end of the last.
     if let Some((last, earlier)) = uploads.split_last_mut() {
@@ -4334,37 +4359,6 @@ fn submit(
             item.keep(&mut used);
         }
     }
-    // Such memory is that API's again only at the release that ends the part the uploads go in.
-    // Uploads the host waits for that use any go as a part of their own, ahead of the group's
-    // first part in the same `vkQueueSubmit2`, so that wait waits for none of the group's command
-    // buffers: their part acquires what they use at its head and releases at its end, ahead of
-    // their value's signal, what that next part does not use, which acquires only what they did
-    // not. What both use stays the runtime's between the two parts, the next part's release
-    // handing it back, as at a submission of both; what the uploads alone use is the other API's
-    // again once the wait returns. Others go with the first part, which hands their memory over
-    // with its own.
-    let own = alone.is_some() && !used.is_empty();
-    let mut released = None;
-    if own {
-        let next = handed.first().cloned().unwrap_or_default();
-        let mut releases = handed.clone();
-        releases.insert(0, handed::without(&used, &next));
-        if let Some(next) = handed.first_mut() {
-            *next = handed::without(next, &used);
-        }
-        handed.insert(0, used);
-        released = Some(releases);
-    } else if !used.is_empty() {
-        if handed.is_empty() {
-            handed.push(Vec::new());
-        }
-        for item in &used {
-            item.keep(&mut handed[0]);
-        }
-    }
-    // What each part acquires at its head and releases at its end: the same lists, but where the
-    // uploads go as a part of their own.
-    let released = released.as_deref().unwrap_or(&handed);
     // The recorder of the submission's hand-overs, taken at the first ([`Upload::hand_over`]).
     let mut recorder = None;
     // The makings are recorded once, in a command buffer of their own at the submission's head,
@@ -4379,88 +4373,98 @@ fn submit(
             }
         },
     };
-    segments.splice(
-        0..0,
-        uploads.iter().map(|upload| Staged::of(upload.command)),
-    );
-    // Uploads the host waits for signal their own value at their end, which ends their batch
-    // (`infos`): a part of no command where none recorded anything. Uploads that go as a part of
-    // their own signal it at the end of their release, which `parts` gives the part's value, so
-    // the memory is the other API's again once the wait returns, as at a submission of theirs
-    // alone. A restore among them counts so (`Metrics::restoring_makes_shared`), told before the
-    // call.
-    if own {
-        for shared in uploads.iter().flat_map(|upload| &upload.restores) {
-            shared.store(true, Ordering::Release);
+    let mut parts = cut(segments, if apart { &starts } else { &[] }, value, handed);
+    // For the device tests: the group's first segment waits for the test's semaphore
+    // (`Work::hold_next`).
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    if let Some(first) = (parts.iter_mut())
+        .flat_map(|part| &mut part.segments)
+        .find(|staged| staged.command.is_some())
+    {
+        if let Some((semaphore, value)) = lock(&core.work.held_back).take() {
+            first.waits.push(at_all(semaphore, value));
         }
     }
-    let mut ahead = uploads.len();
-    if let Some(at) = alone.filter(|_| !own) {
-        let signal = at_all(core.done.progress, at);
-        match ahead.checked_sub(1).and_then(|last| segments.get_mut(last)) {
-            Some(last) => last.signals.push(signal),
-            None => {
-                let signals = vec![signal];
-                segments.insert(
-                    0,
-                    Staged {
-                        signals,
+    let mut front: Vec<Staged> = (uploads.iter())
+        .map(|upload| Staged::of(upload.command))
+        .collect();
+    // Such memory is that API's again only at the release that ends the part the uploads go in.
+    // Uploads the host waits for that use any go as a part of their own, ahead of the group's
+    // first part in the same `vkQueueSubmit2`, so that wait waits for none of the group's command
+    // buffers: their part acquires what they use at its head and releases at its end, ahead of
+    // their value's signal, what that next part does not use, which acquires only what they did
+    // not. What both use stays the runtime's between the two parts, the next part's release
+    // handing it back, as at a submission of both; what the uploads alone use is the other API's
+    // again once the wait returns, as at a submission of theirs alone. A restore among them counts
+    // so (`Metrics::restoring_makes_shared`), told before the call. Others go with the first part,
+    // which hands their memory over with its own.
+    let first = &mut parts[0];
+    match alone.filter(|_| !used.is_empty()) {
+        Some(alone) => {
+            for shared in uploads.iter().flat_map(|upload| &upload.restores) {
+                shared.store(true, Ordering::Release);
+            }
+            let releases = handed::without(&used, &first.releases);
+            first.acquires = handed::without(&first.acquires, &used);
+            let own = Part {
+                value: alone,
+                segments: front,
+                acquires: used,
+                releases,
+                joins: true,
+            };
+            parts.insert(0, own);
+        }
+        None => {
+            // Those the host waits for signal their own value at their end, which ends their batch
+            // ([`infos`]): a segment of no command where none recorded anything.
+            if let Some(alone) = alone {
+                let signal = at_all(core.done.progress, alone);
+                match front.last_mut() {
+                    Some(last) => last.signals.push(signal),
+                    None => front.push(Staged {
+                        signals: vec![signal],
                         ..Staged::default()
-                    },
-                );
-                ahead = 1;
+                    }),
+                }
+            }
+            front.append(&mut first.segments);
+            first.segments = front;
+            for item in &used {
+                item.keep(&mut first.acquires);
+                item.keep(&mut first.releases);
             }
         }
     }
-    // Their own part is the one ahead of a lead at the group's first segment, its value the one
-    // below the group's first part's, which the flush gave (`WorkState::close`).
-    let leads: Vec<usize> = match (own, apart) {
-        (true, true) => std::iter::once(0).chain(starts.iter().copied()).collect(),
-        (true, false) => vec![0],
-        (false, true) => starts,
-        (false, false) => Vec::new(),
-    };
     let mut hands = Vec::new();
     // The acquires of a Direct3D 11 plane, counted for each call they go in.
     let mut planes = Vec::new();
-    let mut parts = self::parts(
-        segments,
-        ahead,
-        &leads,
-        (core.done.progress, value),
-        (&handed, released),
-        |handed, acquire| {
-            let hand = match acquire {
-                true => Hand::Acquire,
-                false => Hand::Release,
-            };
-            let upload = match Upload::hand_over(core, handed, hand, &mut recorder) {
-                Ok(upload) => upload,
-                Err(loss) => {
-                    if ok.is_ok() {
-                        ok = Err(loss);
-                    }
-                    return None;
+    let mut submits = in_calls(parts, core.done.progress, |handed, acquire| {
+        let hand = match acquire {
+            true => Hand::Acquire,
+            false => Hand::Release,
+        };
+        let upload = match Upload::hand_over(core, handed, hand, &mut recorder) {
+            Ok(upload) => upload,
+            Err(loss) => {
+                if ok.is_ok() {
+                    ok = Err(loss);
                 }
-            };
-            let command = upload.command;
-            if acquire && handed.iter().any(Handed::d3d11) {
-                planes.push(command);
+                return None;
             }
-            hands.push(upload);
-            Some(command)
-        },
-    );
-    // The uploads' own part goes in the `vkQueueSubmit2` of the part after it.
-    if own && parts.len() > 1 {
-        let (_, next) = parts.remove(1);
-        parts[0].1.extend(next);
-    }
-    for (_, part) in &parts {
+        };
+        let command = upload.command;
+        if acquire && handed.iter().any(Handed::d3d11) {
+            planes.push(command);
+        }
+        hands.push(upload);
+        Some(command)
+    });
+    for (_, call) in &submits {
         let acquires = |staged: &Staged| {
             (staged.command).is_some_and(|info| planes.contains(&info.command_buffer))
         };
-        if part.iter().any(acquires) {
+        if call.iter().any(acquires) {
             core.counters.count(Metric::D3d11PlaneSubmissions);
             if apart {
                 core.counters.count(Metric::D3d11PlaneParts);
@@ -4468,7 +4472,7 @@ fn submit(
         }
     }
     // The making's releases lead the submission, ahead of its first part's acquire.
-    if let (Some(upload), Some((_, first))) = (&made, parts.first_mut()) {
+    if let (Some(upload), Some((_, first))) = (&made, submits.first_mut()) {
         first.insert(0, Staged::of(upload.command));
     }
     uploads.extend(hands);
@@ -4525,7 +4529,7 @@ fn submit(
         #[cfg(not(unix))]
         let owed: Option<(vk::Semaphore, u64)> = None;
         if let Some((timeline, value)) = owed {
-            if let Some(first) = parts.first_mut().and_then(|(_, part)| part.first_mut()) {
+            if let Some(first) = submits.first_mut().and_then(|(_, call)| call.first_mut()) {
                 first.waits.push(at_all(timeline, value));
             }
         }
@@ -4539,7 +4543,7 @@ fn submit(
             timed = Some(timing);
             DeviceLoss::of("vkQueueSubmit2")(result)
         };
-        match calls(core, &queue, &parts, 0) {
+        match calls(core, &queue, &submits, 0) {
             Ok(false) => {}
             Ok(true) => met = By::Memory,
             Err((_, result, timing)) if !short_of_memory(result) => ok = Err(lost(result, timing)),
@@ -4547,17 +4551,11 @@ fn submit(
                 core.counters.count(Metric::SubmitRetries);
                 met = By::Memory;
                 drop(queue);
-                // The work before the part: the highest progress value the parts before it
-                // signal, else the submission's before this one. A wait the driver's answer
-                // of a loss ends goes on to the retry, which answers for it. Not `Done::wait`, whose
-                // end at such a loss waits for this thread's own.
-                let before = (parts[..from].iter())
-                    .flat_map(|(_, part)| part)
-                    .flat_map(|staged| &staged.signals)
-                    .filter(|signal| signal.semaphore == core.done.progress)
-                    .map(|signal| signal.value)
-                    .max()
-                    .unwrap_or(earlier);
+                // The work before the call: up to the value of the call before it, else of the
+                // submission before this one. A wait the driver's answer of a loss ends goes on to
+                // the retry, which answers for it. Not `Done::wait`, whose end at such a loss waits
+                // for this thread's own.
+                let before = from.checked_sub(1).map_or(earlier, |at| submits[at].0);
                 complete::wait_through(core, || core.done.wait_or_loss(core, before, || {}));
                 // A loss another thread learned of ends the wait too, and there is no retry: nothing
                 // more is submitted, and the completion side may hold the queue in its idle wait.
@@ -4567,7 +4565,7 @@ fn submit(
                 } else {
                     crate::memory::free_ahead_of_retry(core);
                     queue = lock(&core.queue);
-                    match calls(core, &queue, &parts, from) {
+                    match calls(core, &queue, &submits, from) {
                         Ok(_) => {}
                         Err((_, result, timing)) if !short_of_memory(result) => {
                             ok = Err(lost(result, timing))
@@ -4575,7 +4573,7 @@ fn submit(
                         Err((from, _, _)) => {
                             drop(queue);
                             let mut settles = Vec::new();
-                            match withdraw(core, &mut parts[from..], &mut settles) {
+                            match withdraw(core, &mut submits[from..], &mut settles) {
                                 Ok(took) => withdrawn = took,
                                 Err(loss) => ok = Err(loss),
                             }
@@ -4584,7 +4582,8 @@ fn submit(
                             uploads.extend(settles);
                             queue = lock(&core.queue);
                             if ok.is_ok() {
-                                if let Err((_, result, timing)) = calls(core, &queue, &parts, from)
+                                if let Err((_, result, timing)) =
+                                    calls(core, &queue, &submits, from)
                                 {
                                     ok = Err(lost(result, timing));
                                 }
@@ -4718,17 +4717,17 @@ struct Gone {
     met: By,
 }
 
-/// The calls of `parts` from the one at `from`, in order ([`call`]), until one fails: that one's
-/// index, result and timing. Whether one met a memory call of the runtime's.
+/// The calls `submits` ([`in_calls`]) from the one at `from`, in order ([`call`]), until one fails:
+/// that one's index, result and timing. Whether one met a memory call of the runtime's.
 fn calls(
     core: &Core,
     queue: &vk::Queue,
-    parts: &[(u64, Vec<Staged>)],
+    submits: &[(u64, Vec<Staged>)],
     from: usize,
 ) -> Result<bool, (usize, vk::Result, Timed)> {
     let mut met_free = false;
-    for (at, (_, part)) in parts.iter().enumerate().skip(from) {
-        met_free |= call(core, queue, part).map_err(|(result, timed)| (at, result, timed))?;
+    for (at, (_, staged)) in submits.iter().enumerate().skip(from) {
+        met_free |= call(core, queue, staged).map_err(|(result, timed)| (at, result, timed))?;
     }
     Ok(met_free)
 }
@@ -4865,8 +4864,8 @@ fn last_work(core: &Core, infos: &[Info<'_>]) -> Option<u64> {
         .then_some(value)
 }
 
-/// Withdraws the command buffers of the guest's from `parts`, the parts of a submission whose
-/// calls answered out of memory twice ([`submit`]), so each part goes with the runtime's work
+/// Withdraws the command buffers of the guest's from `submits`, the calls of a submission from the
+/// one that answered out of memory twice ([`submit`]), so each goes with the runtime's work
 /// alone: each segment of one loses its commands, its event signals and the consumer's binary
 /// semaphores it signals, and keeps its progress signal, as every segment of the runtime's keeps
 /// its commands (uploads, copy-ins, makings, hand-overs, the moves the checks found owed,
@@ -4884,21 +4883,21 @@ fn last_work(core: &Core, infos: &[Info<'_>]) -> Option<u64> {
 /// ([`record::retried`]) or once otherwise, which loses the device.
 fn withdraw(
     core: &Core,
-    parts: &mut [(u64, Vec<Staged>)],
+    submits: &mut [(u64, Vec<Staged>)],
     settles: &mut Vec<Upload>,
 ) -> Result<Vec<Withdrawn>, DeviceLoss> {
     let device = &core.device;
     let mut withdrawn: Vec<Withdrawn> = Vec::new();
     let mut counted = Vec::new();
     let mut ok = Ok(());
-    for staged in parts.iter_mut().flat_map(|(_, part)| part) {
+    for staged in submits.iter_mut().flat_map(|(_, call)| call) {
         staged
             .signals
             .retain(|signal| signal.semaphore == core.done.progress);
         let Some((seq, first)) = staged.segment else {
             continue;
         };
-        // Its segments lie in the parts in their order.
+        // Its segments lie in the calls in their order.
         if first_withdrawn(&withdrawn, seq).is_none() {
             withdrawn.push(Withdrawn { seq, first });
         }
@@ -4945,8 +4944,8 @@ fn withdraw(
             Some(vk::CommandBufferSubmitInfo::default().command_buffer(upload.command));
         settles.push(upload);
     }
-    for (_, part) in parts.iter_mut() {
-        part.retain(|staged| !staged.is_empty());
+    for (_, call) in submits.iter_mut() {
+        call.retain(|staged| !staged.is_empty());
     }
     for (event, before) in counted.into_iter().rev() {
         let mut state = lock(&event.state);

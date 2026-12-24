@@ -2351,17 +2351,11 @@ fn segment_binary_waits_lower_into_staged_waits_and_split_submit_infos() {
     assert!(merged[0].waits.is_empty());
     assert_eq!(merged[1].waits[0].semaphore, acq);
 
-    // `submit::parts` retains a segment that carries only a binary wait (no commands or signals).
+    // `submit::in_calls` retains a segment that carries only a binary wait (no commands or signals).
     let wait_only = mk(None, vec![(acq, stages)], 2);
     let progress = vk::Semaphore::from_raw(0x9999);
-    let built = crate::submit::parts::<&[()], ()>(
-        vec![wait_only],
-        0,
-        &[],
-        (progress, 1),
-        (&[], &[]),
-        |_, _| None,
-    );
+    let parts = crate::submit::cut::<()>(vec![wait_only], &[], 1, Vec::new());
+    let built = crate::submit::in_calls(parts, progress, |_, _| None);
     assert_eq!(built.len(), 1);
     assert_eq!(built[0].1.len(), 1);
     assert_eq!(built[0].1[0].waits[0].semaphore, acq);
