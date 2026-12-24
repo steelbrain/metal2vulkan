@@ -2,7 +2,7 @@
 //!
 //! Every case is one copy-and-fill program ([`crate::work`]): textures are written by blits or by
 //! the host, and every texel the program could have changed is read back, the ones it must not
-//! change included. Every read-back buffer holds the byte [`GUARD`] past the texels, so a copy that
+//! change included. Every read-back buffer holds one fixed byte past the texels, so a copy that
 //! ran long shows. Each case holds several behaviours of one kind.
 //!
 //! - `texture-heap-neighbours`: colour, depth, stencil, a mip chain and an array, each placed in one

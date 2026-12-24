@@ -22,7 +22,8 @@
 //!   before the texture, the texels, the bytes between its rows and the 256 or more after them;
 //! - `texels`: the blit's read, which a program reads in the same command buffer.
 //!
-//! [`VIEW`] resolves into, and reads, a view of such a texture in its own format.
+//! `resolve-into-view-over-buffer` resolves into, and reads, a view of such a texture in its own
+//! format.
 //!
 //! The sample mask decides which samples a draw writes, so no cell rests on where the device puts a
 //! sample, and every average of four of the case's values is a multiple of a sixteenth, exact in
