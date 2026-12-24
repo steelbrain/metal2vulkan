@@ -7,7 +7,8 @@
 //! - [`DuringAHandler`]: the waits that answer while another command buffer's completed handler
 //!   still runs;
 //! - [`FarEventValues`]: GPU signals and waits of event values further apart than 31 bits;
-//! - [`HeldTimes`]: the times of a command buffer an event holds back.
+//! - [`HeldTimes`]: the times of a command buffer an event holds back, and of one that is scheduled
+//!   and still runs.
 
 use crate::event_orders::Status;
 use crate::transcript::{ByteLayout, Element, Node, NodeName, Observed, Value};
@@ -126,6 +127,18 @@ impl FarEventValues {
     }
 }
 
+/// The bytes of the Private buffer [`HeldTimes`]' running command buffer fills, [`RUNNING_FILLS`]
+/// times over: 64 MiB.
+pub const RUNNING_BYTES: u64 = 64 << 20;
+
+/// How many fills of [`RUNNING_BYTES`] keep the GPU at work while the times are read: fills alone,
+/// no loop on the GPU, 4 GiB written.
+pub const RUNNING_FILLS: u32 = 64;
+
+/// How many command buffers [`HeldTimes`] runs at most to read one's times while it is scheduled
+/// and has not completed.
+pub const RUNNING_TRIES: u32 = 8;
+
 /// Whether each of a command buffer's four times is above 0, in the order `kernelStartTime`,
 /// `kernelEndTime`, `GPUStartTime`, `GPUEndTime`.
 pub type Told = [bool; 4];
@@ -139,13 +152,20 @@ const TIMES: [&str; 4] = [
 ];
 
 /// What a command buffer that waits for an event told of its times before the event's signal
-/// ([`crate::event_orders::HELD_FOR`] after its commit), and once it completed.
+/// ([`crate::event_orders::HELD_FOR`] after its commit), and once it completed; and what one of
+/// [`RUNNING_FILLS`] long fills told in its scheduled handler, and right after it while the GPU
+/// still ran it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeldTimes {
     /// Its status while it waited.
     pub held: Status,
     pub while_held: Told,
     pub once_completed: Told,
+    /// The running one's status and times, read inside its scheduled handler.
+    pub in_the_scheduled_handler: (Status, Told),
+    /// Its times, read between two reads of its status that both answered `Scheduled`; `None`
+    /// where none of [`RUNNING_TRIES`] command buffers was met so.
+    pub while_running: Option<Told>,
 }
 
 impl HeldTimes {
@@ -155,9 +175,21 @@ impl HeldTimes {
             "status-while-held",
             Observed::value(self.held.value()),
         ));
+        let (status, in_the_scheduled_handler) = &self.in_the_scheduled_handler;
+        node = node
+            .with(Node::leaf(
+                "status-in-its-scheduled-handler",
+                Observed::value(status.value()),
+            ))
+            .with(Node::leaf(
+                "met-scheduled-while-the-gpu-ran-it",
+                Observed::value(Value::Bool(self.while_running.is_some())),
+            ));
         for (when, told) in [
             ("while-held", self.while_held),
             ("once-completed", self.once_completed),
+            ("in-its-scheduled-handler", *in_the_scheduled_handler),
+            ("while-running", self.while_running.unwrap_or_default()),
         ] {
             for (time, told) in TIMES.into_iter().zip(told) {
                 node = node.with(Node::leaf(

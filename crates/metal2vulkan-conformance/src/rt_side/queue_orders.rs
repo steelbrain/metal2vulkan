@@ -6,6 +6,7 @@ use crate::case::Answer;
 use crate::event_orders::{Status, COMPLETION, HELD_FOR};
 use crate::queue_orders::{
     DuringAHandler, EnqueueOrder, FarEventValues, HeldTimes, Told, BOUND, FAR_VALUES, FILL, FILLS,
+    RUNNING_BYTES, RUNNING_FILLS, RUNNING_TRIES,
 };
 use metal2vulkan_runtime as rt;
 use std::sync::mpsc;
@@ -125,10 +126,38 @@ impl RtSide<'_> {
         let (held, while_held) = (status(&command_buffer), told(&command_buffer));
         drop(raise);
         settled(&command_buffer, COMPLETION);
+        let once_completed = told(&command_buffer);
+        let long = self.scratch(rt::MemoryClass::Private, RUNNING_BYTES)?;
+        let scheduled = Status::read("Scheduled");
+        let mut in_the_scheduled_handler = (Status::NeverSettled, Told::default());
+        let mut while_running = None;
+        for _ in 0..RUNNING_TRIES {
+            let running = queue.command_buffer().map_err(of_rt)?;
+            for _ in 0..RUNNING_FILLS {
+                fill(&running, &long, 0..RUNNING_BYTES, 1)?;
+            }
+            let (entered, entering) = mpsc::channel();
+            (running.add_scheduled_handler(move |own: &rt::CommandBuffer| {
+                let _ = entered.send((status(own), told(own)));
+            }))
+            .map_err(of_rt)?;
+            running.commit().map_err(of_rt)?;
+            if let Ok(read) = entering.recv_timeout(COMPLETION) {
+                in_the_scheduled_handler = read;
+            }
+            let (before, read, after) = (status(&running), told(&running), status(&running));
+            settled(&running, COMPLETION);
+            if before == scheduled && after == scheduled {
+                while_running = Some(read);
+                break;
+            }
+        }
         Ok(HeldTimes {
             held,
             while_held,
-            once_completed: told(&command_buffer),
+            once_completed,
+            in_the_scheduled_handler,
+            while_running,
         })
     }
 }

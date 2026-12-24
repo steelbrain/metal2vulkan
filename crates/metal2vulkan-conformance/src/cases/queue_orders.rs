@@ -10,14 +10,15 @@
 //! - [`FAR_EVENT_VALUES`]: the GPU signals and waits for a shared event's values 2^32 and more
 //!   apart, up to one past 63 bits;
 //! - [`HELD_TIMES`]: what the four times of a command buffer tell while it waits for an event the
-//!   host has not signalled.
+//!   host has not signalled, and what a long one's tell in its scheduled handler and while the GPU
+//!   still runs it.
 //!
-//! Each probe fills a few bytes; a command buffer the host holds back is released before the probe
+//! Each probe fills a few bytes, the long command buffer 4 GiB in 64 fills of one buffer; a command buffer the host holds back is released before the probe
 //! returns, and every wait of the probe's own has a bound.
 
 use crate::case::{Abort, Answer, Case, Input, MetalSource, Side};
 use crate::event_orders::HELD_FOR;
-use crate::queue_orders::{BOUND, FAR_VALUES, FILL};
+use crate::queue_orders::{BOUND, FAR_VALUES, FILL, RUNNING_BYTES, RUNNING_FILLS};
 use crate::transcript::{Node, Observed, Sites};
 
 /// The cases' names.
@@ -69,7 +70,9 @@ impl Case for QueueOrders {
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let millis = |bound: std::time::Duration| (bound.as_millis() as u64).to_le_bytes();
         let values: Vec<u8> = FAR_VALUES.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let running = RUNNING_BYTES * u64::from(RUNNING_FILLS);
         Ok(vec![
+            Input::bytes("running-bytes", &running.to_le_bytes()),
             Input::bytes("fill-bytes", &FILL.to_le_bytes()),
             Input::bytes("event-values", &values),
             Input::bytes("wait-bound-millis", &millis(BOUND)),

@@ -10,7 +10,7 @@
 //! | [`GRID_BEHIND_A_BARRIER`] | the same in a concurrent encoder, where `memoryBarrierWithScope:` stands between them and a direct dispatch comes first after it |
 //! | [`READ_THROUGH_AN_ADDRESS`] | a serial encoder's dispatch that reads a buffer through an argument buffer's pointer, before the next dispatch writes that buffer |
 //! | [`OVERLAPPING_BUFFERS`] | two buffers of a tracked placement heap that share half their bytes, written and read in turn in a serial encoder |
-//! | [`LONG_INLINE_BYTES`] | `setBytes:length:atIndex:` of 72 KiB, twice |
+//! | [`LONG_INLINE_BYTES`] | `setBytes:length:atIndex:` of 16 KiB, past the 4 KB it is documented for, twice |
 //!
 //! Each order row repeats its pair of dispatches, so a side that ran two of them at once has several
 //! chances to show it, and every word a pair leaves is told apart from the one before.
@@ -62,7 +62,7 @@ const LONG: u32 = 70_000;
 const CENSUS_WORDS: u32 = 64;
 
 /// The threads of [`LONG_INLINE_BYTES`]'s dispatches, each of which folds 256 words.
-const FOLDS: u32 = 72;
+const FOLDS: u32 = 16;
 
 /// The ragged grids: a grid's threads, and a threadgroup's.
 const GRIDS: [([u32; 3], [u32; 3]); 4] = [
@@ -496,7 +496,8 @@ static OVERLAPPING: Row = Row {
     reads: || copies(3),
 };
 
-/// `setBytes:length:atIndex:` past 64 KiB.
+/// `setBytes:length:atIndex:` of 16 KiB, past the 4 KB it is documented for. An Apple M3 Max takes
+/// 16,384 bytes and ends the process at 32,768 (`probes/set_bytes_length.m`).
 pub const LONG_INLINE_BYTES: &str = "compute-long-inline-bytes";
 
 static LONG_BYTES: Row = Row {

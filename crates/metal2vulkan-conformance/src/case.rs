@@ -2364,7 +2364,8 @@ side! { pub trait Side {
     /// ([`crate::queue_orders::FarEventValues`]).
     fn far_event_values(&mut self) -> Answer<crate::queue_orders::FarEventValues>;
 
-    /// The times of a command buffer that waits for an event, before its signal and at its end
+    /// The times of a command buffer that waits for an event, before its signal and at its end, and
+    /// of one that is scheduled and still runs
     /// ([`crate::queue_orders::HeldTimes`]).
     fn held_times(&mut self) -> Answer<crate::queue_orders::HeldTimes>;
 

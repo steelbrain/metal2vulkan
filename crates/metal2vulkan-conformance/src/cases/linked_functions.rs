@@ -320,13 +320,19 @@ fn unset_constants() -> Vec<(String, LinkedRun)> {
         }])
     };
     let none = || MadeBy::Constants(Vec::new());
+    // `unspecialized_gate` reads its constant itself, whose value is undefined unset, so that run
+    // makes the pipeline alone.
+    let gate_unset = LinkedRun {
+        threads: 0,
+        ..run(gate, none())
+    };
     let runs = [
         ("guarded/unset", run(guarded, none())),
         (
             "guarded/set",
             run(guarded, set(0, DataType::UInt, &5u32.to_le_bytes())),
         ),
-        ("gate/unset", run(gate, none())),
+        ("gate/unset", gate_unset),
         ("gate/set", run(gate, set(1, DataType::Bool, &[1]))),
     ];
     runs.map(|(site, run)| (site.to_owned(), run)).to_vec()
@@ -475,7 +481,6 @@ mod tests {
             }),
             (UNSET_CONSTANTS, "guarded/unset") => each(|_| 7),
             (UNSET_CONSTANTS, "guarded/set") => each(|_| 5),
-            (UNSET_CONSTANTS, "gate/unset") => each(|_| 2),
             (UNSET_CONSTANTS, "gate/set") => Some(extra()),
             _ => None,
         }
@@ -508,6 +513,13 @@ mod tests {
                     let refused = node.child("creation-refused").expect("the creation");
                     let overlaps = Value::Bool(site == "texture-at-1-beside-1");
                     assert_eq!(refused.observed.value, overlaps, "{label}");
+                    continue;
+                }
+                if run.threads == 0 {
+                    let node = root.child(&site).expect("the run");
+                    let refused = node.child("creation-refused").expect("the creation");
+                    assert_eq!(refused.observed.value, Value::Bool(false), "{label}");
+                    assert!(node.child("words").is_none(), "{label}");
                     continue;
                 }
                 let want = match case.name {

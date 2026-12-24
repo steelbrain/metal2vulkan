@@ -66,6 +66,7 @@ use crate::pipeline_option_reflection::UnderOptions;
 use crate::pipeline_options::{OptionOutcome, FRAGMENT_STAGE, KERNEL_STAGE, VERTEX_STAGE};
 use crate::queue_orders::{
     DuringAHandler, EnqueueOrder, FarEventValues, HeldTimes, Told, BOUND, FAR_VALUES, FILL, FILLS,
+    RUNNING_BYTES, RUNNING_FILLS, RUNNING_TRIES,
 };
 use crate::queue_slots::QueueSlots;
 use crate::render::{
@@ -2911,7 +2912,8 @@ impl Side for MetalSide {
     }
 
     fn held_times(&mut self) -> Answer<HeldTimes> {
-        use crate::event_orders::{Status, HELD_FOR};
+        use crate::event_orders::{Status, COMPLETION, HELD_FOR};
+        use std::sync::mpsc;
         objc2::rc::autoreleasepool(|_| {
             let queue = new_queue(&self.device)?;
             let scratch = self.probe_buffer(FILL, MTLResourceOptions::StorageModePrivate)?;
@@ -2930,10 +2932,45 @@ impl Side for MetalSide {
             let while_held = told(&command_buffer);
             event.setSignaledValue(1);
             settled(&done, &command_buffer);
+            let once_completed = told(&command_buffer);
+            let long = self.probe_buffer(RUNNING_BYTES, MTLResourceOptions::StorageModePrivate)?;
+            let scheduled = MTLCommandBufferStatus::Scheduled;
+            let mut in_the_scheduled_handler = (Status::NeverSettled, Told::default());
+            let mut while_running = None;
+            for _ in 0..RUNNING_TRIES {
+                let running = command_buffer_of(&queue)?;
+                for _ in 0..RUNNING_FILLS {
+                    fill_range(&running, &long, 0..RUNNING_BYTES, 1)?;
+                }
+                let (entered, entering) = mpsc::channel();
+                let block = block2::RcBlock::new(
+                    move |own: std::ptr::NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                        // SAFETY: Metal hands the handler its own command buffer, which is alive
+                        // for the call.
+                        let own = unsafe { own.as_ref() };
+                        let _ = entered.send((status_word(own.status()), told(own)));
+                    },
+                );
+                // SAFETY: the block lives in `block` until the command buffer has completed below.
+                unsafe { running.addScheduledHandler(block2::RcBlock::as_ptr(&block)) };
+                let done = completion_channel(&running);
+                running.commit();
+                if let Ok((status, read)) = entering.recv_timeout(COMPLETION) {
+                    in_the_scheduled_handler = (Status::read(status), read);
+                }
+                let (before, read, after) = (running.status(), told(&running), running.status());
+                settled(&done, &running);
+                if before == scheduled && after == scheduled {
+                    while_running = Some(read);
+                    break;
+                }
+            }
             Ok(HeldTimes {
                 held,
                 while_held,
-                once_completed: told(&command_buffer),
+                once_completed,
+                in_the_scheduled_handler,
+                while_running,
             })
         })
     }
