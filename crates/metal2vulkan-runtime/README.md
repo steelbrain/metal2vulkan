@@ -5154,8 +5154,11 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
     submission at a time by fences met one wrong page in 785 million. The cause is not known: the
     chip, the driver's page tables or Windows' remapping of the device's memory.
   - Its price is the GPU's pause between two submissions: that program, which does little else than
-    submit, read 2.0 million pages a second with the wait and 8.0 million without. A program's frames
-    are not measured.
+    submit, read 2.0 million pages a second with the wait and 8.0 million without. In a macOS guest,
+    a loop of small draws made 15% fewer a second at 1,000 draws a command buffer and 14% fewer at
+    10,000, against the build before the row, which differs from it in more than the row (two boots
+    of each); a full-screen shader and a dragged window kept their frame rates within the boots'
+    spread.
   - The row covers the driver branch of the 6th to 10th generation chips, 101.2111 to below 101.3000.
     Of it 101.2140 is measured, on one machine; no other version or chip is, and no fixed version is
     known. Intel's newer chips have drivers of higher numbers, which take no row.
