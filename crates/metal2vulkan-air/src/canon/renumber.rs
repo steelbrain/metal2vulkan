@@ -21,9 +21,9 @@ use std::sync::Arc;
 use crate::budget::Meter;
 use crate::error::Error;
 use crate::intrinsics::{AgxOp, LlvmIntrinsic, Template};
-use crate::ir::{Arena, Block, Body, Call, CallAttrs, Callee, Const, ConstExpr, ConstId};
+use crate::ir::{Body, Call, CallAttrs, Callee, Const, ConstExpr, ConstId};
 use crate::ir::{ConstTable, Constant, FnAttrs, FuncId, Function, Global, GlobalId, Idx};
-use crate::ir::{Inst, InstKind, ParamAttrs, Section, Sym, Symbols, Type, TypeId};
+use crate::ir::{InstKind, ParamAttrs, Section, Sym, Symbols, Type, TypeId};
 use crate::ir::{TypeTable, Value};
 
 use super::rewrite::{filled, invariant};
@@ -523,17 +523,16 @@ impl<'a> Renumber<'a> {
     }
 
     /// Old function `f`, and its body, in the destination.
-    pub fn function(&mut self, f: &Function, m: &mut Meter) -> Result<Function, Error> {
+    pub fn function(&mut self, f: Function, m: &mut Meter) -> Result<Function, Error> {
         let ty = self.ty(f.ty, m)?;
         let ret_attrs = self.param_attrs(&f.ret_attrs, m)?;
         let mut params = Vec::with_capacity(f.params.len());
-        for p in f.params.iter() {
-            let mut p = p.clone();
+        for mut p in f.params {
             p.attrs = self.param_attrs(&p.attrs, m)?;
             p.name = p.name.map(|s| self.sym(s, m)).transpose()?;
             params.push(p);
         }
-        let body = f.body.as_ref().map(|b| self.body(b, m).map(Arc::new));
+        let body = (f.body).map(|b| self.body(Arc::unwrap_or_clone(b), m).map(Arc::new));
         Ok(Function {
             name: self.sym(f.name, m)?,
             ty,
@@ -550,20 +549,17 @@ impl<'a> Renumber<'a> {
         })
     }
 
-    fn body(&mut self, b: &Body, m: &mut Meter) -> Result<Body, Error> {
-        let mut blocks = Arena::new();
-        for block in b.blocks.values() {
-            let name = block.name.map(|s| self.sym(s, m)).transpose()?;
-            blocks.push(Block { name, ..*block }, m)?;
+    /// `b`, renumbered where it lies; it gives back the room its rewrites left.
+    fn body(&mut self, mut b: Body, m: &mut Meter) -> Result<Body, Error> {
+        b.blocks.shrink(m);
+        b.insts.shrink(m);
+        for block in b.blocks.values_mut() {
+            block.name = block.name.map(|s| self.sym(s, m)).transpose()?;
         }
-        let mut out = Body {
-            blocks,
-            insts: Arena::new(),
-        };
         let mut consts = Vec::new();
-        for inst in b.insts.values() {
+        for inst in b.insts.values_mut() {
             m.tick(1)?;
-            let mut kind = inst.kind.clone();
+            let kind = &mut inst.kind;
             let mut failed = None;
             consts.clear();
             kind.for_each_value(|v| {
@@ -588,16 +584,15 @@ impl<'a> Renumber<'a> {
             if let Some(e) = failed {
                 return Err(e);
             }
-            match &mut kind {
+            match kind {
                 InstKind::Alloca { ty, .. } => *ty = self.ty(*ty, m)?,
                 InstKind::Gep { src_ty, .. } => *src_ty = self.ty(*src_ty, m)?,
                 InstKind::Call(call) => self.call(call, m)?,
                 _ => {}
             }
-            let ty = self.ty(inst.ty, m)?;
-            out.push_inst(Inst { ty, kind }, m)?;
+            inst.ty = self.ty(inst.ty, m)?;
         }
-        Ok(out)
+        Ok(b)
     }
 
     /// `op` with its symbol renumbered: an unmodeled AGX operation is the one that keeps its

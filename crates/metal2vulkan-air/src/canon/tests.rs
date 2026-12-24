@@ -873,7 +873,7 @@ fn an_inlined_body_is_charged_exactly_its_footprint() {
             && b.blocks.capacity_bytes() == b.blocks.len() * std::mem::size_of::<crate::ir::Block>()
     };
     assert!(exact(&body));
-    // So does a rewrite's body, which counts its survivors before it builds them.
+    // A rewrite keeps the arenas, and the ledger what they hold.
     let store = body
         .insts
         .iter()
@@ -882,11 +882,11 @@ fn an_inlined_body_is_charged_exactly_its_footprint() {
     let rebuilt = rewrite::scoped(&mut ledger, |m, held| {
         let mut edit = rewrite::BodyEdit::keep_all(&body, m, held)?;
         edit.delete(store);
-        rewrite::apply(&body, &edit, &|c| c, m)
+        rewrite::rebuilt(&body, &edit, &|c| c, m)
     })
     .unwrap();
     assert_eq!(rebuilt.insts.len() + 1, body.insts.len());
-    assert!(exact(&rebuilt));
+    assert_eq!(rebuilt.insts.capacity_bytes(), body.insts.capacity_bytes());
     assert_eq!(
         ledger.ledger(),
         (body.footprint() + rebuilt.footprint()) as u64
@@ -4695,10 +4695,9 @@ fn a_returned_value_whose_output_is_gated_off_observes_nothing() {
     assert!(text.contains("ret float zeroinitializer"), "{text}");
 }
 
-/// A body a pass rebuilds is on the ledger with what its instructions hold outside their slots:
-/// `rewrite::apply` appends through `Body::push_inst`, so once the rebuild's own tables are
-/// returned the ledger holds exactly the arenas' capacity, reserved at the survivors' count with no
-/// doubling slack (`Body::with_capacity`), and every instruction's boxed payload: each call's box,
+/// A copy of a body a pass rewrites is on the ledger with what its instructions hold outside their
+/// slots: once the rewrite's own tables are returned the ledger holds exactly the arenas' capacity,
+/// with no doubling slack, and every instruction's boxed payload: each call's box,
 /// arguments, attributes with their string and per-argument lists, and the PHI's incoming edges.
 /// Freeing it with `Body::release` returns exactly that charge.
 #[test]
@@ -4787,7 +4786,7 @@ fn a_rebuilt_body_is_charged_its_calls_payloads() {
         + body.blocks.len() * std::mem::size_of::<Block>();
     let edit = rewrite::BodyEdit::keep_all(body, &mut meter(), &mut 0).unwrap();
     let mut ledger = meter();
-    let rebuilt = rewrite::apply(body, &edit, &|c| c, &mut ledger).unwrap();
+    let rebuilt = rewrite::rebuilt(body, &edit, &|c| c, &mut ledger).unwrap();
     assert_eq!(rebuilt, *body);
     assert_eq!(ledger.ledger(), (slots + payload) as u64);
 

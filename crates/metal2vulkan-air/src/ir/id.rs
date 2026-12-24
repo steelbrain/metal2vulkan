@@ -191,6 +191,28 @@ impl<I: Idx, T> Arena<I, T> {
         self.items.iter_mut()
     }
 
+    /// Keep the elements whose id `keep` answers `true` for, renumbered densely in their order. The
+    /// arena keeps its capacity.
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(I) -> bool) {
+        let mut ids = 0..self.items.len();
+        self.items.retain(|_| {
+            let id = ids.next().and_then(I::from_index);
+            id.is_some_and(&mut keep)
+        });
+    }
+
+    /// Exchange the elements at `a` and `b`, both in range.
+    pub(crate) fn swap(&mut self, a: usize, b: usize) {
+        self.items.swap(a, b);
+    }
+
+    /// Give back the capacity past the elements, and its bytes to the ledger.
+    pub(crate) fn shrink(&mut self, meter: &mut Meter) {
+        let before = self.capacity_bytes();
+        self.items.shrink_to_fit();
+        meter.release(before.saturating_sub(self.capacity_bytes()));
+    }
+
     /// Consume the arena into its elements in id order.
     pub fn into_vec(self) -> Vec<T> {
         self.items

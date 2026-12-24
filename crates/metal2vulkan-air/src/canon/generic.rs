@@ -51,7 +51,7 @@ use crate::intrinsics::AirIntrinsic;
 use crate::ir::{AddrSpace, Body, Callee, CastOp, Const, ConstExpr, ConstId, Constant};
 use crate::ir::{FuncId, Idx, InstId, InstKind, IntPredicate, ModuleParts, Type, TypeId, Value};
 
-use super::rewrite::{apply, entry_params, filled, invariant, scoped, BodyEdit};
+use super::rewrite::{entry_params, filled, invariant, rebuilt, scoped, BodyEdit};
 
 mod cells;
 mod leaves;
@@ -666,7 +666,7 @@ fn rewrite(
         }
     }
     sweep(body, parts, &mut edit, m, held)?;
-    apply(body, &edit, &|c| c, m)
+    rebuilt(body, &edit, &|c| c, m)
 }
 
 /// Delete the generic pointers `edit` leaves without a use: those only answered queries read, and

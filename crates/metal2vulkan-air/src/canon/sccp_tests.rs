@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use super::super::rewrite::rebuilt;
 use super::*;
 use crate::budget::Budget;
 use crate::ir::build::ModuleBuilder;
@@ -101,6 +102,13 @@ struct Settled {
     edges: Vec<(BlockId, BlockId)>,
 }
 
+/// SCCP's body, and the unsupplied constants (by index) whose undefined values it reads.
+#[derive(Debug, PartialEq)]
+struct Rebuilt {
+    body: Body,
+    reads: BTreeSet<u32>,
+}
+
 /// One SCCP run: what it settled (`None` when the solver was not built), its result, and its
 /// work units.
 struct Solved {
@@ -130,7 +138,7 @@ fn solve_with(body: &Body, cx: &mut Context<'_>, full: bool, check: bool) -> Sol
         s.check(cx)?;
         let (edit, reads) = s.edit(cx, m, held)?;
         Ok(Rebuilt {
-            body: apply(body, &edit, &|c| c, m)?,
+            body: rebuilt(body, &edit, &|c| c, m)?,
             reads,
         })
     });
@@ -157,8 +165,12 @@ fn entries(body: &Body) -> usize {
 pub(super) fn agrees_with_the_full_meet(
     body: &Body,
     cx: &mut Context<'_>,
-    out: &Result<Rebuilt, Error>,
+    (after, reads): (&Body, &Result<BTreeSet<u32>, Error>),
 ) {
+    let out = &reads.clone().map(|reads| Rebuilt {
+        body: after.clone(),
+        reads,
+    });
     if matches!(
         out,
         Err(Error::LimitExceeded(_) | Error::Budget(_) | Error::Cancelled)
@@ -976,12 +988,13 @@ fn the_rebuild_does_not_hold_the_solver() {
     let mut m = uncapped();
     let mut held = 0usize;
     let edit = BodyEdit::keep_all(&body, &mut m, &mut held).expect("edit");
-    apply(&body, &edit, &|c| c, &mut m).expect("rebuild");
+    apply(&mut body.clone(), &edit, &|c| c, &mut m).expect("rewrite");
     let rebuild = m.ledger_peak();
 
     let mut m = uncapped();
-    let out = run(&body, &mut cx, &mut m).expect("sccp");
-    assert_eq!(out.body.insts.len(), body.insts.len(), "nothing folds");
+    let mut out = body.clone();
+    run(&mut out, &mut cx, &mut m).expect("sccp");
+    assert_eq!(out, body, "nothing folds");
     let peak = m.ledger_peak();
     assert!(
         peak < solver + rebuild,

@@ -18,8 +18,8 @@
 use crate::budget::Meter;
 use crate::error::DiagName;
 use crate::error::{Error, Feature, Unsupported};
-use crate::ir::TypeTable;
-use crate::ir::{Arena, Body, Const, ConstId, ConstTable, FuncId, GlobalId, Idx, ModuleParts};
+use crate::ir::{Arena, Body, Const, ConstId, ConstTable, FuncId, Function, GlobalId, Idx};
+use crate::ir::{ModuleParts, TypeTable};
 
 use super::renumber::{inst_refs, Renumber, Syms};
 use super::rewrite::{filled, hold, invariant, scoped};
@@ -143,6 +143,21 @@ fn prune_in(
         }
     }
 
+    // The functions kept, by their new ids; a body another entry had goes here.
+    let mut kept: Vec<(FuncId, Function)> = Vec::with_capacity(forder.len());
+    m.hold::<(FuncId, Function)>(held, forder.len())?;
+    for (func, &new) in funcs.into_vec().into_iter().zip(&fmap) {
+        match new {
+            Some(new) => kept.push((new, func)),
+            None => {
+                if let Some(body) = func.body {
+                    Body::release_shared(body, m);
+                }
+            }
+        }
+    }
+    kept.sort_unstable_by_key(|&(new, _)| new);
+
     let (mut new_types, mut new_consts) = (TypeTable::new(), ConstTable::new());
     let mut r = Renumber::new(
         (&types, &consts),
@@ -154,11 +169,8 @@ fn prune_in(
     )?;
 
     let mut new_funcs = Arena::new();
-    for &f in &forder {
+    for (_, func) in kept {
         m.tick(1)?;
-        let func = funcs
-            .get(f)
-            .ok_or_else(|| invariant("function out of range"))?;
         let out = r.function(func, m)?;
         new_funcs.push(out, m)?;
     }
@@ -170,12 +182,6 @@ fn prune_in(
             .ok_or_else(|| invariant("global out of range"))?;
         let out = r.global(global, m)?;
         new_globals.push(out, m)?;
-    }
-    // The old functions' bodies are freed here, the kept ones renumbered.
-    for func in funcs.into_vec() {
-        if let Some(body) = func.body {
-            Body::release_shared(body, m);
-        }
     }
     let func = fmap
         .get(entry.index())

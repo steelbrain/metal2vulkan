@@ -122,11 +122,9 @@ pub(super) fn forward(
     let mut body = body;
     let mut changed = false;
     for _ in 0..ROUNDS {
-        let Some(next) = round(&body, parts, params, m)? else {
+        if !round(&mut body, parts, params, m)? {
             break;
-        };
-        body.release(m);
-        body = next;
+        }
         changed = true;
     }
     Ok((body, changed))
@@ -149,31 +147,37 @@ impl Cx<'_> {
     }
 }
 
-/// One round over `body`: the rebuilt body, or `None` when the round changes nothing.
+/// One round over `body`: whether it changed it.
 fn round(
-    body: &Body,
+    body: &mut Body,
     parts: &ModuleParts,
     params: &[TypeId],
     m: &mut Meter,
-) -> Result<Option<Body>, Error> {
+) -> Result<bool, Error> {
     if !body
         .insts
         .iter()
         .any(|(_, i)| matches!(i.kind, InstKind::Alloca { .. }))
     {
-        return Ok(None);
+        return Ok(false);
     }
     let layouts = TypeLayouts::new(&parts.data_layout, &parts.types, m)?;
     let layout_bytes = parts.types.len() * std::mem::size_of::<Option<Layout>>();
-    let cx = Cx {
-        body,
-        parts,
-        layouts: &layouts,
-        params,
-    };
-    let r = scoped(m, |m, held| plan(cx, m, held));
-    m.release(layout_bytes);
-    r
+    // The plan's tables and the layouts are back in the ledger before the body is rewritten.
+    scoped(m, |m, edit_held| {
+        let cx = Cx {
+            body,
+            parts,
+            layouts: &layouts,
+            params,
+        };
+        let edit = scoped(m, |m, held| plan(cx, m, held, edit_held));
+        m.release(layout_bytes);
+        match edit? {
+            Some(edit) => apply(body, &edit, &|c| c, m).map(|()| true),
+            None => Ok(false),
+        }
+    })
 }
 
 /// Push `x` onto `v`, its growth charged to `m` and counted in `held` (`Meter::grow`).
@@ -189,8 +193,14 @@ fn push<T>(v: &mut Vec<T>, x: T, m: &mut Meter, held: &mut usize) -> Result<(), 
     Ok(())
 }
 
-/// Find the objects of `body`, read its loads, remove what nothing reads, and rebuild it.
-fn plan(cx: Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<Option<Body>, Error> {
+/// Find the objects of `body`, read its loads and remove what nothing reads: the edit that does
+/// so, its tables charged to `edit_held`, or `None` when that changes nothing.
+fn plan(
+    cx: Cx<'_>,
+    m: &mut Meter,
+    held: &mut usize,
+    edit_held: &mut usize,
+) -> Result<Option<BodyEdit>, Error> {
     let Cx {
         body,
         parts,
@@ -246,7 +256,7 @@ fn plan(cx: Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<Option<Body>, Err
     }
 
     // The loads read as their store's value, and the objects nothing reads.
-    let mut edit = BodyEdit::keep_all(body, m, held)?;
+    let mut edit = BodyEdit::keep_all(body, m, edit_held)?;
     let mut dom: Option<DomTree<BlockId>> = None;
     let mut changed = false;
     let r = (|| -> Result<(), Error> {
@@ -264,7 +274,7 @@ fn plan(cx: Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<Option<Body>, Err
         return Ok(None);
     }
     round_trips(cx, &mut edit, m)?;
-    apply(body, &edit, &|c| c, m).map(Some)
+    Ok(Some(edit))
 }
 
 /// Read each `inttoptr` of a load `edit` reads as a pointer's bits, at the pointer's width and to

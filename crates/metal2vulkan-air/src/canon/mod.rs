@@ -884,10 +884,10 @@ pub fn specialize_dynamic(
     })
 }
 
-/// SCCP over `body`, which it frees, with the module's constants and the function constants `fcs`:
-/// the body it builds, its reads of undefined values added to `reads`.
+/// SCCP over `body` with the module's constants and the function constants `fcs`: the body it
+/// leaves, its reads of undefined values added to `reads`.
 fn solve(
-    body: Body,
+    mut body: Body,
     parts: &mut ModuleParts,
     (fcs, name): (&HashMap<GlobalId, sccp::FcState>, &DiagName),
     reads: &mut BTreeSet<u32>,
@@ -899,10 +899,8 @@ fn solve(
         fcs,
         name: name.clone(),
     };
-    let solved = sccp::run(&body, &mut cx, m)?;
-    body.release(m);
-    reads.extend(solved.reads);
-    Ok(solved.body)
+    reads.extend(sccp::run(&mut body, &mut cx, m)?);
+    Ok(body)
 }
 
 /// The entry's visible-function-table parameters.
@@ -944,7 +942,7 @@ fn erased_entry(
                     .get(func)
                     .and_then(|f| f.body.as_ref())
                     .ok_or_else(|| invariant("the entry has no body"))?;
-                charged_copy(own, m)
+                rewrite::copied(own, m)
             }
         },
     }
@@ -972,27 +970,6 @@ fn erase_functions(
         }
     }
     Ok(())
-}
-
-/// A copy of `body`, charged to the ledger before it is made: its arenas hold exactly its
-/// instructions and blocks, as a clone's do, and each instruction its payload.
-fn charged_copy(body: &Body, m: &mut Meter) -> Result<Body, Error> {
-    let slots = body
-        .insts
-        .len()
-        .saturating_mul(std::mem::size_of::<crate::ir::Inst>())
-        .saturating_add(
-            body.blocks
-                .len()
-                .saturating_mul(std::mem::size_of::<crate::ir::Block>()),
-        );
-    let payload = body
-        .insts
-        .values()
-        .fold(0usize, |sum, i| sum.saturating_add(i.kind.heap_bytes()));
-    m.tick(u32::try_from(body.insts.len()).unwrap_or(u32::MAX))?;
-    m.charge(slots.saturating_add(payload))?;
-    Ok(body.clone())
 }
 
 /// Function `func`'s body `inlined` (its own body when `None`) with its no-op pointer casts

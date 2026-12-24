@@ -434,13 +434,11 @@ pub(super) fn expand(body: Body, m: &mut Meter) -> Result<Body, Error> {
         if moves.is_empty() {
             return Ok(body);
         }
-        let next = scoped(m, |m, held| {
+        scoped(m, |m, held| {
             let mut edit = BodyEdit::keep_all(&body, m, held)?;
             edit.moved = moves;
-            apply(&body, &edit, &|c| c, m)
+            apply(&mut body, &edit, &|c| c, m)
         })?;
-        body.release(m);
-        body = next;
         rounds += 1;
     }
 }

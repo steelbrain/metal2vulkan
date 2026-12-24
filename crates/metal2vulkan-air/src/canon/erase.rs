@@ -17,7 +17,7 @@ use crate::error::Error;
 use crate::ir::{Body, Const, ConstExpr, ConstId, ConstTable, Constant, Global, Idx};
 use crate::ir::{CastOp, Inst, InstKind, TypeId, Value};
 
-use super::rewrite::{apply, invariant, scoped, BodyEdit};
+use super::rewrite::{invariant, rebuilt, scoped, BodyEdit};
 
 /// For every constant of `consts`, the constant it erases to, interning rebuilt expressions
 /// whose operands changed. Indexed by `ConstId`; constants interned later are their own erasure.
@@ -163,6 +163,6 @@ pub(super) fn erase_body(
                 edit.replace(i, v);
             }
         }
-        apply(body, &edit, &cmap, m).map(Some)
+        rebuilt(body, &edit, &cmap, m).map(Some)
     })
 }

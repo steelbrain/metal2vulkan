@@ -29,7 +29,7 @@ use crate::ir::{Function, GlobalId, Idx, InstId, InstKind, ModuleParts, Type, Ty
 use super::erase;
 use super::fold::Folder;
 use super::link::{Candidate, Stubs};
-use super::rewrite::{apply, filled, hold, invariant, scoped, BodyEdit};
+use super::rewrite::{filled, hold, invariant, rebuilt, scoped, BodyEdit};
 use super::sccp::{self, Demand, FcState, Lat, Returns};
 
 /// The functions' direct calls, and the entry and every function whose address is taken as the
@@ -522,7 +522,7 @@ impl Run<'_> {
             }
         }
         match cuts {
-            true => apply(body, &edit, &|c| erase::renamed(emap, c), m).map(Some),
+            true => rebuilt(body, &edit, &|c| erase::renamed(emap, c), m).map(Some),
             false => Ok(None),
         }
     }

@@ -66,7 +66,7 @@ use crate::ir::{AddrSpace, BinOp, BlockId, Body, Callee, Idx, Inst, InstId, Inst
 use crate::ir::{ConstTable, TypeId, TypeTable, Value};
 use crate::ir::{Param, Type};
 
-use super::rewrite::{apply, scoped, unread_values, BodyEdit};
+use super::rewrite::{rebuilt, scoped, unread_values, BodyEdit};
 
 /// The most instructions Metal's backend speculates in a branch's arms, measured with arms of
 /// 32-bit integer arithmetic, comparisons and selects of values, `freeze`s and quad broadcasts.
@@ -919,5 +919,5 @@ fn speculated_in(
     for f in &outermost {
         flatten(body, f, &mut edit, &value_ty);
     }
-    Ok((Some(apply(body, &edit, &|c| c, m)?), unmeasured))
+    Ok((Some(rebuilt(body, &edit, &|c| c, m)?), unmeasured))
 }

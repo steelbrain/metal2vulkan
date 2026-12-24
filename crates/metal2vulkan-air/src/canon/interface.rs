@@ -661,25 +661,17 @@ fn drop_insts(
     if dropped.is_empty() {
         return Ok(());
     }
-    let body = parts
-        .funcs
-        .get(func)
-        .and_then(|f| f.body.as_ref())
-        .ok_or_else(|| invariant("the entry has no body"))?;
-    let rebuilt = scoped(m, |m, held| {
+    // Nothing else holds the entry's body.
+    let body = (parts.funcs.get_mut(func)).and_then(|f| f.body.as_mut());
+    let body = Arc::make_mut(body.ok_or_else(|| invariant("the entry has no body"))?);
+    scoped(m, |m, held| {
         let mut edit = BodyEdit::keep_all(body, m, held)?;
         for &id in dropped {
             m.tick(1)?;
             edit.delete(id);
         }
         apply(body, &edit, &|c| c, m)
-    })?;
-    let f = parts
-        .funcs
-        .get_mut(func)
-        .ok_or_else(|| invariant("entry out of range"))?;
-    f.set_body(rebuilt, m);
-    Ok(())
+    })
 }
 
 /// Make each instruction of `reads` in the body of entry `func` the absent read it is paired with
@@ -1016,7 +1008,7 @@ pub(super) fn unobserved_code(
     ep: &EntryPoint,
     m: &mut Meter,
 ) -> Result<(), Error> {
-    let rebuilt = {
+    let (gone, unread, gone_bytes) = {
         let f = parts
             .funcs
             .get(func)
@@ -1058,35 +1050,28 @@ pub(super) fn unobserved_code(
             marked
         };
         m.release(parts.types.len() * std::mem::size_of::<Option<Layout>>());
-        let rebuilt = marked.and_then(|(gone, unread)| {
-            let r = without_unobserved(body, gone, &unread, &mut parts.consts, m);
-            m.release(unread.len() * std::mem::size_of::<(InstId, TypeId)>());
-            r
-        });
-        m.release(gone_bytes);
-        rebuilt?
+        let (gone, unread) = marked?;
+        (gone, unread, gone_bytes)
     };
-    if let Some(body) = rebuilt {
-        let f = parts
-            .funcs
-            .get_mut(func)
-            .ok_or_else(|| invariant("entry out of range"))?;
-        f.set_body(body, m);
-    }
-    Ok(())
+    // Nothing else holds the entry's body.
+    let body = (parts.funcs.get_mut(func)).and_then(|f| f.body.as_mut());
+    let body = Arc::make_mut(body.ok_or_else(|| invariant("the entry has no body"))?);
+    let done = delete_unobserved(body, gone, &unread, &mut parts.consts, m);
+    m.release(unread.len() * std::mem::size_of::<(InstId, TypeId)>());
+    m.release(gone_bytes);
+    done
 }
 
-/// `body` without the instructions `gone` marks for deletion that no instruction that stays reads
-/// ([`keep_read`]), each insert of `unread` ([`unread_inserts`]) that stays inserting `undef` of its
-/// value's type in place of its value, which it so no longer reads; `None` where that deletes and
-/// rewrites nothing.
-fn without_unobserved(
-    body: &Body,
+/// Delete from `body` the instructions `gone` marks that no instruction that stays reads
+/// ([`keep_read`]), and have each insert of `unread` ([`unread_inserts`]) that stays insert `undef`
+/// of its value's type in place of its value, which it so no longer reads.
+fn delete_unobserved(
+    body: &mut Body,
     mut gone: Vec<bool>,
     unread: &[(InstId, TypeId)],
     consts: &mut ConstTable,
     m: &mut Meter,
-) -> Result<Option<Body>, Error> {
+) -> Result<(), Error> {
     let blanked = |i: InstId| unread.binary_search_by_key(&i, |(i, _)| *i).is_ok();
     keep_read(
         body,
@@ -1108,7 +1093,7 @@ fn without_unobserved(
         undef.push((id, consts.intern(Constant { ty, value }, m)?));
     }
     if !deletes && undef.is_empty() {
-        return Ok(None);
+        return Ok(());
     }
     scoped(m, |m, held| {
         let mut edit = BodyEdit::keep_all(body, m, held)?;
@@ -1129,7 +1114,7 @@ fn without_unobserved(
                 edit.rewrite.insert(id, kind);
             }
         }
-        apply(body, &edit, &|c| c, m).map(Some)
+        apply(body, &edit, &|c| c, m)
     })
 }
 

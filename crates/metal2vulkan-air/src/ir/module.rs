@@ -293,8 +293,7 @@ impl Block {
 impl Body {
     /// An empty body with room for exactly `insts` instructions and `blocks` blocks, charged to
     /// the ledger: for a pass that knows the size of the body it builds before it pushes (the
-    /// inliner's exact counts, a rewrite's survivors), so the body holds no arena slack beside the
-    /// body it replaces.
+    /// inliner's exact counts), so the body holds no arena slack beside the body it replaces.
     pub fn with_capacity(insts: usize, blocks: usize, m: &mut Meter) -> Result<Body, Error> {
         let mut body = Body::default();
         body.insts.reserve_exact(insts, m)?;

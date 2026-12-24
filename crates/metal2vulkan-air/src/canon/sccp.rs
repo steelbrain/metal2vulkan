@@ -275,19 +275,19 @@ pub(super) struct Context<'a> {
     pub name: DiagName,
 }
 
-/// SCCP's rebuilt body, and the unsupplied constants (by index) whose undefined values it reads:
-/// an instruction it keeps uses one, or a branch or `select` was decided on one.
-#[derive(Debug, PartialEq)]
-pub(super) struct Rebuilt {
-    pub body: Body,
-    pub reads: BTreeSet<u32>,
-}
-
-/// Run SCCP over `body` and rebuild it. The solver's scope ends with its edit, so its tables are
-/// back in the ledger before the new body is built: the rebuild holds only the body it reads,
-/// the edit, and the body it builds (with the solver held too, a 1.9M-instruction body that folds
-/// nothing passed the ledger here).
-pub(super) fn run(body: &Body, cx: &mut Context<'_>, m: &mut Meter) -> Result<Rebuilt, Error> {
+/// Run SCCP over `body`, which it rewrites: the unsupplied constants (by index) whose undefined
+/// values the body it leaves reads, as an instruction it keeps uses one, or a branch or `select`
+/// was decided on one. The solver's scope ends with its edit, so its tables are back in the ledger
+/// before the body is rewritten: the rewrite holds the body and the edit (with the solver held too,
+/// a 1.9M-instruction body that folds nothing passed the ledger here).
+#[inline(never)]
+pub(super) fn run(
+    body: &mut Body,
+    cx: &mut Context<'_>,
+    m: &mut Meter,
+) -> Result<BTreeSet<u32>, Error> {
+    #[cfg(test)]
+    let before = body.clone();
     let out = scoped(m, |m, edit_held| {
         let (edit, reads) = scoped(m, |m, held| {
             let mut s = Solver::new(body, cx, m, held)?;
@@ -295,15 +295,13 @@ pub(super) fn run(body: &Body, cx: &mut Context<'_>, m: &mut Meter) -> Result<Re
             s.check(cx)?;
             s.edit(cx, m, edit_held)
         })?;
-        Ok(Rebuilt {
-            body: apply(body, &edit, &|c| c, m)?,
-            reads,
-        })
+        apply(body, &edit, &|c| c, m)?;
+        Ok(reads)
     });
     // Every SCCP a unit test runs is also solved by meeting each PHI's entries in full at every
     // visit, as before, and must agree.
     #[cfg(test)]
-    tests::agrees_with_the_full_meet(body, cx, &out);
+    tests::agrees_with_the_full_meet(&before, cx, (&*body, &out));
     out
 }
 

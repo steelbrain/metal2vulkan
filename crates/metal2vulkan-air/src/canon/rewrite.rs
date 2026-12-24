@@ -1,12 +1,12 @@
 //! Rebuilding a function body after a canon pass decided what survives.
 //!
-//! Every canon pass reads a verified body, records its decisions in a [`BodyEdit`], and builds a
-//! new body with [`apply`]: deleted instructions have their uses replaced (transitively) or have
-//! none that survives, dropped blocks disappear with the branch edges into them, and every PHI
-//! keeps exactly one entry per remaining predecessor edge. The old body is only borrowed; the
-//! result is a fresh arena with dense block and instruction ids in the old layout order, ready for
-//! [`Module::new`] to verify. A pass that replaces an instruction by several builds its body with
-//! [`expand`].
+//! Every canon pass reads a verified body, records its decisions in a [`BodyEdit`], and has
+//! [`apply`] make the body what they describe: deleted instructions have their uses replaced
+//! (transitively) or have none that survives, dropped blocks disappear with the branch edges into
+//! them, and every PHI keeps exactly one entry per remaining predecessor edge. Block and
+//! instruction ids are dense in the old layout order again, ready for [`Module::new`] to verify.
+//! The body is changed where it lies; [`rebuilt`] leaves the one it reads and answers a new one. A
+//! pass that replaces an instruction by several builds its body with [`expand`].
 //!
 //! [`Module::new`]: crate::ir::Module::new
 
@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, HashMap};
 use crate::budget::Meter;
 pub(super) use crate::error::invariant;
 use crate::error::Error;
-use crate::ir::{Block, BlockId, Body, ConstId, FuncId, Idx, Inst, InstId, InstKind, ModuleParts};
-use crate::ir::{Param, Type, TypeId, Value};
+use crate::ir::{Arena, Block, BlockId, Body, ConstId, FuncId, Idx, Inst, InstId, InstKind};
+use crate::ir::{ModuleParts, Param, Type, TypeId, Value};
 
 use super::sccp::is_pure;
 
@@ -207,42 +207,90 @@ pub(super) fn unread_values(
     Ok(unread)
 }
 
-/// Build the body `edit` describes. `cmap` renames constant operands (identity for most passes).
+/// Make `body` the one `edit` describes. `cmap` renames constant operands (identity for most
+/// passes). The instructions that stay are changed where they lie, so no second body is held or
+/// freed: the arenas keep their capacity, and the ledger follows what the body holds.
 pub(super) fn apply(
+    body: &mut Body,
+    edit: &BodyEdit,
+    cmap: &dyn Fn(ConstId) -> ConstId,
+    m: &mut Meter,
+) -> Result<(), Error> {
+    scoped(m, |m, held| apply_in(body, edit, cmap, m, held))
+}
+
+/// The body [`apply`] makes of `body`, which stays: another holds it, or the pass reads it again.
+pub(super) fn rebuilt(
     body: &Body,
     edit: &BodyEdit,
     cmap: &dyn Fn(ConstId) -> ConstId,
     m: &mut Meter,
 ) -> Result<Body, Error> {
-    scoped(m, |m, held| apply_in(body, edit, cmap, m, held))
+    let mut out = Body::with_capacity(body.insts.len(), body.blocks.len(), m)?;
+    for (b, block) in body.blocks.iter() {
+        let kept = edit.keep.get(b.index()).copied().unwrap_or(false);
+        out.blocks.push(*block, m)?;
+        for (i, inst) in body.block_insts(b) {
+            m.tick(1)?;
+            // One that goes leaves its slot alone: its operands are not copied.
+            let goes = !(kept || edit.moved.contains_key(&i))
+                || edit.delete.get(i.index()).copied().unwrap_or(true)
+                || edit.replace.get(i.index()).is_none_or(Option::is_some);
+            let kind = match goes {
+                true => InstKind::Unreachable,
+                false => inst.kind.clone(),
+            };
+            out.push_inst(Inst { ty: inst.ty, kind }, m)?;
+        }
+    }
+    apply(&mut out, edit, cmap, m)?;
+    Ok(out)
+}
+
+/// A copy of `body`, charged to the ledger before it is made: its arenas hold exactly its
+/// instructions and blocks, as a clone's do, and each instruction its payload.
+pub(super) fn copied(body: &Body, m: &mut Meter) -> Result<Body, Error> {
+    let slots = (body.insts.len())
+        .saturating_mul(std::mem::size_of::<Inst>())
+        .saturating_add((body.blocks.len()).saturating_mul(std::mem::size_of::<Block>()));
+    let payload = body
+        .insts
+        .values()
+        .fold(0usize, |sum, i| sum.saturating_add(i.kind.heap_bytes()));
+    m.tick(u32::try_from(body.insts.len()).unwrap_or(u32::MAX))?;
+    m.charge(slots.saturating_add(payload))?;
+    Ok(body.clone())
 }
 
 fn apply_in(
-    body: &Body,
+    body: &mut Body,
     edit: &BodyEdit,
     cmap: &dyn Fn(ConstId) -> ConstId,
     m: &mut Meter,
     held: &mut usize,
-) -> Result<Body, Error> {
+) -> Result<(), Error> {
     if edit.replace.len() != body.insts.len()
         || edit.delete.len() != body.insts.len()
         || edit.keep.len() != body.blocks.len()
     {
         return Err(invariant("body edit does not match its body"));
     }
+    let before = body.footprint();
     // New block and instruction ids, dense in the old layout order.
     let mut new_block: Vec<Option<BlockId>> = filled(m, held, body.blocks.len(), None)?;
     let mut new_inst: Vec<Option<InstId>> = filled(m, held, body.insts.len(), None)?;
-    let (mut nb, mut ni) = (0u32, 0u32);
+    m.hold::<(InstId, InstId)>(held, body.blocks.len())?;
+    let mut runs: Vec<(InstId, InstId)> = Vec::with_capacity(body.blocks.len());
+    let mut ni = 0u32;
     for (b, block) in body.blocks.iter() {
         m.tick(1)?;
         if !edit.keep.get(b.index()).copied().unwrap_or(false) {
             continue;
         }
         if let Some(slot) = new_block.get_mut(b.index()) {
-            *slot = Some(BlockId::new(nb));
-            nb += 1;
+            *slot = BlockId::from_index(runs.len());
         }
+        let start = InstId::new(ni);
         for i in placed(body, block, b, edit) {
             let deleted = edit.delete.get(i.index()).copied().unwrap_or(true);
             if !deleted && edit.replace.get(i.index()).is_some_and(Option::is_none) {
@@ -252,6 +300,7 @@ fn apply_in(
                 }
             }
         }
+        runs.push((start, InstId::new(ni)));
     }
     if new_block.first().copied().flatten() != Some(BlockId::new(0)) {
         return Err(invariant("a body edit dropped the entry block"));
@@ -279,39 +328,52 @@ fn apply_in(
         Err(invariant("instruction replacements form a cycle"))
     };
     let map_block = |b: BlockId| -> Option<BlockId> { new_block.get(b.index()).copied().flatten() };
+    let stays = |i: InstId| new_inst.get(i.index()).copied().flatten();
 
-    // The new body's size is known: room for exactly its survivors, so it holds no arena slack
-    // beside the old body.
-    let mut out = Body::with_capacity(ni as usize, nb as usize, m)?;
-    for (b, block) in body.blocks.iter() {
-        if map_block(b).is_none() {
+    for (i, inst) in (0..).map(InstId::new).zip(body.insts.values_mut()) {
+        m.tick(1)?;
+        if stays(i).is_none() {
             continue;
         }
-        let start = out.next_inst()?;
-        for i in placed(body, block, b, edit) {
-            m.tick(1)?;
-            if new_inst.get(i.index()).copied().flatten().is_none() {
-                continue;
-            }
-            let old = body
-                .insts
-                .get(i)
-                .ok_or_else(|| invariant("instruction out of range"))?;
-            let mut kind = match edit.rewrite.get(&i) {
-                Some(k) => k.clone(),
-                None => old.kind.clone(),
-            };
-            // Blocks first: a PHI entry from a dropped block goes with its block, and its value
-            // (which may be defined only in that block) is never mapped.
-            map_targets(&mut kind, &map_block)?;
-            kind.try_map_values(&map_value)?;
-            let ty = edit.retype.get(&i).copied().unwrap_or(old.ty);
-            out.push_inst(Inst { ty, kind }, m)?;
+        if let Some(kind) = edit.rewrite.get(&i) {
+            inst.kind = kind.clone();
         }
-        out.push_block(start, block.name, m)?;
+        if let Some(&ty) = edit.retype.get(&i) {
+            inst.ty = ty;
+        }
+        // Blocks first: a PHI entry from a dropped block goes with its block, and its value
+        // (which may be defined only in that block) is never mapped.
+        map_targets(&mut inst.kind, &map_block)?;
+        inst.kind.try_map_values(&map_value)?;
     }
-    fix_phis(&mut out, m, held)?;
-    Ok(out)
+    body.insts.retain(|i| stays(i).is_some());
+    if !edit.moved.is_empty() {
+        m.hold::<usize>(held, body.insts.len())?;
+        let mut to: Vec<usize> = new_inst.iter().flatten().map(|i| i.index()).collect();
+        put(&mut body.insts, &mut to);
+    }
+    body.blocks.retain(|b| map_block(b).is_some());
+    for (block, (start, end)) in body.blocks.values_mut().zip(runs) {
+        (block.start, block.end) = (start, end);
+    }
+    // The edges are the old ones where no block goes and no terminator changes.
+    let edges = |kind: &InstKind| kind.is_terminator() || matches!(kind, InstKind::Phi { .. });
+    if edit.keep.contains(&false) || edit.rewrite.values().any(edges) {
+        fix_phis(body, m, held)?;
+    }
+    let after = body.footprint();
+    m.release(before.saturating_sub(after));
+    m.charge(after.saturating_sub(before))
+}
+
+/// Put each of `insts` at its place in `to`, a permutation, which this leaves in order.
+fn put(insts: &mut Arena<InstId, Inst>, to: &mut [usize]) {
+    for at in 0..to.len() {
+        while let Some(&place) = to.get(at).filter(|&&place| place != at) {
+            insts.swap(at, place);
+            to.swap(at, place);
+        }
+    }
 }
 
 /// What an instruction of a body becomes in the body [`expand`] builds from it.
@@ -477,11 +539,13 @@ fn map_targets(
     map_block: &dyn Fn(BlockId) -> Option<BlockId>,
 ) -> Result<(), Error> {
     if let InstKind::Phi { incoming, .. } = kind {
-        let kept: Vec<(Value, BlockId)> = incoming
-            .iter()
-            .filter_map(|&(v, b)| Some((v, map_block(b)?)))
-            .collect();
-        *incoming = kept.into_boxed_slice();
+        if incoming.iter().any(|&(_, b)| map_block(b).is_none()) {
+            let kept = incoming.iter().filter(|(_, b)| map_block(*b).is_some());
+            *incoming = kept.copied().collect();
+        }
+        for (_, b) in incoming.iter_mut() {
+            *b = map_block(*b).ok_or_else(|| invariant("a PHI entry of a dropped block"))?;
+        }
     }
     kind.try_map_successors(|b| {
         map_block(b).ok_or_else(|| invariant("a branch to a dropped block"))
@@ -507,6 +571,15 @@ fn fix_phis(body: &mut Body, m: &mut Meter, held: &mut usize) -> Result<(), Erro
     }
     *held = held.saturating_add(charged);
     let mut remaining: HashMap<BlockId, u32> = HashMap::new();
+    // Whether the edge `(p, b)` still has room for an entry of the PHI at hand, which takes it.
+    let takes = |remaining: &mut HashMap<BlockId, u32>, (p, b): (BlockId, BlockId)| {
+        let left = remaining
+            .entry(p)
+            .or_insert_with(|| edges.get(&(p, b)).copied().unwrap_or(0));
+        let stays = *left > 0;
+        *left = left.saturating_sub(1);
+        stays
+    };
     for index in 0..body.blocks.len() {
         let Some((b, block)) =
             BlockId::from_index(index).and_then(|b| Some((b, *body.blocks.get(b)?)))
@@ -521,23 +594,15 @@ fn fix_phis(body: &mut Body, m: &mut Meter, held: &mut usize) -> Result<(), Erro
                 break;
             };
             m.tick(1)?;
+            // Most PHIs keep every entry, and their list with it.
+            let whole = incoming.iter().all(|&(_, p)| takes(&mut remaining, (p, b)));
             remaining.clear();
-            let kept: Vec<(Value, BlockId)> = incoming
-                .iter()
-                .copied()
-                .filter(|&(_, p)| {
-                    let left = remaining
-                        .entry(p)
-                        .or_insert_with(|| edges.get(&(p, b)).copied().unwrap_or(0));
-                    if *left == 0 {
-                        false
-                    } else {
-                        *left -= 1;
-                        true
-                    }
-                })
-                .collect();
-            *incoming = kept.into_boxed_slice();
+            if !whole {
+                *incoming = (incoming.iter().copied())
+                    .filter(|&(_, p)| takes(&mut remaining, (p, b)))
+                    .collect();
+                remaining.clear();
+            }
         }
     }
     Ok(())

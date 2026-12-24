@@ -74,7 +74,7 @@ use super::adapt;
 use super::fc;
 use super::fold::Folder;
 use super::renumber::{bodies, inst_refs, isomorphism, Bodies, Renumber, Syms};
-use super::rewrite::{filled, hold, invariant, scoped};
+use super::rewrite::{copied, filled, hold, invariant, scoped};
 use super::sccp::{self, FcState, Undefined};
 use super::static_init::{self, Unevaluable};
 use super::ConstValue;
@@ -950,7 +950,7 @@ fn specialized_copy(
                 funcs,
                 ..
             } = &mut parts;
-            let Some(body) = funcs.get(id).and_then(|f| f.body.as_ref()) else {
+            let Some(body) = funcs.get_mut(id).and_then(|f| f.body.as_mut()) else {
                 continue;
             };
             let mut cx = sccp::Context {
@@ -959,14 +959,13 @@ fn specialized_copy(
                 fcs,
                 name: diag(&f.name),
             };
-            let solved = match sccp::run(body, &mut cx, m) {
-                Ok(solved) => solved,
-                Err(e) => return refusal(e),
-            };
-            *charged += solved.body.footprint();
-            if let Some(func) = funcs.get_mut(id) {
-                func.body = Some(Arc::new(solved.body));
+            // The library's own body is shared with its decode: this one is a copy.
+            let body = Arc::make_mut(body);
+            m.charge(body.footprint())?;
+            if let Err(e) = sccp::run(body, &mut cx, m) {
+                return refusal(e);
             }
+            *charged += body.footprint();
         }
         match reach(&parts, root, imports, m, held)? {
             Ok(plan) => plan,
@@ -1569,6 +1568,11 @@ fn import(
             Some(Place::Existing(_)) => {}
             Some(Place::Into(_)) => return Err(invariant("a function placed into another")),
             _ => {
+                let body = func.body.as_deref().map(|b| copied(b, m)).transpose()?;
+                let func = Function {
+                    body: body.map(Arc::new),
+                    ..func.clone()
+                };
                 let out = r.function(func, m)?;
                 if funcs.push(out, m)? != want {
                     return Err(invariant("an imported function's id"));

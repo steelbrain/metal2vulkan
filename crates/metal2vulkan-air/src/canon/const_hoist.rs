@@ -56,7 +56,7 @@ const STEPS: usize = 64;
 /// entry's `bindings` bind, where nothing before it may write device memory, each marked
 /// speculative (the module docs).
 pub(super) fn expand(
-    body: Body,
+    mut body: Body,
     parts: &ModuleParts,
     func: FuncId,
     bindings: &[ParamBinding],
@@ -71,7 +71,7 @@ pub(super) fn expand(
         return Ok(body);
     }
     m.charge(objects.len() * std::mem::size_of::<(u32, u64)>() * 2)?;
-    let next = scoped(m, |m, held| {
+    let moved = scoped(m, |m, held| {
         let cx = Cx {
             body: &body,
             parts,
@@ -91,7 +91,7 @@ pub(super) fn expand(
         };
         let moved = cx.moves(m, held)?;
         if moved.is_empty() {
-            return Ok(None);
+            return Ok(());
         }
         let mut edit = BodyEdit::keep_all(&body, m, held)?;
         // Each moved load runs where the program did not run it.
@@ -108,16 +108,11 @@ pub(super) fn expand(
             }
         }
         edit.moved = moved;
-        apply(&body, &edit, &|c| c, m).map(Some)
+        apply(&mut body, &edit, &|c| c, m)
     });
     m.release(objects.len() * std::mem::size_of::<(u32, u64)>() * 2);
-    match next? {
-        Some(next) => {
-            body.release(m);
-            Ok(next)
-        }
-        None => Ok(body),
-    }
+    moved?;
+    Ok(body)
 }
 
 /// The parameter `b` binds and the bytes of the object it references, where it is a constant
