@@ -68,10 +68,10 @@ use crate::last_used::LastUsed;
 use crate::made::Made;
 use crate::pass::Pass;
 use crate::pipeline::{
-    access, created_through_cache, extended_slot, loaded, lower, made_through_cache,
-    number_samplers, of_the_device, passes, reads_input_attachments, reads_second_planes,
-    slot_usage, slot_value, texture_access, translating, writes_no_more, FieldValue, Numbered,
-    WordsRun,
+    access, created_through_cache, extended_slot, kept_addresses, loaded, lower,
+    made_through_cache, number_samplers, of_the_device, passes, reads_input_attachments,
+    reads_second_planes, slot_usage, slot_value, texture_access, translating, writes_no_more,
+    FieldValue, Numbered, WordsRun,
 };
 use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
@@ -85,10 +85,10 @@ use metal2vulkan::metal::{
     BindingAccess, PrimitiveTopologyClass, TessellationControlPointIndexType, TextureUsage,
 };
 use metal2vulkan::pipeline::{
-    specialize, Axis, BufferKind, CombinedSampler, LinkedFunctions, MeshPipelineDescriptor,
-    NumberedSampler, PrecisionNote, PushField, PushLoc, RenderPipeline, RenderPipelineDescriptor,
-    RenderStageInputs, RuntimeFact, SamplerRef, SlotClass, SlotInterface, SlotRef, SpecKey, Stage,
-    StageEntries, StageSource, VertexStride,
+    specialize, Axis, BufferKind, CombinedSampler, LinkedFunctions, LoweringInputs,
+    MeshPipelineDescriptor, NumberedSampler, PrecisionNote, PushField, PushLoc, RenderPipeline,
+    RenderPipelineDescriptor, RenderStageInputs, RuntimeFact, SamplerRef, SlotClass, SlotInterface,
+    SlotRef, SpecKey, Stage, StageEntries, StageSource, VertexStride,
 };
 use std::collections::BTreeMap;
 use std::ffi::CStr;
@@ -172,6 +172,9 @@ pub(crate) struct RenderInner {
     /// (`Kinds::maps`), where its own has none: made once, by the first draw that needs it or
     /// an earlier [`RenderPipelineState::finish_pipeline`], and held as long as the state.
     extended: Made<RenderPipelineState>,
+    /// What [`RenderPipelineState::kept_addresses`] answers of the vertex function and of the
+    /// fragment function, each once asked.
+    kept_addresses: [OnceLock<u32>; 2],
 }
 
 /// Who asks for a render content, and so what a lookup and a make of it count as
@@ -1911,6 +1914,7 @@ fn state_of(
             folded: Default::default(),
             taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
             extended: Made::default(),
+            kept_addresses: Default::default(),
         }),
     })
 }
@@ -4583,6 +4587,46 @@ impl RenderPipelineState {
     /// not the function's, and counts for nothing here.
     pub fn writes_unbound(&self) -> bool {
         self.inner.compiled.draws.writes_unbound
+    }
+
+    /// No Metal counterpart: the buffer slots whose address `stage`'s function may keep past a
+    /// draw, a bit a slot, as
+    /// [`ComputePipelineState::kept_addresses`](crate::ComputePipelineState::kept_addresses)
+    /// answers a kernel's, with the same cost at each stage's first call. A buffer only the vertex
+    /// descriptor's layouts fetch from (`[[stage_in]]`, a patch's control points and inputs) is
+    /// clear, as no function sees its address, and so are the draw's own buffers (indices, indirect
+    /// arguments, tessellation factors), which are in no slot. A render state's stage with no
+    /// function answers 0.
+    ///
+    /// `u32::MAX` where it is not proven: for a function the consumer compiled, where the
+    /// translator does not analyze the function, and for every stage of a mesh state, which keeps
+    /// none of its functions.
+    pub fn kept_addresses(&self, stage: Stage) -> u32 {
+        let Some(descriptor) = &self.inner.descriptor else {
+            return u32::MAX;
+        };
+        let (function, depth, table) = match stage {
+            Stage::Vertex => {
+                let depth = descriptor.max_vertex_call_stack_depth;
+                (Some(&descriptor.vertex), depth, VERTEX)
+            }
+            Stage::Fragment => {
+                let depth = descriptor.max_fragment_call_stack_depth;
+                (descriptor.fragment.as_ref(), depth, FRAGMENT)
+            }
+            _ => (None, 1, VERTEX),
+        };
+        let Some(function) = function else {
+            return 0;
+        };
+        let mut inputs = LoweringInputs::new();
+        inputs.max_call_stack_depth = (depth > 1).then_some(depth);
+        kept_addresses(
+            &self.inner.kept_addresses[table],
+            self.inner.core(),
+            (function, &inputs),
+            TranslatorCall::Render,
+        )
     }
 
     /// `imageblockSampleLength`: the bytes of one sample of the state's imageblock, its color

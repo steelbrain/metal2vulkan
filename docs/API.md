@@ -1809,6 +1809,15 @@ no grid and is unflagged, and all of its invocations run.
 lowering, what `CompiledFunction::observes_threadgroup_partition` answers for the compile under the
 same inputs (from the specialized entry `entries` holds), so a runtime lowers only the variant a
 creation needs.
+`Device::kept_buffer_addresses(&function, &inputs, &budget, &entries)` answers, lowering nothing,
+the buffer slots whose address a function of any stage may keep past its run, a bit a Metal buffer
+index: it makes a pointer into the buffer an integer, stores one into `device` or `threadgroup`
+memory, encodes one into an indirect command, or hands one to an operation that may keep it. A
+pointer it only reads and writes through, compares, or holds in its own private memory and loads
+back leaves the bit clear, and a clear bit is proven. It speaks of the buffers bound at the
+function's slots alone, not of one an argument buffer or an address reaches. It analyzes the entry's
+AIR, from what `entries` holds of it, and no compiled function holds the answer; where it returns an
+error, take every slot as kept.
 `CompiledFunction::is_image_only` (`KernelFacts::image_only`) states, from the AIR alone, a kernel
 that samples, gathers or reads a texture and loads, stores and updates atomically nothing through
 a `device` pointer (`constant` loads and texture writes allowed), which a runtime may run in

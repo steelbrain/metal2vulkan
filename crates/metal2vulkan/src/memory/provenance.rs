@@ -38,7 +38,9 @@
 use std::collections::{BTreeMap, HashMap};
 
 use crate::air::abi::{AbiHandle, AbiInt, Member, MemberKind, ParamBinding, ParamRole};
-use crate::air::intrinsics::{AirIntrinsic, HandleKind, Operand, ResultField, Signature};
+use crate::air::intrinsics::{
+    AirIntrinsic, HandleKind, LlvmIntrinsic, Operand, ResultField, Signature,
+};
 use crate::air::ir::gep::{Over, Step};
 use crate::air::ir::{
     AddrSpace, BlockId, Body, Callee, CastOp, Const, ConstExpr, ConstId, GlobalId, Inst, InstId,
@@ -577,6 +579,10 @@ pub struct RootUse {
     /// A pointer into this root becomes an integer (`ptrtoint`) or is stored as a value into
     /// memory that does not forward it.
     pub escapes: bool,
+    /// A pointer into this root is an operand of an intrinsic that is not known to do no more than
+    /// access memory through it ([`only_accesses`]), so the operation may keep the address. No
+    /// lowering reads it: it answers what a function keeps (`memory::plan::SlotPlan::kept`).
+    pub handed: bool,
     /// A pointer into this root is stored into a forwarding pointer cell: its loads read it back as
     /// the pointer's lowered representation, not through its definitions.
     pub stored: bool,
@@ -600,6 +606,7 @@ impl Default for RootUse {
             typed: true,
             merged: false,
             escapes: false,
+            handed: false,
             stored: false,
             cross_compare: false,
             dereferenced: false,
@@ -704,12 +711,15 @@ impl Marks {
     const STORED: Marks = Marks(1 | 4);
     /// Compared with a pointer that may have another root.
     const CROSS_COMPARE: Marks = Marks(8);
+    /// An operand of an operation that may keep the address.
+    const HANDED: Marks = Marks(16);
 
     fn apply(self, u: &mut RootUse) {
         u.referenced |= self.0 & 1 != 0;
         u.escapes |= self.0 & 2 != 0;
         u.stored |= self.0 & 4 != 0;
         u.cross_compare |= self.0 & 8 != 0;
+        u.handed |= self.0 & 16 != 0;
     }
 }
 
@@ -726,6 +736,30 @@ fn root_use<'u>(
         m.charge(USE_ENTRY_BYTES)?;
     }
     Ok(uses.entry(r).or_default())
+}
+
+/// Whether an intrinsic does no more with a pointer operand than read and write memory through it
+/// in the call: an atomic, a coherent, simdgroup-matrix or vector access, an asynchronous copy,
+/// a texture operation (whose pointers are the thread's), and the `llvm.mem*` forms. Any other
+/// may keep the address: the filling of an intersection function table's buffer slot does, and an
+/// intersection hands its function buffer to the functions it runs. An operation is one of these
+/// only where it is listed here.
+fn only_accesses(callee: &Callee) -> bool {
+    matches!(
+        callee,
+        Callee::Air {
+            op: AirIntrinsic::Atomic(_)
+                | AirIntrinsic::Coherent(_)
+                | AirIntrinsic::SimdMatrix(_)
+                | AirIntrinsic::AsyncCopy(_)
+                | AirIntrinsic::VectorData(_)
+                | AirIntrinsic::Texture(_),
+            ..
+        } | Callee::Llvm {
+            op: LlvmIntrinsic::Memset { .. } | LlvmIntrinsic::Memcpy { .. } | LlvmIntrinsic::Agx(_),
+            ..
+        }
+    )
 }
 
 /// The access family's refusal of the structure `cause` names.
@@ -3517,6 +3551,9 @@ impl Walk<'_, '_> {
                         .flatten()
                         .unwrap_or((Touch::ReadWrite { atomic: false }, None));
                     self.access(at, arg, touch, reach, None, m)?;
+                    if !only_accesses(&call.callee) {
+                        self.mark(arg, m, Marks::HANDED)?;
+                    }
                 }
                 _ => self.escape(arg, m)?,
             }

@@ -45,10 +45,10 @@ use crate::pipeline::artifact::{
 };
 use crate::pipeline::compile::key::{function_key, pipeline_key, queried_render_descriptor_key};
 use crate::pipeline::compile::{
-    compile_stage, compile_stage_from, dynamic_order, guarded, kernel_observes_partition,
-    linked_keys, primitive_id_varying_on, reads_primitive_id, stage_inputs, vertex_push_end,
-    widened_varyings, FragmentPass, InputsFrom, RawIndices, StageEntries, StageInputs,
-    NO_PRIMITIVE_VARYINGS, NO_WIDENED_VARYINGS,
+    compile_stage, compile_stage_from, dynamic_order, guarded, kept_buffer_addresses,
+    kernel_observes_partition, linked_keys, primitive_id_varying_on, reads_primitive_id,
+    stage_inputs, vertex_push_end, widened_varyings, FragmentPass, InputsFrom, RawIndices,
+    StageEntries, StageInputs, NO_PRIMITIVE_VARYINGS, NO_WIDENED_VARYINGS,
 };
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, ComputePipelineDescriptor, FunctionDescriptor,
@@ -332,6 +332,38 @@ impl Device {
     ) -> Result<bool, Error> {
         let mut m = Meter::new(b);
         kernel_observes_partition(f, InputsFrom::Given(inp), entries, &mut m)
+    }
+
+    /// The buffer slots whose address the function `f` may keep past its run, a bit a Metal buffer
+    /// index: `u32::MAX` where one of them has no bit. A function keeps the address of a buffer
+    /// where it turns a pointer into it into an integer, stores one as a value into device or
+    /// threadgroup memory, encodes one into an indirect command, or hands one to an operation that
+    /// may keep it (an intersection's function buffer). It keeps none it only reads and writes
+    /// through, compares, chooses among, or holds in its own private memory and loads back.
+    /// Its linked functions' code counts as its own. A clear bit is proven, for every compile of
+    /// the function under any inputs of the same call-stack depth and OpenCL mode.
+    ///
+    /// Of the buffers bound at its slots alone: one an argument buffer or an address reaches is in
+    /// no slot, and neither is one only a vertex descriptor fetches from, which no function sees.
+    /// Metal has no counterpart.
+    ///
+    /// It reads the function's AIR: it decodes, specializes and analyzes the entry under `b` as a
+    /// compile does, reading what `entries` holds of that work, and lowers nothing. No compiled
+    /// function holds the answer.
+    ///
+    /// Refused by the errors of those steps, as the compile is: a function that returns a
+    /// pointer, or passes one to a function that is not inlined, among them. A caller that needs an
+    /// answer then takes every slot as kept.
+    pub fn kept_buffer_addresses(
+        &self,
+        f: &FunctionDescriptor,
+        inp: &LoweringInputs,
+        b: &Budget,
+        entries: &StageEntries,
+    ) -> Result<u32, Error> {
+        let mut m = Meter::new(b);
+        let inputs = InputsFrom::Given(inp);
+        kept_buffer_addresses(f, self.profile(), inputs, entries, &mut m)
     }
 
     /// The key of the compute pipeline `d` (no decode).

@@ -208,6 +208,8 @@ pub(crate) struct PipelineInner {
     /// [`ComputePipelineState::finish_pipeline`], and held as long as the state. `None` for a
     /// kernel the consumer compiled.
     extended: Made<Option<Arc<Compiled>>>,
+    /// What [`ComputePipelineState::kept_addresses`] answers, once asked.
+    kept_addresses: OnceLock<u32>,
 }
 
 /// What one compute pipeline content ([`KernelKey`]) compiles to, shared by every state of it
@@ -1466,6 +1468,7 @@ impl crate::Device {
                 source,
                 taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
                 extended: Made::default(),
+                kept_addresses: OnceLock::new(),
             }),
         })
     }
@@ -1904,6 +1907,29 @@ pub(crate) fn translating<T>(
     core.counters
         .translation(host_time().saturating_sub(began), of);
     answer
+}
+
+/// The buffer slots whose address `function`, lowered under `inputs`, may keep
+/// (`Device::kept_buffer_addresses`), its time counted as `of`'s: what `asked` holds, else
+/// the translator's answer, which it holds from then on. Every slot where the function is one the
+/// consumer compiled, and where the translator refuses, which the next call asks again.
+pub(crate) fn kept_addresses(
+    asked: &OnceLock<u32>,
+    core: &Core,
+    (function, inputs): (&StageSource, &LoweringInputs),
+    of: TranslatorCall,
+) -> u32 {
+    let StageSource::Function(function) = function else {
+        return u32::MAX;
+    };
+    if let Some(&kept) = asked.get() {
+        return kept;
+    }
+    let answer = translating(core, of, |budget| {
+        (core.translator).kept_buffer_addresses(function, inputs, budget, &core.entries)
+    });
+    core.note_entries();
+    answer.map_or(u32::MAX, |kept| *asked.get_or_init(|| kept))
 }
 
 /// What a `vkCreateComputePipelines` or `vkCreateGraphicsPipelines` call of one pipeline
@@ -2925,6 +2951,42 @@ impl ComputePipelineState {
         self.inner.compiled.whole.interface.writes_unbound
     }
 
+    /// No Metal counterpart: the buffer slots whose address the kernel may keep past a dispatch, a
+    /// bit a slot (`0..31`): it turns a pointer into the buffer into an integer, stores one as a
+    /// value into device or threadgroup memory, encodes one into an indirect command, or hands one
+    /// to an operation that may keep it. A clear bit is proven for every dispatch of the state:
+    /// the kernel only reads and writes through the slot's pointer, compares it, or holds it in its
+    /// own private memory. So a consumer that moves a buffer to another address (a restore whose
+    /// driver gives an import no address back) knows which of its bound buffers no dispatch left
+    /// an address of behind. A slot the kernel does not use is clear.
+    ///
+    /// It answers for the buffers bound at the slots alone: a buffer an argument buffer, a heap or
+    /// an address reaches is in no slot ([`writes_unbound`](Self::writes_unbound) says whether one
+    /// may be written).
+    ///
+    /// `u32::MAX` where it is not proven: for a kernel the consumer compiled, of which the state
+    /// has no function to read, and where the translator does not analyze the kernel (its deadline,
+    /// or an allocation the host refused), which the next call asks again.
+    ///
+    /// The state's first call decodes, specializes and analyzes the kernel's AIR on the calling
+    /// thread, which costs about half of what compiling the kernel does; every later one answers
+    /// what it found. Any number of threads may ask at once, of one state or of several, and no
+    /// lock of the runtime is held while the AIR is read. Ask it where the caller holds no lock of
+    /// its own that a commit needs. It lowers nothing, and no kept translation holds the answer, so
+    /// a state made from one kept by an earlier build answers alike.
+    pub fn kept_addresses(&self) -> u32 {
+        let Some((descriptor, _)) = &self.inner.source else {
+            return u32::MAX;
+        };
+        let inputs = descriptor.lowering_inputs();
+        kept_addresses(
+            &self.inner.kept_addresses,
+            self.inner.core(),
+            (&descriptor.kernel, &inputs),
+            TranslatorCall::Kernel,
+        )
+    }
+
     /// No Metal counterpart: where the kernel's answers may differ from Metal's on this device,
     /// fixed per operation by the translator, for every module of the state's content lowered so
     /// far: its whole one, and each variant a dispatch, a
@@ -2984,6 +3046,7 @@ impl ComputePipelineState {
                 source: None,
                 taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
                 extended: Made::default(),
+                kept_addresses: OnceLock::new(),
             }),
         })
     }

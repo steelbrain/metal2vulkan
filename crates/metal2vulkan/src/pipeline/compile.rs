@@ -2482,6 +2482,35 @@ pub(crate) fn kernel_observes_partition(
     })
 }
 
+/// The buffer slots whose address stage `fd` may keep past its run under `inputs`, a bit a slot
+/// (`memory::plan::SlotPlan::kept`): from the memory plan of the entry its compile selects from,
+/// specialized, ordered and analyzed (what `entries` holds of it, or made there now), lowering
+/// nothing. `u32::MAX` where a kept slot has no bit.
+pub(crate) fn kept_buffer_addresses(
+    fd: &FunctionDescriptor,
+    p: &DeviceProfile,
+    inputs: InputsFrom<'_>,
+    entries: &StageEntries,
+    m: &mut Meter,
+) -> Result<u32, Error> {
+    guarded(|| {
+        let ask = StageAsk::under(fd, inputs);
+        let ordered = entries.ordered(ask, m)?;
+        let analysis = entries.analysis(ask, &ordered.spec, p, m)?;
+        Ok(kept_slots(&analysis.memory))
+    })
+}
+
+/// The slots of `memory` whose address the function may keep, a bit a slot; every bit where one of
+/// them has none.
+fn kept_slots(memory: &crate::memory::plan::MemoryPlan) -> u32 {
+    (memory.slots.iter())
+        .filter(|slot| slot.kept)
+        .fold(0, |mask, slot| {
+            mask | 1u32.checked_shl(slot.slot.index).unwrap_or(u32::MAX)
+        })
+}
+
 /// The color attachments the specialized entry `spec` writes, a fragment function's outputs of
 /// either dual-source index; none for any other stage.
 fn colors_written(spec: &air::Entry) -> impl Iterator<Item = u32> + '_ {

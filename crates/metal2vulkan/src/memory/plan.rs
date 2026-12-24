@@ -87,6 +87,14 @@ pub struct SlotPlan {
     pub window: Option<Window>,
     /// The slot's guest base address is observed.
     pub guest_base: bool,
+    /// The function may keep the slot's address past its run: a pointer into the slot, or into the
+    /// buffer table it is an element of, becomes an integer, is stored into memory that is not
+    /// followed or is an atomic's value, or goes to an operation that records it or may
+    /// ([`RootUse::escapes`], [`RootUse::handed`]). A pointer the function only accesses memory
+    /// through, compares, or holds in a private cell and loads back is not kept; where one that may
+    /// be any of several is kept, each of them is. No lowering reads it, and no artifact holds it
+    /// (`Device::kept_buffer_addresses`).
+    pub kept: bool,
 }
 
 /// An object in an arena.
@@ -1040,6 +1048,10 @@ impl Planner<'_> {
             if !matches!(arg.space, AddrSpace::Device | AddrSpace::Constant) {
                 return Err(invariant("a buffer role outside device and constant space"));
             }
+            // The parameter's own use: a buffer table's for each of its elements, whose pointers
+            // a table that leaves the function takes along.
+            let table = u;
+            let keeps = |u: &RootUse| u.escapes || u.handed;
             let slot = |index, element, u: &RootUse, size| SlotPlan {
                 slot: SlotRef {
                     stage,
@@ -1058,6 +1070,7 @@ impl Planner<'_> {
                 atomic: u.atomic,
                 window: escaped_window(window::window(u.extent, size, dynamic), u),
                 guest_base: u.escapes || u.cross_compare,
+                kept: keeps(u) || keeps(&table),
             };
             if self.prov.abi.buffer_table(b.param).is_some() {
                 // A buffer table: one slot per element an access reaches. The table itself is only

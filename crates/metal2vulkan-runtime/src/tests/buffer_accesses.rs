@@ -18,6 +18,12 @@
 //! The states' bitmasks of buffer slots are the same facts, a bit a slot: a compute state's
 //! `(used, writable)`, and a render state's `(vertex, fragment)`, used and writable, whose
 //! `colored_vertex` reads slots 0 and 1 beside a fragment function of no buffer.
+//!
+//! A state also answers the slots whose address a function of it may keep, a bit a slot
+//! (`kept_addresses`): `ob1_device_address`'s slot 1, whose address it writes out as an integer,
+//! and the slot whose address a vertex and a fragment function store; no slot a function only
+//! reads and writes through, and none only a vertex descriptor fetches from; and every slot where
+//! the state has no function to read.
 
 use crate::hazard::Access;
 use crate::pipeline::writes_no_more;
@@ -61,9 +67,10 @@ mod on_device {
     };
     use metal2vulkan::metal::{VertexFormat, VertexStepFunction};
     use metal2vulkan::pipeline::{
-        TessellationDescriptor, VertexAttributeDescriptor, VertexBufferLayoutDescriptor,
-        VertexDescriptor,
+        LoweringInputs, TessellationDescriptor, VertexAttributeDescriptor,
+        VertexBufferLayoutDescriptor, VertexDescriptor,
     };
+    use metal2vulkan::Budget;
     use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble_text};
 
     const READ: BindingAccess = BindingAccess::ReadOnly;
@@ -313,6 +320,130 @@ mod on_device {
             let past = state(name, &device, &past);
             answers(name, &past, &[(0, READ), (1, READ)], &[(0, READ)]);
             assert!(past.writes_unbound(), "{name}: an address written");
+        });
+    }
+
+    /// The library of the fixture `stem`, the one `from` of its text replaced with `to`.
+    fn edited(stem: &str, from: &str, to: &str) -> Library {
+        let path = engine_dir().join(format!("{stem}.ll"));
+        let text = std::fs::read_to_string(&path).expect("the fixture");
+        assert_eq!(text.matches(from).count(), 1, "{stem}: one place");
+        Library::from_air(&llvm_assemble_text(&text.replace(from, to))).expect("the library")
+    }
+
+    /// The slots whose address each kernel may keep, asked twice: none of one that only reads and
+    /// writes through its slots, or stores an address it loaded; the slot of one that writes its
+    /// address out; and every slot of a kernel the consumer compiled.
+    #[test]
+    fn every_device_answers_the_slots_whose_address_a_kernel_keeps() {
+        let workloads = library(&fixtures_dir().join("harness/workloads.ll"));
+        let address = fixture("ob1_device_address");
+        let kernels = [
+            (&workloads, "scale_offset", 0),
+            (&workloads, "lcg_step", 0),
+            (&fixture("ob2_loaded_pointer"), "ob2_loaded_pointer", 0),
+            (&address, "ob1_device_address", 0b010),
+        ];
+        each_device(|name, _, device| {
+            for (library, kernel, want) in kernels {
+                let state = kernel_state(&device, library, kernel);
+                for asked in ["first", "again"] {
+                    let kept = state.kept_addresses();
+                    assert_eq!(kept, want, "{name}: {kernel}: {asked}: {kept:#b}");
+                }
+            }
+            let function = FunctionDescriptor::new(workloads.function("lcg_step").expect("it"));
+            let compiled = (device.translator())
+                .compile_function(&function, &LoweringInputs::new(), &Budget::standard())
+                .unwrap_or_else(|error| panic!("{name}: compiled: {error}"));
+            let descriptor = ComputePipelineDescriptor::new(StageSource::Compiled(compiled));
+            let state = ok(
+                name,
+                device.new_compute_pipeline_state(&descriptor, no_constexpr_samplers),
+            );
+            assert_eq!(state.kept_addresses(), u32::MAX, "{name}: compiled");
+        });
+    }
+
+    /// The slots whose address each stage's function of a render state may keep: none of two that
+    /// only read; the slot whose address a vertex function stores, beside a slot only its vertex
+    /// descriptor fetches from; and the slot whose address a fragment function stores. Another
+    /// stage keeps none, a function the consumer compiled every slot, and a mesh state answers
+    /// every slot for each.
+    #[test]
+    fn every_device_answers_the_slots_whose_address_a_draw_s_functions_keep() {
+        let color = PixelFormat::RGBA8Unorm;
+        let (examples, ids) = (examples(), fixture("primitive_ids"));
+        let points = edited(
+            "ob3_vertex_input",
+            "store i32 %0, ptr addrspace(1) %5, align 4",
+            "store ptr addrspace(1) %5, ptr addrspace(1) %1, align 8",
+        );
+        let mut vertex = render(stage(&points, "ob3_vertex_input"), None);
+        vertex.vertex_descriptor = Some(fetches(
+            &[(0, VertexFormat::UInt, 0, 0)],
+            &[(4, VertexStepFunction::PerVertex)],
+        ));
+        let tally = edited(
+            "resident_draws",
+            "  %5 = tail call i32 @air.atomic.global.add.u.i32(ptr addrspace(1) captures(none) %4, i32 1, i32 0, i32 2, i1 true) #7\n  ret <4 x half>",
+            "  store ptr addrspace(2) %0, ptr addrspace(1) %4, align 8\n  ret <4 x half>",
+        );
+        let cases = [
+            (
+                "read alone",
+                descriptor(&examples, "colored_fragment", color),
+                (0, 0),
+            ),
+            ("a vertex function's", vertex, (0b10, 0)),
+            (
+                "a fragment function's",
+                render(
+                    stage(&ids, "pi_counts"),
+                    Some((stage(&tally, "rd_tally_fragment"), color)),
+                ),
+                (0, 0b1),
+            ),
+        ];
+        let barrier = fixture("mesh_barrier");
+        let mut mesh = MeshPipelineDescriptor::new(stage(&barrier, "mesh_barrier_writer"));
+        mesh.fragment = Some(stage(&barrier, "mesh_barrier_fragment"));
+        mesh.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+        each_device(|name, _, device| {
+            for (what, descriptor, want) in &cases {
+                let state = state(name, &device, descriptor);
+                for asked in ["first", "again"] {
+                    let kept = (
+                        state.kept_addresses(Stage::Vertex),
+                        state.kept_addresses(Stage::Fragment),
+                    );
+                    assert_eq!(kept, *want, "{name}: {what}: {asked}");
+                }
+                assert_eq!(state.kept_addresses(Stage::Mesh), 0, "{name}: {what}");
+            }
+            let mut d = descriptor(&examples, "colored_fragment", color);
+            let StageSource::Function(function) = &d.vertex else {
+                unreachable!("a Function descriptor");
+            };
+            let compiled = (device.translator())
+                .compile_function(function, &LoweringInputs::new(), &Budget::standard())
+                .unwrap_or_else(|error| panic!("{name}: compiled: {error}"));
+            d.vertex = StageSource::Compiled(compiled);
+            let kept = state(name, &device, &d).kept_addresses(Stage::Vertex);
+            assert_eq!(kept, u32::MAX, "{name}: a compiled vertex function");
+            if !(device.extensions().iter())
+                .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME)
+            {
+                skipped(name, "no mesh set");
+                return;
+            }
+            let state = ok(
+                name,
+                device.new_mesh_render_pipeline_state(&mesh, no_constexpr_samplers),
+            );
+            for stage in [Stage::Object, Stage::Mesh, Stage::Fragment, Stage::Vertex] {
+                assert_eq!(state.kept_addresses(stage), u32::MAX, "{name}: {stage:?}");
+            }
         });
     }
 

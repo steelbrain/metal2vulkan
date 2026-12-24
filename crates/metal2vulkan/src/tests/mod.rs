@@ -104,6 +104,7 @@ mod engine_indirect_commands;
 mod engine_inline_asm;
 mod engine_integer_median3;
 mod engine_interpolate_flow;
+mod engine_kept_addresses;
 mod engine_kernel_lod;
 mod engine_kernel_stage_in;
 mod engine_layoutless_handles;

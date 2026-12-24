@@ -6518,6 +6518,18 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   the same fact. A resource no slot answers as written is not written by a state that answers
   false. Metal has no counterpart: the program declares such resources with `useResource:usage:`
   and `useHeap:`.
+- `ComputePipelineState::kept_addresses` answers the buffer slots whose address the kernel may
+  keep past a dispatch, a bit a slot: it makes a pointer into the buffer an integer, stores one into
+  `device` or `threadgroup` memory, encodes one into an indirect command, or hands one to an
+  operation that may keep it. A clear bit is proven for every dispatch of the state, so a consumer
+  that moves a buffer to another address knows that no dispatch which bound it at that slot left an
+  address of it behind. It speaks of the bound slots alone, not of a buffer an argument buffer, a
+  heap or an address reaches. Every bit is set where that is not proven: for a kernel the consumer
+  compiled, and where the translator does not analyze the kernel. The state's first call decodes and
+  analyzes the kernel's AIR on the calling thread, which costs about half of what compiling the
+  kernel does, and later calls answer at once. Any number of threads may ask at once, and no lock of
+  the runtime is held while the AIR is read; ask it where you hold no lock that your own commits
+  need. Metal has no counterpart.
 - A state answers Metal's `staticThreadgroupMemoryLength`
   (`ComputePipelineState::static_threadgroup_memory_length`), rounded up to 16 bytes as Metal
   reports it, without the threadgroup memory the runtime adds beside it, and `threadExecutionWidth`
@@ -7507,6 +7519,11 @@ cache is answered compile-required on both.
   write memory through something other than its bound slots, as a compute state's
   `writes_unbound` answers of its kernel. An attachment's write is its pass's, not the function's.
   These answers hold for every draw, whichever content of the state it takes.
+- `RenderPipelineState::kept_addresses(stage)` answers the buffer slots whose address the stage's
+  function may keep past a draw, as a compute state's `kept_addresses` answers a kernel's, each
+  stage analyzed at its first call. A buffer only the vertex descriptor's layouts fetch from is
+  clear, as no function sees its address. A mesh state keeps none of its functions and answers
+  every slot for every stage.
 - `RenderPipelineState::imageblock_sample_length` answers Metal's `imageblockSampleLength`: the
   color attachments' texels as Metal packs them, each set format's in index order at its
   component's alignment, depth and stencil excluded (measured on an M3 Max and an M4:
