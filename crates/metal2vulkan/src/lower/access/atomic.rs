@@ -127,7 +127,7 @@ use crate::spirv::ir::{
     AtomicOp, BinOp, ConvOp, GlslOp, MemAccess, MemoryOrder, Scope, Semantics, Type as SType, UnOp,
 };
 
-use super::emit::{prepare_atomic, Mem, Prepared, ViewMem};
+use super::emit::{fat_part, prepare_atomic, Mem, Prepared, ViewMem};
 use super::extent;
 use super::local::{self, LocalAccess, LocalPtr};
 use super::{refuse, static_roots, AccessPlan, BufferReach, Target};
@@ -1276,7 +1276,7 @@ pub fn emit(
         }
         AtomicMem::Buffer { ptr, targets, .. } => {
             let fat = cx.operand(fb, *ptr)?;
-            let m = fb.composite_extract(fat, &[1])?;
+            let m = fat_part(fb, fat, 1)?;
             let mut prepared = Vec::with_capacity(targets.len());
             for t in targets {
                 let prep = prepare_atomic(cx, fb, t, m, bytes)?;
@@ -1290,7 +1290,7 @@ pub fn emit(
                 [] => o.yields().then(|| fb.scalar_value(word, 0)).transpose()?,
                 [(_, one)] => on_target(fb, *one, o)?,
                 many => {
-                    let root = fb.composite_extract(fat, &[0])?;
+                    let root = fat_part(fb, fat, 0)?;
                     let mut cases: Vec<(Vec<u32>, ArmFn<'_, ()>)> = Vec::with_capacity(many.len());
                     for (r, prep) in many.iter().copied() {
                         let arm: ArmFn<'_, ()> = Box::new(move |fb, _| {

@@ -1149,14 +1149,5 @@ pub(super) fn emit_word(
     fb: &mut FunctionBuilder<'_>,
     s: &Source,
 ) -> BResult<SValue> {
-    let word = match s {
-        // The offset is extracted of a constant pointer too, where `emit_source` reads its part.
-        Source::Static(a) => {
-            let p = cx.operand(fb, a.ptr)?;
-            let m = fb.composite_extract(p, &[1])?;
-            super::emit::access_at(cx, fb, a, p, m, None)?
-        }
-        Source::Wide(_) | Source::Arena(_) => emit_source(cx, fb, s, None)?,
-    };
-    word.ok_or_else(|| cx.fail("a loaded word without a value"))
+    emit_source(cx, fb, s, None)?.ok_or_else(|| cx.fail("a loaded word without a value"))
 }

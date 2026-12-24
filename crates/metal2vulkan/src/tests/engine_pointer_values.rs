@@ -26,7 +26,7 @@ use crate::pipeline::testing::{
     meter, profile, typed_module_with, HEADER,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
-use crate::spirv::ir::{Inst, StorageClass, Type, TypedModule};
+use crate::spirv::ir::{Inst, StorageClass, Type, TypedModule, ValueOrigin};
 
 use super::engine_word_phases::{bounds_word, slot_word};
 use super::identity_harness::with_constants;
@@ -1020,6 +1020,30 @@ fn volatiles(m: &TypedModule) -> (ByClass, ByClass) {
         }
     }
     (loads.into_iter().collect(), stores.into_iter().collect())
+}
+
+/// A pointer known at translation is read by its own two words wherever an access takes it: no
+/// module extracts a part of a constant, in a plain load, in a loaded pointer's or in an atomic.
+#[test]
+fn no_part_of_a_constant_pointer_is_extracted() {
+    let body = "  %at = getelementptr inbounds i8, ptr addrspace(1) %b0, i64 8
+  %held = load ptr addrspace(1), ptr addrspace(1) %at, align 8
+  %v = load i32, ptr addrspace(1) %held, align 4
+  %sum = getelementptr inbounds i8, ptr addrspace(1) %b1, i64 12
+  %old = tail call i32 @air.atomic.global.add.u.i32(ptr addrspace(1) %sum, i32 %v, i32 0, i32 2, i1 true)
+  store i32 %old, ptr addrspace(1) %b1, align 4
+";
+    let add = "declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i1)\n";
+    let bc = assemble(&kernel("parts", 2, body, add));
+    for (what, p) in profiles() {
+        let (_, m) = checked(&bc, "parts", &p, &what);
+        for n in m.blocks().iter().flat_map(|b| &b.insts) {
+            if let Inst::CompositeExtract { composite, .. } = &n.inst {
+                let origin = m.value(*composite).expect("a composite").origin;
+                assert!(!matches!(origin, ValueOrigin::Const(_)), "{what}: {n:?}");
+            }
+        }
+    }
 }
 
 /// The null root is a device or constant pointer's. A threadgroup or private pointer merged with
