@@ -88,13 +88,12 @@
 //! same later-command-buffer and CPU answers, so our run still has to drop the write to match
 //! either one.
 //!
-//! **These four recordings in fact came out deterministic**, one outcome over eight runs each, with
-//! the same-command-buffer site holding the written bytes: the suite's own program differs from the
-//! probe's in enough ways (it copies four kilobytes where the probe copies sixty-four, and it makes
-//! its library and pipeline first) that the cold reading did not reproduce here. That is the reason
-//! to leave `RUNS` at eight rather than to drop it to one: the answer is known to move, so a
-//! recording of one run would hold every later run to whichever side of it that run happened to
-//! see.
+//! **The four committed recordings hold one outcome each**, eight runs with the written bytes at
+//! the same-command-buffer site. `host-page-writes-visibility-read-only` recorded as the only case
+//! of its process holds more than one, and that is no change of Metal's answer: the first run reads
+//! the pages back without the write, as above. That is the reason to leave `RUNS` at eight rather
+//! than to drop it to one: a recording of one run would hold every later run to whichever side of
+//! it that run happened to see.
 //!
 //! # The window is wider than the write, because the bytes that did not move are the answer
 //!
