@@ -254,6 +254,12 @@ the recording's message contains them. An unexercised leg documents nothing. So 
 explanation in the report, never a pass, and it cannot be made at all unless the validated leg
 really ran.
 
+**A case that faults the GPU ends the command.** The first command buffer of the native side that
+ends in a timeout, a page fault, a revoked queue or another fault of the GPU stops the process,
+which names the case and exits 86 (`src/gpu_fault.rs`): no second run of the case, no other leg of
+it and no case after it, so one mistake hangs the oracle's GPU once at most. An error a case asks
+for, such as a copy of a memoryless texture, is recorded as before.
+
 `record` takes the validated leg in a **child process** of the command, under `MTL_DEBUG_LAYER=1`
 with `MTL_DEBUG_LAYER_ERROR_MODE=nslog`. Two reasons, both measured rather than assumed:
 

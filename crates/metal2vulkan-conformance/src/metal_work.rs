@@ -1142,7 +1142,7 @@ impl Run<'_> {
         command_buffer.commit();
         // Metal's own wait, as the probes these cases came from used. A case here encodes copies
         // alone, so there is nothing for the GPU to spin on.
-        command_buffer.waitUntilCompleted();
+        crate::metal_side::completed(&command_buffer);
         self.statuses
             .push(crate::metal_side::status_word(command_buffer.status()).to_owned());
         self.errors.push(

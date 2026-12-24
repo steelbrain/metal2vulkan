@@ -1200,7 +1200,7 @@ impl MetalSide {
         }
         blit.endEncoding();
         command_buffer.commit();
-        command_buffer.waitUntilCompleted();
+        completed(&command_buffer);
         let mut bytes = vec![0u8; length];
         // SAFETY: the buffer is shared storage of at least `length` bytes and the copy into it has
         // completed.
@@ -2644,7 +2644,7 @@ impl Side for MetalSide {
             }
         };
         command_buffer.commit();
-        command_buffer.waitUntilCompleted();
+        completed(&command_buffer);
         let status = Value::unit_variant(status_word(command_buffer.status()));
         // SAFETY: the buffer is `threads * 4` bytes of shared storage the host reaches, and the
         // wait above returned before they are read.
@@ -4140,7 +4140,7 @@ impl Side for MetalSide {
                     format!("command buffer {}", command_buffer.0),
                 )
             })?;
-        command_buffer.waitUntilCompleted();
+        completed(&command_buffer);
         Ok(Value::unit_variant(status_word(command_buffer.status())))
     }
 
@@ -4460,7 +4460,7 @@ impl Side for MetalSide {
         }
         encoder.endEncoding();
         command_buffer.commit();
-        command_buffer.waitUntilCompleted();
+        completed(&command_buffer);
         // Metal's calls answer nothing, so no step of this side can refuse: one `None` per
         // resident resource, one for the execution and one for the commit, as the runtime side
         // answers them.
@@ -4553,7 +4553,7 @@ impl Side for MetalSide {
         }
         encoder.endEncoding();
         command_buffer.commit();
-        command_buffer.waitUntilCompleted();
+        completed(&command_buffer);
         let status = Value::unit_variant(status_word(command_buffer.status()));
         keep(&mut self.command_buffers, command_buffer);
         let bytes = self.blit_out(&target, fill.size, fill.row_pitch)?;
@@ -4931,7 +4931,7 @@ impl Side for MetalSide {
         }
         encoder.endEncoding();
         command_buffer.commit();
-        command_buffer.waitUntilCompleted();
+        completed(&command_buffer);
         let status = Value::unit_variant(status_word(command_buffer.status()));
         keep(&mut self.command_buffers, command_buffer);
         let bytes = self.blit_out(&target, run.size, run.row_pitch)?;
@@ -5490,7 +5490,7 @@ impl Side for MetalSide {
         }
         encoder.endEncoding();
         command_buffer.commit();
-        command_buffer.waitUntilCompleted();
+        completed(&command_buffer);
         let error = command_buffer
             .error()
             .map(|error| Value::unit_variant(format!("code {}", error.code())));
@@ -5985,7 +5985,7 @@ impl Side for MetalSide {
                 let command_buffer = command_buffer_of(&self.queue)?;
                 command_buffer.encodeSignalEvent_value(as_event, value);
                 command_buffer.commit();
-                command_buffer.waitUntilCompleted();
+                completed(&command_buffer);
                 Ok(event.signaledValue())
             })
         };
@@ -6712,7 +6712,7 @@ impl Side for MetalSide {
             };
             let updater_at_the_end = settled(&updater_done, &updater);
             for ahead in &busy {
-                ahead.waitUntilCompleted();
+                completed(ahead);
             }
             // SAFETY: Y's `BYTES` bytes of shared memory, read once the waiter completed.
             let copied = unsafe {
@@ -7866,7 +7866,7 @@ impl Side for MetalSide {
                     let status = match state.command_buffer.take() {
                         Some(buffer) => {
                             buffer.commit();
-                            buffer.waitUntilCompleted();
+                            completed(&buffer);
                             Value::unit_variant(status_word(buffer.status()))
                         }
                         None => Value::Absent,
@@ -7930,7 +7930,7 @@ impl Side for MetalSide {
         encoder.fillBuffer_range_value(&target, NSRange::new(0, TIMED_BYTES), 0xa5);
         encoder.endEncoding();
         held.commit();
-        held.waitUntilCompleted();
+        completed(&held);
         let status = Value::unit_variant(status_word(held.status()));
         let kernel_after = [held.kernelStartTime(), held.kernelEndTime()];
         let gpu_after = [held.GPUStartTime(), held.GPUEndTime()];
@@ -7946,7 +7946,7 @@ impl Side for MetalSide {
             encoder.endEncoding();
         }
         state_buffer.commit();
-        state_buffer.waitUntilCompleted();
+        completed(&state_buffer);
         let state_encoder_status = Value::unit_variant(status_word(state_buffer.status()));
         Ok(CommandBufferFacts::new(
             device_is_the_queues,
@@ -8009,7 +8009,7 @@ impl Side for MetalSide {
             let kernel_before = [alone.kernelStartTime(), alone.kernelEndTime()];
             let gpu_before = [alone.GPUStartTime(), alone.GPUEndTime()];
             alone.commit();
-            alone.waitUntilCompleted();
+            completed(&alone);
             let after_the_wait = Status::read(status_word(alone.status()));
             let statuses = [
                 settled(&in_scheduled),
@@ -8058,10 +8058,10 @@ impl Side for MetalSide {
             }
             fill.commit();
             empty.commit();
-            empty.waitUntilCompleted();
+            completed(&empty);
             let after_the_wait = Status::read(status_word(empty.status()));
             let fills_status = settled(&fill_read);
-            fill.waitUntilCompleted();
+            completed(&fill);
             let handler_order = order.lock().map(|order| order.clone()).unwrap_or_default();
             let behind = Behind::new(
                 handler_order,
@@ -8854,7 +8854,7 @@ impl MetalSide {
         refused: Vec<Option<Failure>>,
     ) -> PassOutcome {
         command_buffer.commit();
-        command_buffer.waitUntilCompleted();
+        completed(&command_buffer);
         let error = command_buffer
             .error()
             .map(|error| Value::unit_variant(format!("code {}", error.code())));
@@ -11610,7 +11610,26 @@ fn settled(
     {
         crate::event_orders::Status::NeverSettled
     } else {
+        stop_on_a_fault(command_buffer);
         crate::event_orders::Status::read(status_word(command_buffer.status()))
+    }
+}
+
+/// Wait for `command_buffer` to complete, and stop the process where the GPU faulted under it
+/// ([`crate::gpu_fault`]): every wait of the native side is this one or [`settled`].
+pub(crate) fn completed(command_buffer: &ProtocolObject<dyn MTLCommandBuffer>) {
+    command_buffer.waitUntilCompleted();
+    stop_on_a_fault(command_buffer);
+}
+
+/// Stop the process where `command_buffer`, which has completed, ended with a fault of the GPU.
+fn stop_on_a_fault(command_buffer: &ProtocolObject<dyn MTLCommandBuffer>) {
+    if let Some(error) = command_buffer.error() {
+        crate::gpu_fault::check(
+            &error.domain().to_string(),
+            error.code() as i64,
+            &error.to_string(),
+        );
     }
 }
 

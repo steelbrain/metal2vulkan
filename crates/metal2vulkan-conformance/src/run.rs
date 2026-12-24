@@ -147,7 +147,8 @@ pub fn replay_rt_on_under(
 ///
 /// A case record mode must not run on Metal is refused there before anything is encoded; a case
 /// whose answer is carried writes what its own measurement states. So one command fills a whole
-/// selection's recordings without walking into a case whose Metal leg is not safe.
+/// selection's recordings without walking into a case whose Metal leg is not safe. One that faults
+/// the GPU all the same ends the whole command there ([`crate::gpu_fault`]).
 #[cfg(target_os = "macos")]
 pub fn record_all(cases: &[Box<dyn Case>]) -> Vec<(String, Result<std::path::PathBuf, String>)> {
     cases
@@ -168,6 +169,7 @@ pub fn record_all(cases: &[Box<dyn Case>]) -> Vec<(String, Result<std::path::Pat
 #[cfg(target_os = "macos")]
 fn record_one(case: &dyn Case) -> Result<std::path::PathBuf, String> {
     use crate::recording::Validated;
+    crate::gpu_fault::starts(case.name());
     let answer = match case.metal_source() {
         crate::case::MetalSource::Run => {
             let validated = crate::validated::take(case).map_err(|error| error.to_string())?;
@@ -213,6 +215,7 @@ fn record_one(case: &dyn Case) -> Result<std::path::PathBuf, String> {
 #[cfg(target_os = "macos")]
 pub fn validated_leg(case: &dyn Case) -> Result<(), String> {
     use crate::transcript::Sites;
+    crate::gpu_fault::starts(case.name());
     let inputs = case.inputs()?;
     let mut side = crate::validated::Announcing::new(crate::metal_side::MetalSide::new()?);
     let mut sites = Sites::new();

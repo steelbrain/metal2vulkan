@@ -136,6 +136,10 @@ pub fn take(case: &dyn crate::case::Case) -> Result<Validated, LegError> {
         .output()
         .map_err(|error| LegError::NotStarted(format!("{}: {error}", program.display())))?;
     let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    // The child faulted the GPU, so the plain leg would again.
+    if output.status.code() == Some(crate::gpu_fault::STOPPED) {
+        crate::gpu_fault::stop(&format!("under the validation layer:\n{said}"));
+    }
     match read(&said) {
         Some(validated) => Ok(validated),
         None if output.status.success() => Ok(Validated::Ran),
