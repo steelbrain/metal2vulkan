@@ -915,7 +915,7 @@ impl FnDecoder {
                 }
                 r.end(s)?;
                 let tid = u32::try_from(to_raw).map_err(|_| bad())?;
-                self.push(s, cx, code, (to, tid), InstKind::Cast { op, v }, m)
+                self.push(s, cx, code, (to, tid), InstKind::cast(op, v), m)
             }
             FUNC_UNOP => {
                 let (v, ty, tid) = self.pair_id(s, cx, &mut r, m)?;
@@ -1003,7 +1003,7 @@ impl FnDecoder {
                     if flags.is_some_and(|f| f & !1 != 0) {
                         return Err(bad());
                     }
-                    InstKind::ICmp { pred, a, b }
+                    InstKind::icmp(pred, a, b)
                 };
                 // An `i1` or a vector of them: nothing contained to read back (`TypeIds`).
                 self.push(s, cx, code, (res, NO_TYPE_ID), kind, m)
@@ -1138,7 +1138,7 @@ impl FnDecoder {
                 // `getVirtualTypeID(AI->getType(), TyID)`.
                 let ty_id = u32::try_from(ty_raw).map_err(|_| bad())?;
                 let tid = cx.type_ids.id(cx.bc_types, ptr, &[ty_id], m)?;
-                let kind = InstKind::Alloca { ty, count, align };
+                let kind = InstKind::alloca(ty, count, align);
                 self.push(s, cx, code, (ptr, tid), kind, m)
             }
             FUNC_LOAD | FUNC_LOADATOMIC => {

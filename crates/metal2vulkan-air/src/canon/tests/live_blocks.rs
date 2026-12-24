@@ -66,7 +66,7 @@ impl Source<'_> {
                 0 => s.int(f),
                 _ => s.pick(pool),
             };
-            f.push(s.types.i1, InstKind::ICmp { pred, a, b })
+            f.push(s.types.i1, InstKind::icmp(pred, a, b))
         };
         let c = compare(self, f);
         match self.below(4) {

@@ -556,14 +556,8 @@ fn rewrite(
                             }
                             other => other,
                         };
-                        edit.rewrite.insert(
-                            i,
-                            InstKind::ICmp {
-                                pred: IntPredicate::Ne,
-                                a,
-                                b: null,
-                            },
-                        );
+                        edit.rewrite
+                            .insert(i, InstKind::icmp(IntPredicate::Ne, a, null));
                     }
                     (Space::One(s), _) => {
                         edit.replace(i, Value::Const(boolean(parts, s == q.space, m)?));

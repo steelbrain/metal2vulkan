@@ -52,14 +52,7 @@ fn discard(f: &mut FunctionBuilder<'_>, t: &Types) {
 
 /// `a == b`, as an `i1`.
 fn eq(f: &mut FunctionBuilder<'_>, t: &Types, a: Value, b: Value) -> Value {
-    f.push(
-        t.i1,
-        InstKind::ICmp {
-            pred: IntPredicate::Eq,
-            a,
-            b,
-        },
-    )
+    f.push(t.i1, InstKind::icmp(IntPredicate::Eq, a, b))
 }
 
 /// `if (c) discard_fragment();` from the current block, then `join` current.

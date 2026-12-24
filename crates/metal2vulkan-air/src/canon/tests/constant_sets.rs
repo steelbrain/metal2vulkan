@@ -47,21 +47,9 @@ fn bit_test(mask: u64) -> Result<Entry, Error> {
             fmf: FastMath::NONE,
         },
     );
-    let wide = f.push(
-        i64t,
-        InstKind::Cast {
-            op: CastOp::ZExt,
-            v: unit,
-        },
-    );
+    let wide = f.push(i64t, InstKind::cast(CastOp::ZExt, unit));
     let bits = f.bin(BinOp::LShr, mask, wide);
-    let bit = f.push(
-        i1,
-        InstKind::Cast {
-            op: CastOp::Trunc,
-            v: bits,
-        },
-    );
+    let bit = f.push(i1, InstKind::cast(CastOp::Trunc, bits));
     f.cond_br(bit, set, clear);
     for (b, v) in [(set, one), (clear, two)] {
         f.switch_to(b);

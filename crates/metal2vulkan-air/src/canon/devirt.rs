@@ -2033,13 +2033,13 @@ fn emit(
                     .map(|w| w.ty)
                     .ok_or_else(|| invariant("a word out of range"))?;
                 let v = Value::Inst(p.value);
-                let cast = InstKind::Cast {
-                    op: CastOp::IntToPtr,
-                    v: match p.table {
+                let cast = InstKind::cast(
+                    CastOp::IntToPtr,
+                    match p.table {
                         true => e.id(parts, v)?,
                         false => e.word(parts, v)?,
                     },
-                };
+                );
                 let pointer = e.out.push(ty, cast, m)?;
                 e.given.push((p.value, pointer));
             }
@@ -2066,7 +2066,7 @@ fn emit(
                         return Err(invariant("a pointer word that is no cast"));
                     };
                     let v = e.map(v)?;
-                    e.out.push(inst.ty, InstKind::Cast { op, v }, m)?
+                    e.out.push(inst.ty, InstKind::cast(op, v), m)?
                 }
                 Some(Plan::Size(TableRef::Id(table))) => {
                     let id = e.id(parts, table)?;
@@ -2075,11 +2075,7 @@ fn emit(
                 Some(Plan::IsNull(TableRef::Id(table))) => {
                     let id = e.id(parts, table)?;
                     let w = e.table_word(id, Value::Const(e.words.zero), m)?;
-                    let cmp = InstKind::ICmp {
-                        pred: IntPredicate::Eq,
-                        a: w,
-                        b: Value::Const(e.words.zero),
-                    };
+                    let cmp = InstKind::icmp(IntPredicate::Eq, w, Value::Const(e.words.zero));
                     e.out.push(inst.ty, cmp, m)?
                 }
                 Some(Plan::Lookup {
@@ -2116,10 +2112,7 @@ fn emit(
                     };
                     let kind = InstKind::load(e.plain(ptr)?, align);
                     let wide = e.out.push(e.words.i64t, kind, m)?;
-                    let cast = InstKind::Cast {
-                        op: CastOp::Trunc,
-                        v: wide,
-                    };
+                    let cast = InstKind::cast(CastOp::Trunc, wide);
                     e.out.push(e.words.i32t, cast, m)?
                 }
                 Some(Plan::FromInt(op)) => {
@@ -2127,7 +2120,7 @@ fn emit(
                         return Err(invariant("an integer's pointer that is no cast"));
                     };
                     let v = e.map(v)?;
-                    e.out.push(e.words.i32t, InstKind::Cast { op, v }, m)?
+                    e.out.push(e.words.i32t, InstKind::cast(op, v), m)?
                 }
                 Some(Plan::WordStore) => {
                     let InstKind::Store {
@@ -2140,10 +2133,7 @@ fn emit(
                     else {
                         return Err(invariant("a function pointer's store that is no store"));
                     };
-                    let cast = InstKind::Cast {
-                        op: CastOp::ZExt,
-                        v: e.word(parts, val)?,
-                    };
+                    let cast = InstKind::cast(CastOp::ZExt, e.word(parts, val)?);
                     let wide = e.out.push(e.words.i64t, cast, m)?;
                     let kind = InstKind::Store {
                         val: wide,
@@ -2187,11 +2177,7 @@ fn emit(
                 }
                 Some(Plan::IsNull(TableRef::Param(table))) => {
                     let w = e.out.push(e.words.i32t, load(e.map(table)?), m)?;
-                    let cmp = InstKind::ICmp {
-                        pred: IntPredicate::Eq,
-                        a: w,
-                        b: Value::Const(e.words.zero),
-                    };
+                    let cmp = InstKind::icmp(IntPredicate::Eq, w, Value::Const(e.words.zero));
                     e.out.push(inst.ty, cmp, m)?
                 }
                 Some(Plan::Lookup {
@@ -2199,10 +2185,7 @@ fn emit(
                     index,
                 }) => {
                     let ptr = table_ty(table)?;
-                    let wide = InstKind::Cast {
-                        op: CastOp::ZExt,
-                        v: e.map(index)?,
-                    };
+                    let wide = InstKind::cast(CastOp::ZExt, e.map(index)?);
                     let wide = e.out.push(e.words.i64t, wide, m)?;
                     let word = InstKind::bin(BinOp::Add, wide, Value::Const(e.words.first_entry));
                     let word = e.out.push(e.words.i64t, word, m)?;

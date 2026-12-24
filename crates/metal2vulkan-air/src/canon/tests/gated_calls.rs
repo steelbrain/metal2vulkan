@@ -36,7 +36,7 @@ impl Gate {
 
     fn differ(&self, f: &mut FunctionBuilder<'_>, a: Value, b: Value) -> Value {
         let pred = IntPredicate::Ne;
-        f.push(self.i1, InstKind::ICmp { pred, a, b })
+        f.push(self.i1, InstKind::icmp(pred, a, b))
     }
 
     /// Kernel `k` over buffer 0 with constant 0 `flag`, specialized on `meter`.
@@ -464,7 +464,7 @@ fn an_argument_can_still_change_a_float_answer() {
     h.switch_to(on);
     let sum = h.bin(BinOp::FAdd, arg(1), nan);
     let op = CastOp::Bitcast;
-    let sum = h.push(gate.i32t, InstKind::Cast { op, v: sum });
+    let sum = h.push(gate.i32t, InstKind::cast(op, sum));
     let quieted = gate.differ(&mut h, sum, bits);
     let (t, e) = (h.block(), h.block());
     h.cond_br(quieted, t, e);

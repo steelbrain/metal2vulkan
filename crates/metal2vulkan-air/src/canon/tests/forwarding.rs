@@ -54,16 +54,8 @@ fn kernel_of(shape: Shape) -> Entry {
     let four = m.const_int(i64t, 4);
     let no = m.const_int(i1, 0);
     let mut f = m.define("k", fty);
-    let alloca = |f: &mut FunctionBuilder<'_>, ty: TypeId| {
-        f.push(
-            thread,
-            InstKind::Alloca {
-                ty,
-                count: one,
-                align: None,
-            },
-        )
-    };
+    let alloca =
+        |f: &mut FunctionBuilder<'_>, ty: TypeId| f.push(thread, InstKind::alloca(ty, one, None));
     let wide = matches!(shape, Shape::Part | Shape::Bits);
     let x = match shape {
         Shape::Pair => alloca(&mut f, pair),
@@ -92,14 +84,7 @@ fn kernel_of(shape: Shape) -> Entry {
             if shape == Shape::TwoStores {
                 store(&mut f, arg(0), x);
             }
-            let c = f.push(
-                i1,
-                InstKind::ICmp {
-                    pred: IntPredicate::Eq,
-                    a: arg(0),
-                    b: zero32,
-                },
-            );
+            let c = f.push(i1, InstKind::icmp(IntPredicate::Eq, arg(0), zero32));
             let (t, join) = (f.block(), f.block());
             f.cond_br(c, t, join);
             f.switch_to(t);
@@ -115,24 +100,12 @@ fn kernel_of(shape: Shape) -> Entry {
         }
         Shape::Escaped => {
             store(&mut f, arg(0), x);
-            let a = f.push(
-                i64t,
-                InstKind::Cast {
-                    op: CastOp::PtrToInt,
-                    v: x,
-                },
-            );
+            let a = f.push(i64t, InstKind::cast(CastOp::PtrToInt, x));
             store(&mut f, a, arg(2));
             load(&mut f, i32t, x)
         }
         Shape::Part => {
-            let wide = f.push(
-                i64t,
-                InstKind::Cast {
-                    op: CastOp::ZExt,
-                    v: arg(0),
-                },
-            );
+            let wide = f.push(i64t, InstKind::cast(CastOp::ZExt, arg(0)));
             store(&mut f, wide, x);
             load(&mut f, i32t, x)
         }
@@ -161,22 +134,10 @@ fn kernel_of(shape: Shape) -> Entry {
             v
         }
         Shape::Bits => {
-            let bits = f.push(
-                i64t,
-                InstKind::Cast {
-                    op: CastOp::PtrToInt,
-                    v: arg(2),
-                },
-            );
+            let bits = f.push(i64t, InstKind::cast(CastOp::PtrToInt, arg(2)));
             store(&mut f, bits, x);
             let w = load(&mut f, i64t, x);
-            let q = f.push(
-                dev,
-                InstKind::Cast {
-                    op: CastOp::IntToPtr,
-                    v: w,
-                },
-            );
+            let q = f.push(dev, InstKind::cast(CastOp::IntToPtr, w));
             store(&mut f, arg(0), q);
             arg(1)
         }
@@ -207,21 +168,8 @@ fn kernel_of(shape: Shape) -> Entry {
             let null = Value::Const(f.module().constant(thread, Const::Null));
             store(&mut f, null, x);
             let p = load(&mut f, thread, x);
-            let c = f.push(
-                i1,
-                InstKind::ICmp {
-                    pred: IntPredicate::Eq,
-                    a: p,
-                    b: null,
-                },
-            );
-            f.push(
-                i32t,
-                InstKind::Cast {
-                    op: CastOp::ZExt,
-                    v: c,
-                },
-            )
+            let c = f.push(i1, InstKind::icmp(IntPredicate::Eq, p, null));
+            f.push(i32t, InstKind::cast(CastOp::ZExt, c))
         }
     };
     store(&mut f, read, arg(2));
@@ -340,14 +288,7 @@ fn stored_global(space: AddrSpace, table: bool) -> Entry {
     );
     let fty = m.fn_ty(void, &[dev, dev]);
     let mut f = m.define("k", fty);
-    let held = f.push(
-        thread,
-        InstKind::Alloca {
-            ty: closure,
-            count: one,
-            align: None,
-        },
-    );
+    let held = f.push(thread, InstKind::alloca(closure, one, None));
     store(&mut f, Value::Const(global), held);
     let read = load(&mut f, to, held);
     let indices: Box<[Value]> = match table {

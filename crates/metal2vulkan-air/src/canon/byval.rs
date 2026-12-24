@@ -241,11 +241,7 @@ fn copied(parts: &ModuleParts, body: &Body, shared: &Shared, m: &mut Meter) -> R
                     let alloca = out.push_inst(
                         Inst {
                             ty: shared.ptr,
-                            kind: InstKind::Alloca {
-                                ty: t,
-                                count: shared.one,
-                                align: copy.align,
-                            },
+                            kind: InstKind::alloca(t, shared.one, copy.align),
                         },
                         m,
                     )?;

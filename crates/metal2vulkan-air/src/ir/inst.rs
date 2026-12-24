@@ -490,6 +490,21 @@ impl InstKind {
         }
     }
 
+    /// The cast `op` of `v`.
+    pub(crate) fn cast(op: CastOp, v: Value) -> InstKind {
+        InstKind::Cast { op, v }
+    }
+
+    /// `icmp pred a, b`.
+    pub(crate) fn icmp(pred: IntPredicate, a: Value, b: Value) -> InstKind {
+        InstKind::ICmp { pred, a, b }
+    }
+
+    /// An allocation of `count` elements of type `ty`.
+    pub(crate) fn alloca(ty: TypeId, count: Value, align: Option<Align>) -> InstKind {
+        InstKind::Alloca { ty, count, align }
+    }
+
     /// A plain load from `ptr`: not volatile, not atomic, and without a range.
     pub fn load(ptr: Value, align: Option<Align>) -> InstKind {
         InstKind::Load {

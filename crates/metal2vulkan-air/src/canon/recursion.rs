@@ -2068,11 +2068,7 @@ impl Recursion {
         let mut allocas = Vec::new();
         for (r, mc) in machines.iter().enumerate() {
             let mut alloca = |ty| {
-                let kind = InstKind::Alloca {
-                    ty,
-                    count: w.one,
-                    align: None,
-                };
+                let kind = InstKind::alloca(ty, w.one, None);
                 a.d.make(w.ptr, kind, m, held)
             };
             let (depth, stack) = (alloca(w.i32)?, alloca(mc.stack_ty)?);
@@ -2159,11 +2155,7 @@ impl Asm<'_> {
         let top = self.d.push(
             ret,
             w.i1,
-            InstKind::ICmp {
-                pred: IntPredicate::Eq,
-                a: d,
-                b: w.zero,
-            },
+            InstKind::icmp(IntPredicate::Eq, d, w.zero),
             m,
             held,
         )?;
@@ -2344,7 +2336,7 @@ impl Asm<'_> {
                                 inbounds,
                             }
                         }
-                        InstKind::Cast { op, .. } => InstKind::Cast { op: *op, v },
+                        InstKind::Cast { op, .. } => InstKind::cast(*op, v),
                         _ => return Err(invariant("an address that is no chain")),
                     };
                     v = self.d.push(b, ty, kind, m, held)?;
@@ -2678,11 +2670,7 @@ impl Asm<'_> {
         let room = self.d.push(
             cur,
             w.i1,
-            InstKind::ICmp {
-                pred: IntPredicate::Ult,
-                a: next,
-                b: n,
-            },
+            InstKind::icmp(IntPredicate::Ult, next, n),
             m,
             held,
         )?;

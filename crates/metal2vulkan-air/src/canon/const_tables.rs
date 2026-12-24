@@ -284,11 +284,7 @@ fn rebuild(
                 let cmp = out.push_inst(
                     Inst {
                         ty: i1,
-                        kind: InstKind::ICmp {
-                            pred: IntPredicate::Eq,
-                            a: index,
-                            b: Value::Const(at),
-                        },
+                        kind: InstKind::icmp(IntPredicate::Eq, index, Value::Const(at)),
                     },
                     m,
                 )?;

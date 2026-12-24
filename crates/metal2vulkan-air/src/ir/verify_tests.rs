@@ -57,14 +57,7 @@ fn store(f: &mut FunctionBuilder<'_>, val: Value, ptr: Value) {
 }
 
 fn icmp(f: &mut FunctionBuilder<'_>, t: Tys, a: Value, b: Value) -> Value {
-    f.push(
-        t.i1,
-        InstKind::ICmp {
-            pred: IntPredicate::Ult,
-            a,
-            b,
-        },
-    )
+    f.push(t.i1, InstKind::icmp(IntPredicate::Ult, a, b))
 }
 
 #[test]
@@ -410,14 +403,7 @@ fn instruction_typing_is_enforced() {
         (
             "icmp to i32",
             |f, t| {
-                f.push(
-                    t.i32,
-                    InstKind::ICmp {
-                        pred: IntPredicate::Eq,
-                        a: f.arg(1),
-                        b: f.arg(1),
-                    },
-                );
+                f.push(t.i32, InstKind::icmp(IntPredicate::Eq, f.arg(1), f.arg(1)));
             },
             VerifyError::ResultType,
         ),
@@ -425,13 +411,7 @@ fn instruction_typing_is_enforced() {
             "widening trunc",
             |f, _| {
                 let i64t = f.module().int(64);
-                f.push(
-                    i64t,
-                    InstKind::Cast {
-                        op: CastOp::Trunc,
-                        v: f.arg(1),
-                    },
-                );
+                f.push(i64t, InstKind::cast(CastOp::Trunc, f.arg(1)));
             },
             VerifyError::OperandType,
         ),
@@ -439,26 +419,14 @@ fn instruction_typing_is_enforced() {
             "bitcast of different size",
             |f, _| {
                 let h = f.module().ty(Type::Half);
-                f.push(
-                    h,
-                    InstKind::Cast {
-                        op: CastOp::Bitcast,
-                        v: f.arg(1),
-                    },
-                );
+                f.push(h, InstKind::cast(CastOp::Bitcast, f.arg(1)));
             },
             VerifyError::OperandType,
         ),
         (
             "same-space addrspacecast",
             |f, t| {
-                f.push(
-                    t.dev,
-                    InstKind::Cast {
-                        op: CastOp::AddrSpaceCast,
-                        v: f.arg(0),
-                    },
-                );
+                f.push(t.dev, InstKind::cast(CastOp::AddrSpaceCast, f.arg(0)));
             },
             VerifyError::OperandType,
         ),

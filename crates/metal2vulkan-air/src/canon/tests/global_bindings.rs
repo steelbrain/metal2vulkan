@@ -186,13 +186,7 @@ fn a_bound_global_read_otherwise_is_refused() {
         let i64t = f.module().int(64);
         let v = load(f, i64t, c);
         let i32t = f.module().int(32);
-        let v = f.push(
-            i32t,
-            InstKind::Cast {
-                op: CastOp::Trunc,
-                v,
-            },
-        );
+        let v = f.push(i32t, InstKind::cast(CastOp::Trunc, v));
         store(f, v, arg(0));
     };
     assert_eq!(

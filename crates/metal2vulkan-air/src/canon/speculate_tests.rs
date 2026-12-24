@@ -119,14 +119,7 @@ fn skips(f: &mut FunctionBuilder<'_>, t: &Types) -> Value {
     let three = f.module().const_int(t.i32t, 3);
     let zero = f.module().const_int(t.i32t, 0);
     let r = f.bin(BinOp::URem, f.arg(0), three);
-    f.push(
-        t.i1,
-        InstKind::ICmp {
-            pred: IntPredicate::Eq,
-            a: r,
-            b: zero,
-        },
-    )
+    f.push(t.i1, InstKind::icmp(IntPredicate::Eq, r, zero))
 }
 
 /// `10 t + 1` then `n` more instructions (alternately `^ t` and `+ t`): `n + 2` in all.
@@ -415,14 +408,7 @@ fn an_arm_of_other_kinds_is_known_speculated_up_to_twenty_one() {
         triangle(move |f, t| {
             let x = chain(f, t, n - 5);
             let nine = f.module().const_int(t.i32t, 9);
-            let c = f.push(
-                t.i1,
-                InstKind::ICmp {
-                    pred: IntPredicate::Ne,
-                    a: x,
-                    b: nine,
-                },
-            );
+            let c = f.push(t.i1, InstKind::icmp(IntPredicate::Ne, x, nine));
             let v = air_call(f, "air.quad_all", t.i1, &[t.i1], &[c]);
             let seven = f.module().const_int(t.i32t, 7);
             f.push(t.i32t, InstKind::select(v, x, seven))
@@ -597,14 +583,7 @@ fn a_short_branch_inside_an_arm_folds_with_it() {
         let three = f.module().const_int(t.i32t, 3);
         let zero = f.module().const_int(t.i32t, 0);
         let q = f.bin(BinOp::And, f.arg(0), three);
-        let d = f.push(
-            t.i1,
-            InstKind::ICmp {
-                pred: IntPredicate::Eq,
-                a: q,
-                b: zero,
-            },
-        );
+        let d = f.push(t.i1, InstKind::icmp(IntPredicate::Eq, q, zero));
         f.cond_br(d, rejoin, inner);
         f.switch_to(inner);
         let w = f.bin(BinOp::Mul, q, q);

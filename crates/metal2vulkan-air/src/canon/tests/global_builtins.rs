@@ -71,13 +71,7 @@ fn global_builtin_reads_become_builtin_parameters() {
         let y = air_call(f, "air.get_local_size.i32", i32t, &[i32t], &[one]);
         let z = air_call(f, "air.get_local_size.i32", i32t, &[i32t], &[two]);
         let x = air_call(f, "air.get_global_id.i16", i16t, &[i16t], &[zero16]);
-        let x = f.push(
-            i32t,
-            InstKind::Cast {
-                op: CastOp::ZExt,
-                v: x,
-            },
-        );
+        let x = f.push(i32t, InstKind::cast(CastOp::ZExt, x));
         let l = air_call(f, "air.get_local_linear_id.i32", i32t, &[], &[]);
         let yz = f.bin(BinOp::Add, y, z);
         let xl = f.bin(BinOp::Add, x, l);
@@ -186,13 +180,7 @@ fn a_simdgroup_s_size_is_a_constant() {
             let one = f.module().const_int(i32t, 1);
             let size = air_call(f, "air.get_simdgroup_size.i32", i32t, &[], &[]);
             let short = air_call(f, "air.get_simdgroup_size.i16", i16t, &[], &[]);
-            let short = f.push(
-                i32t,
-                InstKind::Cast {
-                    op: CastOp::ZExt,
-                    v: short,
-                },
-            );
+            let short = f.push(i32t, InstKind::cast(CastOp::ZExt, short));
             let less = f.bin(BinOp::Sub, short, one);
             f.bin(BinOp::Mul, size, less)
         });

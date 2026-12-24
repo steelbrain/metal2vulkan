@@ -418,13 +418,7 @@ fn a_value_the_run_computes_keeps_its_way_past_an_unsupplied_constant() {
         let i1 = f.module().int(1);
         let seven = f.module().const_int(i32t, 7);
         let r = load(f, i32t, arg(0));
-        let c = f.push(
-            i1,
-            InstKind::Cast {
-                op: CastOp::Trunc,
-                v: r,
-            },
-        );
+        let c = f.push(i1, InstKind::cast(CastOp::Trunc, r));
         let s = f.push(i32t, InstKind::select(c, v, seven));
         store(f, s, arg(0));
         let (a, b, join) = (f.block(), f.block(), f.block());
@@ -464,13 +458,7 @@ fn a_value_the_run_computes_keeps_its_way_past_an_unsupplied_constant() {
             },
         );
         let r = load(f, i32t, arg(0));
-        let c = f.push(
-            i1,
-            InstKind::Cast {
-                op: CastOp::Trunc,
-                v: r,
-            },
-        );
+        let c = f.push(i1, InstKind::cast(CastOp::Trunc, r));
         f.cond_br(c, body, exit);
         f.switch_to(body);
         let n = f.bin(BinOp::Add, i, one);
@@ -491,14 +479,7 @@ fn a_branch_on_an_unsupplied_constant_takes_its_false_way() {
         let zero = f.module().const_int(i32t, 0);
         let (seven, nine) = (f.module().const_int(i32t, 7), f.module().const_int(i32t, 9));
         let i1 = f.module().int(1);
-        let c = f.push(
-            i1,
-            InstKind::ICmp {
-                pred: IntPredicate::Eq,
-                a: v,
-                b: zero,
-            },
-        );
+        let c = f.push(i1, InstKind::icmp(IntPredicate::Eq, v, zero));
         let (t, e) = (f.block(), f.block());
         f.cond_br(c, t, e);
         f.switch_to(t);
@@ -591,14 +572,7 @@ fn sccp_folds_integers_phis_and_switches_and_deletes_dead_blocks() {
             fmf: FastMath::NONE,
         },
     );
-    let c = f.push(
-        i1,
-        InstKind::ICmp {
-            pred: IntPredicate::Ult,
-            a: p,
-            b: twenty,
-        },
-    );
+    let c = f.push(i1, InstKind::icmp(IntPredicate::Ult, p, twenty));
     f.cond_br(c, b4, b5);
     f.switch_to(b4);
     let q = f.bin(BinOp::Add, p, one);
@@ -677,20 +651,8 @@ fn no_op_pointer_casts_are_erased() {
     let fty = m.fn_ty(void, &[dev]);
     let one = m.const_int(i32t, 1);
     let mut f = m.define("k", fty);
-    let p = f.push(
-        dev,
-        InstKind::Cast {
-            op: CastOp::Bitcast,
-            v: f.arg(0),
-        },
-    );
-    let q = f.push(
-        dev,
-        InstKind::Cast {
-            op: CastOp::Bitcast,
-            v: p,
-        },
-    );
+    let p = f.push(dev, InstKind::cast(CastOp::Bitcast, f.arg(0)));
+    let q = f.push(dev, InstKind::cast(CastOp::Bitcast, p));
     store(&mut f, one, q);
     f.ret(None);
     let k = f.finish();
@@ -763,14 +725,7 @@ fn two_return_helper(m: &mut ModuleBuilder) -> FuncId {
     let mut h = m.define("helper", hty);
     let (t, e) = (h.block(), h.block());
     let x = h.arg(0);
-    let big = h.push(
-        i1,
-        InstKind::ICmp {
-            pred: IntPredicate::Ugt,
-            a: x,
-            b: four,
-        },
-    );
+    let big = h.push(i1, InstKind::icmp(IntPredicate::Ugt, x, four));
     h.cond_br(big, t, e);
     h.switch_to(t);
     let y = h.bin(BinOp::Mul, x, four);
@@ -906,13 +861,7 @@ fn an_inlined_body_of_erased_functions_is_not_copied_to_erase_it() {
     // `helper(p)`: *(p as the same pointer type) = 7, a no-op cast to erase.
     let hty = m.fn_ty(void, &[dev]);
     let mut h = m.define("helper", hty);
-    let q = h.push(
-        dev,
-        InstKind::Cast {
-            op: CastOp::Bitcast,
-            v: h.arg(0),
-        },
-    );
+    let q = h.push(dev, InstKind::cast(CastOp::Bitcast, h.arg(0)));
     store(&mut h, seven, q);
     h.ret(None);
     let helper = h.finish();
@@ -1092,14 +1041,7 @@ fn byval_module(space: AddrSpace) -> (Module, AirAbi) {
     let null = Value::Const(m.constant(ptr, Const::Null));
     let mut f = m.define("k", fty);
     let arg = if space == AddrSpace::Thread {
-        f.push(
-            ptr,
-            InstKind::Alloca {
-                ty: i32t,
-                count: one,
-                align: None,
-            },
-        )
+        f.push(ptr, InstKind::alloca(i32t, one, None))
     } else {
         null
     };
@@ -1374,14 +1316,7 @@ fn copied_flag() -> (Module, AirAbi) {
     let mut f = m.define("k", fty);
     let (then, exit) = (f.block(), f.block());
     let c = load(&mut f, i8t, copy_addr);
-    let set = f.push(
-        i1,
-        InstKind::ICmp {
-            pred: IntPredicate::Ne,
-            a: c,
-            b: zero8,
-        },
-    );
+    let set = f.push(i1, InstKind::icmp(IntPredicate::Ne, c, zero8));
     f.cond_br(set, then, exit);
     f.switch_to(then);
     store(&mut f, seven, arg(0));
@@ -1695,25 +1630,12 @@ fn float_beside_flag(branch: bool) -> (Module, AirAbi, GlobalId, GlobalId) {
         let p = normalize(f, i8t, v);
         store(f, p, pred_addr);
         let sum = f.bin(BinOp::FRem, Value::Const(one), Value::Const(one));
-        let as_int = f.push(
-            i32t,
-            InstKind::Cast {
-                op: CastOp::Bitcast,
-                v: sum,
-            },
-        );
+        let as_int = f.push(i32t, InstKind::cast(CastOp::Bitcast, sum));
         store(f, as_int, bits_addr);
         if branch {
             let i1 = f.module().int(1);
             let zero = f.module().const_int(i32t, 0);
-            let nonzero = f.push(
-                i1,
-                InstKind::ICmp {
-                    pred: IntPredicate::Ne,
-                    a: as_int,
-                    b: zero,
-                },
-            );
+            let nonzero = f.push(i1, InstKind::icmp(IntPredicate::Ne, as_int, zero));
             let (then, exit) = (f.block(), f.block());
             f.cond_br(nonzero, then, exit);
             f.switch_to(then);
@@ -2013,14 +1935,7 @@ fn unlisted_static_initializers_refuse_what_they_cannot_follow() {
         let thread = m.ptr(AddrSpace::Thread);
         let (one, three) = (m.const_int(i32t, 1), m.const_int(i32t, 3));
         static_init(m, "writes_its_stack", |f| {
-            let slot = f.push(
-                thread,
-                InstKind::Alloca {
-                    ty: i32t,
-                    count: one,
-                    align: None,
-                },
-            );
+            let slot = f.push(thread, InstKind::alloca(i32t, one, None));
             store(f, three, slot);
         });
     });
@@ -2127,14 +2042,7 @@ fn static_initializers_call_helpers_and_branch_on_constants() {
         let (t, e) = (h.block(), h.block());
         let x = h.arg(0);
         let four = h.module().const_int(i32t, 4);
-        let big = h.push(
-            i1,
-            InstKind::ICmp {
-                pred: IntPredicate::Ugt,
-                a: x,
-                b: four,
-            },
-        );
+        let big = h.push(i1, InstKind::icmp(IntPredicate::Ugt, x, four));
         h.cond_br(big, t, e);
         h.switch_to(t);
         let y = h.bin(BinOp::Mul, x, four);
@@ -2169,13 +2077,7 @@ fn float_static_init(ty: Type, op: BinOp, k: u64, swap: bool, n: u32) -> Result<
     let (caddr, gaddr) = (m.global_addr(c), m.global_addr(g));
     static_init(&mut m, "init", |f| {
         let v = load(f, i32t, caddr);
-        let x = f.push(
-            fty_,
-            InstKind::Cast {
-                op: CastOp::UIToFP,
-                v,
-            },
-        );
+        let x = f.push(fty_, InstKind::cast(CastOp::UIToFP, v));
         let (a, b) = match swap {
             false => (x, Value::Const(k)),
             true => (Value::Const(k), x),
@@ -2824,13 +2726,7 @@ fn picked_field(flag: Option<u8>, how: u8) -> Result<Entry, Error> {
     let fty = m.fn_ty(void, &[dev]);
     let mut f = m.define("k", fty);
     let b = load(&mut f, i8t, flag_addr);
-    let c = f.push(
-        i1,
-        InstKind::Cast {
-            op: CastOp::Trunc,
-            v: b,
-        },
-    );
+    let c = f.push(i1, InstKind::cast(CastOp::Trunc, b));
     let p = f.push(
         tptr,
         InstKind::select(c, Value::Const(picks[0]), Value::Const(picks[1])),
@@ -2852,13 +2748,7 @@ fn picked_field(flag: Option<u8>, how: u8) -> Result<Entry, Error> {
         1 => load(&mut f, i64t, at),
         _ => {
             let bits = load(&mut f, i64t, if how == 3 { p } else { at });
-            let s = f.push(
-                cptr,
-                InstKind::Cast {
-                    op: CastOp::IntToPtr,
-                    v: bits,
-                },
-            );
+            let s = f.push(cptr, InstKind::cast(CastOp::IntToPtr, bits));
             load(&mut f, i64t, s)
         }
     };
@@ -2971,13 +2861,7 @@ fn a_static_initializer_branch_on_an_unsupplied_constant_takes_its_false_way() {
     let mut init = m.define("init", fty);
     let (t, e) = (init.block(), init.block());
     let v = load(&mut init, i8t, faddr);
-    let c = init.push(
-        i1,
-        InstKind::Cast {
-            op: CastOp::Trunc,
-            v,
-        },
-    );
+    let c = init.push(i1, InstKind::cast(CastOp::Trunc, v));
     init.cond_br(c, t, e);
     init.switch_to(t);
     store(&mut init, v, gaddr);
@@ -3027,26 +2911,13 @@ fn derived_or() -> (Module, AirAbi, GlobalId) {
     static_init(&mut m, "init", |f| {
         let [generic, layout, count] = addrs.map(|a| load(f, i8t, a));
         let z = Value::Const(zero);
-        let cmp =
-            |f: &mut FunctionBuilder<'_>, pred, a| f.push(i1, InstKind::ICmp { pred, a, b: z });
+        let cmp = |f: &mut FunctionBuilder<'_>, pred, a| f.push(i1, InstKind::icmp(pred, a, z));
         let flat = cmp(f, IntPredicate::Eq, layout);
         let counted = cmp(f, IntPredicate::Ne, count);
         let both = f.bin(BinOp::And, flat, counted);
-        let g = f.push(
-            i1,
-            InstKind::Cast {
-                op: CastOp::Trunc,
-                v: generic,
-            },
-        );
+        let g = f.push(i1, InstKind::cast(CastOp::Trunc, generic));
         let either = f.bin(BinOp::Or, g, both);
-        let w = f.push(
-            i8t,
-            InstKind::Cast {
-                op: CastOp::ZExt,
-                v: either,
-            },
-        );
+        let w = f.push(i8t, InstKind::cast(CastOp::ZExt, either));
         store(f, w, has_addr);
     });
     let fty = m.fn_ty(void, &[dev]);
@@ -3356,13 +3227,7 @@ fn switch_on_derived(call_first: bool) -> (Module, AirAbi) {
     let (mode_addr, unroll_addr) = (m.global_addr(mode), m.global_addr(unroll));
     static_init(&mut m, "init", |f| {
         let v = load(f, i32t, mode_addr);
-        let t = f.push(
-            i16t,
-            InstKind::Cast {
-                op: CastOp::Trunc,
-                v,
-            },
-        );
+        let t = f.push(i16t, InstKind::cast(CastOp::Trunc, v));
         store(f, t, unroll_addr);
     });
     let wide = wide_helper(&mut m, WIDE);
@@ -3985,14 +3850,7 @@ fn a_control_point_fetch_of_another_pointer_is_tessellation() {
         let ptr = f.module().ptr(AddrSpace::Thread);
         let i32t = f.module().int(32);
         let one = f.module().const_int(i32t, 1);
-        let local = f.push(
-            ptr,
-            InstKind::Alloca {
-                ty: i32t,
-                count: one,
-                align: None,
-            },
-        );
+        let local = f.push(ptr, InstKind::alloca(i32t, one, None));
         call(f, point, Callee::Direct(cp), &[arg(1), local]);
     });
     let u = refusal(specialize(module, &abi, &request(&[]), &mut meter()));
@@ -4185,32 +4043,12 @@ fn absent_threadgroup(how: TgUse) -> Result<Entry, Error> {
             call(&mut f, void, put, &[third, two, relaxed, scope, no]);
         }
         TgUse::Compared => {
-            let is_null = f.push(
-                i1,
-                InstKind::ICmp {
-                    pred: IntPredicate::Eq,
-                    a: arg(0),
-                    b: null,
-                },
-            );
-            let wide = f.push(
-                i32t,
-                InstKind::Cast {
-                    op: CastOp::ZExt,
-                    v: is_null,
-                },
-            );
+            let is_null = f.push(i1, InstKind::icmp(IntPredicate::Eq, arg(0), null));
+            let wide = f.push(i32t, InstKind::cast(CastOp::ZExt, is_null));
             store(&mut f, wide, arg(1));
         }
         TgUse::Exchanged => {
-            let expected = f.push(
-                thread,
-                InstKind::Alloca {
-                    ty: i32t,
-                    count: one,
-                    align: None,
-                },
-            );
+            let expected = f.push(thread, InstKind::alloca(i32t, one, None));
             store(&mut f, zero, expected);
             let won = call(
                 &mut f,
@@ -4330,14 +4168,7 @@ fn absent_sample(gone: u32, how: SampleUse) -> Result<Entry, Error> {
     let mut f = m.define("k", fty);
     let tex = match how {
         SampleUse::Parked | SampleUse::ParkedOnce => {
-            let slot = f.push(
-                thread,
-                InstKind::Alloca {
-                    ty: dev,
-                    count: one,
-                    align: None,
-                },
-            );
+            let slot = f.push(thread, InstKind::alloca(dev, one, None));
             store(&mut f, arg(0), slot);
             if how == SampleUse::Parked {
                 store(&mut f, arg(0), slot);
@@ -4366,21 +4197,8 @@ fn absent_sample(gone: u32, how: SampleUse) -> Result<Entry, Error> {
         SampleUse::Dropped => {}
         SampleUse::Compared => {
             let null = Value::Const(f.module().constant(dev, Const::Null));
-            let is_null = f.push(
-                i1,
-                InstKind::ICmp {
-                    pred: IntPredicate::Eq,
-                    a: arg(0),
-                    b: null,
-                },
-            );
-            let wide = f.push(
-                i32t,
-                InstKind::Cast {
-                    op: CastOp::ZExt,
-                    v: is_null,
-                },
-            );
+            let is_null = f.push(i1, InstKind::icmp(IntPredicate::Eq, arg(0), null));
+            let wide = f.push(i32t, InstKind::cast(CastOp::ZExt, is_null));
             store(&mut f, wide, arg(2));
         }
     }

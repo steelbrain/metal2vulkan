@@ -191,14 +191,7 @@ fn a_vector_of_an_unsupplied_constant_alone_is_undefined() {
         let lane = extract(f, splat, 2);
         let (i1, i32t) = (f.module().int(1), f.module().int(32));
         let zero = f.module().const_int(i32t, 0);
-        let is_zero = f.push(
-            i1,
-            InstKind::ICmp {
-                pred: IntPredicate::Eq,
-                a: lane,
-                b: zero,
-            },
-        );
+        let is_zero = f.push(i1, InstKind::icmp(IntPredicate::Eq, lane, zero));
         let (then, exit) = (f.block(), f.block());
         f.cond_br(is_zero, then, exit);
         f.switch_to(then);
@@ -414,13 +407,7 @@ fn an_operation_without_an_answer_over_an_undefined_part_is_undefined() {
         let i64t = f.module().int(64);
         let v = lanes(f, values);
         let y = extract(f, v, 1);
-        let y = f.push(
-            i64t,
-            InstKind::Cast {
-                op: CastOp::ZExt,
-                v: y,
-            },
-        );
+        let y = f.push(i64t, InstKind::cast(CastOp::ZExt, y));
         let k = f.module().const_int(i64t, 64);
         f.bin(BinOp::UDiv, k, y)
     });
@@ -430,7 +417,7 @@ fn an_operation_without_an_answer_over_an_undefined_part_is_undefined() {
         let v = lanes(f, values);
         let bitcast = |f: &mut FunctionBuilder<'_>, ty, v| {
             let op = CastOp::Bitcast;
-            f.push(ty, InstKind::Cast { op, v })
+            f.push(ty, InstKind::cast(op, v))
         };
         let v = bitcast(f, v2, v);
         let v = f.bin(BinOp::FMul, v, v);

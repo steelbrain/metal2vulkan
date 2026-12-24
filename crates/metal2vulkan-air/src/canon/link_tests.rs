@@ -144,13 +144,7 @@ fn callee(name: &str, calls: &[&str]) -> LinkedModule {
     let x3 = f.bin(BinOp::Mul, arg(0), three);
     let i = f.bin(BinOp::And, arg(0), three);
     let i64t = f.module().int(64);
-    let idx = f.push(
-        i64t,
-        InstKind::Cast {
-            op: crate::ir::CastOp::ZExt,
-            v: i,
-        },
-    );
+    let idx = f.push(i64t, InstKind::cast(crate::ir::CastOp::ZExt, i));
     let ptr = f.module().ptr(AddrSpace::Constant);
     let at = f.push(
         ptr,
@@ -999,7 +993,7 @@ fn add(f: &mut FunctionBuilder<'_>, a: Value, b: Value) -> Value {
 }
 
 fn cast(f: &mut FunctionBuilder<'_>, op: crate::ir::CastOp, v: Value, to: TypeId) -> Value {
-    f.push(to, InstKind::Cast { op, v })
+    f.push(to, InstKind::cast(op, v))
 }
 
 /// Metal passes a reference's arguments by position whatever the definition's type (the probe

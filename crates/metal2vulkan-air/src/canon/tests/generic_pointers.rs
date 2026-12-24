@@ -101,22 +101,9 @@ fn queried(held: Held) -> Result<Entry, Error> {
     });
     let fty = m.fn_ty(void, &[dev, dev]);
     let mut f = m.define("k", fty);
-    let local = f.push(
-        thread,
-        InstKind::Alloca {
-            ty: words,
-            count: one,
-            align: None,
-        },
-    );
+    let local = f.push(thread, InstKind::alloca(words, one, None));
     let cast = |f: &mut FunctionBuilder<'_>, v: Value| {
-        f.push(
-            generic,
-            InstKind::Cast {
-                op: CastOp::AddrSpaceCast,
-                v,
-            },
-        )
+        f.push(generic, InstKind::cast(CastOp::AddrSpaceCast, v))
     };
     let at = |f: &mut FunctionBuilder<'_>, base: Value, k: Value| {
         f.push(
@@ -131,14 +118,7 @@ fn queried(held: Held) -> Result<Entry, Error> {
     };
     let pick = |f: &mut FunctionBuilder<'_>, t: Value, e: Value| {
         let word = load(f, i32t, arg(1));
-        let c = f.push(
-            i1,
-            InstKind::ICmp {
-                pred: IntPredicate::Ne,
-                a: word,
-                b: zero,
-            },
-        );
+        let c = f.push(i1, InstKind::icmp(IntPredicate::Ne, word, zero));
         f.push(generic, InstKind::select(c, t, e))
     };
     let input = cast(&mut f, arg(1));
@@ -177,14 +157,7 @@ fn queried(held: Held) -> Result<Entry, Error> {
         }
         Held::TwoSlots | Held::AnySlot => {
             store(&mut f, input, local);
-            let other = f.push(
-                thread,
-                InstKind::Alloca {
-                    ty: words,
-                    count: one,
-                    align: None,
-                },
-            );
+            let other = f.push(thread, InstKind::alloca(words, one, None));
             let theirs = cast(&mut f, other);
             let second = f.push(
                 thread,
@@ -220,13 +193,7 @@ fn queried(held: Held) -> Result<Entry, Error> {
         Held::Escaped => {
             store(&mut f, input, local);
             let i64t = f.module().int(64);
-            let bits = f.push(
-                i64t,
-                InstKind::Cast {
-                    op: CastOp::PtrToInt,
-                    v: local,
-                },
-            );
+            let bits = f.push(i64t, InstKind::cast(CastOp::PtrToInt, local));
             let three = f.module().const_int(i32t, 3);
             let o = f.push(
                 dev,
@@ -253,16 +220,8 @@ fn queried(held: Held) -> Result<Entry, Error> {
                 volatile: false,
                 overlaps: false,
             };
-            let object = |f: &mut FunctionBuilder<'_>| {
-                f.push(
-                    thread,
-                    InstKind::Alloca {
-                        ty: fields,
-                        count: one,
-                        align: None,
-                    },
-                )
-            };
+            let object =
+                |f: &mut FunctionBuilder<'_>| f.push(thread, InstKind::alloca(fields, one, None));
             // Byte `k` of `base`.
             let byte = |f: &mut FunctionBuilder<'_>, base: Value, k: u64| {
                 let k = f.module().const_int(i64t, k);
@@ -360,14 +319,7 @@ fn queried(held: Held) -> Result<Entry, Error> {
                     let a = insert(&mut f, pair, None, input, 0);
                     let b = insert(&mut f, pair, None, other, 0);
                     let word = load(&mut f, i32t, arg(1));
-                    let c = f.push(
-                        i1,
-                        InstKind::ICmp {
-                            pred: IntPredicate::Ne,
-                            a: word,
-                            b: zero,
-                        },
-                    );
+                    let c = f.push(i1, InstKind::icmp(IntPredicate::Ne, word, zero));
                     f.push(pair, InstKind::select(c, a, b))
                 }
                 Held::FieldNullable => {

@@ -95,21 +95,8 @@ fn table_kernel(elements: &[Element]) -> Result<Entry, Error> {
         },
     );
     let s = load(&mut f, cptr, at);
-    let is1 = f.push(
-        i1,
-        InstKind::ICmp {
-            pred: IntPredicate::Eq,
-            a: s,
-            b: state1,
-        },
-    );
-    let w = f.push(
-        i32t,
-        InstKind::Cast {
-            op: CastOp::ZExt,
-            v: is1,
-        },
-    );
+    let is1 = f.push(i1, InstKind::icmp(IntPredicate::Eq, s, state1));
+    let w = f.push(i32t, InstKind::cast(CastOp::ZExt, is1));
     store(&mut f, w, arg(0));
     f.ret(None);
     let k = f.finish();

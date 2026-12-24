@@ -176,7 +176,7 @@ impl Sink<'_> {
     }
 
     fn cast(&mut self, op: CastOp, ty: TypeId, v: Value, m: &mut Meter) -> Result<Value, Error> {
-        self.push(ty, InstKind::Cast { op, v }, m)
+        self.push(ty, InstKind::cast(op, v), m)
     }
 
     fn select(
@@ -198,7 +198,7 @@ impl Sink<'_> {
         b: Value,
         m: &mut Meter,
     ) -> Result<Value, Error> {
-        self.push(self.v.i1t, InstKind::ICmp { pred, a, b }, m)
+        self.push(self.v.i1t, InstKind::icmp(pred, a, b), m)
     }
 
     fn fcmp(

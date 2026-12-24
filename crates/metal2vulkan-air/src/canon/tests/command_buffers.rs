@@ -78,13 +78,7 @@ pub(super) fn handle_from_integer(f: &mut FunctionBuilder<'_>) -> Value {
     let i64t = f.module().int(64);
     let dev = f.module().ptr(AddrSpace::Device);
     let word = load(f, i64t, arg(0));
-    f.push(
-        dev,
-        InstKind::Cast {
-            op: CastOp::IntToPtr,
-            v: word,
-        },
-    )
+    f.push(dev, InstKind::cast(CastOp::IntToPtr, word))
 }
 
 /// A command buffer the metadata names counts whatever the body does with it; a kernel that takes

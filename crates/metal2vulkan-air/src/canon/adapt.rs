@@ -226,7 +226,7 @@ impl Emit<'_> {
     }
 
     fn cast(&mut self, op: CastOp, v: Value, to: TypeId, m: &mut Meter) -> Result<Value, Error> {
-        self.push(to, InstKind::Cast { op, v }, m)
+        self.push(to, InstKind::cast(op, v), m)
     }
 
     /// The zero of `ty`.

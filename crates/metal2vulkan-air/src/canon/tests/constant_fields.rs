@@ -109,14 +109,7 @@ fn configured(
         f.block(),
     );
     let g = load(&mut f, i8t, generic_addr);
-    let gc = f.push(
-        i1,
-        InstKind::ICmp {
-            pred: IntPredicate::Ne,
-            a: g,
-            b: zero8,
-        },
-    );
+    let gc = f.push(i1, InstKind::icmp(IntPredicate::Ne, g, zero8));
     let p = f.push(cptr, InstKind::select(gc, arg(1), cfg_addr));
     let flag_at = f.push(
         cptr,
@@ -128,14 +121,7 @@ fn configured(
         },
     );
     let fl = load(&mut f, i8t, flag_at);
-    let set = f.push(
-        i1,
-        InstKind::ICmp {
-            pred: IntPredicate::Ne,
-            a: fl,
-            b: zero8,
-        },
-    );
+    let set = f.push(i1, InstKind::icmp(IntPredicate::Ne, fl, zero8));
     f.cond_br(set, on, off);
     f.switch_to(on);
     let index = match which {

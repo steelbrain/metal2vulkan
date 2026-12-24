@@ -43,14 +43,7 @@ fn divided(op: BinOp, x: u32) -> Result<Entry, Error> {
     let v = load(&mut f, i32t, q_addr);
     store(&mut f, v, arg(0));
     let w = load(&mut f, i32t, r_addr);
-    let none = f.push(
-        i1,
-        InstKind::ICmp {
-            pred: IntPredicate::Eq,
-            a: w,
-            b: c0,
-        },
-    );
+    let none = f.push(i1, InstKind::icmp(IntPredicate::Eq, w, c0));
     f.cond_br(none, then, exit);
     f.switch_to(then);
     store(&mut f, seven, arg(1));

@@ -63,14 +63,7 @@ fn table_copy(what: Copied) -> Result<Entry, Error> {
             },
         )
     };
-    let arr = f.push(
-        thread,
-        InstKind::Alloca {
-            ty: table,
-            count: single,
-            align: None,
-        },
-    );
+    let arr = f.push(thread, InstKind::alloca(table, single, None));
     let src = match what {
         Copied::Whole | Copied::Partial => arg(0),
         Copied::Tail => gep(&mut f, arg(0), one),

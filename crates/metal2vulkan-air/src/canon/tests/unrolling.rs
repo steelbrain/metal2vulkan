@@ -135,14 +135,7 @@ fn counted(bound: Bound, ops: Ops, hints: Option<LoopHints>) -> Result<Entry, Er
         },
     );
     let i1v = f.bin(BinOp::Add, i, one);
-    let more = f.push(
-        i1,
-        InstKind::ICmp {
-            pred: IntPredicate::Ult,
-            a: i1v,
-            b: limit,
-        },
-    );
+    let more = f.push(i1, InstKind::icmp(IntPredicate::Ult, i1v, limit));
     f.push_void(InstKind::CondBr {
         c: more,
         t: header,
@@ -295,14 +288,7 @@ fn shared_latch() -> Entry {
         )
     };
     let below = |f: &mut FunctionBuilder<'_>, a: Value, b: Value| {
-        f.push(
-            i1,
-            InstKind::ICmp {
-                pred: IntPredicate::Ult,
-                a,
-                b,
-            },
-        )
+        f.push(i1, InstKind::icmp(IntPredicate::Ult, a, b))
     };
     f.switch_to(head);
     let i = phi(&mut f, zero, entry);

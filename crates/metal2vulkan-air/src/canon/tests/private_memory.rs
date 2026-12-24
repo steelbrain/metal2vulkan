@@ -67,16 +67,8 @@ fn private_store(reach: Reach) -> Result<Entry, Error> {
     let zero8 = m.const_int(i8t, 0);
     let no = m.const_int(i1, 0);
     let mut f = m.define("k", fty);
-    let alloca = |f: &mut FunctionBuilder<'_>, ty: TypeId| {
-        f.push(
-            thread,
-            InstKind::Alloca {
-                ty,
-                count: one,
-                align: None,
-            },
-        )
-    };
+    let alloca =
+        |f: &mut FunctionBuilder<'_>, ty: TypeId| f.push(thread, InstKind::alloca(ty, one, None));
     let gep = |f: &mut FunctionBuilder<'_>, src_ty: TypeId, base: Value, indices: &[Value]| {
         f.push(
             thread,
@@ -133,20 +125,14 @@ fn private_store(reach: Reach) -> Result<Entry, Error> {
             None
         }
         Reach::Escape => {
-            let a = f.push(
-                i64t,
-                InstKind::Cast {
-                    op: CastOp::PtrToInt,
-                    v: s,
-                },
-            );
+            let a = f.push(i64t, InstKind::cast(CastOp::PtrToInt, s));
             store(&mut f, a, arg(2));
             Some(load(&mut f, i32t, kept))
         }
         Reach::Fill | Reach::Length | Reach::CopyLength | Reach::Index => {
             let arr = alloca(&mut f, bytes);
             let cast = |f: &mut FunctionBuilder<'_>, op: CastOp, ty: TypeId| {
-                f.push(ty, InstKind::Cast { op, v: arg(1) })
+                f.push(ty, InstKind::cast(op, arg(1)))
             };
             let memset_call = |f: &mut FunctionBuilder<'_>, fill: Value, len: Value| {
                 let op = LlvmIntrinsic::Memset {
@@ -325,14 +311,7 @@ fn covered_array_work(n: u64) -> u64 {
     let no = m.const_int(i1, 0);
     let index: Vec<Value> = (0..n).map(|i| m.const_int(i64t, i)).collect();
     let mut f = m.define("k", fty);
-    let arr = f.push(
-        thread,
-        InstKind::Alloca {
-            ty: arr_ty,
-            count: one,
-            align: None,
-        },
-    );
+    let arr = f.push(thread, InstKind::alloca(arr_ty, one, None));
     let op = LlvmIntrinsic::Memset {
         dst: AddrSpace::Thread,
         len: Elem::I64,
@@ -365,14 +344,7 @@ fn covered_array_work(n: u64) -> u64 {
         store(&mut f, x, arg(2));
     }
     // The gated-off argument goes into memory nothing reads.
-    let unread = f.push(
-        thread,
-        InstKind::Alloca {
-            ty: i32t,
-            count: one,
-            align: None,
-        },
-    );
+    let unread = f.push(thread, InstKind::alloca(i32t, one, None));
     store(&mut f, arg(1), unread);
     f.ret(None);
     let k = f.finish();
@@ -423,14 +395,7 @@ fn a_call_that_writes_through_a_pointer_observes_its_operands() {
     let fty = m.fn_ty(void, &[f32t, dev]);
     let one = m.const_int(i32t, 1);
     let mut f = m.define("k", fty);
-    let c = f.push(
-        thread,
-        InstKind::Alloca {
-            ty: f32t,
-            count: one,
-            align: None,
-        },
-    );
+    let c = f.push(thread, InstKind::alloca(f32t, one, None));
     let op = AirIntrinsic::Math(Math {
         f: MathFn::SinCos,
         precision: Precision::Fast,

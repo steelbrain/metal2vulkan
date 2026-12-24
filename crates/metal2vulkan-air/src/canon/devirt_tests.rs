@@ -531,14 +531,7 @@ fn phi_kernel(dead: bool) -> (Module, AirAbi) {
         BlockId::new(0)
     };
     let fp = lookup(&mut k, decl, arg(1), arg(2));
-    let c = k.push(
-        i1,
-        InstKind::ICmp {
-            pred: IntPredicate::Eq,
-            a: arg(2),
-            b: zero,
-        },
-    );
+    let c = k.push(i1, InstKind::icmp(IntPredicate::Eq, arg(2), zero));
     k.cond_br(c, other, join);
     k.switch_to(other);
     let loaded = k.push(thread, InstKind::load(arg(0), Align::from_bytes(8)));
@@ -634,11 +627,7 @@ fn pointer_candidates() -> LinkedModule {
     let mut f = m.define("is_set", sty);
     let c = f.push(
         i1,
-        InstKind::ICmp {
-            pred: IntPredicate::Eq,
-            a: arg(0),
-            b: Value::Const(null),
-        },
+        InstKind::icmp(IntPredicate::Eq, arg(0), Value::Const(null)),
     );
     let v = f.push(i32t, InstKind::select(c, one, two));
     f.ret(Some(v));
@@ -740,13 +729,7 @@ fn table_queries_read_words() {
         },
         &[arg(1)],
     );
-    let wide = k.push(
-        i32t,
-        InstKind::Cast {
-            op: crate::ir::CastOp::ZExt,
-            v: n,
-        },
-    );
+    let wide = k.push(i32t, InstKind::cast(crate::ir::CastOp::ZExt, n));
     let v = k.bin(BinOp::Add, s, wide);
     store(&mut k, v, arg(0));
     k.ret(None);
@@ -870,14 +853,7 @@ fn odd(k: &mut FunctionBuilder<'_>, tid: Value) -> Value {
     let i32t = k.module().int(32);
     let (zero, one) = (k.module().const_int(i32t, 0), k.module().const_int(i32t, 1));
     let low = k.bin(BinOp::And, tid, one);
-    k.push(
-        i1,
-        InstKind::ICmp {
-            pred: IntPredicate::Ne,
-            a: low,
-            b: zero,
-        },
-    )
+    k.push(i1, InstKind::icmp(IntPredicate::Ne, low, zero))
 }
 
 fn select(k: &mut FunctionBuilder<'_>, c: Value, t: Value, f: Value) -> Value {
@@ -952,14 +928,7 @@ fn a_function_pointer_kept_in_a_thread_s_memory_is_its_word() {
         let pair = k.module().array(thread, 2);
         let one = k.module().const_int(i32t, 1);
         let (zero64, one64) = (k.module().const_int(i64t, 0), k.module().const_int(i64t, 1));
-        let slots = k.push(
-            thread,
-            InstKind::Alloca {
-                ty: pair,
-                count: one,
-                align: Align::from_bytes(8),
-            },
-        );
+        let slots = k.push(thread, InstKind::alloca(pair, one, Align::from_bytes(8)));
         let at = |k: &mut FunctionBuilder<'_>, i: Value| {
             k.push(
                 thread,
@@ -975,13 +944,7 @@ fn a_function_pointer_kept_in_a_thread_s_memory_is_its_word() {
         store(k, a, first);
         store(k, b, second);
         let low = k.bin(BinOp::And, arg(1), one);
-        let wide = k.push(
-            i64t,
-            InstKind::Cast {
-                op: CastOp::ZExt,
-                v: low,
-            },
-        );
+        let wide = k.push(i64t, InstKind::cast(CastOp::ZExt, low));
         let slot = at(k, wide);
         let fp = k.push(thread, InstKind::load(slot, Align::from_bytes(8)));
         call_through(k, fp, arg(1))
@@ -1006,21 +969,8 @@ fn function_pointers_compare_as_their_words() {
         let i32t = k.module().int(32);
         let c = odd(k, arg(1));
         let fp = select(k, c, a, b);
-        let same = k.push(
-            i1,
-            InstKind::ICmp {
-                pred: IntPredicate::Eq,
-                a: fp,
-                b: a,
-            },
-        );
-        k.push(
-            i32t,
-            InstKind::Cast {
-                op: CastOp::ZExt,
-                v: same,
-            },
-        )
+        let same = k.push(i1, InstKind::icmp(IntPredicate::Eq, fp, a));
+        k.push(i32t, InstKind::cast(CastOp::ZExt, same))
     });
     let e = specialize(module, &abi, &request(&[]), &mut meter()).unwrap_or_else(|e| panic!("{e}"));
     let text = print(&e.module);
@@ -1047,21 +997,8 @@ fn an_unresolved_reference_s_address_needs_its_linked_function() {
     let mut k = m.define("k", kty);
     let c = odd(&mut k, arg(1));
     let fp = select(&mut k, c, a, f);
-    let same = k.push(
-        i1,
-        InstKind::ICmp {
-            pred: IntPredicate::Eq,
-            a: fp,
-            b: a,
-        },
-    );
-    let r = k.push(
-        i32t,
-        InstKind::Cast {
-            op: CastOp::ZExt,
-            v: same,
-        },
-    );
+    let same = k.push(i1, InstKind::icmp(IntPredicate::Eq, fp, a));
+    let r = k.push(i32t, InstKind::cast(CastOp::ZExt, same));
     store(&mut k, r, arg(0));
     k.ret(None);
     let kf = k.finish();
@@ -1091,14 +1028,7 @@ fn a_loaded_pointer_no_function_can_answer_is_a_dynamic_call() {
         let i32t = k.module().int(32);
         let one = k.module().const_int(i32t, 1);
         let null = Value::Const(k.module().constant(thread, Const::Null));
-        let slot = k.push(
-            thread,
-            InstKind::Alloca {
-                ty: thread,
-                count: one,
-                align: Align::from_bytes(8),
-            },
-        );
+        let slot = k.push(thread, InstKind::alloca(thread, one, Align::from_bytes(8)));
         store(k, null, slot);
         let fp = k.push(thread, InstKind::load(slot, Align::from_bytes(8)));
         call_through(k, fp, arg(1))
@@ -1125,14 +1055,7 @@ fn constant_chosen_kernel() -> (Module, AirAbi, GlobalId) {
     let mut k = m.define("k", kty);
     let (then, exit) = (k.block(), k.block());
     let v = k.push(i32t, InstKind::load(mode_addr, Align::from_bytes(4)));
-    let is = k.push(
-        i1,
-        InstKind::ICmp {
-            pred: IntPredicate::Eq,
-            a: v,
-            b: one,
-        },
-    );
+    let is = k.push(i1, InstKind::icmp(IntPredicate::Eq, v, one));
     let fp = select(&mut k, is, a, b);
     let c = odd(&mut k, arg(1));
     k.cond_br(c, then, exit);
@@ -1402,14 +1325,7 @@ fn argument_buffer_kernel(how: TableUse) -> (Module, AirAbi) {
                     load(&mut k, at)
                 }
             };
-            let c = k.push(
-                i1,
-                InstKind::ICmp {
-                    pred: IntPredicate::Eq,
-                    a: arg(2),
-                    b: zero,
-                },
-            );
+            let c = k.push(i1, InstKind::icmp(IntPredicate::Eq, arg(2), zero));
             k.push(dev, InstKind::select(c, other, t))
         }
     };
@@ -1447,13 +1363,7 @@ fn argument_buffer_kernel(how: TableUse) -> (Module, AirAbi) {
             size_of(&mut k, table);
             let op = AirIntrinsic::FunctionTable(FunctionTable::IsNull);
             let b = call(&mut k, i1, Callee::Air { decl: is_null, op }, &[table]);
-            let w = k.push(
-                i32t,
-                InstKind::Cast {
-                    op: crate::ir::CastOp::ZExt,
-                    v: b,
-                },
-            );
+            let w = k.push(i32t, InstKind::cast(crate::ir::CastOp::ZExt, b));
             store(&mut k, w, arg(0));
         }
     }
@@ -1552,14 +1462,7 @@ fn passing_candidates(recurse: bool, varying: bool) -> LinkedModule {
     let fp = lookup(&mut f, decl, arg(1), arg(0));
     let v = if recurse {
         let table = if varying {
-            let c = f.push(
-                i1,
-                InstKind::ICmp {
-                    pred: IntPredicate::Eq,
-                    a: arg(0),
-                    b: zero,
-                },
-            );
+            let c = f.push(i1, InstKind::icmp(IntPredicate::Eq, arg(0), zero));
             f.push(dev, InstKind::select(c, arg(1), null))
         } else {
             arg(1)
@@ -1853,14 +1756,7 @@ fn returned_table_kernel(looped: bool) -> (Module, AirAbi) {
         k.switch_to(head);
         let n = k.push(i32t, phi(zero, later(8)));
         let v = k.push(ty, phi(first, later(7)));
-        let more = k.push(
-            i1,
-            InstKind::ICmp {
-                pred: IntPredicate::Ult,
-                a: n,
-                b: arg(2),
-            },
-        );
+        let more = k.push(i1, InstKind::icmp(IntPredicate::Ult, n, arg(2)));
         k.cond_br(more, body, done);
         k.switch_to(body);
         let x = member(&mut k, i32t, v, &[1]);
@@ -2012,7 +1908,7 @@ fn a_default_constructed_table_is_the_null_table() {
         let op = AirIntrinsic::FunctionTable(FunctionTable::IsNull);
         let b = call(k, i1, Callee::Air { decl: is_null, op }, &[table]);
         let op = CastOp::ZExt;
-        let w = k.push(i32t, InstKind::Cast { op, v: b });
+        let w = k.push(i32t, InstKind::cast(op, b));
         store(k, w, arg(0));
     };
     test(&mut k, t);

@@ -195,14 +195,7 @@ fn moved(how: Move) -> Entry {
                 Move::StackWide => wide_zero,
                 _ => stack_zero,
             };
-            let slot = f.push(
-                m_thread,
-                InstKind::Alloca {
-                    ty,
-                    count: one,
-                    align: None,
-                },
-            );
+            let slot = f.push(m_thread, InstKind::alloca(ty, one, None));
             f.push_void(InstKind::store(zero, slot, Align::from_bytes(8)));
             {
                 let live = load_as(&mut f, i32t, arg(0), false);

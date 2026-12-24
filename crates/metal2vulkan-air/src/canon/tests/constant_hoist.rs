@@ -81,14 +81,7 @@ fn kernel_of(shape: Shape) -> Entry {
     let mut f = m.define("k", fty);
     let (then, exit) = (f.block(), f.block());
     let n = load(&mut f, i32t, arg(1));
-    let past = f.push(
-        i1,
-        InstKind::ICmp {
-            pred: IntPredicate::Uge,
-            a: arg(4),
-            b: n,
-        },
-    );
+    let past = f.push(i1, InstKind::icmp(IntPredicate::Uge, arg(4), n));
     f.cond_br(past, exit, then);
     f.switch_to(then);
     let o = f.push(
@@ -146,26 +139,13 @@ fn kernel_of(shape: Shape) -> Entry {
     let shared = match shape {
         Shape::Shared => {
             let loaded = load(&mut f, cst, arg(0));
-            let first = f.push(
-                i1,
-                InstKind::ICmp {
-                    pred: IntPredicate::Eq,
-                    a: arg(4),
-                    b: zero,
-                },
-            );
+            let first = f.push(i1, InstKind::icmp(IntPredicate::Eq, arg(4), zero));
             let either = f.push(cst, InstKind::select(first, arg(2), loaded));
             Some(load(&mut f, f32t, either))
         }
         _ => None,
     };
-    let g = f.push(
-        f32t,
-        InstKind::Cast {
-            op: CastOp::UIToFP,
-            v: arg(4),
-        },
-    );
+    let g = f.push(f32t, InstKind::cast(CastOp::UIToFP, arg(4)));
     let x = f.bin(BinOp::FMul, g, scale);
     let y = f.bin(BinOp::FAdd, x, bias);
     let y = match shared {

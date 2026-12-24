@@ -192,7 +192,7 @@ impl Sink<'_> {
         m: &mut Meter,
     ) -> Result<Value, Error> {
         let ty = self.shaped(Type::Int(1), m)?;
-        self.push(ty, InstKind::ICmp { pred, a, b }, m)
+        self.push(ty, InstKind::icmp(pred, a, b), m)
     }
 
     fn eq_k(&mut self, a: Value, k: u32, m: &mut Meter) -> Result<Value, Error> {
@@ -213,7 +213,7 @@ impl Sink<'_> {
     }
 
     fn cast(&mut self, op: CastOp, v: Value, to: TypeId, m: &mut Meter) -> Result<Value, Error> {
-        self.push(to, InstKind::Cast { op, v }, m)
+        self.push(to, InstKind::cast(op, v), m)
     }
 
     /// `x`'s `float` bits in the module docs' terms; with `denormals`, a `float` denormal's as if

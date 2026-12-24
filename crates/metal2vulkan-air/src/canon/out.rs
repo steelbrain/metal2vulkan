@@ -181,7 +181,7 @@ impl<'p> Out<'p> {
         m: &mut Meter,
     ) -> Result<Value, Error> {
         let ty = self.int_ty(1, m)?;
-        self.push(ty, InstKind::ICmp { pred, a, b }, m)
+        self.push(ty, InstKind::icmp(pred, a, b), m)
     }
 
     pub fn select(
@@ -203,7 +203,7 @@ impl<'p> Out<'p> {
         ty: TypeId,
         m: &mut Meter,
     ) -> Result<Value, Error> {
-        self.push(ty, InstKind::Cast { op, v }, m)
+        self.push(ty, InstKind::cast(op, v), m)
     }
 
     // ---- Memory ----

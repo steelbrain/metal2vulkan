@@ -645,14 +645,7 @@ fn a_call_through_an_import_s_address_calls_the_library_s_definition() {
         let (f, g) = (address(k, names, "f"), address(k, names, "g"));
         let (zero, one) = (k.module().const_int(i32t, 0), k.module().const_int(i32t, 1));
         let odd = k.bin(BinOp::And, tid, one);
-        let c = k.push(
-            i1,
-            InstKind::ICmp {
-                pred: crate::ir::IntPredicate::Ne,
-                a: odd,
-                b: zero,
-            },
-        );
+        let c = k.push(i1, InstKind::icmp(crate::ir::IntPredicate::Ne, odd, zero));
         let fmf = FastMath::NONE;
         let callee = k.push(ptr, InstKind::Select { c, t: f, f: g, fmf });
         call_through(k, callee, tid)

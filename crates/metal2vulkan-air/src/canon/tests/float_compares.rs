@@ -30,13 +30,7 @@ fn compared(pred: FloatPredicate, lhs: u32, rhs: u32) -> Option<bool> {
             b: y,
         },
     );
-    let w = f.push(
-        i32t,
-        InstKind::Cast {
-            op: CastOp::ZExt,
-            v: c,
-        },
-    );
+    let w = f.push(i32t, InstKind::cast(CastOp::ZExt, c));
     store(&mut f, w, arg(0));
     f.ret(None);
     let k = f.finish();

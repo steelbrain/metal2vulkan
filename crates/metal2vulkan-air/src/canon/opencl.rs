@@ -327,14 +327,7 @@ impl Sink<'_> {
             return Ok(word);
         }
         let to = self.elem_ty(e, m)?;
-        self.push(
-            to,
-            InstKind::Cast {
-                op: CastOp::Trunc,
-                v: word,
-            },
-            m,
-        )
+        self.push(to, InstKind::cast(CastOp::Trunc, word), m)
     }
 
     /// Read `r` of the constant dimension `c`, `call` (of result type `ty`) the original read.
@@ -371,15 +364,7 @@ impl Sink<'_> {
     fn is(&mut self, r: Read, d: Value, c: u64, m: &mut Meter) -> Result<Value, Error> {
         let i1 = self.ty(Type::Int(1), m)?;
         let b = self.int(r.elem(), c, m)?;
-        self.push(
-            i1,
-            InstKind::ICmp {
-                pred: IntPredicate::Eq,
-                a: d,
-                b,
-            },
-            m,
-        )
+        self.push(i1, InstKind::icmp(IntPredicate::Eq, d, b), m)
     }
 
     /// Read `r` (of result type `ty`) of dimension `d`, `call` the original read. A dimension no

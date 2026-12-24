@@ -805,11 +805,11 @@ fn random_body(f: &Fixture, rng: &mut Rng) -> Body {
                 }
                 1 => Inst {
                     ty: f.i1,
-                    kind: InstKind::ICmp {
-                        pred: rng.pick(&[IntPredicate::Eq, IntPredicate::Ult]),
-                        a: rng.pick(&wide),
-                        b: rng.pick(&wide),
-                    },
+                    kind: InstKind::icmp(
+                        rng.pick(&[IntPredicate::Eq, IntPredicate::Ult]),
+                        rng.pick(&wide),
+                        rng.pick(&wide),
+                    ),
                 },
                 2 => Inst {
                     ty: f.i32t,

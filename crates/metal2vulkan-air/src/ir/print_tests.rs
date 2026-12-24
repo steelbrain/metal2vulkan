@@ -159,16 +159,9 @@ fn every_opcode_prints() {
     let nsz = FastMath::NSZ;
     k.push(f, InstKind::FNeg { v: fone, fmf: nsz });
     let zext = CastOp::ZExt;
-    k.push(i64t, InstKind::Cast { op: zext, v: sum });
+    k.push(i64t, InstKind::cast(zext, sum));
     let (eq, olt) = (IntPredicate::Eq, FloatPredicate::Olt);
-    let c = k.push(
-        i1,
-        InstKind::ICmp {
-            pred: eq,
-            a: sum,
-            b: one,
-        },
-    );
+    let c = k.push(i1, InstKind::icmp(eq, sum, one));
     let (a, b) = (fone, fone);
     k.push(
         i1,
@@ -212,14 +205,7 @@ fn every_opcode_prints() {
         },
     );
     let align = Align::from_bytes(4);
-    k.push(
-        thread,
-        InstKind::Alloca {
-            ty: i32t,
-            count: one,
-            align,
-        },
-    );
+    k.push(thread, InstKind::alloca(i32t, one, align));
     let (atomic, range) = (Some(sys), None);
     let load = InstKind::Load {
         ptr: a0,
