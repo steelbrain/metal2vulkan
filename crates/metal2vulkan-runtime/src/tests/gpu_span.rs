@@ -3,6 +3,9 @@
 //! `gpu_start_time..gpu_end_time`, as a Mac reports it (an upload sits between a command buffer's
 //! scheduling and its GPU start there).
 
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+use std::time::Duration;
+
 use crate::times::{Stamped, Ticks};
 
 /// Whether the pair of `later`, a command buffer, starts at or after that of `earlier`, another
@@ -27,6 +30,46 @@ fn a_start_before_the_earlier_end_fails_the_ordering() {
     assert!(!starts_after(&ticks, pair(0, 5), pair(top - 10, top - 5)));
 }
 
+/// The most times [`settled`] measures.
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+const MEASURES: usize = 8;
+
+/// The shortest of the times `once` answers, asked again until the two shortest lie within a quarter
+/// of each other, at most [`MEASURES`] times. Other work on the host or the GPU makes a time longer
+/// and never shorter, so one stalled answer does not stand for the work.
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+pub(crate) fn settled(mut once: impl FnMut() -> Duration) -> Duration {
+    let (mut least, mut next) = (once(), Duration::MAX);
+    for _ in 1..MEASURES {
+        if next <= least + least / 4 {
+            break;
+        }
+        let took = once();
+        (least, next) = (least.min(took), next.min(least.max(took)));
+    }
+    least
+}
+
+/// A stall in one answer, or in most of them, is not what [`settled`] answers, and it asks no more
+/// than its bound.
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+#[test]
+fn a_stalled_time_does_not_stand_for_the_work() {
+    let of = |millis: &[u64]| {
+        let mut asked = 0;
+        let least = settled(|| {
+            asked += 1;
+            Duration::from_millis(millis[asked - 1])
+        });
+        (least.as_millis(), asked)
+    };
+    assert_eq!(of(&[10, 11]), (10, 2));
+    assert_eq!(of(&[3000, 10, 11]), (10, 3));
+    assert_eq!(of(&[10, 3000, 11]), (10, 3));
+    assert_eq!(of(&[3000, 900, 400, 10, 200, 11]), (10, 6));
+    assert_eq!(of(&[1280, 640, 320, 160, 80, 40, 20, 10]), (10, MEASURES));
+}
+
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::device::lock;
@@ -40,13 +83,13 @@ pub(crate) mod on_device {
         Buffer, CommandBuffer, CommandBufferStatus, CommandQueue, ComputePipelineState, Device,
         DispatchType, MemoryClass,
     };
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     /// The words of a long command buffer's buffer, each dispatch's grid: 64 MiB.
     pub(crate) const WORDS: u32 = 1 << 24;
 
     /// The most dispatches a long command buffer holds, on the fastest device.
-    const MOST: u64 = 20_000;
+    pub(crate) const MOST: u64 = 20_000;
 
     /// The dispatches whose time from commit to completion sizes a long command buffer: enough
     /// that the commit's and the completion's own latency are a small part of it.
@@ -89,11 +132,45 @@ pub(crate) mod on_device {
         command_buffer
     }
 
-    /// The dispatches of [`long`] over [`WORDS`] that take about `nanos` on `queue`'s device, from
-    /// the host time [`PROBE`] take from their commit to their completion (a command buffer's GPU
-    /// times cannot size it: Vulkan lets a timestamp be written at any stage logically later than
-    /// the one named). A first command buffer of one dispatch runs before it, so nothing a first
-    /// use waits for is timed.
+    /// The host time [`PROBE`] dispatches of [`long`] over [`WORDS`] take on `queue`'s device from
+    /// their commit to their completion, [`settled`](super::settled) (a command buffer's GPU times
+    /// cannot tell it: Vulkan lets a timestamp be written at any stage logically later than the one
+    /// named, so a command buffer's start and end may read as one instant, as KosmicKrisp's do for
+    /// one compute encoder's work). A first command buffer of one dispatch runs before it, so
+    /// nothing a first use waits for is timed.
+    pub(crate) fn probed(
+        name: &str,
+        queue: &CommandQueue,
+        state: &ComputePipelineState,
+        buffer: &Buffer,
+    ) -> Duration {
+        let first = long(queue, state, buffer, 1, WORDS);
+        first.commit().expect("a commit");
+        finished(name, &first);
+        super::settled(|| {
+            let probe = long(queue, state, buffer, PROBE, WORDS);
+            let began = Instant::now();
+            probe.commit().expect("a commit");
+            finished(name, &probe);
+            let took = began.elapsed();
+            assert_eq!(
+                probe.status(),
+                CommandBufferStatus::Completed,
+                "{name}: the probe's status, its error {:?}",
+                probe.error()
+            );
+            took
+        })
+    }
+
+    /// The dispatches that take about `nanos`, where [`PROBE`] of them take `took`.
+    pub(crate) fn dispatches_in(nanos: u64, took: Duration) -> u64 {
+        let took = u64::try_from(took.as_nanos()).unwrap_or(u64::MAX);
+        (nanos * PROBE).div_ceil(took.max(1)).clamp(8, MOST)
+    }
+
+    /// The dispatches of [`long`] over [`WORDS`] that take about `nanos` on `queue`'s device
+    /// ([`probed`]).
     pub(crate) fn dispatches_for(
         name: &str,
         queue: &CommandQueue,
@@ -101,21 +178,7 @@ pub(crate) mod on_device {
         buffer: &Buffer,
         nanos: u64,
     ) -> u64 {
-        let first = long(queue, state, buffer, 1, WORDS);
-        first.commit().expect("a commit");
-        finished(name, &first);
-        let probe = long(queue, state, buffer, PROBE, WORDS);
-        let began = Instant::now();
-        probe.commit().expect("a commit");
-        finished(name, &probe);
-        let took = u64::try_from(began.elapsed().as_nanos()).unwrap_or(u64::MAX);
-        assert_eq!(
-            probe.status(),
-            CommandBufferStatus::Completed,
-            "{name}: the probe's status, its error {:?}",
-            probe.error()
-        );
-        (nanos * PROBE).div_ceil(took.max(1)).clamp(8, MOST)
+        dispatches_in(nanos, probed(name, queue, state, buffer))
     }
 
     /// A Managed buffer's copy-in is outside the GPU span of the command buffer it goes ahead of:

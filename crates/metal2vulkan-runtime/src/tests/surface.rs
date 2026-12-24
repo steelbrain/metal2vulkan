@@ -2783,10 +2783,12 @@ pub(crate) mod on_device {
                 command_buffer.commit().expect("a commit");
                 command_buffer
             };
-            let began = Instant::now();
-            let one = fill(0);
-            finished(name, &one);
-            let each = began.elapsed().max(Duration::from_micros(100));
+            let each = crate::tests::gpu_span::settled(|| {
+                let began = Instant::now();
+                finished(name, &fill(0));
+                began.elapsed()
+            });
+            let each = each.max(Duration::from_micros(100));
             let count = (Duration::from_millis(100).as_secs_f64() / each.as_secs_f64()).ceil();
             let count = (count as usize).clamp(1, 60);
             let specs = [
