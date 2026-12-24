@@ -1,0 +1,213 @@
+{
+  "format": 1,
+  "case": "opencl-arguments-2-pointers-34-values",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "opencl-arguments-2-pointers-34-values.ll",
+      "entry": "__entry_many",
+      "source_sha256": "b64b8f3f764bc80802b0385d3fb6041a497964da3118155c783e938c08e71c91"
+    },
+    {
+      "fixture": "opencl-arguments-2-pointers-34-values.air.ll",
+      "entry": "__entry_many",
+      "source_sha256": "f47ca550bb97939cb27b6ac2f1b87b269944acc075772bb095ef50106a590b90"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b64b8f3f764bc80802b0385d3fb6041a497964da3118155c783e938c08e71c91"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f47ca550bb97939cb27b6ac2f1b87b269944acc075772bb095ef50106a590b90"
+                        }
+                      }
+                    },
+                    {
+                      "name": "arguments",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5f7f3ca3cb1510ac2659b07bfbcaaa5465f5c4059f1649c344f4d3d1e07f58ce"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "held",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "list": [
+                            {
+                              "list": [
+                                {
+                                  "uint": 1000
+                                },
+                                {
+                                  "uint": 1001
+                                },
+                                {
+                                  "uint": 1002
+                                },
+                                {
+                                  "uint": 1003
+                                },
+                                {
+                                  "uint": 2000
+                                },
+                                {
+                                  "uint": 2002
+                                },
+                                {
+                                  "uint": 2004
+                                },
+                                {
+                                  "uint": 2006
+                                },
+                                {
+                                  "uint": 16206000
+                                },
+                                {
+                                  "uint": 16206003
+                                },
+                                {
+                                  "uint": 16206006
+                                },
+                                {
+                                  "uint": 16206009
+                                }
+                              ]
+                            },
+                            {
+                              "list": [
+                                {
+                                  "uint": 2000
+                                },
+                                {
+                                  "uint": 2001
+                                },
+                                {
+                                  "uint": 2002
+                                },
+                                {
+                                  "uint": 2003
+                                },
+                                {
+                                  "uint": 4001
+                                },
+                                {
+                                  "uint": 4003
+                                },
+                                {
+                                  "uint": 4005
+                                },
+                                {
+                                  "uint": 4007
+                                },
+                                {
+                                  "uint": 4008636142
+                                },
+                                {
+                                  "uint": 4008636142
+                                },
+                                {
+                                  "uint": 4008636142
+                                },
+                                {
+                                  "uint": 4008636142
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

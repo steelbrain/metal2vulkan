@@ -78,6 +78,7 @@ pub mod linked_runs;
 pub mod managed_naming;
 pub mod measured;
 pub mod mesh_descriptors;
+pub mod opencl_arguments;
 pub mod pass_descriptors;
 pub mod pipeline_facts;
 pub mod pipeline_functions;

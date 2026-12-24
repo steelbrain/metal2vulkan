@@ -311,6 +311,7 @@ one.
 | `measured` | The committed Metal measurements a case reads, under the public fixtures |
 | `argument_encoders` | The argument-encoder vocabulary: what a case asks an `MTLArgumentEncoder` to do, and the layout facts it can observe without a host's own addresses in them |
 | `function_bindings` | What a function's reflection says its arguments are: `MTLBinding` and the type tree under it |
+| `opencl_arguments` | A dispatch of a pipeline of OpenCL mode, its arguments in the kernel's order |
 | `indirect_commands` | The indirect-command-buffer vocabulary: the descriptor a case states whole, and each command as the list of setter calls the host makes on it |
 | `known_gaps` | The ledger of open gaps — a refusal or a divergence, per venue — held in both directions; it sets the exit status, never a verdict |
 | `shader_programs` | A case as rows of compute passes: each row's kernels, buffers, argument-buffer words, textures and grid, and what it compares |
@@ -369,6 +370,7 @@ one.
 | `argument_encoders` | What an argument encoder says of a layout, which word of an argument buffer each argument landed in, and what the kernel then sampled through it | run on Metal |
 | `function_bindings` | What a kernel's reflection says each argument is: the binding, its subprotocol's fields, and an argument buffer's struct type member by member | run on Metal |
 | `indirect_commands` | What an indirect command buffer's CPU-encoded compute and render commands ran: both dispatch kinds, ordinary and indexed draws, the resets, the barriers, an attribute stride, a stage-in region, and the descriptor properties no execution needs | run on Metal |
+| `opencl_arguments` | What each buffer-indexed argument of an OpenCL kernel of 25 to 100 of them held for the kernel, and what the kernel wrote through each pointer, in a pipeline of OpenCL mode; each side binds an argument where its own reflection puts it | run on Metal, the mode reached by its selector |
 | `reconvergence` | The nearest and trilinear samples at the implicit level of detail and a fine derivative pair, after each construct a fragment reconverges from and through a texture a ternary on two handles chooses; the trilinear sample is a site of its own, since its bits are the device's filter | run on Metal |
 | `quad_helpers` | What a fragment's quad votes, ballot, `is_first` and active mask, and its simdgroup sums, minimum, maximum, bitwise reductions, votes and lane counts answer over quads a triangle covers in part, each before a derivative its helpers still compute; the simdgroup functions over one partly covered quad alone | run on Metal |
 | `unmatched_varyings` | Whether a render pipeline links whose fragment input reads a varying at another numeric class, bit width or component count than its vertex function writes it, or at a key no output writes, and the bits such an input reads where it links | run on Metal |

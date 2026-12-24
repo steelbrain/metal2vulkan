@@ -1,0 +1,253 @@
+{
+  "format": 1,
+  "case": "opencl-arguments-hinted",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "opencl-arguments-hinted.ll",
+      "entry": "__entry_many",
+      "source_sha256": "df95796cfe667aeb3be10910576b9df9b79e17325834145fba67af346fff9cfc"
+    },
+    {
+      "fixture": "opencl-arguments-hinted.air.ll",
+      "entry": "__entry_many",
+      "source_sha256": "029e8d66162807fd6c2ba5c2f815701d33de959a54201274811cca271b3a7fd3"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "df95796cfe667aeb3be10910576b9df9b79e17325834145fba67af346fff9cfc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "029e8d66162807fd6c2ba5c2f815701d33de959a54201274811cca271b3a7fd3"
+                        }
+                      }
+                    },
+                    {
+                      "name": "arguments",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "4697577e332d346117d1997e32955b3fa6f889f0442cda21e10f53350e0b0c87"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "held",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "list": [
+                            {
+                              "list": [
+                                {
+                                  "uint": 1000
+                                },
+                                {
+                                  "uint": 1001
+                                },
+                                {
+                                  "uint": 1002
+                                },
+                                {
+                                  "uint": 1003
+                                },
+                                {
+                                  "uint": 2000
+                                },
+                                {
+                                  "uint": 2002
+                                },
+                                {
+                                  "uint": 2004
+                                },
+                                {
+                                  "uint": 2006
+                                },
+                                {
+                                  "uint": 55000
+                                },
+                                {
+                                  "uint": 55006
+                                },
+                                {
+                                  "uint": 55012
+                                },
+                                {
+                                  "uint": 55018
+                                }
+                              ]
+                            },
+                            {
+                              "list": [
+                                {
+                                  "uint": 2000
+                                },
+                                {
+                                  "uint": 2001
+                                },
+                                {
+                                  "uint": 2002
+                                },
+                                {
+                                  "uint": 2003
+                                },
+                                {
+                                  "uint": 4001
+                                },
+                                {
+                                  "uint": 4003
+                                },
+                                {
+                                  "uint": 4005
+                                },
+                                {
+                                  "uint": 4007
+                                },
+                                {
+                                  "uint": 4008636142
+                                },
+                                {
+                                  "uint": 4008636142
+                                },
+                                {
+                                  "uint": 4008636142
+                                },
+                                {
+                                  "uint": 4008636142
+                                }
+                              ]
+                            },
+                            {
+                              "list": [
+                                {
+                                  "uint": 3000
+                                },
+                                {
+                                  "uint": 3001
+                                },
+                                {
+                                  "uint": 3002
+                                },
+                                {
+                                  "uint": 3003
+                                },
+                                {
+                                  "uint": 6002
+                                },
+                                {
+                                  "uint": 6004
+                                },
+                                {
+                                  "uint": 6006
+                                },
+                                {
+                                  "uint": 6008
+                                },
+                                {
+                                  "uint": 4008636142
+                                },
+                                {
+                                  "uint": 4008636142
+                                },
+                                {
+                                  "uint": 4008636142
+                                },
+                                {
+                                  "uint": 4008636142
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

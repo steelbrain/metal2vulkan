@@ -11,6 +11,8 @@
 //!
 //! Metal announces no degrade notice, so this side announces none: a notice in a transcript is
 //! ours, and a case that holds one must name what justifies it.
+mod open_cl;
+
 use crate::archives::{
     Added, Bytes, Created, DynamicSource, LibraryAt, Observation, Program, Scratch, Step,
 };
@@ -3961,6 +3963,18 @@ impl Side for MetalSide {
             fragment: function_names(fragment.as_deref()),
             tile: function_names(tile.as_deref()),
         })
+    }
+
+    fn open_cl_library(&mut self, source: &ShaderSource<'_>) -> Answer<Handle> {
+        self.packed_open_cl(source)
+    }
+
+    fn open_cl_dispatch(
+        &mut self,
+        library: Handle,
+        dispatch: &crate::opencl_arguments::OpenClDispatch<'_>,
+    ) -> Answer<Vec<Vec<u8>>> {
+        self.dispatched_open_cl(library, dispatch)
     }
 
     fn compute_pipeline_with_descriptor(

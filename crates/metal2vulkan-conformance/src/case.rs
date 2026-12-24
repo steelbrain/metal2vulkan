@@ -2057,6 +2057,21 @@ side! { pub trait Side {
         program: &crate::sparse_mapping::SparseMappingProgram,
     ) -> Answer<crate::sparse_mapping::SparseMapped>;
 
+    /// [`library`](Side::library) of a kernel Apple's OpenCL compiler would have made, which may
+    /// bind past Metal's 31 buffer indices. Metal's `metallib` tool refuses such a location, which
+    /// `newLibraryWithSource:options:error:` of OpenCL C does not check, so Metal's side packs the
+    /// assembled module itself.
+    fn open_cl_library(&mut self, source: &ShaderSource<'_>) -> Answer<Handle>;
+
+    /// A pipeline of OpenCL mode of `library`'s kernel ([`crate::opencl_arguments`]), its arguments
+    /// bound where the side's own reflection puts them, dispatched and waited for: the bytes each
+    /// pointer's buffer holds after, in the kernel's order.
+    fn open_cl_dispatch(
+        &mut self,
+        library: Handle,
+        dispatch: &crate::opencl_arguments::OpenClDispatch<'_>,
+    ) -> Answer<Vec<Vec<u8>>>;
+
     /// What one command buffer answers about itself
     /// ([`crate::command_buffer_facts::CommandBufferFacts`]): its `device` and its `commandQueue`,
     /// the four timing getters before and after it ran, and whether a

@@ -54,6 +54,7 @@ mod heap_sizes;
 mod linked_runs;
 mod managed_naming;
 mod mesh;
+mod open_cl;
 mod queue_orders;
 mod reflection;
 mod render;
@@ -1592,6 +1593,18 @@ impl Side for RtSide<'_> {
         Ok(facts
             .the_consumers(THE_CONSUMERS)
             .without_resource_state_encoder(Failure::unavailable("resource_state_command_encoder")))
+    }
+
+    fn open_cl_library(&mut self, source: &ShaderSource<'_>) -> Answer<Handle> {
+        self.library(source)
+    }
+
+    fn open_cl_dispatch(
+        &mut self,
+        library: Handle,
+        dispatch: &crate::opencl_arguments::OpenClDispatch<'_>,
+    ) -> Answer<Vec<Vec<u8>>> {
+        self.dispatched_open_cl(library, dispatch)
     }
 
     /// A wait made from a command buffer's own handler: a
