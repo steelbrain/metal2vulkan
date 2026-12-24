@@ -672,11 +672,14 @@ device can.
 A compute kernel without derivatives that indexes lanes within a 32-lane cluster
 and uses static threadgroup memory takes the emulated tier to preserve live threadgroup
 values. Fully active sum and product trees and fixed shuffle-xors keep their subgroup
-instructions. When even one emulated simdgroup's scratch cannot fit beside a static word
-array, each thread can save its slots in the array, exchange through them and restore them
-between workgroup barriers.
-Replacing an indexed cluster exchange also uses these slots if separate scratch would
-reduce the maximum threadgroup size. The array must hold the exchange at the device's
+instructions. A kernel whose only exchanges are sums and products can also keep the
+fixed tree across a branch. Every lane executes it, with inactive lanes contributing
+the identity. This needs whole subgroups and a walk without loop votes.
+
+When even one emulated simdgroup's scratch cannot fit beside a static word array, each
+thread can save its slots in the array, exchange through them and restore them between
+workgroup barriers. Replacing an indexed cluster exchange also uses these slots if separate
+scratch would reduce the maximum threadgroup size. The array must hold the exchange at the device's
 maximum thread count and have neither dynamic regions nor an imageblock. Borrowed slots
 add no bytes to a dispatch's threadgroup memory.
 

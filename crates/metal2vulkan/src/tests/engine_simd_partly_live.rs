@@ -384,6 +384,50 @@ fn wave64_keeps_only_fully_active_fixed_xor_shuffles_beside_shared_words() {
     }
 }
 
+/// Predicating the tree keeps the two source barriers and removes indexed lane reads.
+#[test]
+fn masked_cluster_folds_keep_live_words_without_an_exchange_array() {
+    use crate::spv::Op;
+    let wide = wave64();
+    let text = metal2vulkan_devtools::FULL_ARENA;
+    // Alternate a half-active cluster and an empty cluster. For products let two
+    // lanes per cluster contribute, so the second fold gives (4 * 4) * (4 * 4).
+    let sum = text.replace("and i32 %t, 1", "and i32 %t, 33");
+    let product = text
+        .replace("air.simd_sum", "air.simd_product")
+        .replace("and i32 %t, 1", "and i32 %t, 15");
+    for (src, mask, answer) in [(&sum, 33, 1024), (&product, 15, 256)] {
+        let bc = llvm_assemble_text(src);
+        let (plan, module, words) = on_tier(&bc, "full_arena", &wide, Tier::Cluster32);
+        assert_eq!(opcodes(&words, Op::ControlBarrier), 2);
+        assert_eq!(opcodes(&words, Op::GroupNonUniformShuffle), 0);
+        assert!(opcodes(&words, Op::GroupNonUniformShuffleXor) > 0);
+        let out = run_all(&plan, &module, 128, SubgroupSize::W64, &[vec![0; 512]]);
+        for (t, got) in (0u32..).zip(le_words(&out[0])) {
+            let sum = if t & mask == 0 { answer } else { 0 };
+            assert_eq!(got, 1017 + (t ^ 1) + sum, "lane {t}");
+        }
+    }
+}
+
+/// Divergent loops vote through a shared word, even when they only sum.
+#[test]
+fn a_cluster_fold_in_a_loop_keeps_the_workgroup_vote() {
+    let text = metal2vulkan_devtools::FULL_ARENA
+        .replace(
+            "reduce:\n",
+            "reduce:\n  %i = phi i32 [ 0, %entry ], [ %next, %reduce ]\n",
+        )
+        .replace(
+            "  br label %join",
+            "  %next = add i32 %i, 1
+  %again = icmp ult i32 %next, %t
+  br i1 %again, label %reduce, label %join",
+        );
+    let bc = llvm_assemble_text(&text);
+    on_tier(&bc, "full_arena", &wave64(), Tier::Emulated);
+}
+
 #[test]
 fn only_indexed_cluster_shuffles_need_workgroup_exchange_beside_shared_words() {
     let text = metal2vulkan_devtools::FULL_ARENA;
@@ -396,7 +440,6 @@ fn only_indexed_cluster_shuffles_need_workgroup_exchange_beside_shared_words() {
         );
     let whole = llvm_assemble_text(&uniform);
     let wide = wave64();
-    on_tier(&masked, "full_arena", &wide, Tier::Emulated);
     on_tier(&whole, "full_arena", &wide, Tier::Cluster32);
     for op in ["sum", "product"] {
         for (kind, tier) in [

@@ -139,8 +139,10 @@ that needs an internal item is one of the crate's own tests (`src/tests/`).
 ## SIMD exchanges in kernels
 
 Selection checks the cluster operations against the live lanes and the kernel's static
-threadgroup storage. An indexed cluster exchange beside that storage goes through the
-emulated tier. Its scratch normally occupies a separate workgroup array. Where that would
+threadgroup storage. For masked sums and products alone, the predicated walk lets every
+lane execute fixed exchanges with the reduction identity in inactive lanes. Other indexed
+exchanges beside that storage, partial groups and loop votes use the emulated tier.
+Its scratch normally occupies a separate workgroup array. Where that would
 exclude the dispatch, a sufficiently large static arena can supply the words. Each invocation
 saves and restores a disjoint column at the physical workgroup pitch. Barriers separate
 these steps from the kernel's accesses and the exchange, including in a predicated block.

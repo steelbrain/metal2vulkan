@@ -6,7 +6,8 @@ A full rewrite: nothing of 0.1.0's API or command line remains.
 
 - **Compute**: Emulated SIMD groups can exchange values through a full static threadgroup
   array while preserving its contents. Indexed cluster shuffles beside shared storage take
-  this workgroup path when needed.
+  this workgroup path when needed. Masked sums and products can keep fixed subgroup
+  exchanges by running the tree in every lane.
 - **Translator** (`metal2vulkan`): Metal AIR (a metallib or AIR bitcode) to Vulkan SPIR-V through
   a Metal-shaped API. It compiles compute, render, tessellation, tile and mesh pipelines for a
   described Vulkan device: SPIR-V per stage, one pipeline layout, fixed-function state, and binding

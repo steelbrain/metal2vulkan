@@ -81,9 +81,10 @@
 //! declares no reconvergence mode, not even in a re-entered loop (`super::reentry`), and records
 //! no `PrecisionNote::DeviceReconvergence`.
 
-use crate::air::intrinsics::{GroupOp, MemFlags};
+use crate::air::intrinsics::{GroupOp, GroupScope, MemFlags};
 use crate::air::ir::{BinOp as AirBin, ValueId};
 use crate::budget::Meter;
+use crate::device::subgroup::Tier;
 use crate::error::{Error, Feature, LowerFamily, Unsupported};
 use crate::lower::arith::legal::{Form, Held};
 use crate::lower::arith::{narrow, ops};
@@ -205,8 +206,12 @@ pub fn arena_bytes(arena: Option<u32>, regions: u64) -> u64 {
     }
 }
 
-/// Complete an emulated kernel's selection. A kernel whose emulated sites and threadgroup barriers
-/// are all in workgroup-uniform control flow exchanges; any other is planned predicated
+/// Select workgroup exchange or a predicated cluster tree. A masked sum or product
+/// alone can keep its full subgroup when every lane walks the tree with an identity
+/// in inactive lanes. A loop vote or another exchange still needs shared storage.
+///
+/// Emulated sites and threadgroup barriers outside workgroup-uniform control flow
+/// need a predicated walk
 /// (`divergent::plan`, which adds the values its guards separate to the block-crossing values
 /// `cross`; a matrix or AGX multiply-add in a divergent block publishes its live flag, and reads a
 /// lane that is not active through the calling lane). The static arena with one simdgroup's
@@ -226,7 +231,7 @@ pub fn check(
     cross: &mut Vec<(ValueId, DemoteTy)>,
     indexed: bool,
     m: &mut Meter,
-) -> Result<(), Error> {
+) -> Result<Tier, Error> {
     // Metal moves no 64-bit value between lanes, and AIR has no `double` group operation, so no
     // exchange of a 64-bit form is lowered.
     let wide = strategy.iter().flatten().any(|s| match s {
@@ -251,6 +256,15 @@ pub fn check(
     };
     let (predication, demoted) = match planned {
         Some((mut p, extra)) => {
+            if indexed
+                && !partial
+                && only_cluster_folds(strategy)
+                && !divergent::sync_in_loop(cx, &p, m)?
+            {
+                divergent::demote(cross, extra);
+                cx.families.simd.predication = Some(p);
+                return Ok(Tier::Cluster32);
+            }
             p.partial_groups = partial;
             (Some(p), Some(extra))
         }
@@ -320,7 +334,22 @@ pub fn check(
     if let Some(fact) = fact {
         cx.facts.insert(fact);
     }
-    Ok(())
+    Ok(Tier::Emulated)
+}
+
+/// The walk executes every synchronization unconditionally. Only a sum or product
+/// can replace the operands of absent lanes by the reduction identity here.
+fn only_cluster_folds(strategy: &[Option<Strategy>]) -> bool {
+    strategy
+        .iter()
+        .flatten()
+        .filter(|s| divergent::is_sync(s))
+        .all(|s| match s {
+            Strategy::Simd(SimdStrategy::Group(g)) => {
+                g.scope == GroupScope::Simdgroup && matches!(g.op, GroupOp::Sum | GroupOp::Product)
+            }
+            _ => barrier::is_workgroup_barrier(s, Stage::Kernel, Tier::Cluster32),
+        })
 }
 
 /// Bound the last slot for every legal local size, including a partially occupied simdgroup.
@@ -1123,7 +1152,7 @@ fn word(
 /// nor an infinity, and `-0 + x` is `x` for every `x` where signed zeros are preserved; where they
 /// are not, the device may give any zero sum either sign, the operands' own included, so the
 /// identity changes no result the device's arithmetic does not.
-fn identity(fb: &mut FunctionBuilder<'_>, g: &GroupPlan) -> BResult<SValue> {
+pub(super) fn identity(fb: &mut FunctionBuilder<'_>, g: &GroupPlan) -> BResult<SValue> {
     use GroupArith as A;
     let f = g.form;
     match g.arith.ok_or_else(dangling)? {

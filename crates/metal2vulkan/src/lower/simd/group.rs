@@ -689,7 +689,16 @@ pub(super) fn emit(
             match (g.scope, &lane.emu) {
                 (GroupScope::Simdgroup, Some(e)) => super::workgroup::simd_op(fb, &lane, e, g, &a)?,
                 (GroupScope::Quad, Some(e)) => super::workgroup::quad_op(fb, &lane, e, g, &a)?,
-                (GroupScope::Simdgroup, None) => simd_op(fb, &lane, live, g, &a)?,
+                (GroupScope::Simdgroup, None) => match cx.active {
+                    // A predicated cluster fold executes in every lane, so its partners
+                    // are always the fixed XOR neighbours, even across a masked branch.
+                    Some(active) => {
+                        let identity = super::workgroup::identity(fb, g)?;
+                        let value = fb.select(active, nth(&a, 0)?, identity)?;
+                        tree_fold(fb, &lane, None, g, value)?
+                    }
+                    None => simd_op(fb, &lane, live, g, &a)?,
+                },
                 (GroupScope::Quad, None) => quad_op(fb, &lane, live, g, &a)?,
             }
         }
