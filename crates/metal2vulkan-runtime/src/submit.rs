@@ -69,7 +69,7 @@ use crate::fill;
 use crate::floor::DriverBug;
 use crate::handed::{self, Hand, Handed, Owed};
 use crate::memory::{Block, BlockId, Due, Loose, Pass, Wake, QUIET_NANOS};
-use crate::over::{self, Leans, PrivateOvers};
+use crate::over::{self, Leans, PrivateOvers, Sides};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
 use crate::staging::{At, Oldest, Region, Stage, BAND_LEN, REGIONS, REGION_LEN};
@@ -1014,6 +1014,13 @@ struct Batch {
     /// that wrote one, whose copies back its submission settles, each with whether its copy back
     /// is owed (`crate::command::Segment::managed_wrote`) and its command buffer's commit number.
     wrote: Vec<(Arc<TextureInner>, bool, u64)>,
+    /// The textures over a Managed buffer's device copy in images that hold what its segments wrote
+    /// of their bytes (`crate::command::Segment::managed_current`), each with the commit number of
+    /// the command buffer that brought it so: its submission owes them no copy in.
+    current: Vec<(over::Current, u64)>,
+    /// Those of `wrote` whose copy back a later command buffer of the batch makes
+    /// ([`owed`](Self::owed)), each with that one's commit number: withdrawn, it leaves it owed.
+    backed: Vec<(u32, u64)>,
     /// The Managed buffers with textures over their device copies its segments reach, to which
     /// its upload takes the copies back owed by writes submitted before (`crate::over`).
     reached: Vec<Arc<BufferInner>>,
@@ -3161,12 +3168,8 @@ impl WorkState {
         }
         let segment = &pending.gpu.segments[pending.next];
         // A segment that leans on the leading copy for a buffer an earlier segment of the group
-        // wrote leads its group, so its copy follows the write (`crate::over`); so does one that
-        // reaches a Managed buffer a texture over which an earlier segment of the group wrote, so
-        // its upload takes the copy back the write owes (`Batch::owes_over`).
-        if (fifo.group.as_ref()).is_some_and(|group| {
-            group.leans.conflicts(&segment.overs) || group.owes_over(&segment.managed_reached)
-        }) {
+        // wrote leads its group, so its copy follows the write (`crate::over`).
+        if (fifo.group.as_ref()).is_some_and(|group| group.leans.conflicts(&segment.overs)) {
             return Step::Goes(index);
         }
         // A command buffer joins the group held only while the group's expected GPU runs, summed,
@@ -3218,6 +3221,9 @@ impl WorkState {
             }
         }
         let seq = pending.seq;
+        // What the segments of the group before it owe it of Managed buffers' device copies and the
+        // textures over them, before its own writes are the group's.
+        let sides = group.owed(segment, seq);
         for (buffer, _) in segment
             .managed_reached
             .iter()
@@ -3227,6 +3233,16 @@ impl WorkState {
                 group.written.push((buffer.clone(), seq));
             }
         }
+        // In the order of the segment's end: its writes leave the images that held the bytes
+        // behind, but for those that hold them again.
+        group.current.retain(|(kept, _)| {
+            !(segment.managed_reached.iter())
+                .any(|(buffer, written)| *written && buffer.id() == kept.buffer)
+                && !(segment.managed_wrote.iter()).any(|(texture, _)| {
+                    texture.id() != kept.texture && lies_over(texture, kept.buffer, kept.range)
+                })
+        });
+        (group.current).extend((segment.managed_current.iter()).map(|kept| (*kept, seq)));
         (group.wrote)
             .extend((segment.managed_wrote.iter()).map(|(t, owes)| (t.clone(), *owes, seq)));
         for (buffer, _) in &segment.managed_reached {
@@ -3265,6 +3281,19 @@ impl WorkState {
         // undefined may write a heap texture's bytes, and a fill reads a buffer that may share them.
         if let Some(part) = &segment.aliased {
             group.lead(alias::stage(core, &mut pending.gpu.recorder, part));
+        }
+        // And those copies, the segment's: withdrawn, it takes them with it.
+        if !sides.is_empty() {
+            match sides.stage(core, &mut pending.gpu.recorder) {
+                Ok(command) => group.segments.push(Staged {
+                    segment: Some((seq, pending.next)),
+                    ..Staged::of(command)
+                }),
+                Err(loss) => {
+                    group.lost.get_or_insert(loss);
+                }
+            }
+            (pending.gpu.images).extend(sides.backs.into_iter().map(|(_, _, image)| image));
         }
         // Each call recorded with two pipelines is left the one to run, as late as this for a
         // texture made while the segment waited (`crate::either`).
@@ -3608,17 +3637,80 @@ impl Batch {
         !self.pieces && self.count < GROUP && joins(self.run, unseen, run)
     }
 
-    /// Whether a texture over one of `reached`, Managed buffers, owes its copy back for a write of
-    /// one of its segments: a segment that reaches one of them after these leads its own group,
-    /// so the write is submitted, and owes its copy back, before the upload that leads that
-    /// segment's submission takes it (`crate::over::ManagedOvers`).
-    fn owes_over(&self, reached: &[(Arc<BufferInner>, bool)]) -> bool {
-        (self.wrote.iter()).any(|(texture, owes, _)| {
-            *owes
-                && (texture.managed_over())
-                    .is_some_and(|over| reached.iter().any(|(buffer, _)| buffer.id() == over.id()))
-        })
+    /// The copies between Managed buffers' device copies and the textures over them that go ahead
+    /// of `segment`, of the command buffer committed as number `seq`, for what the segments the
+    /// batch holds wrote: the copies back of the textures they wrote over a buffer it reaches or
+    /// under a texture it uses, and the copy in of each texture it uses that lacks bytes they
+    /// wrote, but one it writes whole first (`crate::over::ManagedOvers`).
+    fn owed(&mut self, segment: &Segment, seq: u64) -> Sides {
+        let mut sides = Sides::default();
+        if self.written.is_empty() && self.wrote.is_empty() {
+            return sides;
+        }
+        for (buffer, _) in &segment.managed_reached {
+            self.back(buffer, seq, |_| true, &mut sides);
+        }
+        for (texture, whole) in &segment.managed_leans {
+            let (Some(over), Some((_, copy))) = (texture.managed_over(), texture.copied_over())
+            else {
+                continue;
+            };
+            let id = texture.id();
+            if (self.current.iter()).any(|(kept, _)| kept.texture == id) {
+                continue;
+            }
+            let under = |other: &Arc<TextureInner>| {
+                other.id() != id && lies_over(other, over.id(), copy.range)
+            };
+            self.back(over, seq, under, &mut sides);
+            let lacks = (self.written.iter()).any(|(buffer, _)| buffer.id() == over.id())
+                || (self.wrote.iter()).any(|(other, ..)| under(other));
+            if lacks && !whole {
+                sides.into.push(copy);
+                let (texture, buffer, range) = (id, over.id(), copy.range);
+                (self.current).push((
+                    over::Current {
+                        texture,
+                        buffer,
+                        range,
+                    },
+                    seq,
+                ));
+            }
+        }
+        sides
     }
+
+    /// Takes into `sides` the copies back over `buffer` that textures its segments wrote owe, of
+    /// those `of` takes, for the command buffer committed as number `seq` to make.
+    fn back(
+        &mut self,
+        buffer: &Arc<BufferInner>,
+        seq: u64,
+        of: impl Fn(&Arc<TextureInner>) -> bool,
+        sides: &mut Sides,
+    ) {
+        let mut own = Vec::new();
+        for (texture, owes, _) in &mut self.wrote {
+            let over = (texture.managed_over()).is_some_and(|over| over.id() == buffer.id());
+            if *owes && over && of(texture) {
+                *owes = false;
+                own.push(texture.id());
+            }
+        }
+        if !own.is_empty() {
+            buffer.over_entries().own_backs(&own, &mut sides.backs);
+            self.backed
+                .extend(own.into_iter().map(|texture| (texture, seq)));
+        }
+    }
+}
+
+/// Whether `texture` lies over bytes of buffer `buffer` that meet `range`, in an image of its own
+/// over a Managed buffer's device copy.
+fn lies_over(texture: &Arc<TextureInner>, buffer: u32, range: (u64, u64)) -> bool {
+    (texture.managed_over()).is_some_and(|over| over.id() == buffer)
+        && (texture.copied_over()).is_some_and(|(_, copy)| over::meets(copy.range, range))
 }
 
 impl Fifo {
@@ -4324,6 +4416,8 @@ fn submit(
         released: owed,
         written,
         wrote,
+        current,
+        backed,
         starts,
         apart,
         held,
@@ -4731,11 +4825,16 @@ fn submit(
         }
     }
     // Device work of the submission wrote these Managed buffers: their textures over their device
-    // copies owe their copies in from the next submission (`crate::over::ManagedOvers`). A command
-    // buffer withdrawn wrote nothing.
+    // copies owe their copies in from the next submission (`crate::over::ManagedOvers`), but those
+    // whose images hold the bytes. A command buffer withdrawn wrote nothing.
+    let current = |texture: u32| {
+        (current.iter()).any(|&(kept, seq)| {
+            kept.texture == texture && first_withdrawn(&withdrawn, seq).is_none()
+        })
+    };
     for (buffer, seq) in written {
         if first_withdrawn(&withdrawn, seq).is_none() {
-            buffer.over_entries().written();
+            buffer.over_entries().written(current);
         }
     }
     // Its writes of textures over a Managed buffer's device copy are submitted: the upload that
@@ -4748,7 +4847,11 @@ fn submit(
             continue;
         }
         if let Some(buffer) = texture.managed_over() {
-            buffer.over_entries().settle(texture.id(), owes);
+            let owes = owes
+                || (backed.iter()).any(|&(backed, by)| {
+                    backed == texture.id() && first_withdrawn(&withdrawn, by).is_some()
+                });
+            buffer.over_entries().settle(texture.id(), owes, current);
         }
     }
     // A withdrawn command buffer that was to write such a texture whole spared it the copy in it

@@ -6,6 +6,8 @@
 //! - A texture over a Private buffer, or over a Managed buffer's device copy, in an image of its
 //!   own, which the failed command buffer was to clear whole, still owes its copy in: its next
 //!   read finds the buffer's bytes.
+//! - A copy between a Managed buffer's device copy and such a texture that a withdrawn command
+//!   buffer was to make for a write submitted before it is owed still: the next reader makes it.
 
 use crate::device::lock;
 use crate::submit::IN_FLIGHT;
@@ -643,6 +645,119 @@ fn a_texture_over_a_managed_buffer_a_withdrawn_clear_was_to_write_reads_its_byte
         let buffer = (device.new_managed_buffer((shared.id, 0), copy, OVER_LEN, 0))
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         a_withdrawn_clear_leaves_the_copy_in_owed(name, &device, &buffer);
+    });
+}
+
+/// A Managed buffer and a texture over it in an image of its own, and two command buffers that go
+/// in one submission, a part each: the first writes one of the two, the second reads the other,
+/// whose copy goes ahead of its commands. The second part's call fails, and so does its retry: the
+/// second command buffer ends `OutOfMemory`, and a third reads the first one's bytes in the other.
+#[test]
+fn a_copy_a_withdrawn_reader_of_a_managed_texture_was_to_make_is_owed_still() {
+    each_device_in_both_forms(|name, _, device| {
+        if device.has_unified_memory() {
+            other_form(name, "unified memory: no copy of a Managed buffer");
+            return;
+        }
+        const WIDTH: u32 = 16;
+        const HEIGHT: u32 = 4;
+        const ROW: u64 = WIDTH as u64 * 4;
+        let take =
+            |class| (device.take_block(class, OVER_LEN)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let (shared, private) = (take(MemoryClass::Shared), take(MemoryClass::Private));
+        let copy = Some((private.id, 0));
+        let buffer = (device.new_managed_buffer((shared.id, 0), copy, OVER_LEN, 0))
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let align = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let pitch = ROW.next_multiple_of(align) + align;
+        (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
+        let mut d =
+            TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
+        d.usage = TextureUsage::RENDER_TARGET;
+        let texture = (buffer.new_texture(&d, Some(4096), 0, pitch))
+            .unwrap_or_else(|e| panic!("{name}: a texture over the buffer: {e}"));
+        assert!(
+            texture.managed_over().is_some(),
+            "{name}: an image of its own"
+        );
+        let mut arena = Arena::new(&device);
+        let (source, out) = (arena.buffer(), arena.buffer());
+        let queue = queue(&device);
+        let (place, size) = (TexturePlace::default(), [WIDTH, HEIGHT, 1]);
+        let layout = |bytes_per_row| BufferLayout {
+            offset: 0,
+            bytes_per_row,
+            bytes_per_image: 0,
+        };
+        let blit = |encode: &dyn Fn(&mut crate::BlitCommandEncoder) -> Result<(), crate::Error>| {
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+            encode(&mut encoder).unwrap_or_else(|e| panic!("{name}: {e}"));
+            encoder.end_encoding();
+            command_buffer
+        };
+        let fill_of = |target: &Buffer, byte: u8| {
+            let command_buffer = blit(&|e| e.fill_buffer(target, 0..target.length(), byte));
+            assert_eq!(run(name, &command_buffer), None, "{name}: a fill");
+        };
+        let through_texture =
+            || blit(&|e| e.copy_from_texture_to_buffer(&texture, place, size, &out, layout(ROW)));
+        // The first row of the buffer, which is the texture's.
+        let through_buffer = || blit(&|e| e.copy_from_buffer_to_buffer(&buffer, 0, &out, 0, ROW));
+        // The copy in owed from the making, taken.
+        assert_eq!(run(name, &through_texture()), None, "{name}: a first read");
+        let core = device.core();
+        for (what, byte) in [("the texture", 0x2e_u8), ("the buffer", 0x91)] {
+            fill_of(&source, byte);
+            let first = match what {
+                "the texture" => {
+                    blit(&|e| e.copy_from_buffer(&source, layout(ROW), size, &texture, place))
+                }
+                _ => blit(&|e| e.fill_buffer(&buffer, 0..OVER_LEN, byte)),
+            };
+            let reads = || match what {
+                "the texture" => through_buffer(),
+                _ => through_texture(),
+            };
+            let second = reads();
+            behind_busy(name, &device, &queue, |busy, _, _| {
+                for member in [&first, &second] {
+                    member.commit().expect("a commit");
+                }
+                for member in [&first, &second] {
+                    within(name, || member.status() != CommandBufferStatus::Committed);
+                }
+                // A long run seen before the group goes: it goes member by member.
+                first.queue().ran(1_000_000_000);
+                core.stands.pass_submits.store(1, Relaxed);
+                core.stands.fail_submits.store(2, Relaxed);
+                busy.open();
+                for member in [&first, &second] {
+                    finished(name, member);
+                }
+            });
+            assert_eq!(
+                (first.error(), second.error()),
+                (None, Some(CommandBufferError::OutOfMemory)),
+                "{name}: {what} written: the members' errors"
+            );
+            fill_of(&out, 0);
+            assert_eq!(run(name, &reads()), None, "{name}: a later read");
+            let contents = out.contents().expect("a Shared buffer");
+            // SAFETY: the buffer holds a row, and the copy into it completed.
+            let row = unsafe { std::slice::from_raw_parts(contents.as_ptr(), ROW as usize) };
+            assert!(
+                row.iter().all(|&held| held == byte),
+                "{name}: {what} written: {row:x?}"
+            );
+            println!("failed submit: {name}: {what} written, the copy its reader lost made after");
+        }
+        assert_eq!(device.loss(), None, "{name}: the device lives");
+        drop((texture, buffer, source, out, queue, arena));
+        for block in [shared, private] {
+            (device.release_block(block)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        }
     });
 }
 

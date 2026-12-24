@@ -11,6 +11,7 @@
 //! | `texture-uses-copy-between-draws` | a pass draws, a blit copies a buffer into every sample of a stencil texture, and a second pass draws with the first's pipeline state: both draws land |
 //! | `texture-uses-host-pages` | a texture over a no-copy buffer's pages, made after the pages were written: the making leaves the bytes, a kernel reads them, and a draw into the texture changes its texels alone, the bytes between its rows kept |
 //! | `texture-uses-managed-handle` | a texture over a managed buffer that a fragment function samples through an argument buffer, declared with `useResource:usage:`, after each of two copies into the buffer, each a command buffer of its own, waited for |
+//! | `texture-uses-managed-in-turn` | two textures over one range of a managed buffer: a copy or a kernel writes the buffer whole, a copy or a loaded pass's draw then a part of one texture, and the other texture, a draw that samples the first and a copy of the buffer read what both wrote: in one command buffer, with the part in a second one, and with the reads in a second one |
 //! | `texture-uses-cube-array` | a cube array's second cube and a cube view of it, sampled on each face |
 //!
 //! Every channel a case writes is exact in its format, so nothing here rounds. The functions are
@@ -136,6 +137,7 @@ enum Row {
     CopyBetweenDraws,
     HostPages,
     ManagedHandle,
+    ManagedInTurn,
     CubeArray,
 }
 
@@ -152,6 +154,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Row::CopyBetweenDraws,
         Row::HostPages,
         Row::ManagedHandle,
+        Row::ManagedInTurn,
         Row::CubeArray,
     ]
     .into_iter()
@@ -340,6 +343,46 @@ fn managed_bytes(round: usize) -> Vec<u8> {
         .collect()
 }
 
+/// The bytes of the managed buffer of [`Row::ManagedInTurn`]: the textures' rows and as many past
+/// them, all written by one run of the kernel, four floats a texel it reads.
+const IN_TURN: u32 = SIDE * SIDE * 16;
+
+/// The writes of [`Row::ManagedInTurn`]'s programs: how each writes the buffer, how a part of the
+/// texture, and whether the part's write and the reads each begin a command buffer of their own.
+const TURNS: [(&str, &str, [bool; 2]); 12] = {
+    const TOGETHER: [bool; 2] = [false, false];
+    const PART_APART: [bool; 2] = [true, false];
+    const READS_APART: [bool; 2] = [false, true];
+    [
+        ("copy", "copy", TOGETHER),
+        ("kernel", "copy", TOGETHER),
+        ("copy", "draw", TOGETHER),
+        ("kernel", "draw", TOGETHER),
+        ("copy", "copy", PART_APART),
+        ("kernel", "copy", PART_APART),
+        ("copy", "draw", PART_APART),
+        ("kernel", "draw", PART_APART),
+        ("copy", "copy", READS_APART),
+        ("kernel", "copy", READS_APART),
+        ("copy", "draw", READS_APART),
+        ("kernel", "draw", READS_APART),
+    ]
+};
+
+/// Each of the two textures over the managed buffer `buffer` that [`Row::ManagedInTurn`] writes and
+/// reads.
+fn in_turn(buffer: Handle) -> TextureRequest<'static> {
+    over_managed(buffer).used(RENDERED)
+}
+
+/// The bytes the copies of [`Row::ManagedInTurn`] write into its buffer, and the texels of the part
+/// they write of the texture.
+fn in_turn_bytes() -> [Vec<u8>; 2] {
+    let bytes: Vec<u8> = page_bytes().into_iter().take(IN_TURN as usize).collect();
+    let part = bytes.iter().map(|byte| !byte).collect();
+    [bytes, part]
+}
+
 /// The cube array of [`CUBE_COUNT`] cubes, with nothing loaded.
 fn cube_array() -> TextureRequest<'static> {
     let mut request = TextureRequest::read_2d(PixelFormat::RGBA16Float.as_raw(), FACE, FACE);
@@ -462,6 +505,7 @@ impl TextureUses {
             Row::CopyBetweenDraws => vec![targets(&[])],
             Row::HostPages => vec![targets(&[]), kernels],
             Row::ManagedHandle => vec![(HANDLES, vec![HANDLE_VERTEX, HANDLE_FRAGMENT])],
+            Row::ManagedInTurn => vec![targets(&[SAMPLE]), kernels],
             Row::CubeArray => vec![(CUBES, vec![CUBES])],
         }
     }
@@ -698,6 +742,90 @@ impl TextureUses {
         Ok(())
     }
 
+    fn managed_in_turn(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
+        let targets = library(side, sites, TARGETS)?;
+        let solid = solids(side, sites, targets, &[COLOR])?[0];
+        let out = colors(COLOR.0);
+        let sample = side.render_pipeline(targets, &RenderPipelineSpec::new(RECT, SAMPLE, &out));
+        let sample = made(sites, "pipeline:sample", sample)?;
+        let (kernel, positions) = kernel(side, sites)?;
+        let buffer = made(sites, "managed", side.managed_buffer(IN_TURN as usize))?;
+        let written = made(sites, "texture", side.texture(&in_turn(buffer)))?;
+        let other = made(sites, "other", side.texture(&in_turn(buffer)))?;
+        // What the kernel reads: texels of a texture of its own memory.
+        let source = side.texture(&texture(COLOR.0, TextureUsage::SHADER_READ));
+        let source = made(sites, "source", source)?;
+        let [bytes, part] = in_turn_bytes();
+        let bytes = made(sites, "bytes", side.buffer(&bytes))?;
+        let part = made(sites, "part-bytes", side.buffer(&part))?;
+        let texels = made(sites, "texels", side.buffer(&texels()))?;
+        let write = |from, columns, texture| RenderWork::WriteTexture {
+            from,
+            offset: 0,
+            row_pitch: SIDE * COLOR.1,
+            size: [columns, SIDE],
+            texture,
+        };
+        let load = [write(texels, SIDE, source)];
+        let outcome = made(sites, "load", side.render(&load))?;
+        program(sites, "loaded", &outcome, &load);
+        for (writer, writes, splits) in TURNS {
+            let order = match splits {
+                [true, _] => "part-apart",
+                [_, true] => "reads-apart",
+                _ => "together",
+            };
+            let name = format!("{order}/{writer}-then-{writes}");
+            let mut results = Results::default();
+            let target = side.texture(&texture(COLOR.0, RENDERED));
+            let target = made(sites, &format!("{name}/target"), target)?;
+            let into = results.buffer(side, sites, format!("{name}/other"), COLOR.1)?;
+            let sampled = results.buffer(side, sites, format!("{name}/sampled"), COLOR.1)?;
+            let copy = side.zeroed_buffer(IN_TURN as usize);
+            let copy = made(sites, &format!("{name}/buffer-copy"), copy)?;
+            let whole = |from, into| RenderWork::CopyBuffer {
+                from,
+                from_offset: 0,
+                into,
+                into_offset: 0,
+                length: u64::from(IN_TURN),
+            };
+            let mut work = vec![match writer {
+                "copy" => whole(bytes, buffer),
+                _ => kernel_read(kernel, positions, source, buffer),
+            }];
+            let mut apart = 0;
+            let mut commit = |side: &mut dyn Side, sites: &mut Sites, work: &mut Vec<_>| {
+                apart += 1;
+                let at = format!("{name}/before-{apart}");
+                let outcome = made(sites, &format!("{at}-render"), side.render(work))?;
+                program(sites, &at, &outcome, work);
+                work.clear();
+                Ok(())
+            };
+            if splits[0] {
+                commit(side, sites, &mut work)?;
+            }
+            work.push(match writes {
+                "copy" => write(part, SIDE / 2, written),
+                _ => second(solid, written, 0),
+            });
+            if splits[1] {
+                commit(side, sites, &mut work)?;
+            }
+            work.extend([
+                copied(other, 0, COLOR.1, into),
+                drawn_from((sample, false), written, target),
+                copied(target, 0, COLOR.1, sampled),
+                whole(buffer, copy),
+            ]);
+            results.run(side, sites, &format!("{name}/reads"), &work)?;
+            let range = (copy, 0, IN_TURN as usize);
+            bytes_site(side, sites, &format!("{name}/buffer"), range, Element::U8)?;
+        }
+        Ok(())
+    }
+
     fn cube_array(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let cubes = library(side, sites, CUBES)?;
         let pipeline = made(sites, "pipeline", side.compute_pipeline(cubes, CUBES))?;
@@ -743,6 +871,7 @@ impl Case for TextureUses {
             Row::CopyBetweenDraws => "texture-uses-copy-between-draws",
             Row::HostPages => "texture-uses-host-pages",
             Row::ManagedHandle => "texture-uses-managed-handle",
+            Row::ManagedInTurn => "texture-uses-managed-in-turn",
             Row::CubeArray => "texture-uses-cube-array",
         }
     }
@@ -825,6 +954,23 @@ impl Case for TextureUses {
                 inputs.push(Input::bytes("step", &step()));
                 inputs.push(Input::bytes("sampler", &sampler().words()));
             }
+            Row::ManagedInTurn => {
+                inputs.push(Input::bytes("texture", &in_turn(Handle(0)).words()));
+                inputs.push(Input::bytes("target", &target_words));
+                let [bytes, part] = in_turn_bytes();
+                inputs.push(Input::bytes("managed-bytes", &bytes));
+                inputs.push(Input::bytes("part-bytes", &part));
+                inputs.push(Input::bytes("texels", &texels()));
+                inputs.push(Input::bytes("positions", &positions()));
+                let turns: Vec<_> = (TURNS.iter())
+                    .map(|(writer, writes, splits)| format!("{writer} {writes} {splits:?}"))
+                    .collect();
+                inputs.push(Input::bytes("turns", turns.join("\n").as_bytes()));
+                passes = vec![
+                    second(solid, target, 0),
+                    drawn_from((solid, false), Handle(2), target),
+                ];
+            }
             Row::CubeArray => {
                 inputs.push(Input::bytes("cube-array", &cube_array().words()));
                 inputs.push(Input::bytes("cube", &SECOND_CUBE.words()));
@@ -849,6 +995,7 @@ impl Case for TextureUses {
             Row::CopyBetweenDraws => self.copy_between_draws(side, sites),
             Row::HostPages => self.host_pages(side, sites),
             Row::ManagedHandle => self.managed_handle(side, sites),
+            Row::ManagedInTurn => self.managed_in_turn(side, sites),
             Row::CubeArray => self.cube_array(side, sites),
         }
     }

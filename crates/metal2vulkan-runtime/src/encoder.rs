@@ -21,7 +21,7 @@ use crate::indirect::IndirectCommandBuffer;
 use crate::kept::{Handle, Lent, Loan, Uncounted};
 use crate::kernel_map::{Aliases, Chroma, Kinds, MadeFor};
 use crate::memory::BlockId;
-use crate::over::{self, Reached, Span, Through};
+use crate::over::{self, Reached, Sides, Span, Through};
 use crate::past::{Past, Slots, KERNEL_BUFFER_SLOTS};
 use crate::pipeline::{
     address_word, Compiled, ComputePipelineState, Field, FieldValue, Form, Interface, Kernel, Need,
@@ -353,6 +353,11 @@ struct DispatchFacts {
     /// A buffer the kernel reaches has a device copy, a texture it writes is over one, or a
     /// texture it reads is in place over one.
     managed: bool,
+    /// A texture the kernel reads or writes is over a device copy in an image of its own.
+    images: bool,
+    /// The count (`Building::managed_turn`) at which a dispatch last looked at those: while it
+    /// stands, the next has nothing to look for.
+    turn: Option<u32>,
     /// A write the host may read once the command buffer completes: to a Shared buffer or a
     /// texture over one, bound or declared, or through an address outside the dispatch's
     /// resources.
@@ -1859,7 +1864,7 @@ impl ComputeCommandEncoder {
                 past.declare(interface, declared, building)?;
                 declared = &past.declared;
             }
-            let mut managed = declared.managed;
+            let (mut managed, mut images) = (declared.managed, false);
             let mut host = interface.writes_unbound || declared.host_write;
             for &(slot, access) in &interface.buffers {
                 if let Some(buffer) = table.buffer(slot) {
@@ -1872,12 +1877,14 @@ impl ComputeCommandEncoder {
             }
             for (through, access) in textures_through(table, self.facts.rows, interface) {
                 managed |= over::is_managed(through, access);
+                images |= over::managed_image(through);
                 if access.writes() {
                     host |= over::is_shared(through);
                     building.wrote(through);
                 }
             }
             (self.facts.managed, self.facts.host) = (managed, host);
+            (self.facts.images, self.facts.turn) = (images, None);
             self.facts.module = (!interface.copies_commands).then_some(module);
             self.facts.filled = false;
             building.again = Again::default();
@@ -1963,14 +1970,17 @@ impl ComputeCommandEncoder {
             // they take the copies back of textures over it first, as a binding of it does.
             if let Grid::Indirect(buffer, _) = &grid {
                 if buffer.managed_overs().is_some() {
-                    let mut backs = Vec::new();
-                    building.managed_reach(*buffer, Access::Read, &mut backs);
-                    building.managed_backs(backs)?;
+                    let mut sides = Sides::default();
+                    building.managed_reach(*buffer, Access::Read, &mut sides.backs);
+                    building.managed_sides(sides)?;
                 }
             }
             // While no texture over a Managed buffer's device copy in an image of its own lives,
             // none owes a copy.
-            if self.facts.managed && core.counters.live(Gauge::ManagedOvers) > 0 {
+            let images = (self.facts.images || declared.images)
+                && self.facts.turn != Some(building.managed_turn);
+            if (self.facts.managed || images) && core.counters.live(Gauge::ManagedOvers) > 0 {
+                self.facts.turn = Some(building.managed_turn);
                 // A slot that reaches a Managed buffer's device copy, by the buffer, by a texture in
                 // place over it or by a texture's rows, takes the copies back of the textures over it
                 // first, and one that writes it owes them their copies in; one that writes such a
@@ -1983,8 +1993,8 @@ impl ComputeCommandEncoder {
                     interface.unbound_storage,
                 ];
                 let declared = declared_through(accesses.declared, beyond);
-                let backs = building.managed_before(through.chain(declared));
-                building.managed_backs(backs)?;
+                let sides = building.managed_before(through.chain(declared));
+                building.managed_sides(sides)?;
             }
             // The images it samples out of their home layout move first (`crate::away`).
             if table.samples_away != 0 || declared.samples_away {

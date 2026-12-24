@@ -3173,35 +3173,39 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
     range): in, after a `did_modify_range` over its range, by the commit that captures the range,
     after its copies into the device copy; and at its making, or where device work wrote the buffer
     (a binding whose compiled interface writes it, a blit or fill into it, a write of a texture in
-    place over it by a slot, a blit or a pass), by the upload that leads the next submission using
-    it, in the order submissions go to the
+    place over it by a slot, a blit or a pass), before the next command that uses it. A user in the
+    write's own command buffer, recorded after the write with no event signalled between them,
+    makes the copy in its own commands, once however many use it before the next write, and none
+    where it is a render pass or a blit that writes the texture whole. A user in a later command
+    buffer that goes in the write's submission has the copy made ahead of its commands, in a
+    command buffer the submit thread records. Any other user takes it in
+    the upload that leads its submission, in the order submissions go to the
     device's one `VkQueue`: a command buffer of another queue that passes a group held takes the
     copy ahead of that group. That upload makes none for a command buffer whose first use of the
     texture is a render pass or a blit that writes it whole, as above, but where another submission
     carries a segment of the command buffer. A capture over its range settles that copy only for the
     command buffers committed at or after the capture; one committed before it takes its own. Both
-    copy from the device copy. Back, where device work
-    wrote the texture, before the next reader of the device copy (a binding that reaches the
-    buffer, an indirect dispatch whose arguments lie in it, a blit from or into it, a slot, a blit
-    or a pass that reaches a texture in place over it, a copy into another texture over a range
-    that meets its, a `synchronize_resource`, a capture of a range over it, ahead of its copies):
-    a reader in the write's own command buffer, recorded after the write with no event signalled between them, makes
-    it in its own commands; any other reader, whichever was encoded first, takes it in the upload
-    that leads its submission, which
-    runs before the submission's commands, only once the write's segment was submitted, so a
-    reader committed before the write on its queue runs ahead of it and leaves it owed, and a
-    reader whose group held holds the write ahead of it leads its own group, the write submitted
-    first. A capture whose ranges cover the texture's whole range, its copy-in going first in its
-    submission, ahead of every command buffer of it, settles that copy back with none: nothing
-    reads the device copy between the upload and the capture's copies, which overwrite every byte
-    it would write, and the texture's copy in after them takes the consumer's bytes. The write's
-    submission also owes each other texture over a range that meets its a copy
-    in. A texture released while its copy back is owed leaves its image with the buffer for that
-    copy alone, which the upload that leads the next submission makes, whatever that submission
-    reads, unless a reader took it first; then the image goes. The buffer's release drops it
-    uncopied. So the buffer keeps only the textures released since the last submission:
-    `Gauges::managed_overs_released` counts them, and `Gauges::textures` their images. A write
-    by a command buffer never committed, or ended before it was submitted, never runs and owes
+    copy from the device copy. Back, where device work wrote the texture, before the next reader of
+    the device copy (a binding that reaches the buffer, an indirect dispatch whose arguments lie in
+    it, a blit from or into it, a slot, a blit or a pass that reaches a texture in place over it, a
+    copy into another texture over a range that meets its, a use of one, a `synchronize_resource`, a
+    capture of a range over it, ahead of its copies): a reader in the write's own command buffer,
+    recorded after the write with no event signalled between them, makes it in its own commands; a
+    reader in a later command buffer that goes in the write's submission has it made ahead of its
+    commands, as a copy in is; any other reader, whichever was encoded first, takes it in the upload
+    that leads its submission, which runs before the submission's commands, only once the write's
+    segment was submitted, so a reader committed before the write on its queue runs ahead of it and
+    leaves it owed. A capture whose ranges cover the texture's whole range, its copy-in going first
+    in its submission, ahead of every command buffer of it, settles that copy back with none:
+    nothing reads the device copy between the upload and the capture's copies, which overwrite every
+    byte it would write, and the texture's copy in after them takes the consumer's bytes. The write
+    also owes each other texture over a range that meets its a copy in, which it takes as it takes
+    one a write of the buffer owes. A texture released while its copy back is owed leaves its image
+    with the buffer for that copy alone, which the upload that leads the next submission makes,
+    whatever that submission reads, unless a reader took it first; then the image goes. The buffer's
+    release drops it uncopied. So the buffer keeps only the textures released since the last
+    submission: `Gauges::managed_overs_released` counts them, and `Gauges::textures` their images. A
+    write by a command buffer never committed, or ended before it was submitted, never runs and owes
     nothing.
     A host write the program does not tell with `did_modify_range` reaches such a texture only
     at a later event that copies it in; Metal leaves what the texture shows then undefined. An M3
@@ -4368,11 +4372,7 @@ same colour with the larger mantissas.
     after it that uses the image is not built;
   - a texture a function reaches through a handle (an argument buffer, declared through
     `use_resource`): a handle reads its image, with its copies, whatever the kernel's slots take.
-- Such a texture over a Managed buffer's device copy takes its copy in only from the upload
-  that leads a submission. A command that writes the buffer, or another texture over a range
-  that meets its, reaches it from the next submission: a later command of the same command
-  buffer, or of a command buffer submitted with it, reads the texture's older texels, where a
-  discrete Mac's GPU reads the written ones. A command buffer that wrote such a texture and is
+- A command buffer that wrote such a texture over a Managed buffer's device copy and is
   never committed leaves the texture's entry with the buffer until the buffer is released.
 - A `replace_region` on a Managed texture made after a commit and before the GPU reaches that
   command buffer's upload is seen by it; Metal on a two-copy GPU sees it only until the command

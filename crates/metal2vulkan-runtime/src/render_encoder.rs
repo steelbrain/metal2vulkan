@@ -334,6 +334,11 @@ struct Facts {
     /// A buffer the draw reaches has a device copy, a texture it writes is over one, or a texture
     /// it reads is in place over one.
     managed: bool,
+    /// A texture it reads or writes is over a device copy in an image of its own.
+    images: bool,
+    /// The count (`Building::managed_turn`) at which a draw last looked at those: while it stands,
+    /// the next has nothing to look for.
+    turn: Option<u32>,
     /// A write the host may read once the command buffer completes: to a Shared buffer or a
     /// texture over one, or through an address outside the draw's resources.
     host: bool,
@@ -490,6 +495,11 @@ impl Facts {
             || (draws.bindings.iter()).any(|&DrawBinding { index, .. }| {
                 (tables[VERTEX].buffer(index)).is_some_and(|buffer| buffer.held().1.is_some())
             });
+        self.images = declared.all.images
+            || through
+                .clone()
+                .any(|(through, _)| over::managed_image(through));
+        self.turn = None;
         self.host = draws.writes_unbound || declared.all.host_write || over::writes_shared(through);
         Ok(())
     }
@@ -1709,23 +1719,39 @@ fn begin(
         unsafe { building.bind_planes(core, command, vk::PipelineBindPoint::GRAPHICS) }?;
     }
     // An attachment in place over a Managed buffer's device copy reaches it as a buffer slot does:
-    // the copies back of the textures over it go first, and it owes them their copies in
-    // (`crate::over::ManagedOvers`). While no such texture lives, none is looked at.
+    // the copies back of the textures over it go first, and it owes them their copies in. One in
+    // an image of its own takes what the command buffer wrote of the buffer, but where its load
+    // writes it whole (`crate::over::ManagedOvers`). While no such texture lives, none is looked
+    // at.
     if managed {
-        let mut backs = Vec::new();
-        let targets = pass.targets().map(|t| &t.texture);
-        for texture in targets.chain(resolves().map(|r| &r.texture)) {
+        let mut sides = over::Sides::default();
+        let attached = || {
+            let targets = (pass.targets()).map(|t| {
+                let whole = t.ycbcr.is_none() && t.writes_whole(pass.reach);
+                (&t.texture, whole)
+            });
+            targets.chain(resolves().map(|r| (&r.texture, false)))
+        };
+        let planes = |texture| {
             let texture = TextureObject::object(texture);
-            for texture in [Some(texture), texture.plane_texture()]
+            [Some(texture), texture.plane_texture()]
                 .into_iter()
                 .flatten()
-            {
+        };
+        for (texture, whole) in attached() {
+            for texture in planes(texture) {
                 if let Some(buffer) = texture.managed_in_place() {
-                    building.managed_reach(buffer, Access::ReadWrite, &mut backs);
+                    building.managed_reach(buffer, Access::ReadWrite, &mut sides.backs);
                 }
+                building.managed_use(texture, whole, &mut sides);
             }
         }
-        building.managed_backs(backs)?;
+        for buffer in (attached().flat_map(|(texture, _)| planes(texture)))
+            .filter_map(TextureObject::managed_in_place)
+        {
+            building.device_written(buffer);
+        }
+        building.managed_sides(sides)?;
     }
     let command = building.paying_command()?;
     // The pass's first barrier, recorded below or before its first draw, reaches every command
@@ -3563,12 +3589,15 @@ impl RenderCommandEncoder {
         };
         let reached = [(Reached::Buffer(buffer.span()), access)];
         let copies = building.overs_owed(reached, Outside::Nothing);
-        let mut backs = Vec::new();
-        building.managed_reach(buffer, access, &mut backs);
-        self.overs_between(copies, backs)
+        let mut sides = over::Sides::default();
+        building.managed_reach(buffer, access, &mut sides.backs);
+        if access.writes() {
+            building.device_written(buffer);
+        }
+        self.overs_between(copies, sides)
     }
 
-    /// Records `copies` and `backs`, those a command of the pass needs first of textures over
+    /// Records `copies` and `sides`, those a command of the pass needs first of textures over
     /// buffers in images of their own (`crate::over`), between the rendering's end and its new
     /// beginning, or before it; nothing where there are none. One whose image the pass renders
     /// takes it from the layout the pass holds it in and leaves it there ([`Pass::hold`]).
@@ -3577,19 +3606,20 @@ impl RenderCommandEncoder {
     fn overs_between(
         &mut self,
         mut copies: over::Copies,
-        mut backs: Vec<over::Back>,
+        mut sides: over::Sides,
     ) -> Result<(), Error> {
-        if copies.is_empty() && backs.is_empty() {
+        if copies.is_empty() && sides.is_empty() {
             return Ok(());
         }
         self.shadows_written();
-        let took = !copies.back.is_empty() || !backs.is_empty();
-        let loaded = self.copies_load(&copies, &backs);
+        let took = !copies.back.is_empty() || !sides.backs.is_empty();
+        let loaded = self.copies_load(&copies, &sides);
         let done = self.interrupt(loaded, |building, _, pass| {
             let owned = copies.back.iter_mut().chain(&mut copies.into);
-            pass.hold(owned.chain(backs.iter_mut().map(|(_, copy, _)| copy)));
+            let backs = sides.backs.iter_mut().map(|(_, copy, _)| copy);
+            pass.hold(owned.chain(backs).chain(&mut sides.into));
             building.record_overs(copies)?;
-            building.managed_backs(backs)
+            building.managed_sides(sides)
         });
         self.took_back |= took;
         done
@@ -5588,6 +5618,8 @@ impl RenderCommandEncoder {
         let each = reads.is_some()
             || (self.core.counters.live(Gauge::ManagedOvers) > 0
                 && (self.facts.managed
+                    || (self.facts.images
+                        && self.facts.turn != Some(recording(&mut self.building).managed_turn))
                     || index_buffer.is_some_and(|buffer| buffer.managed_overs().is_some())
                     || arguments.is_some_and(|buffer| buffer.managed_overs().is_some())
                     || factors.is_some_and(|(buffer, _)| buffer.managed_overs().is_some())
@@ -7181,8 +7213,9 @@ impl RenderCommandEncoder {
             commands || draws.unbound_storage,
         ];
         let named = declared_through(&self.declared.all.each, past);
-        let backs = building.managed_before(bound.chain(read).chain(named));
-        self.overs_between(copies, backs)?;
+        self.facts.turn = Some(building.managed_turn);
+        let sides = building.managed_before(bound.chain(read).chain(named));
+        self.overs_between(copies, sides)?;
         self.overs_after(commands);
         Ok(())
     }
@@ -7644,15 +7677,16 @@ impl RenderCommandEncoder {
         }
     }
 
-    /// Whether `copies` and `backs`, before the rendering began, reach an image the rendering's
+    /// Whether `copies` and `sides`, before the rendering began, reach an image the rendering's
     /// begin or end writes: an attachment its load clears, or a resolve texture.
-    fn copies_load(&self, copies: &over::Copies, backs: &[over::Back]) -> bool {
+    fn copies_load(&self, copies: &over::Copies, sides: &over::Sides) -> bool {
         if self.begun {
             return false;
         }
         let images = (copies.back.iter())
             .chain(&copies.into)
-            .chain(backs.iter().map(|(_, copy, _)| copy))
+            .chain(sides.backs.iter().map(|(_, copy, _)| copy))
+            .chain(&sides.into)
             .map(|copy| copy.image);
         let pass = &self.pass;
         let resolves =

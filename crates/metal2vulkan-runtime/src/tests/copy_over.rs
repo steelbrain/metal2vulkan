@@ -24,6 +24,12 @@
 //!   events let another queue's command buffer read the buffer, which sees the write, or fill it,
 //!   whose bytes stand. A command buffer that clears such a texture and then lets another queue's
 //!   fill the buffer reads the filled bytes in it.
+//!   Within a command buffer, and between two that go together, such a texture and its buffer are
+//!   one memory in the order of the commands: 300 programs of two writes (all of the buffer by a
+//!   fill or a kernel, half a texture by a blit or a pass that loads it) and three reads (another
+//!   texture over the range, a draw that samples a third over a range that meets it, the buffer),
+//!   split into command buffers after either write. A frame that writes the buffer and samples the
+//!   texture copies once, and one that does not write it never.
 //! - Such a texture and its Managed buffer reached through an argument buffer and declared with
 //!   `use_resource`: a kernel's and a draw's write of the texture is in the buffer at its next
 //!   synchronize, a kernel's write of the buffer in the texture at its next use, a kernel that
@@ -65,8 +71,8 @@ pub(crate) mod on_device {
         CommandQueue, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error,
         Event, FunctionDescriptor, HeapRange, IndexClass, Library, LoadAction, MemoryClass,
         PixelFormat, PrimitiveType, Region, RenderPassDescriptor, RenderPipelineDescriptor,
-        Resource, ResourceUsage, StageSource, StorageMode, StoreAction, Texture, TextureDescriptor,
-        TexturePlace, TextureType, TextureUsage,
+        Resource, ResourceUsage, ScissorRect, StageSource, StorageMode, StoreAction, Texture,
+        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble_text};
     use std::cell::Cell;
@@ -760,6 +766,451 @@ pub(crate) mod on_device {
 
             drop((texture, second, scratch, written, target, synced, first));
             drop((buffer, kept, zero, out, arena, state, sum, queue));
+            (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
+    /// A Managed buffer's device copy and a texture over it in an image of its own, up to date:
+    /// a command writes the whole buffer (a blit's fill, a kernel), and a later blit writes the
+    /// left half of the texture's texels, in the same command buffer or in the next one, both held
+    /// by an event so that they go together. A synchronize behind them, in the last command buffer
+    /// or in one after, finds the texture's texels in their half and the first command's bytes
+    /// everywhere else.
+    #[test]
+    fn every_device_keeps_a_managed_buffer_s_bytes_beside_a_part_written_through_its_texture() {
+        each_device_in_both_forms(|name, _, device| {
+            if device.core().unified_memory() {
+                other_form(name, "unified memory: no copy of a Managed buffer");
+                return;
+            }
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let pitch = pitch(&device);
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let buffer =
+                (crate::tests::managed::on_device::new_managed(&device, cpu.id, 0, LEN, 0))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+            (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
+            let texture = (buffer.new_texture(&descriptor(), Some(4096), 0, pitch))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(
+                texture.managed_over().is_some(),
+                "{name}: over the device copy"
+            );
+            let (_, copy) = texture.copied_over().expect("its copy");
+            println!("over managed part written: {name}: {:?}", copy.kind);
+            let queue = device.new_command_queue(8).expect("a queue");
+            let scratch = plain(name, &device, &texels(0));
+            let source = plain(name, &device, &texels(0x35));
+            let state = step(&device);
+            let write_buffer = |cb: &CommandBuffer, writer: &str| match writer {
+                "a fill" => fill_with(cb, &buffer, 0xC3),
+                _ => {
+                    let mut encoder =
+                        (cb.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+                    ok(encoder.set_compute_pipeline_state(&state));
+                    ok(encoder.set_buffer(Some(&buffer), 0, 0));
+                    ok(encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1]));
+                    encoder.end_encoding();
+                }
+            };
+            let write_half = |cb: &CommandBuffer| {
+                let mut encoder = cb.blit_command_encoder().expect("an encoder");
+                let at = TexturePlace::default();
+                ok(encoder.copy_from_texture(&source, at, [WIDTH / 2, HEIGHT, 1], &texture, at));
+                encoder.end_encoding();
+            };
+            let synchronize = |cb: &CommandBuffer| {
+                let mut encoder = cb.blit_command_encoder().expect("an encoder");
+                ok(encoder.synchronize_resource(Resource::Buffer(&buffer)));
+                encoder.end_encoding();
+            };
+            let event = device.new_shared_event().expect("a shared event");
+            let mut value = 0;
+            let mut lost = Vec::new();
+            for writer in ["a fill", "a kernel"] {
+                for together in [true, false] {
+                    for reads_last in [true, false] {
+                        // The buffer's bytes and the texture's image alike.
+                        let mut now: Vec<u8> = (0..LEN).map(|i| (i % 241) as u8).collect();
+                        write(&buffer, &now);
+                        ok(buffer.did_modify_range(0, LEN));
+                        run(name, &queue, |cb| blit(cb, &texture, &scratch));
+                        match writer {
+                            "a fill" => now.fill(0xC3),
+                            _ => {
+                                for word in now[..WORDS * 4].as_chunks_mut::<4>().0 {
+                                    let stepped =
+                                        u32::from_le_bytes(*word).wrapping_mul(2).wrapping_add(1);
+                                    *word = stepped.to_le_bytes();
+                                }
+                            }
+                        }
+                        let half = ROW as usize / 2;
+                        for row in 0..HEIGHT as usize {
+                            let (to, from) = (row * pitch as usize, row * ROW as usize);
+                            now[to..to + half].copy_from_slice(&texels(0x35)[from..from + half]);
+                        }
+                        value += 1;
+                        let before = copies(&device);
+                        let first = queue.command_buffer().expect("a command buffer");
+                        ok(first.encode_wait_for_event(event.as_event(), value));
+                        write_buffer(&first, writer);
+                        let second = (!together).then(|| {
+                            let second = queue.command_buffer().expect("a command buffer");
+                            ok(first.commit());
+                            second
+                        });
+                        let last = second.as_ref().unwrap_or(&first);
+                        write_half(last);
+                        if reads_last {
+                            synchronize(last);
+                        }
+                        ok(last.commit());
+                        event.set_signaled_value(value);
+                        finished(name, last);
+                        assert_eq!(last.error(), None, "{name}");
+                        if !reads_last {
+                            run(name, &queue, synchronize);
+                        }
+                        let bytes = bytes_of(&buffer);
+                        let wrong = bytes.iter().zip(&now).filter(|(a, b)| a != b).count();
+                        let how = format!(
+                            "{writer}, the half in {} command buffer, read in {}: {wrong} bytes \
+                             wrong, {} copies",
+                            if together { "the same" } else { "the next" },
+                            if reads_last { "it" } else { "one after" },
+                            copies(&device) - before,
+                        );
+                        println!("over managed part written: {name}: {how}");
+                        lost.extend((wrong > 0).then_some(how));
+                    }
+                }
+            }
+            assert!(lost.is_empty(), "{name}: {lost:#?}");
+            drop((texture, scratch, source, state, event, buffer, queue));
+            (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
+    /// A Managed buffer M and three textures over its device copy in images of their own: two over
+    /// one range, and one a row past them. Two writes, each every one of M whole (a blit's fill, a
+    /// kernel) and of a texture's left half (a blit, a pass that loads its attachment and draws),
+    /// then three reads (a blit of a texture, a draw that samples one, a blit of M's rows), all
+    /// held by an event so that they go together, in one command buffer and split after either
+    /// write or both: every read, and M at a synchronize behind them, is what the writes before it
+    /// left, in order. A texture is read again and the host writes M again only where one was wrong.
+    #[test]
+    fn every_device_keeps_a_managed_buffer_and_the_textures_over_it_alike_in_turn() {
+        let examples = draw::examples();
+        let [drawing, sampling] = ["colored_fragment", "first_texel_fragment"]
+            .map(|fragment| draw::descriptor(&examples, fragment, PixelFormat::RGBA8Unorm));
+        each_device_in_both_forms(|name, _, device| {
+            if device.core().unified_memory() {
+                other_form(name, "unified memory: no copy of a Managed buffer");
+                return;
+            }
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let pitch = pitch(&device);
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let buffer =
+                (crate::tests::managed::on_device::new_managed(&device, cpu.id, 0, LEN, 0))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+            (device.grant_indices(IndexClass::Texture, 4096, 3)).expect("a grant");
+            let mut d = descriptor();
+            d.usage |= TextureUsage::SHADER_READ;
+            let over = [(4096, 0), (4097, 0), (4098, pitch)].map(|(index, offset)| {
+                let texture = (buffer.new_texture(&d, Some(index), offset, pitch))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+                assert!(texture.managed_over().is_some(), "{name}: its own image");
+                (texture, offset)
+            });
+            let kernel = step(&device);
+            let [drawing, sampling] =
+                [&drawing, &sampling].map(|state| draw::state(name, &device, state));
+            let mut buffers = draw::Buffers::new(&device);
+            let (positions, colors) = draw::vertices(&device, &mut buffers);
+            let sampled = draw::target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let source = plain(name, &device, &texels(0x35));
+            let [seen, laid] = [(); 2].map(|()| plain(name, &device, &texels(0)));
+            let queue = device.new_command_queue(8).expect("a queue");
+            let half = ROW as usize / 2;
+            // Each write, over the bytes `now`, the model's.
+            let lay_half = |now: &mut [u8], offset: u64, texels: &[u8]| {
+                for row in 0..HEIGHT as usize {
+                    let to = offset as usize + row * pitch as usize;
+                    let from = row * ROW as usize;
+                    now[to..to + half].copy_from_slice(&texels[from..from + half]);
+                }
+            };
+            let blue = [0, 0, 255, 255].repeat(TEXELS / 4);
+            let write_with =
+                |cb: &CommandBuffer, writer: &str, turn: u8, now: &mut [u8]| match writer {
+                    "a fill" => {
+                        fill_with(cb, &buffer, turn);
+                        now.fill(turn);
+                    }
+                    "a kernel" => {
+                        let mut encoder =
+                            (cb.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+                        ok(encoder.set_compute_pipeline_state(&kernel));
+                        ok(encoder.set_buffer(Some(&buffer), 0, 0));
+                        ok(encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1]));
+                        encoder.end_encoding();
+                        for word in now[..WORDS * 4].as_chunks_mut::<4>().0 {
+                            let stepped = u32::from_le_bytes(*word).wrapping_mul(2).wrapping_add(1);
+                            *word = stepped.to_le_bytes();
+                        }
+                    }
+                    "a blit into A" | "a blit into the row past" => {
+                        let (texture, offset) = &over[usize::from(writer != "a blit into A") * 2];
+                        let mut encoder = cb.blit_command_encoder().expect("an encoder");
+                        let at = TexturePlace::default();
+                        ok(encoder.copy_from_texture(
+                            &source,
+                            at,
+                            [WIDTH / 2, HEIGHT, 1],
+                            texture,
+                            at,
+                        ));
+                        encoder.end_encoding();
+                        lay_half(now, *offset, &texels(0x35));
+                    }
+                    _ => {
+                        let (texture, offset) = &over[1];
+                        let pass = draw::pass_of(texture, LoadAction::Load);
+                        let mut encoder = (cb.render_command_encoder(&pass))
+                            .unwrap_or_else(|e| panic!("{name}: {e}"));
+                        ok(encoder.set_render_pipeline_state(&drawing));
+                        ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                        ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                        encoder.set_scissor_rect(ScissorRect {
+                            x: 0,
+                            y: 0,
+                            width: u64::from(WIDTH / 2),
+                            height: u64::from(HEIGHT),
+                        });
+                        ok(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+                        encoder.end_encoding();
+                        lay_half(now, *offset, &blue);
+                    }
+                };
+            let read_with = |cb: &CommandBuffer, reader: usize| match reader {
+                0 => blit(cb, &over[1].0, &seen),
+                1 => {
+                    let mut encoder = (cb.render_command_encoder(&draw::pass(&sampled, None)))
+                        .unwrap_or_else(|e| panic!("{name}: {e}"));
+                    ok(encoder.set_render_pipeline_state(&sampling));
+                    ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                    ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                    ok(encoder.set_fragment_texture(Some(&over[2].0), 0));
+                    ok(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+                    encoder.end_encoding();
+                }
+                _ => {
+                    let mut encoder = cb.blit_command_encoder().expect("an encoder");
+                    let layout = BufferLayout {
+                        offset: 0,
+                        bytes_per_row: pitch,
+                        bytes_per_image: 0,
+                    };
+                    let at = TexturePlace::default();
+                    ok(encoder.copy_from_buffer(&buffer, layout, [WIDTH, HEIGHT, 1], &laid, at));
+                    encoder.end_encoding();
+                }
+            };
+            let event = device.new_shared_event().expect("a shared event");
+            let writers = [
+                "a fill",
+                "a kernel",
+                "a blit into A",
+                "a blit into the row past",
+                "a pass over B",
+            ];
+            let (mut value, mut lost) = (0, Vec::new());
+            let mut now = vec![0; LEN as usize];
+            let before = copies(&device);
+            for first in writers {
+                for second in writers {
+                    for (split, turned) in (0..4).flat_map(|s| (0..3).map(move |t| (s, t))) {
+                        if value == 0 || lost.last().is_some_and(|&(at, _)| at == value) {
+                            now = (0..LEN).map(|i| (i % 241) as u8).collect();
+                            write(&buffer, &now);
+                            ok(buffer.did_modify_range(0, LEN));
+                            run(name, &queue, |cb| {
+                                over.iter().for_each(|(t, _)| blit(cb, t, &seen))
+                            });
+                        }
+                        value += 1;
+                        let mut cb = queue.command_buffer().expect("a command buffer");
+                        ok(cb.encode_wait_for_event(event.as_event(), value));
+                        for (at, writer) in [first, second].into_iter().enumerate() {
+                            write_with(&cb, writer, (value as u8) ^ (at as u8) << 7, &mut now);
+                            if split >> at & 1 == 1 {
+                                let next = queue.command_buffer().expect("a command buffer");
+                                ok(cb.commit());
+                                cb = next;
+                            }
+                        }
+                        (0..3).for_each(|reader| read_with(&cb, (reader + turned) % 3));
+                        let mut encoder = cb.blit_command_encoder().expect("an encoder");
+                        ok(encoder.synchronize_resource(Resource::Buffer(&buffer)));
+                        encoder.end_encoding();
+                        ok(cb.commit());
+                        event.set_signaled_value(value);
+                        finished(name, &cb);
+                        assert_eq!(cb.error(), None, "{name}");
+                        let texel = &now[pitch as usize..][..2];
+                        let right = [
+                            image(name, &seen) == rows(&now, 0, pitch),
+                            (draw::read(&sampled, 4).chunks(4))
+                                .all(|p| p == [texel[0], texel[1], 255, 255]),
+                            image(name, &laid) == rows(&now, 0, pitch),
+                            bytes_of(&buffer) == now,
+                        ];
+                        if right != [true; 4] {
+                            lost.push((
+                                value,
+                                format!(
+                                    "{first}, {second}, split {split:02b}, reads from {turned}: \
+                                     texture, sample, rows, buffer: {right:?}"
+                                ),
+                            ));
+                        }
+                    }
+                }
+            }
+            println!(
+                "over managed in turn: {name}: {value} programs, {} wrong, {} copies",
+                lost.len(),
+                copies(&device) - before
+            );
+            assert!(
+                lost.is_empty(),
+                "{name}: {} of {value} wrong: {:#?}",
+                lost.len(),
+                lost.iter().take(40).collect::<Vec<_>>()
+            );
+            drop((over, buffer, source, seen, laid, sampled, positions, colors));
+            drop((buffers, kernel, drawing, sampling, event, queue));
+            (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
+    /// What the copies between a Managed buffer and a texture over its device copy in an image of
+    /// its own cost, over 20 frames each held by an event: a frame that samples the texture copies
+    /// nothing, as does one that writes another Managed buffer beside it; one that writes the
+    /// buffer whole and then samples the texture takes one copy, in one command buffer or in two
+    /// that go together, with no submission more for it.
+    #[test]
+    fn every_device_takes_a_managed_buffer_s_write_into_the_texture_over_it_once_a_frame() {
+        let sampling = draw::descriptor(
+            &draw::examples(),
+            "first_texel_fragment",
+            PixelFormat::RGBA8Unorm,
+        );
+        each_device_in_both_forms(|name, _, device| {
+            if device.core().unified_memory() {
+                other_form(name, "unified memory: no copy of a Managed buffer");
+                return;
+            }
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let [buffer, other] = [0, LEN].map(|offset| {
+                (crate::tests::managed::on_device::new_managed(&device, cpu.id, offset, LEN, 0))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"))
+            });
+            (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
+            let mut d = descriptor();
+            d.usage |= TextureUsage::SHADER_READ;
+            let texture = (buffer.new_texture(&d, Some(4096), 0, pitch(&device)))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(texture.managed_over().is_some(), "{name}: its own image");
+            let sampling = draw::state(name, &device, &sampling);
+            let mut buffers = draw::Buffers::new(&device);
+            let (positions, colors) = draw::vertices(&device, &mut buffers);
+            let color = draw::target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(8).expect("a queue");
+            let sample = |cb: &CommandBuffer| {
+                let mut encoder = (cb.render_command_encoder(&draw::pass(&color, None)))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+                ok(encoder.set_render_pipeline_state(&sampling));
+                ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                ok(encoder.set_fragment_texture(Some(&texture), 0));
+                for _ in 0..4 {
+                    ok(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+                }
+                encoder.end_encoding();
+            };
+            run(name, &queue, |cb| fill_with(cb, &buffer, 0x11));
+            run(name, &queue, sample);
+            let event = device.new_shared_event().expect("a shared event");
+            let mut value = 0;
+            const FRAMES: u64 = 20;
+            let (mut alone, mut wrong) = (None, Vec::new());
+            for (program, copied) in [
+                ("samples alone", 0),
+                ("writes another buffer and samples", 0),
+                ("writes and samples", 1),
+                ("writes, and samples in the next command buffer", 1),
+            ] {
+                let mut right = true;
+                let start = device.counters().metrics();
+                for _ in 0..FRAMES {
+                    value += 1;
+                    let byte = value as u8 | 0x80;
+                    let mut cb = queue.command_buffer().expect("a command buffer");
+                    ok(cb.encode_wait_for_event(event.as_event(), value));
+                    match program {
+                        "samples alone" => {}
+                        "writes another buffer and samples" => fill_with(&cb, &other, byte),
+                        _ => fill_with(&cb, &buffer, byte),
+                    }
+                    if program.ends_with("the next command buffer") {
+                        let next = queue.command_buffer().expect("a command buffer");
+                        ok(cb.commit());
+                        cb = next;
+                    }
+                    sample(&cb);
+                    ok(cb.commit());
+                    event.set_signaled_value(value);
+                    finished(name, &cb);
+                    let byte = if copied == 0 { 0x11 } else { byte };
+                    right &= (draw::read(&color, 4).chunks(4)).all(|p| p == [byte, byte, 255, 255]);
+                }
+                let end = device.counters().metrics();
+                let submissions = end.submissions - start.submissions;
+                let took = end.over_copies - start.over_copies;
+                println!(
+                    "over managed {FRAMES} frames: {name}: {program}: {took} copies, {submissions} \
+                     submissions, {} barriers, {} passes, right {right}",
+                    end.barriers - start.barriers,
+                    end.passes - start.passes,
+                );
+                // A group goes before its second command buffer now and then, where the first's
+                // GPU run is not known yet or a long one: fewer than one frame in two.
+                let most = *alone.get_or_insert(submissions) + FRAMES / 2;
+                if (took, submissions < most, right) != (copied * FRAMES, true, true) {
+                    wrong.push((program, took, submissions, right));
+                }
+            }
+            assert!(
+                wrong.is_empty(),
+                "{name}: (program, copies, submissions, texels right): {wrong:?}"
+            );
+            drop((texture, buffer, other, color, positions, colors, buffers));
+            drop((sampling, event, queue));
             (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
         });
     }

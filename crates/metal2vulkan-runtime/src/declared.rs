@@ -42,6 +42,9 @@ pub(crate) struct DeclaredResources {
     /// A declaration is of a Managed buffer with a device copy, or of a texture over one, one in an
     /// image of its own where it writes ([`over::reaches_managed`]).
     pub(crate) managed: bool,
+    /// A declaration is of a texture over a device copy in an image of its own
+    /// ([`over::managed_image`]).
+    pub(crate) images: bool,
     /// A declaration writes a Shared buffer or a texture the host reads through a copy of its own
     /// making (`Texture::host_reads`).
     pub(crate) host_write: bool,
@@ -323,8 +326,11 @@ impl DeclaredResources {
             self.apart.left = None;
             self.writes |= access.writes();
             let this = declared_through(std::slice::from_ref(&self.each[at]), [true; 3]);
-            managed = over::reaches_managed(this);
+            managed = over::reaches_managed(this.clone());
             self.managed |= managed;
+            let images = this.map(|(through, _)| through).any(over::managed_image);
+            self.images |= images;
+            managed |= images;
         }
         Ok(Some(Added {
             resource: (id[0], access),

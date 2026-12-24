@@ -23,9 +23,8 @@
 //!   at two pitches, 256 bytes and 64. Each sees what the other, a fill of the buffer and a copy
 //!   into it wrote, and the buffer holds what the textures wrote. Of the Shared and the Private
 //!   buffer the steps are encoders of one command buffer. Of the Managed one each is a command
-//!   buffer of its own, waited for: on a device that keeps a copy of the buffer, a later command of
-//!   the same command buffer reads the texture's older texels, which the runtime's README records
-//!   (Known gaps of textures). The Managed case ends with `synchronizeResource:` of the
+//!   buffer of its own, waited for; `texture-uses-managed-in-turn` asks the same of commands of one.
+//!   The Managed case ends with `synchronizeResource:` of the
 //!   **texture**, after which the host reads the texels in the buffer's contents.
 //! - `texture-host-writes-between`: `replaceRegion:` of a part of a Shared and of a Managed texture
 //!   between two GPU writes of other parts keeps both.
@@ -527,8 +526,7 @@ const TIGHT_PITCH: u64 = 64;
 
 fn over_buffer(storage: Storage) -> Program {
     let mut p = Program::new();
-    // The runtime's known gap: over a Managed buffer a texture takes the buffer's writes from the
-    // next submission.
+    // `texture-uses-managed-in-turn` has a Managed buffer's steps in one command buffer.
     let end = |p: &mut Program| match storage {
         Storage::Managed => p.commit(),
         _ => p.end(),

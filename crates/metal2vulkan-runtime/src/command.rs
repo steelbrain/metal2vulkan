@@ -32,7 +32,7 @@ use crate::render::{Raster, RenderPipelineState};
 use crate::render_encoder::InlineBarriers;
 use crate::ring::{Placed, Reserved, Writes};
 use crate::sampler::SamplerState;
-use crate::texture::{Attachment, Image, OverCopy, Texture, TextureInner, TextureObject};
+use crate::texture::{Attachment, Image, Texture, TextureInner, TextureObject};
 use crate::times::{self, Pair, Times};
 use crate::unordered::Unordered;
 use crate::unsubmitted::{Since, UnsubmittedCause};
@@ -450,6 +450,12 @@ pub(crate) struct Building {
     /// What its commands did to the heap placements with links they touched (`crate::alias`),
     /// from the first such touch.
     marks: Option<Box<Marks>>,
+    /// What its commands wrote of Managed buffers' device copies under textures in images of their
+    /// own since it last signalled an event (`crate::over::ManagedOvers`).
+    device_writes: Vec<over::DeviceWrite>,
+    /// Counts each such write and each segment: while it stands, a command that uses such a
+    /// texture as the one before it did has nothing to look for ([`managed_use`](Self::managed_use)).
+    pub(crate) managed_turn: u32,
     /// The number of the current segment's first command that uses heap placements
     /// ([`number`](Self::number)); 0 until it has one.
     segment: u64,
@@ -822,6 +828,13 @@ pub(crate) struct Segment {
     /// to them by writes submitted before it, and each texture over one written owes its copy in
     /// from the next submission (`crate::over::ManagedOvers`).
     pub(crate) managed_reached: Vec<(Arc<BufferInner>, bool)>,
+    /// The textures over a Managed buffer's device copy in an image of their own that its commands
+    /// use as an earlier command buffer left them, each with whether the first use writes it whole:
+    /// where an earlier segment of its group wrote bytes such an image lacks, its copy in goes
+    /// ahead of the segment (`crate::submit::Batch::owed`).
+    pub(crate) managed_leans: Vec<(Arc<TextureInner>, bool)>,
+    /// Those that hold what its commands wrote of their bytes, as it ends.
+    pub(crate) managed_current: Vec<over::Current>,
     /// What its commands use of memory another API shares (`crate::handed`), listed at the
     /// commit from what its encoder calls noted (`Building::list_handed`): the
     /// `vkQueueSubmit2` part that carries it acquires each from the other API's queue family at
@@ -992,6 +1005,8 @@ impl CommandBuffer {
                         presents: Vec::new(),
                         shadow_levels: None,
                         marks: None,
+                        device_writes: Vec::new(),
+                        managed_turn: 0,
                         segment: 0,
                         number: 0,
                         texture_written: false,
@@ -2351,6 +2366,12 @@ impl Building {
         (self.segment, self.number) = (0, 0);
         self.texture_written = false;
         self.segment_look = self.number_look;
+        self.managed_turn = self.managed_turn.wrapping_add(1);
+        // Another queue's work that the signal let go may write those bytes, or read them, before
+        // the next segment's: its submission takes what it owes.
+        if !self.last().signals.is_empty() {
+            self.device_writes.clear();
+        }
         self.gpu.segments.push(Segment::default());
         self.uses = Uses::default();
         self.gpu.kept.ranges.clear();
@@ -3957,41 +3978,34 @@ impl Building {
         Ok(())
     }
 
-    /// Before a command that reads or writes a Managed buffer's device copy: records the copies
-    /// back `backs` owed by textures over it ([`managed_reach`](Self::managed_reach)), ordered as
-    /// a blit's copy is, and keeps their images until the command buffer retires.
+    /// Before a command that reaches a Managed buffer's device copy or a texture over one: records
+    /// the copies back and then the copies in that it takes first
+    /// ([`managed_before`](Self::managed_before)), ordered as a blit's copy is, and keeps the
+    /// images of the copies back until the command buffer retires. A texture copied in is the
+    /// command's, which the command buffer keeps.
     ///
     /// Err: [`Error::Vulkan`] where the command buffer cannot record.
-    pub(crate) fn managed_backs(&mut self, backs: Vec<over::Back>) -> Result<(), Error> {
-        if backs.is_empty() {
+    pub(crate) fn managed_sides(&mut self, sides: over::Sides) -> Result<(), Error> {
+        if sides.is_empty() {
             return Ok(());
         }
         let command = self.ordered_command()?;
         let core = Arc::clone(self.device.core());
-        let copies: Vec<OverCopy> = backs.iter().map(|(_, copy, _)| *copy).collect();
-        // SAFETY: the command buffer records outside any render pass and keeps each image, and
-        // each buffer through its texture or below, until it retires; between commands each image
-        // is in its home layout, or in the one its copy names (`OverCopy::layout`).
-        unsafe {
-            over::record_side(
-                &core.device,
-                command,
-                &copies,
-                false,
-                Metric::OtherBarriers,
-                &core.counters,
-            )
-        };
+        // SAFETY: the command buffer records outside any render pass and keeps each image, and each
+        // buffer through its texture or below, until it retires; between commands each image is in
+        // its home layout, or in the one its copy names (`OverCopy::layout`).
+        unsafe { sides.record(&core, command) };
         self.unordered.clear();
         self.gpu
             .images
-            .extend(backs.into_iter().map(|(_, _, image)| image));
+            .extend(sides.backs.into_iter().map(|(_, _, image)| image));
         Ok(())
     }
 
     /// A command reaches `buffer`'s device copy as `access` does: where it is a Managed buffer with
-    /// textures over it in images of their own, each owes its copy in from the next submission
-    /// after a write, and the copies back owed by this command buffer's writes of them
+    /// textures over it in images of their own, each owes its copy in after a write
+    /// ([`device_written`](Self::device_written), the caller's once the command's own uses are
+    /// looked at), and the copies back owed by this command buffer's writes of them
     /// since it last signalled an event, taken, into `backs`, for the command's own commands to
     /// make first; the upload that leads the segment's submission takes those owed by other
     /// writes submitted before it (`crate::over::ManagedOvers`). A write from before a signal is
@@ -4020,7 +4034,7 @@ impl Building {
                 }
             }
         }
-        overs.own_backs(&own, backs);
+        self.own_backs(overs, buffer.id(), &own, backs);
         let reached = &mut self.last().managed_reached;
         match (reached.iter_mut()).find(|(kept, _)| kept.id() == buffer.id()) {
             Some((_, written)) => *written |= access.writes(),
@@ -4028,26 +4042,149 @@ impl Building {
         }
     }
 
+    /// Takes the copies back of the textures `own` over buffer `buffer`, whose entries are `overs`,
+    /// into `backs`: each writes its range of the device copy, which its own image holds.
+    fn own_backs(
+        &mut self,
+        overs: &over::ManagedOvers,
+        buffer: u32,
+        own: &[u32],
+        backs: &mut Vec<over::Back>,
+    ) {
+        if own.is_empty() {
+            return;
+        }
+        let from = backs.len();
+        overs.own_backs(own, backs);
+        for (texture, copy, _) in &backs[from..] {
+            self.device_wrote(buffer, copy.range, Some(*texture));
+        }
+    }
+
+    /// The bytes `range` of buffer `buffer`'s device copy are written, by the copy back of
+    /// texture `by` or by a command: each other texture over them in an image of its own lacks
+    /// them until it takes its copy in ([`managed_use`](Self::managed_use)).
+    fn device_wrote(&mut self, buffer: u32, range: (u64, u64), by: Option<u32>) {
+        self.managed_turn = self.managed_turn.wrapping_add(1);
+        self.last().managed_current.retain(|kept| {
+            kept.buffer != buffer || Some(kept.texture) == by || !over::meets(kept.range, range)
+        });
+        let writes = &mut self.device_writes;
+        match (writes.iter_mut()).find(|write| write.buffer == buffer && write.range == range) {
+            Some(write) => {
+                write.current.clear();
+                write.current.extend(by);
+            }
+            None => writes.push(over::DeviceWrite {
+                buffer,
+                range,
+                current: by.into_iter().collect(),
+            }),
+        }
+    }
+
+    /// A command writes `buffer`, a Managed one, in its device copy: each texture over it in an
+    /// image of its own takes its copy in at its next use in the command buffer before it signals
+    /// an event, or in a submission after this one's.
+    pub(crate) fn device_written(&mut self, buffer: &impl BufferObject) {
+        if buffer.managed_overs().is_some() {
+            self.device_wrote(buffer.id(), (0, buffer.length()), None);
+        }
+    }
+
+    /// A command uses the image of `texture`, whose one level and slice it writes `whole` before
+    /// anything reads it: where the texture is over a Managed buffer's device copy in an image of
+    /// its own, the copies back of the other textures over its bytes that the command buffer wrote
+    /// go first, and then, where the command buffer wrote its bytes of the device copy since its
+    /// image last held them, its copy in, but for one written whole. A texture with bytes the
+    /// command buffer did not write holds them as the command buffers before left them: the copy in owed
+    /// goes ahead of the segment, or in its upload (`crate::command::Segment::managed_leans`).
+    pub(crate) fn managed_use(
+        &mut self,
+        texture: &impl TextureObject,
+        whole: bool,
+        sides: &mut over::Sides,
+    ) {
+        let (Some(buffer), Some((_, copy))) = (texture.managed_over(), texture.copied_over())
+        else {
+            return;
+        };
+        let (id, over, range) = (texture.id(), buffer.id(), copy.range);
+        let mut own = Vec::new();
+        let since =
+            (self.gpu.segments.iter_mut().rev()).take_while(|segment| segment.signals.is_empty());
+        for (other, owes) in since.flat_map(|segment| &mut segment.managed_wrote) {
+            let meets = *owes
+                && other.id() != id
+                && (other.managed_over()).is_some_and(|under| under.id() == over)
+                && (other.copied_over()).is_some_and(|(_, copy)| over::meets(copy.range, range));
+            if meets {
+                *owes = false;
+                own.push(other.id());
+            }
+        }
+        self.own_backs(buffer.over_entries(), over, &own, &mut sides.backs);
+        let (mut covered, mut lacks) = (false, false);
+        let writes = (self.device_writes.iter_mut())
+            .filter(|write| write.buffer == over && over::meets(write.range, range));
+        for write in writes {
+            covered |= write.range.0 <= range.0 && range.1 <= write.range.1;
+            if !write.current.contains(&id) {
+                lacks = true;
+                write.current.push(id);
+            }
+        }
+        if lacks && !whole {
+            sides.into.push(copy);
+        }
+        let segment = self.last();
+        if (lacks || whole) && !(segment.managed_current.iter()).any(|kept| kept.texture == id) {
+            segment.managed_current.push(over::Current {
+                texture: id,
+                buffer: over,
+                range,
+            });
+        }
+        if !covered && !(segment.managed_leans.iter()).any(|(kept, _)| kept.id() == id) {
+            (segment.managed_leans).push((Arc::clone(texture.object()), whole));
+        }
+    }
+
     /// Before a command that reaches `through`: marks what it does to Managed buffers' device copies
     /// and to the textures over them in images of their own (`crate::over::ManagedOvers`), and
-    /// answers the copies back it takes first ([`managed_backs`](Self::managed_backs)). Its reaches
-    /// go before its writes: a texture it writes owes its copy back past the one it takes here.
+    /// answers the copies it takes first ([`managed_sides`](Self::managed_sides)). Its reaches and
+    /// its uses go before its writes: a texture it writes owes its copy back past the one it takes
+    /// here, and one it reads beside a buffer it writes takes the bytes from before.
     pub(crate) fn managed_before<'a>(
         &mut self,
         through: impl Iterator<Item = (Through<'a>, Access)> + Clone,
-    ) -> Vec<over::Back> {
-        let mut backs = Vec::new();
+    ) -> over::Sides {
+        let mut sides = over::Sides::default();
         for (through, access) in through.clone() {
             if let Some(buffer) = through.device_copy() {
-                self.managed_reach(buffer, access, &mut backs);
+                self.managed_reach(buffer, access, &mut sides.backs);
             }
         }
-        for (through, access) in through {
-            if let (Through::Texture(texture), true) = (through, access.writes()) {
+        for (through, _) in through.clone() {
+            let (texture, whole) = match through {
+                Through::Texture(texture) => (texture, false),
+                Through::Whole(texture) => (texture, true),
+                Through::Buffer(_) | Through::Rows(_) => continue,
+            };
+            self.managed_use(texture, whole, &mut sides);
+            if let Some(plane) = texture.plane_texture() {
+                self.managed_use(plane, whole, &mut sides);
+            }
+        }
+        for (through, _) in through.filter(|(_, access)| access.writes()) {
+            if let Some(buffer) = through.device_copy() {
+                self.device_written(buffer);
+            }
+            if let Through::Texture(texture) | Through::Whole(texture) = through {
                 self.wrote_texture_managed(texture);
             }
         }
-        backs
+        sides
     }
 
     /// A command recorded may write what it reaches of `through` with an access that writes: each
@@ -4067,7 +4204,9 @@ impl Building {
     pub(crate) fn wrote(&mut self, through: Through<'_>) {
         match through {
             Through::Buffer(buffer) => self.wrote_buffer(buffer),
-            Through::Texture(texture) | Through::Rows(texture) => self.wrote_texture(texture),
+            Through::Texture(texture) | Through::Whole(texture) | Through::Rows(texture) => {
+                self.wrote_texture(texture)
+            }
         }
     }
 
@@ -4076,11 +4215,25 @@ impl Building {
     /// buffer before it signals an event, and from the segment's submission, where none of them
     /// took it, to the readers submitted after (`crate::over::ManagedOvers`).
     pub(crate) fn wrote_texture_managed(&mut self, texture: &impl TextureObject) {
-        if texture.managed_over().is_none() {
+        let (Some(buffer), Some((_, copy))) = (texture.managed_over(), texture.copied_over())
+        else {
             return;
+        };
+        let (id, over) = (texture.id(), buffer.id());
+        self.managed_turn = self.managed_turn.wrapping_add(1);
+        // Its image holds the newest texels, whatever a command wrote under them while it was a
+        // pass's attachment; every other texture over them lacks them.
+        for write in (self.device_writes.iter_mut()).filter(|write| write.buffer == over) {
+            if !write.current.contains(&id) {
+                write.current.push(id);
+            }
         }
-        let wrote = &mut self.last().managed_wrote;
-        match wrote.iter_mut().find(|(kept, _)| kept.id() == texture.id()) {
+        let segment = self.last();
+        segment.managed_current.retain(|kept| {
+            kept.buffer != over || kept.texture == id || !over::meets(kept.range, copy.range)
+        });
+        let wrote = &mut segment.managed_wrote;
+        match wrote.iter_mut().find(|(kept, _)| kept.id() == id) {
             Some((_, owes)) => *owes = true,
             None => wrote.push((Arc::clone(texture.object()), true)),
         }

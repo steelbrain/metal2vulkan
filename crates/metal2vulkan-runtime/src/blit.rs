@@ -67,7 +67,7 @@ use crate::fence::Fence;
 use crate::floor::DriverBug;
 use crate::hazard::Access;
 use crate::indirect::{command_copy, reset_regions, IndirectCommandBuffer};
-use crate::over::{Reached, Through};
+use crate::over::{Reached, Sides, Through};
 use crate::pixel_format_info::pixel_format_info;
 use crate::texture::{
     copy_unit, place, slices, CopyUnit, Placed, Region, Rows, Texture, TextureDescriptor,
@@ -1822,9 +1822,9 @@ impl BlitCommandEncoder {
             building.open_segment()?;
             building.keep(buffer);
             // The textures over the device copy go back to it first (`crate::over`).
-            let mut backs = Vec::new();
-            building.managed_reach(buffer, Access::Read, &mut backs);
-            building.managed_backs(backs)?;
+            let mut sides = Sides::default();
+            building.managed_reach(buffer, Access::Read, &mut sides.backs);
+            building.managed_sides(sides)?;
             let command = building.paying_command()?;
             building.brings_back(buffer, start, length);
             // SAFETY: the command buffer records outside any render pass and keeps the buffer, its
@@ -1902,6 +1902,7 @@ impl<'a> Touched<'a> {
     fn through(self) -> Through<'a> {
         match self {
             Touched::Buffer(buffer) => Through::Buffer(buffer.object()),
+            Touched::Texture(texture, Reached::Whole(_)) => Through::Whole(texture.object()),
             Touched::Texture(texture, _) => Through::Texture(texture.object()),
         }
     }
@@ -1969,12 +1970,13 @@ impl Building {
                 }
             }
         }
-        // The textures over a buffer's device copy go back to it first; a copy into the buffer, or
-        // into a texture in place over it, owes them their copies in, and one into such a texture
-        // in an image of its own its copy back (`crate::over::ManagedOvers`).
+        // The textures over a buffer's device copy go back to it first, and one the copy reads or
+        // writes a part of takes what the command buffer wrote of the buffer; a copy into the
+        // buffer, or into a texture in place over it, owes them their copies in, and one into such
+        // a texture in an image of its own its copy back (`crate::over::ManagedOvers`).
         let through = (touched.iter()).map(|&(resource, access)| (resource.through(), access));
-        let backs = self.managed_before(through.clone());
-        self.managed_backs(backs)?;
+        let sides = self.managed_before(through.clone());
+        self.managed_sides(sides)?;
         let overs = || (touched.iter()).map(|&(resource, access)| (resource.reached(), access));
         self.overs_before(overs(), false)?;
         let command = self.paying_command()?;

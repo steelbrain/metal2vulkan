@@ -35,14 +35,15 @@
 //! writes its last run left, and walks none of its own ([`Overs::changes()`]).
 
 use crate::buffer::{BufferInner, BufferObject};
+use crate::command::DeviceLoss;
 use crate::copy_out;
 use crate::counters::{home_moves, Counters, Gauge, Metric};
-use crate::device::lock;
+use crate::device::{lock, Core};
 use crate::hazard::Access;
 use crate::kept::AddressHasher;
 use crate::memory::{Block, BlockId};
 use crate::pass::moved;
-use crate::record::{memory_barrier, Reach};
+use crate::record::{end_own, memory_barrier, staged, Reach, Recorder};
 use crate::texture::{Image, OverCopy, TextureInner, TextureObject};
 use crate::unordered::IMAGE_ACCESSES;
 use ash::vk;
@@ -140,6 +141,8 @@ pub(crate) enum Through<'a> {
     Buffer(&'a Arc<BufferInner>),
     /// A texture, by its image.
     Texture(&'a Arc<TextureInner>),
+    /// A texture, by its image, whose one level and slice a blit writes whole.
+    Whole(&'a Arc<TextureInner>),
     /// A texture over a buffer in an image of its own, by its rows in the buffer
     /// (`crate::texture::TexelRows`).
     Rows(&'a Arc<TextureInner>),
@@ -151,7 +154,7 @@ impl<'a> Through<'a> {
         match self {
             Through::Buffer(buffer) => buffer.held().1.map(|_| buffer),
             // Both planes of a texture over a surface's two lie over one buffer.
-            Through::Texture(texture) => (texture.managed_in_place())
+            Through::Texture(texture) | Through::Whole(texture) => (texture.managed_in_place())
                 .or_else(|| texture.plane_texture().and_then(|p| p.managed_in_place())),
             Through::Rows(texture) => texture.managed_over(),
         }
@@ -171,8 +174,22 @@ pub(crate) fn reaches_managed<'a>(
 #[inline]
 pub(crate) fn is_managed(through: Through<'_>, access: Access) -> bool {
     through.device_copy().is_some()
-        || matches!(through, Through::Texture(texture)
+        || matches!(through, Through::Texture(texture) | Through::Whole(texture)
             if access.writes() && texture.managed_over().is_some())
+}
+
+/// Whether `through` is a texture by an image of its own over a Managed buffer's device copy, its
+/// second plane's too: what a command that uses it looks at before it reads or writes the image
+/// (`crate::command::Building::managed_use`).
+#[inline]
+pub(crate) fn managed_image(through: Through<'_>) -> bool {
+    match through {
+        Through::Texture(texture) | Through::Whole(texture) => {
+            texture.managed_over().is_some()
+                || (texture.plane_texture()).is_some_and(|plane| plane.managed_over().is_some())
+        }
+        Through::Buffer(_) | Through::Rows(_) => false,
+    }
 }
 
 /// Whether a command that reaches `through` writes Shared memory: a Shared buffer, or a texture
@@ -186,7 +203,9 @@ pub(crate) fn writes_shared<'a>(mut through: impl Iterator<Item = (Through<'a>, 
 pub(crate) fn is_shared(through: Through<'_>) -> bool {
     match through {
         Through::Buffer(buffer) => buffer.is_shared(),
-        Through::Texture(texture) | Through::Rows(texture) => texture.shared_block().is_some(),
+        Through::Texture(texture) | Through::Whole(texture) | Through::Rows(texture) => {
+            texture.shared_block().is_some()
+        }
     }
 }
 
@@ -757,6 +776,80 @@ pub(crate) unsafe fn record_side(
 /// texture's id, its copy and its image, which the reader's command buffer or upload keeps.
 pub(crate) type Back = (u32, OverCopy, Arc<Image>);
 
+/// The copies a command takes first between a Managed buffer's device copy and the textures over it
+/// in images of their own, recorded in this order.
+#[derive(Default)]
+pub(crate) struct Sides {
+    /// The copies back owed by textures the command buffer wrote.
+    pub(crate) backs: Vec<Back>,
+    /// The copies in of textures the command uses whose bytes the command buffer wrote since their
+    /// images last took them.
+    pub(crate) into: Vec<OverCopy>,
+}
+
+impl Sides {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.backs.is_empty() && self.into.is_empty()
+    }
+
+    /// Records them into `command`, the copies back and then those in, each side ordered as a
+    /// blit's copy is.
+    ///
+    /// # Safety
+    ///
+    /// `command` records outside any render pass and is externally synchronized; its command buffer
+    /// keeps each image, and each buffer, until it retires; between commands each image is in its
+    /// home layout, or in the one its copy names ([`OverCopy::layout`]).
+    pub(crate) unsafe fn record(&self, core: &Core, command: vk::CommandBuffer) {
+        let backs: Vec<OverCopy> = self.backs.iter().map(|(_, copy, _)| *copy).collect();
+        for (copies, into) in [(&backs, false), (&self.into, true)] {
+            let cause = Metric::OtherBarriers;
+            // SAFETY: the caller's contract.
+            unsafe { record_side(&core.device, command, copies, into, cause, &core.counters) };
+        }
+    }
+
+    /// As the submit thread stages a segment that needs them first (`crate::submit`): they, recorded
+    /// into a command buffer of `recorder` that goes ahead of the segment's. It records under the
+    /// work lock, as [`crate::alias::stage`] does.
+    ///
+    /// Err: the Vulkan call that failed, which loses the device.
+    pub(crate) fn stage(
+        &self,
+        core: &Core,
+        recorder: &mut Option<Recorder>,
+    ) -> Result<vk::CommandBuffer, DeviceLoss> {
+        let command = staged(core, recorder)?;
+        // SAFETY: the command buffer is recording outside a rendering, and only the submit thread
+        // has it; the command buffer it leads keeps the image of each copy back, and each texture
+        // copied in or over the buffer copied into, until it retires; between commands each image
+        // is in its home layout.
+        unsafe { self.record(core, command) };
+        end_own(core, command).map_err(DeviceLoss::of("vkEndCommandBuffer"))?;
+        Ok(command)
+    }
+}
+
+/// Bytes of a Managed buffer's device copy that a command buffer wrote since it last signalled an
+/// event: by a command that writes the buffer (all of it), or by a texture's copy back (the
+/// texture's range).
+pub(crate) struct DeviceWrite {
+    pub(crate) buffer: u32,
+    pub(crate) range: (u64, u64),
+    /// The textures over them in images of their own whose images hold them: they took them since,
+    /// or wrote over them.
+    pub(crate) current: Vec<u32>,
+}
+
+/// A texture over a Managed buffer's device copy in an image of its own that holds what the segments
+/// of its submission wrote of its bytes: the submission owes it no copy in for those writes.
+#[derive(Clone, Copy)]
+pub(crate) struct Current {
+    pub(crate) texture: u32,
+    pub(crate) buffer: u32,
+    pub(crate) range: (u64, u64),
+}
+
 /// A texture over a Managed buffer's device copy in an image of its own, as its buffer keeps it
 /// ([`ManagedOvers`]): the copies Metal's Managed events owe it.
 struct Entry {
@@ -801,7 +894,7 @@ impl Entry {
 }
 
 /// A Managed buffer's textures over its device copy in an image of their own (`Entry`), each owing
-/// copies only at Metal's own Managed events, with no tracking of commands:
+/// copies only at Metal's own Managed events:
 ///
 /// - **In** after a didModifyRange over its range: the capture of the range at the first commit
 ///   that names the buffer (`crate::capture`) makes it, after its copies into the device copy, in
@@ -809,7 +902,12 @@ impl Entry {
 ///   whose compiled interface writes it, a `use_resource` for writing where a function may write
 ///   past its slots, a blit or fill into it, a write of a texture in place over
 ///   it) or another texture over a range
-///   that meets its, from the submission after that work's: the upload that leads the first
+///   that meets its, before the next command that uses the texture. One in the write's own command
+///   buffer, recorded after it with no event signalled between them, makes it in its own commands
+///   ([`DeviceWrite`]), but for one that writes the texture whole; the write's submission then owes
+///   the texture nothing ([`Current`]). One in a command buffer that goes in the write's submission,
+///   behind it, has it made ahead of its segment, in a command buffer the submit thread records
+///   ([`Sides::stage`]). For any other the upload that leads the first
 ///   submission that uses the texture makes it, taken as that submission goes, as the device's one
 ///   `VkQueue` runs submissions in the order they go, so a command buffer of another queue that
 ///   passes a group held takes it ahead of the group. A capture over its range settles that copy
@@ -819,15 +917,15 @@ impl Entry {
 ///   documented contract, not one GPU's answer, is the rule here.
 /// - **Back** where device work wrote the texture since the last copy back: before the next
 ///   reader of the device copy (a binding whose interface reads the buffer, a blit from it, a use
-///   of a texture in place over it, a copy into another texture over a range that meets its, a
-///   synchronize, a capture of a range over it), not after each write. A reader in the write's own
-///   command buffer, recorded after it, takes it in its own commands. Any other reader
+///   of a texture in place over it, a copy into another texture over a range that meets its, a use
+///   of that one, a synchronize, a capture of a range over it), not after each write. A reader in the write's own
+///   command buffer, recorded after it, takes it in its own commands. One in a
+///   command buffer that goes in the write's submission, behind it, has it made ahead of its
+///   segment, as a copy in is. Any other reader
 ///   runs after the write only where the write was submitted first, Metal running a queue's
 ///   command buffers in the order they are committed, whichever was encoded first: the upload that
 ///   leads the reader's submission takes it once the write's segment was submitted, as the upload
-///   runs before the submission's commands, and a
-///   reader whose group held holds the write ahead of it leads its own group, the write submitted
-///   first (`crate::submit`). A capture's is taken by the upload that leads
+///   runs before the submission's commands. A capture's is taken by the upload that leads
 ///   the submission that takes its copy-in, a write in the same group held going first in a
 ///   submission of its own (`crate::capture`), and settled with no copy where the capture's
 ///   ranges cover the texture's whole range and its copy-in goes first in the submission
@@ -998,7 +1096,7 @@ impl Drop for ManagedOvers {
 }
 
 /// Whether two ranges meet.
-fn meets(a: (u64, u64), b: (u64, u64)) -> bool {
+pub(crate) fn meets(a: (u64, u64), b: (u64, u64)) -> bool {
     a.0 < b.1 && b.0 < a.1
 }
 
@@ -1109,8 +1207,9 @@ impl ManagedOvers {
 
     /// A segment that wrote texture `texture` was submitted: the texture owes its copy back where
     /// `owes`, no later command of its command buffer having taken it, and each other texture
-    /// whose range meets its owes its copy in, which takes that copy back first.
-    pub(crate) fn settle(&self, texture: u32, owes: bool) {
+    /// whose range meets its owes its copy in, which takes that copy back first, but those that
+    /// are `current`: their images took the write's bytes in the submission.
+    pub(crate) fn settle(&self, texture: u32, owes: bool, current: impl Fn(u32) -> bool) {
         let mut entries = lock(&self.entries);
         let Some(range) = (entries.iter_mut())
             .find(|entry| entry.of(texture))
@@ -1122,7 +1221,7 @@ impl ManagedOvers {
             return;
         };
         for entry in entries.iter_mut() {
-            if !entry.of(texture) && meets(entry.copy.range, range) {
+            if !entry.of(texture) && !current(entry.texture) && meets(entry.copy.range, range) {
                 entry.into = true;
                 entry.captured = None;
             }
@@ -1138,9 +1237,10 @@ impl ManagedOvers {
         }
     }
 
-    /// Device work wrote the buffer: each texture owes its copy in.
-    pub(crate) fn written(&self) {
-        for entry in lock(&self.entries).iter_mut() {
+    /// Device work wrote the buffer: each texture owes its copy in, but those that are `current`,
+    /// whose images took the bytes in the submission or wrote over them.
+    pub(crate) fn written(&self, current: impl Fn(u32) -> bool) {
+        for entry in (lock(&self.entries).iter_mut()).filter(|entry| !current(entry.texture)) {
             entry.into = true;
             entry.captured = None;
         }
