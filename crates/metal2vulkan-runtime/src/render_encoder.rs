@@ -75,7 +75,7 @@ use crate::counters::{home_moves, Gauge, Metric};
 use crate::declared::{self, declared_through, Declared, DeclaredResources};
 use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT};
 use crate::device::Core;
-use crate::dynamic::{needed, MAX_VIEWPORTS};
+use crate::dynamic::{line_width, needed, MAX_VIEWPORTS};
 use crate::encoder::{
     check_alignment, check_arguments, check_bicubic, check_read_write, check_usage, recording,
     Resource, ResourceUsage, BUFFER_SLOTS, TEXTURE_SLOTS,
@@ -217,15 +217,16 @@ struct PatchReads<'a> {
     control_points: Option<(&'a Buffer, u64)>,
 }
 
-/// The dynamic state a draw records before it: the viewport and scissor, the cull mode, the
-/// front face, the depth test, the stencil references, the blend constants, the depth bias, the
-/// stencil test and the pass's sample locations, where it sets its own. A setter marks its state
-/// only where the value it sets differs from the one it replaces; `set_depth_stencil_state` marks
-/// its depth and stencil tests each apart. Every other but `set_depth_bias` counts a value equal to
-/// the one it replaces ([`Metrics::repeated_state_sets`](crate::Metrics::repeated_state_sets)). A
-/// viewport marked has its scissor found again too, which is cut to the pixels it covers; a scissor
-/// marked leaves the viewport as recorded. A draw records of the states marked only what differs
-/// from what the command buffer holds (`crate::dynamic`).
+/// The dynamic state a draw records before it: the viewport and scissor, the cull mode, the front
+/// face, the depth test, the stencil references, the blend constants, the depth bias, the stencil
+/// test, the pass's sample locations, where it sets its own, and the line width. A setter marks its
+/// state only where the value it sets differs from the one it replaces; `set_depth_stencil_state`
+/// marks its depth and stencil tests each apart. Every other but `set_depth_bias` and
+/// `set_line_width` counts a value equal to the one it replaces
+/// ([`Metrics::repeated_state_sets`](crate::Metrics::repeated_state_sets)). A viewport marked has
+/// its scissor found again too, which is cut to the pixels it covers; a scissor marked leaves the
+/// viewport as recorded. A draw records of the states marked only what differs from what the
+/// command buffer holds (`crate::dynamic`).
 const VIEWPORT: u32 = 1;
 const CULL: u32 = 2;
 const FRONT: u32 = 4;
@@ -236,7 +237,8 @@ const BIAS: u32 = 64;
 const STENCIL: u32 = 128;
 const LOCATIONS: u32 = 256;
 const SCISSOR: u32 = 512;
-const ALL: u32 = 1023;
+const LINE_WIDTH: u32 = 1024;
+const ALL: u32 = 2047;
 
 /// An image the pass moved whole to the feedback layout, which its second barrier moves home.
 struct Moved {
@@ -841,7 +843,7 @@ struct Apart<'a> {
 /// Records a draw of the pipeline bound, a content's plain one, and one of `twin`, its words twin,
 /// one of which its submission leaves to run (`crate::either`): the draw's indirect command
 /// ([`Call::stated`]), and whether it reads the index buffer bound, and the twin's dynamic state:
-/// whether its strides, the feedback loop's enable and the rasterizer's discard are.
+/// the states not every pipeline takes that it does, and whether the rasterizer's discard is one.
 ///
 /// # Safety
 ///
@@ -876,6 +878,26 @@ unsafe fn draw_either(
     }
     building.keep_either(either);
     Ok(())
+}
+
+/// Records the line width `width` where the command buffer holds another or none.
+///
+/// # Safety
+///
+/// `command` records, and is `building`'s current one; the pipeline bound takes the width as dynamic
+/// state, and `width` lies in the device's `lineWidthRange`.
+#[cold]
+#[inline(never)]
+unsafe fn record_line_width(
+    core: &Core,
+    building: &mut Building,
+    command: vk::CommandBuffer,
+    width: f32,
+) {
+    if building.dynamic().line_width_needed(width) {
+        // SAFETY: by the caller.
+        unsafe { core.device.cmd_set_line_width(command, width) };
+    }
 }
 
 /// The words of a draw's indirect command, and how many it has.
@@ -977,16 +999,15 @@ impl Declarations {
 /// take is [`DrawKind::VertexStride`]), up to 16 viewports and scissor rectangles, the cull mode,
 /// the front-facing winding, the depth clip mode, the triangle fill modes `Fill` and `Lines`, a
 /// depth-stencil state's depth and stencil tests, the depth bias and its clamp, the stencil
-/// references, the blend color, the line width (lines drawn at 1 alone: a draw of lines, or of
-/// triangles in fill mode `Lines`, at another width is [`DrawKind::LineWidth`]), the store actions
-/// an encoder sets for an attachment whose pass left them unknown, memory barriers, fences, draws
-/// of points, lines and triangles, indexed or not, draws of patches with a tessellation factor
-/// buffer, through a patch index buffer or not, and of indexed patches, each direct or indirect,
-/// executions of an indirect command buffer's indexed triangle draws, `useResource:`, `useHeap:`,
-/// and every visibility result mode, of a `Reset` pass and of an `Accumulate` one
-/// ([`VisibilityResultType::Accumulate`]). Not built, and so not methods: the store action options
-/// setters and tile functions. A draw of what the runtime does not build is [`Gap::Draw`], naming
-/// its [`DrawKind`].
+/// references, the blend color, the line width ([`set_line_width`](Self::set_line_width)), the
+/// store actions an encoder sets for an attachment whose pass left them unknown, memory barriers,
+/// fences, draws of points, lines and triangles, indexed or not, draws of patches with a
+/// tessellation factor buffer, through a patch index buffer or not, and of indexed patches, each
+/// direct or indirect, executions of an indirect command buffer's indexed triangle draws,
+/// `useResource:`, `useHeap:`, and every visibility result mode, of a `Reset` pass and of an
+/// `Accumulate` one ([`VisibilityResultType::Accumulate`]). Not built, and so not methods: the
+/// store action options setters and tile functions. A draw of what the runtime does not build is
+/// [`Gap::Draw`], naming its [`DrawKind`].
 ///
 /// Owned: one thread encodes at a time. Dropping it ends it, as
 /// [`end_encoding`](Self::end_encoding) does.
@@ -1080,7 +1101,8 @@ pub struct RenderCommandEncoder {
     /// The alpha test reference's 8-bit unorm code (`metal2vulkan::bind::alpha_test_code`),
     /// Metal's 1 until set.
     alpha_test: u32,
-    /// The line width `set_line_width` set last, Metal's 1 until set.
+    /// The width the device draws the encoder's lines at (`dynamic::line_width`), of the one
+    /// `set_line_width` set last; Metal's 1 until set.
     line_width: f32,
     /// The depth clip mode and triangle fill mode set last, Metal's `Clip` and `Fill` until set,
     /// and whether the pass sets sample positions of its own, which each draw's `VkPipeline`
@@ -1980,8 +2002,10 @@ pub(crate) unsafe fn record_ycbcr_rendering(
         return;
     };
     let push = block.to_le_bytes();
-    // Its pipeline holds its strides and the attachment feedback loop's enable static.
+    // Its pipeline holds its strides, the attachment feedback loop's enable and the line width
+    // static.
     let (bind, first) = building.bind_graphics(pipeline, (false, false));
+    building.dynamic().line_width = None;
     // SAFETY: the caller's contract; the pipeline is of the device's layout (set 2's where it
     // reads set 2, which agrees with it up to set 1), its viewport and scissor dynamic.
     unsafe {
@@ -3331,15 +3355,26 @@ impl RenderCommandEncoder {
 
     /// `setLineWidth:`, a method of Metal's render command encoders that Apple does not declare
     /// in its headers (SPI): the width the encoder's later lines are drawn at, each encoder
-    /// starting at Metal's 1. Every width is accepted and kept, as on Metal; 1 records nothing.
-    /// The runtime draws lines at width 1 alone: Vulkan's wide lines are a device feature
-    /// (`wideLines`) the floor does not require, and no second form is built on it. While the width
-    /// is not 1, a draw of lines or a line strip, or of a mesh function that emits lines, is
-    /// refused, and so is one of triangles or patches in the triangle fill mode `Lines`, whose
-    /// edges Metal draws at the width ([`DrawKind::LineWidth`]); filled triangles, which Metal
-    /// draws alike at every width, and points draw at any.
+    /// starting at Metal's 1. It is the width of lines and line strips, of a mesh function's lines,
+    /// and of the edges of triangles and patches in the triangle fill mode `Lines`; filled triangles
+    /// and points draw alike at every width, as on Metal.
+    ///
+    /// Every width is accepted, as on Metal, which draws a whole number of sixteenths of a pixel,
+    /// rounded down, from 1/16 (0, a negative width and NaN too) to 16. On a device with
+    /// `wideLines` (`floor::Capabilities::wide_lines`) lines draw at that width, at most the widest
+    /// of the device's `lineWidthRange`, and 1 pixel wide where it is below 1, as Vulkan's line rule
+    /// has it; on any other device they draw 1 pixel wide. No width is refused. How a wide line's
+    /// pixels, its rounded width among them, may differ from Metal's is what
+    /// [`LINE_NOTE`](Self::LINE_NOTE) says, on both.
+    ///
+    /// A draw that draws lines records the width where the command buffer does not hold it; no
+    /// other draw does.
     pub fn set_line_width(&mut self, width: f32) {
-        self.line_width = width;
+        let width = line_width(width, self.core.limits.widest_line);
+        if width != self.line_width {
+            self.line_width = width;
+            self.dirty |= LINE_WIDTH;
+        }
     }
 
     /// The static precision note of a draw through a depth range twin, under a viewport depth
@@ -3381,12 +3416,13 @@ impl RenderCommandEncoder {
 
     /// The static precision note of a draw of lines or a line strip, of a draw of triangles
     /// under the `Lines` fill mode ([`set_triangle_fill_mode`](Self::set_triangle_fill_mode)), and
-    /// of a mesh draw whose mesh function emits lines (`topology::line`), on every device: the
-    /// line's pixels are the device's line rule's ([`PrecisionNote::DeviceLineRasterization`]).
+    /// of a mesh draw whose mesh function emits lines (`topology::line`), on every device and at
+    /// every line width ([`set_line_width`](Self::set_line_width)): the line's pixels, across its
+    /// width too, are the device's line rule's ([`PrecisionNote::DeviceLineRasterization`]).
     pub const LINE_NOTE: PrecisionNote = PrecisionNote::DeviceLineRasterization;
 
     /// `setTriangleFillMode:` for the encoder's later draws: `Fill`, Metal's default, or `Lines`,
-    /// each triangle's edges drawn as lines 1 pixel wide by Bresenham's rule, as the encoder's
+    /// each triangle's edges drawn as lines of the encoder's line width by Bresenham's rule, as its
     /// lines are ([`LINE_NOTE`](Self::LINE_NOTE)), through a `VkPipeline` of the draw's class made
     /// for it by the content's first draw under it. Draws of lines and points take no fill mode,
     /// as in Metal. The mode of raw value 2 (`Points`), which no SDK header declares, is taken as
@@ -5409,15 +5445,6 @@ impl RenderCommandEncoder {
         if draws.first_instance_zero && (instances.is_none() || base_instance != 0) {
             return gap(DrawKind::DividedBaseInstance);
         }
-        // Lines, and the edges of triangles and patches in fill mode `Lines`.
-        if self.line_width != 1.0 {
-            use vk::PrimitiveTopology as T;
-            let drawn = compiled.mesh.map_or(topology, |mesh| mesh.drawn());
-            let edges = self.raster.lines && drawn != T::POINT_LIST;
-            if edges || matches!(drawn, T::LINE_LIST | T::LINE_STRIP) {
-                return gap(DrawKind::LineWidth);
-            }
-        }
         // A fragment function's stencil output drawn by bits: the draws this draw takes and the
         // push offset of the bit each keeps, where it takes more than one.
         let bits = match draws.stencil_bit {
@@ -5476,6 +5503,9 @@ impl RenderCommandEncoder {
             _ => {
                 let made = compiled.pipeline(topology, self.raster, words, own_inputs)?;
                 last.pipeline = Some((taken, made));
+                // The content's pipelines of one class and raster state, the words twin's among
+                // them, all take the line width as dynamic state or none does.
+                last.line_width = compiled.takes_line_width(topology, self.raster);
                 made
             }
         };
@@ -5932,6 +5962,13 @@ impl RenderCommandEncoder {
                 // pipeline leaves undefined.
                 if discards {
                     core.device.cmd_set_rasterizer_discard_enable(command, true);
+                }
+                // The width of the lines the pipeline draws, where the command buffer holds
+                // another, or none since its begin or a bind of a pipeline that takes none. One
+                // set since the last draw through a pipeline that stays bound is recorded with the
+                // other states (below).
+                if building.last_draw.line_width {
+                    record_line_width(core, building, command, self.line_width);
                 }
             }
             // The attachment feedback loop's enable, where the device has the loop: the colour
@@ -7358,7 +7395,8 @@ impl RenderCommandEncoder {
         self.hidden = hidden;
         let device = &self.core.device;
         let held = recording(&mut self.building).dynamic();
-        // SAFETY: the command buffer records; each state is dynamic in every render pipeline.
+        // SAFETY: the command buffer records; each state is dynamic in every render pipeline, but
+        // the line width, which the draw's takes where its `line_width` says so.
         unsafe {
             if dirty & VIEWPORT != 0 {
                 let mut viewports = [vk::Viewport::default(); MAX_VIEWPORTS];
@@ -7439,6 +7477,14 @@ impl RenderCommandEncoder {
             {
                 device.cmd_set_primitive_topology(command, topology);
                 device.cmd_set_primitive_restart_enable(command, restart);
+            }
+            // A draw through a pipeline that draws no lines records no width: the next one that
+            // does binds its pipeline, and records the width there.
+            if dirty & LINE_WIDTH != 0 {
+                let building = recording(&mut self.building);
+                if building.last_draw.line_width {
+                    record_line_width(&self.core, building, command, self.line_width);
+                }
             }
             // A pass's own sample locations, once, before its first draw: the dynamic state of
             // every pipeline its draws take (`Raster::positions`), which no other pipeline's bind

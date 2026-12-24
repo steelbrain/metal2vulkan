@@ -6,7 +6,9 @@
 //! (`crate::command::Building::forget_bindings`), and the bind of a graphics pipeline of the
 //! runtime's own, whose static state replaces it. Every render pipeline state's pipelines take
 //! each of these states as dynamic (`crate::render`), or, a mesh state's, have no input assembly,
-//! which leaves the topology as it was.
+//! which leaves the topology as it was. The line width is the exception: only a pipeline that draws
+//! lines on a device with `wideLines` takes it, and the bind of any other leaves it undefined
+//! (`crate::command::LastDraw::line_width`).
 
 use crate::depth_stencil::Tests;
 use ash::vk;
@@ -31,6 +33,22 @@ pub(crate) struct Dynamic {
     pub(crate) bias: Option<[u32; 3]>,
     pub(crate) biased: Option<bool>,
     pub(crate) topology: Option<(vk::PrimitiveTopology, bool)>,
+    /// The line width's bits, as a draw through a pipeline that takes it recorded it.
+    pub(crate) line_width: Option<u32>,
+    /// For the device tests: each line width recorded, in order.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) line_widths: Vec<f32>,
+}
+
+/// The width a device whose widest line is `widest` draws one of Metal's `width` at
+/// (`RenderCommandEncoder::set_line_width`): the width Metal draws, a whole number of sixteenths
+/// rounded down, at most 16 (`crates/metal2vulkan-conformance/probes/line_widths.m`), at most
+/// `widest`, and at least 1. Metal draws one below 1, 0, a negative one and NaN among them, down to
+/// 1/16 wide. Vulkan's Bresenham mode draws every width below 1 as 1, so 1 is what is asked for: on
+/// an RX 7900 XTX (RADV, whose register holds eighths of a pixel) a line of 1/16 draws nothing.
+pub(crate) fn line_width(width: f32, widest: f32) -> f32 {
+    let asked = if width.is_nan() { 1.0 } else { width };
+    ((asked * 16.0).floor() / 16.0).clamp(1.0, 16.0).min(widest)
 }
 
 /// Whether `value` needs recording where `held` is what the command buffer holds; it holds
@@ -59,6 +77,9 @@ impl Dynamic {
             bias,
             biased,
             topology,
+            line_width,
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                line_widths: _,
         } = self;
         (*viewport_count, *scissor_count) = (0, 0);
         *cull = None;
@@ -69,9 +90,11 @@ impl Dynamic {
         *bias = None;
         *biased = None;
         *topology = None;
+        *line_width = None;
     }
 
-    /// For the device tests: how many of the ten states the command buffer holds.
+    /// For the device tests: how many of the ten states every pipeline takes the command buffer
+    /// holds.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn held(&self) -> usize {
         let states = [
@@ -103,6 +126,16 @@ impl Dynamic {
         self.viewport_count = viewports.len();
         self.viewports[..viewports.len()].copy_from_slice(viewports);
         true
+    }
+
+    /// Whether the line width needs recording as `width`, as [`needed`].
+    pub(crate) fn line_width_needed(&mut self, width: f32) -> bool {
+        let needed = needed(&mut self.line_width, width.to_bits());
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if needed {
+            self.line_widths.push(width);
+        }
+        needed
     }
 
     /// Whether `scissors`, at least one, need recording, as [`needed`].

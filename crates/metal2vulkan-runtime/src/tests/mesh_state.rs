@@ -23,8 +23,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::each_device;
-    use crate::tests::command::on_device::ran;
+    use crate::tests::command::on_device::{each_device, each_device_and_without, ran, Without};
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, read, readable, stage, state, target,
         texels_of, Buffers, SIDE,
@@ -860,13 +859,15 @@ mod on_device {
         });
     }
 
-    /// At line width 2 a mesh function's lines are `DrawKind::LineWidth`, as a draw of lines is.
-    /// The conformance suite's `mesh-lines` holds the pixels they cover at width 1 to Metal's.
+    /// A mesh function's lines draw at the encoder's line width where the device has `wideLines`,
+    /// and 1 pixel wide where it does not, as a draw of lines does: its four lines, all along the
+    /// edge between rows 3 and 4, cover rows 2 to 5 at width 4. The conformance suite's
+    /// `mesh-lines` holds the pixels they cover at width 1 to Metal's.
     #[test]
-    fn a_mesh_function_s_lines_are_refused_at_width_2() {
+    fn a_mesh_function_s_lines_draw_at_the_line_width() {
         let lines = library(&engine_dir().join("mesh_lines.ll"));
         let color = ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint);
-        each_device(|name, _, device| {
+        each_device_and_without(Without::WideLines, |name, _, device| {
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
             let mut d = MeshPipelineDescriptor::new(stage(&lines, "mesh_lines_mesh"));
@@ -877,32 +878,40 @@ mod on_device {
                 return;
             };
             let mut buffers = Buffers::new(&device);
-            let ends = buffers.of(&device, &[0; 64]);
+            let ends = buffers.of(&device, &floats(&[-1.0, 0.0, 1.0, 0.0].repeat(4)));
             let queue = device.new_command_queue(4).expect("a queue");
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
-            let color = target(
-                &device,
-                PixelFormat::RGBA32Uint,
-                TextureUsage::RENDER_TARGET,
-            );
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            ok(encoder.set_render_pipeline_state(&mesh_state));
-            ok(encoder.set_mesh_buffer(Some(&ends), 0, 0));
-            encoder.set_line_width(2.0);
-            let wide = encoder.draw_mesh_threadgroups([1; 3], [1; 3], [8, 1, 1]);
-            assert!(
-                matches!(
-                    wide,
-                    Err(Error::Unsupported(Gap::Draw {
-                        kind: DrawKind::LineWidth
-                    }))
-                ),
-                "{name}: a mesh function's lines at width 2: {wide:?}"
-            );
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            for width in [4.0, 1.0] {
+                let color = target(
+                    &device,
+                    PixelFormat::RGBA32Uint,
+                    TextureUsage::RENDER_TARGET,
+                );
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                ok(encoder.set_render_pipeline_state(&mesh_state));
+                ok(encoder.set_mesh_buffer(Some(&ends), 0, 0));
+                encoder.set_line_width(width);
+                ok(encoder.draw_mesh_threadgroups([1; 3], [1; 3], [8, 1, 1]));
+                encoder.end_encoding();
+                ran(name, &command_buffer);
+                let texels = read(&color, 16);
+                for x in 1..SIDE - 1 {
+                    let rows: Vec<u32> = (0..SIDE)
+                        .filter(|y| texels[((y * SIDE + x) * 16) as usize] != 0)
+                        .collect();
+                    if x == 1 {
+                        println!("wide_lines: {name}: a mesh's lines at {width}: rows {rows:?}");
+                    }
+                    let wide = width == 4.0 && device.core().capabilities.wide_lines;
+                    let drawn = match wide {
+                        true => rows == [2, 3, 4, 5],
+                        false => rows == [3] || rows == [4],
+                    };
+                    assert!(drawn, "{name}: width {width}: column {x}: {rows:?}");
+                }
+            }
         });
     }
 

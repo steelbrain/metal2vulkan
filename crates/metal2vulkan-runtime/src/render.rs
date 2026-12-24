@@ -1241,6 +1241,9 @@ pub(crate) struct PipelineCall {
     /// `VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT`; false
     /// for a link, which sets no state.
     pub(crate) ordered_blend: bool,
+    /// Its line width is dynamic state (`VK_DYNAMIC_STATE_LINE_WIDTH`); false for a link, which
+    /// takes its libraries' states.
+    pub(crate) line_width: bool,
 }
 
 /// For the device tests: the meeting of the two forms' makes of one make of both
@@ -3129,6 +3132,21 @@ impl RenderCompiled {
         }
     }
 
+    /// Whether the content's `VkPipeline` for draws of `topology` under `raster` takes the line
+    /// width as dynamic state (`VK_DYNAMIC_STATE_LINE_WIDTH`), which its draws then record: on a
+    /// device with `wideLines` (`floor::Capabilities::wide_lines`), one that rasterizes and draws
+    /// lines, of the line class, of a mesh function that emits them, or of the edges of triangles
+    /// or patches in fill mode `Lines`. Each is known as the pipeline is made: the class and the
+    /// fill mode are part of what it is made for.
+    pub(crate) fn takes_line_width(&self, topology: vk::PrimitiveTopology, raster: Raster) -> bool {
+        use vk::PrimitiveTopology as T;
+        if !self.core.capabilities.wide_lines || self.fixed.discard {
+            return false;
+        }
+        let drawn = (self.mesh).map_or_else(|| self.class(topology), |mesh| mesh.drawn());
+        drawn == T::LINE_LIST || raster.lines && drawn != T::POINT_LIST
+    }
+
     /// Whether the fragment function may read `[[position]]`'s z or w (`reads_position_depth`),
     /// where a viewport's depth range past `[0, 1]` shows
     /// ([`RenderCommandEncoder::set_viewport`](crate::RenderCommandEncoder::set_viewport)).
@@ -3631,6 +3649,7 @@ impl RenderCompiled {
             pass: info.render_pass,
             ordered: self.form(inputs).0.is_some_and(|pass| pass.ordered),
             ordered_blend: false,
+            line_width: false,
         });
         let began = host_time();
         // The libraries hold what the driver compiled: a link has nothing of its own to list.
@@ -3679,6 +3698,10 @@ impl RenderCompiled {
         let whole = subset.is_empty();
         let front = whole || subset.contains(L::PRE_RASTERIZATION_SHADERS);
         let back = whole || subset.contains(L::FRAGMENT_OUTPUT_INTERFACE);
+        // Set for a pipeline that takes the line width alone, so any other keeps the key it has
+        // on a device without `wideLines`.
+        let line_width = front && self.takes_line_width(topology, raster);
+        let bits = bits | u64::from(line_width) << 4;
         let mut taken = (stages.iter())
             .filter(|module| takes(subset, module.stage))
             .peekable();
@@ -3734,8 +3757,8 @@ impl RenderCompiled {
         let viewport = vk::PipelineViewportStateCreateInfo::default();
         // `Clamp` keeps what lies past the near and far planes and clamps its depth to the
         // viewport's range, as Vulkan's depth clamp does (`depthClamp`, Floor); `Lines` draws each
-        // triangle's edges as lines 1 pixel wide (`fillModeNonSolid`, which the encoder asks of
-        // the device before it sets the mode).
+        // triangle's edges as lines (`fillModeNonSolid`, which the encoder asks of the device
+        // before it sets the mode).
         let polygon_mode = match raster.lines {
             true => vk::PolygonMode::LINE,
             false => vk::PolygonMode::FILL,
@@ -3814,6 +3837,12 @@ impl RenderCompiled {
                         | vk::DynamicState::PRIMITIVE_RESTART_ENABLE
                 ))
         };
+        // A pipeline that draws lines takes their width as dynamic state where device creation
+        // enabled `wideLines`; the state is the pre-rasterization stages', so a back library names
+        // none. Any other pipeline's create info is what it is on a device without the feature.
+        let front = subset.is_empty()
+            || subset.contains(vk::GraphicsPipelineLibraryFlagsEXT::PRE_RASTERIZATION_SHADERS);
+        let line_width = front && self.takes_line_width(topology, raster);
         // Where device creation enabled the attachment feedback loop, its enable: each draw sets
         // the colour aspect where it reads an attachment through the loop, none elsewhere
         // (`crate::render_encoder`), so a pipeline takes no create flag of the loop's.
@@ -3838,6 +3867,7 @@ impl RenderCompiled {
                     .strides
                     .then_some(vk::DynamicState::VERTEX_INPUT_BINDING_STRIDE),
             )
+            .chain(line_width.then_some(vk::DynamicState::LINE_WIDTH))
             .collect();
         let dynamic_states = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&states);
         let mut rendering = vk::PipelineRenderingCreateInfo::default()
@@ -3897,6 +3927,7 @@ impl RenderCompiled {
             ordered_blend: (blend.flags).contains(
                 vk::PipelineColorBlendStateCreateFlags::RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXT,
             ),
+            line_width: states.contains(&vk::DynamicState::LINE_WIDTH),
         });
         if subset.is_empty() {
             return made_through_cache(core, &self.origin, key, CREATE, |cache, feedback| {

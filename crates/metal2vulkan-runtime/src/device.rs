@@ -980,6 +980,10 @@ impl Device {
             arena_budget: crate::arena::budget(&capabilities.memory, max_block_len),
             max_framebuffer: [limits.max_framebuffer_width, limits.max_framebuffer_height],
             max_vertex_stride: limits.max_vertex_input_binding_stride,
+            widest_line: match capabilities.wide_lines {
+                true => limits.line_width_range[1],
+                false => 1.0,
+            },
         };
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let limits = EncoderLimits {
@@ -2141,6 +2145,9 @@ pub(crate) struct EncoderLimits {
     /// `maxVertexInputBindingStride`: the largest stride a draw binds a fixed-function vertex
     /// buffer at.
     pub(crate) max_vertex_stride: u32,
+    /// The widest line: `lineWidthRange`'s upper bound on a device that enabled `wideLines`, 1 on
+    /// one that did not.
+    pub(crate) widest_line: f32,
 }
 
 impl EncoderLimits {

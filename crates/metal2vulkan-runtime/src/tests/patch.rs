@@ -50,16 +50,17 @@ pub(crate) mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{
-        each_device, each_device_with, push_window_128, Options,
+        each_device, each_device_and_without, each_device_with, push_window_128, Options, Without,
     };
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, read, state, target, texels, vertices,
         Buffers, BLACK, BLUE, GREEN, SIDE,
     };
+    use crate::tests::skips::skipped;
     use crate::{
-        Buffer, ColorAttachmentDescriptor, Device, DeviceOptions, DrawKind, Error,
-        FunctionDescriptor, Gap, Library, PatchIndexBuffers, PixelFormat, PrimitiveType, Refusal,
-        RenderPipelineDescriptor, RenderPipelineKind, StageSource, TextureUsage, TriangleFillMode,
+        Buffer, ColorAttachmentDescriptor, Device, DeviceOptions, Error, FunctionDescriptor, Gap,
+        Library, PatchIndexBuffers, PixelFormat, PrimitiveType, Refusal, RenderPipelineDescriptor,
+        RenderPipelineKind, StageSource, TextureUsage, TriangleFillMode,
     };
     use metal2vulkan::metal::{
         TessellationControlPointIndexType, TessellationFactorStepFunction,
@@ -327,7 +328,8 @@ BUFFER_META"#;
             .collect()
     }
 
-    /// 3, 5, 7 and 4 in half precision.
+    /// 1, 3, 5, 7 and 4 in half precision.
+    const ONE: u16 = 0x3c00;
     const THREE: u16 = 0x4200;
     const FIVE: u16 = 0x4500;
     const SEVEN: u16 = 0x4700;
@@ -419,8 +421,7 @@ BUFFER_META"#;
 
     /// Two patches draw where their control points put them, from factors at an offset; the
     /// second, whose edge factor is 0, is culled. One submission, one barrier, one pass, no
-    /// pipeline made and no byte copied. Under fill mode `Lines` at another line width the same
-    /// draw is `DrawKind::LineWidth` and records nothing.
+    /// pipeline made and no byte copied.
     #[test]
     fn every_device_draws_patches_from_their_factors() {
         let libraries = libraries();
@@ -450,23 +451,6 @@ BUFFER_META"#;
             draw(encoder.set_vertex_buffer(Some(&points), 0, 0));
             draw(encoder.set_vertex_buffer(Some(&tints), 0, 1));
             draw(encoder.set_tessellation_factor_buffer(Some(&factors), 8, 0));
-            if encoder
-                .set_triangle_fill_mode(TriangleFillMode::Lines)
-                .is_ok()
-            {
-                encoder.set_line_width(2.0);
-                assert!(
-                    matches!(
-                        encoder.draw_patches(3, 0, 2, None, 1, 0),
-                        Err(Error::Unsupported(Gap::Draw {
-                            kind: DrawKind::LineWidth
-                        }))
-                    ),
-                    "{name}: patches' edges at width 2"
-                );
-                encoder.set_line_width(1.0);
-                draw(encoder.set_triangle_fill_mode(TriangleFillMode::Fill));
-            }
             draw(encoder.draw_patches(3, 0, 2, None, 1, 0));
             encoder.end_encoding();
             ran(name, &command_buffer);
@@ -485,6 +469,67 @@ BUFFER_META"#;
             let want = texels(|_, y| if y < 4 { GREEN } else { BLACK });
             assert_eq!(read(&color, 4), want, "{name}: the texels");
             println!("{name}: two patches drawn, the second culled; 1 barrier, no pipeline made");
+        });
+    }
+
+    /// Under fill mode `Lines` a patch's edges draw at the encoder's line width where the device
+    /// has `wideLines`, and 1 pixel wide where it does not: one triangle, factors of 1, whose
+    /// lower edge lies between rows 3 and 4. At width 4 the edge covers rows 2 to 5, so row 5,
+    /// below the triangle, is drawn at that width alone.
+    #[test]
+    fn every_device_draws_patches_edges_at_the_line_width() {
+        let libraries = libraries();
+        let d = patches(&libraries);
+        each_device_and_without(Without::WideLines, |name, _, device| {
+            let state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let points: Vec<u8> = [[-0.75, 0.0], [0.75, 0.0], [0.0, 0.9]]
+                .iter()
+                .flat_map(|[x, y]| {
+                    let mut point = floats(&[*x, *y, 0.0, 1.0]);
+                    point.extend([0; 4]);
+                    point.extend([0xff; 4]);
+                    point
+                })
+                .collect();
+            let points = buffers.of(&device, &points);
+            let tints = buffers.of(&device, &floats(&GREEN));
+            let factors = buffers.of(&device, &factors([ONE; 3], ONE));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let wide = device.core().capabilities.wide_lines;
+            for (width, below) in [(4.0, wide), (1.0, false)] {
+                let color = target(
+                    &device,
+                    PixelFormat::RGBA8Unorm,
+                    TextureUsage::RENDER_TARGET,
+                );
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                draw(encoder.set_render_pipeline_state(&state));
+                draw(encoder.set_vertex_buffer(Some(&points), 0, 0));
+                draw(encoder.set_vertex_buffer(Some(&tints), 0, 1));
+                draw(encoder.set_tessellation_factor_buffer(Some(&factors), 0, 0));
+                let lines = encoder.set_triangle_fill_mode(TriangleFillMode::Lines);
+                if lines.is_err() {
+                    encoder.end_encoding();
+                    skipped(name, "no patches drawn as their edges");
+                    return;
+                }
+                encoder.set_line_width(width);
+                draw(encoder.draw_patches(3, 0, 1, None, 1, 0));
+                encoder.end_encoding();
+                ran(name, &command_buffer);
+                let texels = read(&color, 4);
+                // Column 4's rows whose green is drawn.
+                let rows: Vec<u32> = (0..SIDE)
+                    .filter(|y| texels[((y * SIDE + 4) * 4 + 1) as usize] != 0)
+                    .collect();
+                println!("wide_lines: {name}: a patch's edges at width {width}: rows {rows:?}");
+                assert!(rows.contains(&3) || rows.contains(&4), "{name}: {rows:?}");
+                assert_eq!(rows.contains(&5), below, "{name}: width {width}: {rows:?}");
+            }
         });
     }
 
@@ -760,9 +805,6 @@ BUFFER_META"#;
             println!("{name}: each patch of each instance read the draw's base instance");
         });
     }
-
-    /// One in half precision.
-    const ONE: u16 = 0x3c00;
 
     /// `draw_bases_after_tessellation` (the owned fixture `engine/tess_draw_bases.ll`) with its
     /// rasterization disabled, under integer partitioning up to 16 and factor step `step`: each

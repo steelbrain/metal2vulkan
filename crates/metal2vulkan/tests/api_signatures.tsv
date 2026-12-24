@@ -1663,6 +1663,7 @@ field	metal2vulkan-runtime::floor::Capabilities.subgroup_uniform_control_flow	pu
 field	metal2vulkan-runtime::floor::Capabilities.texel_offset_operand	pub texel_offset_operand: bool
 field	metal2vulkan-runtime::floor::Capabilities.tile_image_color_read	pub tile_image_color_read: bool
 field	metal2vulkan-runtime::floor::Capabilities.unified_layouts	pub unified_layouts: bool
+field	metal2vulkan-runtime::floor::Capabilities.wide_lines	pub wide_lines: bool
 field	metal2vulkan-runtime::floor::DgcFeatures.device_generated_commands	pub device_generated_commands: vk::Bool32
 field	metal2vulkan-runtime::floor::DgcFeatures.dynamic_generated_pipeline_layout	pub dynamic_generated_pipeline_layout: vk::Bool32
 field	metal2vulkan-runtime::floor::Features.barycentric	pub barycentric: vk::PhysicalDeviceFragmentShaderBarycentricFeaturesKHR<'static>
@@ -8766,7 +8767,6 @@ variant	metal2vulkan-runtime::DrawKind::DividedBaseInstance	DividedBaseInstance
 variant	metal2vulkan-runtime::DrawKind::FetchedAttachment	FetchedAttachment
 variant	metal2vulkan-runtime::DrawKind::FillMode	FillMode
 variant	metal2vulkan-runtime::DrawKind::IndirectObjectGrid	IndirectObjectGrid
-variant	metal2vulkan-runtime::DrawKind::LineWidth	LineWidth
 variant	metal2vulkan-runtime::DrawKind::SamplePositions	SamplePositions
 variant	metal2vulkan-runtime::DrawKind::StencilOutput	StencilOutput
 variant	metal2vulkan-runtime::DrawKind::VertexStride	VertexStride

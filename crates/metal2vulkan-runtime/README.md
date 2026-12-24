@@ -7742,8 +7742,9 @@ cache is answered compile-required on both.
   Metal's creation refuses it. A point near the viewport's edge or the clip volume is clipped or
   culled by the device's own rule (its `pointClippingBehavior` and the driver's handling of the
   viewport), as Metal states no rule for it (docs/API.md, section 10).
-- A line is drawn by Bresenham's rule, which is Metal's: the pixels whose diamond the line exits
-  (`bresenhamLines`, Floor). The line class's `VkPipeline`, and that of a mesh function that emits
+- A line 1 pixel wide is drawn by Bresenham's rule, which is Metal's: the pixels whose diamond the
+  line exits (`bresenhamLines`, Floor); one of another width by the same mode's rule for it (Render
+  encoders: the line width). The line class's `VkPipeline`, and that of a mesh function that emits
   lines, chains `VK_LINE_RASTERIZATION_MODE_BRESENHAM_EXT`, except for a state that enables alpha to
   coverage or alpha to one, which Vulkan's Bresenham mode does not take: its lines are drawn by the
   device's default rule, the rectangle of the line's width on a device whose `strictLines` is set.
@@ -8404,10 +8405,19 @@ cache is answered compile-required on both.
   a compare function other than `Never` or `Always`) reads it at each draw, pushed as Metal's
   8-bit unorm code (`metal2vulkan::bind::alpha_test_code`), and its fragment function compares its
   color 0's alpha's code with it; a fragment that fails writes nothing.
-- An encoder also holds the line width (`set_line_width`, Apple's `setLineWidth:` SPI): 1 until
-  the encoder sets it, every width kept. Lines, a mesh function's among them, and triangles' edges
-  in fill mode `Lines`, draw at width 1 alone; a draw of filled triangles runs at any width, as
-  Metal's do.
+- An encoder also holds the line width (`set_line_width`, Apple's `setLineWidth:` SPI): 1 until the
+  encoder sets it, and every width is taken. On a device with `wideLines` (Floor, Chosen by a query)
+  lines, a mesh function's among them, and the edges of triangles and patches in fill mode `Lines`
+  draw at the width Metal draws (a whole number of sixteenths of a pixel, rounded down, up to 16),
+  at most the widest of the device's `lineWidthRange`, and 1 pixel wide where Metal's is below 1; on
+  any other they draw 1 pixel wide. What a line's pixels may differ by is its note's
+  (`RenderCommandEncoder::LINE_NOTE`; docs/API.md, section 10). A draw of filled triangles or points
+  runs alike at any width, as Metal's do. The width is dynamic state (`VK_DYNAMIC_STATE_LINE_WIDTH`)
+  of the `VkPipeline`s that draw lines alone: the line class's, a mesh function's that emits lines,
+  and the triangle and patch classes' under fill mode `Lines`. Every other's create info names no
+  such state, and is the same on a device with the feature as on one without. A draw through a
+  pipeline that takes the width records it (`vkCmdSetLineWidth`) where the command buffer holds
+  another or none; the bind of a pipeline that does not take it leaves none.
 - `draw_primitives` and `draw_indexed_primitives` are one `vkCmdDraw` or `vkCmdDrawIndexed` each.
   A draw pushes its functions' fields in the one push range (the addresses of their buffer slots
   plus offsets, the resource IDs of their textures and sampler states, the state's constexpr
@@ -9074,13 +9084,7 @@ cache is answered compile-required on both.
   `set_triangle_fill_mode`), and no viewport or scissor rectangle, or more than 16 (`Viewports`,
   `set_viewports`, `set_scissor_rects`), each refused where it is set, the encoder's state
   unchanged; the replay streams set Metal's defaults alone, which those setters take as nothing; a
-  draw of lines or a line strip, of a mesh function that emits lines, or of triangles or patches in
-  fill mode `Lines`, while the encoder's line width (`set_line_width`, which keeps every
-  width) is not 1 (`LineWidth`): Metal draws such a line as a parallelogram that width wide, and
-  Vulkan's wider lines are a device feature (`wideLines`) the floor does not require (a native form
-  would be small, that feature enabled and the width as dynamic state on a device that has it, and
-  would serve only a program that calls this method, which Apple does not declare, with a width
-  other than 1); a draw through
+  draw through
   a viewport of a negative width or past the bounds of 16384 a side, or of a depth range past `[0,
   1]` where the draw's pass has a depth attachment or its fragment function may read
   `[[position]]`'s z or w, that no twin draws (for a vertex function that writes
@@ -9113,6 +9117,16 @@ cache is answered compile-required on both.
   the replay streams read through a texture is a colour render target of `Private` storage, read
   from the fragment function; and their stepped draws (a WebGL stream's, at rates 2 and 3) are all
   at base instance 0.
+- On a device without `wideLines` (Floor, Chosen by a query; of the devices read, MoltenVK and
+  KosmicKrisp on an Apple M3 Max) every line draws 1 pixel wide, whatever width the encoder's
+  `set_line_width` was given, where Metal draws it at that width. On a device with it, a line's
+  width is a whole number of pixels by Vulkan's rule, at least 1, and at most the widest of the
+  device's `lineWidthRange` (8 on RADV and on Intel's Mesa driver, 64 on NVIDIA's), where Metal's go
+  from 1/16 to 16 in sixteenths. A width below 1, 0, a negative one and NaN among them, draws 1
+  pixel wide on every device: that is the runtime's choice, the least Vulkan's rule draws, and not
+  Metal's answer, which on an Apple M3 Max is a line that narrow, down to 1/16 of a pixel
+  (`crates/metal2vulkan-conformance/probes/line_widths.m`). Every draw of lines carries the note
+  (`RenderCommandEncoder::LINE_NOTE`; docs/API.md, section 10).
 - A fetch (`[[color(n)]]`) through the attachment feedback loop, through a copy into the image's
   shadow, or in place through an input attachment on a device where
   `floor::Capabilities::raster_order` does not hold, orders the fragments of earlier draws before
@@ -10584,13 +10598,13 @@ apart from 1.8 to 3% Private, so the host link's rate above is not on their path
 
 A device's answer chooses one of two forms for each of these: 16-bit floats, storage-image reads
 without a format, 64-bit atomics, 64-bit floats, SIMD groups, run-time texel offsets, dual-source
-blending, clock calibration, and unified image layouts (every image at home in the general layout
-where the device has them, else in its use's layout, with the moves between; Image layouts, below).
-Beside them, a device without the attachment feedback loop reads an attachment of its own pass in
-place through an input attachment where the read is at the fragment's own pixel, and through a copy
-otherwise, which is a known gap (Known gaps of render encoders); its in-place colour reads see the
-colour writes of earlier primitives of their own draw where the device lists
-`VK_EXT_rasterization_order_attachment_access` and reports
+blending, the width of lines, clock calibration, and unified image layouts (every image at home in
+the general layout where the device has them, else in its use's layout, with the moves between;
+Image layouts, below). Beside them, a device without the attachment feedback loop reads an
+attachment of its own pass in place through an input attachment where the read is at the fragment's
+own pixel, and through a copy otherwise, which is a known gap (Known gaps of render encoders); its
+in-place colour reads see the colour writes of earlier primitives of their own draw where the device
+lists `VK_EXT_rasterization_order_attachment_access` and reports
 `rasterizationOrderColorAttachmentAccess`, and those of earlier draws alone elsewhere (Attachment
 reads, below). A kernel reaches its buffers through storage buffers of set 0 where the device
 answers that form's query and at their addresses elsewhere (Bound kernel buffers below), and a
@@ -10617,6 +10631,7 @@ The others, but unified image layouts, are one feature each:
 | `shaderSubgroupUniformControlFlow` | `VkPhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR` | SIMD groups' reconvergence where maximal reconvergence is not offered |
 | `maintenance8` | `VkPhysicalDeviceMaintenance8FeaturesKHR` | a sample at a texel offset the shader computes, with the offset as the sample's own `Offset` operand; where it is false, the sample branches over the offset's values, each branch with its value as `ConstOffset`, which costs compile time (Known gaps of pipeline states) |
 | `dualSrcBlend` | `VkPhysicalDeviceFeatures` | a fragment's second output for colour attachment 0, either Metal's `[[color(0), index(1)]]` for `Source1` factors or an output the translator adds for `ARGB8Unorm`, `BGR10_XR` or `BGRA10_XR`. Without it, a blend requiring that added output on either linear XR format runs in the fragment function (Known gaps of textures). Other states that require a second output are refused (Known gaps of render pipeline states) |
+| `wideLines` | `VkPhysicalDeviceFeatures` | lines at the encoder's line width (`set_line_width`), at most the widest of `lineWidthRange`, as dynamic state of the pipelines that draw lines; without it every line draws 1 pixel wide (Render encoders) |
 
 `sparseBinding` (`VkPhysicalDeviceFeatures`) chooses no form: device creation enables it only
 where the device offers imports over several dma-bufs (`Device::import_dma_bufs`, Imported

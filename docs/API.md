@@ -2029,8 +2029,8 @@ the translated module, the pixel format, the descriptor or the state, on every d
   through a viewport twin: a draw through a viewport of a negative width or past the bounds of 16384
   a side), `RenderCommandEncoder::LINE_NOTE` (`DeviceLineRasterization`, of a draw of lines or a line
   strip, of a draw of triangles under the `Lines` fill mode, and of a draw of a mesh function that
-  emits lines) and `RenderCommandEncoder::VISIBILITY_NOTE` (`DeviceOcclusionCount`, of a `Boolean`
-  or `Counting` visibility result).
+  emits lines, at every line width) and `RenderCommandEncoder::VISIBILITY_NOTE`
+  (`DeviceOcclusionCount`, of a `Boolean` or `Counting` visibility result).
 
 A note is never fatal: the work runs on every device. The runtime prints and sends no note; a
 consumer reads them through these items. The translator's own API gives a stage's notes
@@ -3693,7 +3693,18 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   (`VUID-VkGraphicsPipelineCreateInfo-lineRasterizationMode-02766`): a device whose `strictLines` is
   set (lavapipe, NVIDIA's driver) covers the rectangle of the line's width, so the pixels at a
   line's two ends, and on either side of a pixel boundary the line runs along, may differ from
-  Metal's.
+  Metal's. The line width (`RenderCommandEncoder::set_line_width`) is one of these differences too.
+  Measured on an Apple M3 Max (`crates/metal2vulkan-conformance/probes/line_widths.m`), Metal draws
+  a width other than 1 as a parallelogram: that wide along the line's minor axis, centred on the
+  line, its ends at the line's endpoints, the width a whole number of sixteenths from 1/16 to 16, a
+  pixel covered where its centre lies inside. On a device with `wideLines` the line covers, at each
+  step along its major axis, a run of whole pixels across it: the width, at most the widest of the
+  device's `lineWidthRange`, rounded to a whole number, at least 1 (the specification, "Bresenham
+  Line Segment Rasterization"), so a sloped line of 2.5 is as many pixels across at every step,
+  where Metal's is two at some and three at others, and one narrower than a pixel is one across.
+  Under alpha to coverage or alpha to one a device whose `strictLines` is set draws the rectangle of
+  the width, its ends perpendicular to the line. On a device without `wideLines` every line covers
+  one pixel across.
 - `metal2vulkan-degrade-device-pack-conversion` (precision). `PrecisionNote::DevicePackConversion`:
   Native device maths (a conversion): `air.pack` or `air.unpack` of a normalized format is the
   device's: `GLSL.std.450`'s `Pack`/`Unpack` `Unorm4x8`, `Snorm4x8`, `Unorm2x16` and `Snorm2x16`

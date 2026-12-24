@@ -389,13 +389,14 @@ pub(crate) mod on_device {
     use crate::tests::draw::on_device::{library, pass, read, stage, state, target, Buffers};
     use crate::tests::skips::skipped;
     use crate::{
-        Buffer, ColorAttachmentDescriptor, ComputePipelineDescriptor, ComputePipelineState,
-        CullMode, Device, DeviceOptions, DispatchType, DrawKind, Error, Gap, HostBytes,
-        IndexBuffer, IndexClass, IndexType, IndirectCommandBuffer, IndirectCommandBufferDescriptor,
-        IndirectCommandType, IndirectCommandsKind, Instance, Library, LoadAction, MemoryClass,
-        PatchIndexBuffers, PixelFormat, PrimitiveType, Refusal, Region, RenderCommandEncoder,
+        Buffer, ColorAttachmentDescriptor, CompareFunction, ComputePipelineDescriptor,
+        ComputePipelineState, CullMode, DepthStencilDescriptor, Device, DeviceOptions,
+        DispatchType, Error, Gap, HostBytes, IndexBuffer, IndexClass, IndexType,
+        IndirectCommandBuffer, IndirectCommandBufferDescriptor, IndirectCommandType,
+        IndirectCommandsKind, Instance, Library, LoadAction, MemoryClass, PatchIndexBuffers,
+        PixelFormat, PrimitiveType, Refusal, Region, RenderCommandEncoder,
         RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, TextureDescriptor,
-        TextureType, TextureUsage, TriangleFillMode, VisibilityResultMode,
+        TextureType, TextureUsage, VisibilityResultMode,
     };
     use ash::vk;
     use metal2vulkan::metal::{
@@ -848,16 +849,6 @@ pub(crate) mod on_device {
                 match e.execute_commands_in_buffer_with_range(&commands, &range, 6) {
                     Err(Error::Refused(Refusal::CommandRange)) => {}
                     other => panic!("{name}: a range buffer offset of 6: {other:?}"),
-                }
-                // The triangles' edges are lines, which draw at width 1 alone.
-                if e.set_triangle_fill_mode(TriangleFillMode::Lines).is_ok() {
-                    e.set_line_width(2.0);
-                    match e.execute_commands_in_buffer(&commands, 0..N) {
-                        Err(Error::Unsupported(Gap::Draw {
-                            kind: DrawKind::LineWidth,
-                        })) => {}
-                        other => panic!("{name}: triangles' edges at width 2: {other:?}"),
-                    }
                 }
                 // A buffer 2 bytes past a multiple of 256 in its block: the count kernel would load
                 // its words off a multiple of 4.
@@ -2849,8 +2840,8 @@ pub(crate) mod on_device {
         }
     }
 
-    /// An execution refused at its draw, after its count kernel is recorded: triangles whose edges
-    /// draw as lines, at width 2. The kernel reads the range the buffer holds all the same, so the
+    /// An execution refused at its draw, after its count kernel is recorded: under a stencil test in
+    /// a pass without a stencil attachment. The kernel reads the range the buffer holds all the same, so the
     /// command buffer keeps that buffer past the program's last hold, and runs.
     #[test]
     fn every_device_keeps_the_range_of_an_execution_refused_at_its_draw() {
@@ -2875,16 +2866,15 @@ pub(crate) mod on_device {
                 command_buffer.render_command_encoder(&pass(&color, None)),
             );
             ok(name, e.set_render_pipeline_state(&state));
-            if e.set_triangle_fill_mode(TriangleFillMode::Lines).is_err() {
-                skipped(name, "no triangles drawn as their edges");
-                return;
+            let mut tests = DepthStencilDescriptor::default();
+            for face in [&mut tests.front_face_stencil, &mut tests.back_face_stencil] {
+                face.stencil_compare_function = CompareFunction::Equal;
             }
-            e.set_line_width(2.0);
+            let tests = device.new_depth_stencil_state(&tests);
+            ok(name, e.set_depth_stencil_state(Some(&tests)));
             match e.execute_commands_in_buffer_with_range(&commands, &range, 0) {
-                Err(Error::Unsupported(Gap::Draw {
-                    kind: DrawKind::LineWidth,
-                })) => {}
-                other => panic!("{name}: triangles' edges at width 2: {other:?}"),
+                Err(Error::Refused(Refusal::StencilAttachment)) => {}
+                other => panic!("{name}: a stencil test without a stencil: {other:?}"),
             }
             e.end_encoding();
             drop(range);

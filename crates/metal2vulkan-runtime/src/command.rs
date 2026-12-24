@@ -597,6 +597,9 @@ pub(crate) struct LastDraw {
     /// for: the topology, the raster state, whether the words twin runs, and whether the pass is
     /// of the own inputs form. None where the content changed since.
     pub(crate) pipeline: Option<((vk::PrimitiveTopology, Raster, bool, bool), vk::Pipeline)>,
+    /// Whether the `VkPipeline` a draw took last takes the line width as dynamic state
+    /// (`crate::render::RenderCompiled::takes_line_width`).
+    pub(crate) line_width: bool,
 }
 
 impl LastDraw {
@@ -1920,6 +1923,14 @@ impl CommandBuffer {
         building.gpu.dynamic.held()
     }
 
+    /// For the device tests: each line width it recorded, in order, with no encoder open.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn line_widths_for_test(&self) -> Vec<f32> {
+        let mut state = self.state();
+        let building = state.open().expect("no encoder open");
+        building.gpu.dynamic.line_widths.clone()
+    }
+
     /// For the device tests: whether its current `VkCommandBuffer` holds depth bias enabled, none
     /// where it holds neither, with no encoder open.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -3199,7 +3210,9 @@ impl Building {
     ///
     /// A pipeline whose vertex binding strides are static (`strides` false) leaves every binding
     /// without a dynamic stride once bound, and one whose attachment feedback loop's enable is
-    /// static (`looped` false: the runtime's own) leaves the enable unset.
+    /// static (`looped` false: the runtime's own) leaves the enable unset. A draw's that takes no
+    /// line width as dynamic state ([`LastDraw::line_width`]) leaves the width unset; the runtime's
+    /// own takes none, whatever the last draw's took, and its caller says so.
     pub(crate) fn bind_graphics(
         &mut self,
         pipeline: vk::Pipeline,
@@ -3213,6 +3226,9 @@ impl Building {
         }
         if needed && !looped {
             self.looped = None;
+        }
+        if needed && !self.last_draw.line_width {
+            self.gpu.dynamic.line_width = None;
         }
         (needed, first)
     }

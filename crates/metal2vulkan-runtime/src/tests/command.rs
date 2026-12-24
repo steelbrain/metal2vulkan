@@ -439,9 +439,10 @@ pub(crate) mod on_device {
         each_device_and_without(Without::Calibration, body);
     }
 
-    /// The optional extensions whose view a device test runs a device through a second time
-    /// ([`each_device_and_without`]): the view of a device that lists none of them
-    /// (`DeviceOptions::without`).
+    /// What a device test's second run of a device goes without ([`each_device_and_without`]):
+    /// optional extensions, through the view of a device that lists none of them
+    /// (`DeviceOptions::without`), or an optional feature, through that of one that does not report
+    /// it (`DeviceOptions::reported`).
     #[derive(Clone, Copy)]
     pub(crate) enum Without {
         /// The clock calibration extensions (`floor::CALIBRATED_TIMESTAMP_EXTENSIONS`): the
@@ -457,6 +458,8 @@ pub(crate) mod on_device {
         /// `VK_EXT_device_generated_commands`: the device runs an indirect command buffer's
         /// commands as multi-draws over their records (`crate::indirect::Form::Draws`).
         GeneratedCommands,
+        /// `wideLines`: every line draws 1 pixel wide.
+        WideLines,
     }
 
     impl Without {
@@ -470,6 +473,19 @@ pub(crate) mod on_device {
                 Without::StencilExport => STENCIL_EXPORT,
                 Without::FeedbackLoop => FEEDBACK_LOOP,
                 Without::GeneratedCommands => &[crate::dgc::NAME],
+                Without::WideLines => &[],
+            }
+        }
+
+        /// What opens a device as the view.
+        fn options(self) -> DeviceOptions {
+            fn narrow(features: &mut crate::floor::Features) {
+                features.core.wide_lines = ash::vk::FALSE;
+            }
+            DeviceOptions {
+                without: self.extensions(),
+                reported: matches!(self, Without::WideLines).then_some(narrow),
+                ..DeviceOptions::default()
             }
         }
 
@@ -480,19 +496,23 @@ pub(crate) mod on_device {
                 Without::StencilExport => ", without stencil export",
                 Without::FeedbackLoop => ", without the feedback loop",
                 Without::GeneratedCommands => ", without generated commands",
+                Without::WideLines => ", without wide lines",
             }
         }
 
-        /// Whether `device` enabled one of the extensions.
+        /// Whether `device` enabled one of the extensions, or the feature.
         fn took(self, device: &Device) -> bool {
+            if matches!(self, Without::WideLines) {
+                return device.core().capabilities.wide_lines;
+            }
             (device.extensions().iter()).any(|name| self.extensions().contains(&name.as_c_str()))
         }
     }
 
-    /// [`each_device`], for a test whose work an optional extension's form decides: each device
-    /// runs `body` in its own form, then, where its device creation enabled one of `without`'s
-    /// extensions, once more opened through the view of a device that lists none of them
-    /// (`DeviceOptions::without`). The second run's name is the device's with
+    /// [`each_device`], for a test whose work an optional extension's or feature's form decides:
+    /// each device runs `body` in its own form, then, where its device creation enabled one of
+    /// `without`'s, once more opened through the view of a device without them
+    /// ([`Without::options`]). The second run's name is the device's with
     /// [`Without::named`]'s words after it.
     pub(crate) fn each_device_and_without(
         without: Without,
@@ -509,12 +529,8 @@ pub(crate) mod on_device {
             if !took {
                 continue;
             }
-            let view = DeviceOptions {
-                without: without.extensions(),
-                ..DeviceOptions::default()
-            };
-            let device =
-                Device::new(physical, view).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let device = Device::new(physical, without.options())
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
             let name = format!("{name}{}", without.named());
             assert!(!without.took(&device), "{name}: the view enabled one");
             run_settled(&instance, &name, device, &mut body);

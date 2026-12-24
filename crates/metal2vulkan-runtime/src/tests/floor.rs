@@ -503,6 +503,7 @@ fn a_device_at_the_floor_is_above_it() {
     assert!(!capabilities.subgroup_uniform_control_flow);
     assert!(!capabilities.texel_offset_operand);
     assert!(!capabilities.dual_source_blend);
+    assert!(!capabilities.wide_lines);
     assert_eq!(capabilities.extensions, DEVICE_EXTENSIONS);
     assert_eq!(capabilities.queue_family, 0);
     assert_eq!(
@@ -1852,7 +1853,7 @@ fn a_set_layout_the_device_does_not_support_is_named() {
 #[test]
 fn the_optional_features_decide_the_capabilities() {
     type Set = fn(&mut Features);
-    let cases: [(Set, &str); 9] = [
+    let cases: [(Set, &str); 10] = [
         (|f| f.vulkan12.shader_float16 = vk::TRUE, "float16"),
         (
             |f| f.core.shader_storage_image_read_without_format = vk::TRUE,
@@ -1883,6 +1884,7 @@ fn the_optional_features_decide_the_capabilities() {
             "texel_offset_operand",
         ),
         (|f| f.core.dual_src_blend = vk::TRUE, "dual_source_blend"),
+        (|f| f.core.wide_lines = vk::TRUE, "wide_lines"),
     ];
     assert_eq!(
         cases.len(),
@@ -1909,6 +1911,7 @@ fn the_optional_features_decide_the_capabilities() {
             ),
             ("texel_offset_operand", capabilities.texel_offset_operand),
             ("dual_source_blend", capabilities.dual_source_blend),
+            ("wide_lines", capabilities.wide_lines),
         ];
         for (name, value) in answers {
             assert_eq!(

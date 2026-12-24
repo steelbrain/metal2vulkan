@@ -1117,6 +1117,10 @@ pub(crate) const OPTIONAL: &[Feature] = &[
     // function's own over an ordered read, and every other state that needs a second output is
     // refused (`Feature::DualSourceBlending`).
     feature!(core.dual_src_blend => DualSrcBlend),
+    // Lines at the width `RenderCommandEncoder::set_line_width` sets, as dynamic state of the
+    // pipelines that draw lines; without it every line is 1 pixel wide. The translator does not
+    // name it.
+    feature!(core.wide_lines),
 ];
 
 /// The features of the attachment feedback loop ([`ATTACHMENT_READ_EXTENSIONS`]): its layout, its
@@ -1685,6 +1689,11 @@ pub struct Capabilities {
     /// the attachment, and every other render pipeline state that needs a second output is refused,
     /// the translator's `DualSourceBlending`.
     pub dual_source_blend: bool,
+    /// `wideLines`: lines draw at the encoder's line width
+    /// ([`RenderCommandEncoder::set_line_width`](crate::RenderCommandEncoder::set_line_width)),
+    /// at most the widest of the device's `lineWidthRange`. Where it is false, every line draws 1
+    /// pixel wide.
+    pub wide_lines: bool,
     /// Always true: the floor's descriptor limits hold the sampled-texture array's second
     /// elements, so a draw may read, through a texture, an attachment its own pass renders on
     /// every device, as Metal reads a render target. It reads through the attachment feedback loop
@@ -1799,6 +1808,7 @@ impl std::fmt::Debug for Capabilities {
             subgroup_uniform_control_flow,
             texel_offset_operand,
             dual_source_blend,
+            wide_lines,
             attachment_reads,
             feedback_loop,
             buffer_device_address_capture_replay,
@@ -1827,6 +1837,7 @@ impl std::fmt::Debug for Capabilities {
             )
             .field("texel_offset_operand", texel_offset_operand)
             .field("dual_source_blend", dual_source_blend)
+            .field("wide_lines", wide_lines)
             .field("attachment_reads", attachment_reads)
             .field("feedback_loop", feedback_loop)
             .field(
@@ -2075,6 +2086,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
             == vk::TRUE,
         texel_offset_operand: features.maintenance8.maintenance8 == vk::TRUE,
         dual_source_blend: features.core.dual_src_blend == vk::TRUE,
+        wide_lines: features.core.wide_lines == vk::TRUE,
         // The floor's limits hold the sampled-texture array's second elements
         // (`arrays::SAMPLED_ELEMENTS`): every device that meets it reads attachments.
         attachment_reads: true,

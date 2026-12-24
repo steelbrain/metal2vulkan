@@ -337,6 +337,7 @@ mod wg_lattice;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod whole_copy_in;
 mod whole_surfaces;
+mod wide_lines;
 mod word_sums;
 mod word_targets;
 mod write_after_read;
