@@ -933,9 +933,11 @@ pub(super) fn move_source(
     use GroupOp as G;
     let by = || nth(a, 1);
     let wrapped = |fb: &mut FunctionBuilder<'_>, i| bin_k(fb, BinOp::BitwiseAnd, i, width - 1);
-    let within = |fb: &mut FunctionBuilder<'_>| match g.konst {
-        Some(i) => fb.u32_value(i),
-        None => wrapped(fb, by()?),
+    // A constant SIMD XOR mask guides tier selection only. Indexed moves keep the
+    // same wrapping as a varying mask, including on the emulated tier.
+    let within = |fb: &mut FunctionBuilder<'_>| match (g.scope, g.konst) {
+        (GroupScope::Quad, Some(i)) => fb.u32_value(i),
+        _ => wrapped(fb, by()?),
     };
     let i = match g.op {
         G::ShuffleXor => {
