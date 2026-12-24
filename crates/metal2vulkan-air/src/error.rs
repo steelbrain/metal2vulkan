@@ -845,14 +845,14 @@ pub enum Feature {
     /// flow, in a form not lowered, on any device: at a run-time offset, or at a run-time sample
     /// index of an interpolant that is not a whole variable. In a function that loops over its
     /// covered samples, whose body runs once the helper invocations have left, so is one in the
-    /// first block, at any offset or at any sample of such an interpolant. A device's `InterpolateAtSample` and `InterpolateAtOffset` may read the
-    /// quad's other invocations, and RADV's read values that are not the input's there, measured
-    /// on the Radeon RX 7900 XTX (RADV NAVI31, Mesa 26.2.6; jobs 91029 and 91032):
-    /// in full quads of an 8x8 target, a read in a branch the odd columns take or in a loop whose
-    /// trip count differs by column (`four_branch` read `[0.0, 0.469, 0.0]` where
-    /// `[0.4375, 0.469, 0.094]` is the colour), and in a 1x1 target, whose quad holds three
-    /// helpers, a read in a loop over `[[sample_mask]]` or a branch the helpers skip (values to
-    /// `1e34`). So such a read is made in the function's first block, where every invocation of
+    /// first block, at any offset or at any sample of such an interpolant. A device's
+    /// `InterpolateAtSample` and `InterpolateAtOffset` may read the quad's other invocations, and
+    /// RADV's read values that are not the input's there, measured on the Radeon RX 7900 XTX (RADV
+    /// NAVI31, Mesa 26.2.6): in full quads of an 8x8 target, a read in a branch the odd columns
+    /// take or in a loop whose trip count differs by column (`four_branch` read `[0.0, 0.469,
+    /// 0.0]` where `[0.4375, 0.469, 0.094]` is the colour), and in a 1x1 target, whose quad holds
+    /// three helpers, a read in a loop over `[[sample_mask]]` or a branch the helpers skip (values
+    /// to `1e34`). So such a read is made in the function's first block, where every invocation of
     /// the quad runs: at a constant sample or offset there, at a run-time sample index at every
     /// sample of the pipeline there, the site taking its sample's; an operand the first block
     /// cannot have is this gap.
