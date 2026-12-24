@@ -172,6 +172,7 @@ impl RenderCommandEncoder {
         self.alpha_test = from.alpha_test;
         self.line_width = from.line_width;
         self.raster = from.raster;
+        self.restart = from.restart;
         self.depth_bias = from.depth_bias;
         if let Some(state) = &from.base {
             self.renders_into = from.renders_into;

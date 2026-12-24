@@ -298,6 +298,14 @@ pub const BARYCENTRIC_EXTENSIONS: &[&CStr] = &[ash::khr::fragment_shader_barycen
 /// `Unsupported{MeshShading}`, naming what the device lacks).
 pub const MESH_EXTENSIONS: &[&CStr] = &[ash::ext::mesh_shader::NAME];
 
+/// The device extension of a strip's restart index of the program's own
+/// (`VK_EXT_primitive_restart_index`): device creation enables it, with `primitiveRestartIndex`,
+/// where the device lists it and reports the feature, and neither otherwise. A device without it
+/// refuses the index ([`Capabilities::primitive_restart_index`]).
+pub const RESTART_INDEX_EXTENSIONS: &[&CStr] = &[crate::restart::NAME];
+
+pub use crate::restart::RestartIndexFeatures;
+
 /// The device extensions of graphics pipeline libraries (`VK_KHR_pipeline_library`, and
 /// `VK_EXT_graphics_pipeline_library`, which requires it): device creation enables both, with
 /// `graphicsPipelineLibrary`, where the device lists both, reports the feature and answers
@@ -681,6 +689,10 @@ pub struct Features {
     /// lists it, and `taskShader` and `meshShader` enabled with `multiDrawIndirect`
     /// ([`MESH_EXTENSIONS`]); none of its other features.
     pub mesh: vk::PhysicalDeviceMeshShaderFeaturesEXT<'static>,
+    /// `VkPhysicalDevicePrimitiveRestartIndexFeaturesEXT`, of `VK_EXT_primitive_restart_index`
+    /// ([`RESTART_INDEX_EXTENSIONS`]): read where the device lists it, and `primitiveRestartIndex`
+    /// enabled with it.
+    pub restart_index: RestartIndexFeatures,
     /// `VkPhysicalDeviceShaderTileImageFeaturesEXT`, of `VK_EXT_shader_tile_image`
     /// ([`TILE_IMAGE_EXTENSIONS`]): read where the device lists it, and
     /// `shaderTileImageColorReadAccess` enabled where
@@ -734,6 +746,7 @@ impl Features {
             pipeline_robustness,
             extended_dynamic_state,
             mesh,
+            restart_index,
             tile_image,
             unified_layouts,
             graphics_pipeline_library,
@@ -775,6 +788,7 @@ impl Features {
             pipeline_robustness: ash::ext::pipeline_robustness::NAME;
             extended_dynamic_state: ash::ext::extended_dynamic_state::NAME;
             mesh: ash::ext::mesh_shader::NAME;
+            restart_index: crate::restart::NAME;
             tile_image: ash::ext::shader_tile_image::NAME;
             unified_layouts: UNIFIED_LAYOUT_EXTENSIONS[0];
             graphics_pipeline_library: ash::ext::graphics_pipeline_library::NAME;
@@ -892,6 +906,9 @@ macro_rules! feature {
     };
     (@structure mesh) => {
         "VkPhysicalDeviceMeshShaderFeaturesEXT"
+    };
+    (@structure restart_index) => {
+        "VkPhysicalDevicePrimitiveRestartIndexFeaturesEXT"
     };
     (@structure tile_image) => {
         "VkPhysicalDeviceShaderTileImageFeaturesEXT"
@@ -1270,6 +1287,11 @@ pub(crate) const MESH_STAGES: &[Feature] = &[
     feature!(core.multi_draw_indirect => MultiDrawIndirect),
 ];
 
+/// The feature of a strip's restart index of the program's own ([`RESTART_INDEX_EXTENSIONS`]):
+/// enabled with the extension where the device lists it and reports the feature, and neither
+/// otherwise. No answer chooses a second form, and the translator does not name it.
+pub(crate) const RESTART_INDEX: &[Feature] = &[feature!(restart_index.primitive_restart_index)];
+
 /// The feature of graphics pipeline libraries ([`PIPELINE_LIBRARY_EXTENSIONS`]): enabled with
 /// both extensions where the device lists them, reports it and answers both properties
 /// [`Capabilities::pipeline_libraries`] reads, on a driver without
@@ -1332,6 +1354,7 @@ pub(crate) const GROUPS: &[Group] = &[
         indirect_commands_fit,
     ),
     Group(MESH_EXTENSIONS, MESH_STAGES, |_| true),
+    Group(RESTART_INDEX_EXTENSIONS, RESTART_INDEX, |_| true),
     Group(TILE_IMAGE_EXTENSIONS, TILE_IMAGE, |device| {
         device.offers(ATTACHMENT_READ_EXTENSIONS, ATTACHMENT_READS)
             && (device.tile_image).shader_tile_image_coherent_read_accelerated == vk::TRUE
@@ -1750,6 +1773,11 @@ pub struct Capabilities {
     /// pool and its buffer are made with the capture-replay flags, and a block of the pool can be
     /// taken again at its device address on a later device (`Device::take_block_replayed`).
     pub buffer_device_address_capture_replay: bool,
+    /// The device lists [`RESTART_INDEX_EXTENSIONS`] and reports `primitiveRestartIndex`, which
+    /// device creation then enables: an encoder's indexed strips restart at any index
+    /// ([`Device::supports_primitive_restart_index`](crate::Device::supports_primitive_restart_index)).
+    /// Where it does not hold, an index other than the all-ones one is refused.
+    pub primitive_restart_index: bool,
     /// [`feedback_loop`](Self::feedback_loop) holds and the device lists
     /// [`TILE_IMAGE_EXTENSIONS`], reports `shaderTileImageColorReadAccess` and reports
     /// `shaderTileImageCoherentReadAccelerated`: a fragment function's `[[color(n)]]` read of a
@@ -1801,6 +1829,8 @@ pub struct Capabilities {
     /// [`raster_order`](Self::raster_order) holds, the border-swizzle ones where the device reports
     /// both, the barycentric one where the device lists its extension and reports it, the
     /// mesh stages' three where the device lists `VK_EXT_mesh_shader` and reports all three,
+    /// the restart index's where
+    /// [`primitive_restart_index`](Self::primitive_restart_index) holds,
     /// the tile image's colour read where [`tile_image_color_read`](Self::tile_image_color_read)
     /// holds, unified image layouts where [`unified_layouts`](Self::unified_layouts) holds,
     /// the pipeline-library one where [`pipeline_libraries`](Self::pipeline_libraries) holds, and
@@ -1815,7 +1845,9 @@ pub struct Capabilities {
     /// [`INDIRECT_COMMANDS`] where an indirect command buffer runs by generated commands
     /// ([`indirect_commands`](Self::indirect_commands)), then [`MESH_EXTENSIONS`] where the device
     /// lists it and reports its three features (`taskShader`, `meshShader` and
-    /// `multiDrawIndirect`), then [`TILE_IMAGE_EXTENSIONS`] where
+    /// `multiDrawIndirect`), then [`RESTART_INDEX_EXTENSIONS`] where
+    /// [`primitive_restart_index`](Self::primitive_restart_index) holds, then
+    /// [`TILE_IMAGE_EXTENSIONS`] where
     /// [`tile_image_color_read`](Self::tile_image_color_read) holds, then
     /// [`UNIFIED_LAYOUT_EXTENSIONS`] where [`unified_layouts`](Self::unified_layouts) holds, then
     /// [`PIPELINE_LIBRARY_EXTENSIONS`] where [`pipeline_libraries`](Self::pipeline_libraries)
@@ -1853,6 +1885,7 @@ impl std::fmt::Debug for Capabilities {
             attachment_reads,
             feedback_loop,
             buffer_device_address_capture_replay,
+            primitive_restart_index,
             tile_image_color_read,
             unified_layouts,
             pipeline_libraries,
@@ -1886,6 +1919,7 @@ impl std::fmt::Debug for Capabilities {
                 "buffer_device_address_capture_replay",
                 buffer_device_address_capture_replay,
             )
+            .field("primitive_restart_index", primitive_restart_index)
             .field("tile_image_color_read", tile_image_color_read)
             .field("unified_layouts", unified_layouts)
             .field("pipeline_libraries", pipeline_libraries)
@@ -2144,6 +2178,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
             .vulkan12
             .buffer_device_address_capture_replay
             == vk::TRUE,
+        primitive_restart_index: features.restart_index.primitive_restart_index == vk::TRUE,
         tile_image_color_read: features.tile_image.shader_tile_image_color_read_access == vk::TRUE,
         unified_layouts: features.unified_layouts.unified_image_layouts == vk::TRUE,
         pipeline_libraries: features.graphics_pipeline_library.graphics_pipeline_library

@@ -107,6 +107,7 @@ use crate::render::{
     BindingStride, DrawBinding, DrawPlace, Draws, Fold, IdPlace, OffsetLayout, OffsetUse, Polygon,
     Raster, RenderCompiled, RenderPipelineState, FRAGMENT, MESH, OBJECT, TABLES, VERTEX,
 };
+use crate::restart::PrimitiveRestart;
 use crate::ring::Placed;
 use crate::sampler::SamplerState;
 use crate::shadow::{self, Area, Copied, Held, Planned};
@@ -1136,6 +1137,8 @@ pub struct RenderCommandEncoder {
     /// `Clip`, `Fill` and first vertex until set, and whether the pass sets sample positions of its
     /// own, which each draw's `VkPipeline` takes.
     raster: Raster,
+    /// Where the encoder's indexed strips restart, at the all-ones index until set.
+    restart: PrimitiveRestart,
     /// The depth bias's constant, slope scale and clamp, Metal's `depthBias`, `slopeScale` and
     /// `clamp`.
     depth_bias: [f32; 3],
@@ -1406,6 +1409,7 @@ impl CommandBuffer {
             alpha_test: alpha_test_code(1.0),
             line_width: 1.0,
             raster,
+            restart: PrimitiveRestart::AllOnes,
             depth_bias: [0.0; 3],
             hidden: false,
             primitives: (vk::PrimitiveTopology::TRIANGLE_LIST, None),
@@ -3470,6 +3474,40 @@ impl RenderCommandEncoder {
         Ok(())
     }
 
+    /// Where the encoder's later draws restart an indexed strip of lines or of triangles, direct or
+    /// indirect. A new encoder's strips restart at the all-ones index of their index type,
+    /// [`PrimitiveRestart::AllOnes`], Metal's documented behaviour.
+    ///
+    /// [`PrimitiveRestart::Index`] is `setPrimitiveRestartEnabled:index:` with `YES`, a method of
+    /// Metal's render command encoders that Apple does not declare in its headers (SPI): a strip
+    /// restarts at that index alone, or, where a 16-bit strip's all-ones index is less, at that one,
+    /// and every other index is a vertex, the all-ones one too. The `BOOL` has two answers on Metal,
+    /// so the runtime takes none: an Apple M3 Max takes the index of a call with `NO` as one with
+    /// `YES`, and an Intel GPU's encoder restarts at all ones then. `setPrimitiveRestartEnabled:`,
+    /// of either `BOOL`, is [`PrimitiveRestart::AllOnes`] again. [`PrimitiveRestart::Never`] has no
+    /// Metal counterpart.
+    ///
+    /// Lists do not restart. The commands of an indirect command buffer restart at all ones
+    /// whatever the encoder has here, [`PrimitiveRestart::Never`] too, as Metal's do.
+    ///
+    /// Nothing is recorded for a restart until a strip is drawn under it, and nothing ever for
+    /// [`PrimitiveRestart::AllOnes`].
+    ///
+    /// Err: [`Gap::Draw`] of [`DrawKind::PrimitiveRestartIndex`] for an index below `0xffff` on a
+    /// device without `VK_EXT_primitive_restart_index`
+    /// ([`Device::supports_primitive_restart_index`](crate::Device::supports_primitive_restart_index)),
+    /// the encoder's restart unchanged. An index from there to `0xfffffffe` is the all-ones one of
+    /// 16-bit strips, so the draw of a strip of 32-bit indices refuses it there.
+    pub fn set_primitive_restart(&mut self, restart: PrimitiveRestart) -> Result<(), Error> {
+        if restart.own(IndexType::UInt16).is_some() && self.core.restart_index.is_none() {
+            return Err(Error::Unsupported(Gap::Draw {
+                kind: DrawKind::PrimitiveRestartIndex,
+            }));
+        }
+        self.restart = restart;
+        Ok(())
+    }
+
     /// The static precision note of a draw through a depth range twin, under a viewport depth
     /// range past `[0, 1]` that the draw's depth attachment or fragment function reads
     /// ([`set_viewport`](Self::set_viewport)), on every device: the twin's vertex function stores
@@ -4839,7 +4877,8 @@ impl RenderCommandEncoder {
     /// (the shorter forms are this call with one instance and bases of 0), its index buffer
     /// arguments in `indices`: one `vkCmdDrawIndexed`. The index buffer counts as a read, and the
     /// command buffer keeps it until it retires. A strip restarts at the all-ones index, as
-    /// Metal's. A draw of no indices or no instances records nothing.
+    /// Metal's, unless [`set_primitive_restart`](Self::set_primitive_restart) says another. A draw
+    /// of no indices or no instances records nothing.
     ///
     /// Err: as [`draw_primitives`](Self::draw_primitives); [`Refusal::OtherDevice`] for another
     /// device's index buffer; [`Refusal::IndexBufferOffset`]; [`Refusal::ArgumentPlace`] for
@@ -4860,7 +4899,7 @@ impl RenderCommandEncoder {
             base_vertex,
         };
         let instances = Some([instance_count, base_instance]);
-        self.draw::<true>(primitives(primitive_type), call, instances)
+        self.draw_indexed(primitive_type, indices.index_type, call, instances)
     }
 
     /// `drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:indirectBuffer:indirectBufferOffset:`,
@@ -4868,8 +4907,9 @@ impl RenderCommandEncoder {
     /// `indirect_buffer_offset`, whose `MTLDrawIndexedPrimitivesIndirectArguments` (index count,
     /// instance count, index start, base vertex, base instance) the GPU reads as Vulkan's own
     /// command. Both buffers count as reads, and the command buffer keeps them until it retires.
-    /// A strip restarts at the all-ones index, as Metal's. The runtime never reads the counts: an
-    /// index count past the buffer's end reads what Vulkan's index fetch reads there.
+    /// A strip restarts as [`draw_indexed_primitives`](Self::draw_indexed_primitives)'s. The
+    /// runtime never reads the counts: an index count past the buffer's end reads what Vulkan's
+    /// index fetch reads there.
     ///
     /// Err: as [`draw_primitives_indirect`](Self::draw_primitives_indirect), 20 bytes the
     /// arguments; [`Refusal::OtherDevice`] for another device's index buffer;
@@ -4883,8 +4923,55 @@ impl RenderCommandEncoder {
         indirect_buffer: &Buffer,
         indirect_buffer_offset: u64,
     ) -> Result<(), Error> {
+        let index_type = indices.index_type;
         let call = self.indirect(indirect_buffer, indirect_buffer_offset, Some(indices), None)?;
-        self.draw::<true>(primitives(primitive_type), call, None)
+        self.draw_indexed(primitive_type, index_type, call, None)
+    }
+
+    /// An indexed draw of `call`, of indices of `index_type`, of `instances` as
+    /// [`draw`](Self::draw) takes them, whose strips restart where the encoder says.
+    #[inline]
+    fn draw_indexed(
+        &mut self,
+        primitive_type: PrimitiveType,
+        index_type: IndexType,
+        call: Call<'_>,
+        instances: Option<[u32; 2]>,
+    ) -> Result<(), Error> {
+        match self.restart {
+            PrimitiveRestart::AllOnes => {
+                self.draw::<true>(primitives(primitive_type), call, instances)
+            }
+            restart => self.draw_restarting(restart, (primitive_type, index_type), call, instances),
+        }
+    }
+
+    /// [`draw_indexed`](Self::draw_indexed) under a restart the encoder set. A draw that restarts
+    /// at an index of its own takes [`draw`](Self::draw)'s form that is not plain, the one that
+    /// sets it.
+    ///
+    /// Err: as [`draw`](Self::draw); [`Gap::Draw`] of [`DrawKind::PrimitiveRestartIndex`].
+    #[inline(never)]
+    fn draw_restarting(
+        &mut self,
+        restart: PrimitiveRestart,
+        (primitive_type, index_type): (PrimitiveType, IndexType),
+        call: Call<'_>,
+        instances: Option<[u32; 2]>,
+    ) -> Result<(), Error> {
+        let (topology, restarts) = primitives(primitive_type);
+        if restart == PrimitiveRestart::Never {
+            return self.draw::<true>((topology, false), call, instances);
+        }
+        if !restarts || restart.own(index_type).is_none() {
+            return self.draw::<true>((topology, restarts), call, instances);
+        }
+        if self.core.restart_index.is_none() {
+            return Err(Error::Unsupported(Gap::Draw {
+                kind: DrawKind::PrimitiveRestartIndex,
+            }));
+        }
+        self.draw::<false>((topology, true), call, instances)
     }
 
     /// `drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` of a mesh
@@ -6194,8 +6281,27 @@ impl RenderCommandEncoder {
             building.vertex_bound();
             building.push_draw(core, command, &self.push);
             if let Some((_, buffer, offset, ty)) = index {
-                if building.index_needed((buffer, offset, ty)) {
-                    device.cmd_bind_index_buffer(command, buffer, offset, ty);
+                // A strip that restarts at an index of its own, set after its buffer's bind, which
+                // takes away the one set before.
+                let own = match (PLAIN, indexed) {
+                    (false, Some((indices, _))) if restart => self.restart.own(indices.index_type),
+                    _ => None,
+                };
+                match (own, core.restart_index) {
+                    (Some(at), Some(set_restart_index)) => {
+                        let [bind, set] = building.restart_needed((buffer, offset, ty), at);
+                        if bind {
+                            device.cmd_bind_index_buffer(command, buffer, offset, ty);
+                        }
+                        if set {
+                            set_restart_index(command, at);
+                        }
+                    }
+                    _ => {
+                        if building.index_needed((buffer, offset, ty)) {
+                            device.cmd_bind_index_buffer(command, buffer, offset, ty);
+                        }
+                    }
                 }
             }
             // A draw by bits: each of its draws after its tests, its reference and, past the

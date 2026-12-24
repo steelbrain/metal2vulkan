@@ -326,6 +326,9 @@ pub(crate) struct Core {
     /// `VK_EXT_mesh_shader`'s draw commands, where device creation enabled it with its stages
     /// (`floor::MESH_EXTENSIONS`): a mesh render pipeline state's draws record them.
     pub(crate) mesh: Option<ash::ext::mesh_shader::Device>,
+    /// `vkCmdSetPrimitiveRestartIndexEXT`, where device creation enabled the extension
+    /// (`floor::Capabilities::primitive_restart_index`).
+    pub(crate) restart_index: Option<crate::restart::SetRestartIndex>,
     /// How the device runs indirect command buffers' commands, with their limits and caches
     /// (`floor::Capabilities::indirect_commands`); an indirect command buffer is refused without
     /// one.
@@ -910,6 +913,10 @@ impl Device {
         let mesh = (capabilities.extensions)
             .contains(&ash::ext::mesh_shader::NAME)
             .then(|| ash::ext::mesh_shader::Device::new(vk_instance, &device));
+        let restart_index = (capabilities.primitive_restart_index)
+            // SAFETY: the device was made from `vk_instance`, with the extension enabled.
+            .then(|| unsafe { crate::restart::load(vk_instance, device.handle()) })
+            .flatten();
         let loop_enable = (capabilities.feedback_loop).then(|| {
             ash::ext::attachment_feedback_loop_dynamic_state::Device::new(vk_instance, &device)
         });
@@ -1057,6 +1064,7 @@ impl Device {
             ),
             fault,
             mesh,
+            restart_index,
             indirect,
             resolve_modes,
             sample_locations,
@@ -1246,6 +1254,16 @@ impl Device {
     /// ([`Capabilities::provoking_vertex_last`](crate::floor::Capabilities::provoking_vertex_last)).
     pub fn supports_provoking_vertex_mode(&self) -> bool {
         self.shared.core.capabilities.provoking_vertex_last
+    }
+
+    /// No Metal counterpart: whether an encoder's indexed strips restart at an index of the
+    /// program's own
+    /// ([`PrimitiveRestart::Index`](crate::PrimitiveRestart::Index),
+    /// [`RenderCommandEncoder::set_primitive_restart`](crate::RenderCommandEncoder::set_primitive_restart)).
+    /// True where the device lists `VK_EXT_primitive_restart_index` and reports its feature
+    /// `primitiveRestartIndex`; false elsewhere, where such an index is refused.
+    pub fn supports_primitive_restart_index(&self) -> bool {
+        self.shared.core.restart_index.is_some()
     }
 
     /// `programmableSamplePositionsSupported`: whether a render pass rasterizes at the sample

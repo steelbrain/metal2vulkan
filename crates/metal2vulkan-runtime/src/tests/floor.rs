@@ -13,9 +13,9 @@ use crate::floor::{
     MESH_EXTENSIONS, MESH_STAGES, OPTIONAL, OPTIONAL_EXTENSIONS, OPTIONAL_INSTANCE_EXTENSIONS,
     PIPELINE_LIBRARIES, PIPELINE_LIBRARY_EXTENSIONS, PIPELINE_ROBUSTNESS, PORTABILITY,
     PORTABILITY_STATED, PRIVATE_MEMORY, PROVOKING_VERTEX, PROVOKING_VERTEX_EXTENSIONS,
-    RASTER_ORDER, RASTER_ORDER_EXTENSIONS, REPORTED, REQUIRED, RING_MEMORY, SHARED_MEMORY,
-    TILE_IMAGE_EXTENSIONS, TIMESTAMP_BITS, TIME_DOMAINS, UNIFIED_LAYOUTS,
-    UNIFIED_LAYOUT_EXTENSIONS, VERSION,
+    RASTER_ORDER, RASTER_ORDER_EXTENSIONS, REPORTED, REQUIRED, RESTART_INDEX,
+    RESTART_INDEX_EXTENSIONS, RING_MEMORY, SHARED_MEMORY, TILE_IMAGE_EXTENSIONS, TIMESTAMP_BITS,
+    TIME_DOMAINS, UNIFIED_LAYOUTS, UNIFIED_LAYOUT_EXTENSIONS, VERSION,
 };
 use ash::vk;
 use std::collections::BTreeSet;
@@ -507,6 +507,7 @@ fn a_device_at_the_floor_is_above_it() {
     assert!(!capabilities.dual_source_blend);
     assert!(!capabilities.wide_lines);
     assert!(!capabilities.provoking_vertex_last);
+    assert!(!capabilities.primitive_restart_index);
     assert_eq!(capabilities.extensions, DEVICE_EXTENSIONS);
     assert_eq!(capabilities.queue_family, 0);
     assert_eq!(
@@ -2088,6 +2089,11 @@ fn the_readme_states_the_floor() {
                 .iter()
                 .map(|name| (name, "device, with the mesh stages")),
         )
+        .chain(
+            RESTART_INDEX_EXTENSIONS
+                .iter()
+                .map(|name| (name, "device, where it is reported with its feature")),
+        )
         .chain(RASTER_ORDER_EXTENSIONS.iter().map(|name| {
             (
                 name,
@@ -2145,7 +2151,7 @@ fn the_readme_states_the_floor() {
         "Extended-dynamic-state feature",
         "Maintenance feature",
     ];
-    let tables: [(&[&str], &[crate::floor::Feature]); 15] = [
+    let tables: [(&[&str], &[crate::floor::Feature]); 16] = [
         (&["Feature"], REQUIRED),
         (&["Optional feature"], OPTIONAL),
         (&["Portability feature"], PORTABILITY),
@@ -2157,6 +2163,7 @@ fn the_readme_states_the_floor() {
         (&["Border-swizzle feature"], BORDER_SWIZZLE),
         (&["Pipeline-robustness feature"], PIPELINE_ROBUSTNESS),
         (&["Mesh-stage feature"], MESH_STAGES),
+        (&["Restart-index feature"], RESTART_INDEX),
         (&["Indirect-draw feature"], INDIRECT_DRAWS),
         (&["Unified-layout feature"], UNIFIED_LAYOUTS),
         (&["Pipeline-library feature"], PIPELINE_LIBRARIES),

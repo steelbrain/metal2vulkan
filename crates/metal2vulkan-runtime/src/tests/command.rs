@@ -458,6 +458,8 @@ pub(crate) mod on_device {
         /// `VK_EXT_device_generated_commands`: the device runs an indirect command buffer's
         /// commands as multi-draws over their records (`crate::indirect::Form::Draws`).
         GeneratedCommands,
+        /// `VK_EXT_primitive_restart_index`: an encoder refuses a restart index of its own.
+        RestartIndex,
         /// `wideLines`: every line draws 1 pixel wide.
         WideLines,
         /// `fillModeNonSolid`: the triangle fill mode `Lines` is refused, and the one of raw value
@@ -480,6 +482,7 @@ pub(crate) mod on_device {
                 Without::FeedbackLoop => FEEDBACK_LOOP,
                 Without::GeneratedCommands => &[crate::dgc::NAME],
                 Without::WideLines | Without::NonSolid => &[],
+                Without::RestartIndex => crate::floor::RESTART_INDEX_EXTENSIONS,
             }
         }
 
@@ -510,6 +513,7 @@ pub(crate) mod on_device {
                 Without::StencilExport => ", without stencil export",
                 Without::FeedbackLoop => ", without the feedback loop",
                 Without::GeneratedCommands => ", without generated commands",
+                Without::RestartIndex => ", without a restart index",
                 Without::WideLines => ", without wide lines",
                 Without::NonSolid => ", without fill modes",
                 Without::ProvokingVertex => ", without the last provoking vertex",

@@ -2151,7 +2151,8 @@ pub enum Gap {
     /// ([`RenderCommandEncoder`](crate::RenderCommandEncoder)): what `kind` names.
     ///
     /// Basis: ours (what `DrawKind` lists; `DividedBaseInstance` is the device's, which does not
-    /// report `supportsNonZeroFirstInstance`).
+    /// report `supportsNonZeroFirstInstance`, and `PrimitiveRestartIndex` that of one without
+    /// `VK_EXT_primitive_restart_index`).
     Draw {
         /// What the draw asks for.
         kind: DrawKind,
@@ -2588,6 +2589,11 @@ pub enum DrawKind {
     /// No viewport or scissor rectangle, or more than Metal's 16 (`setViewports:count:`,
     /// `setScissorRects:count:`), which Metal's validation stops.
     Viewports,
+    /// An indexed strip that restarts at an index other than its type's all-ones one
+    /// (`setPrimitiveRestartEnabled:index:`,
+    /// [`RenderCommandEncoder::set_primitive_restart`](crate::RenderCommandEncoder::set_primitive_restart))
+    /// on a device without `VK_EXT_primitive_restart_index` or its feature.
+    PrimitiveRestartIndex,
     /// A draw through a viewport Vulkan's is not, which no twin of its state draws
     /// ([`RenderCommandEncoder::set_viewport`](crate::RenderCommandEncoder::set_viewport)): one of
     /// a negative width or past the bounds a draw records a viewport within, or one of a depth

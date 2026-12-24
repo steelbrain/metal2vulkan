@@ -230,6 +230,8 @@ mod point_size_note;
 mod pointers_before_an_address;
 mod pool_reach;
 mod present;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod primitive_restart;
 mod private_arena;
 mod private_overs;
 mod private_sinks;

@@ -710,6 +710,10 @@ fn every_device_of_the_cfgs_kind_enables_the_consumers_extensions_it_offers() {
         if mesh {
             expected.extend(floor::MESH_EXTENSIONS);
         }
+        // The restart index's, where device creation took it.
+        if device.core().capabilities.primitive_restart_index {
+            expected.extend(floor::RESTART_INDEX_EXTENSIONS);
+        }
         // Unified image layouts', where the device reports its feature.
         if unified {
             expected.extend(floor::UNIFIED_LAYOUT_EXTENSIONS);

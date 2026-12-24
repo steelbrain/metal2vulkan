@@ -8507,6 +8507,21 @@ cache is answered compile-required on both.
   other draw is the same under both. `Device::supports_provoking_vertex_mode` answers whether the
   device has the last vertex (Provoking vertex, under Floor); one without it refuses that mode
   (Known gaps of render encoders).
+- An encoder also holds where its indexed strips restart (`set_primitive_restart`): at the
+  all-ones index of their index type (`PrimitiveRestart::AllOnes`), Metal's documented behaviour,
+  until the encoder says another. `PrimitiveRestart::Index` is Apple's
+  `setPrimitiveRestartEnabled:index:` SPI with `YES`, which OpenGL on Metal sets: a strip restarts
+  at that index alone, or at its type's all-ones index where that is less, and every other index is
+  a vertex, as on an Apple M3 Max under macOS 27.0.1 (`probes/primitive_restart.m` of the
+  conformance suite). `PrimitiveRestart::Never` restarts no strip. Lists never restart, and the
+  commands of an indirect command buffer restart at all ones whatever their encoder holds, as on
+  that Mac.
+  An index is recorded (`vkCmdSetPrimitiveRestartIndexEXT`) at the first strip drawn under it and
+  after each later bind of an index buffer, which takes it away; a draw that restarts at all ones
+  after one binds its index buffer again, and an encoder that sets nothing records nothing for it.
+  `Never` clears the draw's primitive restart enable. `Device::supports_primitive_restart_index`
+  answers whether the device takes an index (Restart index, under Floor); one that does not refuses
+  it (Known gaps of render encoders).
 - `draw_primitives` and `draw_indexed_primitives` are one `vkCmdDraw` or `vkCmdDrawIndexed` each.
   A draw pushes its functions' fields in the one push range (the addresses of their buffer slots
   plus offsets, the resource IDs of their textures and sampler states, the state's constexpr
@@ -9176,7 +9191,10 @@ cache is answered compile-required on both.
   `Device::supports_provoking_vertex_mode` (MoltenVK on an Apple M3 Max, of the devices read)
   (`ProvokingVertex`, `set_provoking_vertex_mode`), each refused where it is set, the encoder's state
   unchanged; the replay streams set Metal's defaults alone, which those setters take as nothing; a
-  draw through
+  strip that restarts at an index other than its type's all-ones one, on a device without
+  `VK_EXT_primitive_restart_index`, which every device read has (`PrimitiveRestartIndex`:
+  `set_primitive_restart` refuses an index below `0xffff`, and the draw of a 32-bit strip any
+  other); a draw through
   a viewport of a negative width or past the bounds of 16384 a side, or of a depth range past `[0,
   1]` where the draw's pass has a depth attachment or its fragment function may read
   `[[position]]`'s z or w, that no twin draws (for a vertex function that writes
@@ -9771,7 +9789,8 @@ of its command buffer reads: a render pass's end orders its writes before every 
   draws alone and plain Metal for any) draws after the encoder's `memory_barrier`. All three lie
   beside the records as the states do, and split an execution into runs as they do, of a buffer whose
   commands inherit the encoder's state too; a buffer of triangles without strides or barriers keeps
-  nothing. An indexed strip restarts at the all-ones index of its own index type. In Vulkan a
+  nothing. An indexed strip restarts at the all-ones index of its own index type, whatever the
+  executing encoder's `set_primitive_restart` says, as Metal's do. In Vulkan a
   command's index token binds its buffer with the type the token holds, which names the restart index;
   RADV (Mesa 26.3.2) restarts no strip of a command layout with that token before GFX11, and from
   GFX11 on at the index of the last index buffer bound outside the commands. So an execution of
@@ -10385,6 +10404,7 @@ Presenting runs on the runtime's own device.
 | `VK_EXT_device_generated_commands` | device, with indirect command buffers | an indirect command buffer's execution, through `deviceGeneratedCommands`, enabled where the device reports it with the limits an execution needs (Indirect command buffers, above) |
 | `VK_KHR_fragment_shader_barycentric` | device, where reported | a fragment function's `[[barycentric_coord]]`, through the barycentric feature below; `Device::extensions` names it only where that feature is enabled |
 | `VK_EXT_mesh_shader` | device, with the mesh stages | Metal's object and mesh functions, as task and mesh shaders, through the mesh-stage features below (Mesh stages, below); `Device::extensions` names it only with all three |
+| `VK_EXT_primitive_restart_index` | device, where it is reported with its feature | an indexed strip that restarts at an index the encoder names (`RenderCommandEncoder::set_primitive_restart`), through the restart-index feature below (Restart index, below) |
 | `VK_KHR_pipeline_library` | device, with pipeline libraries | pipeline libraries, which the extension below requires (Pipeline libraries, below) |
 | `VK_EXT_graphics_pipeline_library` | device, with pipeline libraries | every render content's `VkPipeline`s as fast links of the content's graphics pipeline libraries, through the pipeline-library feature below (Pipeline libraries, below); `Device::extensions` names both only with the feature and both properties |
 | `VK_EXT_provoking_vertex` | device, where listed with its last vertex, chosen per pipeline | a primitive's flat inputs read from its last vertex (`RenderCommandEncoder::set_provoking_vertex_mode`), through the provoking-vertex feature below (Provoking vertex, below); `Device::extensions` names it only with the feature and its property |
@@ -11217,6 +11237,22 @@ enables neither for them, and an indirect command buffer is refused
 |---|---|---|
 | `multiDrawIndirect` | `VkPhysicalDeviceFeatures` | an execution's commands as the draws of one `vkCmdDrawIndirect` over their records |
 | `drawIndirectCount` | `VkPhysicalDeviceVulkan12Features` | the same over a range a buffer holds, each part's count the count kernel's (`vkCmdDrawIndirectCount`) |
+
+### Restart index
+
+Where the device lists `VK_EXT_primitive_restart_index` and reports the feature below, device
+creation enables both, and neither otherwise (`floor::RESTART_INDEX_EXTENSIONS`). With them an
+encoder's indexed strips restart at any index
+(`Device::supports_primitive_restart_index`); without them an index other than the type's all-ones
+one is refused, `Gap::Draw` of `DrawKind::PrimitiveRestartIndex` (Known gaps of render encoders),
+and no answer chooses a second form. The translator is told of neither. Every device read lists it
+(vulkaninfo on each): the Radeon RX 7900 XTX, RX 550 and 780M (RADV, Mesa 26.3.2), the RTX 3090 and
+RTX 2080 (NVIDIA 620.85.02), the RTX 5080 Laptop (NVIDIA 615.71.09), the Iris Xe (ANV, Mesa 26.2.6)
+and lavapipe (Mesa 26.2.4, 26.2.6 and 26.3.2). MoltenVK and KosmicKrisp were not read.
+
+| Restart-index feature | Structure | Used for |
+|---|---|---|
+| `primitiveRestartIndex` | `VkPhysicalDevicePrimitiveRestartIndexFeaturesEXT` | an indexed strip that restarts at the encoder's own index |
 
 ### Mesh stages
 

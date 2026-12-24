@@ -343,6 +343,7 @@ const	metal2vulkan-runtime::floor::OPTIONAL_INSTANCE_EXTENSIONS	pub const OPTION
 const	metal2vulkan-runtime::floor::PIPELINE_LIBRARY_EXTENSIONS	pub const PIPELINE_LIBRARY_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::PROVOKING_VERTEX_EXTENSIONS	pub const PROVOKING_VERTEX_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::RASTER_ORDER_EXTENSIONS	pub const RASTER_ORDER_EXTENSIONS: &[&CStr]
+const	metal2vulkan-runtime::floor::RESTART_INDEX_EXTENSIONS	pub const RESTART_INDEX_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::TILE_IMAGE_EXTENSIONS	pub const TILE_IMAGE_EXTENSIONS: &[&CStr]
 const	metal2vulkan-runtime::floor::TIME_DOMAINS	pub const TIME_DOMAINS: [vk::TimeDomainKHR; 2]
 const	metal2vulkan-runtime::floor::UNIFIED_LAYOUT_EXTENSIONS	pub const UNIFIED_LAYOUT_EXTENSIONS: &[&CStr]
@@ -416,6 +417,7 @@ const-value	metal2vulkan-runtime::floor::OPTIONAL_INSTANCE_EXTENSIONS	&[ash::khr
 const-value	metal2vulkan-runtime::floor::PIPELINE_LIBRARY_EXTENSIONS	&[ash::khr::pipeline_library::NAME, ash::ext::graphics_pipeline_library::NAME]
 const-value	metal2vulkan-runtime::floor::PROVOKING_VERTEX_EXTENSIONS	&[ash::ext::provoking_vertex::NAME]
 const-value	metal2vulkan-runtime::floor::RASTER_ORDER_EXTENSIONS	&[ash::ext::rasterization_order_attachment_access::NAME]
+const-value	metal2vulkan-runtime::floor::RESTART_INDEX_EXTENSIONS	&[crate::restart::NAME]
 const-value	metal2vulkan-runtime::floor::TILE_IMAGE_EXTENSIONS	&[ash::ext::shader_tile_image::NAME]
 const-value	metal2vulkan-runtime::floor::TIME_DOMAINS	[vk::TimeDomainKHR::DEVICE, crate::times::HOST_DOMAIN]
 const-value	metal2vulkan-runtime::floor::UNIFIED_LAYOUT_EXTENSIONS	&[c"VK_KHR_unified_image_layouts"]
@@ -613,6 +615,7 @@ enum	metal2vulkan-runtime::PassCut	#[derive(Clone, Copy, Debug, PartialEq, Eq)] 
 enum	metal2vulkan-runtime::PlaneLayoutCause	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum PlaneLayoutCause
 enum	metal2vulkan-runtime::PlannedMemory	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum PlannedMemory
 enum	metal2vulkan-runtime::PrecisionNote	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub enum PrecisionNote
+enum	metal2vulkan-runtime::PrimitiveRestart	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub enum PrimitiveRestart
 enum	metal2vulkan-runtime::ProvokingVertexMode	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] #[repr(u64)] pub enum ProvokingVertexMode
 enum	metal2vulkan-runtime::RangeKind	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum RangeKind
 enum	metal2vulkan-runtime::RecordedDraw	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub enum RecordedDraw
@@ -1658,6 +1661,7 @@ field	metal2vulkan-runtime::floor::Capabilities.indirect_commands	pub indirect_c
 field	metal2vulkan-runtime::floor::Capabilities.maximal_reconvergence	pub maximal_reconvergence: bool
 field	metal2vulkan-runtime::floor::Capabilities.memory	pub memory: vk::PhysicalDeviceMemoryProperties
 field	metal2vulkan-runtime::floor::Capabilities.pipeline_libraries	pub pipeline_libraries: bool
+field	metal2vulkan-runtime::floor::Capabilities.primitive_restart_index	pub primitive_restart_index: bool
 field	metal2vulkan-runtime::floor::Capabilities.provoking_vertex_last	pub provoking_vertex_last: bool
 field	metal2vulkan-runtime::floor::Capabilities.queue_family	pub queue_family: u32
 field	metal2vulkan-runtime::floor::Capabilities.raster_order	pub raster_order: bool
@@ -1693,6 +1697,7 @@ field	metal2vulkan-runtime::floor::Features.portability	pub portability: vk::Phy
 field	metal2vulkan-runtime::floor::Features.provoking_vertex	pub provoking_vertex: vk::PhysicalDeviceProvokingVertexFeaturesEXT<'static>
 field	metal2vulkan-runtime::floor::Features.quad_control	pub quad_control: vk::PhysicalDeviceShaderQuadControlFeaturesKHR<'static>
 field	metal2vulkan-runtime::floor::Features.raster_order	pub raster_order: vk::PhysicalDeviceRasterizationOrderAttachmentAccessFeaturesEXT<'static>
+field	metal2vulkan-runtime::floor::Features.restart_index	pub restart_index: RestartIndexFeatures
 field	metal2vulkan-runtime::floor::Features.robustness2	pub robustness2: vk::PhysicalDeviceRobustness2FeaturesEXT<'static>
 field	metal2vulkan-runtime::floor::Features.subgroup_uniform_control_flow	pub subgroup_uniform_control_flow: vk::PhysicalDeviceShaderSubgroupUniformControlFlowFeaturesKHR<'static>
 field	metal2vulkan-runtime::floor::Features.tile_image	pub tile_image: vk::PhysicalDeviceShaderTileImageFeaturesEXT<'static>
@@ -1707,6 +1712,7 @@ field	metal2vulkan-runtime::floor::Maintenance8Features.maintenance8	pub mainten
 field	metal2vulkan-runtime::floor::MemoryTypes.private	pub private: u32
 field	metal2vulkan-runtime::floor::MemoryTypes.ring	pub ring: u32
 field	metal2vulkan-runtime::floor::MemoryTypes.shared	pub shared: u32
+field	metal2vulkan-runtime::floor::RestartIndexFeatures.primitive_restart_index	pub primitive_restart_index: vk::Bool32
 field	metal2vulkan-runtime::floor::UnifiedImageLayoutsFeatures.unified_image_layouts	pub unified_image_layouts: vk::Bool32
 field	metal2vulkan-runtime::floor::UnifiedImageLayoutsFeatures.unified_image_layouts_video	pub unified_image_layouts_video: vk::Bool32
 field	metal2vulkan::Budget.cancel	pub cancel: Option<CancelToken>
@@ -6241,6 +6247,7 @@ method	metal2vulkan-runtime::Device::restore_managed_buffer	pub fn restore_manag
 method	metal2vulkan-runtime::Device::settle_managed_copies	pub fn settle_managed_copies(&self) -> Result<(), Error>
 method	metal2vulkan-runtime::Device::supports_function_pointers	pub fn supports_function_pointers(&self) -> bool
 method	metal2vulkan-runtime::Device::supports_function_pointers_from_render	pub fn supports_function_pointers_from_render(&self) -> bool
+method	metal2vulkan-runtime::Device::supports_primitive_restart_index	pub fn supports_primitive_restart_index(&self) -> bool
 method	metal2vulkan-runtime::Device::supports_provoking_vertex_mode	pub fn supports_provoking_vertex_mode(&self) -> bool
 method	metal2vulkan-runtime::Device::supports_texture_sample_count	pub fn supports_texture_sample_count(&self, count: u32) -> bool
 method	metal2vulkan-runtime::Device::supports_triangle_fill_mode	pub fn supports_triangle_fill_mode(&self, mode: TriangleFillMode) -> bool
@@ -6378,6 +6385,7 @@ method	metal2vulkan-runtime::RenderCommandEncoder::set_object_bytes	pub fn set_o
 method	metal2vulkan-runtime::RenderCommandEncoder::set_object_sampler_state	pub fn set_object_sampler_state(&mut self, sampler: Option<&SamplerState>, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_object_sampler_state_with_lod_clamps	pub fn set_object_sampler_state_with_lod_clamps(&mut self, sampler: Option<&SamplerState>, lod_min_clamp: f32, lod_max_clamp: f32, index: u32) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_object_texture	pub fn set_object_texture(&mut self, texture: Option<&Texture>, index: u32) -> Result<(), Error>
+method	metal2vulkan-runtime::RenderCommandEncoder::set_primitive_restart	pub fn set_primitive_restart(&mut self, restart: PrimitiveRestart) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_provoking_vertex_mode	pub fn set_provoking_vertex_mode(&mut self, mode: ProvokingVertexMode) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_render_pipeline_state	pub fn set_render_pipeline_state(&mut self, state: &RenderPipelineState) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderCommandEncoder::set_scissor_rect	pub fn set_scissor_rect(&mut self, rect: ScissorRect)
@@ -7180,6 +7188,7 @@ struct	metal2vulkan-runtime::floor::Features	#[derive(Clone, Copy, Default)] pub
 struct	metal2vulkan-runtime::floor::IndirectCommandLimits	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub struct IndirectCommandLimits
 struct	metal2vulkan-runtime::floor::Maintenance8Features	#[derive(Clone, Copy)] #[repr(C)] pub struct Maintenance8Features
 struct	metal2vulkan-runtime::floor::MemoryTypes	#[derive(Clone, Copy, Debug, PartialEq, Eq)] pub struct MemoryTypes
+struct	metal2vulkan-runtime::floor::RestartIndexFeatures	#[derive(Clone, Copy)] #[repr(C)] pub struct RestartIndexFeatures
 struct	metal2vulkan-runtime::floor::UnifiedImageLayoutsFeatures	#[derive(Clone, Copy)] #[repr(C)] pub struct UnifiedImageLayoutsFeatures
 struct	metal2vulkan::Budget	#[derive(Clone, Debug, Default)] #[non_exhaustive] pub struct Budget
 struct	metal2vulkan::CancelToken	#[derive(Clone, Debug, Default)] pub struct CancelToken(Arc<AtomicBool>)
@@ -7440,6 +7449,11 @@ trait-impl	metal2vulkan-runtime::floor::Maintenance8Features impl fe impl Sync	u
 trait-impl	metal2vulkan-runtime::floor::Maintenance8Features impl fe impl vk::ExtendsDeviceCreateInfo	unsafe impl vk::ExtendsDeviceCreateInfo for Maintenance8Features
 trait-impl	metal2vulkan-runtime::floor::Maintenance8Features impl fe impl vk::ExtendsPhysicalDeviceFeatures2	unsafe impl vk::ExtendsPhysicalDeviceFeatures2 for Maintenance8Features
 trait-impl	metal2vulkan-runtime::floor::Missing impl fmt::Display	impl fmt::Display for Missing
+trait-impl	metal2vulkan-runtime::floor::RestartIndexFeatures impl Default	impl Default for RestartIndexFeatures
+trait-impl	metal2vulkan-runtime::floor::RestartIndexFeatures impl fe impl Send	unsafe impl Send for RestartIndexFeatures
+trait-impl	metal2vulkan-runtime::floor::RestartIndexFeatures impl fe impl Sync	unsafe impl Sync for RestartIndexFeatures
+trait-impl	metal2vulkan-runtime::floor::RestartIndexFeatures impl fe impl vk::ExtendsDeviceCreateInfo	unsafe impl vk::ExtendsDeviceCreateInfo for RestartIndexFeatures
+trait-impl	metal2vulkan-runtime::floor::RestartIndexFeatures impl fe impl vk::ExtendsPhysicalDeviceFeatures2	unsafe impl vk::ExtendsPhysicalDeviceFeatures2 for RestartIndexFeatures
 trait-impl	metal2vulkan-runtime::floor::UnifiedImageLayoutsFeatures impl Default	impl Default for UnifiedImageLayoutsFeatures
 trait-impl	metal2vulkan-runtime::floor::UnifiedImageLayoutsFeatures impl fe impl Send	unsafe impl Send for UnifiedImageLayoutsFeatures
 trait-impl	metal2vulkan-runtime::floor::UnifiedImageLayoutsFeatures impl fe impl Sync	unsafe impl Sync for UnifiedImageLayoutsFeatures
@@ -8776,6 +8790,7 @@ variant	metal2vulkan-runtime::DrawKind::DividedBaseInstance	DividedBaseInstance
 variant	metal2vulkan-runtime::DrawKind::FetchedAttachment	FetchedAttachment
 variant	metal2vulkan-runtime::DrawKind::FillMode	FillMode
 variant	metal2vulkan-runtime::DrawKind::IndirectObjectGrid	IndirectObjectGrid
+variant	metal2vulkan-runtime::DrawKind::PrimitiveRestartIndex	PrimitiveRestartIndex
 variant	metal2vulkan-runtime::DrawKind::ProvokingVertex	ProvokingVertex
 variant	metal2vulkan-runtime::DrawKind::SamplePositions	SamplePositions
 variant	metal2vulkan-runtime::DrawKind::StencilOutput	StencilOutput
@@ -9019,6 +9034,9 @@ variant	metal2vulkan-runtime::PrecisionNote::UnmeasuredGroupSpeculation	Unmeasur
 variant	metal2vulkan-runtime::PrecisionNote::UnorderedFetchWithinDraw	UnorderedFetchWithinDraw
 variant	metal2vulkan-runtime::PrecisionNote::VertexSimdgroupGrouping	VertexSimdgroupGrouping
 variant	metal2vulkan-runtime::PrecisionNote::ViewBaseTexelOffset	ViewBaseTexelOffset
+variant	metal2vulkan-runtime::PrimitiveRestart::AllOnes	AllOnes
+variant	metal2vulkan-runtime::PrimitiveRestart::Index	Index(u32)
+variant	metal2vulkan-runtime::PrimitiveRestart::Never	Never
 variant	metal2vulkan-runtime::ProvokingVertexMode::FirstVertex	FirstVertex = 0
 variant	metal2vulkan-runtime::ProvokingVertexMode::LastVertex	LastVertex = 1
 variant	metal2vulkan-runtime::RangeKind::Allocation	Allocation(AllocationId, MemoryClass)

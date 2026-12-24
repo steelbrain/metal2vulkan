@@ -80,6 +80,7 @@ mod render;
 mod render_encoder;
 mod render_pass;
 mod replay;
+mod restart;
 mod ring;
 mod sampler;
 mod settle;
@@ -205,6 +206,7 @@ pub use render_encoder::{
     IndexBuffer, KeptWhole, PassCut, PatchIndexBuffers, ProvokingVertexMode, RenderCommandEncoder,
     ScissorRect, Viewport, VisibilityResultMode,
 };
+pub use restart::PrimitiveRestart;
 pub use sampler::SamplerState;
 pub use stage::{serve_stage, StageBreach, StageFill, StageRequest, StageSpans};
 pub use surface::{

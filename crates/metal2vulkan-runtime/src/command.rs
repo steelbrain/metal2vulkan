@@ -430,6 +430,14 @@ pub(crate) struct Building {
     /// The index buffer bound in the current segment's command buffer: buffer, offset and type.
     /// Vulkan keeps it across renderings and pipeline binds of one command buffer.
     index: Option<(vk::Buffer, u64, vk::IndexType)>,
+    /// The index buffer bound with a restart index set after it, and that index
+    /// (`vkCmdSetPrimitiveRestartIndexEXT`), which the next bind takes away: held while `index` is
+    /// none, so that a draw that restarts at its type's all ones binds its buffer again and looks
+    /// at nothing more than it does where no index is ever set.
+    restarting: Option<((vk::Buffer, u64, vk::IndexType), u32)>,
+    /// For the device tests: each restart index set, in order.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    restarts: Vec<u32>,
     /// The last index buffer kept, by its object's address, which the recording keeps, and the
     /// segment it was noted for ([`Building::keep_index`]).
     index_kept: Option<(usize, usize)>,
@@ -999,6 +1007,9 @@ impl CommandBuffer {
                         vertex_changes: 0,
                         last_draw: LastDraw::default(),
                         index: None,
+                        restarting: None,
+                        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+                        restarts: Vec::new(),
                         index_kept: None,
                         tally: Tally::default(),
                         acquires: Vec::new(),
@@ -1958,6 +1969,14 @@ impl CommandBuffer {
         building.gpu.dynamic.line_widths.clone()
     }
 
+    /// For the device tests: each restart index it recorded, in order, with no encoder open.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn restarts_for_test(&self) -> Vec<u32> {
+        let mut state = self.state();
+        let building = state.open().expect("no encoder open");
+        building.restarts.clone()
+    }
+
     /// For the device tests: whether its current `VkCommandBuffer` holds depth bias enabled, none
     /// where it holds neither, with no encoder open.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2256,6 +2275,7 @@ impl Building {
         self.vertex.clear();
         self.vertex_changes += 1;
         self.index = None;
+        self.restarting = None;
         self.gpu.dynamic.forget();
     }
 
@@ -3372,6 +3392,26 @@ impl Building {
         needed
     }
 
+    /// Whether a draw whose strips restart at index `at` of `index`, a buffer, its offset and its
+    /// type, needs the buffer bound, and whether it needs `at` set after that: the current command
+    /// buffer holds another, or none. It holds both from now.
+    pub(crate) fn restart_needed(
+        &mut self,
+        index: (vk::Buffer, u64, vk::IndexType),
+        at: u32,
+    ) -> [bool; 2] {
+        let held = self.restarting.filter(|_| self.index.is_none());
+        self.index = None;
+        self.restarting = Some((index, at));
+        let bind = held.is_none_or(|(held, _)| held != index);
+        let set = bind || held.is_none_or(|(_, held)| held != at);
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if set {
+            self.restarts.push(at);
+        }
+        [bind, set]
+    }
+
     /// Whether `push`, the push bytes of a dispatch or a draw from offset 0, needs recording in
     /// the current command buffer: its push bytes do not already begin with it. They do from now.
     pub(crate) fn push_needed(&mut self, push: &[u8]) -> bool {
@@ -3630,6 +3670,7 @@ impl Building {
     pub(crate) fn executed_commands(&mut self) {
         self.pushes_lost();
         self.index = None;
+        self.restarting = None;
     }
 
     /// Keeps `block` until the command buffer retires, handed over by the current segment's
