@@ -341,6 +341,9 @@ pub struct ComputeCommandEncoder {
 /// images of their own that live, each dispatch looks at again where a fact says it may matter.
 #[derive(Default)]
 struct DispatchFacts {
+    /// A dispatch looked for them since the last change: where none did, they are the default's, and
+    /// another change leaves them so.
+    looked: bool,
     /// The bound buffers are aligned as the state's kernels take them, and none moved since.
     aligned: bool,
     /// The module whose kernel the facts below are of, while they hold.
@@ -650,7 +653,9 @@ impl ComputeCommandEncoder {
     /// The pipeline state, a binding or a declaration changed: the next dispatch finds its facts
     /// again.
     fn changed(&mut self) {
-        self.facts = DispatchFacts::default();
+        if self.facts.looked {
+            self.facts = DispatchFacts::default();
+        }
     }
 
     /// `setComputePipelineState:`. The command buffer keeps the state until it retires.
@@ -1388,7 +1393,7 @@ impl ComputeCommandEncoder {
         if !self.facts.aligned {
             // The content that runs is chosen again, so the facts of its module, and with them
             // what the last dispatch left, are found again below.
-            self.facts.module = None;
+            (self.facts.looked, self.facts.module) = (true, None);
             let (nil, words) = check_alignments(&self.core, table, &inner.whole.interface, true)?;
             self.facts.nil = nil;
             for &slot in &inner.whole.interface.storage_reads {
@@ -2944,6 +2949,7 @@ fn facts_without_textures(
         return Ok(None);
     }
     Ok(Some(DispatchFacts {
+        looked: true,
         aligned: true,
         nil,
         chroma: Chroma::own(state.extended()),
