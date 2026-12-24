@@ -1344,7 +1344,6 @@ impl<'b> Solver<'b> {
         held: &mut usize,
         fold: impl Fn(&mut Folder<'_>, &[ConstId], &mut Meter) -> Result<Option<ConstId>, Error>,
     ) -> Result<Lat, Error> {
-        let mut members = Vec::with_capacity(ops.len());
         let mut any_top = false;
         let mut any_bottom = false;
         let mut choices = 1usize;
@@ -1355,9 +1354,7 @@ impl<'b> Solver<'b> {
                 Lat::Top => any_top = true,
                 Lat::Bottom => any_bottom = true,
                 lat @ (Lat::Const(_) | Lat::Set(_)) => {
-                    let set = self.sets.of(lat);
-                    choices = choices.saturating_mul(set.as_slice().len());
-                    members.push(set);
+                    choices = choices.saturating_mul(self.sets.of(lat).as_slice().len());
                 }
             }
         }
@@ -1374,16 +1371,17 @@ impl<'b> Solver<'b> {
         if any_bottom || choices > CHOICES {
             return Ok(Lat::Bottom);
         }
-        let mut consts = Vec::with_capacity(members.len());
+        // Most visits end above, at an operand that varies: only one that folds lists its operands.
+        let sets = ops.iter().map(|&v| self.sets.of(self.lat(v)));
         if choices == 1 {
-            consts.extend(
-                members
-                    .iter()
-                    .filter_map(|set| set.as_slice().first().copied()),
-            );
+            let consts: Vec<ConstId> = sets
+                .filter_map(|set| set.as_slice().first().copied())
+                .collect();
             return Ok(fold(&mut cx.folder, &consts, m)?.map_or(Lat::Bottom, Lat::Const));
         }
         m.tick(units(choices))?;
+        let members: Vec<Members> = sets.collect();
+        let mut consts = Vec::with_capacity(members.len());
         let mut answers = [ConstId::new(0); CHOICES];
         for (k, slot) in answers.iter_mut().take(choices).enumerate() {
             // Choice `k` in mixed radix over the operands' member counts.
@@ -1415,6 +1413,9 @@ impl<'b> Solver<'b> {
         held: &mut usize,
         fold: impl Fn(&mut Folder<'_>, &[ConstId], &mut Meter) -> Result<Option<ConstId>, Error>,
     ) -> Result<Lat, Error> {
+        if !(ops.iter()).any(|&v| matches!(self.lat(v), Lat::Fc(_))) {
+            return self.pure(ops, cx, m, held, fold);
+        }
         let mut by: Option<Undefined> = None;
         let mut top = false;
         let mut parts = Vec::with_capacity(ops.len());
