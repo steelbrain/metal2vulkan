@@ -43,8 +43,7 @@ const ROWS: [(&str, u64); 2] = [("int24_products.ll", 940), ("simd_votes.ll", 90
 /// One test alone in this binary, so no other thread allocates beside it.
 #[test]
 fn a_specialization_allocates_no_more_than_it_did() {
-    let engine = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/fixtures/public/engine");
+    let engine = metal2vulkan_devtools::engine_dir();
     let mut over = Vec::new();
     for (name, most) in ROWS {
         let text = std::fs::read_to_string(engine.join(name)).expect("the fixture");
