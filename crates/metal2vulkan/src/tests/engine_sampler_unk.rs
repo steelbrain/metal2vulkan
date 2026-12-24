@@ -1,7 +1,7 @@
 //! The sampling operations the decoder refused previously end to end: family B, over the owned
 //! fixtures `unk_sample_grad`, `unk_gather`, and `unk_calculate_lod`, on every committed profile
 //! that compiles them (and `moltenvk-m3` and `lavapipe` without robustness). Every module links and
-//! passes L3 (`G-val`). The CPU interpreter does not model sampling, so the tests check the emitted
+//! passes L3 . The CPU interpreter does not model sampling, so the tests check the emitted
 //! instructions:
 //!
 //! - gradient samples of 3D, cube, and cube array textures and of depth 2D, 2D array, cube, and
@@ -18,7 +18,7 @@
 //!   sampler's as Metal's two face components.
 //!
 //! Previously each kernel was refused `UnknownIntrinsic`, so every test fails without it. A profile
-//! without cube arrays (`vk12-floor`) refuses the fixtures with the typed device gap, which the
+//! without cube arrays (`runtime-floor`) refuses the fixtures with the typed device gap, which the
 //! tests accept and count.
 //!
 //! `llvm-as` assembles the fixtures; without it the tests skip visibly.

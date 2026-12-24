@@ -853,7 +853,7 @@ fn simd_uniform_runs_emulated_at_every_width() {
 /// 2.6x, still below the flag form's 112 extra words (about 2.75x against 453). The subgroup form is
 /// `moltenvk-m3`'s, so both forms carry the same NaN selects (the input's `fadd` before the reduction: 14
 /// words, 1,150 against 467 on `lavapipe`, 2.46x) and the ratio stays the emulation's. A profile
-/// with no measured half-rounding fact (`lavapipe`, `vk12-floor`) rounds each `half` add in integer
+/// with no measured half-rounding fact (`lavapipe`, `runtime-floor`) rounds each `half` add in integer
 /// arithmetic, twenty instructions, where `moltenvk-m3`'s measured conversion takes three. That
 /// added 270 words to each kernel with a `half` reduction or scan and none to its subgroup form:
 /// `simd_half_sum_k` went from 1,148 against 512 words (2.24x) to 1,418 (2.77x), and
@@ -1334,7 +1334,7 @@ fn divergent_operations_run_predicated_on_lavapipe() {
 }
 
 #[test]
-fn divergent_operations_run_predicated_on_vk12_floor() {
+fn divergent_operations_run_predicated_on_runtime_floor() {
     divergent_operations_run_predicated("runtime-floor");
 }
 
@@ -1785,7 +1785,7 @@ fn simd_masks_run_emulated_on_lavapipe() {
 }
 
 #[test]
-fn simd_masks_run_emulated_on_vk12_floor() {
+fn simd_masks_run_emulated_on_runtime_floor() {
     simd_masks_run_emulated("runtime-floor");
 }
 

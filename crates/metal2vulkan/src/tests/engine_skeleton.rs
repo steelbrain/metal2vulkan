@@ -3,9 +3,8 @@
 //! The owned kernel `engine/store_const` (buffer 0 word 0 = 42) goes through parse → decode
 //! → specialize → analyze → select → structurize → emit → verify → serialize → link → relocate
 //! and passes L3 (`spirv-val` with the profile's environments and relaxations, requirements ⊆
-//! profile) under `moltenvk-m3`, `lunarg-desktop-baseline-2023`, and `vk12-floor`. The file also
-//! holds the pipeline-level properties the
-//! skeleton owns: determinism, the zeroed-relocation property, the typed/opaque identity, the size
+//! profile) under `moltenvk-m3` and `runtime-floor`. The file also holds the
+//! pipeline-level properties the skeleton owns: determinism, the zeroed-relocation property, the typed/opaque identity, the size
 //! check before emission, and clean refusals for everything the families do not lower yet.
 //!
 //! `llvm-as` (and, `xcrun metal-as` on macOS) assemble the fixtures; a missing tool skips its test

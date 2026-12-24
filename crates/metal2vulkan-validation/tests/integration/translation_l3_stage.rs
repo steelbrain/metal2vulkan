@@ -52,7 +52,7 @@ fn stand_in(
     path
 }
 
-/// `corpus-triage`'s engine census of the rows in `hashes` on `vk12-floor`, with `spirv_val`
+/// `corpus-triage`'s engine census of the rows in `hashes` on `runtime-floor`, with `spirv_val`
 /// as the validator: its stdout.
 fn census(corpus: &Path, hashes: &Path, spirv_val: &Path) -> String {
     let output = Command::new(bin_exe!("corpus-triage"))

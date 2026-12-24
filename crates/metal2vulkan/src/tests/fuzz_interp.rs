@@ -12,7 +12,7 @@
 //! module runs on the interpreter at every subgroup width the profile's kernel stage may run with
 //! ([`widths`]), in both scheduling orders, all of which must agree.
 //!
-//! This module plays the binder's part for the one shape the generators produce -- one
+//! This module plays the consumer's part for the one shape the generators produce -- one
 //! threadgroup of [`Target::threads`] threads over plain `device` buffers bound at their start:
 //! buffer `i` backs `ResourceSlot { Kernel, Buffer, i }` and is reachable at its device address
 //! ([`host_address`]), every `SlotBindOffset` residual is zero, and the local-size specialization
@@ -53,8 +53,8 @@ pub(super) const PROFILE: &str = "moltenvk-m3";
 /// takes far fewer; a program that reaches it does not terminate and fails.
 const STEP_LIMIT: u64 = 1 << 26;
 
-/// Device addresses of the stand-in binder's address-backed objects.
-/// The device address of kernel buffer `buffer`.
+/// Device addresses of the stand-in consumer's address-backed objects. The device address of kernel
+/// buffer `buffer`.
 fn host_address(buffer: usize) -> u64 {
     0x0000_0020_0000_0000 + (buffer as u64) * 0x1_0000_0000
 }
@@ -65,7 +65,7 @@ fn padded(mut bytes: Vec<u8>) -> Vec<u8> {
     bytes
 }
 
-/// The bytes of input `input` in this binder stand-in.
+/// The bytes of input `input` in this stand-in consumer.
 fn input_bytes(input: &Input) -> Vec<u8> {
     match input {
         Input::Words(words) => word_bytes(words),
@@ -78,8 +78,8 @@ fn input_bytes(input: &Input) -> Vec<u8> {
 
 /// The subgroup widths the interpreter runs a module at: the width its requirement pins, else every
 /// width the profile's kernel stage may run with (`sizes`, the powers of two from `min` to `max`)
-/// that the interpreter models (8 to 64). A stage whose sizes are all narrower than 8 (`vk12-floor`
-/// reports 1, SwiftShader 4) runs at the narrowest modelled width, `W8`; a pinned width the
+/// that the interpreter models (8 to 64). A stage whose sizes are all narrower than 8 (SwiftShader
+/// reports 4) runs at the narrowest modelled width, `W8`; a pinned width the
 /// interpreter does not model is an error.
 fn widths(sizes: SubgroupSizes, pinned: Option<u32>) -> Result<Vec<SubgroupSize>, String> {
     const MODELLED: [SubgroupSize; 4] = [

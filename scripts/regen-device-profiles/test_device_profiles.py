@@ -236,7 +236,9 @@ class DeriveTest(unittest.TestCase):
 
     def derive(self, properties, corrections=None):
         source = {"name": "toy-floor", "label": "toy"}
-        with mock.patch.dict(regen.SPEC_CORRECTIONS, corrections or {}, clear=True):
+        # Without the runtime's own block, whose features fix limits of the base.
+        with (mock.patch.dict(regen.SPEC_CORRECTIONS, corrections or {}, clear=True),
+              mock.patch.object(regen, "RUNTIME_FLOOR", {})):
             return regen.derive(regen.Registry(REGISTRY), self.base(properties), source,
                                 self.FORMATS)
 

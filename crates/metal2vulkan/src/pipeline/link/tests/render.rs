@@ -68,7 +68,7 @@ fn a_rounded_one_zero_blend_takes_no_vulkan_blend() {
     replace.blending_enabled = true;
     let mut over = replace;
     over.destination_rgb_blend_factor = BlendFactor::OneMinusSourceAlpha;
-    let p = profile("lavapipe");
+    let p = profile("lavapipe").expect("profile");
     let blend_of = |fragment: &FunctionArtifact, a: ColorAttachmentDescriptor| {
         let mut r = RenderLinkInputs::new();
         r.color_attachments[0] = Some(a);
@@ -121,7 +121,7 @@ fn a_safe_one_zero_blend_of_a_sixteen_bit_float_attachment_blends() {
     safe_float.interface.io.float_blend_colors = vec![0];
     let mut safe_half = rounding.clone();
     safe_half.interface.io.half_blend_colors = vec![0];
-    let p = profile("lavapipe");
+    let p = profile("lavapipe").expect("profile");
     let linked = |fragment: &FunctionArtifact, pf: PixelFormat, factor: BlendFactor| {
         let mut a = ColorAttachmentDescriptor::new(pf);
         a.blending_enabled = true;
@@ -203,7 +203,7 @@ fn color_writes_are_the_pipelines() {
         false,
     );
     for stem in ["lavapipe", "amd-780m-radv", "moltenvk-m3"] {
-        let p = profile(stem);
+        let p = profile(stem).expect("profile");
         let writes = |inputs: &LinkInputs| match inputs {
             LinkInputs::Render(r) => {
                 let colors = &r.color_attachments;
@@ -312,7 +312,7 @@ fn formats_of_the_same_words_share_a_fragment_and_keep_their_notes() {
         "nvidia-rtx5080-laptop",
         "moltenvk-m3",
     ] {
-        let p = profile(stem);
+        let p = profile(stem).expect("profile");
         // The notes of each output in the two pipelines.
         for (half, nan_free, in_unorm, in_half_float) in [
             (false, false, vec![DeviceColorConversion], {
@@ -413,7 +413,7 @@ fn half_colors_round_to_nearest_even_under_mode_two() {
     let nearest = Some(HALF_NEAREST);
     let device = Some(ChannelWrite::Device);
     for stem in ["moltenvk-m3", "lavapipe", "amd-780m-radv"] {
-        let p = profile(stem);
+        let p = profile(stem).expect("profile");
         let writes = |inputs: &LinkInputs| match inputs {
             LinkInputs::Render(r) => crate::pipeline::color_writes::wanted(
                 &fa,
@@ -658,7 +658,7 @@ fn vertex_input_follows_the_projection_on_every_committed_profile() {
 /// its layout; a stage compiled under another projection is refused.
 #[test]
 fn limits_refuse_attributes_and_a_foreign_projection_is_refused() {
-    let p = profile("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let used = floats(&[0, 1, 4]);
     let d = descriptor();
     let fixed = |p: &DeviceProfile| {
@@ -672,11 +672,11 @@ fn limits_refuse_attributes_and_a_foreign_projection_is_refused() {
         let got = vertex::vertex_fetch_projection(Some(&d), &used, p);
         layout_refused(&got) && format!("{got:?}").contains(limit)
     };
-    let mut ip = profile("moltenvk-m3");
+    let mut ip = profile("moltenvk-m3").expect("profile");
     assert_eq!(fixed(&ip), Ok(true));
     ip.edit(|x| x.limits.max_vertex_input_attributes = 2);
     assert!(refused(&ip, "MaxVertexInputAttributes"));
-    let mut ip = profile("moltenvk-m3");
+    let mut ip = profile("moltenvk-m3").expect("profile");
     ip.edit(|x| x.limits.max_vertex_input_bindings = 1);
     assert!(refused(&ip, "MaxVertexInputBindings"));
     // Linking the pulled attributes lists them as pulled with their layouts.
@@ -690,7 +690,7 @@ fn limits_refuse_attributes_and_a_foreign_projection_is_refused() {
     assert!(l.vertex_input.bindings.is_empty());
     // A stage pulling attribute 4 against a pipeline where it is fixed function: refused.
     let va = artifact(vertex_stage_for(&p, &d, &[4], true), None);
-    let full = profile("moltenvk-m3");
+    let full = profile("moltenvk-m3").expect("profile");
     assert_eq!(
         link(&[&va], &render_with(d.clone()), &full).unwrap_err(),
         Error::InvalidDescriptor(DescriptorError::VertexAttribute { attribute: 4 })
@@ -767,7 +767,7 @@ fn the_format_class_must_match_the_declared_type() {
         Refused,
         Invalid,
     }
-    let p = profile("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let mut d = VertexDescriptor::new();
     d.layouts
         .insert(0, VertexBufferLayoutDescriptor::new(Some(64)));
@@ -837,10 +837,10 @@ fn the_format_class_must_match_the_declared_type() {
 /// Metal allows any byte offset and stride on Apple5 and later; Vulkan's fixed-function
 /// attribute address must be a multiple of the component size (the whole size of a packed
 /// format). The shader pulls an attribute whose offset or static stride breaks that rule.
-/// A per-bind stride is the binder's runtime fact and does not decide the projection.
+/// A per-bind stride is the consumer's runtime fact and does not decide the projection.
 #[test]
 fn unaligned_attributes_are_pulled() {
-    let p = profile("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let cases = [
         // (format, offset, stride, aligned)
         (VertexFormat::Float3, 0, Some(12), true),
@@ -913,7 +913,7 @@ fn unaligned_attributes_are_pulled() {
 /// offset or stride needs a shader fetch.
 #[test]
 fn attributes_past_the_offset_or_stride_limits_are_pulled() {
-    let p = profile("lavapipe");
+    let p = profile("lavapipe").expect("profile");
     let l = &p.fields().limits;
     let (max_off, max_stride) = (
         l.max_vertex_input_attribute_offset,
@@ -966,7 +966,7 @@ fn portability_stride_alignment_pulls_static_strides() {
     };
     let fixed = Ok(VertexFetch::FixedFunction);
     let pulled = |r: &Result<VertexFetch, Error>| matches!(r, Ok(VertexFetch::Pulled { .. }));
-    let mvk = profile("moltenvk-m3");
+    let mvk = profile("moltenvk-m3").expect("profile");
     assert_eq!(
         mvk.fields()
             .limits
@@ -981,7 +981,7 @@ fn portability_stride_alignment_pulls_static_strides() {
     assert_eq!(fetch(&four, 8), fixed);
     assert!(pulled(&fetch(&four, 6)));
     assert!(pulled(&fetch(&four, 2)));
-    let lavapipe = profile("lavapipe");
+    let lavapipe = profile("lavapipe").expect("profile");
     assert_eq!(fetch(&lavapipe, 0), fixed);
     assert_eq!(fetch(&lavapipe, 6), fixed);
 }
@@ -991,7 +991,7 @@ fn portability_stride_alignment_pulls_static_strides() {
 /// every attribute (a pipeline made for indirect command buffers) projects and links them.
 #[test]
 fn pulled_attributes_are_not_held_to_the_attribute_limit() {
-    let p = profile("intel-irisxe-anv");
+    let p = profile("intel-irisxe-anv").expect("profile");
     assert_eq!(p.fields().limits.max_vertex_input_attributes, 29);
     let mut d = VertexDescriptor::new();
     d.layouts
@@ -1022,7 +1022,7 @@ fn pulled_attributes_are_not_held_to_the_attribute_limit() {
 /// of 0 is an invalid descriptor and a per-patch step refused, under both forms.
 #[test]
 fn pulled_attributes_are_not_held_to_vertex_formats_or_the_divisor() {
-    let p = profile("intel-irisxe-anv");
+    let p = profile("intel-irisxe-anv").expect("profile");
     let past = p.fields().limits.max_vertex_attrib_divisor.checked_add(1);
     let of = |format, step, rate, pull_every| {
         let mut layout = VertexBufferLayoutDescriptor::new(Some(16));
@@ -1083,7 +1083,7 @@ fn the_portability_subset_pulls_attributes_past_their_stride() {
     };
     let fixed = Ok(VertexFetch::FixedFunction);
     let beyond = VkFeature::VertexAttributeAccessBeyondStride;
-    let mvk = profile("moltenvk-m3");
+    let mvk = profile("moltenvk-m3").expect("profile");
     assert!(mvk.fields().enabled.features.contains(&beyond));
     assert_eq!(fetch(&mvk, 16), fixed);
     let mut withheld = mvk.clone();
@@ -1095,7 +1095,7 @@ fn the_portability_subset_pulls_attributes_past_their_stride() {
         Ok(VertexFetch::Pulled { .. })
     ));
     assert_eq!(fetch(&withheld, 24), fixed);
-    assert_eq!(fetch(&profile("lavapipe"), 16), fixed);
+    assert_eq!(fetch(&profile("lavapipe").expect("profile"), 16), fixed);
 }
 
 /// A constant-alpha RGB blend factor (Metal's `BlendAlpha`, `OneMinusBlendAlpha`) is refused at
@@ -1122,14 +1122,14 @@ fn the_portability_subset_can_withhold_constant_alpha_color_factors() {
         LinkInputs::Render(Box::new(r))
     };
     let constant_alpha = VkFeature::ConstantAlphaColorBlendFactors;
-    let mvk = profile("moltenvk-m3");
+    let mvk = profile("moltenvk-m3").expect("profile");
     assert!(mvk.fields().enabled.features.contains(&constant_alpha));
     let mut withheld = mvk.clone();
     withheld.edit(|x| {
         x.enabled.features.remove(&constant_alpha);
     });
     for factor in [BlendFactor::BlendAlpha, BlendFactor::OneMinusBlendAlpha] {
-        for p in [&mvk, &profile("lavapipe")] {
+        for p in [&mvk, &profile("lavapipe").expect("profile")] {
             assert!(
                 link(&[&va, &fa], &inputs(true, factor), p).is_ok(),
                 "{factor:?}"
@@ -1199,7 +1199,7 @@ fn the_constant_alpha_drop_follows_the_descriptor_checks() {
         LinkInputs::Render(Box::new(r))
     };
     let constant_alpha = VkFeature::ConstantAlphaColorBlendFactors;
-    let mvk = profile("moltenvk-m3");
+    let mvk = profile("moltenvk-m3").expect("profile");
     assert!(mvk.fields().fragment.dual_src_blend);
     let mut withheld = mvk.clone();
     withheld.edit(|x| {
@@ -1255,7 +1255,7 @@ fn static_strides_under_dynamic_strides_cover_their_attributes() {
             .map(|(a, _)| *a)
             .collect::<Vec<u32>>()
     };
-    let lavapipe = profile("lavapipe");
+    let lavapipe = profile("lavapipe").expect("profile");
     assert!(lavapipe.fields().dynamic_vertex_stride);
     assert_eq!(fixed(&lavapipe, 12), [0, 1, 2]);
     assert_eq!(fixed(&lavapipe, 0), [0, 1, 2]);
@@ -1275,7 +1275,7 @@ fn graphics_state_maps_the_descriptor() {
     use crate::pipeline::descriptor::ColorAttachmentDescriptor;
     // Profiles whose format tables list the attachment formats (the floor profiles carry none).
     for stem in ["moltenvk-m3", "lavapipe", "amd-780m-radv"] {
-        let p = profile(stem);
+        let p = profile(stem).expect("profile");
         let mut r = RenderLinkInputs::new();
         r.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         // Blended, adding the destination (one and zero, added, would store the source as no
@@ -1368,7 +1368,7 @@ fn alpha_to_one_is_refused_only_without_the_feature() {
     let fa = artifact(iface(Stage::Fragment, vec![], vec![]), None);
     let inputs = LinkInputs::Render(Box::new(r));
     // `runtime-floor`, whose floor does not require `alphaToOne`.
-    let p = profile("runtime-floor");
+    let p = profile("runtime-floor").expect("profile");
     assert!(!p.fields().enabled.features.contains(&VkFeature::AlphaToOne));
     assert_eq!(
         link(&[&va, &fa], &inputs, &p).unwrap_err(),
@@ -1378,7 +1378,7 @@ fn alpha_to_one_is_refused_only_without_the_feature() {
         ))
     );
     // The same inputs on a device with the feature link, and carry it.
-    let p = profile("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let g = link(&[&va, &fa], &inputs, &p)
         .expect("moltenvk-m3 links")
         .graphics
@@ -1389,7 +1389,7 @@ fn alpha_to_one_is_refused_only_without_the_feature() {
 /// The graphics state states whether the vertex function writes memory.
 #[test]
 fn the_graphics_state_states_a_vertex_function_that_writes_memory() {
-    let p = profile("lavapipe");
+    let p = profile("lavapipe").expect("profile");
     let r = RenderLinkInputs::new();
     let state = |writes: bool| {
         let mut vs = iface(Stage::Vertex, vec![], vec![]);
@@ -1409,7 +1409,7 @@ fn the_graphics_state_states_a_vertex_function_that_writes_memory() {
 /// and only those.
 #[test]
 fn the_interface_lists_the_stages_that_write_textures() {
-    let p = profile("lavapipe");
+    let p = profile("lavapipe").expect("profile");
     let r = RenderLinkInputs::new();
     let stages = |vertex: bool, fragment: bool| {
         let mut vs = iface(Stage::Vertex, vec![], vec![]);
@@ -1432,7 +1432,7 @@ fn the_interface_lists_the_stages_that_write_textures() {
 /// slots, in stage order, and only those.
 #[test]
 fn the_interface_lists_the_stages_that_read_beyond_their_slots() {
-    let p = profile("lavapipe");
+    let p = profile("lavapipe").expect("profile");
     let r = RenderLinkInputs::new();
     for (vertex, fragment, stages) in [
         (false, false, &[][..]),
@@ -1458,7 +1458,7 @@ fn the_interface_lists_the_stages_that_read_beyond_their_slots() {
 #[test]
 fn the_graphics_state_states_a_viewport_selecting_or_layered_vertex_function() {
     use crate::pipeline::stage_io::StageBuiltin as B;
-    let p = profile("lavapipe");
+    let p = profile("lavapipe").expect("profile");
     let r = RenderLinkInputs::new();
     let state = |builtins: Vec<B>| {
         let mut vs = iface(Stage::Vertex, vec![], vec![]);
@@ -1496,7 +1496,7 @@ fn a_color_attachment_the_fragment_does_not_write_keeps_its_contents() {
     let partial = ColorWriteMask::RED | ColorWriteMask::ALPHA;
     let none = vk::ColorComponentFlags::empty();
     for stem in ["moltenvk-m3", "lavapipe", "amd-780m-radv"] {
-        let p = profile(stem);
+        let p = profile(stem).expect("profile");
         let mut r = RenderLinkInputs::new();
         let mut masked = ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm);
         masked.write_mask = partial;
@@ -1541,7 +1541,7 @@ fn a_color_attachment_the_fragment_does_not_write_keeps_its_contents() {
 }
 
 /// Without `independentBlend` every element of `pAttachments` must be identical
-/// (`VUID-VkPipelineColorBlendStateCreateInfo-pAttachments-00605`). On `vk12-floor`, which lacks
+/// (`VUID-VkPipelineColorBlendStateCreateInfo-pAttachments-00605`). On `runtime-floor`, which lacks
 /// the feature, link gives every attachment one state where that is exact and refuses
 /// `Unsupported{IndependentBlending, Feature(IndependentBlend)}` otherwise; on `lavapipe`, which
 /// has it, the states stay the descriptor's (unwritten attachments masked) and the color blend
@@ -1575,7 +1575,7 @@ fn attachment_states_are_identical_or_need_independent_blend() {
     let floor =
         crate::pipeline::testing::profile_without("runtime-floor", &[VkFeature::IndependentBlend])
             .expect("profile");
-    let lavapipe = profile("lavapipe");
+    let lavapipe = profile("lavapipe").expect("profile");
     assert!(!floor.fields().fragment.independent_blend);
     assert!(lavapipe.fields().fragment.independent_blend);
     // Refused at the attachment whose state differs from the others'.
@@ -1782,7 +1782,7 @@ fn a_dual_source_blend_needs_dual_src_blend() {
         r.color_attachments[0] = Some(a);
         LinkInputs::Render(Box::new(r))
     };
-    let lavapipe = profile("lavapipe");
+    let lavapipe = profile("lavapipe").expect("profile");
     assert!(lavapipe.fields().fragment.dual_src_blend);
     for (factor, dual) in [
         (BlendFactor::OneMinusSource1Color, true),
@@ -1803,7 +1803,7 @@ fn a_dual_source_blend_needs_dual_src_blend() {
         );
     }
     // `runtime-floor`, whose floor does not require `dualSrcBlend`.
-    let floor = profile("runtime-floor");
+    let floor = profile("runtime-floor").expect("profile");
     assert!(!floor.fields().fragment.dual_src_blend);
     assert_eq!(
         link(
@@ -1826,7 +1826,7 @@ fn a_dual_source_blend_needs_dual_src_blend() {
 #[test]
 fn color_attachments_beyond_the_limit_are_refused() {
     use crate::pipeline::descriptor::ColorAttachmentDescriptor;
-    let mut p = profile("moltenvk-m3");
+    let mut p = profile("moltenvk-m3").expect("profile");
     p.edit(|x| x.limits.max_color_attachments = 4);
     let mut r = RenderLinkInputs::new();
     r.color_attachments[5] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
@@ -1878,12 +1878,12 @@ fn color_outputs_follow_metals_measured_rules() {
             metal: MetalAnswer::NilWithError,
         })
     };
-    let lavapipe = profile("lavapipe");
+    let lavapipe = profile("lavapipe").expect("profile");
     // `runtime-floor` without `independentBlend`, which the runtime's floor requires.
     let floor =
         crate::pipeline::testing::profile_without("runtime-floor", &[VkFeature::IndependentBlend])
             .expect("profile");
-    for p in [&lavapipe, &profile("moltenvk-m3")] {
+    for p in [&lavapipe, &profile("moltenvk-m3").expect("profile")] {
         // Components against channels.
         for (format, components, ok) in [
             (PixelFormat::RGBA8Unorm, 2, false),
@@ -1983,7 +1983,7 @@ fn color_outputs_follow_metals_measured_rules() {
 #[test]
 fn alpha_to_coverage_reads_a_four_component_float_output_at_attachment_0() {
     use crate::pipeline::descriptor::ColorAttachmentDescriptor;
-    let p = profile("lavapipe");
+    let p = profile("lavapipe").expect("profile");
     let va = artifact(iface(Stage::Vertex, vec![], vec![]), None);
     let fragment = |outputs| io_stage(Stage::Fragment, stage_io(vec![], outputs));
     let coverage = |attachments: &[(usize, PixelFormat)],
@@ -2072,7 +2072,7 @@ fn the_raster_sample_count_needs_the_framebuffer_sample_counts() {
     use crate::device::requirements::VkProperty as P;
     use crate::pipeline::descriptor::ColorAttachmentDescriptor;
     use crate::pipeline::graphics::GraphicsState;
-    let base = profile("moltenvk-m3");
+    let base = profile("moltenvk-m3").expect("profile");
     for count in [1, 2, 4] {
         for property in [
             P::FramebufferColorSampleCount,
@@ -2470,7 +2470,7 @@ fn multisampled_fragment_invocations_follow_metals_measured_rules() {
     ));
     let recompile = Error::NeedsInput(RuntimeInput::Multisampled);
     for stem in ["moltenvk-m3", "lavapipe"] {
-        let p = profile(stem);
+        let p = profile(stem).expect("profile");
         for (i, (fa, expect)) in cases.iter().enumerate() {
             let one =
                 link(&[&va, fa], &at(1), &p).unwrap_or_else(|e| panic!("{stem} case {i}: {e}"));
@@ -2531,7 +2531,7 @@ fn multisampled_fragment_invocations_follow_metals_measured_rules() {
 #[test]
 fn the_graphics_state_states_whether_the_fragment_function_reads_barycentric_coordinates() {
     use crate::pipeline::stage_io::StageBuiltin;
-    let p = profile("lavapipe");
+    let p = profile("lavapipe").expect("profile");
     let inputs = LinkInputs::Render(Box::default());
     let f4 = io_ty(IoNumeric::Float, 4);
     let stage = |stage: Stage, io: StageIo| {
@@ -2578,7 +2578,7 @@ fn the_graphics_state_states_whether_the_fragment_function_reads_barycentric_coo
 /// function, does not; the vertex function's writes are its own fact.
 #[test]
 fn the_graphics_state_states_whether_the_fragment_function_writes_memory() {
-    let p = profile("lavapipe");
+    let p = profile("lavapipe").expect("profile");
     let inputs = LinkInputs::Render(Box::default());
     let writes = |vertex: bool, fragment: Option<bool>| {
         let mut vs = iface(Stage::Vertex, vec![], vec![]);
@@ -2620,7 +2620,7 @@ fn the_graphics_state_states_whether_the_fragment_function_writes_memory() {
 #[test]
 fn the_graphics_state_masks_the_colors_the_fragment_function_writes() {
     use crate::pipeline::descriptor::ColorAttachmentDescriptor;
-    let p = profile("lavapipe");
+    let p = profile("lavapipe").expect("profile");
     let f4 = io_ty(IoNumeric::Float, 4);
     let mut r = RenderLinkInputs::new();
     for slot in r.color_attachments.iter_mut().take(4) {
@@ -2656,7 +2656,7 @@ fn the_graphics_state_masks_the_colors_the_fragment_function_writes() {
 #[test]
 fn packed_ten_bit_attachments_link_render_pipelines() {
     use crate::pipeline::descriptor::ColorAttachmentDescriptor;
-    let p = profile("lavapipe");
+    let p = profile("lavapipe").expect("profile");
     let va = artifact(iface(Stage::Vertex, vec![], vec![]), None);
     let mut fetch = iface(Stage::Fragment, vec![], vec![]);
     let field = PushField::FetchedColor {

@@ -27,7 +27,7 @@ pub(crate) fn committed_devices() -> Vec<(String, Device)> {
         .collect()
 }
 
-/// The `vk12-floor` description with its format table replaced by `formats`.
+/// The `runtime-floor` description with its format table replaced by `formats`.
 fn floor_with(formats: &[(vk::Format, vk::FormatFeatureFlags)]) -> DeviceDescription {
     let (_, mut desc) = committed_descriptions()
         .into_iter()
@@ -1919,7 +1919,7 @@ fn bgr10a2_storage_takes_the_rgb10a2_view_where_its_own_format_is_not_stored() {
 }
 
 /// The query list covers every candidate, every vertex format, and every neutral format the
-/// binder creates, and is sorted without duplicates. Every entry is exposed by a core version or
+/// consumer creates, and is sorted without duplicates. Every entry is exposed by a core version or
 /// a vocabulary extension; a device is asked only about the ones it exposes.
 #[test]
 fn queries_cover_candidates_and_neutrals() {

@@ -1525,7 +1525,7 @@ fn a_funnel_shift_by_a_constant_shifts_by_constants() {
 
 /// `float` and `half` fused multiply-adds (`air.fma`, `llvm.fma`, `llvm.fmuladd`) take the
 /// profile's route, inline: the device's `Fma` on every profile (moltenvk-m3, lavapipe,
-/// vk12-floor), noted `NativeFma`. A1 case 52343cc4's lane (`a = 1 +
+/// runtime-floor), noted `NativeFma`. A1 case 52343cc4's lane (`a = 1 +
 /// 2^-23`, `b = 1 - 2^-24`, `c = -RN(a * b)`), on one lane and on a vector's first, gives the
 /// product's rounding error, which an unfused `Fma` loses (the interpreter's `Fma` rounds once); a
 /// `half` triple whose `float` sum is a `half` midpoint gives the once-rounded `half` as the
@@ -1878,7 +1878,7 @@ fn dot_is_the_devices_op_dot_on_every_profile() {
 }
 
 /// `air.fast_fmod` on `float` is Metal's `fma(-trunc(x / y), y, x)` (MSL Table 8.2), of the
-/// device's quotient `OpFDiv(x, y)`, on the device's `Fma` (moltenvk-m3, lavapipe, vk12-floor),
+/// device's quotient `OpFDiv(x, y)`, on the device's `Fma` (moltenvk-m3, lavapipe, runtime-floor),
 /// inline, the entry the module's one function. A1 case dd3b3b99's `fmod(1e10, 3)` is Metal's `-512` (its fast quotient one ulp above
 /// the correctly rounded one); on the interpreter's correctly rounded quotient, `3333333248`, the
 /// fused expression gives `256`. The module notes `DeviceArithmetic` (the quotient's rounding).
@@ -1979,9 +1979,9 @@ fn an_ordered_not_equal_is_the_negated_unordered_equal() {
     }
 }
 
-/// Metal divides `float` under `arcp` as `x` times its fast reciprocal of `y` (a probe cases
-/// 9496749c and 3921d3e2, every flag set with `arcp`, every lane): the probe's lane 0, `0x42aa3a21
-/// / 0x44c80075`, is `0x3d59e381` under `arcp` (`x` times `1 / y` rounded). The module takes the
+/// Metal divides `float` under `arcp` as `x` times its fast reciprocal of `y` (cases 9496749c and
+/// 3921d3e2, every flag set with `arcp`, every lane): the probe's lane 0, `0x42aa3a21 /
+/// 0x44c80075`, is `0x3d59e381` under `arcp` (`x` times `1 / y` rounded). The module takes the
 /// device's `OpFDiv(x, y)` on every profile, with no `OpFmaKHR` and its note: here the
 /// interpreter's correctly rounded quotient, `0x3d59e382`, as without a flag
 /// ([`a_division_without_arcp_is_the_devices_quotient`]), and `6 / 3` is `2`.
@@ -2066,12 +2066,12 @@ fn every_profile() -> Vec<String> {
 
 /// Metal's fast division answers `0x7FC00000` for a NaN divisor of either sign, a NaN numerator,
 /// `0 / 0` and `inf / inf`; the module leaves that NaN to the device's `OpFDiv` on every profile
-/// (RADV answered `0xffc00000` for a negative NaN divisor, a probe cases 9496749c and 3921d3e2),
-/// selecting none, and records `PrecisionNote::NativeNanEncoding`. Its
-/// `f32` denormals are the device's on every committed profile. The operands are integer bits, so
-/// the division is the kernel's only float operation, and it records the device's arithmetic, its
-/// division and its denormals, and never `DeviceNanEncoding`. The interpreter answers a NaN, its
-/// bits the device's, and `6 / 3` exactly.
+/// (RADV answered `0xffc00000` for a negative NaN divisor, cases 9496749c and 3921d3e2), selecting
+/// none, and records `PrecisionNote::NativeNanEncoding`. Its `f32` denormals are the device's on
+/// every committed profile. The operands are integer bits, so the division is the kernel's only
+/// float operation, and it records the device's arithmetic, its division and its denormals, and
+/// never `DeviceNanEncoding`. The interpreter answers a NaN, its bits the device's, and `6 / 3`
+/// exactly.
 #[test]
 fn a_fast_division_leaves_its_nans_to_the_device() {
     let bits = |name: &str, b: u32| {

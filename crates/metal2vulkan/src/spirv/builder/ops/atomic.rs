@@ -62,7 +62,7 @@ impl FunctionBuilder<'_> {
     /// **The bound**. The walk is the instructions between the atomic and its pointer's definition,
     /// and each lowering builds that pointer (an access chain, a texel pointer, or a device place)
     /// a few instructions before its atomics. Measured over all 14,780 indexed rows on
-    /// `moltenvk-m3`, `vk12-floor`, and `lavapipe` (release, 232,436 checks), the walk is at most
+    /// `moltenvk-m3`, `lavapipe` and a Vulkan 1.2 minimum (release, 232,436 checks), the walk is at most
     /// 5 instructions and 1.11 on average, so a per-value place fact would save nothing; the
     /// public places tests pin it (`atomic_place_scan_steps`). A lowering that reuses one place
     /// across a long block should add that fact instead.

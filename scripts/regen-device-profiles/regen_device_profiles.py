@@ -11,13 +11,11 @@ Source kinds:
 
 * `gpuinfo`: a raw vulkan.gpuinfo.org report (`api/v2/getreport.php`), converted to the profiles
   schema with the pinned Vulkan-Headers `vk.xml` for member types, enum names, and flag bits.
-* `derived`: a floor built from a LunarG minimum-requirements profile (`vk12-floor` from the 1.2
-  one, `runtime-floor` from the 1.3 one), with features reduced to the unconditional
-  `VK_VERSION_1_0..1_N` requirements of `vk.xml`, plus the Vulkan 1.2 specification's Required
+* `derived`: `runtime-floor`, built from LunarG's Vulkan 1.3 minimum-requirements profile, with
+  features reduced to the unconditional `VK_VERSION_1_0..1_3` requirements of `vk.xml`, plus the Vulkan 1.2 specification's Required
   Format Support tables (`required_formats.py`) and the weakest permitted value of each property
   the product reads, and VK_LAYER_KHRONOS_profiles sets, that the base profile leaves without a
-  requirement (`UNREQUIRED_PROPERTIES`). `runtime-floor` adds the block `m2v_runtime_floor`
-  (`RUNTIME_FLOOR`): the device extensions, features and limits `metal2vulkan-runtime`'s floor
+  requirement (`UNREQUIRED_PROPERTIES`), and the block `m2v_runtime_floor` (`RUNTIME_FLOOR`): the device extensions, features and limits `metal2vulkan-runtime`'s floor
   requires (`crates/metal2vulkan-runtime/src/floor.rs`, which a runtime test holds it equal to).
 * `vulkaninfo`: a local `vulkaninfo --json` capture. The capture opens a device, so it is never
   taken by this script; pass it with `--capture NAME=PATH`. `vulkaninfo --json` never writes
@@ -48,10 +46,6 @@ import required_formats
 
 REPO = Path(__file__).resolve().parents[2]
 OUT_DIR = REPO / "crates" / "metal2vulkan-validation" / "profiles"
-# Where a source marked `below_floor` goes, under the output directory: a description
-# `Device::from_queries` refuses, apart from the committed profiles every test and census reads.
-# Its one reader is the translator's floor refusal test.
-BELOW_FLOOR_DIR = "below-floor"
 CACHE_DIR = REPO / ".cache" / "device-profiles"
 SCHEMA = "https://schema.khronos.org/vulkan/profiles-0.8-latest.json#"
 CONVERTER = "scripts/regen-device-profiles/regen_device_profiles.py"
@@ -68,7 +62,8 @@ PROFILES_TAG = RAW + "Vulkan-Profiles/vulkan-sdk-1.4.357.0/profiles/"
 MINIMUM_REQUIREMENTS = {
     "url": PROFILES_TAG + "LunarG/VP_LUNARG_minimum_requirements.json",
     "sha256": "0feaf3db72f398717f1de96d138896b6756934ef8d178d934147de0cd6691e72",
-    "profile": "VP_LUNARG_minimum_requirements_1_2",
+    "profile": "VP_LUNARG_minimum_requirements_1_3",
+    "minor": 3,
 }
 GPUINFO_REPORT = "https://vulkan.gpuinfo.org/api/v2/getreport.php?id={}"
 GPUINFO_DISPLAY = "https://vulkan.gpuinfo.org/displayreport.php?id={}"
@@ -93,8 +88,8 @@ UNREQUIRED_PROPERTIES = {
 # floor's queue family, timestamp bits and memory types have no profiles-schema form and are not
 # stated.
 RUNTIME_FLOOR_BLOCK = "m2v_runtime_floor"
-# The block a `complete_required` derived profile states the core features its version requires
-# and its base profile omits in.
+# The block `runtime-floor` states the core features Vulkan 1.3 requires and its base profile omits
+# in.
 REQUIRED_FEATURES_BLOCK = "m2v_required_features"
 RUNTIME_FLOOR = {
     "extensions": {
@@ -250,20 +245,10 @@ SAMPLE_COUNTS_MEMBER = "colorAttachmentSampleCounts"
 
 SOURCES = [
     {
-        "name": "vk12-floor",
-        "kind": "derived",
-        "label": "Vulkan 1.2 required features and minimum limits only",
-        "below_floor": True,
-    },
-    {
         "name": "runtime-floor",
         "kind": "derived",
         "label": ("the runtime's floor: Vulkan 1.3 required features and minimum limits, and "
                   "what metal2vulkan-runtime requires of every device"),
-        "base_profile": "VP_LUNARG_minimum_requirements_1_3",
-        "minor": 3,
-        "complete_required": True,
-        "runtime_floor": True,
     },
     {
         "name": "nvidia-rtx50-linux",
@@ -437,7 +422,7 @@ def fetch(url, pinned, offline):
     elif offline:
         raise SystemExit(f"offline and not cached: {url}")
     else:
-        request = urllib.request.Request(url, headers={"User-Agent": "metal2vulkan-profiles"})
+        request = urllib.request.Request(url, headers={"User-Agent": "curl"})
         with urllib.request.urlopen(request, timeout=120) as response:
             data = response.read()
     actual = sha256(data)
@@ -986,8 +971,7 @@ def required_format_blocks(capabilities, required, provenance, formats):
 
 def derive(registry, data, source, formats):
     doc = json.loads(data)
-    base_profile = source.get("base_profile", MINIMUM_REQUIREMENTS["profile"])
-    minor = source.get("minor", 2)
+    base_profile, minor = MINIMUM_REQUIREMENTS["profile"], MINIMUM_REQUIREMENTS["minor"]
     required_by = registry.required_through(minor)
     base = doc["profiles"][base_profile]
     names = referenced(base["capabilities"])
@@ -1024,7 +1008,7 @@ def derive(registry, data, source, formats):
         member for block in capabilities.values()
         for members in block.get("features", {}).values() for member in members})
     completed = {}
-    if missing and source.get("complete_required"):
+    if missing:
         # A required feature the base omits (VP_LUNARG_minimum_requirements_1_3 lists no
         # `privateData`): stated in a block of its own, at true, and named in the provenance.
         # vk.xml names a promoted feature by both its core and its extension structure: the core
@@ -1087,14 +1071,13 @@ def derive(registry, data, source, formats):
                            "the specification permits for each property the product reads, and "
                            "the profiles layer sets, that the base profile leaves without a "
                            "requirement")
-    if source.get("runtime_floor"):
-        capabilities[RUNTIME_FLOOR_BLOCK] = copy.deepcopy(RUNTIME_FLOOR)
-        required.append(RUNTIME_FLOOR_BLOCK)
-        provenance["rule"] += (f"; plus the {RUNTIME_FLOOR_BLOCK} block: the device extensions, "
-                               "features and limits metal2vulkan-runtime's floor requires "
-                               "(crates/metal2vulkan-runtime/src/floor.rs), each limit at the "
-                               "value the floor needs; its queue family, timestamp bits and "
-                               "memory types have no profiles-schema form")
+    capabilities[RUNTIME_FLOOR_BLOCK] = copy.deepcopy(RUNTIME_FLOOR)
+    required.append(RUNTIME_FLOOR_BLOCK)
+    provenance["rule"] += (f"; plus the {RUNTIME_FLOOR_BLOCK} block: the device extensions, "
+                           "features and limits metal2vulkan-runtime's floor requires "
+                           "(crates/metal2vulkan-runtime/src/floor.rs), each limit at the "
+                           "value the floor needs; its queue family, timestamp bits and "
+                           "memory types have no profiles-schema form")
     # A feature a block requires that fixes a property (FEATURE_EXACT_PROPERTIES) or conditions a
     # limit (FEATURE_LIMITS) states its value where a block states the value without the feature.
     required_true = {member for block in capabilities.values()
@@ -1354,12 +1337,6 @@ def withhold_host_identity(doc):
     return doc
 
 
-def target_of(out, source):
-    """Where `source`'s file goes under the output directory `out`."""
-    directory = out / BELOW_FLOOR_DIR if source.get("below_floor") else out
-    return directory / f"{source['name']}.json"
-
-
 def render(doc):
     return json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
 
@@ -1382,8 +1359,7 @@ def main():
     for source in SOURCES:
         if args.only and source["name"] not in args.only:
             continue
-        target = target_of(args.out, source)
-        target.parent.mkdir(parents=True, exist_ok=True)
+        target = args.out / f"{source['name']}.json"
         kind = source["kind"]
         recaptured = kind == "vulkaninfo" and source["name"] in captures
         if (kind in ("gpuinfo", "derived") or recaptured) and registry is None:

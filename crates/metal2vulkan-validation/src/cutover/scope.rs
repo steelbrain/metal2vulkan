@@ -197,7 +197,7 @@ mod tests {
         let structure = Capability::Feature(VkFeature::AccelerationStructure);
         let device_address = Capability::Feature(VkFeature::BufferDeviceAddress);
         let out_of_scope: Vec<Error> = vec![
-            // moltenvk-m3's device-capability refusal, and vk12-floor's with device addresses.
+            // moltenvk-m3's device-capability refusal, and a device's that has device addresses.
             Unsupported::needs_any_of(
                 Feature::RayTracing,
                 vec![vec![ray_query.clone(), structure.clone()]],

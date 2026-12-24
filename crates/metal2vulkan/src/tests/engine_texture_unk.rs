@@ -9,7 +9,7 @@
 //!   `engine_texture`'s cube test compiles `unk_read_depth_cube`.
 //!
 //! Previously each of these kernels was refused `UnknownIntrinsic`, so every test here fails
-//! without it. A profile that lacks a capability a kernel needs (a cube array on `vk12-floor`)
+//! without it. A profile that lacks a capability a kernel needs (a cube array on `runtime-floor`)
 //! refuses it with the typed device gap, which the tests accept and count.
 //!
 //! `llvm-as` assembles the fixtures; without it the tests skip visibly.
@@ -68,9 +68,9 @@ fn profiles() -> Vec<(String, DeviceProfile)> {
     out
 }
 
-/// The module of `entry` on `p`: every module also links and passes L3 (`G-val`). `None` when
-/// `p` needs a runtime input for it, or lacks a capability it needs (a typed device gap); any
-/// other refusal fails the test.
+/// The module of `entry` on `p`: every module also links and passes L3 . `None` when `p` needs a
+/// runtime input for it, or lacks a capability it needs (a typed device gap); any other refusal
+/// fails the test.
 fn module(bc: &[u8], entry: &str, stem: &str, p: &DeviceProfile) -> Option<(Plan, TypedModule)> {
     match typed_module(bc, entry, p) {
         Ok(m) => {
