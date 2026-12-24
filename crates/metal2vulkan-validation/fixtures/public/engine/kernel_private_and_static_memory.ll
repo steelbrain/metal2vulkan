@@ -5,7 +5,7 @@ target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f3
 target triple = "air64_v28-apple-macosx26.0.0"
 
 @_ZZ8static_5PU9MTLdevicejjE1a = internal unnamed_addr addrspace(3) global [5 x i32] undef, align 4
-@_ZZ10static_257PU9MTLdevicejjE1a = internal unnamed_addr addrspace(3) global [256 x i32] undef, align 4
+@_ZZ10static_257PU9MTLdevicejjE1a = internal unnamed_addr addrspace(3) global [257 x i32] undef, align 4
 
 ; Function Attrs: mustprogress nofree nosync nounwind memory(argmem: write)
 define void @private_past_the_floor(ptr addrspace(1) noundef writeonly captures(none) "air-buffer-no-alias" %0, i32 noundef %1) local_unnamed_addr #0 {
@@ -70,18 +70,21 @@ define void @static_5(ptr addrspace(1) noundef writeonly captures(none) "air-buf
 ; Function Attrs: convergent mustprogress nounwind willreturn
 define void @static_257(ptr addrspace(1) noundef writeonly captures(none) "air-buffer-no-alias" %0, i32 noundef %1) local_unnamed_addr #1 {
   %3 = add i32 %1, 100
-  %4 = zext i32 %1 to i64
-  %5 = getelementptr inbounds [256 x i32], ptr addrspace(3) @_ZZ10static_257PU9MTLdevicejjE1a, i64 0, i64 %4
-  store i32 %3, ptr addrspace(3) %5, align 4, !tbaa !24
+  %4 = mul i32 %1, 50
+  %5 = urem i32 %4, 257
+  %6 = zext i32 %5 to i64
+  %7 = getelementptr inbounds [257 x i32], ptr addrspace(3) @_ZZ10static_257PU9MTLdevicejjE1a, i64 0, i64 %6
+  store i32 %3, ptr addrspace(3) %7, align 4, !tbaa !24
   tail call void @air.wg.barrier(i32 2, i32 1) #5
-  %6 = add i32 %1, 1
-  %7 = urem i32 %6, 5
-  %8 = zext i32 %7 to i64
-  %9 = getelementptr inbounds [256 x i32], ptr addrspace(3) @_ZZ10static_257PU9MTLdevicejjE1a, i64 0, i64 %8
-  %10 = load i32, ptr addrspace(3) %9, align 4, !tbaa !24
-  %11 = add i32 %10, 7000
-  %12 = getelementptr inbounds i32, ptr addrspace(1) %0, i64 %4
-  store i32 %11, ptr addrspace(1) %12, align 4, !tbaa !24, !alias.scope !37
+  %8 = add i32 %1, 1
+  %9 = urem i32 %8, 5
+  %10 = mul nuw nsw i32 %9, 50
+  %11 = zext i32 %10 to i64
+  %12 = getelementptr inbounds [257 x i32], ptr addrspace(3) @_ZZ10static_257PU9MTLdevicejjE1a, i64 0, i64 %11
+  %13 = load i32, ptr addrspace(3) %12, align 4, !tbaa !24
+  %14 = zext i32 %1 to i64
+  %15 = getelementptr inbounds i32, ptr addrspace(1) %0, i64 %14
+  store i32 %13, ptr addrspace(1) %15, align 4, !tbaa !24, !alias.scope !37
   ret void
 }
 
