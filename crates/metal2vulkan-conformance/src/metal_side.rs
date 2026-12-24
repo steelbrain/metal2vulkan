@@ -2834,16 +2834,29 @@ impl Side for MetalSide {
                 .device
                 .newSharedEvent()
                 .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))?;
-            let gate = self
+            let both_ran = self
                 .device
                 .newSharedEvent()
                 .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))?;
             let long = self.probe_buffer(RUNNING_BYTES, MTLResourceOptions::StorageModePrivate)?;
+            let first = command_buffer_of(&queue)?;
+            fill_range(&first, &scratch, 0..FILL, 3)?;
+            let (at_work, holding) = mpsc::channel();
+            let (go, gone) = mpsc::channel::<()>();
+            let ahead_of_both = block2::RcBlock::new(
+                move |_: std::ptr::NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
+                    let _ = at_work.send(());
+                    let _ = gone.recv_timeout(COMPLETION);
+                },
+            );
+            // SAFETY: the block lives in `ahead_of_both` until the command buffers behind its own
+            // have completed.
+            unsafe { first.addCompletedHandler(block2::RcBlock::as_ptr(&ahead_of_both)) };
             let earlier = command_buffer_of(&queue)?;
-            earlier.encodeWaitForEvent_value(ProtocolObject::from_ref(&*gate), 1);
             fill_range(&earlier, &scratch, 0..FILL, 1)?;
             let later = command_buffer_of(&queue)?;
             fill_range(&later, &scratch, 0..FILL, 2)?;
+            later.encodeSignalEvent_value(ProtocolObject::from_ref(&*both_ran), 1);
             let (entered, entering) = mpsc::channel();
             let (release, released) = mpsc::channel::<()>();
             let held = block2::RcBlock::new(
@@ -2859,9 +2872,12 @@ impl Side for MetalSide {
             // SAFETY: the block lives in `held` until the probe has seen the command buffer
             // complete and the handler leave.
             unsafe { later.addCompletedHandler(block2::RcBlock::as_ptr(&held)) };
+            first.commit();
+            let _ = holding.recv_timeout(COMPLETION);
             earlier.commit();
             later.commit();
-            gate.setSignaledValue(1);
+            both_ran.waitUntilSignaledValue_timeoutMS(1, COMPLETION.as_millis() as u64);
+            let _ = go.send(());
             let inside_the_handler =
                 (entering.recv_timeout(COMPLETION)).map_or(Status::NeverSettled, Status::read);
             let (answered, answer) = mpsc::channel();
@@ -2878,7 +2894,9 @@ impl Side for MetalSide {
             }
             signalling.encodeSignalEvent_value(ProtocolObject::from_ref(&*event), 1);
             signalling.commit();
-            let event_wait = event.waitUntilSignaledValue_timeoutMS(1, BOUND.as_millis() as u64);
+            let asked = std::time::Instant::now();
+            let event_wait = event.waitUntilSignaledValue_timeoutMS(1, BOUND.as_millis() as u64)
+                && asked.elapsed() < BOUND / 2;
             let _ = release.send(());
             waited(&later);
             waited(&signalling);

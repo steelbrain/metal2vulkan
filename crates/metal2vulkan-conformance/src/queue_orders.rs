@@ -61,14 +61,15 @@ impl EnqueueOrder {
 }
 
 /// What answered within [`BOUND`] while the completed handler of a queue's second command buffer
-/// ran, held inside itself until every answer was read. The first waits for a shared event the host
-/// raises once both are committed, so the two complete one right behind the other.
+/// ran, held inside itself until every answer was read. Both run while the completed handler of a
+/// command buffer ahead of them is held, so an implementation finds the two complete together.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DuringAHandler {
     /// `waitUntilCompleted` of the queue's first command buffer.
     pub earlier_wait: bool,
     /// `waitUntilSignaledValue:timeoutMS:` of a value that a command buffer committed meanwhile, of
-    /// another queue, signals behind [`FILLS_AHEAD`] long fills.
+    /// another queue, signals behind [`FILLS_AHEAD`] long fills: whether it answered true in less
+    /// than half of [`BOUND`], since one that slept to its bound also finds the value there.
     pub event_wait: bool,
     /// The second command buffer's status, read inside its handler.
     pub inside_the_handler: Status,

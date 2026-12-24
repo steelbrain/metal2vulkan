@@ -10,6 +10,7 @@ use crate::queue_orders::{
 };
 use metal2vulkan_runtime as rt;
 use std::sync::mpsc;
+use std::time::Instant;
 
 /// Which of the command buffer's four times are above 0.
 fn told(command_buffer: &rt::CommandBuffer) -> Told {
@@ -56,13 +57,22 @@ impl RtSide<'_> {
         let (queue, other) = (self.own_queue()?, self.own_queue()?);
         let scratch = self.scratch(rt::MemoryClass::Private, FILL)?;
         let event = self.on.device.new_shared_event().map_err(of_rt)?;
-        let gate = self.on.device.new_shared_event().map_err(of_rt)?;
+        let both_ran = self.on.device.new_shared_event().map_err(of_rt)?;
         let long = self.scratch(rt::MemoryClass::Private, RUNNING_BYTES)?;
+        let first = queue.command_buffer().map_err(of_rt)?;
+        fill(&first, &scratch, 0..FILL, 3)?;
+        let (held, holding) = mpsc::channel();
+        let (go, gone) = mpsc::channel::<()>();
+        (first.add_completed_handler(move |_: &rt::CommandBuffer| {
+            let _ = held.send(());
+            let _ = gone.recv_timeout(COMPLETION);
+        }))
+        .map_err(of_rt)?;
         let earlier = queue.command_buffer().map_err(of_rt)?;
-        (earlier.encode_wait_for_event(gate.as_event(), 1)).map_err(of_rt)?;
         fill(&earlier, &scratch, 0..FILL, 1)?;
         let later = queue.command_buffer().map_err(of_rt)?;
         fill(&later, &scratch, 0..FILL, 2)?;
+        (later.encode_signal_event(both_ran.as_event(), 1)).map_err(of_rt)?;
         let (entered, entering) = mpsc::channel();
         let (release, released) = mpsc::channel::<()>();
         (later.add_completed_handler(move |own: &rt::CommandBuffer| {
@@ -70,10 +80,12 @@ impl RtSide<'_> {
             let _ = released.recv_timeout(COMPLETION);
         }))
         .map_err(of_rt)?;
-        let raise = Raise(&gate);
+        first.commit().map_err(of_rt)?;
+        let _ = holding.recv_timeout(COMPLETION);
         earlier.commit().map_err(of_rt)?;
         later.commit().map_err(of_rt)?;
-        drop(raise);
+        let _ = both_ran.wait_until_signaled_value(1, COMPLETION);
+        let _ = go.send(());
         let inside_the_handler =
             (entering.recv_timeout(COMPLETION)).unwrap_or(Status::NeverSettled);
         let earlier_wait = waited_for(&earlier, BOUND).is_some();
@@ -83,7 +95,9 @@ impl RtSide<'_> {
         }
         (signalling.encode_signal_event(event.as_event(), 1)).map_err(of_rt)?;
         signalling.commit().map_err(of_rt)?;
-        let event_wait = (event.wait_until_signaled_value(1, BOUND)).map_err(of_rt)?;
+        let asked = Instant::now();
+        let event_wait = (event.wait_until_signaled_value(1, BOUND)).map_err(of_rt)?
+            && asked.elapsed() < BOUND / 2;
         let _ = release.send(());
         settled(&later, COMPLETION);
         Ok(DuringAHandler {
