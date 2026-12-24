@@ -1,5 +1,4 @@
 use crate::check::cfg_fact::has_cfg_cycle;
-use crate::hash::sha256_bytes;
 use crate::requirement::{Executor, Limit, ToolingRequirement, UnobservedEffect};
 use crate::source::SourceRow;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
@@ -14,7 +13,7 @@ use std::path::Path;
 /// bumps it says what changed; this comment keeps no history.
 macro_rules! analyzer_version {
     () => {
-        "structural-triage-v96"
+        "structural-triage-v97"
     };
 }
 
@@ -34,31 +33,12 @@ pub const ANALYZER_ABI: &str = concat!(
     env!("METAL2VULKAN_CLASSIFIER_FINGERPRINT")
 );
 
-const RESOURCE_KINDS: [&str; 13] = [
-    "air.buffer",
-    "air.texture",
-    "air.sampler",
-    "air.imageblock",
-    "air.visible_function_table",
-    "air.intersection_function_table",
-    "air.acceleration_structure",
-    "air.command_buffer",
-    "air.threadgroup_position_in_grid",
-    "air.thread_position_in_grid",
-    "air.thread_position_in_threadgroup",
-    "air.vertex_input",
-    "air.render_target",
-];
-
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StructuralTriage {
-    pub signature: String,
     pub has_cfg_cycle: bool,
     pub air_calls: BTreeMap<String, usize>,
     pub unrecognized_air_intrinsics: BTreeMap<String, usize>,
-    pub resource_markers: BTreeMap<String, usize>,
-    pub uses_device_addresses: bool,
     pub uses_indirect_commands: bool,
     /// The entry is a fragment function with an explicit imageblock (the reflection's
     /// `fragment_imageblock`: `air.imageblock_data` views of a master layout). Descriptive, like
@@ -137,9 +117,9 @@ pub struct StructuralTriage {
     /// Descriptive, like `uses_indirect_commands`: kept apart from `tooling_requirements`, and
     /// left out of symbol coverage so no report counts these calls as verified.
     pub unobserved_calls: BTreeMap<String, UnobservedEffect>,
-    /// Why the entry's declared interface could not be read ([`reflect`]), whose requirement is
-    /// [`ToolingRequirement::UnreadInterface`]; `None` for an entry that reflects. The facts above
-    /// that come from the interface are then absent, not answered.
+    /// Why the entry's declared interface could not be read (no function constants are given, so an
+    /// entry that needs one is among them); `None` for an entry that reflects. The facts above that
+    /// come from the interface are then absent, not answered.
     #[serde(default)]
     pub unread_interface: Option<String>,
     pub tooling_requirements: Vec<ToolingRequirement>,
@@ -594,61 +574,6 @@ pub fn write_cached<'a>(
         .map_err(|error| format!("commit triage cache update: {error}"))
 }
 
-/// Recompute product-owned AIR disposition from cached exact call inventories.
-///
-/// This is the fast path for a lowering/recognition contract change: the structural analyzer has
-/// already paid to parse every source and retained `air_calls` by exact ABI symbol. Reopening AIR
-/// shards would make the index pointless. Keyset batches keep memory bounded independently of
-/// corpus size and avoid holding a SQLite read cursor while committing each update batch.
-pub fn reclassify_cached_air_intrinsics(index: &Path) -> Result<usize, String> {
-    const BATCH: usize = 1024;
-    let mut after = String::new();
-    let mut updated = 0usize;
-    loop {
-        let rows = {
-            let connection = Connection::open(index)
-                .map_err(|error| format!("open index {}: {error}", index.display()))?;
-            ensure_cache_table(&connection)?;
-            let mut statement = connection
-                .prepare(
-                    "SELECT air_sha256, result_json FROM triage_analysis \
-                     WHERE analyzer_abi=?1 AND air_sha256>?2 \
-                     ORDER BY air_sha256 LIMIT ?3",
-                )
-                .map_err(|error| format!("prepare cached AIR reclassification: {error}"))?;
-            let batch = statement
-                .query_map(params![ANALYZER_ABI, after, BATCH as i64], |row| {
-                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-                })
-                .map_err(|error| format!("query cached AIR reclassification: {error}"))?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|error| format!("read cached AIR reclassification: {error}"))?;
-            batch
-        };
-        if rows.is_empty() {
-            break;
-        }
-        after = rows.last().expect("nonempty batch").0.clone();
-        let mut classified = Vec::with_capacity(rows.len());
-        for (hash, json) in rows {
-            let mut result: StructuralTriage = serde_json::from_str(&json)
-                .map_err(|error| format!("decode cached triage row {hash}: {error}"))?;
-            result.unrecognized_air_intrinsics =
-                crate::executor_contract::unrecognized_air_intrinsics(&result.air_calls);
-            result.unobserved_calls = crate::executor_contract::unobserved_calls(&result.air_calls);
-            classified.push((hash, result));
-        }
-        write_cached(
-            index,
-            classified
-                .iter()
-                .map(|(hash, result)| (hash.as_str(), result)),
-        )?;
-        updated += classified.len();
-    }
-    Ok(updated)
-}
-
 fn ensure_cache_table(connection: &Connection) -> Result<(), String> {
     connection
         .execute_batch(
@@ -712,7 +637,7 @@ pub fn entry_row(source: &SourceRow) -> Result<Cow<'_, SourceRow>, String> {
 
 /// The facts of `source`'s entry ([`entry_row`]).
 pub fn classify(source: &SourceRow) -> Result<StructuralTriage, String> {
-    Ok(classify_inner(&*entry_row(source)?, true))
+    Ok(classify_inner(&*entry_row(source)?))
 }
 
 /// The plain buffers' handles of `source`'s entry ([`entry_row`]), as classification reads them for
@@ -741,21 +666,9 @@ pub fn layoutless_untraced_steps(
         .unwrap_or_default())
 }
 
-/// Classify corpus-wide support requirements without deriving the expensive per-call structural
-/// signature. The blocker and tooling results are identical to [`classify`].
-pub fn classify_summary(source: &SourceRow) -> Result<StructuralTriage, String> {
-    Ok(classify_inner(&*entry_row(source)?, false))
-}
-
-fn classify_inner(source: &SourceRow, include_signature: bool) -> StructuralTriage {
+fn classify_inner(source: &SourceRow) -> StructuralTriage {
     let cycle = has_cfg_cycle(&source.air_ll);
     let calls = crate::executor_contract::air_call_counts(&source.air_ll);
-    let resource_markers = resource_marker_counts(&source.air_ll);
-    let signature = if include_signature {
-        structural_signature(source, cycle, &calls, &resource_markers)
-    } else {
-        String::new()
-    };
     let unrecognized_air_intrinsics = crate::executor_contract::unrecognized_air_intrinsics(&calls);
     let (reflection, unread_interface) = match reflect(source) {
         Ok(reflection) => (Some(reflection), None),
@@ -796,14 +709,11 @@ fn classify_inner(source: &SourceRow, include_signature: bool) -> StructuralTria
         crate::executor_contract::uses_indirect_commands(&source.air_ll, &calls);
     let unobserved_calls = crate::executor_contract::unobserved_calls(&calls);
     let mut result = StructuralTriage {
-        signature,
         has_cfg_cycle: cycle,
         air_calls: calls,
         uses_indirect_commands,
         unobserved_calls,
         unrecognized_air_intrinsics,
-        resource_markers,
-        uses_device_addresses: source.air_ll.contains("inttoptr"),
         fragment_imageblock,
         pipeline_state_members,
         tile_function,
@@ -868,14 +778,19 @@ fn tooling_requirements(
     let mut requirements = crate::executor_contract::unsupported_air_requirements(calls)
         .into_iter()
         .collect::<Vec<_>>();
+    // A mesh render pipeline's draw, from the entry's reflected structure with no partner named
+    // (a row names none). An object or mesh row whose interface does not reflect has no stage a
+    // case could be checked against, so every stage it needs is one nothing supplies.
     match reflection {
-        // A mesh render pipeline's draw, from the entry's reflected structure with no partner
-        // named (a row names none).
         Some((_, reflection)) => requirements.extend(
             crate::executor_contract::mesh::mesh_requirements(&source.air_ll, reflection, None),
         ),
-        // Nothing below that asks the interface can answer, and the checker takes no case of it.
-        None => requirements.push(ToolingRequirement::UnreadInterface),
+        None if crate::case::Stage::from_metadata_label(&source.stage)
+            .is_some_and(crate::case::Stage::is_mesh_pipeline_stage) =>
+        {
+            requirements.push(ToolingRequirement::MeshCompanion)
+        }
+        None => {}
     }
     // Outside the inspection gate: a module that only encodes commands is not resolved because the
     // product could not reflect it.
@@ -914,47 +829,6 @@ fn pipeline_state_fields(
             )
         )
     })
-}
-
-fn structural_signature(
-    source: &SourceRow,
-    cycle: bool,
-    calls: &BTreeMap<String, usize>,
-    resource_markers: &BTreeMap<String, usize>,
-) -> String {
-    let accesses = ["air.read", "air.write", "air.read_write", "air.sample"];
-    let mut features = vec![
-        format!("stage={}", source.stage),
-        format!("cycle={cycle}"),
-        format!(
-            "defines={}",
-            source
-                .air_ll
-                .lines()
-                .filter(|line| line.trim_start().starts_with("define "))
-                .count()
-        ),
-    ];
-    for (kind, count) in resource_markers {
-        features.push(format!("{kind}={count}"));
-    }
-    for access in accesses {
-        features.push(format!(
-            "{access}={}",
-            source.air_ll.matches(access).count()
-        ));
-    }
-    for (call, count) in calls {
-        features.push(format!("call:{call}={count}"));
-    }
-    sha256_bytes(features.join("\n").as_bytes())
-}
-
-fn resource_marker_counts(ll: &str) -> BTreeMap<String, usize> {
-    RESOURCE_KINDS
-        .into_iter()
-        .map(|kind| (kind.to_string(), ll.matches(kind).count()))
-        .collect()
 }
 
 /// Where one source's coordinate-mapping calls read their rasterization-rate maps,
@@ -1083,7 +957,7 @@ mod tests {
         renamed.air_ll = renamed.air_ll.replace("@first", "@renamed");
         let first = classify(&first).unwrap();
         let renamed = classify(&renamed).unwrap();
-        assert_eq!(first.signature, renamed.signature);
+        assert_eq!(first, renamed);
         assert!(first.tooling_requirements.is_empty());
     }
 
@@ -1100,14 +974,20 @@ mod tests {
         assert!(result.tooling_requirements.is_empty());
     }
 
-    /// An entry whose interface does not read is no resolved row: it carries its own requirement,
-    /// which keeps the census open, and the summary names why.
+    /// An entry whose interface does not read is named with its error in the summary. Its row stays
+    /// unresolved where a case needs a stage only the interface tells: a mesh pipeline's.
     #[test]
-    fn a_row_whose_interface_does_not_read_is_unresolved_with_its_error() {
+    fn a_row_whose_interface_does_not_read_is_named_with_its_error() {
         let read = classify(&source("define void @main() { ret void }")).unwrap();
         assert_eq!(read.tooling_requirements, []);
         assert_eq!(read.unread_interface, None);
-        for stage in ["Kernel", "Vertex", "Object", "Mesh"] {
+        let mesh = &[ToolingRequirement::MeshCompanion][..];
+        for (stage, required) in [
+            ("Kernel", &[][..]),
+            ("Vertex", &[][..]),
+            ("Object", mesh),
+            ("Mesh", mesh),
+        ] {
             // Its text declares no entry `main`.
             let unread = classify(&SourceRow {
                 stage: stage.into(),
@@ -1115,11 +995,7 @@ mod tests {
                 ..source("define void @main() { ret void }")
             })
             .unwrap();
-            assert_eq!(
-                unread.tooling_requirements,
-                [ToolingRequirement::UnreadInterface],
-                "{stage}"
-            );
+            assert_eq!(unread.tooling_requirements, required, "{stage}");
             let error = unread
                 .unread_interface
                 .clone()
@@ -1135,7 +1011,7 @@ mod tests {
                 .unwrap();
             write_cached(&index, [("read", &read), ("unread", &unread)]).unwrap();
             let summary = authoring_capability_summary(&index).unwrap();
-            assert_eq!(summary.unresolved_sources, 1, "{stage}");
+            assert_eq!(summary.unresolved_sources, required.len(), "{stage}");
             assert_eq!(summary.unread_interfaces, BTreeMap::from([(error, 1)]));
         }
     }
@@ -1183,7 +1059,11 @@ entry:
 !4 = !{i32 1, !"air.primitive_acceleration_structure", !"air.location_index", i32 5, i32 1, !"air.read"}
 "#,
         );
-        assert!(classify(&row).unwrap().tooling_requirements.is_empty());
+        // The runtime's limit, which closes the row.
+        assert_eq!(
+            classify(&row).unwrap().tooling_requirements,
+            [ToolingRequirement::KernelAccelerationStructure]
+        );
     }
 
     #[test]
@@ -1265,8 +1145,8 @@ entry:
             tile.tooling_requirements,
             [ToolingRequirement::KernelImageblock]
         );
-        // A row that maps coordinates through rate maps a pointer array holds: described, and no
-        // requirement selects it.
+        // A row that maps coordinates through rate maps a pointer array holds: described, and the
+        // runtime's limit alone selects it.
         let mut rate_map_row = source(include_str!(
             "../fixtures/public/kernel_rate_map_pointer_array.ll"
         ));
@@ -1274,7 +1154,10 @@ entry:
         let rate_map = classify(&rate_map_row).unwrap();
         assert!(rate_map.rasterization_rate_map);
         assert!(!tile.rasterization_rate_map);
-        assert!(rate_map.tooling_requirements.is_empty());
+        assert_eq!(
+            rate_map.tooling_requirements,
+            [ToolingRequirement::RasterizationRateMap]
+        );
         // A row that reads a sample-rate feature: described, and no requirement selects it.
         let mut sample_rate_row = source(include_str!("../fixtures/public/engine/sample_rate.ll"));
         sample_rate_row.stage = "Fragment".into();
@@ -1885,21 +1768,24 @@ entry:
         let supported = source(
             "define void @main() { %v = call <2 x half> @air.load.implicit_imageblock.v2f16(i32 0, <2 x i16> zeroinitializer, i32 0, i16 0) ret void }\ndeclare <2 x half> @air.load.implicit_imageblock.v2f16(i32, <2 x i16>, i32, i16)",
         );
-        assert!(classify(&supported)
-            .unwrap()
-            .tooling_requirements
-            .is_empty());
+        // The requirements that keep a row open; the runtime's own limit does not.
+        let gaps = |row: &SourceRow| {
+            let mut requirements = classify(row).unwrap().tooling_requirements;
+            requirements.retain(|requirement| requirement.blocks_closure());
+            requirements
+        };
+        assert_eq!(gaps(&supported), []);
         // A `float2` color's plane is `RG32Float`, which a case authors.
         let float2 = source(
             "define void @main() { %v = call <2 x float> @air.load.implicit_imageblock.v2f32(i32 0, <2 x i16> zeroinitializer, i32 0, i16 0) ret void }\ndeclare <2 x float> @air.load.implicit_imageblock.v2f32(i32, <2 x i16>, i32, i16)",
         );
-        assert!(classify(&float2).unwrap().tooling_requirements.is_empty());
+        assert_eq!(gaps(&float2), []);
 
         let unknown = source(
             "define void @main() { %v = call <3 x half> @air.load.implicit_imageblock.v3f16(i32 0, <2 x i16> zeroinitializer, i32 0, i16 0) ret void }\ndeclare <3 x half> @air.load.implicit_imageblock.v3f16(i32, <2 x i16>, i32, i16)",
         );
         assert_eq!(
-            classify(&unknown).unwrap().tooling_requirements,
+            gaps(&unknown),
             [ToolingRequirement::ImplicitImageblockLiteral]
         );
     }
@@ -1927,7 +1813,10 @@ entry:
              !1 = !{}",
         );
         let triage = classify(&tile).unwrap();
-        assert!(triage.tooling_requirements.is_empty());
+        assert_eq!(
+            triage.tooling_requirements,
+            [ToolingRequirement::KernelImageblock]
+        );
         assert!(triage.unrecognized_air_intrinsics.is_empty());
         assert!(triage.tile_function);
     }
@@ -2029,6 +1918,11 @@ entry:
                 "src/case/sparse.rs",
                 "the authored sparse-texture schema and its checks; classification reads no case \
                  literal",
+            ),
+            (
+                "src/case/metal_values.rs",
+                "the Metal values of the authored names, which the executors take; classification \
+                 reads no case literal",
             ),
             (
                 "src/case/mips.rs",
@@ -2199,31 +2093,6 @@ entry:
             )
             .unwrap();
         assert!(read_cached(&index, &hashes).unwrap().is_empty());
-    }
-
-    #[test]
-    fn cached_air_inventory_reclassifies_without_source_rows() {
-        let scratch = ScratchDir::new("triage-cache-air-reclassify").unwrap();
-        let index = scratch.path().join("index.sqlite");
-        let connection = Connection::open(&index).unwrap();
-        connection
-            .execute_batch(
-                "CREATE TABLE sources (air_sha256 TEXT PRIMARY KEY, stage TEXT NOT NULL);\n\
-                 INSERT INTO sources VALUES ('air', 'Kernel');",
-            )
-            .unwrap();
-        drop(connection);
-        let symbol =
-            "air.simdgroup_matrix_16x16x16_multiply_accumulate.f.f.v8f32.v8f16.v8f16.v8f32";
-        let mut stale = classify(&source("define void @main() { ret void }")).unwrap();
-        stale.air_calls.insert(symbol.into(), 3);
-        stale.unrecognized_air_intrinsics.insert(symbol.into(), 3);
-        write_cached(&index, [("air", &stale)]).unwrap();
-
-        assert_eq!(reclassify_cached_air_intrinsics(&index).unwrap(), 1);
-        let current = read_cached(&index, &["air".into()]).unwrap();
-        assert!(current["air"].unrecognized_air_intrinsics.is_empty());
-        assert_eq!(current["air"].air_calls[symbol], 3);
     }
 
     #[test]
@@ -2616,15 +2485,15 @@ entry:
     /// The facts of the whole module text, as a row of the module was once charged: what each
     /// entry's facts must not be.
     fn module_wide(row: &SourceRow) -> StructuralTriage {
-        classify_inner(row, false)
+        classify_inner(row)
     }
 
-    /// The measured misattributions come out per entry. `sampling_completion`'s pixel samplers are
+    /// What a module's entries hold comes out per entry. `sampling_completion`'s pixel samplers are
     /// `sample_pixel_zero`'s and `sample_pixel_nearest`'s, not every entry's:
     /// `sample_mixed_samplers` (one repeat-linear sampler) has none. The cycles of `fragment_rog`
     /// and `fragment_discard_msl22` are `rog_loop`'s and `discard_loop`'s alone.
     #[test]
-    fn the_d119_4_misattributions_are_charged_to_the_entries_that_reach_them() {
+    fn what_several_entries_hold_is_charged_to_the_entries_that_reach_them() {
         let module = "engine/sampling_completion.ll";
         let pixel_samplers = |row: &SourceRow| {
             let (_, interface) = reflect(&entry_row(row).unwrap()).unwrap();
@@ -2674,7 +2543,8 @@ entry:
             ..source(module)
         };
         let calls = |facts: &StructuralTriage| facts.air_calls.keys().cloned().collect::<Vec<_>>();
-        let marker = |facts: &StructuralTriage, kind: &str| facts.resource_markers[kind];
+        let marker =
+            |entry: &str, kind: &str| entry_row(&row(entry)).unwrap().air_ll.matches(kind).count();
         let whole = module_wide(&row("a"));
         assert!(whole.has_cfg_cycle);
         let (a, b, c) = (
@@ -2700,19 +2570,17 @@ entry:
             ["air.a_only", "air.init_call"]
         );
         assert_eq!(
-            (marker(&a, "air.buffer"), marker(&a, "air.texture")),
+            (marker("a", "air.buffer"), marker("a", "air.texture")),
             (1, 0)
         );
         assert_eq!(
-            (marker(&b, "air.buffer"), marker(&b, "air.texture")),
+            (marker("b", "air.buffer"), marker("b", "air.texture")),
             (0, 1)
         );
         assert_eq!(
-            (marker(&c, "air.buffer"), marker(&c, "air.render_target")),
+            (marker("c", "air.buffer"), marker("c", "air.render_target")),
             (0, 1)
         );
-        assert_eq!(marker(&whole, "air.buffer"), 1);
-        assert_eq!(marker(&whole, "air.texture"), 1);
     }
 
     /// The product reflects each entry's projection as it reflects the entry in its module, but

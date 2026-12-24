@@ -82,6 +82,7 @@ use crate::air::reflect::{ArgumentBufferResourceKind, ShaderInterface};
 use self::layout::pointer_type;
 use self::value::{value, value_text, Value};
 use super::{instruction, split_top_level, ssa_names};
+use crate::air::text::{global_name, parenthesized};
 use crate::requirement::ToolingRequirement;
 
 mod layout;
@@ -1719,19 +1720,6 @@ fn gep_source_type(operand: &str) -> &str {
     }
 }
 
-/// The global name at the start of `text` (after its `@`), quoted or not, and the text after it.
-fn global_name(text: &str) -> Option<(&str, &str)> {
-    let text = text.strip_prefix('@')?;
-    if let Some(quoted) = text.strip_prefix('"') {
-        let end = quoted.find('"')?;
-        return Some((&quoted[..end], &quoted[end + 1..]));
-    }
-    let end = text
-        .find(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '$' | '-')))
-        .unwrap_or(text.len());
-    Some((&text[..end], &text[end..]))
-}
-
 /// How many times the module text names each global.
 fn global_references(source_ll: &str) -> HashMap<&str, usize> {
     let mut references = HashMap::new();
@@ -1741,29 +1729,6 @@ fn global_references(source_ll: &str) -> HashMap<&str, usize> {
         }
     }
     references
-}
-
-/// The text inside the parenthesized list that `text` starts with, and the text after it. A
-/// parenthesis inside a quoted name or string is the name's (the text escapes no `"` inside one).
-fn parenthesized(text: &str) -> Option<(&str, &str)> {
-    let inner = text.strip_prefix('(')?;
-    let mut depth = 1usize;
-    let mut quoted = false;
-    for (index, ch) in inner.char_indices() {
-        match ch {
-            '"' => quoted = !quoted,
-            _ if quoted => {}
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some((&inner[..index], &inner[index + 1..]));
-                }
-            }
-            _ => {}
-        }
-    }
-    None
 }
 
 /// The call an instruction's text makes: its callee (the first global named right before a

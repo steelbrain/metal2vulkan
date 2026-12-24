@@ -61,6 +61,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::{instruction, split_top_level, ssa_names};
 use crate::air::reflect::{ResourceKind, ShaderInterface};
+use crate::air::text::{global_name, parenthesized};
 use crate::requirement::ToolingRequirement;
 
 /// The most definitions one backward trace visits before its value may be anything.
@@ -1332,46 +1333,11 @@ fn call(text: &str) -> Option<(Callee<'_>, Vec<&str>)> {
     None
 }
 
-/// The global name at the start of `text` (without its `@` and quotes) and the text after it.
-fn global_name(text: &str) -> Option<(&str, &str)> {
-    let text = text.strip_prefix('@')?;
-    if let Some(quoted) = text.strip_prefix('"') {
-        let end = quoted.find('"')?;
-        return Some((&quoted[..end], &quoted[end + 1..]));
-    }
-    let end = text
-        .find(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '$' | '-')))
-        .unwrap_or(text.len());
-    Some((&text[..end], &text[end..]))
-}
-
 /// Whether the typed pointer operand `operand` points into thread memory: address space 0, which
 /// LLVM's text spells `ptr` with no address space or `ptr addrspace(0)`.
 fn thread_pointer(operand: &str) -> bool {
     operand.starts_with("ptr addrspace(0)")
         || (operand.starts_with("ptr ") && !operand.starts_with("ptr addrspace("))
-}
-
-/// The text inside the parenthesized list that `text` starts with, and the text after it.
-fn parenthesized(text: &str) -> Option<(&str, &str)> {
-    let inner = text.strip_prefix('(')?;
-    let mut depth = 1usize;
-    let mut quoted = false;
-    for (index, ch) in inner.char_indices() {
-        match ch {
-            '"' => quoted = !quoted,
-            _ if quoted => {}
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some((&inner[..index], &inner[index + 1..]));
-                }
-            }
-            _ => {}
-        }
-    }
-    None
 }
 
 #[cfg(test)]

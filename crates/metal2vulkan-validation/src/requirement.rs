@@ -73,53 +73,96 @@ impl fmt::Display for Limit {
     }
 }
 
-/// A concrete gap between harvested AIR structure and the authored execution contract.
-///
-/// This is the shared vocabulary for classification, schema/executor capability checks, cached
-/// census rows, and focused audits. Keeping it typed prevents one component from silently
-/// inventing a requirement name that another component cannot select or resolve. Each
-/// requirement names the executors it stops ([`ToolingRequirement::stops`]): an authoring
-/// requirement (no case can express or observe the structure) stops both, and an executor
-/// requirement only the executor that does not implement the family. Each also names whose limit it
-/// is ([`ToolingRequirement::limit`]): this crate's tooling, or Metal's own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ToolingRequirement {
-    FunctionConstantLiteral,
-    VertexAttributeLiteral,
-    TessellationAttributeLiteral,
-    TessellationSystemInputLiteral,
-    FragmentImageblockMemberLiteral,
-    KernelStageInputLiteral,
-    StorageTextureFormatLiteral,
-    ImplicitImageblockLiteral,
-    IndirectCommandBuffer,
-    VertexSideEffectObservation,
-    FragmentVaryingObservationType,
-    FragmentOutputObservationType,
+/// Every executor (the requirement leaves no case to author, or none to observe).
+const AUTHORING: &[Executor] = &Executor::ALL;
+const ENGINE: &[Executor] = &[Executor::EngineCandidate];
+
+/// [`ToolingRequirement`] of its rows, each a variant, its stored name, the executors it stops and
+/// whose [`Limit`] it is.
+macro_rules! requirements {
+    ($($(#[$doc:meta])* $variant:ident = $name:literal, $stops:ident, $limit:ident;)*) => {
+        /// A concrete gap between harvested AIR structure and the authored execution contract.
+        ///
+        /// This is the shared vocabulary for classification, schema/executor capability checks,
+        /// cached census rows, and focused audits. Keeping it typed prevents one component from
+        /// silently inventing a requirement name that another component cannot select or resolve.
+        /// Each requirement names the executors it stops ([`ToolingRequirement::stops`]): an
+        /// authoring requirement (no case can express or observe the structure) stops both, and an
+        /// executor requirement only the executor that does not implement the family. Each also
+        /// names whose [`Limit`] it is ([`ToolingRequirement::limit`]).
+        #[derive(
+            Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+        )]
+        pub enum ToolingRequirement {
+            $($(#[$doc])* #[serde(rename = $name)] $variant,)*
+        }
+
+        impl ToolingRequirement {
+            pub const ALL: [Self; [$($name),*].len()] = [$(Self::$variant),*];
+
+            pub const fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $name,)*
+                }
+            }
+
+            /// The executors this requirement stops: every one, where no case can express or
+            /// observe the structure or Metal cannot build its pipeline, so no candidate has a
+            /// reference to be compared with; or the engine's candidate, where the Metal oracle
+            /// runs it and the runtime refuses it, or the candidate (`candidate::engine`) maps no
+            /// case of it. Each row's own documentation says which.
+            pub const fn stops(self) -> &'static [Executor] {
+                match self {
+                    $(Self::$variant => $stops,)*
+                }
+            }
+
+            /// Whose limit this requirement records.
+            pub const fn limit(self) -> Limit {
+                match self {
+                    $(Self::$variant => Limit::$limit,)*
+                }
+            }
+        }
+    };
+}
+
+requirements! {
+    FunctionConstantLiteral = "function_constant_literal", AUTHORING, Tooling;
+    VertexAttributeLiteral = "vertex_attribute_literal", AUTHORING, Tooling;
+    TessellationAttributeLiteral = "tessellation_attribute_literal", AUTHORING, Tooling;
+    TessellationSystemInputLiteral = "tessellation_system_input_literal", AUTHORING, Tooling;
+    FragmentImageblockMemberLiteral = "fragment_imageblock_member_literal", AUTHORING, Tooling;
+    KernelStageInputLiteral = "kernel_stage_input_literal", AUTHORING, Tooling;
+    StorageTextureFormatLiteral = "storage_texture_format_literal", AUTHORING, Tooling;
+    ImplicitImageblockLiteral = "implicit_imageblock_literal", AUTHORING, Tooling;
+    IndirectCommandBuffer = "indirect_command_buffer", AUTHORING, Tooling;
+    VertexSideEffectObservation = "vertex_side_effect_observation", AUTHORING, Tooling;
+    FragmentVaryingObservationType = "fragment_varying_observation_type", AUTHORING, Tooling;
+    FragmentOutputObservationType = "fragment_output_observation_type", AUTHORING, Tooling;
     /// An intersection-function table held in an argument buffer.
-    ArgumentBufferIntersectionFunctionTable,
+    ArgumentBufferIntersectionFunctionTable = "argument_buffer_intersection_function_table", ENGINE, Tooling;
     /// An intersection-function table entry that links an intersection function.
-    LinkedIntersectionFunction,
+    LinkedIntersectionFunction = "linked_intersection_function", ENGINE, Runtime;
     /// A device-buffer array bound to a vertex or fragment function.
-    RenderDeviceBufferArray,
+    RenderDeviceBufferArray = "render_device_buffer_array", ENGINE, Tooling;
     /// An acceleration structure or intersection-function table bound to a vertex or fragment
     /// function.
-    RenderAccelerationStructure,
+    RenderAccelerationStructure = "render_acceleration_structure", ENGINE, Tooling;
     /// A depth/stencil attachment of a vertex case.
-    VertexDepthStencilAttachment,
+    VertexDepthStencilAttachment = "vertex_depth_stencil_attachment", ENGINE, Tooling;
     /// Render targets of a rasterization-disabled vertex case.
-    RasterizationDisabledRenderTarget,
+    RasterizationDisabledRenderTarget = "rasterization_disabled_render_target", ENGINE, Tooling;
     /// A coordinate-mapping call reads its rasterization-rate map from somewhere other than
     /// offset 0 of an entry buffer parameter (`executor_contract::rate_map`): the
     /// `rasterization_rate_map` literal places a map only there, so the map stays authored bytes,
     /// which the engine's module decodes as this crate's parameter data.
-    RasterizationRateMapPlacement,
+    RasterizationRateMapPlacement = "rasterization_rate_map_placement", ENGINE, Tooling;
     /// A compute kernel that samples a texture at an implicit level with a positive (or NaN)
     /// constant or run-time `min_lod_clamp`, in a form measured to crash Apple's compiler service
     /// building its compute pipeline (`executor_contract::min_lod_clamp`), so no Metal reference
     /// exists for it ([`Limit::Metal`]).
-    KernelMinLodClamp,
+    KernelMinLodClamp = "kernel_min_lod_clamp", AUTHORING, Metal;
     /// A stage of a mesh render pipeline that its row or case needs and nothing supplies
     /// (`executor_contract::mesh`): the mesh stage of an object function whose payload the
     /// generated launch observer cannot read, the object stage of a mesh function whose payload no
@@ -128,7 +171,7 @@ pub enum ToolingRequirement {
     /// own module (`MeshDraw`, whose rasterizing draw must name its fragment function), or by
     /// stating the observation or object launch whose generated stages take the partners' places
     /// (`companion::MeshStages`).
-    MeshCompanion,
+    MeshCompanion = "mesh_companion", AUTHORING, Tooling;
     /// A case gives a 32-bit float depth image a depth outside `[0, 1]`
     /// (`executor_contract::depth_range`): a `Depth32Float` texture's texels (a texture-array
     /// element's or an argument buffer's texture's among them) or a depth attachment's initial
@@ -142,7 +185,7 @@ pub enum ToolingRequirement {
     /// raises it from the case's literals on every device (`executor_contract::case_requirements`),
     /// never a source's structure, so no census row carries it. The Metal oracle runs it, so a case
     /// of it stays Metal-qualified ([`Self::qualifies_on_metal`]).
-    DepthOutsideUnitRange,
+    DepthOutsideUnitRange = "depth_outside_unit_range", ENGINE, Runtime;
     /// An object or mesh function that declares a `[[threadgroup(n)]]` argument (its reflected
     /// threadgroup buffer, `executor_contract::mesh::mesh_threadgroup_memory_requirement`), its
     /// row or case: the runtime refuses the mesh render pipeline state of such a function at its
@@ -158,7 +201,7 @@ pub enum ToolingRequirement {
     /// compiles its pipeline as the translator compiles it (`engine::prepare_compile`). Every
     /// other object or mesh case the engine's candidate draws through the runtime
     /// (`platform::runtime_mesh`).
-    MeshThreadgroupMemory,
+    MeshThreadgroupMemory = "mesh_threadgroup_memory", ENGINE, Runtime;
     /// An indexed draw that reads past its index buffer: a case's out-of-bounds target of a draw's
     /// index buffer (`executor_contract::case_requirements`). The runtime refuses a draw whose
     /// indices run past the buffer, as Metal's validation stops it
@@ -167,7 +210,7 @@ pub enum ToolingRequirement {
     /// does not run the case. The case checker raises it from the case's literals, never a
     /// source's structure, so no census row carries it. The Metal oracle draws it, so a case of it
     /// stays Metal-qualified ([`Self::qualifies_on_metal`]).
-    IndexBufferPastEnd,
+    IndexBufferPastEnd = "index_buffer_past_end", ENGINE, Runtime;
     /// A 64-bit texture atomic its module calls (`executor_contract::unsupported_air_requirements`):
     /// an `atomic_min` or `atomic_max` on a Metal `ulong` texture, an Apple8-family feature (Metal's
     /// feature set tables: "GPU devices in the Apple8 family support 64-bit atomic minimum and
@@ -177,7 +220,7 @@ pub enum ToolingRequirement {
     /// known gap the runtime's README states, which is its guard: the limit
     /// is the runtime's ([`Limit::Runtime`]) and the engine's candidate does not run the case. The
     /// Metal oracle runs it, so a case of it stays Metal-qualified ([`Self::qualifies_on_metal`]).
-    UlongTextureAtomic,
+    UlongTextureAtomic = "ulong_texture_atomic", ENGINE, Runtime;
     /// A depth/stencil attachment of both aspects (`executor_contract::case_requirements`), which
     /// the Metal oracle makes as Metal's separate `Depth32Float` and `Stencil8` textures, both
     /// attached to one pass: plain Metal on every Mac. The runtime does not build that form yet: it
@@ -188,54 +231,54 @@ pub enum ToolingRequirement {
     /// not run the case. The case checker raises it from the case's literals, never a source's
     /// structure, so no census row carries it. The Metal oracle draws it, so a case of it stays
     /// Metal-qualified ([`Self::qualifies_on_metal`]).
-    SeparateDepthStencil,
+    SeparateDepthStencil = "separate_depth_stencil", ENGINE, Runtime;
     /// A compute kernel's implicit imageblock, a tile pass's coverage of it
     /// (`ImageblockResource::implicit_coverage`, `executor_contract::case_requirements`): the
     /// runtime builds no tile function, a known gap its README states. An explicit imageblock is
     /// none: the run sets its size (`ComputeCommandEncoder::set_imageblock_size`).
-    KernelImageblock,
+    KernelImageblock = "kernel_imageblock", ENGINE, Runtime;
     /// A fragment function's imageblock, the case's cells of it
     /// (`executor_contract::case_requirements`). The runtime refuses a fragment function with an
     /// `[[imageblock_data]]` input or output at creation on every device (`Error::Translation`
     /// naming `Imageblocks`, `NotImplemented`), a known gap its README states, which is its guard.
-    FragmentImageblock,
+    FragmentImageblock = "fragment_imageblock", ENGINE, Runtime;
     /// A sparse texture a case binds (`executor_contract::case_requirements`). The runtime makes
     /// no sparse texture: its texture descriptor has no sparse form, so no call of it makes one.
-    SparseTexture,
+    SparseTexture = "sparse_texture", ENGINE, Runtime;
     /// An acceleration structure or an intersection-function table bound to a compute kernel
     /// (`executor_contract::case_requirements`; a render function's is
     /// [`Self::RenderAccelerationStructure`]). The runtime makes no acceleration structure, and its
     /// compute encoder binds neither, so no call of it runs such a kernel.
-    KernelAccelerationStructure,
+    KernelAccelerationStructure = "kernel_acceleration_structure", ENGINE, Runtime;
     /// A rasterization-rate map (`executor_contract::case_requirements`): a render pass's, or one
     /// whose parameter data a buffer or an argument buffer's buffer holds. The runtime makes no
     /// rate map, and its render pass descriptor has no field for one, so no call of it makes one.
-    RasterizationRateMap,
+    RasterizationRateMap = "rasterization_rate_map", ENGINE, Runtime;
     /// An indirect command buffer of compute commands a case holds
     /// (`executor_contract::case_requirements`). The runtime makes none:
     /// `Device::new_indirect_command_buffer` makes render draws alone
     /// (`metal2vulkan_runtime::Gap::IndirectCommandBuffers` of `IndirectCommandsKind::CommandTypes`
     /// for a dispatch), a known gap its README states, which is its guard. A compute pipeline
     /// state made for indirect command buffers is made, and dispatches.
-    IndirectComputeCommands,
+    IndirectComputeCommands = "indirect_compute_commands", ENGINE, Runtime;
     /// An indirect command buffer of render commands whose descriptor allows mesh draws, of
     /// threadgroups or threads (`executor_contract::case_requirements`). The runtime makes none
     /// (`metal2vulkan_runtime::Gap::IndirectCommandBuffers` of
     /// `IndirectCommandsKind::CommandTypes`), a known gap its README states, which is its guard.
-    IndirectMeshDraws,
+    IndirectMeshDraws = "indirect_mesh_draws", ENGINE, Runtime;
     /// An indirect command buffer of render commands whose descriptor allows no mesh draw
     /// (`executor_contract::case_requirements`): plain, indexed, patch or indexed patch draws, with
     /// their own pipeline state and buffers or the encoder's, encoded by a function or by the
     /// host. The runtime makes it; the engine's candidate maps no case's indirect command buffer
     /// ([`Limit::Candidate`]).
-    IndirectRenderCommands,
+    IndirectRenderCommands = "indirect_render_commands", ENGINE, Candidate;
     /// A render or compute pipeline state an argument buffer holds
     /// (`executor_contract::case_requirements`, the case's `pipeline_states`). The runtime's
     /// pipeline states answer no `gpuResourceID`, so no call of it gives the word a program writes
     /// into an argument buffer's pipeline-state field, and a function that sets a command's
     /// pipeline state from one is the translator's refusal
     /// (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`).
-    ArgumentBufferPipelineState,
+    ArgumentBufferPipelineState = "argument_buffer_pipeline_state", ENGINE, Runtime;
     /// A texture a case binds at a texture slot its function samples through a bicubic constexpr
     /// sampler, of a pixel format the runtime has no bicubic treatment for
     /// (`executor_contract::bicubic_texels`): `metal2vulkan::metal::format::bicubic_texels_word`
@@ -251,7 +294,7 @@ pub enum ToolingRequirement {
     /// literals (the bound format) against the source's structure, so no census row carries it.
     /// The Metal oracle runs it, so a case of it stays Metal-qualified
     /// ([`Self::qualifies_on_metal`]).
-    BicubicTexels,
+    BicubicTexels = "bicubic_texels", ENGINE, Runtime;
     /// A texture or sampler handle a function loads from a buffer argument that binds no argument
     /// buffer (`air.buffer` with no `air.indirect_buffer` layout: a `void *` or plain-data buffer read
     /// as a struct of handles) by a load no case places (`executor_contract::layoutless_handles`):
@@ -266,170 +309,10 @@ pub enum ToolingRequirement {
     /// a linked function it calls (a visible-function reference or a table's entry) loads from the
     /// bound buffer's own bytes at a constant offset is placed. Classification and the checker
     /// raise it from the same text, and no case of it is authored: both executors stop.
-    LayoutlessBufferHandle,
-    /// The entry's declared interface does not read (`triage`'s `unread_interface` says why): the
-    /// checker takes no case of an entry it cannot reflect, and no fact classification reads from
-    /// an interface is known of it.
-    UnreadInterface,
+    LayoutlessBufferHandle = "layoutless_buffer_handle", AUTHORING, Tooling;
 }
 
-/// Every executor (the requirement leaves no case to author, or none to observe).
-const AUTHORING: &[Executor] = &Executor::ALL;
-const ENGINE: &[Executor] = &[Executor::EngineCandidate];
-
 impl ToolingRequirement {
-    pub const ALL: [Self; 38] = [
-        Self::FunctionConstantLiteral,
-        Self::VertexAttributeLiteral,
-        Self::TessellationAttributeLiteral,
-        Self::TessellationSystemInputLiteral,
-        Self::FragmentImageblockMemberLiteral,
-        Self::KernelStageInputLiteral,
-        Self::StorageTextureFormatLiteral,
-        Self::ImplicitImageblockLiteral,
-        Self::IndirectCommandBuffer,
-        Self::VertexSideEffectObservation,
-        Self::FragmentVaryingObservationType,
-        Self::FragmentOutputObservationType,
-        Self::ArgumentBufferIntersectionFunctionTable,
-        Self::LinkedIntersectionFunction,
-        Self::RenderDeviceBufferArray,
-        Self::RenderAccelerationStructure,
-        Self::VertexDepthStencilAttachment,
-        Self::RasterizationDisabledRenderTarget,
-        Self::RasterizationRateMapPlacement,
-        Self::KernelMinLodClamp,
-        Self::MeshCompanion,
-        Self::DepthOutsideUnitRange,
-        Self::MeshThreadgroupMemory,
-        Self::IndexBufferPastEnd,
-        Self::UlongTextureAtomic,
-        Self::SeparateDepthStencil,
-        Self::KernelImageblock,
-        Self::FragmentImageblock,
-        Self::SparseTexture,
-        Self::KernelAccelerationStructure,
-        Self::RasterizationRateMap,
-        Self::IndirectComputeCommands,
-        Self::IndirectMeshDraws,
-        Self::IndirectRenderCommands,
-        Self::ArgumentBufferPipelineState,
-        Self::BicubicTexels,
-        Self::LayoutlessBufferHandle,
-        Self::UnreadInterface,
-    ];
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::FunctionConstantLiteral => "function_constant_literal",
-            Self::VertexAttributeLiteral => "vertex_attribute_literal",
-            Self::TessellationAttributeLiteral => "tessellation_attribute_literal",
-            Self::TessellationSystemInputLiteral => "tessellation_system_input_literal",
-            Self::FragmentImageblockMemberLiteral => "fragment_imageblock_member_literal",
-            Self::KernelStageInputLiteral => "kernel_stage_input_literal",
-            Self::StorageTextureFormatLiteral => "storage_texture_format_literal",
-            Self::ImplicitImageblockLiteral => "implicit_imageblock_literal",
-            Self::IndirectCommandBuffer => "indirect_command_buffer",
-            Self::VertexSideEffectObservation => "vertex_side_effect_observation",
-            Self::FragmentVaryingObservationType => "fragment_varying_observation_type",
-            Self::FragmentOutputObservationType => "fragment_output_observation_type",
-            Self::ArgumentBufferIntersectionFunctionTable => {
-                "argument_buffer_intersection_function_table"
-            }
-            Self::LinkedIntersectionFunction => "linked_intersection_function",
-            Self::RenderDeviceBufferArray => "render_device_buffer_array",
-            Self::RenderAccelerationStructure => "render_acceleration_structure",
-            Self::VertexDepthStencilAttachment => "vertex_depth_stencil_attachment",
-            Self::RasterizationDisabledRenderTarget => "rasterization_disabled_render_target",
-            Self::RasterizationRateMapPlacement => "rasterization_rate_map_placement",
-            Self::KernelMinLodClamp => "kernel_min_lod_clamp",
-            Self::MeshCompanion => "mesh_companion",
-            Self::DepthOutsideUnitRange => "depth_outside_unit_range",
-            Self::MeshThreadgroupMemory => "mesh_threadgroup_memory",
-            Self::IndexBufferPastEnd => "index_buffer_past_end",
-            Self::UlongTextureAtomic => "ulong_texture_atomic",
-            Self::SeparateDepthStencil => "separate_depth_stencil",
-            Self::KernelImageblock => "kernel_imageblock",
-            Self::FragmentImageblock => "fragment_imageblock",
-            Self::SparseTexture => "sparse_texture",
-            Self::KernelAccelerationStructure => "kernel_acceleration_structure",
-            Self::RasterizationRateMap => "rasterization_rate_map",
-            Self::IndirectComputeCommands => "indirect_compute_commands",
-            Self::IndirectMeshDraws => "indirect_mesh_draws",
-            Self::IndirectRenderCommands => "indirect_render_commands",
-            Self::ArgumentBufferPipelineState => "argument_buffer_pipeline_state",
-            Self::BicubicTexels => "bicubic_texels",
-            Self::LayoutlessBufferHandle => "layoutless_buffer_handle",
-            Self::UnreadInterface => "unread_interface",
-        }
-    }
-
-    /// The executors this requirement stops.
-    ///
-    /// - Every executor: the case schema cannot express the structure (the `*_literal`
-    ///   requirements), no declared observation captures the stage's effect (the observation
-    ///   requirements), the only effect is encoded indirect commands no case executes
-    ///   ([`ToolingRequirement::IndirectCommandBuffer`]), or the Metal oracle cannot build the
-    ///   pipeline, so no candidate has a reference to be compared with
-    ///   ([`ToolingRequirement::KernelMinLodClamp`]), or a mesh render pipeline lacks a stage
-    ///   nothing supplies ([`ToolingRequirement::MeshCompanion`]).
-    /// - The engine's candidate: the families its case mapping and render executor do not
-    ///   implement yet (`candidate::engine`), each of which the Metal oracle runs, and
-    ///   rasterization-rate map data a case can author only as bytes, which hold one
-    ///   implementation's private layout where the engine's module decodes this crate's, and a
-    ///   depth outside `[0, 1]` a case gives a depth image, which the runtime puts nowhere
-    ///   ([`ToolingRequirement::DepthOutsideUnitRange`]), and an object or mesh function's
-    ///   threadgroup memory argument, an indexed draw past
-    ///   its index buffer, a 64-bit texture atomic, separate depth and stencil attachments and a
-    ///   bicubic sample of a format with no bicubic treatment, which the runtime refuses
-    ///   ([`ToolingRequirement::MeshThreadgroupMemory`],
-    ///   [`ToolingRequirement::IndexBufferPastEnd`], [`ToolingRequirement::UlongTextureAtomic`],
-    ///   [`ToolingRequirement::SeparateDepthStencil`], [`ToolingRequirement::BicubicTexels`]).
-    ///
-    /// The requirements that stopped only the old engine's candidate were retired with it.
-    pub const fn stops(self) -> &'static [Executor] {
-        match self {
-            Self::FunctionConstantLiteral
-            | Self::VertexAttributeLiteral
-            | Self::TessellationAttributeLiteral
-            | Self::TessellationSystemInputLiteral
-            | Self::FragmentImageblockMemberLiteral
-            | Self::KernelStageInputLiteral
-            | Self::StorageTextureFormatLiteral
-            | Self::ImplicitImageblockLiteral
-            | Self::IndirectCommandBuffer
-            | Self::VertexSideEffectObservation
-            | Self::FragmentVaryingObservationType
-            | Self::FragmentOutputObservationType
-            | Self::KernelMinLodClamp
-            | Self::MeshCompanion
-            | Self::LayoutlessBufferHandle
-            | Self::UnreadInterface => AUTHORING,
-            Self::ArgumentBufferIntersectionFunctionTable
-            | Self::LinkedIntersectionFunction
-            | Self::RenderDeviceBufferArray
-            | Self::RenderAccelerationStructure
-            | Self::VertexDepthStencilAttachment
-            | Self::RasterizationDisabledRenderTarget
-            | Self::RasterizationRateMapPlacement
-            | Self::DepthOutsideUnitRange
-            | Self::MeshThreadgroupMemory
-            | Self::IndexBufferPastEnd
-            | Self::UlongTextureAtomic
-            | Self::SeparateDepthStencil
-            | Self::KernelImageblock
-            | Self::FragmentImageblock
-            | Self::SparseTexture
-            | Self::KernelAccelerationStructure
-            | Self::RasterizationRateMap
-            | Self::IndirectComputeCommands
-            | Self::IndirectMeshDraws
-            | Self::IndirectRenderCommands
-            | Self::ArgumentBufferPipelineState
-            | Self::BicubicTexels => ENGINE,
-        }
-    }
-
     /// Whether a case carrying this requirement is still a case to keep: the Metal oracle runs it
     /// and its observation is evidence for a candidate that runs the family again, so the checker
     /// accepts it with no candidate (`executor_contract::evidence_gap`), and the engine's candidate
@@ -437,29 +320,6 @@ impl ToolingRequirement {
     /// ([`Limit::Runtime`], [`Limit::Candidate`]): their cases are qualified on Metal.
     pub const fn qualifies_on_metal(self) -> bool {
         matches!(self.limit(), Limit::Runtime | Limit::Candidate)
-    }
-
-    /// Whose limit this requirement records: this crate's tooling's, but for what the match names.
-    pub const fn limit(self) -> Limit {
-        match self {
-            Self::KernelMinLodClamp => Limit::Metal,
-            Self::DepthOutsideUnitRange
-            | Self::MeshThreadgroupMemory
-            | Self::IndexBufferPastEnd
-            | Self::UlongTextureAtomic
-            | Self::SeparateDepthStencil
-            | Self::KernelImageblock
-            | Self::FragmentImageblock
-            | Self::SparseTexture
-            | Self::KernelAccelerationStructure
-            | Self::RasterizationRateMap
-            | Self::IndirectComputeCommands
-            | Self::IndirectMeshDraws
-            | Self::ArgumentBufferPipelineState
-            | Self::BicubicTexels => Limit::Runtime,
-            Self::IndirectRenderCommands => Limit::Candidate,
-            _ => Limit::Tooling,
-        }
     }
 
     /// Whether this requirement stops `executor`.
@@ -585,133 +445,6 @@ mod tests {
         }
     }
 
-    /// The mesh render pipeline's requirements: a stage nothing generates stops both executors
-    /// (`mesh_companion`), this crate's gap, which keeps the census open; and an object or mesh
-    /// function's threadgroup memory argument stops the engine's candidate
-    /// (`mesh_threadgroup_memory`), whose cases stay Metal-qualified, the runtime's limit (it
-    /// refuses the state at its creation), which closes its rows. The requirement every object or
-    /// mesh row carried while the runtime drew no mesh render pipeline is retired: its name no
-    /// longer parses.
-    #[test]
-    fn mesh_requirements_stop_the_executors_that_do_not_draw_them() {
-        let requirement = ToolingRequirement::MeshCompanion;
-        assert_eq!(requirement.stops(), Executor::ALL);
-        assert_eq!(requirement.limit(), Limit::Tooling, "{requirement}");
-        assert!(requirement.blocks_closure(), "{requirement}");
-        assert!(!requirement.qualifies_on_metal(), "{requirement}");
-        let requirement = ToolingRequirement::MeshThreadgroupMemory;
-        assert_eq!(requirement.stops(), [Executor::EngineCandidate]);
-        assert_eq!(requirement.limit(), Limit::Runtime, "{requirement}");
-        assert!(!requirement.blocks_closure(), "{requirement}");
-        assert!(requirement.qualifies_on_metal(), "{requirement}");
-        assert_eq!("mesh_threadgroup_memory".parse(), Ok(requirement));
-        assert!("mesh_render_pipeline"
-            .parse::<ToolingRequirement>()
-            .is_err());
-    }
-
-    /// An indexed draw past its index buffer: the Metal oracle draws it, so its cases stay
-    /// Metal-qualified; the runtime refuses the draw as Metal's validation does, so the engine's
-    /// candidate runs none, the runtime's limit, which closes its rows.
-    #[test]
-    fn an_index_buffer_past_its_end_stops_only_the_candidate() {
-        let requirement = ToolingRequirement::IndexBufferPastEnd;
-        assert_eq!(requirement.stops(), [Executor::EngineCandidate]);
-        assert_eq!(requirement.limit(), Limit::Runtime, "{requirement}");
-        assert!(!requirement.blocks_closure(), "{requirement}");
-        assert!(requirement.qualifies_on_metal(), "{requirement}");
-        assert_eq!("index_buffer_past_end".parse(), Ok(requirement));
-    }
-
-    /// A 64-bit texture atomic: the Metal oracle runs it, so its cases stay Metal-qualified; the
-    /// runtime enables no 64-bit image atomic, so the engine's candidate runs none, the runtime's
-    /// limit, which closes its rows. The retired `ulong_texture` name stays retired.
-    #[test]
-    fn a_ulong_texture_atomic_stops_only_the_candidate() {
-        let requirement = ToolingRequirement::UlongTextureAtomic;
-        assert_eq!(requirement.stops(), [Executor::EngineCandidate]);
-        assert_eq!(requirement.limit(), Limit::Runtime, "{requirement}");
-        assert!(!requirement.blocks_closure(), "{requirement}");
-        assert!(requirement.qualifies_on_metal(), "{requirement}");
-        assert_eq!("ulong_texture_atomic".parse(), Ok(requirement));
-    }
-
-    /// Separate depth and stencil attachments: the Metal oracle draws them, so their cases stay
-    /// Metal-qualified; the runtime does not build that pass yet, so the engine's candidate runs
-    /// none, the runtime's limit, which closes its rows.
-    #[test]
-    fn a_separate_depth_stencil_attachment_stops_only_the_candidate() {
-        let requirement = ToolingRequirement::SeparateDepthStencil;
-        assert_eq!(requirement.stops(), [Executor::EngineCandidate]);
-        assert_eq!(requirement.limit(), Limit::Runtime, "{requirement}");
-        assert!(!requirement.blocks_closure(), "{requirement}");
-        assert!(requirement.qualifies_on_metal(), "{requirement}");
-        assert_eq!("separate_depth_stencil".parse(), Ok(requirement));
-    }
-
-    /// A bicubic sample of a format with no bicubic treatment: the Metal oracle samples it, so its
-    /// cases stay Metal-qualified; the runtime refuses the dispatch or draw that binds it, so the
-    /// engine's candidate runs none, the runtime's limit, which closes its rows.
-    #[test]
-    fn a_bicubic_sample_of_a_format_with_no_treatment_stops_only_the_candidate() {
-        let requirement = ToolingRequirement::BicubicTexels;
-        assert_eq!(requirement.stops(), [Executor::EngineCandidate]);
-        assert_eq!(requirement.limit(), Limit::Runtime, "{requirement}");
-        assert!(!requirement.blocks_closure(), "{requirement}");
-        assert!(requirement.qualifies_on_metal(), "{requirement}");
-        assert_eq!("bicubic_texels".parse(), Ok(requirement));
-    }
-
-    /// An indirect command buffer the runtime makes and the engine's candidate does not map: its
-    /// cases stay Metal-qualified, and no row of it keeps the census open.
-    #[test]
-    fn an_indirect_command_buffer_the_runtime_makes_is_the_candidate_s_own_limit() {
-        let requirement = ToolingRequirement::IndirectRenderCommands;
-        assert_eq!(requirement.stops(), [Executor::EngineCandidate]);
-        assert_eq!(requirement.limit(), Limit::Candidate, "{requirement}");
-        assert!(!requirement.blocks_closure(), "{requirement}");
-        assert!(requirement.qualifies_on_metal(), "{requirement}");
-        assert_eq!("indirect_render_commands".parse(), Ok(requirement));
-    }
-
-    /// The families the runtime builds no call for, or refuses at creation on every device: the
-    /// Metal oracle runs each, so its cases stay Metal-qualified; the engine's candidate runs none,
-    /// the runtime's limit, which closes their rows.
-    #[test]
-    fn what_the_runtime_does_not_build_stops_only_the_candidate() {
-        for (requirement, name) in [
-            (ToolingRequirement::KernelImageblock, "kernel_imageblock"),
-            (
-                ToolingRequirement::FragmentImageblock,
-                "fragment_imageblock",
-            ),
-            (ToolingRequirement::SparseTexture, "sparse_texture"),
-            (
-                ToolingRequirement::KernelAccelerationStructure,
-                "kernel_acceleration_structure",
-            ),
-            (
-                ToolingRequirement::RasterizationRateMap,
-                "rasterization_rate_map",
-            ),
-            (
-                ToolingRequirement::IndirectComputeCommands,
-                "indirect_compute_commands",
-            ),
-            (ToolingRequirement::IndirectMeshDraws, "indirect_mesh_draws"),
-            (
-                ToolingRequirement::ArgumentBufferPipelineState,
-                "argument_buffer_pipeline_state",
-            ),
-        ] {
-            assert_eq!(requirement.stops(), [Executor::EngineCandidate]);
-            assert_eq!(requirement.limit(), Limit::Runtime, "{requirement}");
-            assert!(!requirement.blocks_closure(), "{requirement}");
-            assert!(requirement.qualifies_on_metal(), "{requirement}");
-            assert_eq!(name.parse(), Ok(requirement));
-        }
-    }
-
     /// Every requirement stops some executor, and an executor's name is as stable as a
     /// requirement's. A requirement that stops the Metal oracle stops every executor: when Metal
     /// cannot run a case, no candidate has an observation to be compared with. Only a tooling gap
@@ -743,35 +476,6 @@ mod tests {
                 Limit::Tooling => assert!(requirement.blocks_closure(), "{requirement}"),
             }
         }
-        assert_eq!(
-            ToolingRequirement::ALL
-                .into_iter()
-                .filter(|requirement| requirement.limit() == Limit::Metal)
-                .collect::<Vec<_>>(),
-            [ToolingRequirement::KernelMinLodClamp]
-        );
-        assert_eq!(
-            ToolingRequirement::ALL
-                .into_iter()
-                .filter(|requirement| requirement.limit() == Limit::Runtime)
-                .collect::<Vec<_>>(),
-            [
-                ToolingRequirement::DepthOutsideUnitRange,
-                ToolingRequirement::MeshThreadgroupMemory,
-                ToolingRequirement::IndexBufferPastEnd,
-                ToolingRequirement::UlongTextureAtomic,
-                ToolingRequirement::SeparateDepthStencil,
-                ToolingRequirement::KernelImageblock,
-                ToolingRequirement::FragmentImageblock,
-                ToolingRequirement::SparseTexture,
-                ToolingRequirement::KernelAccelerationStructure,
-                ToolingRequirement::RasterizationRateMap,
-                ToolingRequirement::IndirectComputeCommands,
-                ToolingRequirement::IndirectMeshDraws,
-                ToolingRequirement::ArgumentBufferPipelineState,
-                ToolingRequirement::BicubicTexels,
-            ]
-        );
         for executor in Executor::ALL {
             assert_eq!(
                 serde_json::to_string(&executor).unwrap(),
@@ -786,6 +490,7 @@ mod tests {
         // tables and the two dynamic strides, which it runs too; and the four shapes of an
         // indirect command buffer of render commands, which are one, the runtime making them all.
         let retired = [
+            "mesh_render_pipeline",
             "static_sampler_pixel_address",
             "tile_grid",
             "ulong_texture",

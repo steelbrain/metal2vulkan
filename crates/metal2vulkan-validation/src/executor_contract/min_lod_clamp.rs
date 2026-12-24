@@ -49,6 +49,7 @@
 
 use super::{instruction, split_top_level};
 use crate::air::reflect::{ShaderInterface, ShaderStage};
+use crate::air::text::value_name;
 use crate::requirement::ToolingRequirement;
 use metal2vulkan_air::intrinsics::{AirIntrinsic, ImageDim, ImageShape, TexOp, TexRole, Texture};
 use std::collections::{BTreeMap, BTreeSet};
@@ -117,7 +118,7 @@ pub(super) fn function_bodies(source_ll: &str) -> BTreeMap<&str, Vec<&str>> {
         if let Some(define) = line.strip_prefix("define ") {
             current = define
                 .find('@')
-                .and_then(|at| global_name(&define[at + 1..]))
+                .and_then(|at| value_name(&define[at + 1..]))
                 .map(|(name, _)| (name, Vec::new()));
         } else if line.starts_with('}') {
             if let Some((name, body)) = current.take() {
@@ -146,7 +147,7 @@ pub(super) fn direct_call(text: &str) -> Option<(&str, Vec<&str>)> {
     let mut rest = &text[text.find("call ")? + "call ".len()..];
     loop {
         let at = rest.find(['@', '%'])?;
-        let (name, after) = global_name(&rest[at + 1..])?;
+        let (name, after) = value_name(&rest[at + 1..])?;
         if let Some(arguments) = after.strip_prefix('(') {
             if rest.as_bytes()[at] != b'@' {
                 return None;
@@ -174,18 +175,6 @@ pub(super) fn operand_list(arguments: &str) -> Option<Vec<&str>> {
         _ => None,
     })?;
     Some(split_top_level(&arguments[..end]))
-}
-
-/// The name at the start of `text` (after its sigil), quoted or not, and the text after it.
-pub(super) fn global_name(text: &str) -> Option<(&str, &str)> {
-    if let Some(quoted) = text.strip_prefix('"') {
-        let end = quoted.find('"')?;
-        return Some((&quoted[..end], &quoted[end + 1..]));
-    }
-    let end = text
-        .find(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '$' | '-')))
-        .unwrap_or(text.len());
-    Some((&text[..end], &text[end..]))
 }
 
 /// Whether Metal's refusal was measured for `texture`'s operation and shape: a sample (not one with
@@ -452,7 +441,7 @@ mod tests {
             .filter(|row| row.label == "public/engine/sampling_completion.ll")
         {
             assert_eq!(
-                crate::triage::classify_summary(row)
+                crate::triage::classify(row)
                     .unwrap()
                     .tooling_requirements
                     .contains(&ToolingRequirement::KernelMinLodClamp),
@@ -466,7 +455,7 @@ mod tests {
             .iter()
             .find(|row| row.label == "public/engine/a2_kernel_lod_filter.ll")
             .unwrap();
-        assert!(crate::triage::classify_summary(row)
+        assert!(crate::triage::classify(row)
             .unwrap()
             .tooling_requirements
             .contains(&ToolingRequirement::KernelMinLodClamp));
@@ -565,7 +554,7 @@ mod tests {
              addrspace(2), <2 x float>, i1, <2 x i32>, i1, float, float, i32)\n",
         );
         assert!(samples_with_min_lod_clamp(&row.air_ll, &row.entry));
-        let triage = crate::triage::classify_summary(&row).unwrap();
+        let triage = crate::triage::classify(&row).unwrap();
         assert!(
             triage.tile_function,
             "the product reflects the tile function"

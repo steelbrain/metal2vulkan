@@ -11,7 +11,7 @@ use crate::index::{reconcile_checkout_rows, CaseReconciliation, PublicReconcilia
 use crate::pool::parallel;
 use crate::source::{for_each_indexed_source_analysis_in, IndexedSourceReadStats, PublicSources};
 use crate::triage::{
-    authoring_capability_summary, classify_summary, select_all, select_uncached, write_cached,
+    authoring_capability_summary, classify, select_all, select_uncached, write_cached,
     AuthoringCapabilitySummary, StructuralTriage,
 };
 use std::path::Path;
@@ -88,7 +88,7 @@ fn classify_and_cache_parallel(
         |send| for_each_indexed_source_analysis_in(root, index, public, hashes, send),
         |source: crate::source::SourceRow| {
             // Facts are cached under the row's key.
-            classify_summary(&source).map(|result| (source.key().into_owned(), result))
+            classify(&source).map(|result| (source.key().into_owned(), result))
         },
         |result| {
             batch.push(result?);

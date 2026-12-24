@@ -77,12 +77,11 @@
 //! - **The cache.** A table of the index holds each case's cell on each profile, with its
 //!   partial-threadgroups variant's, under the census key ([`profile_key`]): the plain census's
 //!   per-profile key (the product sources, `SEMANTICS_VERSION`, the profile's stem and
-//!   fingerprint, the tools), the executor's ABI (which covers how it builds requests), the
-//!   checker that admits a case to be compiled (this crate's sources), and
-//!   [`AUTHORED_COMPILE_CENSUS_VERSION`]. A case's id is content-addressed over its manifest (its
-//!   AIR, linked modules, and templates by hash), so selection reads only the committed case
-//!   shards and the table: a warm rerun admits, reads, and compiles nothing. Failures are never
-//!   cached.
+//!   fingerprint, the tools), the executor's ABI (which covers how it builds requests), and this
+//!   crate's sources (the checker that admits a case to be compiled among them). A case's id is
+//!   content-addressed over its manifest (its AIR, linked modules, and templates by hash), so
+//!   selection reads only the committed case shards and the table: a warm rerun admits, reads, and
+//!   compiles nothing. Failures are never cached.
 
 use crate::candidate::engine::{
     case_compile, prepare_compile, CompileFailure, PreparedCase, ENGINE_EXECUTOR_ABI,
@@ -110,70 +109,6 @@ use std::time::{Duration, Instant};
 
 #[cfg(test)]
 mod tests;
-
-/// The census's own version. It stands for everything under `validation/` that can change a
-/// recorded cell and that neither the product's census key nor the executor's ABI covers: which
-/// compiles a cell is made of and in which order, how their results are classified into an outcome,
-/// and which outcomes are recorded. Bump it with any change to one of those.
-///
-/// 1: the first census. 2: each recorded cell holds its uncovered count (pipelines the census does
-///    not compile), which the expectation file records and a run compares.
-/// 3: each recorded cell holds the digest of what a run of its case executes there,
-///    which the expectation file records on the census profiles, at the build its
-///    `artifacts_at` line names.
-/// 4: a case the runtime runs compiles its own pipeline although the executor's context does not
-///    replay its templates, each executed command buffer uncovered (`engine::case_compiles`).
-/// 5: an object or mesh case compiles its mesh render pipeline, where it was refused
-///    (`engine::mesh::mesh_request`).
-/// 6: an object or mesh case whose only stop is that the executor draws no mesh render pipeline
-///    (`mesh_render_pipeline`) compiles it, where the run's preparation refuses it
-///    (`engine::prepare_compile`).
-/// 7: a cell holds no uncovered count: a run compiles only its case's own pipeline
-///    (`engine::case_compile`).
-/// 8: a case's pipeline compiles as the runtime compiles it (`engine::case_compile`): a kernel
-///    under the module its dispatch's threadgroup size chooses (`variants::compile_kernel`), a
-///    draw or mesh draw with no binding plan's variant.
-/// 9: a kernel case with an explicit imageblock compiles at the size its run sets
-///    (`ComputeCommandEncoder::set_imageblock_size`), where it was refused as `KernelImageblock`.
-/// 10: a kernel case with stage inputs of a fixed stride compiles under its stage-input descriptor
-///    (`PipelineRequest::Kernel::stage_input`), where it was refused as `kernel_stage_input`; one
-///    of a dynamic stride is refused as `dynamic_stage_in_stride`.
-/// 11: a case that binds a texture of a format with no bicubic treatment at a slot its function
-///    samples through a bicubic constexpr sampler is refused as `bicubic_texels`, where it
-///    compiled.
-/// 12: a kernel case also compiles its partial-threadgroups variant
-///    (`CaseCompile::compile_partial_threadgroups`), recorded on a row of its own
-///    ([`Form::PartialThreadgroups`]), and a recorded cell holds the variant's outcome and digest.
-/// 13: a kernel's pipeline descriptor carries its stage-input descriptor, so a stage-input kernel
-///    case compiles where it was refused as `needs_input:StageInputDescriptor`; a kernel that does
-///    not observe its threadgroup partition compiles its partial-threadgroups variant, which the
-///    runtime runs alone, on its case row too (`variants::compile_kernel`), where that row
-///    compiled the plain module the runtime never makes for it.
-/// 14: a kernel lowers under the inputs the runtime's state lowers it under
-///    (`variants::compile_kernel`): its constant-space arguments read through uniform buffers on a
-///    profile that binds them so (`LoweringInputs::uniform_constant_buffers`), where it read them
-///    through storage buffers, and its stage-input descriptor narrowed to the attributes it reads
-///    (`Device::kernel_inputs_read`), where it lowered under the whole descriptor.
-/// 15: a kernel case's own row compiles the module the runtime runs for the case's own dispatch:
-///    for a kernel that observes its threadgroup partition and a `dispatchThreads` grid that is
-///    not a whole number of threadgroups (`metal2vulkan_runtime::Dispatch::partial_threadgroups`),
-///    its partial-threadgroups variant, the module its variant row compiles, where the case row
-///    compiled the plain module the case's run never executes (`engine::kernel_request`).
-/// 16: the case checker raises `layoutless_buffer_handle`'s thread-memory reason per alloca, and
-///    only where a value read out of a plain buffer reaches that alloca (the buffer's own address
-///    stored there is none), and follows a defined callee's result into its returns, so a case
-///    whose thread struct holds its constant buffers' addresses beside its texture parameters is
-///    admitted and compiles, where it failed the check.
-/// 17: a row of a case in the layoutless trace's family that the translator refuses for a cause
-///    the trace exists to predict fails as an under-raise, where it was a refused cell; a case
-///    whose only stop is `layoutless_buffer_handle` records its probe beside that refusal.
-/// 18: a cell is its outcome alone: neither the table nor the expectation file holds a digest of
-///    what a run executes.
-/// 19: a draw's visible-function tables and a stage or vertex input of a dynamic stride compile,
-///    where they were refused as `render_function_table`, `dynamic_stage_in_stride` and
-///    `dynamic_vertex_stride`; and an indirect command buffer of render commands without mesh
-///    draws is refused as `indirect_render_commands`, one with them as `indirect_mesh_draws`.
-pub const AUTHORED_COMPILE_CENSUS_VERSION: u32 = 19;
 
 /// The expectation file's name under the corpus root (`validation/corpus`).
 pub const EXPECTATIONS: &str = "authored-compile.tsv";
@@ -241,8 +176,7 @@ impl CensusProfile {
 
 /// The key a profile's cells are recorded under: SHA-256 over a domain tag, the plain census's key
 /// for the profile (`census`), the executor's ABI, the checker that admits a case (this build of
-/// this crate, `METAL2VULKAN_VALIDATION_FINGERPRINT`), and [`AUTHORED_COMPILE_CENSUS_VERSION`],
-/// each length-prefixed.
+/// this crate, `METAL2VULKAN_VALIDATION_FINGERPRINT`), each length-prefixed.
 pub fn profile_key(census: &CensusKey) -> String {
     profile_key_under(census, CHECKER)
 }
@@ -261,7 +195,6 @@ fn profile_key_under(census: &CensusKey, checker: &str) -> String {
         census.fingerprint().as_bytes(),
         ENGINE_EXECUTOR_ABI.as_bytes(),
         checker.as_bytes(),
-        &AUTHORED_COMPILE_CENSUS_VERSION.to_le_bytes(),
     ] {
         bytes.extend_from_slice(&(field.len() as u64).to_le_bytes());
         bytes.extend_from_slice(field);
