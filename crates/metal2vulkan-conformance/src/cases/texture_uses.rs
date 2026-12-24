@@ -5,12 +5,12 @@
 //!
 //! | case | what it asks |
 //! |---|---|
-//! | `texture-uses-swizzled` | textures made with a swizzle, their texels copied in from a buffer: a blit copies them out as they lie; a kernel's read and a fragment function's sample of the texture see them swizzled; and so of four views of it: one that states no swizzle, one that states the identity, one that states another, and a view of that one. The three pairs of swizzles tell a view's swizzle composed over its texture's from one in its place: the recording holds the second, the runtime answers the first, as Apple documents it, and docs/API.md's accepted differences say so |
+//! | `texture-uses-swizzled` | textures made with a swizzle, their texels copied in from a buffer: a blit copies them out as they lie; a kernel's read and a fragment function's sample of the texture see them swizzled; and so of four views of it: one that states no swizzle, one that states the identity, one that states another, and a view of that one. The three pairs of swizzles tell a view's swizzle composed over its texture's from one in its place: the recording holds the second, the runtime answers the first, as Apple documents it, and docs/API.md's accepted differences say so. The case takes either; that the runtime composes is held by its own test of Apple's example |
 //! | `texture-uses-memoryless-views` | whether Metal makes a view of a memoryless texture, in its own format and in another: nil of each |
 //! | `texture-uses-memoryless-draw`, `texture-uses-memoryless-dispatch` | the status and the error of a command buffer whose draw or dispatch reads a memoryless texture at a texture slot, and that the next command buffer of the queue runs |
 //! | `texture-uses-copy-between-draws` | a pass draws, a blit copies a buffer into every sample of a stencil texture, and a second pass draws with the first's pipeline state: both draws land |
 //! | `texture-uses-host-pages` | a texture over a no-copy buffer's pages, made after the pages were written: the making leaves the bytes, a kernel reads them, and a draw into the texture changes its texels alone, the bytes between its rows kept |
-//! | `texture-uses-managed-handle` | a texture over a managed buffer that a fragment function samples through an argument buffer, declared with `useResource:usage:`, after each of two copies into the buffer |
+//! | `texture-uses-managed-handle` | a texture over a managed buffer that a fragment function samples through an argument buffer, declared with `useResource:usage:`, after each of two copies into the buffer, each a command buffer of its own, waited for |
 //! | `texture-uses-cube-array` | a cube array's second cube and a cube view of it, sampled on each face |
 //!
 //! Every channel a case writes is exact in its format, so nothing here rounds. The functions are
@@ -662,13 +662,12 @@ impl TextureUses {
             ArgumentSlot::Sampler(sampler),
         ];
         let arguments = made(sites, "argument-buffer", side.argument_buffer(&slots))?;
-        let mut results = Results::default();
-        let mut work = Vec::new();
         for (round, name) in ["first", "second"].into_iter().enumerate() {
             let bytes = side.buffer(&managed_bytes(round));
             let from = made(sites, &format!("{name}-bytes"), bytes)?;
             let target = side.texture(&texture(COLOR.0, RENDERED));
             let target = made(sites, &format!("{name}-target"), target)?;
+            let mut results = Results::default();
             let into = results.buffer(side, sites, name.to_owned(), COLOR.1)?;
             let steps = vec![
                 RenderStep::Pipeline(pipeline),
@@ -681,19 +680,22 @@ impl TextureUses {
                 RenderStep::triangle(),
             ];
             let color = PassColor::cleared(target, [0.0; 4]);
-            work.extend([
-                RenderWork::CopyBuffer {
-                    from,
-                    from_offset: 0,
-                    into: buffer,
-                    into_offset: 0,
-                    length: MANAGED as u64,
-                },
+            let copy = [RenderWork::CopyBuffer {
+                from,
+                from_offset: 0,
+                into: buffer,
+                into_offset: 0,
+                length: MANAGED as u64,
+            }];
+            let outcome = made(sites, &format!("{name}-copy"), side.render(&copy))?;
+            program(sites, &format!("{name}-copy-program"), &outcome, &copy);
+            let work = [
                 RenderWork::Pass(RenderPass::clearing(vec![color]).drawing(steps)),
                 copied(target, 0, COLOR.1, into),
-            ]);
+            ];
+            results.run(side, sites, name, &work)?;
         }
-        results.run(side, sites, "handles", &work)
+        Ok(())
     }
 
     fn cube_array(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {

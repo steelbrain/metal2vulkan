@@ -244,7 +244,7 @@
                   }
                 },
                 {
-                  "name": "second-bytes",
+                  "name": "first-copy",
                   "observed": {
                     "value": {
                       "variant": {
@@ -255,7 +255,26 @@
                   }
                 },
                 {
-                  "name": "second-target",
+                  "name": "first-copy-program",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "first-render",
                   "observed": {
                     "value": {
                       "variant": {
@@ -266,29 +285,7 @@
                   }
                 },
                 {
-                  "name": "second-buffer",
-                  "observed": {
-                    "value": {
-                      "variant": {
-                        "name": "Ok",
-                        "payload": "absent"
-                      }
-                    }
-                  }
-                },
-                {
-                  "name": "handles-render",
-                  "observed": {
-                    "value": {
-                      "variant": {
-                        "name": "Ok",
-                        "payload": "absent"
-                      }
-                    }
-                  }
-                },
-                {
-                  "name": "handles-program",
+                  "name": "first-program",
                   "observed": {
                     "value": "absent"
                   },
@@ -342,6 +339,99 @@
                       }
                     }
                   }
+                },
+                {
+                  "name": "second-bytes",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "second-target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "second-buffer",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "second-copy",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "second-copy-program",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "second-render",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "second-program",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
                 },
                 {
                   "name": "second-read-back",
