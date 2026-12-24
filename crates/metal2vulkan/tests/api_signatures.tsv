@@ -9003,6 +9003,7 @@ variant	metal2vulkan-runtime::PrecisionNote::TessellationFactorScale	Tessellatio
 variant	metal2vulkan-runtime::PrecisionNote::TessellationFractionalSpacing	TessellationFractionalSpacing
 variant	metal2vulkan-runtime::PrecisionNote::TessellationTriangleOrder	TessellationTriangleOrder
 variant	metal2vulkan-runtime::PrecisionNote::TessellationWinding	TessellationWinding
+variant	metal2vulkan-runtime::PrecisionNote::ThreadPointerBits	ThreadPointerBits
 variant	metal2vulkan-runtime::PrecisionNote::UndefinedFetchInHelpers	UndefinedFetchInHelpers
 variant	metal2vulkan-runtime::PrecisionNote::UnmeasuredGroupSpeculation	UnmeasuredGroupSpeculation
 variant	metal2vulkan-runtime::PrecisionNote::UnorderedFetchWithinDraw	UnorderedFetchWithinDraw
@@ -10380,6 +10381,7 @@ variant	metal2vulkan::pipeline::PrecisionNote::TessellationFactorScale	Tessellat
 variant	metal2vulkan::pipeline::PrecisionNote::TessellationFractionalSpacing	TessellationFractionalSpacing
 variant	metal2vulkan::pipeline::PrecisionNote::TessellationTriangleOrder	TessellationTriangleOrder
 variant	metal2vulkan::pipeline::PrecisionNote::TessellationWinding	TessellationWinding
+variant	metal2vulkan::pipeline::PrecisionNote::ThreadPointerBits	ThreadPointerBits
 variant	metal2vulkan::pipeline::PrecisionNote::UndefinedFetchInHelpers	UndefinedFetchInHelpers
 variant	metal2vulkan::pipeline::PrecisionNote::UnmeasuredGroupSpeculation	UnmeasuredGroupSpeculation
 variant	metal2vulkan::pipeline::PrecisionNote::UnorderedFetchWithinDraw	UnorderedFetchWithinDraw

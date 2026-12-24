@@ -2232,8 +2232,12 @@ impl Planner<'_> {
     /// Whether some pointer into the private arena may be null: a root set holds an alloca and
     /// the null root (a `phi` or `select` of an alloca's address and null, or a pointer a cell
     /// may hold null at). Such an alloca is merged, so it is never typed: its pointers are
-    /// private-arena offsets. One work unit per interned set.
+    /// private-arena offsets. So may one whose bits are an integer (`CellFacts::spilled`): no
+    /// object's may be null's 0. One work unit per interned set.
     fn private_may_be_null(&self, m: &mut Meter) -> Result<bool, Error> {
+        if self.prov.cells.spilled {
+            return Ok(true);
+        }
         for roots in self.prov.sets.iter() {
             m.tick(1)?;
             if roots.first() == Some(&Root::Null)

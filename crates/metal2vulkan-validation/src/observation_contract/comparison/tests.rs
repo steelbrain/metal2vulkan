@@ -89,6 +89,7 @@ fn every_precision_note_has_its_table_row() {
             N::ExtendedRangeDocumentedPadding,
             Allowance::Recorded { holds: true },
         ),
+        (N::ThreadPointerBits, Allowance::Recorded { holds: true }),
         (N::ExtendedRangeFetch, Allowance::Recorded { holds: true }),
         (
             N::UnorderedFetchWithinDraw,
@@ -158,6 +159,7 @@ fn every_recorded_note_answers_whether_it_holds_a_word() {
         (N::ExtendedRangeBlend, true),
         (N::ExtendedRangeBlendWindow, true),
         (N::ExtendedRangeDocumentedPadding, true),
+        (N::ThreadPointerBits, true),
         (N::ExtendedRangeFetch, true),
         (N::HalfOutputPrecision, true),
         (N::DevicePointSize, true),

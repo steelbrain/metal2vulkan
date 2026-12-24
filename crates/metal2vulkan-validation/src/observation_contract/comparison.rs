@@ -282,6 +282,9 @@ impl UlpTable {
 /// - `ExtendedRangeDocumentedPadding`: [`Allowance::Recorded`]. A blended `BGR10_XR` word's two
 ///   top bits, which no read sees, hold zeros, the padding Apple's documentation gives, where
 ///   Metal's measured store writes ones: a difference is a mismatch for review.
+/// - `ThreadPointerBits`: [`Allowance::Recorded`]. The number of a thread pointer converted to an
+///   integer is not Metal's, but nothing computed from it that Metal defines differs: a difference
+///   is a mismatch for review.
 /// - `ExtendedRangeFetch`: [`Allowance::Recorded`]. A `[[color(n)]]` read of a `BGR10_XR`,
 ///   `BGRA10_XR` or `RGB10A8_2P_XR10` attachment reads the stored code's value where Metal's tile
 ///   holds the draw's `half`, within half a code but at a NaN: a difference is a mismatch for
@@ -369,6 +372,7 @@ pub fn allowance(note: PrecisionNote) -> Allowance {
         | N::ExtendedRangeBlend
         | N::ExtendedRangeBlendWindow
         | N::ExtendedRangeDocumentedPadding
+        | N::ThreadPointerBits
         | N::ExtendedRangeFetch
         | N::HalfOutputPrecision
         | N::DevicePointSize

@@ -46,6 +46,14 @@
 //! per lane, at the word index `off / 4` and the words after it (the offset clamped as below): no
 //! branch and no bitcast. Every other kernel's arena keeps its `u32` words.
 //!
+//! **Pointer bits.** `ptrtoint` of a pointer into the private arena is its offset, zero-extended or
+//! truncated to the integer's width, and `inttoptr` to one is the integer's low 32 bits: the round
+//! trip, equality, distances inside an object, an object's alignment (its offset is a multiple of
+//! it) and null's 0 are Metal's, the number itself is not (`PrecisionNote::ThreadPointerBits`).
+//! Whatever the integer, the pointer is an arena offset, whose every access is checked as below. An
+//! `inttoptr` in a function that lets no thread pointer's bits out is refused, as is either in a
+//! function with a call stack.
+//!
 //! **Bounds.** A private or payload arena's access is checked ([`LocalAccess::checked`]): with `inb` the
 //! normative check against the arena's exact byte size, a load reads at `select(inb, off, 0)` and
 //! yields `select(inb, v, 0)`, and a store sits in a builder-closed `if_(inb)`. A threadgroup
@@ -99,7 +107,7 @@
 //! A pointer stored into or loaded from a forwarding private cell is `access::cell`'s.
 //!
 //! Not lowered here (`Unsupported{Lowering(Access), NotImplemented}`): pointers into these homes
-//! stored anywhere else or converted to integers, a compare of pointers into different homes or
+//! stored anywhere else, threadgroup pointers converted to or from integers, a compare of pointers into different homes or
 //! of a threadgroup or typed pointer that may be null, a signed compare with null, a phi with a
 //! constant pointer operand other than a private pointer's null or a threadgroup arena global,
 //! a `select` on a constant condition, and aggregate accesses.
@@ -132,6 +140,7 @@ use crate::memory::fragment;
 use crate::memory::leaf::{self, Leaf, WordOps};
 use crate::memory::plan::{ArenaObject, FlatShared};
 use crate::memory::provenance::{map_entry_bytes, ConstForm, OffsetRange, PrivForm, Repr, Root};
+use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::sym::Stage;
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn};
@@ -139,7 +148,7 @@ use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{DemoteTy, GlobalId, Value as SValue};
 use crate::spirv::ir::{
-    BinOp, ConstBits, Constant, GlslOp, MemAccess, StorageClass, Type as SType,
+    BinOp, ConstBits, Constant, ConvOp, GlslOp, MemAccess, StorageClass, Type as SType,
 };
 
 use super::emit::{gep_offset, index_u32};
@@ -317,6 +326,16 @@ pub enum LocalStrategy {
         home: Home,
         result: bool,
     },
+    /// `ptrtoint` of a private-arena pointer to `i<bits>`.
+    ToInt {
+        of: LocalPtr,
+        bits: u8,
+    },
+    /// `inttoptr` of an `i64` (`wide`) or `i32` to a private-arena pointer.
+    FromInt {
+        of: ValueId,
+        wide: bool,
+    },
     Load(LocalAccess),
     Store(LocalAccess),
     /// A load from a typed object.
@@ -451,6 +470,8 @@ impl LocalStrategy {
                     "access.payload.null_compare",
                 ],
             ),
+            L::ToInt { .. } => "access.private.ptrtoint",
+            L::FromInt { .. } => "access.private.inttoptr",
             L::TypedLoad(a) => match (a.home, a.clamped()) {
                 (Home::Constant(_), true) => "access.constant.load.clamped",
                 (Home::Constant(_), false) => "access.constant.load",
@@ -483,6 +504,7 @@ impl LocalStrategy {
             }
             LocalStrategy::Select { .. } | LocalStrategy::Compare { .. } => 6,
             LocalStrategy::NullCompare { .. } => 2,
+            LocalStrategy::ToInt { .. } | LocalStrategy::FromInt { .. } => 12,
             LocalStrategy::Load(a) | LocalStrategy::Store(a) => a.words(),
             LocalStrategy::TypedLoad(a) | LocalStrategy::TypedStore(a) => a.words(),
         }
@@ -1744,6 +1766,38 @@ pub fn select(
             }
         }
         InstKind::ICmp { pred, a, b } => return compare(cx, *pred, *a, *b, m),
+        InstKind::Cast {
+            op: CastOp::PtrToInt,
+            v,
+        } if home_of(cx, *v) == Some(Home::Arena(Arena::Private)) => {
+            let bits = int_width(cx, inst.ty)?;
+            use_arena(cx, Arena::Private)?;
+            cx.precision.insert(PrecisionNote::ThreadPointerBits);
+            LocalStrategy::ToInt {
+                of: local_ptr(cx, *v, Home::Arena(Arena::Private))?,
+                bits,
+            }
+        }
+        InstKind::Cast {
+            op: CastOp::IntToPtr,
+            v,
+        } if home_of(cx, here) == Some(Home::Arena(Arena::Private))
+            && (cx.memory.roots_of(here)).is_some_and(|r| !r.contains(&Root::Dynamic)) =>
+        {
+            let ty = cx
+                .value_ty(*v)
+                .ok_or_else(|| cx.invariant("an integer operand without a type"))?;
+            let wide = match int_width(cx, ty)? {
+                64 => true,
+                32 => false,
+                _ => return Err(refuse(AccessCause::PointerInteger)),
+            };
+            use_arena(cx, Arena::Private)?;
+            LocalStrategy::FromInt {
+                of: operand(cx, *v)?,
+                wide,
+            }
+        }
         InstKind::Load {
             ptr,
             align,
@@ -1796,6 +1850,15 @@ pub fn select(
         }
         _ => return Ok(None),
     }))
+}
+
+/// The width of integer type `ty`, at most 64, that a private-arena pointer is converted to or from;
+/// refused in a function with a call stack, whose frames hold its variables.
+fn int_width(cx: &SelectCx<'_>, ty: TypeId) -> Result<u8, Error> {
+    match cx.entry.module.types().get(ty) {
+        Some(Type::Int(b @ 1..=64)) if cx.entry.call_stack.is_none() => Ok(*b),
+        _ => Err(refuse(AccessCause::PointerInteger)),
+    }
 }
 
 /// Select `icmp pred a, b` of two thread or threadgroup pointers: two pointers into one arena, or
@@ -2458,6 +2521,20 @@ pub fn emit(
         LocalStrategy::NullCompare { result, .. } => {
             let ty = fb.module().ty(SType::Bool)?;
             fb.scalar_value(ty, u64::from(*result))?
+        }
+        LocalStrategy::ToInt { of, bits } => {
+            let offset = ptr_value(cx, fb, *of)?;
+            let u64_ = fb.uint_ty(64)?;
+            let whole = fb.convert(ConvOp::UConvert, offset, u64_)?;
+            super::pointer::truncated(fb, whole, *bits)?
+        }
+        LocalStrategy::FromInt { of, wide } => {
+            let x = cx.operand(fb, *of)?;
+            let u32_ = fb.uint_ty(32)?;
+            match wide {
+                true => fb.convert(ConvOp::UConvert, x, u32_)?,
+                false => x,
+            }
         }
         LocalStrategy::Load(a) => match emit_access(cx, fb, a, None)? {
             Some(v) => v,

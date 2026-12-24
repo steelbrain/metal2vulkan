@@ -3107,6 +3107,16 @@ Probed, the RTX 5080 Laptop GPU hung at 48 KiB and the RTX 3090 at
   from 0 to 3. Every other store of the format here writes ones. No read of the format sees the two
   bits; the texture's bytes (`getBytes:`, a copy into a buffer) hold 0 there where that device's
   hold 3.
+- `metal2vulkan-degrade-thread-pointer-bits` (precision). `PrecisionNote::ThreadPointerBits`: A thread
+  pointer converted to an integer that the kernel stores or computes on, on every device. The integer
+  is the pointer's offset in the thread's own memory, where Metal's is an address of its own. A
+  pointer made again from the integer points where the first did, equal pointers give equal
+  integers, two pointers into one object differ by their distance in bytes, an object's alignment
+  divides its integer, and a null pointer's is 0, as Metal's (the conformance cases
+  `kernel-words-pooled-spill` and `kernel-words-thread-pointer-bits`, an Apple M3 Max, macOS
+  27.0.1); the number itself is not Metal's.
+  Only an address in the thread's own memory has such an integer: a pointer made from any other one
+  reads zeros or the thread's own variables, and stores to no other memory.
 - `metal2vulkan-degrade-extended-range-fetch` (precision). `PrecisionNote::ExtendedRangeFetch`: A
   fragment function reads a color input or shader blend destination of a
   `BGR10_XR`, `BGR10_XR_sRGB`, `BGRA10_XR` or

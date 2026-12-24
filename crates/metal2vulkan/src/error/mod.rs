@@ -869,8 +869,9 @@ pub enum AccessCause {
     /// inserted into a vector or an aggregate.
     PointerInAggregate,
     /// A cast between a pointer and an integer of a width it has no form for: an integer that is
-    /// not 64 bits cast to a pointer, or a pointer cast to a type that is not an integer of 1 to
-    /// 64 bits.
+    /// not 64 bits (nor 32, for a thread pointer) cast to a pointer, or a pointer cast to a type
+    /// that is not an integer of 1 to 64 bits; or a thread pointer cast either way in a function
+    /// with a call stack.
     PointerInteger,
     /// A `select` or phi of pointers whose sides the lowering cannot hold in one form: pointers
     /// into different memories or of different shapes, a constant that is neither null nor a place

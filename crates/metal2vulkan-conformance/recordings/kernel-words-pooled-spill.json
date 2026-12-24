@@ -1,0 +1,257 @@
+{
+  "format": 1,
+  "case": "kernel-words-pooled-spill",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "pooled_cells.ll",
+      "entry": "pooled_spill",
+      "source_sha256": "fe0aa03083b071803ea2dfada9ebf165e666aeefc8562deb3acde8f32ea02106"
+    },
+    {
+      "fixture": "pooled_cells.air.ll",
+      "entry": "pooled_spill",
+      "source_sha256": "31c6007f9988e0cd1ca33c6a3c00a7f37fd0141e5e2a4167bd15e0180c2efa16"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fe0aa03083b071803ea2dfada9ebf165e666aeefc8562deb3acde8f32ea02106"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "31c6007f9988e0cd1ca33c6a3c00a7f37fd0141e5e2a4167bd15e0180c2efa16"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pooled_spill/buffer:0",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1080e279b51b8594a78556e2fdb4dfe9ca82ac2fbab5007de2bac4213c2e1f92"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pooled_spill/buffer:1",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8eac2001df6e35ef304bd97b3e41032f0ddd658251c16454d80c66940affb962"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pooled_spill/buffer:2",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f5a5fd42d16a20302798ef6ed309979b43003d2320d9f0e8ea9831a92759fb4b"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pooled_spill/threads",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "dc765660b06ee03dd16fd7ca5b957e8c805161ac2c4af28c5a100ab2ab432ca1"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pooled_spill/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pooled_spill/buffer/0",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pooled_spill/buffer/1",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pooled_spill/buffer/2",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pooled_spill/dispatch",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pooled_spill/status",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pooled_spill/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pooled_spill",
+                  "observed": {
+                    "value": {
+                      "bytes": "AAAAPwAAyUIAAIA/AACAP6urq6urq6urq6urq6urq6sAACBAAADNQgAAgD8AAABAq6urq6urq6urq6urq6urqwAAkEAAANFCAACAPwAAgD+rq6urq6urq6urq6urq6urAADQQAAA1UIAAIA/AAAAQKurq6urq6urq6urq6urq6sAAJBAAADRQgAAgD8AAIA/q6urq6urq6urq6urq6urqwAA0EAAANVCAACAPwAAAECrq6urq6urq6urq6urq6urAAAIQQAA2UIAAIA/AACAP6urq6urq6urq6urq6urq6sAAChBAADdQgAAgD8AAABAq6urq6urq6urq6urq6urqw=="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "buffer": {
+                            "offset": 0,
+                            "length": 256
+                          }
+                        },
+                        "element": "f32",
+                        "row_offset": 0,
+                        "row_elements": 8,
+                        "row_pitch": 32,
+                        "rows": 8,
+                        "image_pitch": 256,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

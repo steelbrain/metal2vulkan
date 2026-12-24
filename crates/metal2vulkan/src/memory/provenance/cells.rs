@@ -53,6 +53,13 @@
 //! they hold, an arena offset that Metal's pointer of those bytes would not have, both undefined to
 //! dereference.
 //!
+//! **Spilled pointers**. A `ptrtoint` of a thread pointer whose integer is observed, or stored where
+//! no cell forwards it, lets the integer go anywhere, computed on as well as copied
+//! ([`Cells::spills`]): the pointer leaks at an unknown offset. A thread pointer an `inttoptr` makes
+//! of an integer no cell forwards is, in such a function, one of the pointers that leak, at an
+//! unknown offset, or null ([`Cx::spilled`]): no other object's address was ever data, so Metal
+//! defines no pointer to one. In a function that spills none it stays `Dynamic`.
+//!
 //! **Slot copies**. A `memcpy` or `memmove` of a translation-time constant length between two
 //! pointers into forwarding cells at constant offsets moves each source pointer slot that lies
 //! wholly inside the copied bytes to the destination slot at the same distance from the copy's
@@ -183,6 +190,8 @@ pub struct CellFacts {
     /// `inttoptr`s: each is a load of the slot's pointer, held as that pointer's lowered
     /// representation, and each `inttoptr` a copy of it.
     pub words: BTreeMap<InstId, InstId>,
+    /// Some thread pointer's bits are observed as an integer (module doc, **Spilled pointers**).
+    pub spilled: bool,
 }
 
 impl CellFacts {
@@ -304,6 +313,10 @@ pub(crate) struct Cells {
     /// (`ptrtoint`, an aggregate or vector built of it, a call other than an intrinsic's, an
     /// atomic's value, a return), found once ([`escapes`]): data may carry it into a pool.
     pub(crate) escapes: Vec<Value>,
+    /// Every `ptrtoint` of a thread pointer, with the pointer, and the pointer index of every
+    /// `inttoptr` to one, each found once (module doc, **Spilled pointers**).
+    pub(crate) spills: Vec<(InstId, Value)>,
+    made: Vec<u32>,
     /// The join of every pointer whose bytes data may carry into a pool (module doc, **Pools**);
     /// `None` while there is none.
     leaked: Option<PtrFact>,
@@ -331,6 +344,11 @@ impl Cells {
         self.zeros.clear();
         self.leaked = None;
         self.settled = false;
+    }
+
+    /// Whether some load or `inttoptr` may read a pointer data carries.
+    fn reads_leaks(&self) -> bool {
+        !self.facts.pooled.is_empty() || !(self.spills.is_empty() || self.made.is_empty())
     }
 
     /// Add the zero bytes `[lo, hi)` to cell `a`; whether they are new.
@@ -431,6 +449,7 @@ impl Cx<'_> {
     /// to the cells it writes; the loads of every cell whose contents grew, to revisit.
     pub(super) fn store_pass(&mut self, m: &mut Meter) -> Result<Vec<u32>, Error> {
         let mut grew: Vec<InstId> = Vec::new();
+        let leaked = self.cells.leaked;
         for i in 0..self.cells.stores.len() {
             m.tick(1)?;
             let Some(&(val, ptr)) = self.cells.stores.get(i) else {
@@ -445,9 +464,7 @@ impl Cx<'_> {
             if !self.cells.facts.forwards(roots) {
                 // A thread-space pointer stored where no cell forwards it: data read back from
                 // there may carry it into a pool.
-                if !self.cells.facts.pooled.is_empty()
-                    && self.space_of_value(val) == Some(AddrSpace::Thread)
-                {
+                if self.cells.reads_leaks() && self.space_of_value(val) == Some(AddrSpace::Thread) {
                     self.leak(vf, m)?;
                 }
                 continue;
@@ -492,7 +509,24 @@ impl Cx<'_> {
                 out.push(l);
             }
         }
+        if self.cells.leaked != leaked && !self.cells.spills.is_empty() {
+            out.extend_from_slice(&self.cells.made);
+        }
         Ok(out)
+    }
+
+    /// A thread pointer made of an integer no cell forwards, in a function that spills one
+    /// (module doc, **Spilled pointers**); `None` in any other.
+    pub(super) fn spilled(&mut self, m: &mut Meter) -> Result<Option<PtrFact>, Error> {
+        if self.cells.spills.is_empty() {
+            return Ok(None);
+        }
+        let null = self.sets.single(Root::Null, m)?;
+        let null = PtrFact::at(null, 0);
+        Ok(Some(match self.cells.leaked {
+            Some(l) => self.join(PtrFact::unknown(l.roots), null, m)?,
+            None => null,
+        }))
     }
 
     /// The cells a zero fill of `len` bytes through a pointer with fact `pf` writes, and its bytes
@@ -610,7 +644,7 @@ impl Cx<'_> {
     /// contents grew are added to `grew`. One work unit per pool, per pool's content and per
     /// escaping pointer.
     fn pool_pass(&mut self, grew: &mut Vec<InstId>, m: &mut Meter) -> Result<(), Error> {
-        if self.cells.facts.pooled.is_empty() {
+        if !self.cells.reads_leaks() {
             return Ok(());
         }
         for i in 0..self.cells.escapes.len() {
@@ -620,6 +654,16 @@ impl Cx<'_> {
             };
             let f = self.get(v, m)?;
             self.leak(f, m)?;
+        }
+        for i in 0..self.cells.spills.len() {
+            m.tick(1)?;
+            let Some(&(c, v)) = self.cells.spills.get(i) else {
+                break;
+            };
+            let f = self.get(v, m)?;
+            if f != PtrFact::BOTTOM && !self.cells.facts.bits.contains_key(&c) {
+                self.leak(PtrFact::unknown(f.roots), m)?;
+            }
         }
         let mut next = self.next_pool(None);
         while let Some(a) = next {
@@ -816,6 +860,22 @@ pub(super) fn list_accesses(cx: &mut Cx<'_>, body: &Body, m: &mut Meter) -> Resu
                 if let Some(me) = cx.ptr_index(Value::Inst(id)) {
                     grow(&mut cx.cells.loads, 1, m)?;
                     cx.cells.loads.push((me as u32, *ptr));
+                }
+            }
+            InstKind::Cast {
+                op: CastOp::PtrToInt,
+                v,
+            } if cx.space_of_value(*v) == Some(AddrSpace::Thread) => {
+                grow(&mut cx.cells.spills, 1, m)?;
+                cx.cells.spills.push((id, *v));
+            }
+            InstKind::Cast {
+                op: CastOp::IntToPtr,
+                ..
+            } if cx.space_of(inst.ty) == Some(AddrSpace::Thread) => {
+                if let Some(me) = cx.ptr_index(Value::Inst(id)) {
+                    grow(&mut cx.cells.made, 1, m)?;
+                    cx.cells.made.push(me as u32);
                 }
             }
             InstKind::Call(call) => {

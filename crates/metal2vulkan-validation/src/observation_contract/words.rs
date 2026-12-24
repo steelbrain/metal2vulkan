@@ -311,6 +311,7 @@ pub fn reach(note: PrecisionNote) -> Reach {
         | N::ExtendedRangeBlend
         | N::ExtendedRangeBlendWindow
         | N::ExtendedRangeDocumentedPadding
+        | N::ThreadPointerBits
         | N::ExtendedRangeFetch
         | N::HalfOutputPrecision
         | N::HalfOutputFastMathBlend

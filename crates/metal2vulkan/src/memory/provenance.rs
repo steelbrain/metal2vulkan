@@ -1826,6 +1826,11 @@ impl<'a> Cx<'a> {
                 op: CastOp::IntToPtr,
                 ..
             } => {
+                let made = matches!(inst.kind, InstKind::Cast { .. })
+                    && self.space_of(inst.ty) == Some(AddrSpace::Thread);
+                if let Some(f) = made.then(|| self.spilled(m)).transpose()?.flatten() {
+                    return Ok(f);
+                }
                 let s = self.sets.single(Root::Dynamic, m)?;
                 PtrFact::unknown(s)
             }
@@ -2644,6 +2649,9 @@ fn classify(
     for i in 0..n {
         resolved.push(classes.class_of(i, m)?);
     }
+    let bits = &cx.cells.facts.bits;
+    let spilled = (cx.cells.spills.iter()).any(|(c, _)| !bits.contains_key(c));
+    cx.cells.facts.spilled = spilled;
     let mut facts = Vec::new();
     m.reserve_exact(&mut facts, n)?;
     facts.extend(cx.ptr_values.iter().copied().zip(cx.facts.iter().copied()));

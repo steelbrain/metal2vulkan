@@ -97,4 +97,5 @@ pub const ALL: &[Degradation] = &[
     Degradation::UndefinedFetchInHelpers,
     Degradation::GpuDefinedTiledLevels,
     Degradation::ExtendedRangeDocumentedPadding,
+    Degradation::ThreadPointerBits,
 ];

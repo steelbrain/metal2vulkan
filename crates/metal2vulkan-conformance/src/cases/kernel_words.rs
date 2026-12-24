@@ -15,16 +15,19 @@
 //! Nothing here can fault a GPU: one threadgroup a row, every loop bounded by a constant of the
 //! source, every access inside its buffer, and every sample of a texture under an address mode
 //! that takes any coordinate. Three kernels of the fixtures are left out: `pooled_context`, which
-//! reads through a pointer an argument buffer holds, and two the translator refuses by name,
-//! `generic_mixed` (`GenericPointer`, a pointer of the thread's space or the device's as the run
-//! decides) and `pooled_spill` (a thread pointer whose bits go through device memory).
+//! reads through a pointer an argument buffer holds, `thread_bits_wild`, whose pointers Metal does
+//! not define, and `generic_mixed`, which the translator refuses by name (`GenericPointer`, a
+//! pointer of the thread's space or the device's as the run decides).
 
+use crate::allowance::Allowance;
 use crate::case::{
     call, made, Abort, ArgumentSlot, Bindings, Case, Handle, Input, MetalSource, Side,
 };
+use crate::degradation::Degradation;
 use crate::fixture::Fixture;
 use crate::function_facts::{ConstantAt, ConstantValue};
 use crate::recording::ShaderRef;
+use crate::replay::notice_allowance;
 use crate::texture::{TextureRequest, Upload};
 use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{DataType, PixelFormat};
@@ -131,6 +134,9 @@ pub struct KernelWords {
     name: &'static str,
     fixture: &'static str,
     rows: fn() -> Vec<Row>,
+    /// The notice its kernels announce beside the suite's own: the number of a thread pointer's
+    /// bits is not Metal's, and no row stores a word that depends on it.
+    notice: Option<Degradation>,
 }
 
 /// `values` as little-endian bytes.
@@ -168,6 +174,17 @@ fn pooled_rows() -> Vec<Row> {
         row("pooled_closures", Vec::new()),
         row("pooled_bytes", vec![8i32.to_le_bytes().to_vec()]),
     ]
+}
+
+/// A thread pointer's bits through device memory, as they were and computed on.
+fn pooled_spill_rows() -> Vec<Row> {
+    let inputs = vec![halves_up(), vec![0; 8 * 8]];
+    vec![Row::new("pooled_spill", 8, Element::F32, 8, inputs)]
+}
+
+fn thread_pointer_bits_rows() -> Vec<Row> {
+    let inputs = vec![halves_up(), vec![0; 8 * 32]];
+    vec![Row::new("thread_bits_moved", 8, Element::F32, 8, inputs)]
 }
 
 fn nullable_rows() -> Vec<Row> {
@@ -276,6 +293,11 @@ pub fn all() -> Vec<KernelWords> {
         name,
         fixture,
         rows,
+        notice: None,
+    };
+    let bits = |name, fixture, rows| KernelWords {
+        notice: Some(Degradation::ThreadPointerBits),
+        ..case(name, fixture, rows)
     };
     vec![
         case(
@@ -284,6 +306,16 @@ pub fn all() -> Vec<KernelWords> {
             generic_rows,
         ),
         case("kernel-words-pooled-cells", "pooled_cells", pooled_rows),
+        bits(
+            "kernel-words-pooled-spill",
+            "pooled_cells",
+            pooled_spill_rows,
+        ),
+        bits(
+            "kernel-words-thread-pointer-bits",
+            "thread_pointer_bits",
+            thread_pointer_bits_rows,
+        ),
         case(
             "kernel-words-nullable-private",
             "nullable_private",
@@ -343,6 +375,11 @@ impl Case for KernelWords {
 
     fn metal_source(&self) -> MetalSource {
         MetalSource::Run
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        let notices = self.notice.iter();
+        notices.map(|kind| notice_allowance(kind.code())).collect()
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {

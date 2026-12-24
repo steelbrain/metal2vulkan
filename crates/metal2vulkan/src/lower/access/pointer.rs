@@ -980,7 +980,7 @@ fn offset_value(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, o: Offset) ->
 
 /// Address `x` (a `u64`) truncated to `i<bits>`, held as its value family holds it: an `i1` as a
 /// `bool` (the low bit), up to 32 bits zero-extended in a `u32`, a wider integer masked in a `u64`.
-fn truncated(fb: &mut FunctionBuilder<'_>, x: SValue, bits: u8) -> BResult<SValue> {
+pub(super) fn truncated(fb: &mut FunctionBuilder<'_>, x: SValue, bits: u8) -> BResult<SValue> {
     if bits > 32 {
         if bits == 64 {
             return Ok(x);

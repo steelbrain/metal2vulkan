@@ -1318,6 +1318,7 @@ codec_enum! {
         UndefinedFetchInHelpers,
         GpuDefinedTiledLevels,
         ExtendedRangeDocumentedPadding,
+        ThreadPointerBits,
     }
     BindingSource {
         Buffer(f0), IdentityArray, AccelerationStructure { slot, level }, InputAttachment(f0),
