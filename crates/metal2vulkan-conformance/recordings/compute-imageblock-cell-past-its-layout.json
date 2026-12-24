@@ -1,0 +1,473 @@
+{
+  "format": 1,
+  "case": "compute-imageblock-cell-past-its-layout",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "kernel_imageblock_wide_access.ll",
+      "entry": "ib_half_cell",
+      "source_sha256": "3a736f02a21ca3c134535dd3136926216548dd38c39b8016d4d2f9ddd30b483a"
+    },
+    {
+      "fixture": "kernel_imageblock_wide_access.air.ll",
+      "entry": "ib_half_cell",
+      "source_sha256": "99658543cd35b2896d0cda6aba798611a9b3643a68d5fdc16a833b7978552a14"
+    },
+    {
+      "fixture": "kernel_imageblock_wide_access.ll",
+      "entry": "ib_half2_cell",
+      "source_sha256": "3a736f02a21ca3c134535dd3136926216548dd38c39b8016d4d2f9ddd30b483a"
+    },
+    {
+      "fixture": "kernel_imageblock_wide_access.air.ll",
+      "entry": "ib_half2_cell",
+      "source_sha256": "99658543cd35b2896d0cda6aba798611a9b3643a68d5fdc16a833b7978552a14"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "3a736f02a21ca3c134535dd3136926216548dd38c39b8016d4d2f9ddd30b483a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "99658543cd35b2896d0cda6aba798611a9b3643a68d5fdc16a833b7978552a14"
+                        }
+                      }
+                    },
+                    {
+                      "name": "texture:fill",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "5df821697bb75ea48ed6cf77b031594c7bf0e4c661ee9c05733b6ccd0f9a6ebf"
+                        }
+                      }
+                    },
+                    {
+                      "name": "pass",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "fa34c782c3496a819fbaf6cc3914cfd397919befbfcb43f79197c89ec5451365"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ib_half_cell/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ib_half_cell/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ib_half_cell/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ib_half_cell/outcome",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "dispatch_type",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Serial",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "error",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "None",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "step/0/setComputePipelineState",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "step/1/setTexture",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "step/2/setImageblockWidth",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "step/3/dispatchThreads",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ib_half_cell/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ib_half_cell",
+                  "observed": {
+                    "value": {
+                      "bytes": "AAAAAAA8AAAAQAAAAEIAAABEAAAARQAAAEYAAABHAAAAAAAAADwAAABAAAAAQgAAAEQAAABFAAAARgAAAEcAAAAAADwAPAA8AEAAPABCADwARAA8AEUAPABGADwARwA8AAAAPAA8ADwAQAA8AEIAPABEADwARQA8AEYAPABHADwAAABAADwAQABAAEAAQgBAAEQAQABFAEAARgBAAEcAQAAAAEAAPABAAEAAQABCAEAARABAAEUAQABGAEAARwBAAAAAQgA8AEIAQABCAEIAQgBEAEIARQBCAEYAQgBHAEIAAABCADwAQgBAAEIAQgBCAEQAQgBFAEIARgBCAEcAQgAAAEQAPABEAEAARABCAEQARABEAEUARABGAEQARwBEAAAARAA8AEQAQABEAEIARABEAEQARQBEAEYARABHAEQAAABFADwARQBAAEUAQgBFAEQARQBFAEUARgBFAEcARQAAAEUAPABFAEAARQBCAEUARABFAEUARQBGAEUARwBFAAAARgA8AEYAQABGAEIARgBEAEYARQBGAEYARgBHAEYAAABGADwARgBAAEYAQgBGAEQARgBFAEYARgBGAEcARgAAAEcAPABHAEAARwBCAEcARABHAEUARwBGAEcARwBHAAAARwA8AEcAQABHAEIARwBEAEcARQBHAEYARwBHAEc="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              16,
+                              8,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u16",
+                        "row_offset": 0,
+                        "row_elements": 32,
+                        "row_pitch": 64,
+                        "rows": 8,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ib_half2_cell/pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ib_half2_cell/texture",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ib_half2_cell/pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ib_half2_cell/outcome",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "dispatch_type",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Serial",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "error",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "None",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "step/0/setComputePipelineState",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "step/1/setTexture",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "step/2/setImageblockWidth",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "step/3/dispatchThreads",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "ib_half2_cell/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "ib_half2_cell",
+                  "observed": {
+                    "value": {
+                      "bytes": "AAAAAAA8AAAAQAAAAEIAAABEAAAARQAAAEYAAABHAAAAAAAAADwAAABAAAAAQgAAAEQAAABFAAAARgAAAEcAAAAAADwAPAA8AEAAPABCADwARAA8AEUAPABGADwARwA8AAAAPAA8ADwAQAA8AEIAPABEADwARQA8AEYAPABHADwAAABAADwAQABAAEAAQgBAAEQAQABFAEAARgBAAEcAQAAAAEAAPABAAEAAQABCAEAARABAAEUAQABGAEAARwBAAAAAQgA8AEIAQABCAEIAQgBEAEIARQBCAEYAQgBHAEIAAABCADwAQgBAAEIAQgBCAEQAQgBFAEIARgBCAEcAQgAAAEQAPABEAEAARABCAEQARABEAEUARABGAEQARwBEAAAARAA8AEQAQABEAEIARABEAEQARQBEAEYARABHAEQAAABFADwARQBAAEUAQgBFAEQARQBFAEUARgBFAEcARQAAAEUAPABFAEAARQBCAEUARABFAEUARQBGAEUARwBFAAAARgA8AEYAQABGAEIARgBEAEYARQBGAEYARgBHAEYAAABGADwARgBAAEYAQgBGAEQARgBFAEYARgBGAEcARgAAAEcAPABHAEAARwBCAEcARABHAEUARwBGAEcARwBHAAAARwA8AEcAQABHAEIARwBEAEcARQBHAEYARwBHAEc="
+                    },
+                    "shape": {
+                      "bytes": {
+                        "region": {
+                          "texture": {
+                            "level": 0,
+                            "slice": 0,
+                            "aspect": "color",
+                            "sample": 0,
+                            "origin": [
+                              0,
+                              0,
+                              0
+                            ],
+                            "size": [
+                              16,
+                              8,
+                              1
+                            ]
+                          }
+                        },
+                        "element": "u16",
+                        "row_offset": 0,
+                        "row_elements": 32,
+                        "row_pitch": 64,
+                        "rows": 8,
+                        "image_pitch": 512,
+                        "images": 1,
+                        "gaps": "compared"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
