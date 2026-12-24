@@ -4,11 +4,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use super::tests::{abi, arg, call, kernel, refusal, request, store};
+use super::tests::{
+    abi, arg, binding, buffer, call, kernel, linked_name, refusal, request, slot, store, visible,
+};
 use super::*;
 use crate::abi::{
-    AbiInt, Access, AirAbi, ArgTypeInfo, BufferArg, IndirectArg, Member, MemberKind, ObjectArg,
-    ParamBinding, ParamRole, Slot, StructInfo, StructRef, UserKey, VisibleFunction,
+    Access, AirAbi, ArgTypeInfo, BufferArg, IndirectArg, Member, MemberKind, ObjectArg,
+    ParamBinding, ParamRole, StructInfo, StructRef, UserKey,
 };
 use crate::bitcode::Decoded;
 use crate::budget::tests::meter;
@@ -21,36 +23,8 @@ use crate::ir::{AddrSpace, Align, BinOp, CastOp, Const, FastMath, IntPredicate};
 use crate::ir::{BlockId, InstId, Value};
 use crate::metal::DataType;
 
-fn slot(index: u32) -> Slot {
-    Slot {
-        index: AbiInt::Const(index),
-        count: AbiInt::Const(1),
-    }
-}
-
-fn binding(param: u32, role: ParamRole) -> ParamBinding {
-    ParamBinding {
-        param,
-        role,
-        unused: false,
-        predicate: None,
-        ty: ArgTypeInfo::default(),
-        name: None,
-    }
-}
-
 fn out(param: u32) -> ParamBinding {
-    binding(
-        param,
-        ParamRole::Buffer(BufferArg {
-            location: slot(0),
-            access: Access::ReadWrite,
-            space: AddrSpace::Device,
-            buffer_size: None,
-            layout: None,
-            raster_order_group: None,
-        }),
-    )
+    buffer(param, 0)
 }
 
 fn table(param: u32) -> ParamBinding {
@@ -150,26 +124,13 @@ fn candidates() -> LinkedModule {
     let mut abi = abi(Vec::new(), Vec::new());
     abi.visible_functions = [(inc, "inc"), (dbl, "dbl"), (neg, "neg")]
         .into_iter()
-        .map(|(func, name)| VisibleFunction {
-            func,
-            params: Vec::new(),
-            outputs: Vec::new(),
-            stitching: None,
-            name: DiagName::new(name),
-        })
+        .map(|(func, name)| visible(func, name))
         .collect();
     LinkedModule {
         functions: ["inc", "dbl", "neg"]
             .into_iter()
             .zip(2..)
-            .map(|(name, word)| LinkedName {
-                name: name.as_bytes().into(),
-                function: name.as_bytes().into(),
-                specialized: false,
-                constants: BTreeMap::new(),
-                handle: Some(word),
-                resolves_references: true,
-            })
+            .map(|(name, word)| linked_name(name, name, Some(word)))
             .collect(),
         code: Ok(Arc::new(Decoded::of(module, abi))),
     }
@@ -316,14 +277,7 @@ fn a_table_call_without_candidates_is_the_empty_switch() {
 #[test]
 fn an_unimportable_candidate_is_refused_at_a_surviving_call() {
     let broken = || LinkedModule {
-        functions: vec![LinkedName {
-            name: b"inc".as_slice().into(),
-            function: b"inc".as_slice().into(),
-            specialized: false,
-            constants: BTreeMap::new(),
-            handle: Some(2),
-            resolves_references: true,
-        }],
+        functions: vec![linked_name("inc", "inc", Some(2))],
         code: Err(Unsupported::not_implemented(Feature::Linking).into()),
     };
     let (module, abi) = table_kernel(false);
@@ -401,22 +355,9 @@ fn a_candidate_calling_through_its_table_recurses_on_a_call_stack() {
     let rec = f.finish();
     let lmodule = m.finish().unwrap();
     let mut labi = abi(Vec::new(), Vec::new());
-    labi.visible_functions = vec![VisibleFunction {
-        func: rec,
-        params: Vec::new(),
-        outputs: Vec::new(),
-        stitching: None,
-        name: DiagName::new("rec"),
-    }];
+    labi.visible_functions = vec![visible(rec, "rec")];
     let linked = LinkedModule {
-        functions: vec![LinkedName {
-            name: b"rec".as_slice().into(),
-            function: b"rec".as_slice().into(),
-            specialized: false,
-            constants: BTreeMap::new(),
-            handle: Some(2),
-            resolves_references: true,
-        }],
+        functions: vec![linked_name("rec", "rec", Some(2))],
         code: Ok(Arc::new(Decoded::of(lmodule, labi))),
     };
     // The kernel: `*out = t[tid](tid, t)`.
@@ -644,26 +585,13 @@ fn linked_pair(module: Module, functions: [(FuncId, &'static str); 2]) -> Linked
     let mut abi = abi(Vec::new(), Vec::new());
     abi.visible_functions = functions
         .into_iter()
-        .map(|(func, name)| VisibleFunction {
-            func,
-            params: Vec::new(),
-            outputs: Vec::new(),
-            stitching: None,
-            name: DiagName::new(name),
-        })
+        .map(|(func, name)| visible(func, name))
         .collect();
     LinkedModule {
         functions: functions
             .into_iter()
             .zip(2..)
-            .map(|((_, name), word)| LinkedName {
-                name: name.as_bytes().into(),
-                function: name.as_bytes().into(),
-                specialized: false,
-                constants: BTreeMap::new(),
-                handle: Some(word),
-                resolves_references: true,
-            })
+            .map(|((_, name), word)| linked_name(name, name, Some(word)))
             .collect(),
         code: Ok(Arc::new(Decoded::of(module, abi))),
     }
@@ -1206,22 +1134,9 @@ fn inlining_candidates_at_every_table_call_is_capped() {
     let big = f.finish();
     let lmodule = m.finish().unwrap();
     let mut labi = abi(Vec::new(), Vec::new());
-    labi.visible_functions = vec![VisibleFunction {
-        func: big,
-        params: Vec::new(),
-        outputs: Vec::new(),
-        stitching: None,
-        name: DiagName::new("big"),
-    }];
+    labi.visible_functions = vec![visible(big, "big")];
     let linked = LinkedModule {
-        functions: vec![LinkedName {
-            name: b"big".as_slice().into(),
-            function: b"big".as_slice().into(),
-            specialized: false,
-            constants: BTreeMap::new(),
-            handle: Some(2),
-            resolves_references: true,
-        }],
+        functions: vec![linked_name("big", "big", Some(2))],
         code: Ok(Arc::new(Decoded::of(lmodule, labi))),
     };
     let mut m = ModuleBuilder::new();

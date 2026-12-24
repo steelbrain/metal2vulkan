@@ -4,11 +4,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use super::tests::{abi, arg, request, store};
+use super::tests::{abi, arg, buffer, kernel, linked_name, refusal, request, slot, store, visible};
 use super::*;
 use crate::abi::{
-    AbiInt, Access, AirAbi, ArgTypeInfo, BufferArg, EntryPoint, ParamBinding, ParamRole, Slot,
-    Stage, VisibleFunction, VisibleFunctionRef, VisibleSymbol, VisibleTarget,
+    Access, AirAbi, ArgTypeInfo, BufferArg, ParamRole, VisibleFunctionRef, VisibleSymbol,
+    VisibleTarget,
 };
 use crate::bitcode::Decoded;
 use crate::budget::tests::meter;
@@ -22,16 +22,6 @@ fn reference(stub: FuncId, symbol: &str) -> VisibleFunctionRef {
     VisibleFunctionRef {
         target: VisibleTarget::Function(stub),
         symbol: VisibleSymbol(symbol.as_bytes().into()),
-    }
-}
-
-fn visible(func: FuncId, name: &str) -> VisibleFunction {
-    VisibleFunction {
-        func,
-        params: Vec::new(),
-        outputs: Vec::new(),
-        stitching: None,
-        name: DiagName::new(name),
     }
 }
 
@@ -69,35 +59,7 @@ fn caller(dead: bool) -> (Module, AirAbi) {
     let k = k.finish();
     let module = m.finish().unwrap();
     let mut abi = abi(Vec::new(), Vec::new());
-    abi.entries = vec![EntryPoint {
-        func: k,
-        stage: Stage::Kernel {
-            max_total_threads: None,
-            work_group_size: None,
-        },
-        params: vec![ParamBinding {
-            param: 0,
-            role: ParamRole::Buffer(BufferArg {
-                location: Slot {
-                    index: AbiInt::Const(0),
-                    count: AbiInt::Const(1),
-                },
-                access: Access::ReadWrite,
-                space: AddrSpace::Device,
-                buffer_size: None,
-                layout: None,
-                raster_order_group: None,
-            }),
-            unused: false,
-            predicate: None,
-            ty: ArgTypeInfo::default(),
-            name: None,
-        }],
-        outputs: Vec::new(),
-        name: DiagName::new("k"),
-        user_annotation: None,
-        mismatched_component_counts: false,
-    }];
+    abi.entries = vec![kernel(k, vec![buffer(0, 0)])];
     abi.visible_function_refs = vec![reference(stub, "f")];
     (module, abi)
 }
@@ -172,14 +134,7 @@ fn callee(name: &str, calls: &[&str]) -> LinkedModule {
 /// The linked module `module` (with `abi`) linking its function `name` with no constants.
 fn linked(name: &str, module: Module, abi: AirAbi) -> LinkedModule {
     LinkedModule {
-        functions: vec![LinkedName {
-            name: name.as_bytes().into(),
-            function: name.as_bytes().into(),
-            specialized: false,
-            constants: BTreeMap::new(),
-            handle: None,
-            resolves_references: true,
-        }],
+        functions: vec![linked_name(name, name, None)],
         code: Ok(Arc::new(Decoded::of(module, abi))),
     }
 }
@@ -384,20 +339,13 @@ fn a_linked_module_s_signature_is_read_as_the_entry_s() {
         signed(&mut code, kind);
         link(&[LinkedModule {
             functions: vec![LinkedName {
-                name: b"f".as_slice().into(),
-                function: b"free".as_slice().into(),
                 specialized: true,
-                constants: BTreeMap::new(),
-                handle: None,
-                resolves_references: true,
+                ..linked_name("f", "free", None)
             }],
             code: Ok(Arc::new(code)),
         }])
     };
-    let u = match constants(LinkageSignatureKind::LinkedConstants) {
-        Err(Error::Unsupported(u)) => u,
-        other => panic!("{other:?}"),
-    };
+    let u = refusal(constants(LinkageSignatureKind::LinkedConstants));
     assert_eq!(u.feature, Feature::Linking, "{u}");
     assert_eq!(u.symbol, Some(DiagName::new("f")), "{u}");
     let at = Location::function(DiagName::new("k"), Some(0), Some(0));
@@ -416,10 +364,7 @@ fn a_linked_module_with_program_scope_bindings_is_refused() {
     code(&mut l).abi.global_bindings = vec![crate::abi::GlobalBinding {
         global: GlobalId::new(0),
         role: ParamRole::Buffer(BufferArg {
-            location: Slot {
-                index: AbiInt::Const(5),
-                count: AbiInt::Const(1),
-            },
+            location: slot(5),
             access: Access::Read,
             space: AddrSpace::Constant,
             buffer_size: None,
@@ -429,10 +374,7 @@ fn a_linked_module_with_program_scope_bindings_is_refused() {
         ty: ArgTypeInfo::default(),
         name: None,
     }];
-    let u = match link(&[l]) {
-        Err(Error::Unsupported(u)) => u,
-        other => panic!("{other:?}"),
-    };
+    let u = refusal(link(&[l]));
     assert_eq!(u.feature, Feature::ProgramScopeLinked, "{u}");
     assert_eq!(u.symbol, Some(DiagName::new("f")), "{u}");
 }
@@ -571,12 +513,9 @@ fn constant_link(function: &str, specialized: bool, c: Option<u32>) -> Result<En
         .unwrap_or_default();
     link(&[LinkedModule {
         functions: vec![LinkedName {
-            name: b"f".as_slice().into(),
-            function: function.as_bytes().into(),
             specialized,
             constants,
-            handle: None,
-            resolves_references: true,
+            ..linked_name("f", function, None)
         }],
         code: Ok(Arc::new(constant_callee())),
     }])
@@ -636,14 +575,7 @@ fn an_unspecialized_linked_function_that_reaches_a_constant_is_refused() {
     assert!(free.contains("add i32 %a1, i32 5"), "{free}");
     let (module, abi) = caller(true);
     let dead = LinkedModule {
-        functions: vec![LinkedName {
-            name: b"f".as_slice().into(),
-            function: b"reads".as_slice().into(),
-            specialized: false,
-            constants: BTreeMap::new(),
-            handle: None,
-            resolves_references: true,
-        }],
+        functions: vec![linked_name("f", "reads", None)],
         code: Ok(Arc::new(constant_callee())),
     };
     assert!(specialize_linked(module, &abi, &request(&[]), &[dead], &mut meter()).is_ok());
@@ -657,12 +589,8 @@ fn a_linked_function_links_under_its_name_not_its_function_s() {
     assert!(text(&e).contains("add i32 %a1, i32 5"));
     let own = LinkedModule {
         functions: vec![LinkedName {
-            name: b"other".as_slice().into(),
-            function: b"f".as_slice().into(),
             specialized: true,
-            constants: BTreeMap::new(),
-            handle: None,
-            resolves_references: true,
+            ..linked_name("other", "f", None)
         }],
         ..callee("f", &[])
     };
@@ -698,14 +626,7 @@ fn a_linked_module_s_static_initializer_runs_before_the_import() {
     c.section = None;
     code.module = Module::new(parts, &mut meter()).unwrap();
     let e = link(&[LinkedModule {
-        functions: vec![LinkedName {
-            name: b"f".as_slice().into(),
-            function: b"reads".as_slice().into(),
-            specialized: false,
-            constants: BTreeMap::new(),
-            handle: None,
-            resolves_references: true,
-        }],
+        functions: vec![linked_name("f", "reads", None)],
         code: Ok(Arc::new(code)),
     }])
     .unwrap_or_else(|e| panic!("{e}"));
@@ -718,16 +639,13 @@ fn a_linked_module_s_static_initializer_runs_before_the_import() {
 fn a_call_to_another_declaration_is_still_linking() {
     let (module, mut abi) = caller(false);
     abi.visible_function_refs.clear();
-    let u = match specialize_linked(
+    let u = refusal(specialize_linked(
         module,
         &abi,
         &request(&[]),
         &[callee("f", &[])],
         &mut meter(),
-    ) {
-        Err(Error::Unsupported(u)) => u,
-        other => panic!("{other:?}"),
-    };
+    ));
     assert_eq!(u.feature, Feature::Linking);
     assert_eq!(u.symbol, Some(DiagName::new("f.MTL_VISIBLE_FN_REF")));
 }
@@ -911,10 +829,13 @@ fn a_second_reference_of_an_isomorphic_other_type_is_not_implemented() {
     gabi.visible_function_refs = vec![reference(fstub, "f")];
     let lg = linked("g", m.finish().unwrap(), gabi);
 
-    let u = match specialize_linked(module, &abi, &request(&[]), &[lf, lg], &mut meter()) {
-        Err(Error::Unsupported(u)) => u,
-        other => panic!("{other:?}"),
-    };
+    let u = refusal(specialize_linked(
+        module,
+        &abi,
+        &request(&[]),
+        &[lf, lg],
+        &mut meter(),
+    ));
     assert_eq!(u.feature, Feature::Linking, "{u}");
     assert_eq!(u.symbol, Some(DiagName::new("f")), "{u}");
 }
@@ -1279,10 +1200,7 @@ fn a_difference_no_adapter_passes_is_not_implemented() {
         ),
     ];
     for (what, made) in refused {
-        let u = match made {
-            Err(Error::Unsupported(u)) => u,
-            other => panic!("{what}: {other:?}"),
-        };
+        let u = refusal(made);
         assert_eq!(u.feature, Feature::Linking, "{what}: {u}");
         assert_eq!(u.symbol, Some(DiagName::new("f")), "{what}: {u}");
     }

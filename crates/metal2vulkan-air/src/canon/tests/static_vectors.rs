@@ -197,9 +197,6 @@ fn a_static_initializer_evaluates_each_lane_of_its_integer_vectors() {
 fn a_static_initializer_vector_with_an_undefined_lane_is_not_evaluated() {
     // Lane 3 of `lanes` is never inserted: the vector holds an `undef` lane, which the evaluator
     // does not carry through an integer step, so the module is refused as before.
-    let u = match initialized(22, false) {
-        Err(Error::Unsupported(u)) => u,
-        other => panic!("{:?}", other.map(|_| ())),
-    };
+    let u = refusal(initialized(22, false));
     assert_eq!(u.feature, Feature::StaticInitializer);
 }

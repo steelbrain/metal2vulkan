@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 
 use super::*;
 use crate::abi::{
-    AbiInt, Access, AirAbi, ArgTypeInfo, BufferArg, CompileOptions, EntryPoint,
-    FunctionConstantDecl, ModuleLimits, ParamBinding, ParamRole, Predicate, Slot, Stage,
+    AbiInt, AccelerationStructureKind, Access, AirAbi, ArgTypeInfo, BufferArg, CompileOptions,
+    EntryPoint, FunctionConstantDecl, ModuleLimits, ObjectArg, ParamBinding, ParamRole, Predicate,
+    Slot, Stage, TextureArg, VisibleFunction,
 };
 use crate::budget::tests::meter;
 use crate::error::Limit;
@@ -66,24 +67,74 @@ pub(super) fn abi(entries: Vec<EntryPoint>, fcs: Vec<FunctionConstantDecl>) -> A
     }
 }
 
-fn buffer(param: u32, index: u32) -> ParamBinding {
+pub(super) fn slot(index: u32) -> Slot {
+    Slot {
+        index: AbiInt::Const(index),
+        count: AbiInt::Const(1),
+    }
+}
+
+pub(super) fn binding(param: u32, role: ParamRole) -> ParamBinding {
     ParamBinding {
         param,
-        role: ParamRole::Buffer(BufferArg {
-            location: Slot {
-                index: AbiInt::Const(index),
-                count: AbiInt::Const(1),
-            },
-            access: Access::ReadWrite,
-            space: AddrSpace::Device,
-            buffer_size: None,
-            layout: None,
-            raster_order_group: None,
-        }),
+        role,
         unused: false,
         predicate: None,
         ty: ArgTypeInfo::default(),
         name: None,
+    }
+}
+
+/// An argument of `space` at `location` that is read and written.
+fn buffer_arg(location: Slot, space: AddrSpace) -> BufferArg {
+    BufferArg {
+        location,
+        access: Access::ReadWrite,
+        space,
+        buffer_size: None,
+        layout: None,
+        raster_order_group: None,
+    }
+}
+
+pub(super) fn buffer(param: u32, index: u32) -> ParamBinding {
+    binding(
+        param,
+        ParamRole::Buffer(buffer_arg(slot(index), AddrSpace::Device)),
+    )
+}
+
+/// `binding` behind the predicate `name`, the value of `global`.
+fn gated(global: GlobalId, name: &str, binding: ParamBinding) -> ParamBinding {
+    ParamBinding {
+        predicate: Some(Predicate {
+            global,
+            name: DiagName::new(name),
+        }),
+        ..binding
+    }
+}
+
+pub(super) fn visible(func: FuncId, name: &str) -> VisibleFunction {
+    VisibleFunction {
+        func,
+        params: Vec::new(),
+        outputs: Vec::new(),
+        stitching: None,
+        name: DiagName::new(name),
+    }
+}
+
+/// The function `function` of its linked module, linked as `name`, with no constants, under the
+/// table word `handle` where it has one.
+pub(super) fn linked_name(name: &str, function: &str, handle: Option<u32>) -> LinkedName {
+    LinkedName {
+        name: name.as_bytes().into(),
+        function: function.as_bytes().into(),
+        specialized: false,
+        constants: BTreeMap::new(),
+        handle,
+        resolves_references: true,
     }
 }
 
@@ -980,10 +1031,7 @@ fn recursion_runs_on_a_call_stack_and_through_the_entry_is_refused() {
         let abi = abi(vec![kernel(k, Vec::new())], Vec::new());
         let result = specialize(module, &abi, &request(&[]), &mut meter());
         if through_entry {
-            let Err(Error::Unsupported(u)) = result else {
-                panic!("{result:?}");
-            };
-            assert_eq!(u.feature, Feature::Recursion);
+            assert_eq!(refusal(result).feature, Feature::Recursion);
         } else {
             let e = result.unwrap_or_else(|e| panic!("{e}"));
             let text = body_text(&e);
@@ -1150,13 +1198,7 @@ fn predicate_gated_parameters_resolve_from_their_globals() {
     f.ret(None);
     let k = f.finish();
     let module = m.finish().unwrap();
-    let gated = |param, index, global| ParamBinding {
-        predicate: Some(Predicate {
-            global,
-            name: DiagName::new("p"),
-        }),
-        ..buffer(param, index)
-    };
+    let gated = |param, index, global| gated(global, "p", buffer(param, index));
     let mut params = vec![buffer(0, 0), gated(1, 1, p_off), gated(2, 2, p_on)];
     if let ParamRole::Buffer(b) = &mut params[0].role {
         b.location.count = AbiInt::Global(p_on);
@@ -1192,13 +1234,7 @@ fn a_predicate_that_is_a_function_constant_gates_by_its_value() {
         f.ret(None);
         let k = f.finish();
         let module = m.finish().unwrap();
-        let gated = ParamBinding {
-            predicate: Some(Predicate {
-                global: gate,
-                name: DiagName::new("gate"),
-            }),
-            ..buffer(1, 1)
-        };
+        let gated = gated(gate, "gate", buffer(1, 1));
         let abi = abi(
             vec![kernel(k, vec![buffer(0, 0), gated])],
             vec![fc_decl(0, gate, i32t)],
@@ -1325,13 +1361,7 @@ fn copied_flag() -> (Module, AirAbi) {
     f.ret(None);
     let k = f.finish();
     let module = m.finish().unwrap();
-    let gated = ParamBinding {
-        predicate: Some(Predicate {
-            global: pred,
-            name: DiagName::new("pred"),
-        }),
-        ..buffer(1, 1)
-    };
+    let gated = gated(pred, "pred", buffer(1, 1));
     let abi = abi(
         vec![kernel(k, vec![buffer(0, 0), gated])],
         vec![fc_decl(0, flag, i8t)],
@@ -1404,13 +1434,7 @@ fn float_predicate(half: bool, normalized: bool) -> (Module, AirAbi) {
     f.ret(None);
     let k = f.finish();
     let module = m.finish().unwrap();
-    let gated = ParamBinding {
-        predicate: Some(Predicate {
-            global: pred,
-            name: DiagName::new("pred"),
-        }),
-        ..buffer(1, 1)
-    };
+    let gated = gated(pred, "pred", buffer(1, 1));
     let abi = abi(
         vec![kernel(k, vec![buffer(0, 0), gated])],
         vec![fc_decl(0, size, ft)],
@@ -1418,67 +1442,36 @@ fn float_predicate(half: bool, normalized: bool) -> (Module, AirAbi) {
     (module, abi)
 }
 
-#[test]
-fn a_float_function_constant_gates_a_parameter_where_it_is_supplied_and_non_zero() {
-    for normalized in [true, false] {
-        let kept = |constants: &[(u32, ConstValue)]| -> Vec<u32> {
-            let (module, abi) = float_predicate(false, normalized);
-            let e = specialize(module, &abi, &request(constants), &mut meter()).unwrap();
-            e.ep.params.iter().map(|p| p.param).collect()
-        };
-        let at = format!("normalized {normalized}");
-        assert_eq!(
-            kept(&[(0, float_constant(1.5))]),
-            [0, 1],
-            "non-zero is on, {at}"
-        );
-        assert_eq!(kept(&[(0, float_constant(0.0))]), [0], "zero is off, {at}");
-        // By its bits, as Metal reads it (an authored case's gated sample mask on the Apple M3
-        // Max): -0.0 keeps the argument.
-        assert_eq!(
-            kept(&[(0, float_constant(-0.0))]),
-            [0, 1],
-            "-0.0 is on, {at}"
-        );
-        assert_eq!(
-            kept(&[(0, float_constant(f32::NAN))]),
-            [0, 1],
-            "NaN is on, {at}"
-        );
-        assert_eq!(kept(&[]), [0], "unsupplied is off, {at}");
-    }
+/// Values of function constant 0, a `float` (or, with `half`, a `half`), and whether each turns a
+/// predicate on: by its bits, as Metal reads it (an authored case's gated sample mask on the Apple
+/// M3 Max), so -0.0 does. Unsupplied is off.
+fn float_predicate_values(half: bool) -> [(&'static str, Option<ConstValue>, bool); 5] {
+    let c = |f: f32, h: u16| {
+        Some(match half {
+            true => half_constant(h),
+            false => float_constant(f),
+        })
+    };
+    [
+        ("1.5", c(1.5, 0x3e00), true),
+        ("0.0", c(0.0, 0x0000), false),
+        ("-0.0", c(-0.0, 0x8000), true),
+        ("NaN", c(f32::NAN, 0x7e00), true),
+        ("unsupplied", None, false),
+    ]
 }
 
 #[test]
-fn a_half_function_constant_gates_a_parameter_where_it_is_supplied_and_non_zero() {
-    for normalized in [true, false] {
-        let kept = |constants: &[(u32, ConstValue)]| -> Vec<u32> {
-            let (module, abi) = float_predicate(true, normalized);
-            let e = specialize(module, &abi, &request(constants), &mut meter()).unwrap();
-            e.ep.params.iter().map(|p| p.param).collect()
-        };
-        let at = format!("normalized {normalized}");
-        assert_eq!(
-            kept(&[(0, half_constant(0x3e00))]),
-            [0, 1],
-            "1.5 is on, {at}"
-        );
-        assert_eq!(
-            kept(&[(0, half_constant(0x0000))]),
-            [0],
-            "zero is off, {at}"
-        );
-        assert_eq!(
-            kept(&[(0, half_constant(0x8000))]),
-            [0, 1],
-            "-0.0 is on, {at}"
-        );
-        assert_eq!(
-            kept(&[(0, half_constant(0x7e00))]),
-            [0, 1],
-            "NaN is on, {at}"
-        );
-        assert_eq!(kept(&[]), [0], "unsupplied is off, {at}");
+fn a_float_function_constant_gates_a_parameter_where_it_is_supplied_and_non_zero() {
+    for (half, normalized) in [(false, true), (false, false), (true, true), (true, false)] {
+        for (what, constant, on) in float_predicate_values(half) {
+            let (module, abi) = float_predicate(half, normalized);
+            let constants: Vec<_> = constant.map(|c| (0, c)).into_iter().collect();
+            let e = specialize(module, &abi, &request(&constants), &mut meter()).unwrap();
+            let kept: Vec<u32> = e.ep.params.iter().map(|p| p.param).collect();
+            let want: &[u32] = if on { &[0, 1] } else { &[0] };
+            assert_eq!(kept, want, "{what}, half {half}, normalized {normalized}");
+        }
     }
 }
 
@@ -1573,34 +1566,11 @@ fn static_values_answer_a_float_predicate_by_its_bits() {
     for half in [false, true] {
         let (module, abi) = float_predicate(half, true);
         let pred = abi.entries[0].params[1].predicate.as_ref().unwrap().global;
-        let value = |constants: BTreeMap<u32, ConstValue>| {
-            static_values(module.clone(), &abi, &constants, &[pred], &mut meter()).unwrap()
-        };
-        let c = |f: f32, h: u16| match half {
-            true => half_constant(h),
-            false => float_constant(f),
-        };
-        assert_eq!(
-            value([(0, c(1.5, 0x3e00))].into()),
-            [Ok(1)],
-            "1.5, half {half}"
-        );
-        assert_eq!(
-            value([(0, c(0.0, 0x0000))].into()),
-            [Ok(0)],
-            "0.0, half {half}"
-        );
-        assert_eq!(
-            value([(0, c(-0.0, 0x8000))].into()),
-            [Ok(1)],
-            "-0.0, half {half}"
-        );
-        assert_eq!(
-            value([(0, c(f32::NAN, 0x7e00))].into()),
-            [Ok(1)],
-            "NaN, half {half}"
-        );
-        assert_eq!(value(BTreeMap::new()), [Ok(0)], "unsupplied, half {half}");
+        for (what, constant, on) in float_predicate_values(half) {
+            let constants = constant.map(|c| (0, c)).into_iter().collect();
+            let value = static_values(module.clone(), &abi, &constants, &[pred], &mut meter());
+            assert_eq!(value.unwrap(), [Ok(u64::from(on))], "{what}, half {half}");
+        }
     }
 }
 
@@ -1648,13 +1618,7 @@ fn float_beside_flag(branch: bool) -> (Module, AirAbi, GlobalId, GlobalId) {
     f.ret(None);
     let k = f.finish();
     let module = m.finish().unwrap();
-    let gated = ParamBinding {
-        predicate: Some(Predicate {
-            global: pred,
-            name: DiagName::new("pred"),
-        }),
-        ..buffer(1, 1)
-    };
+    let gated = gated(pred, "pred", buffer(1, 1));
     let abi = abi(
         vec![kernel(k, vec![buffer(0, 0), gated])],
         vec![fc_decl(0, flag, i8t)],
@@ -1731,13 +1695,7 @@ fn an_unsupplied_constant_normalizes_to_a_false_predicate() {
     f.ret(None);
     let k = f.finish();
     let module = m.finish().unwrap();
-    let gated = ParamBinding {
-        predicate: Some(Predicate {
-            global: pred,
-            name: DiagName::new("pred"),
-        }),
-        ..buffer(0, 0)
-    };
+    let gated = gated(pred, "pred", buffer(0, 0));
     let abi = abi(vec![kernel(k, vec![gated])], vec![fc_decl(0, flag, i8t)]);
     let e = specialize(module.clone(), &abi, &request(&[]), &mut meter()).unwrap();
     assert!(e.ep.params.is_empty(), "!undefined is still off");
@@ -1746,24 +1704,37 @@ fn an_unsupplied_constant_normalizes_to_a_false_predicate() {
 }
 
 /// A kernel storing the `i32` global `g` to its buffer, after `init` ran.
-fn stores_global(init: impl FnOnce(&mut ModuleBuilder, GlobalId)) -> Result<Entry, Error> {
-    let mut m = ModuleBuilder::new();
-    let void = m.void();
-    let i32t = m.int(32);
-    let dev = m.ptr(AddrSpace::Device);
-    let zero = m.constant(i32t, Const::Int(0));
-    let g = m.simple_global("g", i32t, AddrSpace::Constant, Some(zero));
-    init(&mut m, g);
-    let gaddr = m.global_addr(g);
+/// `kernel k(device T* out)`: `*out = g`, of a module whose static initializers write its
+/// global `g` of type `ty`. `constant` is function constant 0, where the module has one: its
+/// global, its type and its value, where it is supplied.
+fn stores(
+    mut m: ModuleBuilder,
+    g: GlobalId,
+    ty: TypeId,
+    constant: Option<(GlobalId, TypeId, Option<ConstValue>)>,
+) -> Result<Entry, Error> {
+    let (void, dev, gaddr) = (m.void(), m.ptr(AddrSpace::Device), m.global_addr(g));
     let fty = m.fn_ty(void, &[dev]);
     let mut f = m.define("k", fty);
-    let v = load(&mut f, i32t, gaddr);
+    let v = load(&mut f, ty, gaddr);
     store(&mut f, v, arg(0));
     f.ret(None);
     let k = f.finish();
     let module = m.finish().unwrap();
-    let abi = abi(vec![kernel(k, vec![buffer(0, 0)])], Vec::new());
-    specialize(module, &abi, &request(&[]), &mut meter())
+    let decls = constant.iter().map(|(c, ty, _)| fc_decl(0, *c, *ty));
+    let abi = abi(vec![kernel(k, vec![buffer(0, 0)])], decls.collect());
+    let value = constant.and_then(|(_, _, value)| value);
+    let constants: Vec<_> = value.map(|v| (0, v)).into_iter().collect();
+    specialize(module, &abi, &request(&constants), &mut meter())
+}
+
+fn stores_global(init: impl FnOnce(&mut ModuleBuilder, GlobalId)) -> Result<Entry, Error> {
+    let mut m = ModuleBuilder::new();
+    let i32t = m.int(32);
+    let zero = m.constant(i32t, Const::Int(0));
+    let g = m.simple_global("g", i32t, AddrSpace::Constant, Some(zero));
+    init(&mut m, g);
+    stores(m, g, i32t, None)
 }
 
 fn stored(e: &Entry) -> String {
@@ -1953,12 +1924,7 @@ fn unlisted_static_initializers_refuse_what_they_cannot_follow() {
         ("a stack slot", private),
         ("a device global", device),
     ] {
-        match e {
-            Err(Error::Unsupported(u)) => {
-                assert_eq!(u.feature, Feature::StaticInitializer, "{what}")
-            }
-            other => panic!("{what}: {other:?}"),
-        }
+        assert_eq!(refusal(e).feature, Feature::StaticInitializer, "{what}");
     }
 }
 
@@ -2066,10 +2032,8 @@ fn static_initializers_call_helpers_and_branch_on_constants() {
 /// the error.
 fn float_static_init(ty: Type, op: BinOp, k: u64, swap: bool, n: u32) -> Result<String, Error> {
     let mut m = ModuleBuilder::new();
-    let void = m.void();
     let i32t = m.int(32);
     let fty_ = m.ty(ty);
-    let dev = m.ptr(AddrSpace::Device);
     let c = fc_global(&mut m, "c", i32t);
     let zero = m.constant(fty_, Const::Float(0));
     let g = m.simple_global("g", fty_, AddrSpace::Constant, Some(zero));
@@ -2085,18 +2049,7 @@ fn float_static_init(ty: Type, op: BinOp, k: u64, swap: bool, n: u32) -> Result<
         let r = f.bin(op, a, b);
         store(f, r, gaddr);
     });
-    let fty = m.fn_ty(void, &[dev]);
-    let mut f = m.define("k", fty);
-    let v = load(&mut f, fty_, gaddr);
-    store(&mut f, v, arg(0));
-    f.ret(None);
-    let kfn = f.finish();
-    let module = m.finish().unwrap();
-    let abi = abi(
-        vec![kernel(kfn, vec![buffer(0, 0)])],
-        vec![fc_decl(0, c, i32t)],
-    );
-    let e = specialize(module, &abi, &request(&[(0, int(n))]), &mut meter())?;
+    let e = stores(m, g, fty_, Some((c, i32t, Some(int(n)))))?;
     Ok(stored(&e))
 }
 
@@ -2251,9 +2204,7 @@ fn a_static_initializers_negation_flips_the_sign() {
         (f32::from_bits(1), f32::from_bits(0x8000_0001)),
     ] {
         let mut m = ModuleBuilder::new();
-        let void = m.void();
         let f32t = m.float();
-        let dev = m.ptr(AddrSpace::Device);
         let c = fc_global(&mut m, "c", f32t);
         let zero = m.constant(f32t, Const::Float(0));
         let g = m.simple_global("g", f32t, AddrSpace::Constant, Some(zero));
@@ -2269,17 +2220,7 @@ fn a_static_initializers_negation_flips_the_sign() {
             );
             store(f, r, gaddr);
         });
-        let fty = m.fn_ty(void, &[dev]);
-        let mut f = m.define("k", fty);
-        let v = load(&mut f, f32t, gaddr);
-        store(&mut f, v, arg(0));
-        f.ret(None);
-        let k = f.finish();
-        let module = m.finish().unwrap();
-        let decl = fc_decl(0, c, f32t);
-        let abi = abi(vec![kernel(k, vec![buffer(0, 0)])], vec![decl]);
-        let constants = [(0, float_constant(x))];
-        let e = specialize(module, &abi, &request(&constants), &mut meter()).unwrap();
+        let e = stores(m, g, f32t, Some((c, f32t, Some(float_constant(x))))).unwrap();
         let want = format!("store float 0x{:X}, %a0, align 4", want.to_bits());
         assert_eq!(stored(&e), want, "{x:?}");
     }
@@ -2296,11 +2237,9 @@ fn table_load(
     at: u64,
 ) -> Result<String, Error> {
     let mut m = ModuleBuilder::new();
-    let void = m.void();
     let i8t = m.int(8);
     let i64t = m.int(64);
     let wt = m.int(width);
-    let dev = m.ptr(AddrSpace::Device);
     let cptr = m.ptr(AddrSpace::Constant);
     let (ty, init) = table(&mut m);
     let t = m.simple_global("t", ty, AddrSpace::Constant, Some(init));
@@ -2325,16 +2264,7 @@ fn table_load(
         let v = load(f, wt, p);
         store(f, v, gaddr);
     });
-    let fty = m.fn_ty(void, &[dev]);
-    let mut f = m.define("k", fty);
-    let v = load(&mut f, wt, gaddr);
-    store(&mut f, v, arg(0));
-    f.ret(None);
-    let kfn = f.finish();
-    let module = m.finish().unwrap();
-    let abi = abi(vec![kernel(kfn, vec![buffer(0, 0)])], Vec::new());
-    let e = specialize(module, &abi, &request(&[]), &mut meter())?;
-    Ok(stored(&e))
+    Ok(stored(&stores(m, g, wt, None)?))
 }
 
 /// MPS's kernel-info table: the union `{ i64, [8 x i8] }`, its bytes 8..16 `0xa1..=0xa8`.
@@ -2473,8 +2403,6 @@ fn punned_copy(
     value: Option<(DataType, &[u8])>,
 ) -> Result<Entry, Error> {
     let mut m = ModuleBuilder::new();
-    let void = m.void();
-    let dev = m.ptr(AddrSpace::Device);
     let ty = ty(&mut m);
     let wt = m.int(width);
     let c = fc_global(&mut m, "c", ty);
@@ -2485,30 +2413,11 @@ fn punned_copy(
         let v = load(f, wt, caddr);
         store(f, v, gaddr);
     });
-    let fty = m.fn_ty(void, &[dev]);
-    let mut f = m.define("k", fty);
-    let v = load(&mut f, ty, gaddr);
-    store(&mut f, v, arg(0));
-    f.ret(None);
-    let kfn = f.finish();
-    let module = m.finish().unwrap();
-    let abi = abi(
-        vec![kernel(kfn, vec![buffer(0, 0)])],
-        vec![fc_decl(0, c, ty)],
-    );
-    let constants: Vec<(u32, ConstValue)> = value
-        .map(|(ty, bytes)| {
-            (
-                0,
-                ConstValue {
-                    ty,
-                    bytes: bytes.into(),
-                },
-            )
-        })
-        .into_iter()
-        .collect();
-    specialize(module, &abi, &request(&constants), &mut meter())
+    let value = value.map(|(ty, bytes)| ConstValue {
+        ty,
+        bytes: bytes.into(),
+    });
+    stores(m, g, ty, Some((c, ty, value)))
 }
 
 #[test]
@@ -2551,12 +2460,10 @@ fn store_over(
     at: u64,
 ) -> Result<Entry, Error> {
     let mut m = ModuleBuilder::new();
-    let void = m.void();
     let i8t = m.int(8);
     let i16t = m.int(16);
     let i64t = m.int(64);
     let v4 = m.vector(i16t, 4);
-    let dev = m.ptr(AddrSpace::Device);
     let cptr = m.ptr(AddrSpace::Constant);
     let (ty, init) = table(&mut m);
     let t = m.simple_global("t", ty, AddrSpace::Constant, Some(init));
@@ -2579,15 +2486,7 @@ fn store_over(
         let v = load(f, v4, taddr);
         store(f, v, gaddr);
     });
-    let fty = m.fn_ty(void, &[dev]);
-    let mut f = m.define("k", fty);
-    let v = load(&mut f, v4, gaddr);
-    store(&mut f, v, arg(0));
-    f.ret(None);
-    let kfn = f.finish();
-    let module = m.finish().unwrap();
-    let abi = abi(vec![kernel(kfn, vec![buffer(0, 0)])], Vec::new());
-    specialize(module, &abi, &request(&[]), &mut meter())
+    stores(m, g, v4, None)
 }
 
 #[test]
@@ -3178,13 +3077,7 @@ fn a_predicate_global_without_an_integer_value_is_an_unevaluated_static_initiali
     f.ret(None);
     let k = f.finish();
     let module = m.finish().unwrap();
-    let param = ParamBinding {
-        predicate: Some(Predicate {
-            global: p,
-            name: DiagName::new("p"),
-        }),
-        ..buffer(0, 0)
-    };
+    let param = gated(p, "p", buffer(0, 0));
     let abi = abi(vec![kernel(k, vec![param])], Vec::new());
     let err = specialize(module, &abi, &request(&[]), &mut meter()).unwrap_err();
     let Error::Unsupported(u) = err else {
@@ -3858,39 +3751,27 @@ fn a_control_point_fetch_of_another_pointer_is_tessellation() {
     assert_eq!(u.symbol, Some(DiagName::new("k.MTL_CONTROL_POINT_FN")));
 }
 
-/// A control-point input the body reads directly is tessellation at the entry's argument also when
-/// the body calls its function, which then survives pruning.
-#[test]
-fn a_control_point_input_read_beside_its_fetch_is_tessellation_at_its_argument() {
-    let (module, abi) = post_tessellation(|f, cp, point| {
-        call(f, point, Callee::Direct(cp), &[arg(1), arg(0)]);
-        let i32t = f.module().int(32);
-        let x = load(f, i32t, arg(0));
-        store(f, x, arg(0));
-    });
-    let u = refusal(specialize(module, &abi, &request(&[]), &mut meter()));
-    assert_eq!(u.feature, Feature::Tessellation);
-    assert_eq!(
-        u.location,
-        Some(Location::metadata(Some(DiagName::new("k")), Some(0), None))
-    );
-}
-
-/// A control-point input the body reads other than through its function (which it never calls) is
-/// tessellation, at the entry's argument.
+/// A control-point input the body reads directly is tessellation at the entry's argument, where the
+/// body never calls the input's function and where it does (the function then survives pruning).
 #[test]
 fn a_control_point_input_read_directly_is_tessellation_at_its_argument() {
-    let (module, abi) = post_tessellation(|f, _, _| {
-        let i32t = f.module().int(32);
-        let x = load(f, i32t, arg(0));
-        store(f, x, arg(0));
-    });
-    let u = refusal(specialize(module, &abi, &request(&[]), &mut meter()));
-    assert_eq!(u.feature, Feature::Tessellation);
-    assert_eq!(
-        u.location,
-        Some(Location::metadata(Some(DiagName::new("k")), Some(0), None))
-    );
+    for fetched in [false, true] {
+        let (module, abi) = post_tessellation(|f, cp, point| {
+            if fetched {
+                call(f, point, Callee::Direct(cp), &[arg(1), arg(0)]);
+            }
+            let i32t = f.module().int(32);
+            let x = load(f, i32t, arg(0));
+            store(f, x, arg(0));
+        });
+        let u = refusal(specialize(module, &abi, &request(&[]), &mut meter()));
+        assert_eq!(u.feature, Feature::Tessellation, "fetched {fetched}");
+        assert_eq!(
+            u.location,
+            Some(Location::metadata(Some(DiagName::new("k")), Some(0), None)),
+            "fetched {fetched}"
+        );
+    }
 }
 
 /// A predicate global holding `v`, as a static initializer leaves one.
@@ -4062,18 +3943,8 @@ fn absent_threadgroup(how: TgUse) -> Result<Entry, Error> {
     f.ret(None);
     let k = f.finish();
     let module = m.finish().unwrap();
-    let ParamBinding {
-        role: ParamRole::Buffer(b),
-        ..
-    } = buffer(0, 0)
-    else {
-        unreachable!("buffer() binds a buffer")
-    };
     let gone = ParamBinding {
-        role: ParamRole::Threadgroup(BufferArg {
-            space: AddrSpace::Threadgroup,
-            ..b
-        }),
+        role: threadgroup_role(slot(0)),
         predicate: Some(off),
         name: Some(DiagName::new("tg")),
         ..buffer(0, 0)
@@ -4143,7 +4014,6 @@ enum SampleUse {
 /// `kernel k(texture2d tex, sampler smp, device float4* out)` sampling `tex` through `smp` and
 /// using the result as `how` says; `gone` (0, the texture, or 1, the sampler) is gated off.
 fn absent_sample(gone: u32, how: SampleUse) -> Result<Entry, Error> {
-    use crate::abi::TextureArg;
     let mut m = ModuleBuilder::new();
     let void = m.void();
     let (i1, i8t, i32t, f32t) = (m.int(1), m.int(8), m.int(32), m.float());
@@ -4205,14 +4075,10 @@ fn absent_sample(gone: u32, how: SampleUse) -> Result<Entry, Error> {
     f.ret(None);
     let k = f.finish();
     let module = m.finish().unwrap();
-    let at = |index: u32| Slot {
-        index: AbiInt::Const(index),
-        count: AbiInt::Const(1),
-    };
     let gate = |p: u32| (p == gone).then(|| off.clone());
     let tex = ParamBinding {
         role: ParamRole::Texture(TextureArg {
-            location: at(0),
+            location: slot(0),
             access: Access::Sample,
             raster_order_group: None,
         }),
@@ -4221,7 +4087,7 @@ fn absent_sample(gone: u32, how: SampleUse) -> Result<Entry, Error> {
         ..buffer(0, 0)
     };
     let smp = ParamBinding {
-        role: ParamRole::Sampler { location: at(0) },
+        role: ParamRole::Sampler { location: slot(0) },
         predicate: gate(1),
         name: Some(DiagName::new("smp")),
         ..buffer(1, 0)
@@ -4560,27 +4426,75 @@ fn a_rebuilt_body_is_charged_its_calls_payloads() {
     assert_eq!(ledger.ledger(), 0);
 }
 
-/// The specialization of a kernel `k(p)` whose one parameter, of address space `space`, has role
-/// `role`; its slot count may be function constant 0 (`n`, supplied as `n`).
-fn slot_spec(
-    role: impl FnOnce(GlobalId) -> ParamRole,
-    space: AddrSpace,
+/// The specialization of a kernel whose parameters, one of each address space of `spaces`, have
+/// `roles`, given the global of function constant 0 (`n`, supplied as `n`); `gated_off` puts
+/// parameter 0 behind a predicate that is false.
+fn roles_spec(
+    roles: impl FnOnce(GlobalId) -> Vec<ParamRole>,
+    spaces: &[AddrSpace],
     n: u32,
+    gated_off: bool,
 ) -> Result<(), Error> {
     let mut m = ModuleBuilder::new();
-    let void = m.void();
-    let i32t = m.int(32);
+    let (void, i32t) = (m.void(), m.int(32));
+    let off = predicate(&mut m, "off", 0);
     let count = fc_global(&mut m, "n", i32t);
-    let p = m.ptr(space);
-    let fty = m.fn_ty(void, &[p]);
+    let params: Vec<TypeId> = spaces.iter().map(|&space| m.ptr(space)).collect();
+    let fty = m.fn_ty(void, &params);
     let mut f = m.define("k", fty);
     f.ret(None);
     let k = f.finish();
     let module = m.finish().unwrap();
-    let mut b = buffer(0, 0);
-    b.role = role(count);
-    let abi = abi(vec![kernel(k, vec![b])], vec![fc_decl(0, count, i32t)]);
+    let mut params: Vec<ParamBinding> = (0..)
+        .zip(roles(count))
+        .map(|(i, r)| binding(i, r))
+        .collect();
+    if gated_off {
+        params[0].predicate = Some(off);
+    }
+    let abi = abi(vec![kernel(k, params)], vec![fc_decl(0, count, i32t)]);
     specialize(module, &abi, &request(&[(0, int(n))]), &mut meter()).map(|_| ())
+}
+
+/// `count` slots from `index` on.
+fn slots(index: u32, count: u32) -> Slot {
+    Slot {
+        index: AbiInt::Const(index),
+        count: AbiInt::Const(count),
+    }
+}
+
+fn buffer_role(location: Slot, space: AddrSpace) -> ParamRole {
+    ParamRole::Buffer(buffer_arg(location, space))
+}
+
+fn threadgroup_role(location: Slot) -> ParamRole {
+    ParamRole::Threadgroup(buffer_arg(location, AddrSpace::Threadgroup))
+}
+
+fn texture_role(location: Slot, access: Access) -> ParamRole {
+    ParamRole::Texture(TextureArg {
+        location,
+        access,
+        raster_order_group: None,
+    })
+}
+
+fn acceleration_role(location: Slot) -> ParamRole {
+    ParamRole::AccelerationStructure {
+        kind: AccelerationStructureKind::Primitive,
+        arg: ObjectArg {
+            location,
+            access: None,
+        },
+    }
+}
+
+fn intersection_table_role(location: Slot) -> ParamRole {
+    ParamRole::IntersectionTable(ObjectArg {
+        location,
+        access: None,
+    })
 }
 
 /// An entry parameter's argument-table slots lie in Metal's table for its kind (31 buffer, 31
@@ -4590,55 +4504,9 @@ fn slot_spec(
 /// constant gives, is invalid input at the parameter's `air.location_index`.
 #[test]
 fn argument_table_slots_past_metal_s_tables_are_invalid_input() {
-    use crate::abi::{AccelerationStructureKind, ObjectArg, TextureArg};
     use crate::error::{AbiError, Location};
-    let konst = |index: u32, count: u32| Slot {
-        index: AbiInt::Const(index),
-        count: AbiInt::Const(count),
-    };
-    let buffer_at = |location: Slot| {
-        move |_| match buffer(0, 0).role {
-            ParamRole::Buffer(b) => ParamRole::Buffer(BufferArg { location, ..b }),
-            other => other,
-        }
-    };
-    let texture_at = |location: Slot| {
-        move |_| {
-            ParamRole::Texture(TextureArg {
-                location,
-                access: Access::Read,
-                raster_order_group: None,
-            })
-        }
-    };
-    let sampler_at = |location: Slot| move |_| ParamRole::Sampler { location };
-    let object_at = |location: Slot| {
-        move |_| ParamRole::AccelerationStructure {
-            kind: AccelerationStructureKind::Primitive,
-            arg: ObjectArg {
-                location,
-                access: None,
-            },
-        }
-    };
-    let table_at = |location: Slot| {
-        move |_| {
-            ParamRole::IntersectionTable(ObjectArg {
-                location,
-                access: None,
-            })
-        }
-    };
-    let threadgroup_at = |location: Slot| {
-        move |_| match buffer(0, 0).role {
-            ParamRole::Buffer(b) => ParamRole::Threadgroup(BufferArg {
-                location,
-                space: AddrSpace::Threadgroup,
-                ..b
-            }),
-            other => other,
-        }
-    };
+    let slot_spec =
+        |role: ParamRole, space: AddrSpace| roles_spec(|_| vec![role], &[space], 0, false);
     let past = |r: Result<(), Error>| match r {
         Err(Error::InvalidInput(e)) => {
             e.kind == InputErrorKind::Abi(AbiError::SlotPastTable)
@@ -4651,99 +4519,45 @@ fn argument_table_slots_past_metal_s_tables_are_invalid_input() {
         }
         _ => false,
     };
+    let holds = |role: ParamRole, space| assert_eq!(slot_spec(role, space), Ok(()));
+    let refuses =
+        |role: ParamRole, space| assert!(past(slot_spec(role.clone(), space)), "{role:?}");
     let (dev, cst) = (AddrSpace::Device, AddrSpace::Constant);
+    let (thr, tg) = (AddrSpace::Thread, AddrSpace::Threadgroup);
     // Buffers: slots 0..=30.
-    assert_eq!(slot_spec(buffer_at(konst(30, 1)), dev, 0), Ok(()));
-    assert_eq!(
-        slot_spec(buffer_at(konst(0, 31)), AddrSpace::Thread, 0),
-        Ok(())
-    );
-    assert!(past(slot_spec(buffer_at(konst(31, 1)), dev, 0)));
-    assert!(past(slot_spec(
-        buffer_at(konst(1, 31)),
-        AddrSpace::Thread,
-        0
-    )));
+    holds(buffer_role(slots(30, 1), dev), dev);
+    holds(buffer_role(slots(0, 31), dev), thr);
+    refuses(buffer_role(slots(31, 1), dev), dev);
+    refuses(buffer_role(slots(1, 31), dev), thr);
     // A buffer table whose count a function constant gives.
-    let fc_count = |index: u32| {
-        move |g| match buffer(0, 0).role {
-            ParamRole::Buffer(b) => ParamRole::Buffer(BufferArg {
-                location: Slot {
-                    index: AbiInt::Const(index),
-                    count: AbiInt::Global(g),
-                },
-                ..b
-            }),
-            other => other,
-        }
+    let counted = |n: u32| {
+        let location = |g| Slot {
+            index: AbiInt::Const(1),
+            count: AbiInt::Global(g),
+        };
+        roles_spec(|g| vec![buffer_role(location(g), dev)], &[thr], n, false)
     };
-    assert_eq!(slot_spec(fc_count(1), AddrSpace::Thread, 30), Ok(()));
-    assert!(past(slot_spec(fc_count(1), AddrSpace::Thread, 31)));
+    assert_eq!(counted(30), Ok(()));
+    assert!(past(counted(31)));
     // Textures: slots 0..=127.
-    assert_eq!(slot_spec(texture_at(konst(127, 1)), dev, 0), Ok(()));
-    assert_eq!(
-        slot_spec(texture_at(konst(0, 128)), AddrSpace::Thread, 0),
-        Ok(())
-    );
-    assert!(past(slot_spec(texture_at(konst(128, 1)), dev, 0)));
-    assert!(past(slot_spec(
-        texture_at(konst(1, 128)),
-        AddrSpace::Thread,
-        0
-    )));
+    let texture = |location| texture_role(location, Access::Read);
+    holds(texture(slots(127, 1)), dev);
+    holds(texture(slots(0, 128)), thr);
+    refuses(texture(slots(128, 1)), dev);
+    refuses(texture(slots(1, 128)), thr);
     // Acceleration structures and function tables bind at a buffer index: slots 0..=30.
-    assert_eq!(slot_spec(object_at(konst(30, 1)), dev, 0), Ok(()));
-    assert!(past(slot_spec(object_at(konst(31, 1)), dev, 0)));
-    assert_eq!(slot_spec(table_at(konst(30, 1)), dev, 0), Ok(()));
-    assert!(past(slot_spec(table_at(konst(31, 1)), dev, 0)));
+    holds(acceleration_role(slots(30, 1)), dev);
+    refuses(acceleration_role(slots(31, 1)), dev);
+    holds(intersection_table_role(slots(30, 1)), dev);
+    refuses(intersection_table_role(slots(31, 1)), dev);
     // Threadgroup memory: slots 0..=30 of its own table.
-    let tg = AddrSpace::Threadgroup;
-    assert_eq!(slot_spec(threadgroup_at(konst(30, 1)), tg, 0), Ok(()));
-    assert!(past(slot_spec(threadgroup_at(konst(31, 1)), tg, 0)));
+    holds(threadgroup_role(slots(30, 1)), tg);
+    refuses(threadgroup_role(slots(31, 1)), tg);
     // Samplers: slots 0..=15.
-    assert_eq!(slot_spec(sampler_at(konst(15, 1)), cst, 0), Ok(()));
-    assert!(past(slot_spec(sampler_at(konst(16, 1)), cst, 0)));
-    assert!(past(slot_spec(
-        sampler_at(konst(0, 17)),
-        AddrSpace::Thread,
-        0
-    )));
-}
-
-/// The specialization of a kernel `k(p0, p1)` of address spaces `spaces` whose parameters have
-/// roles `first` and `second`, each given the global of function constant 0 (`n`, supplied as
-/// `n`); `gated` puts parameter 0 behind a predicate that is false.
-fn pair_spec(
-    first: impl FnOnce(GlobalId) -> ParamRole,
-    second: impl FnOnce(GlobalId) -> ParamRole,
-    spaces: [AddrSpace; 2],
-    n: u32,
-    gated: bool,
-) -> Result<(), Error> {
-    let mut m = ModuleBuilder::new();
-    let void = m.void();
-    let i8t = m.int(8);
-    let i32t = m.int(32);
-    let off = m.constant(i8t, Const::Int(0));
-    let p_off = m.simple_global("p_off", i8t, AddrSpace::Constant, Some(off));
-    let at = fc_global(&mut m, "n", i32t);
-    let (p0, p1) = (m.ptr(spaces[0]), m.ptr(spaces[1]));
-    let fty = m.fn_ty(void, &[p0, p1]);
-    let mut f = m.define("k", fty);
-    f.ret(None);
-    let k = f.finish();
-    let module = m.finish().unwrap();
-    let (mut a, mut b) = (buffer(0, 0), buffer(1, 0));
-    a.role = first(at);
-    b.role = second(at);
-    if gated {
-        a.predicate = Some(Predicate {
-            global: p_off,
-            name: DiagName::new("p"),
-        });
-    }
-    let abi = abi(vec![kernel(k, vec![a, b])], vec![fc_decl(0, at, i32t)]);
-    specialize(module, &abi, &request(&[(0, int(n))]), &mut meter()).map(|_| ())
+    let sampler = |location| ParamRole::Sampler { location };
+    holds(sampler(slots(15, 1)), cst);
+    refuses(sampler(slots(16, 1)), cst);
+    refuses(sampler(slots(0, 17)), thr);
 }
 
 /// Two parameters that remain in one argument table at overlapping slots, one slot a function
@@ -4756,39 +4570,7 @@ fn pair_spec(
 /// parameter gated off overlap nothing.
 #[test]
 fn arguments_at_overlapping_slots_of_one_table_are_an_invalid_request() {
-    use crate::abi::{AccelerationStructureKind, ObjectArg, TextureArg};
     use crate::error::RequestError;
-    let fixed = |index: u32, count: u32| Slot {
-        index: AbiInt::Const(index),
-        count: AbiInt::Const(count),
-    };
-    let set = |g: GlobalId, count: u32| Slot {
-        index: AbiInt::Global(g),
-        count: AbiInt::Const(count),
-    };
-    let buf = |location: Slot, space: AddrSpace| match buffer(0, 0).role {
-        ParamRole::Buffer(b) => ParamRole::Buffer(BufferArg {
-            location,
-            space,
-            ..b
-        }),
-        other => other,
-    };
-    let tg = |location: Slot| match buffer(0, 0).role {
-        ParamRole::Buffer(b) => ParamRole::Threadgroup(BufferArg {
-            location,
-            space: AddrSpace::Threadgroup,
-            ..b
-        }),
-        other => other,
-    };
-    let tex = |location: Slot, access: Access| {
-        ParamRole::Texture(TextureArg {
-            location,
-            access,
-            raster_order_group: None,
-        })
-    };
     let refused = |r: Result<(), Error>, index: u32, count: u32| {
         r == Err(Error::InvalidRequest(RequestError::OverlappingArgument {
             param: 1,
@@ -4796,56 +4578,54 @@ fn arguments_at_overlapping_slots_of_one_table_are_an_invalid_request() {
             count,
         }))
     };
+    // The one slot function constant 0 names.
+    let set = |g: GlobalId| Slot {
+        index: AbiInt::Global(g),
+        count: AbiInt::Const(1),
+    };
+    let sampler = |location| ParamRole::Sampler { location };
     let (dev, cst, thr) = (AddrSpace::Device, AddrSpace::Constant, AddrSpace::Thread);
     let tgs = AddrSpace::Threadgroup;
     // Two buffers: buffer(0) and buffer(n).
     let buffers = |n: u32| {
-        pair_spec(
-            |_| buf(fixed(0, 1), dev),
-            |g| buf(set(g, 1), cst),
-            [dev, cst],
-            n,
-            false,
-        )
+        let roles = |g| vec![buffer_role(slot(0), dev), buffer_role(set(g), cst)];
+        roles_spec(roles, &[dev, cst], n, false)
     };
     assert!(refused(buffers(0), 0, 1));
     assert_eq!(buffers(1), Ok(()));
     // A buffer and threadgroup memory at one index: two tables.
-    assert_eq!(
-        pair_spec(
-            |_| buf(fixed(0, 1), dev),
-            |g| tg(set(g, 1)),
-            [dev, tgs],
-            0,
-            false
-        ),
-        Ok(())
-    );
+    let roles = |g| vec![buffer_role(slot(0), dev), threadgroup_role(set(g))];
+    assert_eq!(roles_spec(roles, &[dev, tgs], 0, false), Ok(()));
     // Two threadgroup memory arguments.
-    let tgmem = |n: u32| pair_spec(|_| tg(fixed(0, 1)), |g| tg(set(g, 1)), [tgs, tgs], n, false);
+    let tgmem = |n: u32| {
+        let roles = |g| vec![threadgroup_role(slot(0)), threadgroup_role(set(g))];
+        roles_spec(roles, &[tgs, tgs], n, false)
+    };
     assert!(refused(tgmem(0), 0, 1));
     assert_eq!(tgmem(1), Ok(()));
-    // A write texture at texture(0) and a sampled one at texture(n).
-    let textures = |n: u32| {
-        pair_spec(
-            |_| tex(fixed(0, 1), Access::Write),
-            |g| tex(set(g, 1), Access::Sample),
-            [dev, dev],
-            n,
-            false,
-        )
+    // A write texture at texture(0), gated off or not, and a sampled one at texture(n).
+    let textures = |n: u32, gated_off: bool| {
+        let roles = |g| {
+            vec![
+                texture_role(slot(0), Access::Write),
+                texture_role(set(g), Access::Sample),
+            ]
+        };
+        roles_spec(roles, &[dev, dev], n, gated_off)
     };
-    assert!(refused(textures(0), 0, 1));
-    assert_eq!(textures(1), Ok(()));
+    assert!(refused(textures(0, false), 0, 1));
+    assert_eq!(textures(1, false), Ok(()));
+    // Gated off, it binds no slot.
+    assert_eq!(textures(0, true), Ok(()));
     // A texture at texture(n) and an array of two at texture(1): the array is the later.
     let arrays = |n: u32| {
-        pair_spec(
-            |g| tex(set(g, 1), Access::Write),
-            |_| tex(fixed(1, 2), Access::Sample),
-            [dev, thr],
-            n,
-            false,
-        )
+        let roles = |g| {
+            vec![
+                texture_role(set(g), Access::Write),
+                texture_role(slots(1, 2), Access::Sample),
+            ]
+        };
+        roles_spec(roles, &[dev, thr], n, false)
     };
     assert_eq!(arrays(0), Ok(()));
     assert!(refused(arrays(1), 1, 2));
@@ -4853,65 +4633,21 @@ fn arguments_at_overlapping_slots_of_one_table_are_an_invalid_request() {
     assert_eq!(arrays(3), Ok(()));
     // Two samplers.
     let samplers = |n: u32| {
-        pair_spec(
-            |_| ParamRole::Sampler {
-                location: fixed(0, 1),
-            },
-            |g| ParamRole::Sampler {
-                location: set(g, 1),
-            },
-            [cst, cst],
-            n,
-            false,
-        )
+        let roles = |g| vec![sampler(slot(0)), sampler(set(g))];
+        roles_spec(roles, &[cst, cst], n, false)
     };
     assert!(refused(samplers(0), 0, 1));
     assert_eq!(samplers(1), Ok(()));
     // An acceleration structure at buffer(1) and an intersection function table at buffer(n).
     let objects = |n: u32| {
-        pair_spec(
-            |_| ParamRole::AccelerationStructure {
-                kind: AccelerationStructureKind::Primitive,
-                arg: ObjectArg {
-                    location: fixed(1, 1),
-                    access: None,
-                },
-            },
-            |g| {
-                ParamRole::IntersectionTable(ObjectArg {
-                    location: set(g, 1),
-                    access: None,
-                })
-            },
-            [dev, dev],
-            n,
-            false,
-        )
+        let roles = |g| vec![acceleration_role(slot(1)), intersection_table_role(set(g))];
+        roles_spec(roles, &[dev, dev], n, false)
     };
     assert!(refused(objects(1), 1, 1));
     assert_eq!(objects(2), Ok(()));
     // A buffer table of count 0 binds no slot.
-    assert_eq!(
-        pair_spec(
-            |_| buf(fixed(0, 0), thr),
-            |g| buf(set(g, 1), dev),
-            [thr, dev],
-            0,
-            false
-        ),
-        Ok(())
-    );
-    // A texture gated off at texture(0) binds no slot.
-    assert_eq!(
-        pair_spec(
-            |_| tex(fixed(0, 1), Access::Write),
-            |g| tex(set(g, 1), Access::Sample),
-            [dev, dev],
-            0,
-            true
-        ),
-        Ok(())
-    );
+    let roles = |g| vec![buffer_role(slots(0, 0), thr), buffer_role(set(g), dev)];
+    assert_eq!(roles_spec(roles, &[thr, dev], 0, false), Ok(()));
 }
 
 /// An argument that decides a tensor operation's lowering is read once SCCP has solved the entry, so

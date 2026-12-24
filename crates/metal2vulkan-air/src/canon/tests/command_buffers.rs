@@ -3,7 +3,6 @@
 //! command operand is, or makes a call the walk cannot see into.
 
 use super::*;
-use crate::abi::ObjectArg;
 use crate::intrinsics::IndirectCommand;
 
 /// `kernel k(device void* data [[buffer(0)]], device void* out [[buffer(1)]])`, its body built by
@@ -87,10 +86,7 @@ pub(super) fn handle_from_integer(f: &mut FunctionBuilder<'_>) -> Value {
 fn a_command_buffer_the_metadata_names_counts_untouched() {
     let command_buffer = ParamBinding {
         role: ParamRole::CommandBuffer(ObjectArg {
-            location: Slot {
-                index: AbiInt::Const(0),
-                count: AbiInt::Const(1),
-            },
+            location: slot(0),
             access: None,
         }),
         ..buffer(0, 0)

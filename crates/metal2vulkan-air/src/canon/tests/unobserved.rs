@@ -3,7 +3,6 @@
 //! although nothing uses its result.
 
 use super::*;
-use crate::abi::TextureArg;
 use crate::ir::{Atomic, AtomicRmwOp, Ordering, SyncScope};
 
 /// `kernel k(device i32* out [[buffer(0)]], uint tid, texture2d<float, write> t [[texture(0)]])`,
@@ -29,10 +28,7 @@ fn entry(body: impl FnOnce(&mut FunctionBuilder<'_>)) -> Entry {
     };
     let texture = ParamBinding {
         role: ParamRole::Texture(TextureArg {
-            location: Slot {
-                index: AbiInt::Const(0),
-                count: AbiInt::Const(1),
-            },
+            location: slot(0),
             access: Access::Write,
             raster_order_group: None,
         }),

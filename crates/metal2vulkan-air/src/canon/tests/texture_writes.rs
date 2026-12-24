@@ -4,17 +4,13 @@
 
 use super::command_buffers::{handle_from_integer, loaded_handle, module, void_call};
 use super::*;
-use crate::abi::TextureArg;
 use crate::intrinsics::AtomicOp;
 
 /// A texture at slot 0 declared with `access`, as parameter 0.
 fn texture(access: Access) -> ParamBinding {
     ParamBinding {
         role: ParamRole::Texture(TextureArg {
-            location: Slot {
-                index: AbiInt::Const(0),
-                count: AbiInt::Const(1),
-            },
+            location: slot(0),
             access,
             raster_order_group: None,
         }),

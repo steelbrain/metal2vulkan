@@ -7,12 +7,9 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use super::tests::{abi, request, store};
+use super::tests::{abi, buffer, request, slot, store};
 use super::*;
-use crate::abi::{
-    AbiInt, Access, AirAbi, ArgTypeInfo, BufferArg, EntryPoint, ParamBinding, ParamRole, Slot,
-    Stage,
-};
+use crate::abi::{AirAbi, ArgTypeInfo, ParamRole};
 use crate::bitcode::Decoded;
 use crate::budget::tests::meter;
 use crate::ir::build::{FunctionBuilder, ModuleBuilder};
@@ -237,35 +234,7 @@ fn client_of(
     flat_table(&mut m, &names.imports);
     let module = m.finish().unwrap();
     let mut abi = abi(Vec::new(), Vec::new());
-    abi.entries = vec![EntryPoint {
-        func: k,
-        stage: Stage::Kernel {
-            max_total_threads: None,
-            work_group_size: None,
-        },
-        params: vec![ParamBinding {
-            param: 0,
-            role: ParamRole::Buffer(BufferArg {
-                location: Slot {
-                    index: AbiInt::Const(0),
-                    count: AbiInt::Const(1),
-                },
-                access: Access::ReadWrite,
-                space: AddrSpace::Device,
-                buffer_size: None,
-                layout: None,
-                raster_order_group: None,
-            }),
-            unused: false,
-            predicate: None,
-            ty: ArgTypeInfo::default(),
-            name: None,
-        }],
-        outputs: Vec::new(),
-        name: DiagName::new("k"),
-        user_annotation: None,
-        mismatched_component_counts: false,
-    }];
+    abi.entries = vec![super::tests::kernel(k, vec![buffer(0, 0)])];
     (module, abi)
 }
 
@@ -562,12 +531,7 @@ fn what_the_search_cannot_answer_is_refused() {
     if let Ok(code) = bound.code.as_mut().map(Arc::make_mut) {
         code.abi.global_bindings = vec![crate::abi::GlobalBinding {
             global: GlobalId::new(0),
-            role: ParamRole::Sampler {
-                location: Slot {
-                    index: AbiInt::Const(0),
-                    count: AbiInt::Const(1),
-                },
-            },
+            role: ParamRole::Sampler { location: slot(0) },
             ty: ArgTypeInfo::default(),
             name: None,
         }];

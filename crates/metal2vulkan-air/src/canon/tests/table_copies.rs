@@ -3,7 +3,6 @@
 //! distance from the copy's start; any other copy stays.
 
 use super::*;
-use crate::abi::TextureArg;
 use crate::intrinsics::{Elem, LlvmIntrinsic};
 
 /// What [`table_copy`]'s kernel copies from its three-texture table `ts`.
