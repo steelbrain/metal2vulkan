@@ -1106,11 +1106,7 @@ impl MetalSide {
         command_buffer: &mut Option<Retained<ProtocolObject<dyn MTLCommandBuffer>>>,
     ) -> Answer<Retained<ProtocolObject<dyn MTLCommandBuffer>>> {
         if command_buffer.is_none() {
-            *command_buffer = Some(
-                self.queue
-                    .commandBuffer()
-                    .ok_or_else(|| Failure::named("CommandBuffer", "returned nil".to_owned()))?,
-            );
+            *command_buffer = Some(command_buffer_of(&self.queue)?);
         }
         Ok(command_buffer
             .clone()
@@ -1128,9 +1124,7 @@ impl MetalSide {
         }
         open.end();
         let buffer = self.open_command_buffer(command_buffer)?;
-        let encoder = buffer
-            .blitCommandEncoder()
-            .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil".to_owned()))?;
+        let encoder = blit_encoder(&buffer)?;
         *open = OpenEncoder::Blit(encoder.clone());
         Ok(encoder)
     }
@@ -1183,13 +1177,8 @@ impl MetalSide {
                     format!("{length} bytes returned nil"),
                 )
             })?;
-        let command_buffer = self
-            .queue
-            .commandBuffer()
-            .ok_or_else(|| Failure::named("CommandBuffer", "returned nil".to_owned()))?;
-        let blit = command_buffer
-            .blitCommandEncoder()
-            .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil".to_owned()))?;
+        let command_buffer = command_buffer_of(&self.queue)?;
+        let blit = blit_encoder(&command_buffer)?;
         // SAFETY: the buffer holds `size[1]` rows of `row_pitch` bytes, which is what the copy
         // writes, and the texture holds level 0 of that extent.
         unsafe {
@@ -1272,13 +1261,8 @@ impl MetalSide {
             .get(pipeline.0 as usize)
             .ok_or_else(|| Failure::named("NoSuchHandle", format!("pipeline {}", pipeline.0)))?
             .clone();
-        let command_buffer = self
-            .queue
-            .commandBuffer()
-            .ok_or_else(|| Failure::named("CommandBuffer", "returned nil".to_owned()))?;
-        let encoder = command_buffer
-            .computeCommandEncoder()
-            .ok_or_else(|| Failure::named("ComputeCommandEncoder", "returned nil".to_owned()))?;
+        let command_buffer = command_buffer_of(&self.queue)?;
+        let encoder = compute_encoder(&command_buffer)?;
         encoder.setComputePipelineState(&state);
         for (at, buffer) in bound.iter().enumerate() {
             // SAFETY: the buffer is at least as long as the kernel's binding, and the encoder
@@ -1426,6 +1410,29 @@ fn tile_region(region: &TileRect) -> MTLRegion {
         origin: long_origin(region.origin),
         size: long_size(region.size),
     }
+}
+
+/// `commandBuffer` of `queue`.
+fn command_buffer_of(
+    queue: &ProtocolObject<dyn MTLCommandQueue>,
+) -> Answer<Retained<ProtocolObject<dyn MTLCommandBuffer>>> {
+    (queue.commandBuffer()).ok_or_else(|| Failure::named("CommandBuffer", "returned nil"))
+}
+
+/// `blitCommandEncoder` of `command_buffer`.
+fn blit_encoder(
+    command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
+) -> Answer<Retained<ProtocolObject<dyn MTLBlitCommandEncoder>>> {
+    (command_buffer.blitCommandEncoder())
+        .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil"))
+}
+
+/// `computeCommandEncoder` of `command_buffer`.
+fn compute_encoder(
+    command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
+) -> Answer<Retained<ProtocolObject<dyn MTLComputeCommandEncoder>>> {
+    (command_buffer.computeCommandEncoder())
+        .ok_or_else(|| Failure::named("ComputeCommandEncoder", "returned nil"))
 }
 
 /// Three axes as Metal's size.
@@ -2338,13 +2345,7 @@ impl Side for MetalSide {
     }
 
     fn compute_pipeline(&mut self, library: Handle, entry: &str) -> Answer<Handle> {
-        let library = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
-        let function = library
-            .newFunctionWithName(&NSString::from_str(entry))
-            .ok_or_else(|| Failure::named("NoSuchFunction", entry.to_owned()))?;
+        let function = self.function_of(library, entry)?;
         let pipeline = self
             .device
             .newComputePipelineStateWithFunction_error(&function)
@@ -2358,10 +2359,7 @@ impl Side for MetalSide {
         entry: &str,
         constants: &[ConstantValue],
     ) -> Answer<Handle> {
-        let library = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
+        let library = self.held_library(library)?;
         let values = constant_values(constants);
         let function = library
             .newFunctionWithName_constantValues_error(&NSString::from_str(entry), &values)
@@ -2384,16 +2382,8 @@ impl Side for MetalSide {
         functions: Handle,
         spec: &TableSpec<'_>,
     ) -> Answer<TableOutcome> {
-        let caller = self
-            .libraries
-            .get(caller.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", caller.0)))?
-            .clone();
-        let defining = self
-            .libraries
-            .get(functions.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", functions.0)))?
-            .clone();
+        let caller = self.held_library(caller)?;
+        let defining = self.held_library(functions)?;
         let named = |library: &ProtocolObject<dyn MTLLibrary>,
                      name: &str|
          -> Answer<Retained<ProtocolObject<dyn MTLFunction>>> {
@@ -2598,13 +2588,8 @@ impl Side for MetalSide {
             (table.as_deref()).filter(|_| spec.binding == Binding::Bound);
         let command_buffer = match &maker {
             MetalMaker::Compute(state) => {
-                let command_buffer = self
-                    .queue
-                    .commandBuffer()
-                    .ok_or_else(|| Failure::named("CommandBuffer", "returned nil".to_owned()))?;
-                let encoder = command_buffer.computeCommandEncoder().ok_or_else(|| {
-                    Failure::named("ComputeCommandEncoder", "returned nil".to_owned())
-                })?;
+                let command_buffer = command_buffer_of(&self.queue)?;
+                let encoder = compute_encoder(&command_buffer)?;
                 encoder.setComputePipelineState(state);
                 // SAFETY: the buffer is `threads * 4` bytes, which is what the kernel writes at
                 // slot 0, the table is this state's own, `TABLE_INDEX` is the index the fixture
@@ -3009,13 +2994,7 @@ impl Side for MetalSide {
         entry: &str,
         buffer_index: u32,
     ) -> Answer<Handle> {
-        let library = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
-        let function = library
-            .newFunctionWithName(&NSString::from_str(entry))
-            .ok_or_else(|| Failure::named("NoSuchFunction", entry.to_owned()))?;
+        let function = self.function_of(library, entry)?;
         // SAFETY: the case names a buffer index the function really takes an argument buffer at,
         // which is what its own fixture declares; Metal raises for any other index, so a case of
         // that shape is not written here.
@@ -3394,13 +3373,7 @@ impl Side for MetalSide {
         library: Handle,
         entry: &str,
     ) -> Answer<Vec<BindingFacts>> {
-        let library = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
-        let function = library
-            .newFunctionWithName(&NSString::from_str(entry))
-            .ok_or_else(|| Failure::named("NoSuchFunction", entry.to_owned()))?;
+        let function = self.function_of(library, entry)?;
         let mut reflection = None;
         // SAFETY: the function is of this library, and `reflection` is this call's own
         // out-parameter.
@@ -3496,13 +3469,7 @@ impl Side for MetalSide {
         entry: &str,
         options: u64,
     ) -> Answer<OptionOutcome> {
-        let library = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
-        let function = library
-            .newFunctionWithName(&NSString::from_str(entry))
-            .ok_or_else(|| Failure::named("NoSuchFunction", entry.to_owned()))?;
+        let function = self.function_of(library, entry)?;
         let mut reflection = None;
         // SAFETY: the function is of this library, and `reflection` is this call's own
         // out-parameter. The option is the case's own raw value, which Metal accepts whole: it
@@ -3551,10 +3518,7 @@ impl Side for MetalSide {
         attachment: PixelFormat,
         options: u64,
     ) -> Answer<OptionOutcome> {
-        let library = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
+        let library = self.held_library(library)?;
         let function = |name: &str| -> Answer<Retained<ProtocolObject<dyn MTLFunction>>> {
             library
                 .newFunctionWithName(&NSString::from_str(name))
@@ -3619,10 +3583,7 @@ impl Side for MetalSide {
         library: Handle,
         spec: &FunctionsDescriptorSpec<'_>,
     ) -> Answer<FunctionsDescriptorFacts> {
-        let library = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
+        let library = self.held_library(library)?;
         let mut made: Vec<(&str, Retained<ProtocolObject<dyn MTLFunction>>)> = Vec::new();
         for name in spec.names() {
             let function = library
@@ -3731,10 +3692,7 @@ impl Side for MetalSide {
         library: Handle,
         spec: &DescriptorSpec<'_>,
     ) -> Answer<RenderDescriptorFacts> {
-        let held: &Retained<ProtocolObject<dyn MTLLibrary>> = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
+        let held: Retained<ProtocolObject<dyn MTLLibrary>> = self.held_library(library)?;
         let function = |entry: &str| {
             held.newFunctionWithName(&NSString::from_str(entry))
                 .ok_or_else(|| Failure::named("NoSuchFunction", entry.to_owned()))
@@ -3766,10 +3724,7 @@ impl Side for MetalSide {
         library: Handle,
         spec: &ComputeDescriptorSpec<'_>,
     ) -> Answer<ComputeDescriptorFacts> {
-        let held: &Retained<ProtocolObject<dyn MTLLibrary>> = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
+        let held: Retained<ProtocolObject<dyn MTLLibrary>> = self.held_library(library)?;
         let kernel = || {
             held.newFunctionWithName(&NSString::from_str(spec.kernel))
                 .ok_or_else(|| Failure::named("NoSuchFunction", spec.kernel.to_owned()))
@@ -3794,10 +3749,7 @@ impl Side for MetalSide {
         library: Handle,
         spec: &TileDescriptorSpec<'_>,
     ) -> Answer<TileDescriptorFacts> {
-        let held: &Retained<ProtocolObject<dyn MTLLibrary>> = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
+        let held: Retained<ProtocolObject<dyn MTLLibrary>> = self.held_library(library)?;
         let tile = || {
             held.newFunctionWithName(&NSString::from_str(spec.tile))
                 .ok_or_else(|| Failure::named("NoSuchFunction", spec.tile.to_owned()))
@@ -3823,10 +3775,7 @@ impl Side for MetalSide {
         library: Handle,
         spec: &MeshDescriptorSpec<'_>,
     ) -> Answer<MeshDescriptorFacts> {
-        let held: &Retained<ProtocolObject<dyn MTLLibrary>> = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
+        let held: Retained<ProtocolObject<dyn MTLLibrary>> = self.held_library(library)?;
         let function = |entry: &str| {
             held.newFunctionWithName(&NSString::from_str(entry))
                 .ok_or_else(|| Failure::named("NoSuchFunction", entry.to_owned()))
@@ -3859,10 +3808,7 @@ impl Side for MetalSide {
         library: Handle,
         spec: &MeshLimitsSpec<'_>,
     ) -> Answer<Creation<MeshStateLimits>> {
-        let held: &Retained<ProtocolObject<dyn MTLLibrary>> = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
+        let held: Retained<ProtocolObject<dyn MTLLibrary>> = self.held_library(library)?;
         let function = |entry: &str| {
             held.newFunctionWithName(&NSString::from_str(entry))
                 .ok_or_else(|| Failure::named("NoSuchFunction", entry.to_owned()))
@@ -3920,10 +3866,7 @@ impl Side for MetalSide {
         library: Handle,
         spec: &ComputeLimitsSpec<'_>,
     ) -> Answer<Creation<ComputeStateLimits>> {
-        let held: &Retained<ProtocolObject<dyn MTLLibrary>> = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
+        let held: Retained<ProtocolObject<dyn MTLLibrary>> = self.held_library(library)?;
         let function = held
             .newFunctionWithName(&NSString::from_str(spec.entry))
             .ok_or_else(|| Failure::named("NoSuchFunction", spec.entry.to_owned()))?;
@@ -4052,10 +3995,7 @@ impl Side for MetalSide {
         constants: &[ConstantValue],
     ) -> Answer<FunctionFacts> {
         let registry = self.device.registryID();
-        let library: &Retained<ProtocolObject<dyn MTLLibrary>> = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
+        let library: Retained<ProtocolObject<dyn MTLLibrary>> = self.held_library(library)?;
         let name = NSString::from_str(entry);
         let function: Retained<ProtocolObject<dyn MTLFunction>> = match constants.is_empty() {
             true => library
@@ -4078,10 +4018,7 @@ impl Side for MetalSide {
 
     fn library_facts(&mut self, library: Handle) -> Answer<LibraryFacts> {
         let registry = self.device.registryID();
-        let library: &Retained<ProtocolObject<dyn MTLLibrary>> = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
+        let library: Retained<ProtocolObject<dyn MTLLibrary>> = self.held_library(library)?;
         // Bound to a local of its declared type, as the facts walks do: the coverage derivation
         // types a receiver from what bound it, so a call made inside a `for` header names no type.
         let names: Retained<NSArray<NSString>> = library.functionNames();
@@ -4102,10 +4039,7 @@ impl Side for MetalSide {
         descriptor: &FunctionDescriptorSpec,
     ) -> Answer<FunctionFacts> {
         let registry = self.device.registryID();
-        let library: &Retained<ProtocolObject<dyn MTLLibrary>> = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
+        let library: Retained<ProtocolObject<dyn MTLLibrary>> = self.held_library(library)?;
         let made: Retained<MTLFunctionDescriptor> = MTLFunctionDescriptor::functionDescriptor();
         made.setName(Some(&NSString::from_str(&descriptor.name)));
         if !descriptor.constants.is_empty() {
@@ -4168,13 +4102,7 @@ impl Side for MetalSide {
         entry: &str,
         stage_input: &StageInput,
     ) -> Answer<Handle> {
-        let library = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
-        let function = library
-            .newFunctionWithName(&NSString::from_str(entry))
-            .ok_or_else(|| Failure::named("NoSuchFunction", entry.to_owned()))?;
+        let function = self.function_of(library, entry)?;
         let descriptor = MTLComputePipelineDescriptor::new();
         descriptor.setComputeFunction(Some(&function));
         descriptor.setStageInputDescriptor(Some(&stage_input_descriptor(stage_input)));
@@ -4365,13 +4293,7 @@ impl Side for MetalSide {
         entry: &str,
         stage_input: Option<&StageInput>,
     ) -> Answer<Handle> {
-        let library = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
-        let function = library
-            .newFunctionWithName(&NSString::from_str(entry))
-            .ok_or_else(|| Failure::named("NoSuchFunction", entry.to_owned()))?;
+        let function = self.function_of(library, entry)?;
         let descriptor = MTLComputePipelineDescriptor::new();
         descriptor.setComputeFunction(Some(&function));
         descriptor.setSupportIndirectCommandBuffers(true);
@@ -4558,9 +4480,7 @@ impl Side for MetalSide {
     fn fragment_fill(&mut self, fill: &FragmentFill<'_>) -> Answer<FragmentFilled> {
         let format = MTLPixelFormat(fill.format.as_raw() as usize);
         let (vertex, fragment) = {
-            let library = self.libraries.get(fill.library.0 as usize).ok_or_else(|| {
-                Failure::named("NoSuchHandle", format!("library {}", fill.library.0))
-            })?;
+            let library = self.held_library(fill.library)?;
             let function = |name: &str| {
                 library
                     .newFunctionWithName(&NSString::from_str(name))
@@ -4612,10 +4532,7 @@ impl Side for MetalSide {
         color.setTexture(Some(&target));
         color.setLoadAction(MTLLoadAction::DontCare);
         color.setStoreAction(MTLStoreAction::Store);
-        let command_buffer = self
-            .queue
-            .commandBuffer()
-            .ok_or_else(|| Failure::named("CommandBuffer", "returned nil".to_owned()))?;
+        let command_buffer = command_buffer_of(&self.queue)?;
         let encoder = command_buffer
             .renderCommandEncoderWithDescriptor(&pass)
             .ok_or_else(|| Failure::named("RenderCommandEncoder", "returned nil".to_owned()))?;
@@ -4650,10 +4567,7 @@ impl Side for MetalSide {
                         library: Handle,
                         name: &str|
          -> Answer<Retained<ProtocolObject<dyn MTLFunction>>> {
-            let library = side
-                .libraries
-                .get(library.0 as usize)
-                .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
+            let library = side.held_library(library)?;
             library
                 .newFunctionWithName(&NSString::from_str(name))
                 .ok_or_else(|| Failure::named("NoSuchFunction", name.to_owned()))
@@ -4826,16 +4740,11 @@ impl Side for MetalSide {
                     format!("{width}x{height} render target returned nil"),
                 )
             })?;
-        let command_buffer = self
-            .queue
-            .commandBuffer()
-            .ok_or_else(|| Failure::named("CommandBuffer", "returned nil".to_owned()))?;
+        let command_buffer = command_buffer_of(&self.queue)?;
 
         // The kernel encodes the commands, one thread a command.
         if let Some(kernel) = &kernel {
-            let compute = command_buffer.computeCommandEncoder().ok_or_else(|| {
-                Failure::named("ComputeCommandEncoder", "returned nil".to_owned())
-            })?;
+            let compute = compute_encoder(&command_buffer)?;
             compute.setComputePipelineState(kernel);
             // SAFETY: each buffer is at least as long as the kernel's binding reads, and the
             // encoder outlives the calls.
@@ -4867,9 +4776,7 @@ impl Side for MetalSide {
             ..
         }) = run.copied
         {
-            let blit = command_buffer
-                .blitCommandEncoder()
-                .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil".to_owned()))?;
+            let blit = blit_encoder(&command_buffer)?;
             // SAFETY: the case's ranges lie in both buffers' commands.
             unsafe {
                 blit.copyIndirectCommandBuffer_sourceRange_destination_destinationIndex(
@@ -4888,9 +4795,7 @@ impl Side for MetalSide {
         match &copier {
             None => {}
             Some((CopyState::Kernel(kernel), buffers, count)) => {
-                let compute = command_buffer.computeCommandEncoder().ok_or_else(|| {
-                    Failure::named("ComputeCommandEncoder", "returned nil".to_owned())
-                })?;
+                let compute = compute_encoder(&command_buffer)?;
                 compute.setComputePipelineState(kernel);
                 for (index, buffer) in buffers.iter().enumerate() {
                     // SAFETY: each buffer is at least as long as the kernel's binding reads, and
@@ -4950,9 +4855,7 @@ impl Side for MetalSide {
 
         if let RangeWrite::Copied { from } = run.written {
             let from = self.held(from)?;
-            let blit = command_buffer
-                .blitCommandEncoder()
-                .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil".to_owned()))?;
+            let blit = blit_encoder(&command_buffer)?;
             // SAFETY: the case's source holds 8 bytes and the range buffer 8 at the offset.
             unsafe {
                 blit.copyFromBuffer_sourceOffset_toBuffer_destinationOffset_size(
@@ -5090,18 +4993,7 @@ impl Side for MetalSide {
             self.encode_step(&encoder, step)?;
         }
         encoder.endEncoding();
-        command_buffer.commit();
-        command_buffer.waitUntilCompleted();
-        let error = command_buffer
-            .error()
-            .map(|error| Value::unit_variant(format!("code {}", error.code())));
-        let status = Value::unit_variant(status_word(command_buffer.status()));
-        keep(&mut self.command_buffers, command_buffer);
-        Ok(PassOutcome {
-            refused,
-            status,
-            error,
-        })
+        Ok(self.finished(command_buffer, refused))
     }
 
     fn rate_map(&mut self, request: &RateMapRequest<'_>) -> Answer<Handle> {
@@ -5360,10 +5252,7 @@ impl Side for MetalSide {
         fragment: &str,
         attachment: PixelFormat,
     ) -> Answer<Handle> {
-        let library = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
+        let library = self.held_library(library)?;
         let function = |name: &str| -> Answer<Retained<ProtocolObject<dyn MTLFunction>>> {
             library
                 .newFunctionWithName(&NSString::from_str(name))
@@ -5568,25 +5457,11 @@ impl Side for MetalSide {
             self.encode_tile_step(&encoder, step)?;
         }
         encoder.endEncoding();
-        command_buffer.commit();
-        command_buffer.waitUntilCompleted();
-        let error = command_buffer
-            .error()
-            .map(|error| Value::unit_variant(format!("code {}", error.code())));
-        let status = Value::unit_variant(status_word(command_buffer.status()));
-        keep(&mut self.command_buffers, command_buffer);
-        Ok(PassOutcome {
-            refused,
-            status,
-            error,
-        })
+        Ok(self.finished(command_buffer, refused))
     }
 
     fn compute_pass(&mut self, pass: &ComputePass<'_>) -> Answer<ComputePassOutcome> {
-        let command_buffer = self
-            .queue
-            .commandBuffer()
-            .ok_or_else(|| Failure::named("CommandBuffer", "returned nil".to_owned()))?;
+        let command_buffer = command_buffer_of(&self.queue)?;
         // The type is written out rather than inferred from the `match`, so that the coverage
         // derivation can resolve the receiver of the getter below: a call whose receiver does not
         // type is attributed to no item at all, which is how `dispatchType` came to read
@@ -5750,10 +5625,7 @@ impl Side for MetalSide {
     }
 
     fn render(&mut self, work: &[RenderWork]) -> Answer<PassOutcome> {
-        let command_buffer = self
-            .queue
-            .commandBuffer()
-            .ok_or_else(|| Failure::named("CommandBuffer", "returned nil".to_owned()))?;
+        let command_buffer = command_buffer_of(&self.queue)?;
         // Metal's encoder methods answer nothing, so no piece of this side's program can refuse. A
         // refusal of ours then compares against Metal's answer and reads as a refusal.
         let refused = vec![None; work.len()];
@@ -5802,9 +5674,7 @@ impl Side for MetalSide {
                             ));
                         }
                     }
-                    let blit = command_buffer.blitCommandEncoder().ok_or_else(|| {
-                        Failure::named("BlitCommandEncoder", "returned nil".to_owned())
-                    })?;
+                    let blit = blit_encoder(&command_buffer)?;
                     // SAFETY: both ranges lie inside their own buffer, checked just above.
                     unsafe {
                         blit.copyFromBuffer_sourceOffset_toBuffer_destinationOffset_size(
@@ -5832,9 +5702,7 @@ impl Side for MetalSide {
                 } => {
                     let icb = self.held_commands(*commands)?;
                     let range = commands_range(&icb, *first, *count, "the buffer")?;
-                    let blit = command_buffer.blitCommandEncoder().ok_or_else(|| {
-                        Failure::named("BlitCommandEncoder", "returned nil".to_owned())
-                    })?;
+                    let blit = blit_encoder(&command_buffer)?;
                     // SAFETY: the range lies inside the buffer's commands, checked just above,
                     // and the buffer outlives the call.
                     unsafe { blit.resetCommandsInBuffer_withRange(&icb, range) };
@@ -5854,9 +5722,7 @@ impl Side for MetalSide {
                     // Metal and its validation stops neither, so the side refuses it here rather
                     // than asking a device what a corruption reads as.
                     commands_range(&destination, *into_index, *count, "the destination")?;
-                    let blit = command_buffer.blitCommandEncoder().ok_or_else(|| {
-                        Failure::named("BlitCommandEncoder", "returned nil".to_owned())
-                    })?;
+                    let blit = blit_encoder(&command_buffer)?;
                     // SAFETY: the source range lies inside the source and the same count from
                     // `into_index` lies inside the destination, both checked just above, and both
                     // buffers outlive the call.
@@ -5877,9 +5743,7 @@ impl Side for MetalSide {
                 } => {
                     let icb = self.held_commands(*commands)?;
                     let range = commands_range(&icb, *first, *count, "the buffer")?;
-                    let blit = command_buffer.blitCommandEncoder().ok_or_else(|| {
-                        Failure::named("BlitCommandEncoder", "returned nil".to_owned())
-                    })?;
+                    let blit = blit_encoder(&command_buffer)?;
                     // SAFETY: the range lies inside the buffer's commands, checked just above,
                     // and the buffer outlives the call.
                     unsafe { blit.optimizeIndirectCommandBuffer_withRange(&icb, range) };
@@ -5887,18 +5751,7 @@ impl Side for MetalSide {
                 }
             }
         }
-        command_buffer.commit();
-        command_buffer.waitUntilCompleted();
-        let error = command_buffer
-            .error()
-            .map(|error| Value::unit_variant(format!("code {}", error.code())));
-        let status = Value::unit_variant(status_word(command_buffer.status()));
-        keep(&mut self.command_buffers, command_buffer);
-        Ok(PassOutcome {
-            refused,
-            status,
-            error,
-        })
+        Ok(self.finished(command_buffer, refused))
     }
 
     fn heap_texture_size_and_align(&mut self, query: &HeapTextureQuery) -> Answer<SizeAndAlign> {
@@ -6129,10 +5982,7 @@ impl Side for MetalSide {
             // and a loop that makes several without a pool that drains keeps every one of them
             // alive.
             objc2::rc::autoreleasepool(|_| {
-                let command_buffer = self
-                    .queue
-                    .commandBuffer()
-                    .ok_or_else(|| Failure::named("CommandBuffer", "returned nil".to_owned()))?;
+                let command_buffer = command_buffer_of(&self.queue)?;
                 command_buffer.encodeSignalEvent_value(as_event, value);
                 command_buffer.commit();
                 command_buffer.waitUntilCompleted();
@@ -6189,9 +6039,7 @@ impl Side for MetalSide {
                         length: u64,
                         byte: u8|
              -> Result<(), Failure> {
-                let encoder = command_buffer
-                    .blitCommandEncoder()
-                    .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil"))?;
+                let encoder = blit_encoder(command_buffer)?;
                 encoder.fillBuffer_range_value(
                     &scratch,
                     objc2_foundation::NSRange::new(offset as usize, length as usize),
@@ -6200,14 +6048,10 @@ impl Side for MetalSide {
                 encoder.endEncoding();
                 Ok(())
             };
-            let waiting = waiting_queue
-                .commandBuffer()
-                .ok_or_else(|| Failure::named("CommandBuffer", "returned nil"))?;
+            let waiting = command_buffer_of(&waiting_queue)?;
             waiting.encodeWaitForEvent_value(&event, 1);
             fill(&waiting, 0, HALF, WAITING_BYTE)?;
-            let signalling = signalling_queue
-                .commandBuffer()
-                .ok_or_else(|| Failure::named("CommandBuffer", "returned nil"))?;
+            let signalling = command_buffer_of(&signalling_queue)?;
             fill(&signalling, HALF, HALF, SIGNALLING_BYTE)?;
             signalling.encodeSignalEvent_value(&event, 1);
             // Bounded completion, rather than `waitUntilCompleted`, which Metal has no bounded
@@ -6260,12 +6104,8 @@ impl Side for MetalSide {
                 .ok_or_else(|| Failure::named("NewBuffer", "returned nil"))?;
             let mut done = Vec::new();
             for (queue, &value) in queues.iter().zip(&values) {
-                let command_buffer = queue
-                    .commandBuffer()
-                    .ok_or_else(|| Failure::named("CommandBuffer", "returned nil"))?;
-                let encoder = command_buffer
-                    .blitCommandEncoder()
-                    .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil"))?;
+                let command_buffer = command_buffer_of(queue)?;
+                let encoder = blit_encoder(&command_buffer)?;
                 encoder.fillBuffer_range_value(
                     &scratch,
                     objc2_foundation::NSRange::new(0, SCRATCH as usize),
@@ -6319,9 +6159,7 @@ impl Side for MetalSide {
             let fill = |command_buffer: &ProtocolObject<dyn MTLCommandBuffer>,
                         byte: u8|
              -> Result<(), Failure> {
-                let encoder = command_buffer
-                    .blitCommandEncoder()
-                    .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil"))?;
+                let encoder = blit_encoder(command_buffer)?;
                 encoder.fillBuffer_range_value(
                     &scratch,
                     objc2_foundation::NSRange::new(0, SCRATCH as usize),
@@ -6331,9 +6169,7 @@ impl Side for MetalSide {
                 Ok(())
             };
             let mut log = HandlerLog::new();
-            let held = held_queue
-                .commandBuffer()
-                .ok_or_else(|| Failure::named("CommandBuffer", "returned nil"))?;
+            let held = command_buffer_of(&held_queue)?;
             held.encodeWaitForEvent_value(as_event, 1);
             fill(&held, 1)?;
             // SAFETY: each block is a valid heap block the log keeps alive for as long as this
@@ -6345,15 +6181,11 @@ impl Side for MetalSide {
                 held.addCompletedHandler(block)
             });
             held.commit();
-            let behind = held_queue
-                .commandBuffer()
-                .ok_or_else(|| Failure::named("CommandBuffer", "returned nil"))?;
+            let behind = command_buffer_of(&held_queue)?;
             fill(&behind, 2)?;
             let behind_done = completion_channel(&behind);
             behind.commit();
-            let other = other_queue
-                .commandBuffer()
-                .ok_or_else(|| Failure::named("CommandBuffer", "returned nil"))?;
+            let other = command_buffer_of(&other_queue)?;
             fill(&other, 3)?;
             let other_done = completion_channel(&other);
             other.commit();
@@ -6451,8 +6283,7 @@ impl Side for MetalSide {
             write(&texture, BEFORE);
             let status = self.held_while(
                 |held| {
-                    let blit = (held.blitCommandEncoder())
-                        .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil"))?;
+                    let blit = blit_encoder(held)?;
                     // SAFETY: the copy is the texture's whole level, whose rows fill the buffer.
                     unsafe {
                         blit.copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toBuffer_destinationOffset_destinationBytesPerRow_destinationBytesPerImage(
@@ -6563,8 +6394,7 @@ impl Side for MetalSide {
             let mut made = None;
             let status = self.held_while(
                 |held| {
-                    let compute = (held.computeCommandEncoder())
-                        .ok_or_else(|| Failure::named("ComputeCommandEncoder", "returned nil"))?;
+                    let compute = compute_encoder(held)?;
                     compute.setComputePipelineState(state);
                     // SAFETY: the kernel reads one resource ID of buffer 0 and writes one texel's
                     // four floats to buffer 1, which hold them.
@@ -6667,12 +6497,8 @@ impl Side for MetalSide {
                 )
                 .ok_or_else(|| Failure::named("NewBuffer", "returned nil"))?;
             // The long job: fills alone, ahead of the signal.
-            let signalling = signalling_queue
-                .commandBuffer()
-                .ok_or_else(|| Failure::named("CommandBuffer", "returned nil"))?;
-            let encoder = signalling
-                .blitCommandEncoder()
-                .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil"))?;
+            let signalling = command_buffer_of(&signalling_queue)?;
+            let encoder = blit_encoder(&signalling)?;
             for fill in 0..LONG_FILLS {
                 encoder.fillBuffer_range_value(
                     &long,
@@ -6684,13 +6510,9 @@ impl Side for MetalSide {
             signalling.encodeSignalEvent_value(ProtocolObject::from_ref(&*landed), 1);
             signalling.encodeSignalEvent_value(as_event, 1);
             let signalling_done = completion_channel(&signalling);
-            let waiting = waiting_queue
-                .commandBuffer()
-                .ok_or_else(|| Failure::named("CommandBuffer", "returned nil"))?;
+            let waiting = command_buffer_of(&waiting_queue)?;
             waiting.encodeWaitForEvent_value(as_event, 1);
-            let encoder = waiting
-                .blitCommandEncoder()
-                .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil"))?;
+            let encoder = blit_encoder(&waiting)?;
             encoder.fillBuffer_range_value(
                 &scratch,
                 objc2_foundation::NSRange::new(0, SCRATCH as usize),
@@ -6929,13 +6751,9 @@ impl Side for MetalSide {
                     MTLResourceOptions::StorageModePrivate,
                 )
                 .ok_or_else(|| Failure::named("NewBuffer", "returned nil"))?;
-            let command_buffer = queue
-                .commandBuffer()
-                .ok_or_else(|| Failure::named("CommandBuffer", "returned nil"))?;
+            let command_buffer = command_buffer_of(&queue)?;
             let fill = |byte: u8| -> Result<(), Failure> {
-                let encoder = command_buffer
-                    .blitCommandEncoder()
-                    .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil"))?;
+                let encoder = blit_encoder(&command_buffer)?;
                 encoder.fillBuffer_range_value(
                     &scratch,
                     objc2_foundation::NSRange::new(0, SCRATCH as usize),
@@ -6995,12 +6813,8 @@ impl Side for MetalSide {
                 .device
                 .newCommandQueue()
                 .ok_or_else(|| Failure::named("NewCommandQueue", "returned nil"))?;
-            let command_buffer = queue
-                .commandBuffer()
-                .ok_or_else(|| Failure::named("CommandBuffer", "returned nil"))?;
-            let encoder = command_buffer
-                .blitCommandEncoder()
-                .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil"))?;
+            let command_buffer = command_buffer_of(&queue)?;
+            let encoder = blit_encoder(&command_buffer)?;
             // The command buffer has to *use* the buffer: a submission that named it is the only
             // thing that can hold it, and a detach asked about a buffer nothing took is a
             // different question.
@@ -7061,12 +6875,8 @@ impl Side for MetalSide {
                     MTLResourceOptions::StorageModePrivate,
                 )
                 .ok_or_else(|| Failure::named("NewBuffer", "returned nil"))?;
-            let command_buffer = queue
-                .commandBuffer()
-                .ok_or_else(|| Failure::named("CommandBuffer", "returned nil"))?;
-            let encoder = command_buffer
-                .blitCommandEncoder()
-                .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil"))?;
+            let command_buffer = command_buffer_of(&queue)?;
+            let encoder = blit_encoder(&command_buffer)?;
             encoder.fillBuffer_range_value(
                 &scratch,
                 objc2_foundation::NSRange::new(0, SCRATCH as usize),
@@ -7178,9 +6988,7 @@ impl Side for MetalSide {
                     MTLResourceOptions::StorageModePrivate,
                 )
                 .ok_or_else(|| Failure::named("NewBuffer", "returned nil"))?;
-            let command_buffer = queue
-                .commandBuffer()
-                .ok_or_else(|| Failure::named("CommandBuffer", "returned nil"))?;
+            let command_buffer = command_buffer_of(&queue)?;
             let order: Arc<Mutex<Vec<String>>> = Arc::default();
             let (done, last) = mpsc::channel();
             // Each handler records its name, and the last sends the status it reads.
@@ -7213,9 +7021,7 @@ impl Side for MetalSide {
             };
             let after_the_enqueue = match encoder {
                 OpenEncoder::Blit => {
-                    let blit = command_buffer
-                        .blitCommandEncoder()
-                        .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil"))?;
+                    let blit = blit_encoder(&command_buffer)?;
                     let answered = open();
                     let whole = objc2_foundation::NSRange::new(0, SCRATCH as usize);
                     blit.fillBuffer_range_value(&scratch, whole, 1);
@@ -7223,9 +7029,7 @@ impl Side for MetalSide {
                     answered
                 }
                 OpenEncoder::Compute => {
-                    let compute = command_buffer
-                        .computeCommandEncoder()
-                        .ok_or_else(|| Failure::named("ComputeCommandEncoder", "returned nil"))?;
+                    let compute = compute_encoder(&command_buffer)?;
                     let answered = open();
                     compute.endEncoding();
                     answered
@@ -8092,10 +7896,7 @@ impl Side for MetalSide {
     fn command_buffer_facts(&mut self) -> Answer<CommandBufferFacts> {
         let scratch = self.buffer(&[0u8; TIMED_BYTES])?;
         let target = Retained::from(self.held(scratch)?);
-        let made = self
-            .queue
-            .commandBuffer()
-            .ok_or_else(|| Failure::named("CommandBuffer", "returned nil".to_owned()))?;
+        let made = command_buffer_of(&self.queue)?;
         // Each getter is read through a binding of its own declared type, never as the scrutinee
         // of an expression: the coverage derivation types a call's receiver from the expression
         // before the dot, and a receiver it cannot type is attributed to no item at all.
@@ -8125,9 +7926,7 @@ impl Side for MetalSide {
         let gpu_before = [held.GPUStartTime(), held.GPUEndTime()];
         // One blit of a few bytes of the side's own buffer: enough work that the GPU ran, and no
         // shader, draw or dispatch at all.
-        let encoder = held
-            .blitCommandEncoder()
-            .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil".to_owned()))?;
+        let encoder = blit_encoder(&held)?;
         encoder.fillBuffer_range_value(&target, NSRange::new(0, TIMED_BYTES), 0xa5);
         encoder.endEncoding();
         held.commit();
@@ -8138,10 +7937,8 @@ impl Side for MetalSide {
 
         // A command buffer of its own for the encoder, so the timings above are of a command
         // buffer that only blitted and this one only opens an encoder.
-        let state_buffer: Retained<ProtocolObject<dyn MTLCommandBuffer>> = self
-            .queue
-            .commandBuffer()
-            .ok_or_else(|| Failure::named("CommandBuffer", "returned nil".to_owned()))?;
+        let state_buffer: Retained<ProtocolObject<dyn MTLCommandBuffer>> =
+            command_buffer_of(&self.queue)?;
         let opened = state_buffer.resourceStateCommandEncoder();
         let resource_state_encoder_opened = opened.is_some();
         if let Some(encoder) = opened {
@@ -8200,9 +7997,7 @@ impl Side for MetalSide {
                 .ok_or_else(|| Failure::named("NewCommandQueue", "returned nil"))?;
             let order: Arc<Mutex<Vec<String>>> = Arc::default();
             // Alone on an idle queue.
-            let alone: Retained<ProtocolObject<dyn MTLCommandBuffer>> = queue
-                .commandBuffer()
-                .ok_or_else(|| Failure::named("CommandBuffer", "returned nil"))?;
+            let alone: Retained<ProtocolObject<dyn MTLCommandBuffer>> = command_buffer_of(&queue)?;
             let (scheduled, in_scheduled) = sender(None, &order);
             let (completed, in_completed) = sender(None, &order);
             // SAFETY: both blocks are valid heap blocks held for the rest of this probe, which
@@ -8236,18 +8031,12 @@ impl Side for MetalSide {
                     MTLResourceOptions::StorageModePrivate,
                 )
                 .ok_or_else(|| Failure::named("NewBuffer", "returned nil"))?;
-            let fill: Retained<ProtocolObject<dyn MTLCommandBuffer>> = queue
-                .commandBuffer()
-                .ok_or_else(|| Failure::named("CommandBuffer", "returned nil"))?;
-            let encoder = fill
-                .blitCommandEncoder()
-                .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil"))?;
+            let fill: Retained<ProtocolObject<dyn MTLCommandBuffer>> = command_buffer_of(&queue)?;
+            let encoder = blit_encoder(&fill)?;
             encoder.fillBuffer_range_value(&target, NSRange::new(0, FILL_BYTES as usize), 0x5a);
             encoder.endEncoding();
             let (filled, _) = sender(Some(FILL), &order);
-            let empty: Retained<ProtocolObject<dyn MTLCommandBuffer>> = queue
-                .commandBuffer()
-                .ok_or_else(|| Failure::named("CommandBuffer", "returned nil"))?;
+            let empty: Retained<ProtocolObject<dyn MTLCommandBuffer>> = command_buffer_of(&queue)?;
             // The empty one's completed handler records itself and reads the fill's status.
             let (fills_status, fill_read) = mpsc::channel();
             let emptied: Block = {
@@ -9040,19 +8829,42 @@ impl MetalSide {
         Ok(BothPaths::new(handled, synchronous))
     }
 
+    /// The library `library` names.
+    fn held_library(&self, library: Handle) -> Answer<Retained<ProtocolObject<dyn MTLLibrary>>> {
+        (self.libraries.get(library.0 as usize).cloned())
+            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))
+    }
+
     /// `newFunctionWithName:` of `entry` in the library `library` names.
     fn function_of(
         &self,
         library: Handle,
         entry: &str,
     ) -> Answer<Retained<ProtocolObject<dyn MTLFunction>>> {
-        let library = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
-        library
+        self.held_library(library)?
             .newFunctionWithName(&NSString::from_str(entry))
             .ok_or_else(|| Failure::named("NoSuchFunction", entry.to_owned()))
+    }
+
+    /// `command_buffer` committed and waited for, then kept: what it ended as, with what each step
+    /// `refused`.
+    fn finished(
+        &mut self,
+        command_buffer: Retained<ProtocolObject<dyn MTLCommandBuffer>>,
+        refused: Vec<Option<Failure>>,
+    ) -> PassOutcome {
+        command_buffer.commit();
+        command_buffer.waitUntilCompleted();
+        let error = command_buffer
+            .error()
+            .map(|error| Value::unit_variant(format!("code {}", error.code())));
+        let status = Value::unit_variant(status_word(command_buffer.status()));
+        keep(&mut self.command_buffers, command_buffer);
+        PassOutcome {
+            refused,
+            status,
+            error,
+        }
     }
 
     /// The `MTLComputePipelineDescriptor` `spec` describes, of `library`'s kernel.
@@ -9066,13 +8878,7 @@ impl MetalSide {
         library: Handle,
         spec: &ComputeStateSpec<'_>,
     ) -> Answer<Retained<MTLComputePipelineDescriptor>> {
-        let library = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
-        let function = library
-            .newFunctionWithName(&NSString::from_str(spec.entry))
-            .ok_or_else(|| Failure::named("NoSuchFunction", spec.entry.to_owned()))?;
+        let function = self.function_of(library, spec.entry)?;
         let descriptor = MTLComputePipelineDescriptor::new();
         descriptor.setComputeFunction(Some(&function));
         // Set only where the case states one. `setLabel:nil` on a pipeline descriptor fails an
@@ -9115,10 +8921,7 @@ impl MetalSide {
         } = spec;
         let function = |stage: &StageFunction<'_>| {
             let named = stage.library.unwrap_or(library);
-            let held = self
-                .libraries
-                .get(named.0 as usize)
-                .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", named.0)))?;
+            let held = self.held_library(named)?;
             held.newFunctionWithName(&NSString::from_str(stage.entry))
                 .ok_or_else(|| Failure::named("NoSuchFunction", stage.entry.to_owned()))
         };
@@ -9207,13 +9010,7 @@ impl MetalSide {
         library: Handle,
         spec: &TilePipelineSpec<'_>,
     ) -> Answer<Retained<MTLTileRenderPipelineDescriptor>> {
-        let library = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
-        let function = library
-            .newFunctionWithName(&NSString::from_str(spec.entry))
-            .ok_or_else(|| Failure::named("NoSuchFunction", spec.entry.to_owned()))?;
+        let function = self.function_of(library, spec.entry)?;
         let descriptor = MTLTileRenderPipelineDescriptor::new();
         // SAFETY: the function is of this library, and the descriptor is this call's own.
         unsafe { descriptor.setTileFunction(&function) };
@@ -9237,10 +9034,7 @@ impl MetalSide {
         library: Handle,
         functions: &MeshFunctions<'_>,
     ) -> Answer<Retained<MTLMeshRenderPipelineDescriptor>> {
-        let library = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
+        let library = self.held_library(library)?;
         let function = |name: &str| {
             library
                 .newFunctionWithName(&NSString::from_str(name))
@@ -9273,10 +9067,7 @@ impl MetalSide {
         library: Handle,
         spec: &MeshReflectionSpec<'_>,
     ) -> Answer<Retained<MTLMeshRenderPipelineDescriptor>> {
-        let library = self
-            .libraries
-            .get(library.0 as usize)
-            .ok_or_else(|| Failure::named("NoSuchHandle", format!("library {}", library.0)))?;
+        let library = self.held_library(library)?;
         let function = |name: &str| {
             library
                 .newFunctionWithName(&NSString::from_str(name))
@@ -9348,10 +9139,7 @@ impl MetalSide {
             attachment.setClearDepth(1.0);
             attachment.setStoreAction(MTLStoreAction::Store);
         }
-        let command_buffer = self
-            .queue
-            .commandBuffer()
-            .ok_or_else(|| Failure::named("CommandBuffer", "returned nil".to_owned()))?;
+        let command_buffer = command_buffer_of(&self.queue)?;
         let encoder = command_buffer
             .renderCommandEncoderWithDescriptor(&pass)
             .ok_or_else(|| Failure::named("RenderCommandEncoder", "returned nil".to_owned()))?;
@@ -9375,10 +9163,7 @@ impl MetalSide {
         }
         pass.setTileWidth(tile[0] as usize);
         pass.setTileHeight(tile[1] as usize);
-        let command_buffer = self
-            .queue
-            .commandBuffer()
-            .ok_or_else(|| Failure::named("CommandBuffer", "returned nil".to_owned()))?;
+        let command_buffer = command_buffer_of(&self.queue)?;
         let encoder = command_buffer
             .renderCommandEncoderWithDescriptor(&pass)
             .ok_or_else(|| Failure::named("RenderCommandEncoder", "returned nil".to_owned()))?;
@@ -11211,9 +10996,7 @@ impl MetalSide {
                 )
             })?
             .clone();
-        let encoder = command_buffer
-            .computeCommandEncoder()
-            .ok_or_else(|| Failure::named("ComputeCommandEncoder", "returned nil".to_owned()))?;
+        let encoder = compute_encoder(command_buffer)?;
         encoder.setComputePipelineState(&state);
         for (at, (buffer, offset)) in dispatch.buffers.iter().enumerate() {
             let held = self.held(*buffer)?;
@@ -11591,9 +11374,7 @@ impl MetalSide {
         used: &[(Handle, bool)],
     ) -> Answer<()> {
         let icb = self.held_commands(commands)?;
-        let encoder = command_buffer
-            .computeCommandEncoder()
-            .ok_or_else(|| Failure::named("ComputeCommandEncoder", "returned nil".to_owned()))?;
+        let encoder = compute_encoder(command_buffer)?;
         for (buffer, write) in used {
             let held = self.held(*buffer)?;
             let resource: &ProtocolObject<dyn MTLResource> = ProtocolObject::from_ref(held);
@@ -11636,9 +11417,7 @@ impl MetalSide {
                 ),
             ));
         }
-        let encoder = command_buffer
-            .blitCommandEncoder()
-            .ok_or_else(|| Failure::named("BlitCommandEncoder", "returned nil".to_owned()))?;
+        let encoder = blit_encoder(command_buffer)?;
         let origin = MTLOrigin {
             x: 0,
             y: 0,
