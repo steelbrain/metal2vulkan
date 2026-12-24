@@ -271,7 +271,8 @@ pub(super) fn attempt_on(
 }
 
 /// `body` on the runtime's device of `device_type`, for a test that asks it for objects: opened and
-/// torn down as [`attempt_on`]'s, under no profile. `Err` where no such device opens.
+/// torn down as [`attempt_on`]'s, under no profile and under the validation layer ([`validated`]).
+/// `Err` where no such device opens, and where the layer logged a message.
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), target_os = "linux"))]
 pub(crate) fn on_runtime_device(
     device_type: DeviceType,
@@ -281,14 +282,20 @@ pub(crate) fn on_runtime_device(
         crate::gpu::tripwire::refuse_if_tripped()?;
     }
     let executor = "runtime-objects";
-    let Ok(layered) = runtime_restriction::layered(device_type, executor)? else {
-        return Err("a profile restricts the device".into());
-    };
-    layered.instance(|instance| {
-        opened(instance, device_type, executor, &layered, |device, _, _| {
-            body(device)
+    let (opened, messages) = validated(|| {
+        let Ok(layered) = runtime_restriction::layered(device_type, executor)? else {
+            return Err("a profile restricts the device".into());
+        };
+        layered.instance(|instance| {
+            opened(instance, device_type, executor, &layered, |device, _, _| {
+                body(device)
+            })
         })
-    })
+    });
+    match messages {
+        Some(messages) => Err(format!("{VALIDATION_LAYER} reported messages: {messages}")),
+        None => opened,
+    }
 }
 
 /// `body` on the runtime's device of `device_type` from `instance`, made under `layered`, with the
