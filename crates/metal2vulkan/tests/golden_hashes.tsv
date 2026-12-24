@@ -5,21 +5,21 @@
 # refusal class. A cell that changes under an unchanged fixture source and profile
 # fingerprint needs cache::SEMANTICS_VERSION above the semantics line, its bless's.
 semantics	2524
-profile	amd-780m-hawkpoint-radv	4a4d650fb6e93e03
-profile	amd-780m-radv	4a4d650fb6e93e03
-profile	amd-rdna2-apu-radv	9b666b87ea3e5863
-profile	gate-lavapipe	83977fdf9d75f5d0
-profile	gate-lavapipe-x86_64	aea623e01f7b8061
-profile	intel-arl-anv	b3f73e082991f23e
-profile	intel-irisxe-anv	06eeff52cbb68e69
-profile	intel-irisxe-rplp-anv	8de1047911bc26c9
-profile	intel-uhd770-rpls-anv	8de1047911bc26c9
-profile	lavapipe	8bf2666bd9114346
-profile	moltenvk-m3	eabddd39861924e0
-profile	nvidia-pascal-linux	7bfd063e11398656
-profile	nvidia-rtx50-linux	6128029d87869faf
-profile	nvidia-rtx5080-laptop	dd91ad0dd7ad6a1b
-profile	runtime-floor	b34270ad6b1afec1
+profile	amd-780m-hawkpoint-radv	d60ac374ca694f61
+profile	amd-780m-radv	d60ac374ca694f61
+profile	amd-rdna2-apu-radv	7caed7de218df9b0
+profile	gate-lavapipe	ae1cde568a41d122
+profile	gate-lavapipe-x86_64	65e72d9757b24cdc
+profile	intel-arl-anv	a83059fb7649dc29
+profile	intel-irisxe-anv	85505bcad75e4463
+profile	intel-irisxe-rplp-anv	09b4d6a545f08a87
+profile	intel-uhd770-rpls-anv	09b4d6a545f08a87
+profile	lavapipe	222e89e9664d19db
+profile	moltenvk-m3	965b398948820ea5
+profile	nvidia-pascal-linux	68102adb85f1506d
+profile	nvidia-rtx50-linux	d4274ee50cc472ba
+profile	nvidia-rtx5080-laptop	da299e08edc36b5b
+profile	runtime-floor	f6e2f0fe6b343131
 fixture	source	subject	amd-780m-hawkpoint-radv	amd-780m-radv	amd-rdna2-apu-radv	gate-lavapipe	gate-lavapipe-x86_64	intel-arl-anv	intel-irisxe-anv	intel-irisxe-rplp-anv	intel-uhd770-rpls-anv	lavapipe	moltenvk-m3	nvidia-pascal-linux	nvidia-rtx50-linux	nvidia-rtx5080-laptop	runtime-floor
 engine/a1_bool_from_float.air.ll	67a41b1383f5ed2f	a1_bool_from_float	48dade28f8c033d9	48dade28f8c033d9	48dade28f8c033d9	2a6bce97a7ebcf5d	2a6bce97a7ebcf5d	7c431364caa1d612	7c431364caa1d612	7c431364caa1d612	7c431364caa1d612	2a6bce97a7ebcf5d	016c0d6ba4703b50	161f4e6bff53fa63	19d4c651b2d7dbb3	19d4c651b2d7dbb3	e59e2c4a0cafde9c
 engine/a1_bool_from_float.ll	965508e37289a775	a1_bool_from_float	48dade28f8c033d9	48dade28f8c033d9	48dade28f8c033d9	2a6bce97a7ebcf5d	2a6bce97a7ebcf5d	7c431364caa1d612	7c431364caa1d612	7c431364caa1d612	7c431364caa1d612	2a6bce97a7ebcf5d	016c0d6ba4703b50	161f4e6bff53fa63	19d4c651b2d7dbb3	19d4c651b2d7dbb3	e59e2c4a0cafde9c
