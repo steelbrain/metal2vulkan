@@ -2460,15 +2460,32 @@ impl Parameters {
         self.block.clear();
         self.block.resize(interface.block_len as usize, 0);
         self.views.clear();
-        self.views.extend(
-            (interface.views.iter()).map(|&(slot, uniform)| view(table, slot, align, uniform).0),
-        );
+        // Each view with its slot's bind offset, which the same look at the buffer gives.
+        for (&(slot, uniform), word) in interface.views.iter().zip(&interface.view_words) {
+            let (descriptor, offset) = view(table, slot, align, uniform);
+            self.views.push(descriptor);
+            let (bytes, at) = match *word {
+                None => continue,
+                Some(Place::Push(at)) => (&mut self.push, at as usize),
+                Some(Place::Block(at)) => (&mut self.block, at as usize),
+            };
+            bytes[at..at + 4].copy_from_slice(&offset.to_le_bytes());
+        }
         #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
-        for &(slot, _) in &interface.views {
+        for (&(slot, _), word) in interface.views.iter().zip(&interface.view_words) {
             wrote_slot(1, slot);
+            if word.is_some() {
+                wrote_slot(0, slot);
+            }
         }
         self.block_address = (interface.block_len > 0).then_some(interface.block_address);
-        self.write(&interface.fields, interface, facts, sampler_ids, regions);
+        self.write(
+            &interface.other_fields,
+            interface,
+            facts,
+            sampler_ids,
+            regions,
+        );
     }
 
     /// Writes the fields of the buffer slots `moved` (bit `i` slot `i`) over those the last dispatch

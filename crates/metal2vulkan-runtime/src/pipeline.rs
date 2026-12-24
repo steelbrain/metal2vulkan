@@ -884,6 +884,9 @@ pub(crate) struct Interface {
     /// rather than a storage buffer (binding `place`), on a device that binds them
     /// (`crate::bound`); empty where it reaches every one at its device address.
     pub(crate) views: Vec<(u32, bool)>,
+    /// Where each place of [`Interface::views`] has its slot's bind offset ([`FieldValue::BindOffset`]),
+    /// which is made with the view's descriptor: `None` for a uniform view's.
+    pub(crate) view_words: Vec<Option<Place>>,
     /// Each slot of [`Interface::views`] the kernel reaches through a uniform view, with the
     /// alignment its module takes the slot's address to have, less 1, as
     /// [`FieldValue::BindOffset`]'s `mask`: no field carries it, since the view starts at the
@@ -973,6 +976,8 @@ pub(crate) struct Interface {
     pub(crate) block_address: u32,
     /// The parameters.
     pub(crate) fields: Vec<Field>,
+    /// Those of them but the views' words ([`Interface::view_words`]).
+    pub(crate) other_fields: Vec<Field>,
     /// Those of them a dispatch gives values of its own whatever the encoder has bound
     /// ([`of_each_dispatch`]).
     pub(crate) own_fields: Vec<Field>,
@@ -1092,6 +1097,16 @@ pub(crate) enum Constant {
     /// `LoweringInputs::texture_rows`, which runs only for a dispatch that binds a texture held as
     /// rows at a slot that may take them.
     TextureRows,
+}
+
+/// Where each of `views` has its slot's bind offset among `fields` ([`Interface::view_words`]).
+pub(crate) fn words_of(views: &[(u32, bool)], fields: &[Field]) -> Vec<Option<Place>> {
+    let word = |&(of, _): &(u32, bool)| {
+        (fields.iter())
+            .find(|field| matches!(field.value, FieldValue::BindOffset { slot, .. } if slot == of))
+            .map(|field| field.place)
+    };
+    views.iter().map(word).collect()
 }
 
 /// Those of a kernel's parameters `fields` that a dispatch gives values of its own while the
@@ -2267,7 +2282,6 @@ pub(crate) fn interface(
     Ok(Interface {
         constant_data: stage.constant_data.clone().map(Constants::new),
         buffers,
-        views,
         uniform_masks,
         reaches_textures: !textures.is_empty() || translated.reaches_unbound_handles,
         textures,
@@ -2296,6 +2310,11 @@ pub(crate) fn interface(
             .any(|field| matches!(field.value, FieldValue::StageInRegion)),
         private_arena,
         imageblock,
+        view_words: words_of(&views, &fields),
+        other_fields: (fields.iter().copied())
+            .filter(|field| !matches!(field.value, FieldValue::BindOffset { .. }))
+            .collect(),
+        views,
         own_fields: of_each_dispatch(&fields),
         texture_fields: of_textures(&fields),
         fields,
