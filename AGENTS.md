@@ -159,7 +159,9 @@ other identity key.
 - a name key;
 - a policy switch, or a second permanent form behind a switch;
 - a device check;
-- a check that runs beside the program's work, device-start self-checks included;
+- a check that runs beside the program's work, device-start self-checks included, the crash check
+  excepted (ruled 12-23): one command buffer that does no work, sent when the oldest work has
+  completed nothing for 5 seconds, and again each 5 seconds until something completes;
 - a ledger row.
 
 **Thresholds.** No performance lane below 5% on a guest-visible workload. A single-vendor
