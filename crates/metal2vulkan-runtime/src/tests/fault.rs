@@ -418,6 +418,7 @@ fn the_ranges_freed_since_a_time_are_the_newest_freed() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::fault::{recent, RangeKind, BINDS_KEPT, RECENT};
+    use crate::memory::GateAt;
     use crate::tests::allocation_retries::HeldFrees;
     use crate::tests::command::on_device::{
         each_device, fill, finished, shared_event, Arena, Busy, PATIENCE,
@@ -431,6 +432,7 @@ mod on_device {
     use crate::{Device, TextureUsage};
     use ash::vk;
     use std::sync::atomic::Ordering::{Relaxed, SeqCst};
+    use std::sync::mpsc;
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -715,6 +717,59 @@ mod on_device {
                 "{name}: {line}"
             );
             drop((drawn, compute, x, arena, first, late, queue, device));
+        });
+    }
+
+    /// A command buffer with no GPU work is no completion of the device's. It retires behind its
+    /// queue's last work, at that work's progress value. Here the submit thread is held as it hands
+    /// it over, until that work has completed and retired: the last completion the loss's timing
+    /// names is that work's, not the later end of the one with no work.
+    #[test]
+    fn a_command_buffer_that_ends_without_work_is_no_last_completion() {
+        each_device(Label::FaultLossTimingEnd, |name, _, device| {
+            let core = device.core();
+            let mut arena = Arena::new(&device);
+            let x = arena.buffer();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let busy = Busy::new(&device);
+            let works = queue.command_buffer().expect("a command buffer");
+            fill(&works, &x, 1);
+            works.commit().expect("a commit");
+            waited(
+                name,
+                &device,
+                "the submission of the one that works",
+                || core.done.command_buffers_in_flight() == 1,
+            );
+            let ((arrived, arrives), (go, goes)) = (mpsc::channel(), mpsc::channel::<()>());
+            core.pool.gate(GateAt::Ended, (arrived, goes));
+            let empty = queue.command_buffer().expect("a command buffer");
+            empty.commit().expect("a commit");
+            (arrives.recv_timeout(PATIENCE))
+                .unwrap_or_else(|_| panic!("{name}: the submit thread at its gate"));
+            busy.open();
+            finished(name, &works);
+            let completed = host_time();
+            go.send(()).expect("the submit thread at its gate");
+            finished(name, &empty);
+            assert_eq!((works.error(), empty.error()), (None, None), "{name}");
+            device.report_loss(DeviceLoss {
+                call: "vkQueuePresentKHR",
+                result: vk::Result::ERROR_DEVICE_LOST,
+                fault: None,
+            });
+            let timing = device.loss_timing().expect("the loss's timing");
+            println!("{name}: {timing}");
+            let last = timing
+                .last_completion
+                .expect("a completion before the loss");
+            assert!(
+                last <= completed,
+                "{name}: the last completion at {last}, {} ns after the one that worked had retired",
+                last - completed
+            );
+            assert_eq!(timing.in_flight, 0, "{name}: none in flight then");
+            drop((busy, works, empty, x, arena, queue, device));
         });
     }
 

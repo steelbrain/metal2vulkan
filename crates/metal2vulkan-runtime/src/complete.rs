@@ -788,6 +788,8 @@ impl Done {
         if ended.is_empty() {
             return;
         }
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        (core.pool).meet(|at| matches!(at, crate::memory::GateAt::Ended));
         core.pool.reaching.handed_over(reaching(&ended));
         let mut state = self.lock();
         let front = state.flight.front().map(|retiree| retiree.value);
@@ -1338,17 +1340,21 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
                         core.counters.count(Metric::WaitsBehindCounter);
                     }
                     // Before the submit thread's mark is read (`Work::completed`).
-                    done.completed.fetch_max(reached, Ordering::SeqCst);
+                    let before = done.completed.fetch_max(reached, Ordering::SeqCst);
                     while (state.flight.front()).is_some_and(|retiree| retiree.value <= reached) {
                         retire.extend(state.flight.pop_front());
                     }
-                    // A round that took work: its time, with the command buffers still in
-                    // flight, for a loss's timing (`Done::loss_timing`).
                     if retire.len() > ended {
                         let commands = (retire[ended..].iter())
                             .filter(|retiree| matches!(retiree.item, Item::Command { .. }))
                             .count();
                         state.cbs_in_flight -= commands as u64;
+                    }
+                    // A round that saw progress: its time, with the command buffers still in
+                    // flight, for a loss's timing (`Done::loss_timing`). A command buffer that
+                    // ended with no work of its own (`Done::end_all`) may retire at a value
+                    // reached before, which is no completion.
+                    if reached > before {
                         state.last_reached = Some((seen, state.cbs_in_flight));
                     }
                 }

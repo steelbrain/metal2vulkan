@@ -639,6 +639,7 @@ labels! {
     FailedSubmitWithdrawnLast = "failed_submit_withdrawn_last",
     FailedSubmitZero = "failed_submit_zero",
     FaultLossTiming = "fault_loss_timing",
+    FaultLossTimingEnd = "fault_loss_timing_end",
     FaultLossTrail = "fault_loss_trail",
     FaultLossWait = "fault_loss_wait",
     FaultRecent = "fault_recent",

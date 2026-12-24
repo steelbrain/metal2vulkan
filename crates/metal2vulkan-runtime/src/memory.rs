@@ -1225,6 +1225,9 @@ pub(crate) enum GateAt {
     HostRound,
     /// A loss the runtime met itself, before its report is read ([`crate::fault::report`]).
     LossReport,
+    /// The submit thread with command buffers that end with no submission of their own, before it
+    /// hands them to the completion side ([`crate::complete::Done::end_all`]).
+    Ended,
     /// An imported or exported block's memory freed ([`free_own`]), before the allocation leaves the
     /// count of those live.
     Counted,
