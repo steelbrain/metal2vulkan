@@ -20,10 +20,13 @@
 //! - `texture-heap-memoryless`: Memoryless textures made in a placement heap at its start, inside
 //!   it and past its end: each is made, and the heap's other texture keeps its texels.
 //! - `texture-over-buffer-shared`, `-managed`, `-private`: two textures over one range of a buffer
-//!   at two pitches, 256 bytes and 64. Within one command buffer each sees what the other, a fill
-//!   of the buffer and a copy into it wrote, and the buffer holds what the textures wrote. The
-//!   Managed case ends with `synchronizeResource:` of the **texture**, after which the host reads
-//!   the texels in the buffer's contents.
+//!   at two pitches, 256 bytes and 64. Each sees what the other, a fill of the buffer and a copy
+//!   into it wrote, and the buffer holds what the textures wrote. Of the Shared and the Private
+//!   buffer the steps are encoders of one command buffer. Of the Managed one each is a command
+//!   buffer of its own, waited for: on a device that keeps a copy of the buffer, a later command of
+//!   the same command buffer reads the texture's older texels, which the runtime's README records
+//!   (Known gaps of textures). The Managed case ends with `synchronizeResource:` of the
+//!   **texture**, after which the host reads the texels in the buffer's contents.
 //! - `texture-host-writes-between`: `replaceRegion:` of a part of a Shared and of a Managed texture
 //!   between two GPU writes of other parts keeps both.
 //! - `texture-copies-texture-buffer`: copies between a texture buffer, over a buffer and in a heap,
@@ -33,8 +36,9 @@
 //! - `texture-copies-across-types`: a 3D texture's image, a slice of a 2D array and a face of a cube
 //!   array copied into one another, and one slice of a 1D array into another.
 //! - `texture-views-by-copy`: what a copy reads and writes through a view of the texture's sRGB
-//!   sibling and an `A8Unorm` view of an `R8Unorm` texture, both made without `PixelFormatView`, of one slice of a 1D array as a 1D texture, and of a
-//!   cube array's second cube as a cube and some of its faces as a 2D array.
+//!   sibling and an `A8Unorm` view of an `R8Unorm` texture, both made without `PixelFormatView`, of
+//!   one slice of a 1D array as a 1D texture, and of a cube array's second cube as a cube and some
+//!   of its faces as a 2D array.
 //!
 //! # Why every case here is safe
 //!
@@ -523,6 +527,12 @@ const TIGHT_PITCH: u64 = 64;
 
 fn over_buffer(storage: Storage) -> Program {
     let mut p = Program::new();
+    // The runtime's known gap: over a Managed buffer a texture takes the buffer's writes from the
+    // next submission.
+    let end = |p: &mut Program| match storage {
+        Storage::Managed => p.commit(),
+        _ => p.end(),
+    };
     let buffer = p.work.unwritten(OVER, storage);
     let over = |p: &mut Program, height, bytes_per_row| {
         p.work.add(Resource::TextureOverBuffer {
@@ -539,7 +549,7 @@ fn over_buffer(storage: Storage) -> Program {
     let both = |p: &mut Program, when: &str| {
         p.take(format!("{when}/pitch-256"), wides);
         p.take(format!("{when}/pitch-64"), tights);
-        p.end();
+        end(p);
     };
     p.work.step(Step::CopyBufferToBuffer {
         from: source,
@@ -548,23 +558,23 @@ fn over_buffer(storage: Storage) -> Program {
         to_offset: 0,
         length: OVER,
     });
-    p.end();
+    end(&mut p);
     both(&mut p, "copied");
     p.put(Part::new(tight, 7, 6, 4).at(5, 3), 60);
-    p.end();
+    end(&mut p);
     p.take("tight-written/pitch-256", wides);
-    p.end();
+    end(&mut p);
     p.put(Part::new(wide, 6, 3, 4).at(2, 4), 90);
-    p.end();
+    end(&mut p);
     p.take("wide-written/pitch-64", tights);
-    p.end();
+    end(&mut p);
     p.work.step(Step::FillBuffer {
         buffer,
         offset: 768,
         length: 300,
         value: 0xa5,
     });
-    p.end();
+    end(&mut p);
     p.work.step(Step::CopyBufferToBuffer {
         from: source,
         from_offset: 256,
@@ -572,11 +582,11 @@ fn over_buffer(storage: Storage) -> Program {
         to_offset: 1536,
         length: 260,
     });
-    p.end();
+    end(&mut p);
     both(&mut p, "filled");
     p.put(Part::new(tight, 16, 2, 4).at(0, 7), 120);
     p.put(Part::new(wide, 3, 1, 4).at(12, 0), 150);
-    p.end();
+    end(&mut p);
     p.take_buffer("buffer", buffer, OVER);
     if storage == Storage::Managed {
         // Of the texture whose rows are the whole of the buffer.

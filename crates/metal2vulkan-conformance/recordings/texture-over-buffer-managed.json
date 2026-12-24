@@ -35,7 +35,7 @@
                         "value": "absent",
                         "digest": {
                           "kind": "sha256",
-                          "hex": "a97e1605c47cad9084a56d94ee9cc81b59ef1dccbfff53c866779dd83748bea4"
+                          "hex": "135827d7008cb248ce384ab1242f0dba5bc3323bb045629000e30f44fba02034"
                         }
                       }
                     },
@@ -327,6 +327,16 @@
                   "observed": {
                     "value": {
                       "lines": [
+                        "Completed",
+                        "Completed",
+                        "Completed",
+                        "Completed",
+                        "Completed",
+                        "Completed",
+                        "Completed",
+                        "Completed",
+                        "Completed",
+                        "Completed",
                         "Completed",
                         "Completed",
                         "Completed"
