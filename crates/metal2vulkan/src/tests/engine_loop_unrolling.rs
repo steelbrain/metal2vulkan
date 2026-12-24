@@ -16,7 +16,9 @@ use crate::lower::select::{select, LowerInputs};
 use crate::lower::simd::WidestPin;
 use crate::memory::plan::analyze_memory;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text, meter, profile};
+use crate::pipeline::testing::{
+    compile, link_and_validate, llvm_assemble_text, meter, profile, spirv_insts,
+};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spv::Op;
 
@@ -83,15 +85,12 @@ fn assemble() -> Vec<u8> {
 
 /// The `LoopControl` of each `OpLoopMerge` in module `words` and the literals after it, in order.
 fn loop_controls(words: &[u32]) -> Vec<Vec<u32>> {
-    let mut i = 5;
     let mut controls = Vec::new();
-    while i < words.len() {
-        let (len, op) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
-        assert!(len > 0 && i + len <= words.len(), "malformed module");
+    for inst in spirv_insts(words) {
+        let op = inst[0] & 0xFFFF;
         if op == Op::LoopMerge as u32 {
-            controls.push(words[i + 3..i + len].to_vec());
+            controls.push(inst[3..].to_vec());
         }
-        i += len;
     }
     controls
 }

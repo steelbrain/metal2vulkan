@@ -12,7 +12,8 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{floats, library, pass, read, run, target, Buffers, SIDE};
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::{floats, library, pass, read, target, Buffers, SIDE};
     use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, Error, FunctionDescriptor, PixelFormat, PrimitiveType,
@@ -119,7 +120,7 @@ mod on_device {
                 ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
                 ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let texels = read(&color, 16);
                 for y in 0..SIDE {
                     for x in 0..SIDE {

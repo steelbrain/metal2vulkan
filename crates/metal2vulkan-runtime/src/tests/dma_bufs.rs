@@ -55,11 +55,12 @@ fn the_granule_is_the_sparse_alignment_where_the_sparse_buffer_takes_every_coher
 
 #[cfg(all(target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
 mod on_device {
-    use crate::tests::argument_tier::on_device::{library, read_texture_through, state};
+    use crate::tests::argument_tier::on_device::{read_texture_through, state};
     use crate::tests::command::on_device::{
-        each_device, finished, shared_event, stocked, PATIENCE,
+        each_device, finished, ran, shared_event, stocked, PATIENCE,
     };
     use crate::tests::compute::on_device::{add, WORDS};
+    use crate::tests::draw::on_device::{bytes_of, fixture};
     use crate::tests::import::on_device::{
         import_whole, memfd, releasing, udmabuf, udmabuf_runs, wait_until,
     };
@@ -102,12 +103,6 @@ mod on_device {
         (block, buffer)
     }
 
-    fn read_bytes(buffer: &Buffer) -> Vec<u8> {
-        let pointer = buffer.contents().expect("a Shared buffer");
-        // SAFETY: the buffer is Shared and alive, and its GPU work completed.
-        unsafe { std::slice::from_raw_parts(pointer.as_ptr(), buffer.length() as usize) }.to_vec()
-    }
-
     fn write_bytes(buffer: &Buffer, bytes: &[u8]) {
         let pointer = buffer.contents().expect("a Shared buffer");
         assert_eq!(bytes.len() as u64, buffer.length());
@@ -116,9 +111,7 @@ mod on_device {
     }
 
     fn run(name: &str, command_buffer: &crate::CommandBuffer) {
-        command_buffer.commit().expect("a commit");
-        finished(name, command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, command_buffer);
     }
 
     /// Dma-bufs of `memfd`'s consecutive ranges of `lens`, with their lengths; `None` where the
@@ -180,7 +173,7 @@ mod on_device {
         }
         let read_from = ((second - 256) / 4) as usize;
         assert_eq!(
-            words_of(&read_bytes(&read)),
+            words_of(&bytes_of(&read)),
             expected[read_from..read_from + 128],
             "{name}: the blit read across the second boundary, the kernel's write in it"
         );
@@ -234,7 +227,7 @@ mod on_device {
         for (page, &(from, _)) in expected.chunks_mut(PAGE as usize).zip(&runs) {
             file.read_exact_at(page, from).expect("the memfd's bytes");
         }
-        let got = read_bytes(&read);
+        let got = bytes_of(&read);
         let wrong = (0..got.len()).find(|&at| got[at] != expected[at]);
         assert_eq!(wrong, None, "{name}: the bytes of the dma-buf of runs");
         println!(
@@ -379,7 +372,7 @@ mod on_device {
     /// binds read complete, the block is freed and its release runs.
     #[test]
     fn every_device_frees_a_block_over_dma_bufs_after_its_bind_while_releases_go_on() {
-        let library = library("ab_tier2");
+        let library = fixture("ab_tier2");
         each_device(Label::ImportDmaBufsBindPending, |name, _, device| {
             let Some(granule) = device.dma_buf_granule() else {
                 skipped(name, "no granule");

@@ -24,35 +24,12 @@ use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
-    compile, compile_kept, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
-    profile, typed_module,
+    compile, compile_kept, description, engine_dir, engine_fixture, link_and_validate,
+    llvm_assemble_text, moltenvk, profile, spirv_insts, typed_module, wave64,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::{committed_profiles, spirv_dis};
-
-fn assemble(stem: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
-}
-
-/// A wave64-only compute device: the committed RDNA3 description with its subgroup size range
-/// narrowed to 64 (the `Cluster32` tier).
-pub(super) fn wave64() -> DeviceProfile {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/amd-780m-radv.json");
-    let text = std::fs::read_to_string(&path).expect("read the RDNA3 description");
-    let narrowed = text.replace("\"minSubgroupSize\": 32", "\"minSubgroupSize\": 64");
-    assert_ne!(narrowed, text, "the description names minSubgroupSize");
-    let desc = DeviceDescription::from_khronos_json(&narrowed, None).expect("description");
-    Device::from_queries(desc)
-        .expect("device")
-        .profile()
-        .clone()
-}
-
-fn moltenvk() -> DeviceProfile {
-    profile("moltenvk-m3").expect("profile")
-}
 
 /// Every word of buffer 0 after one workgroup of local size `local` ran `m` (planned as `plan`)
 /// with `lanes`-wide subgroups, identical in both scheduling orders.
@@ -277,7 +254,7 @@ const KERNELS: [&str; 22] = [
 
 /// Run every kernel of `simd_ops` under `p` (planned in `tier`) at `lanes` for each local size.
 fn run_kernels(p: &DeviceProfile, tier: Tier, lanes: SubgroupSize, locals: &[[u32; 3]]) {
-    let bc = assemble("simd_ops");
+    let bc = engine_fixture("simd_ops");
     for kernel in KERNELS {
         let (plan, m) = typed_module(&bc, kernel, p).unwrap_or_else(|e| panic!("{kernel}: {e}"));
         assert_eq!(plan.simd.1, tier, "{kernel}");
@@ -310,8 +287,7 @@ fn simd_kernels_run_direct_at_32_lanes() {
 
 /// The committed `moltenvk-m3` description without Vulkan's quad class in any stage.
 fn moltenvk_without_quads() -> DeviceProfile {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
+    let path = metal2vulkan_devtools::profiles_dir().join("moltenvk-m3.json");
     let text = std::fs::read_to_string(&path).expect("read the MoltenVK description");
     let cleared = text.replace("\"VK_SUBGROUP_FEATURE_QUAD_BIT\",", "");
     assert_ne!(cleared, text, "the description lists the quad class");
@@ -337,7 +313,7 @@ fn simd_kernels_run_without_quad_instructions() {
         SubgroupSize::W32,
         &[[32, 1, 1], [64, 1, 1], [8, 8, 1]],
     );
-    let bc = assemble("simd_ops");
+    let bc = engine_fixture("simd_ops");
     for (p, quads) in [(moltenvk_without_quads(), false), (moltenvk(), true)] {
         let a = compile(&bc, "quad_ops_k", &p).expect("compile");
         let (_, words) = link_and_validate(&a, &p).expect("valid");
@@ -364,7 +340,7 @@ fn simd_kernels_run_cluster32_at_64_lanes() {
 /// `thread_index_in_threadgroup` (quads are four consecutive linear threads) in both tiers.
 #[test]
 fn quad_shuffle_matches_the_linear_thread_index() {
-    let bc = assemble("quad_shuffle");
+    let bc = engine_fixture("quad_shuffle");
     for (p, tier, lanes, local) in [
         (moltenvk(), Tier::Direct, SubgroupSize::W32, [32, 1, 1]),
         (moltenvk(), Tier::Direct, SubgroupSize::W32, [4, 8, 2]),
@@ -390,7 +366,7 @@ fn quad_shuffle_matches_the_linear_thread_index() {
 /// (`runtime-floor`).
 #[test]
 fn a_quad_only_kernel_takes_the_size_the_device_gives_below_32() {
-    let bc = assemble("quad_shuffle");
+    let bc = engine_fixture("quad_shuffle");
     let entry = "quad_shuffle_rotate";
     let mut varying = Vec::new();
     for (stem, p) in committed_profiles().expect("profiles") {
@@ -453,7 +429,7 @@ fn a_quad_only_kernel_takes_the_size_the_device_gives_below_32() {
 /// workgroup-uniform control flow (run predicated).
 #[test]
 fn simd_kernels_compile_or_refuse_with_the_tier() {
-    let bc = assemble("simd_ops");
+    let bc = engine_fixture("simd_ops");
     let (mut flat, mut emulated) = (0, 0);
     for (stem, p) in committed_profiles().expect("profiles") {
         let shuffle_tier = subgroup::tier(
@@ -508,9 +484,8 @@ fn simd_kernels_compile_or_refuse_with_the_tier() {
 /// the facts are within the target, and its required enables name the pin's features.
 #[test]
 fn a_pinned_subgroup_size_states_its_device_facts() {
-    let bc = assemble("simd_ops");
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles");
+    let bc = engine_fixture("simd_ops");
+    let path = metal2vulkan_devtools::profiles_dir();
     let (mut pinned, mut unpinned) = (0, 0);
     for (stem, p) in committed_profiles().expect("profiles") {
         let desc = DeviceDescription::from_khronos_json(
@@ -567,9 +542,8 @@ fn a_pinned_subgroup_size_states_its_device_facts() {
 /// the API size, unpinned: the target decides the pin.
 #[test]
 fn a_device_that_cannot_pin_the_stage_refuses_a_pinned_kernel() {
-    let bc = assemble("simd_ops");
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/nvidia-rtx50-linux.json");
+    let bc = engine_fixture("simd_ops");
+    let path = metal2vulkan_devtools::profiles_dir().join("nvidia-rtx50-linux.json");
     let text = std::fs::read_to_string(&path).expect("read the RTX 50 description");
     let mut json: serde_json::Value = serde_json::from_str(&text).expect("json");
     fn empty_stages(v: &mut serde_json::Value, emptied: &mut u32) {
@@ -627,7 +601,7 @@ fn a_device_that_cannot_pin_the_stage_refuses_a_pinned_kernel() {
 /// has neither mode, beside `PrecisionNote::DeviceReconvergence`.
 #[test]
 fn reconvergence_follows_the_profile() {
-    let bc = assemble("simd_ops");
+    let bc = engine_fixture("simd_ops");
     let maximal = moltenvk();
     assert!(maximal.fields().subgroup.maximal_reconvergence);
     let a = compile(&bc, "simd_vote_k", &maximal).expect("compile");
@@ -652,7 +626,7 @@ fn reconvergence_follows_the_profile() {
 /// tier, and an integer operation record none.
 #[test]
 fn float_sums_record_their_precision() {
-    let bc = assemble("simd_ops");
+    let bc = engine_fixture("simd_ops");
     let p = moltenvk();
     let a = compile(&bc, "simd_sum_k", &p).expect("compile");
     assert!(a.precision.contains(&PrecisionNote::ReductionOrder));
@@ -1001,20 +975,18 @@ fn simd_sums_and_scans_emit_no_subgroup_arithmetic() {
     const FADD: u32 = 350;
     const IMUL: u32 = 351;
     const FMUL: u32 = 352;
-    let bc = assemble("simd_ops");
+    let bc = engine_fixture("simd_ops");
     // Each group operation of a kernel's module, by its opcode.
     let ops = |kernel: &str, p: &DeviceProfile| -> Option<BTreeMap<u32, usize>> {
         let a = compile(&bc, kernel, p).ok()?;
         link_and_validate(&a, p).unwrap_or_else(|e| panic!("{kernel}: L3: {e}"));
         let words = &a.module.words;
         let mut ops = BTreeMap::new();
-        let mut at = 5;
-        while let Some(&w) = words.get(at) {
-            let (len, op) = ((w >> 16) as usize, w & 0xFFFF);
+        for inst in spirv_insts(&words) {
+            let op = inst[0] & 0xFFFF;
             if (333..=366).contains(&op) {
                 *ops.entry(op).or_insert(0) += 1;
             }
-            at += len.max(1);
         }
         Some(ops)
     };
@@ -1082,7 +1054,7 @@ fn simd_sums_and_scans_emit_no_subgroup_arithmetic() {
 /// (MoltenVK's) refuses them.
 #[test]
 fn vertex_quad_permutes_shuffle_through_the_live_lanes() {
-    let bc = assemble("gsm2_vertex_quad_permutes");
+    let bc = engine_fixture("gsm2_vertex_quad_permutes");
     let mut shuffled = 0;
     for entry in [
         "quad_permutes_in_a_vertex_function",
@@ -1125,9 +1097,8 @@ fn vertex_quad_permutes_shuffle_through_the_live_lanes() {
 /// instruction or capability.
 #[test]
 fn vertex_quads_need_no_quad_operations_in_all_stages() {
-    let bc = assemble("gsm2_vertex_quad_permutes");
-    let mut desc =
-        crate::pipeline::testing::description("intel-irisxe-rplp-anv").expect("description");
+    let bc = engine_fixture("gsm2_vertex_quad_permutes");
+    let mut desc = description("intel-irisxe-rplp-anv").expect("description");
     assert!(desc.subgroup.quad_operations_in_all_stages);
     desc.subgroup.quad_operations_in_all_stages = false;
     let p = Device::from_queries(desc)
@@ -1155,9 +1126,9 @@ fn vertex_quads_need_no_quad_operations_in_all_stages() {
 fn fragment_simdgroup_functions_record_the_grouping() {
     let note = PrecisionNote::FragmentSimdgroupGrouping;
     let (counts, masks, vertex) = (
-        assemble("fragment_discard_counts"),
-        assemble("simd_masks"),
-        assemble("rvc_simd_vertex"),
+        engine_fixture("fragment_discard_counts"),
+        engine_fixture("simd_masks"),
+        engine_fixture("rvc_simd_vertex"),
     );
     let mut noted = 0;
     for (name, p) in committed_profiles().expect("profiles") {
@@ -1184,10 +1155,10 @@ fn fragment_simdgroup_functions_record_the_grouping() {
 fn vertex_simdgroup_functions_record_the_grouping() {
     let note = PrecisionNote::VertexSimdgroupGrouping;
     let (simd, quads, kernels, counts) = (
-        assemble("rvc_simd_vertex"),
-        assemble("gsm2_vertex_quad_permutes"),
-        assemble("simd_ops"),
-        assemble("fragment_discard_counts"),
+        engine_fixture("rvc_simd_vertex"),
+        engine_fixture("gsm2_vertex_quad_permutes"),
+        engine_fixture("simd_ops"),
+        engine_fixture("fragment_discard_counts"),
     );
     let (mut noted, mut unnoted) = (0, 0);
     for (name, p) in committed_profiles().expect("profiles") {
@@ -1223,9 +1194,9 @@ fn vertex_simdgroup_functions_record_the_grouping() {
 fn only_a_fragment_function_records_quads_split_by_clipping() {
     let note = PrecisionNote::QuadsSplitByClipping;
     let (counts, kernels, vertex) = (
-        assemble("fragment_discard_counts"),
-        assemble("simd_ops"),
-        assemble("rvc_simd_vertex"),
+        engine_fixture("fragment_discard_counts"),
+        engine_fixture("simd_ops"),
+        engine_fixture("rvc_simd_vertex"),
     );
     let (mut noted, mut unnoted) = (0, 0);
     for (name, p) in committed_profiles().expect("profiles") {
@@ -1338,9 +1309,8 @@ fn sixty_four_bit_group_operations_are_not_metal() {
 /// reconvergence after divergence), beside `PrecisionNote::DeviceReconvergence`.
 #[test]
 fn uniform_control_flow_mode_without_maximal_reconvergence() {
-    let bc = assemble("simd_ops");
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
+    let bc = engine_fixture("simd_ops");
+    let path = metal2vulkan_devtools::profiles_dir().join("moltenvk-m3.json");
     let text = std::fs::read_to_string(&path).expect("read the MoltenVK description");
     let cleared = text.replace(
         "\"shaderMaximalReconvergence\": true",
@@ -1376,8 +1346,6 @@ fn uniform_control_flow_mode_without_maximal_reconvergence() {
         .contains(&VkExtension::KhrShaderSubgroupUniformControlFlow));
     assert!(a.precision.contains(&PrecisionNote::DeviceReconvergence));
 }
-
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
 /// Kernel `uniform_k(device uint *out [[buffer(0)]], uint t [[thread_index_in_threadgroup]])` with
 /// `body` (which ends by storing `7` to `out[t]`), assembled.
@@ -1488,7 +1456,7 @@ fn mask_expected(kernel: &str, n: u32, t: u32) -> u32 {
 /// the `Cluster32` tier at 64, uniform and divergent, in both scheduling orders.
 #[test]
 fn quad_ballots_and_simd_active_masks_run_in_every_subgroup_tier() {
-    let bc = assemble("simd_masks");
+    let bc = engine_fixture("simd_masks");
     let runs: [(DeviceProfile, Tier, SubgroupSize, &[[u32; 3]]); 2] = [
         (
             moltenvk(),
@@ -1531,7 +1499,7 @@ fn quad_ballots_and_simd_active_masks_run_in_every_subgroup_tier() {
 /// capability.
 #[test]
 fn a_fragment_quad_lane_is_its_subgroup_lane_or_its_place_in_the_pixel_quad() {
-    let bc = assemble("simd_masks");
+    let bc = engine_fixture("simd_masks");
     let (mut by_lane, mut by_position) = (0, 0);
     for (stem, p) in committed_profiles().expect("profiles") {
         let quad = subgroup::tier(
@@ -1574,7 +1542,7 @@ fn a_fragment_quad_lane_is_its_subgroup_lane_or_its_place_in_the_pixel_quad() {
 /// place in its 2x2 block from `FragCoord` and declares no subgroup capability.
 #[test]
 fn a_fragment_quad_lane_needs_fragment_subgroups_and_no_quad_class() {
-    let bc = assemble("simd_masks");
+    let bc = engine_fixture("simd_masks");
     let text = |p: &DeviceProfile| {
         let a = compile(&bc, "quad_lane_f", p).expect("compile");
         let (_, words) = link_and_validate(&a, p).expect("valid");
@@ -1583,7 +1551,7 @@ fn a_fragment_quad_lane_needs_fragment_subgroups_and_no_quad_class() {
     let lane = text(&moltenvk_without_quads());
     assert!(lane.contains("SubgroupLocalInvocationId"), "the lane");
     assert!(!lane.contains("GroupNonUniformQuad"), "no quad class");
-    let mut desc = crate::pipeline::testing::description("moltenvk-m3").expect("description");
+    let mut desc = description("moltenvk-m3").expect("description");
     desc.subgroup.supported_stages = crate::vk::ShaderStageFlags::COMPUTE;
     let p = Device::from_queries(desc)
         .expect("device")
@@ -1617,7 +1585,7 @@ fn a_fragment_quad_lane_needs_fragment_subgroups_and_no_quad_class() {
 fn a_fragment_simdgroup_lane_is_the_lane_of_a_32_lane_simdgroup_where_the_tier_gives_one() {
     use crate::device::subgroup::width_needs;
     use crate::error::{Capability, Needs};
-    let bc = assemble("gsm2_fragment_lanes");
+    let bc = engine_fixture("gsm2_fragment_lanes");
     let note = PrecisionNote::FragmentSimdgroupGrouping;
     let lane = OpBits::BASIC;
     let shuffles = lane.union(OpBits::BALLOT).union(OpBits::SHUFFLE);
@@ -1724,18 +1692,14 @@ fn float_group_kernel(call: &str, flags: &str, extra: &str) -> Vec<u8> {
 
 /// Whether `words` declares `OpExecutionMode <entry> SignedZeroInfNanPreserve <width>`.
 pub(super) fn declares_signed_zero_inf_nan(words: &[u32], width: u32) -> bool {
-    let mut i = 5;
-    while let Some(w) = words.get(i) {
-        let len = (w >> 16) as usize;
-        assert!(len > 0 && i + len <= words.len(), "malformed module");
-        if w & 0xFFFF == crate::spv::Op::ExecutionMode as u32
-            && len == 4
-            && words[i + 2] == crate::spv::ExecutionMode::SignedZeroInfNanPreserve as u32
-            && words[i + 3] == width
+    for inst in spirv_insts(words) {
+        if inst[0] & 0xFFFF == crate::spv::Op::ExecutionMode as u32
+            && inst.len() == 4
+            && inst[2] == crate::spv::ExecutionMode::SignedZeroInfNanPreserve as u32
+            && inst[3] == width
         {
             return true;
         }
-        i += len;
     }
     false
 }
@@ -1829,7 +1793,7 @@ fn float_group_arithmetic_without_fast_flags_keeps_signed_zeros() {
 /// (the lane at entry).
 #[test]
 fn vertex_lane_reads_past_the_draw_name_no_inactive_lane() {
-    let bc = assemble("gsm2_vertex_votes_shifts");
+    let bc = engine_fixture("gsm2_vertex_votes_shifts");
     let entry = "simd_shifts_in_a_vertex_function";
     let n = 5u32;
     let input: Vec<f32> = (0..n).map(|v| 1.0 + 0.5 * v as f32).collect();
@@ -1906,7 +1870,10 @@ fn vertex_lane_reads_past_the_draw_name_no_inactive_lane() {
 #[test]
 fn fragment_group_operations_run_full_quads() {
     use crate::error::{Capability, Unsupported};
-    let (quads, masks) = (assemble("gsm2_quad_ops"), assemble("simd_masks"));
+    let (quads, masks) = (
+        engine_fixture("gsm2_quad_ops"),
+        engine_fixture("simd_masks"),
+    );
     let (mut full, mut refused) = (0, 0);
     for (name, p) in committed_profiles().expect("profiles") {
         let control = p.fields().subgroup.quad_control;
@@ -1979,7 +1946,7 @@ fn fragment_group_operations_run_full_quads() {
 /// word and take no quad vote.
 #[test]
 fn fragment_quad_reductions_read_their_quads_by_quad_instructions() {
-    let quads = assemble("gsm2_quad_ops");
+    let quads = engine_fixture("gsm2_quad_ops");
     let count = |text: &str, op: &str| text.lines().filter(|l| l.contains(op)).count();
     let mut fragments = 0;
     for (name, p) in committed_profiles().expect("profiles") {
@@ -2053,7 +2020,7 @@ declare i1 @air.quad_all(i1)
 #[test]
 fn fragment_quad_votes_are_quad_vote_instructions() {
     let fragment = metal2vulkan_devtools::llvm_assemble_text(FRAGMENT_QUAD_VOTES);
-    let kernel = assemble("a3_quad_votes_divergent");
+    let kernel = engine_fixture("a3_quad_votes_divergent");
     let count = |text: &str, op: &str| text.lines().filter(|l| l.contains(op)).count();
     let mut fragments = 0;
     for (name, p) in committed_profiles().expect("profiles") {
@@ -2108,7 +2075,10 @@ fn fragment_quad_votes_are_quad_vote_instructions() {
 /// kernel's quad scans (`quad_float_scans`), whose quads hold no helpers, take no quad vote.
 #[test]
 fn fragment_quad_operations_read_their_quads_by_quad_instructions() {
-    let (quads, helpers) = (assemble("gsm2_quad_ops"), assemble("gsm2_helper_threads"));
+    let (quads, helpers) = (
+        engine_fixture("gsm2_quad_ops"),
+        engine_fixture("gsm2_helper_threads"),
+    );
     let count = |text: &str, op: &str| text.lines().filter(|l| l.contains(op)).count();
     let mut fragments = 0;
     for (name, p) in committed_profiles().expect("profiles") {
@@ -2158,11 +2128,8 @@ fn fragment_quad_operations_read_their_quads_by_quad_instructions() {
 #[test]
 fn a_device_without_quad_control_refuses_full_quads() {
     use crate::error::{Capability, Unsupported};
-    let quads = assemble("gsm2_quad_ops");
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
-    let text = std::fs::read_to_string(&path).expect("read the MoltenVK description");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
+    let quads = engine_fixture("gsm2_quad_ops");
+    let desc = description("moltenvk-m3").expect("description");
     assert!(!desc.features.contains(&VkFeature::ShaderQuadControl));
     assert!(!desc.extensions.contains(&VkExtension::KhrShaderQuadControl));
     let without = Device::from_queries(desc)
@@ -2222,8 +2189,7 @@ define void @{name}(ptr addrspace(1) %out, i32 %t) {{
 /// The committed RDNA3 description with a kernel's subgroup sizes from 16 lanes to 64, which the
 /// driver may pick from where a pipeline pins none.
 fn sixteen_to_64() -> DeviceProfile {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/amd-780m-radv.json");
+    let path = metal2vulkan_devtools::profiles_dir().join("amd-780m-radv.json");
     let text = std::fs::read_to_string(&path).expect("read the RDNA3 description");
     let widened = text.replace("\"minSubgroupSize\": 32", "\"minSubgroupSize\": 16");
     assert_ne!(widened, text, "the description names minSubgroupSize");

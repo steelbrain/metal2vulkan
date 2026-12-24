@@ -26,26 +26,13 @@ use crate::metal::PixelFormat;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble_text, metal_assemble,
-    moltenvk_msl_compile, profile, try_llvm_assemble, typed_module, AssembleError,
+    compile, engine_dir, le_words, link_and_validate, llvm_assemble_text, metal_assemble, moltenvk,
+    moltenvk_msl_compile, skip_missing, spirv_insts, try_llvm_assemble, typed_module, uses,
 };
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::committed_profiles;
 use crate::tests::identity_harness;
-
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
-
-fn skip_missing<T>(r: Result<T, AssembleError>, what: &str) -> Option<T> {
-    match r {
-        Ok(x) => Some(x),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("{what}: {why}"),
-    }
-}
 
 /// The bitcode of fixture `engine/<name>` (`.ll` through `llvm-as`, `.air.ll` through
 /// `metal-as`).
@@ -62,14 +49,6 @@ fn fixture(name: &str) -> Option<Vec<u8>> {
 /// Bitcode of the module `body` (after the AIR header).
 fn assemble(body: &str) -> Vec<u8> {
     llvm_assemble_text(&format!("{HEADER}{body}"))
-}
-
-fn m3() -> DeviceProfile {
-    profile("moltenvk-m3").expect("profile")
-}
-
-fn uses(a: &FunctionArtifact, name: &str) -> u32 {
-    a.strategies.entries.get(name).map_or(0, |u| u.uses)
 }
 
 /// The compiled, linked, relocated, L3-validated words of `entry` on `p`, and its artifact.
@@ -151,7 +130,7 @@ const READ_THEN_STORE: &str = "%r = call { <4 x float>, i8 } @air.read_texture_2
 /// sampler samples nothing and has no handle index).
 #[test]
 fn other_uses_of_the_read_sampler_stay_refused_in_any_block() {
-    let p = m3();
+    let p = moltenvk();
     let bc = assemble(&other_block_kernel(READ_THEN_STORE, ""));
     let (_, a) = final_words(&bc, "k", &p);
     assert_eq!(
@@ -192,15 +171,6 @@ fn other_uses_of_the_read_sampler_stay_refused_in_any_block() {
 
 fn fl(x: f32) -> u32 {
     x.to_bits()
-}
-
-fn words(bytes: &[u8]) -> Vec<u32> {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
 }
 
 /// Resources of a dispatch of one-thread threadgroups: `[[buffer(i)]]` holding `init[i]`.
@@ -278,7 +248,7 @@ fn reads_across_blocks_compute_their_texels_on_the_interpreter() {
             outs.push(o.buffers);
         }
         assert_eq!(outs[0], outs[1], "{stem}: scheduling orders disagree");
-        let out = words(&outs[0][0]);
+        let out = le_words(&outs[0][0]);
         for y in 0..2u32 {
             for x in 0..4u32 {
                 let a = texel(x, y).map(f32::from_bits);
@@ -300,22 +270,16 @@ fn reads_across_blocks_compute_their_texels_on_the_interpreter() {
 /// The instructions of a SPIR-V module: (opcode, words).
 fn insts(words: &[u32]) -> Vec<(u16, &[u32])> {
     let mut out = Vec::new();
-    let mut at = 5;
-    while let Some(w) = words.get(at) {
-        let n = ((w >> 16) as usize).max(1);
-        let Some(inst) = words.get(at..at + n) else {
-            break;
-        };
-        out.push(((w & 0xffff) as u16, inst));
-        at += n;
+    for inst in spirv_insts(words) {
+        out.push(((inst[0] & 0xffff) as u16, inst));
     }
     out
 }
 
-const OP_TYPE_INT: u16 = 21;
-const OP_TYPE_VECTOR: u16 = 23;
-const OP_IMAGE_SAMPLE_EXPLICIT_LOD: u16 = 88;
-const OP_IMAGE_GATHER: u16 = 96;
+const OP_TYPE_INT: u16 = crate::spv::Op::TypeInt as u16;
+const OP_TYPE_VECTOR: u16 = crate::spv::Op::TypeVector as u16;
+const OP_IMAGE_SAMPLE_EXPLICIT_LOD: u16 = crate::spv::Op::ImageSampleExplicitLod as u16;
+const OP_IMAGE_GATHER: u16 = crate::spv::Op::ImageGather as u16;
 
 /// The `Offset` operand of every instruction `op` whose image-operand mask is word `mask_at`: the
 /// operands follow the mask in bit order (`Bias`, `Lod` one id each, `Grad` two, `ConstOffset`
@@ -373,7 +337,7 @@ fn int_components(words: &[u32], id: u32) -> Option<(u32, u32)> {
 /// reject).
 #[test]
 fn dynamic_offsets_are_signed_and_compile_as_moltenvk_msl() {
-    let p = m3();
+    let p = moltenvk();
     for (file, entry, op, mask_at) in [
         (
             "sampling_tail.ll",

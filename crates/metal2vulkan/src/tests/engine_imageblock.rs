@@ -9,9 +9,6 @@
 //! inputs, in both scheduling orders; the interpreter traps any read of threadgroup memory nobody
 //! wrote and any access outside an image.
 //!
-//! - `kernel_imageblock_staging` (owned, `engine/`): neighbour reads across the imageblock
-//!   barrier and the extent queries; an imageblock after a `[[threadgroup(0)]]` region; a sized
-//!   two-lane slice at a nonzero field offset.
 //! - The authored compute-imageblock fixtures (`validation/fixtures/public/`): one cell; a tile
 //!   twice the threadgroup; texture-array slices at a layer, the second plane at a nonzero field.
 //!   `kernel_imageblock_full_tile_planes` and `kernel_imageblock_tile_to_texture_array` stage a
@@ -33,11 +30,10 @@ use crate::metal::PixelFormat;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::lower_inputs::StorageImageClass;
-use crate::pipeline::sym::{
-    PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, SpecKey, Stage,
-};
+use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
-    engine_dir, fixtures_dir, llvm_assemble, typed_module, typed_module_with, Scratch,
+    engine_dir, fixtures_dir, le_words, llvm_assemble, texture_ref, texture_slot, typed_module,
+    typed_module_with, Scratch,
 };
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
@@ -64,16 +60,6 @@ fn module(bc: &[u8], entry: &str, stem: &str, p: &DeviceProfile) -> Option<(Plan
         Err(Error::NeedsInput(_)) => None,
         Err(e) if refuses_threadgroup_memory(&e, p) => None,
         Err(e) => panic!("{stem}: {entry}: {e}"),
-    }
-}
-
-/// The placeholder slot of an image of texture slot `index`, which `run` places as the plan
-/// reaches the slot.
-fn texture(index: u32) -> ResourceSlot {
-    ResourceSlot {
-        stage: Stage::Kernel,
-        kind: crate::spirv::testing::heap_image(),
-        index,
     }
 }
 
@@ -169,15 +155,6 @@ fn run_over(
     outs.swap_remove(0)
 }
 
-fn words(bytes: &[u8]) -> Vec<u32> {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
-}
-
 pub(super) fn fl(x: f32) -> u32 {
     x.to_bits()
 }
@@ -186,7 +163,7 @@ pub(super) fn fl(x: f32) -> u32 {
 pub(super) const POISON: [u32; 4] = [0xDEAD_0001, 0xDEAD_0002, 0xDEAD_0003, 0xDEAD_0004];
 
 pub(super) fn poisoned(slot: u32, extent: [u32; 2], layers: u32) -> Image {
-    let mut img = Image::new(texture(slot), [extent[0], extent[1], 1], layers, 1, 1);
+    let mut img = Image::new(texture_slot(slot), [extent[0], extent[1], 1], layers, 1, 1);
     img.texels.fill(POISON);
     img
 }
@@ -213,7 +190,7 @@ fn imageblock_cells_are_shared_across_the_threadgroup() {
             threadgroup: &[],
         };
         let (bufs, _) = run(&plan, &m, &d, &[]);
-        let out = words(&bufs[0]);
+        let out = le_words(&bufs[0]);
         for y in 0..h {
             for x in 0..w {
                 let i = (y * w + x) as usize;
@@ -245,7 +222,7 @@ fn imageblock_follows_the_threadgroup_regions() {
             threadgroup: &[(0, u64::from(n) * 4)],
         };
         let (bufs, _) = run(&plan, &m, &d, &[]);
-        let out = words(&bufs[0]);
+        let out = le_words(&bufs[0]);
         for i in 0..n {
             let j = (i + 1) % n;
             assert_eq!(out[i as usize], 3 * j + 1 + 1000 * j, "{stem} thread {i}");
@@ -304,7 +281,7 @@ fn one_cell_reads_back_its_store() {
             threadgroup: &[],
         };
         let (bufs, _) = run(&plan, &m, &d, &[]);
-        assert_eq!(words(&bufs[0]), [42], "{stem}");
+        assert_eq!(le_words(&bufs[0]), [42], "{stem}");
         ran += 1;
     }
     assert!(ran > 0);
@@ -418,7 +395,7 @@ fn a_cell_stride_is_rounded_up_to_the_alignment() {
                 threadgroup: &[],
             };
             let (bufs, _) = run(&plan, &m, &d, &[]);
-            assert_eq!(words(&bufs[0]), expected, "{stem}");
+            assert_eq!(le_words(&bufs[0]), expected, "{stem}");
             ran += 1;
         }
     }
@@ -837,17 +814,9 @@ fn choices(p: &DeviceProfile, slots: &[(u32, PixelFormat)]) -> Option<LowerInput
     let mut inputs = LowerInputs::new();
     for &(index, pf) in slots {
         let choice = storage_image_choice(pf, p).ok()?;
-        inputs.storage_images.insert(kernel_texture(index), choice);
+        inputs.storage_images.insert(texture_ref(index), choice);
     }
     Some(inputs)
-}
-
-fn kernel_texture(index: u32) -> SlotRef {
-    SlotRef {
-        stage: Stage::Kernel,
-        class: SlotClass::Texture,
-        index,
-    }
 }
 
 /// A kernel whose 4x4 threads each store their cell `(x, y, 7, 9)`, then, after the imageblock
@@ -1041,7 +1010,7 @@ fn a_half_slice_hands_the_device_the_cells_halves() {
             let Some(inputs) = choices(&p, &[(0, PixelFormat::RGBA16Float)]) else {
                 continue;
             };
-            let class = inputs.storage_images[&kernel_texture(0)].class;
+            let class = inputs.storage_images[&texture_ref(0)].class;
             assert_eq!(class, StorageImageClass::Identity, "{name} {stem}");
             let (plan, m) = match typed_module_with(&bc, "half_slice", &p, &inputs) {
                 Ok(x) => x,

@@ -10,6 +10,7 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
+    use crate::tests::surface::on_device::exports;
     use crate::{
         ExportHandle, IndexClass, Metrics, PixelFormat, PlaneSpec, SurfaceForm, SurfaceSpec,
         TextureDescriptor, TextureType, TextureUsage,
@@ -65,8 +66,7 @@ mod on_device {
     fn every_device_times_an_exported_surfaces_make_by_part() {
         each_device(Label::MakePartsSurface, |name, _, device| {
             for handle in ExportHandle::ALL {
-                let exports = &device.core().exports;
-                if !exports.offers(handle) || (handle.foreign() && !exports.foreign) {
+                if !exports(&device, handle) {
                     skipped(name, format_args!("{handle:?} not exported"));
                     continue;
                 }
@@ -78,13 +78,7 @@ mod on_device {
                     index: None,
                     rows_below: 0,
                 }];
-                let spec = SurfaceSpec {
-                    handle,
-                    pitch_multiple: 1,
-                    start_multiple: 1,
-                    planes: &planes,
-                    modifiers: &[],
-                };
+                let spec = SurfaceSpec::new(handle, &planes);
                 let counters = device.counters();
                 let before = counters.metrics();
                 let (surface, export) = (device.new_exported_surface(&spec))

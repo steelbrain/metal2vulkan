@@ -24,8 +24,9 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device, Arena};
-    use crate::tests::draw::on_device::{library, run};
+    use crate::tests::draw::on_device::library;
     use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::{Buffer, ComputePipelineDescriptor, DispatchType, FunctionDescriptor, StageSource};
@@ -127,7 +128,7 @@ mod on_device {
                     .dispatch_threads([threads, 1, 1], [threads, 1, 1])
                     .unwrap_or_else(|error| panic!("{what}: {error}"));
                 encoder.end_encoding();
-                run(&what, &command_buffer);
+                ran(&what, &command_buffer);
                 let after_run = device.counters().metrics();
                 let grown = (
                     after_run.bound_dispatches - metrics.bound_dispatches,

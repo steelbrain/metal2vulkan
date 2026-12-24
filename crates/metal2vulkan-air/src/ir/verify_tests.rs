@@ -3,6 +3,7 @@
 
 use super::build::{FunctionBuilder, ModuleBuilder};
 use super::*;
+use crate::budget::tests::meter;
 use crate::budget::{Budget, Meter};
 use crate::error::Error;
 use crate::error::{InputErrorKind, VerifyError};
@@ -729,10 +730,6 @@ fn constants_globals_functions_and_metadata_are_checked() {
     let mut m = ModuleBuilder::new();
     m.named_md("x", &[MdId::new(0)]);
     assert_eq!(verify_kind(m.finish()), VerifyError::MalformedMetadata);
-}
-
-fn meter() -> Meter {
-    Meter::new(&Budget::default())
 }
 
 #[test]

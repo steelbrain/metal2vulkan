@@ -14,26 +14,14 @@
 //! `.air.ll` goes through `xcrun metal-as`); a typed one without the tool, and one its assembler
 //! rejects, is skipped visibly.
 
-use std::path::{Path, PathBuf};
-
 use crate::budget::SPIRV_WORDS;
 use crate::library::FunctionConstantValues;
 use crate::lower::select::LowerInputs;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::testing::{
-    engine_dir, fixtures_dir, metal_assemble, meter, profile, try_llvm_assemble, AssembleError,
+    engine_dir, fixtures_dir, ll_files, metal_assemble, meter, profile, try_llvm_assemble,
+    AssembleError,
 };
-
-/// `.ll` files directly in `dir`, sorted by name.
-fn ll_files(dir: &Path) -> Vec<PathBuf> {
-    let mut paths = std::fs::read_dir(dir)
-        .unwrap_or_else(|e| panic!("read {}: {e}", dir.display()))
-        .map(|entry| entry.expect("read fixture directory entry").path())
-        .filter(|p| p.extension().is_some_and(|x| x == "ll"))
-        .collect::<Vec<_>>();
-    paths.sort();
-    paths
-}
 
 #[test]
 fn a_second_compile_of_every_public_fixture_is_charged_the_same() {

@@ -51,15 +51,16 @@ fn a_device_sampler_is_shared_by_create_info_up_to_the_cap() {
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished, within, Arena};
+    use crate::tests::command::on_device::{each_device, ran, within, Arena};
     use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::draw::on_device::put;
     use crate::tests::labels::Label;
     use crate::{
         CommandBuffer, CompareFunction, ComputeCommandEncoder, ComputePipelineDescriptor, Counters,
-        Device, DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, Gauges, HostBytes,
-        IndexClass, KernelInputKind, Library, Limit, PixelFormat, Region, RenderPassDescriptor,
-        SamplerBorderColor, SamplerDescriptor, SamplerMinMagFilter, SamplerMipFilter, SamplerState,
-        StageSource, StorageMode, TextureDescriptor, TextureType, TextureUsage,
+        Device, DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, Gauges, IndexClass,
+        KernelInputKind, Library, Limit, PixelFormat, RenderPassDescriptor, SamplerBorderColor,
+        SamplerDescriptor, SamplerMinMagFilter, SamplerMipFilter, SamplerState, StageSource,
+        StorageMode, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::metal::sampler::SamplerWord;
     use metal2vulkan_devtools::{engine_dir, llvm_assemble};
@@ -225,9 +226,7 @@ mod on_device {
     /// Commits `command_buffer` and waits for it, then for it to retire: until the live variants
     /// are `live`.
     fn retired(name: &str, counters: &Counters, command_buffer: CommandBuffer, live: u64) {
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
         drop(command_buffer);
         within("the command buffer's retirement", || {
             counters.gauges().lod_clamp_variants == live
@@ -354,20 +353,8 @@ mod on_device {
                 let side = SIDE >> level;
                 let texel = (level + 1) as f32;
                 let bytes: Vec<u8> = (0..side * side).flat_map(|_| texel.to_le_bytes()).collect();
-                let whole = Region {
-                    origin: [0; 3],
-                    size: [side, side, 1],
-                };
                 let row = u64::from(side) * 4;
-                (texture.replace_region(
-                    whole,
-                    level,
-                    0,
-                    HostBytes::from(&bytes[..]),
-                    row,
-                    row * u64::from(side),
-                ))
-                .unwrap_or_else(|error| panic!("{name}: level {level}: {error}"));
+                put(&texture, level, 0, &bytes);
             }
             let state = clamped_state(name, &device);
             let function = library.function("unv_rpos2d").expect("the kernel");
@@ -425,9 +412,7 @@ mod on_device {
                 "{name}: the variants of (0, 4), (1, 1) and (6, 9)"
             );
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let contents = out.contents().expect("a Shared buffer");
             // SAFETY: the dispatches that wrote the buffer finished, and their writes reach the
             // host; the buffer holds 256 bytes, the eight rows of eight words.

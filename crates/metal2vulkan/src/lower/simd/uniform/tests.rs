@@ -8,9 +8,7 @@ use crate::air::ir::build::{FunctionBuilder, ModuleBuilder};
 use crate::air::ir::{Align, DataLayout, FuncId, IntPredicate, Module, TypeId};
 use crate::error::DiagName;
 use crate::graph::{Cfg, DomTree};
-use crate::pipeline::testing::meter;
-
-const AIR_DL: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
+use crate::pipeline::testing::{meter, DATALAYOUT};
 
 /// The kernel's parameters: `%0` a device buffer, `%1` a constant buffer, `%2`
 /// `thread_index_in_threadgroup`, `%3` `threadgroup_position_in_grid`.
@@ -41,7 +39,7 @@ struct Types {
 /// A kernel whose body `body` builds, with what `body` returns.
 fn kernel<R>(body: impl FnOnce(&mut FunctionBuilder<'_>, &Types) -> R) -> (Entry, R) {
     let mut mb = ModuleBuilder::new();
-    mb.set_data_layout(DataLayout::parse(AIR_DL).expect("datalayout"));
+    mb.set_data_layout(DataLayout::parse(DATALAYOUT).expect("datalayout"));
     let void = mb.void();
     let (i1, i32) = (mb.int(1), mb.int(32));
     let types = Types { i1, i32 };

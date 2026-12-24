@@ -90,8 +90,9 @@ fn a_pipeline_of_points_takes_the_module_for_points() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        floats, library, pass, read, run, state, target, Buffers, SIDE,
+        floats, library, pass, read, state, target, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
@@ -288,6 +289,6 @@ mod on_device {
         draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
         draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 6, 1, 0));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
     }
 }

@@ -9,17 +9,14 @@
 //! - A vertex function that writes `[[render_target_array_index]]` is never drawn amplified, so
 //!   its amplification id is 0 and it declares no `ViewIndex`; its module converts to MSL and
 //!   compiles as MoltenVK's does (`spirv-cross` and `xcrun metal`, compile only).
-//! - On the CPU interpreter, a vertex function run in two views reads each view as its
-//!   amplification id and the specialized count.
 //!
 //! Every module that compiles passes L3 (`spirv-val` and requirements within the profile) under the
 //! stage-only numbering. No GPU is used.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use crate::device::requirements::VkFeature as F;
-use crate::device::{Device, DeviceDescription, DeviceProfile};
+use crate::device::{Device, DeviceProfile};
 use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::FunctionArtifact;
 use crate::pipeline::interface::PushLoc;
@@ -28,8 +25,8 @@ use crate::pipeline::relocate::relocate;
 use crate::pipeline::stage_io::StageBuiltin;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, fixtures_dir, llvm_assemble, moltenvk_msl_compile, profile, typed_module,
-    AssembleError,
+    compile, description, engine_dir, fixtures_dir, le_words, llvm_assemble, moltenvk_msl_compile,
+    profile, typed_module, AssembleError,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::testing::check_words_valid;
@@ -41,22 +38,10 @@ fn fixture() -> Vec<u8> {
     llvm_assemble(&engine_dir().join("vertex_amplification.ll"))
 }
 
-fn prof(stem: &str) -> DeviceProfile {
-    profile(stem).expect("committed profile")
-}
-
-fn description(stem: &str) -> DeviceDescription {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    DeviceDescription::from_khronos_json(&text, None).expect("description")
-}
-
 /// `nvidia-rtx50-linux` with `features` removed from its description (with `Multiview`, the
 /// multiview features that need it).
 fn nvidia_without(features: &[F]) -> Device {
-    let mut desc = description("nvidia-rtx50-linux");
+    let mut desc = description("nvidia-rtx50-linux").expect("description");
     for f in features {
         assert!(desc.features.remove(f), "nvidia-rtx50-linux has {f:?}");
     }
@@ -82,7 +67,7 @@ fn validate(a: &FunctionArtifact, p: &DeviceProfile) -> Vec<(SpecKey, u64)> {
 fn amplification_builtins_are_the_view_index_and_a_specialized_count() {
     let bc = fixture();
     for stem in ["nvidia-rtx50-linux", "lavapipe"] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         for (entry, count) in [
             ("amp_vertex", true),
             ("amp_vertex_store", true),
@@ -170,8 +155,8 @@ fn a_vertex_function_writing_its_slice_reads_amplification_id_zero() {
     ];
     for (bc, entry) in cases {
         for p in [
-            prof("nvidia-rtx50-linux"),
-            prof("lavapipe"),
+            profile("nvidia-rtx50-linux").expect("profile"),
+            profile("lavapipe").expect("profile"),
             without.profile().clone(),
         ] {
             let a = compile(bc, entry, &p).unwrap_or_else(|e| panic!("{entry}: {e}"));
@@ -193,7 +178,7 @@ fn a_vertex_function_writing_its_slice_reads_amplification_id_zero() {
             );
             validate(&a, &p);
         }
-        let p = prof("moltenvk-m3");
+        let p = profile("moltenvk-m3").expect("profile");
         let a = compile(bc, entry, &p).expect("moltenvk-m3");
         let linked = link(&[&a], &LinkInputs::standalone(), &p).expect("link");
         let words = relocate(&a, &linked.table).expect("relocate");
@@ -205,22 +190,13 @@ fn a_vertex_function_writing_its_slice_reads_amplification_id_zero() {
     }
 }
 
-fn words(bytes: &[u8]) -> Vec<u32> {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
-}
-
 /// On the CPU interpreter, three vertices drawn in two views: each invocation stores its
 /// amplification id plus one and the count (`(count << 16) | (amp + 1)`) at `vid * 8 + amp`, so
 /// each view reads its own index and both read the specialized count.
 #[test]
 fn each_view_reads_its_amplification_id_and_the_specialized_count() {
     let bc = fixture();
-    let p = prof("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let (plan, m) = typed_module(&bc, "amp_vertex_store", &p).expect("amp_vertex_store");
     let mut push = vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)];
     for f in &plan.push.fields {
@@ -254,7 +230,7 @@ fn each_view_reads_its_amplification_id_and_the_specialized_count() {
                 ..Config::default()
             };
             let out = run(&m, &cfg, res.clone()).expect("run");
-            let got = words(&out.buffers[0]);
+            let got = le_words(&out.buffers[0]);
             let mut want = vec![0u32; 32];
             for v in 0..vertices {
                 for a in 0..expected_views {

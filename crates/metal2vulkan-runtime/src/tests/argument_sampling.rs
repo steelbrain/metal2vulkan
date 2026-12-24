@@ -13,11 +13,12 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished, within};
+    use crate::tests::command::on_device::{each_device, finished, ran, within};
+    use crate::tests::draw::on_device::put;
     use crate::tests::labels::Label;
     use crate::{
         Block, Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
-        FunctionDescriptor, IndexClass, Library, MemoryClass, NumberedSampler, PixelFormat, Region,
+        FunctionDescriptor, IndexClass, Library, MemoryClass, NumberedSampler, PixelFormat,
         Resource, ResourceUsage, SamplerDescriptor, StageSource, Texture, TextureDescriptor,
         TextureType, TextureUsage,
     };
@@ -91,20 +92,7 @@ mod on_device {
         d.usage = TextureUsage::SHADER_READ;
         let texture =
             (device.new_texture(&d, Some(index))).unwrap_or_else(|error| panic!("{name}: {error}"));
-        let whole = Region {
-            origin: [0; 3],
-            size: [side, side, 1],
-        };
-        let row = u64::from(side) * texel;
-        (texture.replace_region(
-            whole,
-            0,
-            0,
-            crate::HostBytes::from(bytes),
-            row,
-            row * u64::from(side),
-        ))
-        .unwrap_or_else(|error| panic!("{name}: {error}"));
+        put(&texture, 0, 0, bytes);
         texture
     }
 
@@ -214,9 +202,7 @@ mod on_device {
             (encoder.dispatch_threadgroups([1, 1, 1], [SIDE, SIDE, 1]))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let read = float4s(&out, 4 * texels);
             for i in 0..texels {
                 let half = [0, 1, 2, 3].map(|c| HALVES[half_at(i, c)].0);
@@ -313,20 +299,7 @@ mod on_device {
                 let texture =
                     (device.new_heap_texture(&descriptor(format), Some(index), heap, at * stride))
                         .unwrap_or_else(|error| panic!("{name}: {error}"));
-                let whole = Region {
-                    origin: [0; 3],
-                    size: [SIDE, SIDE, 1],
-                };
-                let row = u64::from(SIDE) * texel;
-                (texture.replace_region(
-                    whole,
-                    0,
-                    0,
-                    crate::HostBytes::from(bytes),
-                    row,
-                    row * u64::from(SIDE),
-                ))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                put(&texture, 0, 0, bytes);
                 texture
             };
             let block = (device.take_block(MemoryClass::Shared, 65_536)).expect("a Shared block");
@@ -467,12 +440,7 @@ mod on_device {
             let texels: [u8; 16] = [
                 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
             ];
-            let whole = Region {
-                origin: [0; 3],
-                size: [4, 1, 1],
-            };
-            (t.replace_region(whole, 0, 0, crate::HostBytes::from(&texels[..]), 16, 16))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            put(&t, 0, 0, &texels);
             let block = (device.take_block(MemoryClass::Shared, 65_536)).expect("a Shared block");
             let which: Vec<u8> = (0..THREADS as u32)
                 .flat_map(|i| (i % 4).to_le_bytes())
@@ -497,9 +465,7 @@ mod on_device {
             (encoder.dispatch_threadgroups([1, 1, 1], [THREADS as u32, 1, 1]))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let read = float4s(&out, THREADS);
             for (i, texel) in read.iter().enumerate() {
                 assert_eq!(
@@ -597,9 +563,7 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
             }
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             assert_eq!(
                 float4s(&outs[0], 4),
                 [0.0, 2.5, 7.5, 12.5].map(|r| [r, 0.0, 0.0, 1.0]),
@@ -828,20 +792,7 @@ mod on_device {
             d.usage = TextureUsage::SHADER_READ;
             let t =
                 (device.new_texture(&d, Some(1))).unwrap_or_else(|error| panic!("{name}: {error}"));
-            let whole = Region {
-                origin: [0; 3],
-                size: [WIDTH, HEIGHT, 1],
-            };
-            let row = u64::from(WIDTH) * 16;
-            (t.replace_region(
-                whole,
-                0,
-                0,
-                crate::HostBytes::from(&texels[..]),
-                row,
-                row * u64::from(HEIGHT),
-            ))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            put(&t, 0, 0, &texels);
             let samplers: Vec<_> = (modes.iter().zip(SLOT_SAMPLER..))
                 .map(|(mode, index)| {
                     let mut s = SamplerDescriptor::new();
@@ -905,9 +856,7 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
             }
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             for (mode, [slot_out, argument_out]) in modes.iter().zip(&outs) {
                 let bits = |b: &Buffer| -> Vec<[u32; 4]> {
                     float4s(b, count)

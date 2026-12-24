@@ -33,9 +33,10 @@
 //! cleared before and kept. Each pass moves its level once out and once home, whichever number of
 //! its planes it renders, and every texel is the pass's own answer.
 
-use crate::tests::command::on_device::{each_device, each_device_with, finished};
+use crate::tests::command::on_device::{each_device, each_device_with, ran};
 use crate::tests::draw::on_device::{
-    descriptor, examples, floats, library, run, state, vertices, Buffers, GREEN,
+    bytes_of, descriptor, examples, floats, half_bits, library, state, texels_of, vertices,
+    Buffers, GREEN,
 };
 use crate::tests::labels::Label;
 use crate::tests::layouts::{home_moves, rendered, Recording};
@@ -102,20 +103,12 @@ impl Kind {
                     byte as u8
                 })
                 .collect(),
-            Kind::Half => color.iter().flat_map(|&c| half(c).to_le_bytes()).collect(),
+            Kind::Half => color
+                .iter()
+                .flat_map(|&c| half_bits(c).to_le_bytes())
+                .collect(),
         }
     }
-}
-
-/// `x`'s `half` bits, for a value a `half` holds exactly: zero, or a normal one.
-fn half(x: f32) -> u16 {
-    if x == 0.0 {
-        return 0;
-    }
-    let bits = x.to_bits();
-    let exponent = ((bits >> 23) & 0xff) as i32 - 127 + 15;
-    assert!((1..31).contains(&exponent) && bits & 0x1fff == 0, "{x}");
-    ((bits >> 16) & 0x8000) as u16 | ((exponent as u16) << 10) | ((bits >> 13) & 0x3ff) as u16
 }
 
 /// The colour of numerators `n` over `kind`'s scale.
@@ -174,13 +167,6 @@ fn want(kind: Kind, texture: &Texture, level: u32, passes: &[Planed<'_>]) -> Vec
         }
     }
     texels
-}
-
-/// A Shared buffer's bytes, as the host reads them.
-fn read(buffer: &Buffer) -> Vec<u8> {
-    let contents = buffer.contents().expect("a Shared buffer");
-    // SAFETY: the buffer is alive, `length` bytes long, and no GPU work uses it.
-    unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
 }
 
 /// The 32-bit floats of `bytes`.
@@ -445,9 +431,7 @@ fn cell(
         );
     }
     encoder.end_encoding();
-    command_buffer.commit().expect("a commit");
-    finished(name, &command_buffer);
-    assert_eq!(command_buffer.error(), None, "{name}");
+    ran(name, &command_buffer);
 
     for (((&(texture, level, _), out), (_, sampled)), what) in levels
         .iter()
@@ -457,10 +441,10 @@ fn cell(
     {
         let want = want(kind, texture, level, &passes);
         let bytes: Vec<u8> = want.iter().flat_map(|&t| kind.bytes(t)).collect();
-        exact(name, &format!("{what}, copied out"), &read(out), &bytes);
+        exact(name, &format!("{what}, copied out"), &bytes_of(out), &bytes);
         // Each lane's answer through the nearest sampler state, the second of its two, as the
         // format's bytes.
-        let answers = floats_of(&read(sampled));
+        let answers = floats_of(&bytes_of(sampled));
         let got: Vec<Vec<u8>> = (0..want.len())
             .map(|lane| {
                 let at = 8 * lane + 4;
@@ -647,17 +631,10 @@ fn every_device_moves_a_level_once_for_a_pass_over_two_of_its_depth_planes() {
             encoder.end_encoding();
             moves.push(home_moves(handle) - before);
         }
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         for level in 0..LEVELS {
             let [w, h, d] = extent(&texture, level);
-            let mut got = vec![0; (4 * w * h * d) as usize];
-            let region = Region {
-                origin: [0; 3],
-                size: [w, h, d],
-            };
-            let (row, image) = (u64::from(4 * w), u64::from(4 * w * h));
-            (texture.get_bytes(&mut got, row, image, region, level, 0))
-                .unwrap_or_else(|error| panic!("{name}: level {level}: {error}"));
+            let got = texels_of(&texture, level, 0, (4 * w * h * d) as usize);
             let want: Vec<u8> = (0..d)
                 .flat_map(|z| (0..h).flat_map(move |y| (0..w).map(move |_| (y, z))))
                 .flat_map(|(y, z)| {

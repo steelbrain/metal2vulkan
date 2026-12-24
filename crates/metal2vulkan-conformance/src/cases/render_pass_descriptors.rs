@@ -35,7 +35,6 @@
 //!   space ([`crate::pass_descriptors::action_rows`]). Load 3/3, store 6/6, options 2/2 of the
 //!   values Metal defines — the mask's undefined bits are not swept, for the reason
 //!   [`crate::pass_descriptors::Actions`] gives.
-//! - `pass-attachment-filters`, 6 rows: 6 of 6 pairs. Depth filter 3/3, stencil filter 2/2.
 //! - `pass-attachment-indices`, 8 rows: the six index fields at 0, 1, 2, 7, 8, the last 32-bit
 //!   index, the first value past 32 bits and the last `NSUInteger`. A 64-bit space, so the ratio is
 //!   the eight values named rather than a share, and the two above 32 bits are what a side holding

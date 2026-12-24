@@ -37,7 +37,8 @@ fn clear_empties_every_buffer_slot_and_count() {
 mod on_device {
     use super::{BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS};
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{pass, run, target, Buffers};
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::{pass, target, Buffers};
     use crate::tests::labels::Label;
     use crate::{
         ComputeCommandEncoder, DispatchType, IndexClass, PixelFormat, RenderCommandEncoder,
@@ -126,7 +127,7 @@ mod on_device {
                     assert_eq!(encoder.tables_for_test().0, 2 * slots, "{what}: filled");
                     encoder.end_encoding();
                 }
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
             }
             println!(
                 "{name}: eighteen encoders of three command buffers opened with nothing bound"

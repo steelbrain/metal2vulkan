@@ -17,8 +17,9 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, pass, read, run, state, target, Buffers, SIDE,
+        descriptor, examples, floats, pass, read, state, target, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::{
@@ -130,7 +131,7 @@ mod on_device {
                     ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
                     ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                     encoder.end_encoding();
-                    run(name, &cb);
+                    ran(name, &cb);
                     let want = stored(format, want);
                     for (i, texel) in read(&resolved, want.len()).chunks(want.len()).enumerate() {
                         assert_eq!(texel, want, "{what}: texel {i}");

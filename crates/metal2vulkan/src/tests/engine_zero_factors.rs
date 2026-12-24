@@ -15,8 +15,7 @@ const NEGATIVE_ZERO: u64 = 0x8000_0000;
 
 /// The fixture assembled.
 fn assemble() -> Vec<u8> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/fixtures/public/engine/sfold_precise.ll");
+    let path = metal2vulkan_devtools::engine_dir().join("sfold_precise.ll");
     llvm_assemble(&path)
 }
 

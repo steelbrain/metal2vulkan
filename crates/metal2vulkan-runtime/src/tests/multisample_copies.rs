@@ -10,7 +10,7 @@
 //! bytes its own.
 
 use crate::floor::DriverBug;
-use crate::tests::command::on_device::{each_device, finished};
+use crate::tests::command::on_device::{each_device, ran};
 use crate::tests::draw::on_device::Buffers;
 use crate::tests::labels::Label;
 use crate::tests::texture_contents::{made, refused_by_the_row, restore, save};
@@ -75,9 +75,7 @@ fn blit(
     let mut encoder = (command_buffer.blit_command_encoder()).expect("an encoder");
     let answer = copies(&mut encoder);
     encoder.end_encoding();
-    command_buffer.commit().expect("a commit");
-    finished(name, &command_buffer);
-    assert_eq!(command_buffer.error(), None, "{name}");
+    ran(name, &command_buffer);
     answer
 }
 
@@ -265,9 +263,7 @@ fn every_device_views_some_slices_of_a_multisample_array() {
             .and_then(|()| encoder.dispatch_threads([want.len() as u32 / 4, 1, 1], [64, 1, 1]));
         recorded.unwrap_or_else(|error| panic!("{name}: {error}"));
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
         let contents = read.contents().expect("a Shared buffer");
         // SAFETY: the buffer is alive and as long, and no GPU work uses it.
         let got = unsafe { std::slice::from_raw_parts(contents.as_ptr(), 2 * want.len()) };

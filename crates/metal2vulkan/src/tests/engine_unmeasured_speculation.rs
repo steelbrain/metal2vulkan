@@ -11,9 +11,7 @@ use crate::spirv::testing::committed_profiles;
 
 /// Fixture `name` assembled.
 fn assemble(name: &str) -> Vec<u8> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/fixtures/public/engine")
-        .join(format!("{name}.ll"));
+    let path = metal2vulkan_devtools::engine_dir().join(format!("{name}.ll"));
     llvm_assemble(&path)
 }
 

@@ -12,7 +12,9 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished, shared_event, within, PATIENCE};
+    use crate::tests::command::on_device::{
+        each_device, finished, ran, shared_event, within, PATIENCE,
+    };
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
@@ -53,9 +55,7 @@ mod on_device {
     fn run(name: &str, queue: &CommandQueue, texture: &Texture, slice: u32, layers: u32) {
         let command_buffer = queue.command_buffer().expect("a command buffer");
         clear(&command_buffer, texture, slice, layers);
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
     }
 
     /// The views `texture` keeps, each its level, first layer and layer count, in order.

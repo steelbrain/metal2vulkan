@@ -58,9 +58,8 @@ mod on_device {
     use crate::surface::{OwnedImage, OwnedMemory};
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, run, state, Buffers,
-    };
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::{descriptor, examples, floats, library, state, Buffers};
     use crate::tests::labels::Label;
     use crate::texture::{SurfaceImage, TextureObject};
     use crate::{
@@ -226,7 +225,7 @@ mod on_device {
             unsafe { device.cmd_pipeline_barrier2(command, &dependency) };
         }))
         .unwrap_or_else(|error| panic!("{name}: the move to the general layout: {error}"));
-        run(name, &made_by_d3d11);
+        ran(name, &made_by_d3d11);
         let made = SurfaceImage {
             // SAFETY: the image is the device's, and nothing but this holds it.
             image: unsafe { OwnedImage::new(device_vk, image) },
@@ -341,7 +340,7 @@ mod on_device {
                     draw(encoder.set_render_pipeline_state(&reading));
                     draw(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
                     encoder.end_encoding();
-                    run(&case, &command_buffer);
+                    ran(&case, &command_buffer);
                     let after = counters.metrics();
                     let loop_reads = after.attachment_loop_reads - before.attachment_loop_reads;
                     let copies = after.attachment_read_copies - before.attachment_read_copies;
@@ -387,7 +386,7 @@ mod on_device {
                     ))
                     .unwrap_or_else(|error| panic!("{case}: the read: {error}"));
                     blit.end_encoding();
-                    run(&case, &read);
+                    ran(&case, &read);
                     let bytes = (row * plane.height) as usize;
                     let contents = out.contents().expect("Shared");
                     // SAFETY: the buffer holds `OUT` bytes, past `bytes`, and no command writes it.
@@ -475,7 +474,7 @@ mod on_device {
             draw(encoder.set_render_pipeline_state(&first));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 9, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = counters.metrics();
             let grown = |field: fn(&Metrics) -> u64| field(&after) - field(&before);
             let parted = [
@@ -606,7 +605,7 @@ mod on_device {
                 encoder.set_scissor_rect(scissor(0, 0, 4, 4));
                 draw(encoder.draw_primitives(PrimitiveType::Triangle, 9, 3, 1, 0));
                 encoder.end_encoding();
-                run(&case, &command_buffer);
+                ran(&case, &command_buffer);
                 let after = counters.metrics();
                 let grown = |field: fn(&Metrics) -> u64| field(&after) - field(&before);
                 let counts = [
@@ -657,7 +656,7 @@ mod on_device {
                 ))
                 .unwrap_or_else(|error| panic!("{case}: the read: {error}"));
                 blit.end_encoding();
-                run(&case, &read);
+                ran(&case, &read);
                 let contents = out.contents().expect("Shared");
                 let bytes = (row * plane.height) as usize;
                 // SAFETY: the buffer holds `OUT` bytes, past `bytes`, and no command writes it.
@@ -747,7 +746,7 @@ mod on_device {
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 9, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = counters.metrics();
             let grown = |field: fn(&Metrics) -> u64| field(&after) - field(&before);
             let parted = [
@@ -843,7 +842,7 @@ mod on_device {
             draw(encoder.set_render_pipeline_state(&reading));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = counters.metrics();
             let grown = |field: fn(&Metrics) -> u64| field(&after) - field(&before);
             let parted = [

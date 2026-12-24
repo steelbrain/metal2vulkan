@@ -28,9 +28,10 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::blit::on_device::settled;
+    use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device_in_both_forms, each_device_with};
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, read, readable, run, state, vertices, Buffers, SIDE,
+        descriptor, examples, floats, pass_of, read, readable, state, vertices, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::tests::managed::on_device::new_managed;
@@ -117,16 +118,6 @@ mod on_device {
         let contents = buffer.contents().expect("the host's bytes");
         // SAFETY: the buffer is alive, at least `len` bytes long, and its work completed.
         unsafe { std::slice::from_raw_parts(contents.as_ptr(), len) }.to_vec()
-    }
-
-    /// A pass of `color` that loads it by `load` and stores it.
-    fn pass_of(color: &Texture, load: LoadAction) -> RenderPassDescriptor {
-        let mut d = RenderPassDescriptor::default();
-        let c = &mut d.color_attachments[0];
-        c.texture = Some(color.clone());
-        c.load_action = load;
-        c.store_action = StoreAction::Store;
-        d
     }
 
     /// Runs the frame three times on `device` and holds the last two's counts to [`expected`].
@@ -382,7 +373,7 @@ mod on_device {
                 let before = counters.metrics();
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 step(&command_buffer, at);
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 drop(command_buffer);
                 let got = growth(&before, &counters.metrics());
                 if !done(at) {

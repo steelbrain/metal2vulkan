@@ -28,11 +28,10 @@
 //! itself; and both planes by a blit into a Shared buffer. The kernels write each lane's value
 //! times 65535, plus a half, converted to an integer: the 16-bit code, compared exactly.
 //!
-//! One line per device, handle, plane, access and writer:
-//! `M2V-SURFCHROMA <device> <handle> <plane> <access> writer=<other|rt> form=<in_place|copy:cause>
-//! wrong=<n> of <total> first=<x,y got=[..] want=[..]|none>`, each texel's four lanes as codes. The
-//! test fails on any wrong texel, after every line is printed. `llvm-as` assembles the kernels;
-//! without it the test skips visibly.
+//! One line per device, handle, plane, access and writer: `M2V-SURFCHROMA <device> <handle> <plane>
+//! <access> writer=<other|rt> form=<in_place|copy:cause> wrong=<n> of <total> first=<x,y got=[.]
+//! want=[.]|none>`, each texel's four lanes as codes. The test fails on any wrong texel, after
+//! every line is printed.
 //!
 //! What it does not cover: every picture's writer is a second Vulkan device importing the
 //! surface's handle (`writer=other`) or the runtime's own blit into the planes (`writer=rt`). No
@@ -41,10 +40,9 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
-    use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::labels::Label;
-    use crate::tests::surface::on_device::{bytes_of, fill, import, shared, Other, OPAQUE};
+    use crate::tests::surface::on_device::{bytes_of, exports, fill, shared, Other, OPAQUE};
     use crate::texture::TextureObject;
     use crate::{
         BufferLayout, CommandQueue, ComputePipelineDescriptor, ComputePipelineState, Device,
@@ -54,7 +52,7 @@ mod on_device {
         TextureUsage,
     };
     use ash::vk;
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// A plane of the picture: its name, format, Vulkan format, size and texel bytes.
     struct Plane {
@@ -438,9 +436,7 @@ mod on_device {
             done(encoder.set_buffer(Some(self.out), 0, 0));
             done(encoder.dispatch_threads([width, height, 1], [8, 8, 1]));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(label, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{label}");
+            ran(label, &command_buffer);
             bytes_of(self.out)
         }
 
@@ -464,9 +460,7 @@ mod on_device {
             ))
             .unwrap_or_else(|error| panic!("{label}: the blit: {error}"));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(label, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{label}");
+            ran(label, &command_buffer);
             bytes_of(self.out)
         }
 
@@ -533,20 +527,9 @@ mod on_device {
     /// (`writer=rt`), not a hardware video decoder.
     #[test]
     fn every_device_reads_an_exported_4k_16_bit_surface_s_planes_through_a_shader_exactly() {
-        let library = match llvm_assemble_text(&module()) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("the surface chroma kernels: {error:?}\n{}", module()),
-        };
+        let library = Library::from_air(&llvm_assemble_text(&module())).expect("the library");
         let mut misses = Vec::new();
         each_device(Label::SurfaceChroma, |name, instance, device| {
-            let physical = (devices_of_the_cfgs_kind(instance).into_iter())
-                .map(|(_, physical)| physical)
-                .find(|physical| physical.raw() == device.raw().physical_device)
-                .expect("the device's physical device");
             let queue = device.new_command_queue(4).expect("a queue");
             let state = |kernel: &str| {
                 let function = library.function(kernel).expect("the kernel");
@@ -572,12 +555,8 @@ mod on_device {
                 (device.new_sampler_state(&d, 2)).unwrap_or_else(|error| panic!("{name}: {error}"));
             let luma = &PLANES[0];
             let (_out_block, out) = shared(&device, u64::from(luma.width * luma.height) * 8);
-            let foreign = device
-                .extensions()
-                .iter()
-                .any(|n| n.as_c_str() == ash::ext::queue_family_foreign::NAME);
             for (row, handle, pitch_multiple, start_multiple) in ROWS {
-                if !device.core().exports.offers(handle) || (handle.foreign() && !foreign) {
+                if !exports(&device, handle) {
                     println!("M2V-SURFCHROMA {name} {handle:?} not exported");
                     continue;
                 }
@@ -620,16 +599,7 @@ mod on_device {
                     .collect();
                 (surface.wait_until_ready())
                     .unwrap_or_else(|error| panic!("{label}: the ready wait: {error}"));
-                let other = Device::new(&physical, Default::default())
-                    .unwrap_or_else(|error| panic!("{label}: the second device: {error}"));
-                let other_queue = other.new_command_queue(4).expect("a queue");
-                let imported = import(&other, handle, export);
-                let other = Other {
-                    device: other,
-                    queue: other_queue,
-                    import: imported,
-                    external: handle.family(),
-                };
+                let other = Other::new(&label, instance, &device, handle, export.export);
                 let (_theirs_block, theirs) = shared(&other.device, total);
                 let reader = Reader {
                     name,
@@ -669,9 +639,7 @@ mod on_device {
                         .unwrap_or_else(|error| panic!("{label}: the planes' write: {error}"));
                 }
                 encoder.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished(&label, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{label}");
+                ran(&label, &command_buffer);
                 let read_by = (Picture::Ours, "rt", form.as_str());
                 reader.picture(read_by, (&views, planes), &mut misses);
                 drop((views, other, surface));

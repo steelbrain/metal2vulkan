@@ -15,12 +15,7 @@
 //!   (`FindILsb`), its color the last pass's (`PrecisionNote::LoopedSampleOutputs`). Its interface
 //!   says so (`CoverageLoop::Looped`); compiled on its own it says `Unlooped`, and link asks for
 //!   `multisampled` (`NeedsInput(Multisampled)`) at four samples.
-//! - `coverage_outputs`' memory writers return a color, one also a sample mask, without a sample
-//!   index: they run as the device runs them, with no loop, recording `DeviceFragmentRuns`.
 //! - `rt6_mark_sample` runs per sample without reading the coverage: no loop.
-//! - A memory writer that reads no coverage and blends its color in the function, over its own read
-//!   of the attachment, runs per sample, and records `DeviceFragmentRuns` as it does where Vulkan
-//!   blends the color.
 //! - `coverage_loop`'s memory writers read `[[sample_id]]` and loop at four samples wherever the
 //!   device makes them; each of
 //!   its functions holding one thing the loop does not fit (early fragment tests, a discard, a
@@ -30,16 +25,12 @@
 //!
 //! - `coverage_natural`'s functions read no `[[position]]` beside a sample index or varying: each
 //!   that reads one loops, and each that reads neither runs as the device runs it.
-//! - The looping functions' sample-qualified varyings are read at every sample a pipeline of the
-//!   device may have, by constant, before the loop, where the whole quad runs, on every profile.
 //!
 //! Every pipeline that compiles passes L3 (`spirv-val` and requirements within the profile). No GPU
 //! is used.
 
-use std::path::Path;
-
 use crate::budget::Budget;
-use crate::device::{Device, DeviceDescription};
+use crate::device::Device;
 use crate::error::{Error, Feature, Needs, RuntimeInput, Unsupported};
 use crate::library::Library;
 use crate::metal::PixelFormat;
@@ -49,7 +40,7 @@ use crate::pipeline::descriptor::{
 };
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::stage_io::{CoverageLoop, CoverageLoopRefusal};
-use crate::pipeline::testing::{engine_dir, llvm_assemble};
+use crate::pipeline::testing::{description, engine_dir, llvm_assemble, spirv_insts};
 use crate::pipeline::RenderPipeline;
 use crate::spirv::testing::check_words_valid;
 
@@ -82,10 +73,10 @@ const COV_REFUSED: [(&str, CoverageLoopRefusal); 5] = [
 ];
 
 /// SPIR-V opcodes, decorations, builtins, capabilities, and `GLSL.std.450` numbers read here.
-const OP_CAPABILITY: u32 = 17;
-const OP_EXT_INST: u32 = 12;
-const OP_DECORATE: u32 = 71;
-const OP_LOOP_MERGE: u32 = 246;
+const OP_CAPABILITY: u32 = crate::spv::Op::Capability as u32;
+const OP_EXT_INST: u32 = crate::spv::Op::ExtInst as u32;
+const OP_DECORATE: u32 = crate::spv::Op::Decorate as u32;
+const OP_LOOP_MERGE: u32 = crate::spv::Op::LoopMerge as u32;
 const DECORATION_SAMPLE: u32 = 17;
 const DECORATION_BUILTIN: u32 = 11;
 const BUILTIN_SAMPLE_ID: u32 = 18;
@@ -94,27 +85,19 @@ const BUILTIN_FRAG_COORD: u32 = 15;
 const CAPABILITY_SAMPLE_RATE_SHADING: u32 = 35;
 const FIND_ILSB: u32 = 73;
 const INTERPOLATE_AT_SAMPLE: u32 = 77;
-const OP_CONSTANT: u32 = 43;
+const OP_CONSTANT: u32 = crate::spv::Op::Constant as u32;
 
 fn library(name: &str) -> Library {
     Library::from_air(&llvm_assemble(&engine_dir().join(format!("{name}.ll")))).expect("library")
 }
 
-fn description(stem: &str) -> DeviceDescription {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    DeviceDescription::from_khronos_json(&text, None).expect("description")
-}
-
 fn device(stem: &str) -> Device {
-    Device::from_queries(description(stem)).expect("device")
+    Device::from_queries(description(stem).expect("description")).expect("device")
 }
 
 /// Every committed profile's stem, sorted.
 fn stems() -> Vec<String> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../metal2vulkan-validation/profiles");
+    let dir = metal2vulkan_devtools::profiles_dir();
     let mut out: Vec<String> = std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
         .map(|e| e.expect("profile directory entry").path())
@@ -175,10 +158,9 @@ struct Shape {
 
 fn shape(words: &[u32]) -> Shape {
     let mut s = Shape::default();
-    let mut i = 5;
-    while let Some(&w) = words.get(i) {
-        let (len, op) = ((w >> 16) as usize, w & 0xFFFF);
-        let at = |k: usize| words.get(i + k).copied().unwrap_or(u32::MAX);
+    for inst in spirv_insts(words) {
+        let op = inst[0] & 0xFFFF;
+        let at = |k: usize| inst.get(k).copied().unwrap_or(u32::MAX);
         match op {
             OP_DECORATE if at(2) == DECORATION_BUILTIN => {
                 s.sample_id |= at(3) == BUILTIN_SAMPLE_ID;
@@ -194,10 +176,6 @@ fn shape(words: &[u32]) -> Shape {
             }
             _ => {}
         }
-        if len == 0 {
-            break;
-        }
-        i += len;
     }
     s
 }
@@ -207,12 +185,11 @@ fn shape(words: &[u32]) -> Shape {
 fn interpolated_samples(words: &[u32]) -> Vec<Option<u32>> {
     let mut constants = std::collections::BTreeMap::new();
     let mut reads = Vec::new();
-    let mut i = 5;
-    while let Some(&w) = words.get(i) {
-        let (len, op) = ((w >> 16) as usize, w & 0xFFFF);
-        let at = |k: usize| words.get(i + k).copied().unwrap_or(u32::MAX);
+    for inst in spirv_insts(words) {
+        let op = inst[0] & 0xFFFF;
+        let at = |k: usize| inst.get(k).copied().unwrap_or(u32::MAX);
         match op {
-            OP_CONSTANT if len == 4 => {
+            OP_CONSTANT if inst.len() == 4 => {
                 constants.insert(at(2), at(3));
             }
             OP_EXT_INST if at(4) == INTERPOLATE_AT_SAMPLE => {
@@ -220,10 +197,6 @@ fn interpolated_samples(words: &[u32]) -> Vec<Option<u32>> {
             }
             _ => {}
         }
-        if len == 0 {
-            break;
-        }
-        i += len;
     }
     reads
 }
@@ -674,17 +647,12 @@ fn a_looping_function_reads_its_sample_varying_at_every_sample_before_the_loop()
 /// the module writes one.
 fn sample_mask_decorations(words: &[u32]) -> usize {
     let mut n = 0;
-    let mut i = 5;
-    while let Some(&w) = words.get(i) {
-        let (len, op) = ((w >> 16) as usize, w & 0xFFFF);
-        let at = |k: usize| words.get(i + k).copied().unwrap_or(u32::MAX);
+    for inst in spirv_insts(words) {
+        let op = inst[0] & 0xFFFF;
+        let at = |k: usize| inst.get(k).copied().unwrap_or(u32::MAX);
         n += usize::from(
             op == OP_DECORATE && at(2) == DECORATION_BUILTIN && at(3) == BUILTIN_SAMPLE_MASK,
         );
-        if len == 0 {
-            break;
-        }
-        i += len;
     }
     n
 }
@@ -782,7 +750,7 @@ fn a_memory_writer_whose_blend_the_function_computes_records_the_devices_runs() 
     let air = metal2vulkan_devtools::llvm_assemble_text(RUNS_F4);
     let lib = Library::from_air(&air).expect("library");
     let device = |in_function: bool| {
-        let mut d = description("lavapipe");
+        let mut d = description("lavapipe").expect("description");
         d.features.remove(&VkFeature::AttachmentFeedbackLoopLayout);
         if in_function {
             d.features.remove(&VkFeature::DualSrcBlend);

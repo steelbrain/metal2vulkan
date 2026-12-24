@@ -26,8 +26,8 @@ use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
 use crate::pipeline::testing::{
-    compile, fixtures_dir, link_and_validate, llvm_assemble, llvm_assemble_text, profile,
-    typed_module,
+    check_l3, compile, fixtures_dir, le_bytes, le_words, llvm_assemble, llvm_assemble_text,
+    profile, spirv_insts, typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, InterpError, Order, Resources, TrapKind};
 use crate::spirv::ir::{GlobalKind, TypedModule};
@@ -39,8 +39,6 @@ const PROFILES: [&str; 4] = [
     "lavapipe",
     "nvidia-pascal-linux",
 ];
-
-const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
 
 /// Every profile of [`PROFILES`] as committed.
 fn profiles() -> Vec<(String, DeviceProfile)> {
@@ -62,25 +60,6 @@ fn assemble(body: &str) -> Vec<u8> {
 
 fn fixture(name: &str) -> Vec<u8> {
     llvm_assemble(&fixtures_dir().join(format!("{name}.ll")))
-}
-
-/// Compile entry `entry` of `bc` for `prof` and pass L3.
-fn l3(bc: &[u8], entry: &str, prof: &DeviceProfile, what: &str) {
-    let a = compile(bc, entry, prof).unwrap_or_else(|e| panic!("{what}: compile: {e}"));
-    link_and_validate(&a, prof).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
-}
-
-fn to_bytes(words: &[u32]) -> Vec<u8> {
-    words.iter().flat_map(|w| w.to_le_bytes()).collect()
-}
-
-fn words(bytes: &[u8]) -> Vec<u32> {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
 }
 
 /// Resources of a kernel with `threads` threads, `[[buffer(i)]]` holding `init[i]` (bytes), and
@@ -210,7 +189,7 @@ fn fl(x: f32) -> u32 {
 fn copy_a_float_run_is_exact() {
     let bc = fixture("kernel_copy_a_float_run");
     for (what, prof) in profiles() {
-        l3(&bc, "copy_a_float_run", &prof, &what);
+        check_l3(&bc, "copy_a_float_run", &prof, &what);
         let (plan, m) = typed_module(&bc, "copy_a_float_run", &prof).expect("module");
         assert_eq!(
             intrinsics(&plan),
@@ -224,10 +203,10 @@ fn copy_a_float_run_is_exact() {
             "{what}"
         );
         let init = [7, fl(1.5), fl(-2.25), fl(3.0), 9, 0, 0, 0];
-        let res = resources(&plan, &[to_bytes(&init)], 1, &[]);
+        let res = resources(&plan, &[le_bytes(&init)], 1, &[]);
         let out = run_both(&m, &res).expect("run");
         assert_eq!(
-            words(&out[0]),
+            le_words(&out[0]),
             vec![
                 7,
                 fl(1.5),
@@ -248,7 +227,7 @@ fn copy_a_float_run_is_exact() {
 fn swap_corners_through_a_local_is_exact() {
     let bc = fixture("kernel_swap_corners_through_a_local");
     for (what, prof) in profiles() {
-        l3(&bc, "swap_corners_through_a_local", &prof, &what);
+        check_l3(&bc, "swap_corners_through_a_local", &prof, &what);
         let (plan, m) = typed_module(&bc, "swap_corners_through_a_local", &prof).expect("module");
         assert_eq!(
             intrinsics(&plan),
@@ -263,9 +242,9 @@ fn swap_corners_through_a_local_is_exact() {
             "{what}"
         );
         let init = [1, 2, 3, 4, 5, 6, 7, 8];
-        let res = resources(&plan, &[to_bytes(&init)], 1, &[]);
+        let res = resources(&plan, &[le_bytes(&init)], 1, &[]);
         let out = run_both(&m, &res).expect("run");
-        assert_eq!(words(&out[0]), vec![5, 6, 7, 8, 1, 2, 3, 4], "{what}");
+        assert_eq!(le_words(&out[0]), vec![5, 6, 7, 8, 1, 2, 3, 4], "{what}");
     }
 }
 
@@ -275,7 +254,7 @@ fn swap_corners_through_a_local_is_exact() {
 fn zero_a_struct_prefix_is_exact() {
     let bc = fixture("kernel_zero_a_struct_prefix");
     for (what, prof) in profiles() {
-        l3(&bc, "zero_a_struct_prefix", &prof, &what);
+        check_l3(&bc, "zero_a_struct_prefix", &prof, &what);
         let (plan, m) = typed_module(&bc, "zero_a_struct_prefix", &prof).expect("module");
         assert_eq!(
             intrinsics(&plan),
@@ -290,11 +269,11 @@ fn zero_a_struct_prefix_is_exact() {
             "{what}"
         );
         let src = [fl(1.0), fl(2.0), fl(3.0), fl(4.0)];
-        let res = resources(&plan, &[to_bytes(&src), to_bytes(&[u32::MAX; 12])], 1, &[]);
+        let res = resources(&plan, &[le_bytes(&src), le_bytes(&[u32::MAX; 12])], 1, &[]);
         let out = run_both(&m, &res).expect("run");
         let z = fl(0.0);
         assert_eq!(
-            words(&out[1]),
+            le_words(&out[1]),
             vec![z, fl(2.0), fl(3.0), fl(4.0), z, z, z, fl(4.0), z, z, z, z],
             "{what}"
         );
@@ -310,7 +289,7 @@ fn threadgroup_record_copy_is_exact() {
         .into_iter()
         .filter(|(_, p)| zeroes_threadgroup_memory(p));
     for (what, prof) in profiles {
-        l3(&bc, entry, &prof, &what);
+        check_l3(&bc, entry, &prof, &what);
         let (plan, m) = typed_module(&bc, entry, &prof).expect("module");
         assert_eq!(
             intrinsics(&plan),
@@ -320,7 +299,7 @@ fn threadgroup_record_copy_is_exact() {
         let input: Vec<u32> = (0..8u32).map(|t| 100 * t + 1).collect();
         let res = resources(
             &plan,
-            &[vec![0; 32], to_bytes(&input)],
+            &[vec![0; 32], le_bytes(&input)],
             8,
             &[(SpecKey::TgLength(0), 256)],
         );
@@ -331,7 +310,7 @@ fn threadgroup_record_copy_is_exact() {
                 v + (v + 1) * 2 + (v + 2) * 4 + (v + 3) * 8
             })
             .collect();
-        assert_eq!(words(&out[0]), want, "{what}");
+        assert_eq!(le_words(&out[0]), want, "{what}");
     }
 }
 
@@ -365,7 +344,7 @@ declare void @llvm.memmove.p1.p1.i64(ptr addrspace(1), ptr addrspace(1), i64, i1
 fn long_copies_loop_and_overlapping_moves_are_exact() {
     let bc = assemble(BULK);
     for (what, prof) in profiles() {
-        l3(&bc, "bulk", &prof, &what);
+        check_l3(&bc, "bulk", &prof, &what);
         compile(&bc, "bulk", &prof).expect("compile");
         let (plan, m) = typed_module(&bc, "bulk", &prof).expect("module");
         assert_eq!(
@@ -436,13 +415,13 @@ fn a_copied_and_punned_constant_global_is_exact() {
         0xDEAD_BEEF,
         305419896,
     ];
-    let table_bytes = to_bytes(&table);
+    let table_bytes = le_bytes(&table);
     for (what, prof) in profiles() {
-        l3(&bc, "blob", &prof, &what);
+        check_l3(&bc, "blob", &prof, &what);
         let (plan, m) = typed_module(&bc, "blob", &prof).expect("module");
         let res = resources(&plan, &[vec![0; 4 * 64]], 32, &[]);
         let out = run_both(&m, &res).expect("run");
-        let w = words(&out[0]);
+        let w = le_words(&out[0]);
         for t in 0..32usize {
             assert_eq!(w[t], table[t & 7], "{what}: word {t}");
             assert_eq!(w[32 + t], u32::from(table_bytes[t]), "{what}: byte {t}");
@@ -495,7 +474,7 @@ declare void @llvm.memmove.p1.p1.i32(ptr addrspace(1), ptr addrspace(1), i32, i1
 fn dynamic_lengths_and_long_moves_are_exact() {
     let bc = assemble(DYNAMIC);
     for (what, prof) in profiles() {
-        l3(&bc, "dynamic", &prof, &what);
+        check_l3(&bc, "dynamic", &prof, &what);
         let (plan, m) = typed_module(&bc, "dynamic", &prof).expect("module");
         let census = plan.census();
         assert_eq!(op_uses(&census, "access.memcpy.dynamic"), 1, "{what}");
@@ -511,7 +490,7 @@ fn dynamic_lengths_and_long_moves_are_exact() {
         ] {
             let src: Vec<u8> = (0..1728u32).map(|i| (i * 7 + 3) as u8).collect();
             let dst: Vec<u8> = vec![0x11; 1024];
-            let lens: Vec<u8> = to_bytes(&[n, mm, k, 0]);
+            let lens: Vec<u8> = le_bytes(&[n, mm, k, 0]);
             let res = resources(&plan, &[dst.clone(), src.clone(), lens], 1, &[]);
             let out = run_both(&m, &res).expect("run");
             let mut want = dst;
@@ -552,7 +531,7 @@ declare void @llvm.memmove.p1.p1.i32(ptr addrspace(1), ptr addrspace(1), i32, i1
 fn a_dynamic_move_between_slots_compares_metal_addresses() {
     let bc = assemble(ALIASED_MOVE);
     for (what, prof) in profiles() {
-        l3(&bc, "aliased", &prof, &what);
+        check_l3(&bc, "aliased", &prof, &what);
         let (plan, _) = typed_module(&bc, "aliased", &prof).expect("module");
         assert!(
             plan.push
@@ -594,12 +573,12 @@ entry:
 fn a_pointer_mixing_the_blob_and_a_slot_reads_both() {
     let bc = assemble(MIXED);
     for (what, prof) in profiles() {
-        l3(&bc, "mixed", &prof, &what);
+        check_l3(&bc, "mixed", &prof, &what);
         let (plan, m) = typed_module(&bc, "mixed", &prof).expect("module");
         let c: Vec<u32> = (0..4).map(|k| 1000 + k).collect();
-        let res = resources(&plan, &[to_bytes(&c), vec![0; 4 * 8]], 8, &[]);
+        let res = resources(&plan, &[le_bytes(&c), vec![0; 4 * 8]], 8, &[]);
         let out = run_both(&m, &res).expect("run");
-        let w = words(&out[1]);
+        let w = le_words(&out[1]);
         for t in 0..8usize {
             let want = if t % 2 == 1 {
                 [101, 202, 303, 404][t / 2]
@@ -649,15 +628,15 @@ fn a_memcpy_from_a_pointer_mixing_the_blob_and_a_slot_is_exact() {
     let bc = assemble(MIXED_COPY);
     let tbl: Vec<u32> = (1..=8).map(|k| 101 * k).collect();
     for (what, prof) in profiles() {
-        l3(&bc, "mixed_copy", &prof, &what);
+        check_l3(&bc, "mixed_copy", &prof, &what);
         let (plan, m) = typed_module(&bc, "mixed_copy", &prof).expect("module");
         assert_eq!(op_uses(&plan.census(), "access.memcpy"), 2, "{what}");
         let c: Vec<u32> = (0..8).map(|k| 1000 + k).collect();
-        let res = resources(&plan, &[to_bytes(&c), vec![0; 64 + 3 * 8]], 8, &[]);
+        let res = resources(&plan, &[le_bytes(&c), vec![0; 64 + 3 * 8]], 8, &[]);
         let out = run_both(&m, &res).expect("run");
         for t in 0..8usize {
             let src = if t % 2 == 1 { &tbl } else { &c };
-            let bytes = to_bytes(&src[t / 2..t / 2 + 2]);
+            let bytes = le_bytes(&src[t / 2..t / 2 + 2]);
             assert_eq!(out[1][8 * t..8 * t + 8], bytes[..], "{what}: words {t}");
             assert_eq!(
                 out[1][64 + 3 * t..67 + 3 * t],
@@ -778,7 +757,7 @@ fn i64_lengths_are_exact_and_contained() {
     let dst: Vec<u8> = vec![0x11; 1024];
     let mut contained = 0;
     for (what, prof) in profiles() {
-        l3(&bc, "wide", &prof, &what);
+        check_l3(&bc, "wide", &prof, &what);
         let (plan, m) = typed_module(&bc, "wide", &prof).expect("module");
         let census = plan.census();
         assert_eq!(op_uses(&census, "access.memcpy.dynamic"), 1, "{what}");
@@ -827,10 +806,10 @@ fn scaled_i64_counts_are_exact_and_contained() {
     let dst: Vec<u8> = vec![0x22; 1024];
     let mut contained = 0;
     for (what, prof) in profiles() {
-        l3(&bc, "wide_count", &prof, &what);
+        check_l3(&bc, "wide_count", &prof, &what);
         let (plan, m) = typed_module(&bc, "wide_count", &prof).expect("module");
         for x in [0u32, 1, 75, 128, 256] {
-            let lens = to_bytes(&[x]);
+            let lens = le_bytes(&[x]);
             let out = run_wide(&m, &plan, &[dst.clone(), src.clone(), lens]);
             let (n, n4) = (x as usize, 4 * x as usize);
             let mut want = dst.clone();
@@ -845,7 +824,7 @@ fn scaled_i64_counts_are_exact_and_contained() {
             continue;
         }
         // 4 * (2^30 + 1) = 2^32 + 4: the memcpy counts u32::MAX bytes.
-        let init = [dst.clone(), src.clone(), to_bytes(&[(1 << 30) + 1])];
+        let init = [dst.clone(), src.clone(), le_bytes(&[(1 << 30) + 1])];
         assert_huge_run_is_contained(&m, &plan, &init, &format!("{what} huge"));
         contained += 1;
     }
@@ -873,7 +852,7 @@ fn a_runtime_ulong_length_is_exact() {
     };
     let mut contained = 0;
     for (what, prof) in profiles() {
-        l3(&bc, entry, &prof, &what);
+        check_l3(&bc, entry, &prof, &what);
         let (plan, m) = typed_module(&bc, entry, &prof).expect("module");
         let census = plan.census();
         assert_eq!(op_uses(&census, "access.memcpy.dynamic"), 1, "{what}");
@@ -962,13 +941,11 @@ declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)
 /// exact (thread 0 stores into `a[0..4]`, so `b = a[1..4]`).
 #[test]
 fn a_copy_at_constant_arena_offsets_copies_words_without_checks() {
-    const SELECTION_MERGE: u32 = 247;
+    const SELECTION_MERGE: u32 = crate::spv::Op::SelectionMerge as u32;
     let merges = |words: &[u32]| {
         let mut n = 0;
-        let mut i = 5;
-        while let Some(w) = words.get(i) {
-            n += usize::from(w & 0xFFFF == SELECTION_MERGE);
-            i += ((w >> 16) as usize).max(1);
+        for inst in spirv_insts(&words) {
+            n += usize::from(inst[0] & 0xFFFF == SELECTION_MERGE);
         }
         n
     };
@@ -978,7 +955,7 @@ fn a_copy_at_constant_arena_offsets_copies_words_without_checks() {
         assemble(&local_copy(1, 0)),
     );
     for (what, prof) in profiles() {
-        l3(&narrow, "local_copy", &prof, &what);
+        check_l3(&narrow, "local_copy", &prof, &what);
         let a = compile(&narrow, "local_copy", &prof).expect("compile");
         let b = compile(&wide, "local_copy", &prof).expect("compile");
         let e = compile(&empty, "local_copy", &prof).expect("compile");
@@ -993,9 +970,9 @@ fn a_copy_at_constant_arena_offsets_copies_words_without_checks() {
         );
         let (plan, m) = typed_module(&narrow, "local_copy", &prof).expect("module");
         let input: [u32; 4] = [0x0102_0304, 0xA0B0_C0D0, 0xDEAD_BEEF, 0x1234_5678];
-        let res = resources(&plan, &[vec![0; 4], to_bytes(&input)], 1, &[]);
+        let res = resources(&plan, &[vec![0; 4], le_bytes(&input)], 1, &[]);
         let out = run_both(&m, &res).expect("run");
-        assert_eq!(words(&out[0]), vec![input[1]], "{what}");
+        assert_eq!(le_words(&out[0]), vec![input[1]], "{what}");
     }
 }
 
@@ -1090,7 +1067,7 @@ fn sixteen_aligned_copies_move_uvec4_units() {
         let mut words = Vec::new();
         for (bc, align) in [(&vec4, 16), (&word, 8)] {
             let what = format!("{what} align {align}");
-            l3(bc, entry, &prof, &what);
+            check_l3(bc, entry, &prof, &what);
             let a = compile(bc, entry, &prof).expect("compile");
             words.push(a.module.words.len());
             let (plan, module) = typed_module(bc, entry, &prof).expect("module");
@@ -1169,7 +1146,7 @@ declare void @llvm.memcpy.p1.p1.i64(ptr addrspace(1), ptr addrspace(1), i64, i1)
     want[..40].copy_from_slice(&src[..40]);
     want[48..80].copy_from_slice(&src[48..80]);
     for (what, prof) in profiles() {
-        l3(&bc, "ragged", &prof, &what);
+        check_l3(&bc, "ragged", &prof, &what);
         let (plan, module) = typed_module(&bc, "ragged", &prof).expect("module");
         let res = resources(&plan, &[dst.clone(), src.clone()], 1, &[]);
         let out = run_both(&module, &res).expect("run");
@@ -1246,7 +1223,7 @@ fn a_copy_aligned_to_two_moves_two_bytes_at_once() {
     let bc = assemble(HALF_UNITS);
     let src: Vec<u8> = (0..20u32).map(|i| (i * 7 + 3) as u8).collect();
     for (what, prof) in profiles() {
-        l3(&bc, "gathered", &prof, &what);
+        check_l3(&bc, "gathered", &prof, &what);
         let a = compile(&bc, "gathered", &prof).expect("compile");
         let count = |op: crate::spv::Op| super::engine_handles::count(&a, op as u16);
         assert_eq!(
@@ -1280,7 +1257,7 @@ fn copies_fills_and_moves_at_odd_multiples_of_two_are_exact() {
     want.copy_within(130..1160, 136);
     want.copy_within(138..1168, 136);
     for (what, prof) in profiles() {
-        l3(&bc, "halves", &prof, &what);
+        check_l3(&bc, "halves", &prof, &what);
         let (plan, m) = typed_module(&bc, "halves", &prof).expect("module");
         let res = resources(&plan, &[dst.clone(), src.clone()], 1, &[]);
         let out = run_both(&m, &res).expect("run");

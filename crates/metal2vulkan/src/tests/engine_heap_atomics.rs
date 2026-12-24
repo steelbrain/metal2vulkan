@@ -18,11 +18,11 @@ use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::sym::{
     HandleClass, ImageAccess, ImageDim, ResourceKind, SampledType, StorageFormatClass,
 };
-use crate::pipeline::testing::{compile_kept, link_and_validate, llvm_assemble_text};
+use crate::pipeline::testing::{
+    compile_kept, description, link_and_validate, llvm_assemble_text, spirv_insts, HEADER,
+};
 use crate::spv::Op;
 use crate::vk;
-
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
 /// A shape of heap texture a kernel updates: the kernel names' suffix, the Metal type of the
 /// argument buffer's member, the AIR texture name, the class dimension and arrayedness it is, and
@@ -337,16 +337,12 @@ fn compiled_on(
         .collect();
     got.sort();
     let mut counts = vec![0; ops.len()];
-    let mut at = 5;
-    while at < words.len() {
-        let n = (words[at] >> 16) as usize;
-        assert!(n > 0, "{stem}: a zero-length instruction");
+    for inst in spirv_insts(&words) {
         for (count, op) in counts.iter_mut().zip(ops) {
-            if words[at] & 0xffff == *op as u32 {
+            if inst[0] & 0xffff == *op as u32 {
                 *count += 1;
             }
         }
-        at += n;
     }
     (got, counts)
 }
@@ -554,7 +550,7 @@ fn a_heap_texture_atomic_is_refused_where_the_device_lacks_the_r32_atomic_usage(
     let stems = crate::spirv::testing::committed_profiles().expect("profiles");
     let mut refused = 0;
     for (stem, _) in &stems {
-        let mut desc = crate::pipeline::testing::description(stem).expect("description");
+        let mut desc = description(stem).expect("description");
         desc.features.remove(&VkFeature::PipelineRobustness);
         for format in [vk::Format::R32_UINT, vk::Format::R32_SINT] {
             if let Some(f) = desc.formats.formats.get_mut(&format) {
@@ -597,15 +593,11 @@ fn at_binding(
 ) -> (Vec<u32>, Vec<u32>) {
     use crate::spv::Decoration;
     let mut decorations = std::collections::BTreeSet::new();
-    let mut at = 5;
-    while at < words.len() {
-        let n = (words[at] >> 16) as usize;
-        assert!(n > 0, "a zero-length instruction");
-        if words[at] & 0xffff == Op::Decorate as u32 {
-            let value = if n > 3 { words[at + 3] } else { 0 };
-            decorations.insert((words[at + 1], words[at + 2], value));
+    for inst in spirv_insts(words) {
+        if inst[0] & 0xffff == Op::Decorate as u32 {
+            let value = if inst.len() > 3 { inst[3] } else { 0 };
+            decorations.insert((inst[1], inst[2], value));
         }
-        at += n;
     }
     let has = |id: u32, d: Decoration, value: u32| decorations.contains(&(id, d as u32, value));
     let variables: Vec<u32> = (decorations.iter())

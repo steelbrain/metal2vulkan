@@ -32,8 +32,10 @@ use super::engine_word_phases::bound_identity_profiles;
 use crate::device::profile::DeviceProfile;
 use crate::library::FunctionArtifact;
 use crate::lower::select::LowerInputs;
-use crate::pipeline::sym::{PushField, ResourceKind, SlotClass, SlotRef, Stage};
-use crate::pipeline::testing::{compile_with, fixtures_dir, link_and_validate, llvm_assemble};
+use crate::pipeline::sym::{PushField, ResourceKind};
+use crate::pipeline::testing::{
+    buffer_ref, compile_with, fixtures_dir, link_and_validate, llvm_assemble,
+};
 use crate::spirv_binary::{parse_bytes, Operand};
 use crate::spv::{Op, StorageClass};
 use crate::vk;
@@ -47,14 +49,6 @@ fn bitcode() -> Vec<u8> {
 
 fn assembled(fixture: &str) -> Vec<u8> {
     llvm_assemble(&fixtures_dir().join(fixture))
-}
-
-fn slot(index: u32) -> SlotRef {
-    SlotRef {
-        stage: Stage::Kernel,
-        class: SlotClass::Buffer,
-        index,
-    }
 }
 
 /// The committed identity profiles that bind a kernel's constant-space arguments as uniform
@@ -102,7 +96,8 @@ fn views(a: &FunctionArtifact) -> BTreeMap<u32, vk::DescriptorType> {
 
 /// Whether `a` pushes slot `index`'s bind offset.
 fn pushes_bind_offset(a: &FunctionArtifact, index: u32) -> bool {
-    (a.interface.push.fields.iter()).any(|f| f.field == PushField::SlotBindOffset(slot(index)))
+    (a.interface.push.fields.iter())
+        .any(|f| f.field == PushField::SlotBindOffset(buffer_ref(index)))
 }
 
 /// The loads through a uniform-class variable in `words`, and the access chains into one that

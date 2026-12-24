@@ -191,10 +191,6 @@ fn unmatched(needs: Needs) -> Error {
     .into()
 }
 
-fn assemble(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
 /// The render pipeline the tests link: one `RGBA8Unorm` attachment, and the lowering inputs its
 /// fragment function compiles under.
 fn pipeline(
@@ -229,11 +225,11 @@ fn the_agx_flag_reaches_link_and_a_wider_input_is_our_gap() {
     let gap = unmatched(Needs::NotImplemented);
     let link_error = unmatched(Needs::NotRepresentable);
     for (written, read) in [(4, 2), (2, 4)] {
-        let fs = assemble(&fragment_text(Class::Float, read, PERSPECTIVE));
+        let fs = llvm_assemble_text(&fragment_text(Class::Float, read, PERSPECTIVE));
         let fs = compile_with(&fs, "fs", &p, &fs_inputs).unwrap_or_else(|e| panic!("fs: {e}"));
         assert!(!fs.interface.io.mismatched_component_counts);
         for flag in [Some(1), Some(0), None] {
-            let vs = assemble(&vertex_text(Class::Float, written, flag));
+            let vs = llvm_assemble_text(&vertex_text(Class::Float, written, flag));
             let vs = compile(&vs, "vs", &p).unwrap_or_else(|e| panic!("vs {flag:?}: {e}"));
             let flagged = flag == Some(1);
             assert_eq!(
@@ -249,7 +245,7 @@ fn the_agx_flag_reaches_link_and_a_wider_input_is_our_gap() {
                 (true, false) => assert_eq!(r.err().as_ref(), Some(&gap), "{case}"),
                 (false, _) => assert_eq!(r.err().as_ref(), Some(&link_error), "{case}"),
             }
-            let same = assemble(&vertex_text(Class::Float, read, flag));
+            let same = llvm_assemble_text(&vertex_text(Class::Float, read, flag));
             let same = compile(&same, "vs", &p).unwrap_or_else(|e| panic!("vs: {e}"));
             link(&[&same, &fs], &render, &p)
                 .unwrap_or_else(|e| panic!("float{read} both sides, flag {flag:?}: {e}"));
@@ -280,8 +276,8 @@ fn behind_the_agx_flag_a_narrower_input_links_at_its_output() {
         for (written, read) in [(4, 2), (4, 1), (3, 2)] {
             let case = format!("{c:?} {interpolation}: {written} written, {read} read");
             let (vs, fs) = (
-                assemble(&vertex_text(c, written, Some(1))),
-                assemble(&fragment_text(c, read, interpolation)),
+                llvm_assemble_text(&vertex_text(c, written, Some(1))),
+                llvm_assemble_text(&fragment_text(c, read, interpolation)),
             );
             let vs = compile(&vs, "vs", &p).unwrap_or_else(|e| panic!("{case}: vs: {e}"));
             let fs = compile_with(&fs, "fs", &p, &fs_inputs)
@@ -376,9 +372,9 @@ fn behind_the_agx_flag_a_render_pipeline_widens_its_vertex_output() {
         for (written, read) in [(1, 2), (1, 4), (2, 3), (2, 4), (3, 4)] {
             let case = format!("{c:?} {interpolation}: {written} written, {read} read");
             let (vs, unflagged, fs) = (
-                assemble(&vertex_text(c, written, Some(1))),
-                assemble(&vertex_text(c, written, Some(0))),
-                assemble(&fragment_text(c, read, interpolation)),
+                llvm_assemble_text(&vertex_text(c, written, Some(1))),
+                llvm_assemble_text(&vertex_text(c, written, Some(0))),
+                llvm_assemble_text(&fragment_text(c, read, interpolation)),
             );
             let mut d = RenderPipelineDescriptor::new(function(&vs, "vs"));
             d.fragment = Some(function(&fs, "fs"));

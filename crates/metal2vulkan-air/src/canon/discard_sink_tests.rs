@@ -2,7 +2,8 @@
 //! builder: the measured shapes, and the checks a move must pass.
 
 use super::discard_sink::{expand, placement, Facts, Placement};
-use crate::budget::{Budget, Meter};
+use super::tests::air_call;
+use crate::budget::tests::meter;
 use crate::graph::{Cfg, DomTree, PostDomTree};
 use crate::intrinsics::AirIntrinsic;
 use crate::ir::build::{FunctionBuilder, ModuleBuilder};
@@ -10,24 +11,6 @@ use crate::ir::{
     AddrSpace, Align, BinOp, BlockId, Body, Callee, FastMath, InstId, InstKind, IntPredicate,
     TypeId, Value,
 };
-
-fn meter() -> Meter {
-    Meter::new(&Budget::default())
-}
-
-/// A call of the `air.*` intrinsic `name` of type `ret(params)`.
-fn air_call(
-    f: &mut FunctionBuilder<'_>,
-    name: &str,
-    ret: TypeId,
-    params: &[TypeId],
-    args: &[Value],
-) -> Value {
-    let ty = f.module().fn_ty(ret, params);
-    let decl = f.module().declare(name, ty);
-    let op = AirIntrinsic::parse(name).unwrap_or_else(|| panic!("{name}"));
-    f.push(ret, InstKind::call(Callee::Air { decl, op }, args))
-}
 
 /// The types a body uses.
 struct Types {

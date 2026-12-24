@@ -12,11 +12,9 @@
 //! What the fold draws is the conformance suite's `mirrored-viewports` and
 //! `viewports-past-the-largest-target` and the runtime's device test. No GPU is used.
 
-use std::path::Path;
-
 use crate::budget::Budget;
 use crate::cache::VariantKey;
-use crate::device::{Device, DeviceDescription, DeviceProfile};
+use crate::device::{Device, DeviceProfile};
 use crate::library::{FunctionArtifact, Library};
 use crate::metal;
 use crate::pipeline::artifact::PrecisionNote;
@@ -28,7 +26,7 @@ use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::relocate::relocate;
 use crate::pipeline::stage_io::StageBuiltin;
 use crate::pipeline::sym::PushField;
-use crate::pipeline::testing::{compile_with, engine_dir, llvm_assemble};
+use crate::pipeline::testing::{compile_with, description, engine_dir, llvm_assemble};
 use crate::spirv::testing::check_words_valid;
 
 /// The bitcode of `engine/rfb_viewports.ll`.
@@ -112,11 +110,7 @@ fn a_viewport_folded_render_pipeline_is_made_under_the_identity_domains() {
     let mut key = VariantKey::new();
     key.viewport_fold = true;
     for stem in ["moltenvk-m3", "lavapipe"] {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../metal2vulkan-validation/profiles")
-            .join(format!("{stem}.json"));
-        let text = std::fs::read_to_string(path).expect("profile");
-        let description = DeviceDescription::from_khronos_json(&text, None).expect("description");
+        let description = description(stem).expect("description");
         let device = Device::from_queries(description).expect("device");
         let pipeline = (device.compile_render_variant(&d, &key, &Budget::standard()))
             .unwrap_or_else(|e| panic!("{stem}: {e}"));

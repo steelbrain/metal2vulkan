@@ -47,53 +47,37 @@
 //! counted copy named `OverCause::ViewStorage`; `Buffer::new_texture_in_place` refuses for that
 //! cause, making no texture; a texture of `PixelFormatView` usage that no shader writes stays in
 //! place.
-//!
-//! `llvm-as` assembles the functions; without it the tests skip visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::counters::OverCause;
-    use crate::tests::command::on_device::{each_device, finished, Arena};
+    use crate::tests::command::on_device::{each_device, ran, Arena};
     use crate::tests::draw::on_device::{
-        descriptor as render_descriptor, examples, pass, run, state as render_state, target,
-        vertices, Buffers,
+        descriptor as render_descriptor, examples, kernel_state, pass, put, state as render_state,
+        target, texels_of, vertices, Buffers,
     };
-    use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
+    use crate::tests::import::on_device::HostImport;
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::texture::{kept_features, TextureObject};
     use crate::{
-        Buffer, ColorAttachmentDescriptor, ComputeCommandEncoder, ComputePipelineDescriptor,
-        ComputePipelineState, Device, DispatchType, Error, FunctionDescriptor, Gap, HeapRange,
-        IndexClass, Library, MemoryClass, Metrics, PixelFormat, PrimitiveType, Refusal, Region,
-        RenderCommandEncoder, RenderPipelineDescriptor, Resource, ResourceUsage, RestoreFence,
-        StageSource, StorageElementCase, StorageMode, Texture, TextureBacking, TextureDescriptor,
-        TextureType, TextureUsage,
+        Buffer, ColorAttachmentDescriptor, ComputeCommandEncoder, ComputePipelineState, Device,
+        DispatchType, Error, FunctionDescriptor, Gap, HeapRange, IndexClass, Library, MemoryClass,
+        Metrics, PixelFormat, PrimitiveType, Refusal, Region, RenderCommandEncoder,
+        RenderPipelineDescriptor, Resource, ResourceUsage, RestoreFence, StageSource,
+        StorageElementCase, StorageMode, Texture, TextureBacking, TextureDescriptor, TextureType,
+        TextureUsage,
     };
     use ash::vk;
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble, llvm_assemble_text};
     use std::sync::atomic::Ordering;
 
-    /// The fixture's library, or None where `llvm-as` is missing.
-    fn library() -> Option<Library> {
-        match llvm_assemble(&engine_dir().join("rrp_swizzled_storage.ll")) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("rrp_swizzled_storage.ll: {error:?}"),
-        }
-    }
-
-    /// The kernel `name`'s state.
-    fn state(device: &Device, library: &Library, name: &str) -> ComputePipelineState {
-        let function = library.function(name).expect("the kernel");
-        let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
-            FunctionDescriptor::new(function),
-        ));
-        (device.new_compute_pipeline_state(&descriptor, |samplers| Ok(vec![0; samplers.len()])))
-            .unwrap_or_else(|error| panic!("{name}: {error}"))
+    /// The fixture's library.
+    fn library() -> Library {
+        Library::from_air(&llvm_assemble(
+            &engine_dir().join("rrp_swizzled_storage.ll"),
+        ))
+        .expect("the library")
     }
 
     /// One dispatch of `state` over a 2 by 2 grid with `texture` at slot 0 and `buffer` at slots 0
@@ -119,17 +103,13 @@ pub(crate) mod on_device {
         }
         let dispatched = encoder.dispatch_threadgroups([1, 1, 1], [2, 2, 1]);
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished("storage elements", &command_buffer);
-        assert_eq!(command_buffer.error(), None);
+        ran("storage elements", &command_buffer);
         dispatched
     }
 
     #[test]
     fn every_device_refuses_a_stored_slot_bound_to_a_texture_with_no_storage_element() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(Label::StorageElements, |name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -146,7 +126,7 @@ pub(crate) mod on_device {
             let mut arena = Arena::new(&device);
             let out = arena.buffer();
             for (kernel, written) in [("rrp_sw_write_f", stores), ("rrp_sw_rwread_f", stores)] {
-                let stored = state(&device, &library, kernel);
+                let stored = kernel_state(&device, &library, kernel);
                 match (written, dispatch(&device, &stored, &texture, &out)) {
                     (true, Ok(())) => {}
                     (
@@ -163,7 +143,7 @@ pub(crate) mod on_device {
                     }
                 }
             }
-            let read = state(&device, &library, "rrp_sw_read_f");
+            let read = kernel_state(&device, &library, "rrp_sw_read_f");
             (dispatch(&device, &read, &texture, &out)).unwrap_or_else(|e| panic!("{name}: {e}"));
 
             if device.core().translator.profile().second_planes() {
@@ -192,7 +172,7 @@ pub(crate) mod on_device {
         let _grant = device
             .grant_indices(IndexClass::Texture, 2, 4)
             .expect("four textures");
-        let write = state(device, library, "rrp_sw_write_f");
+        let write = kernel_state(device, library, "rrp_sw_write_f");
         let mut bytes = [83; 192];
         bytes[128..130].copy_from_slice(&[96, 160]);
         let surface = buffer_of(name, device, MemoryClass::Shared, &bytes);
@@ -308,9 +288,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
             (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
         let answered = encode(&mut encoder);
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished("storage elements", &command_buffer);
-        assert_eq!(command_buffer.error(), None);
+        ran("storage elements", &command_buffer);
         answered
     }
 
@@ -332,16 +310,9 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
         unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), contents.as_ptr(), bytes.len()) };
     }
 
-    /// The two kernels above, or None where llvm-as is missing.
-    fn argument_kernels() -> Option<Library> {
-        match llvm_assemble_text(ARGUMENT_KERNELS) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("the argument kernels: {error:?}"),
-        }
+    /// The two kernels above.
+    fn argument_kernels() -> Library {
+        Library::from_air(&llvm_assemble_text(ARGUMENT_KERNELS)).expect("the library")
     }
 
     /// A read takes only the high ten bits. A write through the same argument ID
@@ -349,19 +320,13 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
     /// where the device has no formatless storage element.
     #[test]
     fn every_device_reads_and_writes_padded_planes_by_resource_id() {
-        let Some(library) = argument_kernels() else {
-            return;
-        };
+        let library = argument_kernels();
         each_device(Label::PaddedPhotoStorage, |name, _, device| {
             let _grant = device.grant_indices(IndexClass::Texture, 1, 4).unwrap();
-            let read = state(&device, &library, "argument_read");
-            let write = state(&device, &library, "argument_write");
+            let read = kernel_state(&device, &library, "argument_read");
+            let write = kernel_state(&device, &library, "argument_write");
             let mut arena = Arena::new(&device);
             let (argument, out) = (arena.buffer(), arena.buffer());
-            let region = Region {
-                origin: [0; 3],
-                size: [2, 2, 1],
-            };
             for (i, format) in [PixelFormat::R10UnormX6, PixelFormat::RG10UnormX12]
                 .into_iter()
                 .enumerate()
@@ -378,15 +343,11 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                         .collect()
                 };
                 let words = texels([(393 << 6) | 63, (765 << 6) | 63]);
-                let size = words.len() as u64;
-                let row = size / 2;
                 let view = parent
                     .new_texture_view(format, TextureType::Type2D, 0..1, 0..1, Some(3 + i as u32))
                     .unwrap();
                 for plane in [&parent, &view] {
-                    parent
-                        .replace_region(region, 0, 0, crate::HostBytes::from(&words[..]), row, size)
-                        .unwrap();
+                    put(&parent, 0, 0, &words);
                     place_id(&argument, plane);
                     let run = |state, usage, grid| {
                         encoded(&device, |encoder| {
@@ -418,10 +379,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                         continue;
                     }
                     result.unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
-                    let mut bytes = vec![0; words.len()];
-                    parent
-                        .get_bytes(&mut bytes, row, size, region, 0, 0)
-                        .unwrap();
+                    let bytes = texels_of(&parent, 0, 0, words.len());
                     assert_eq!(bytes, texels([1023 << 6, 512 << 6]), "{name}: {format:?}");
                 }
             }
@@ -430,14 +388,12 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 
     #[test]
     fn every_device_refuses_a_declared_write_of_a_texture_with_no_storage_element() {
-        let Some(library) = argument_kernels() else {
-            return;
-        };
+        let library = argument_kernels();
         each_device(Label::DeclaredStorageElements, |name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 16))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let write = state(&device, &library, "argument_write");
-            let read = state(&device, &library, "argument_read");
+            let write = kernel_state(&device, &library, "argument_write");
+            let read = kernel_state(&device, &library, "argument_read");
             let descriptor = |pixel_format| {
                 let mut d = TextureDescriptor::new(TextureType::Type2D, pixel_format, 2, 2);
                 d.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
@@ -592,23 +548,15 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let answered = encode(&mut encoder);
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         answered
     }
 
     #[test]
     fn every_device_refuses_a_draw_after_a_declared_write_of_a_texture_with_no_storage_element() {
-        let Some(examples) = examples() else {
-            return;
-        };
-        let library = match llvm_assemble_text(ARGUMENT_FRAGMENT) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("the argument fragment: {error:?}"),
-        };
+        let examples = examples();
+        let library =
+            Library::from_air(&llvm_assemble_text(ARGUMENT_FRAGMENT)).expect("the library");
         let mut writing = RenderPipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(examples.function("colored_vertex").expect("the function")),
         ));
@@ -786,9 +734,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     /// device's features store the texture's own format, which the runtime does not use.
     #[test]
     fn every_device_writes_an_srgb_texture_through_its_unorm_view() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(Label::SrgbUnormViews, |name, _, device| {
             type F = vk::FormatFeatureFlags2;
             let flags = vk::ImageCreateFlags::MUTABLE_FORMAT | vk::ImageCreateFlags::EXTENDED_USAGE;
@@ -820,8 +766,8 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
             let unorm = optimal.contains(stored);
             let kept = optimal & kept_features(formats[1], vk::ImageUsageFlags::STORAGE);
             let linear_kept = linear.contains(kept);
-            let write = state(&device, &library, "rrp_sw_rwwrite_f");
-            let read = state(&device, &library, "rrp_sw_read_f");
+            let write = kernel_state(&device, &library, "rrp_sw_rwwrite_f");
+            let read = kernel_state(&device, &library, "rrp_sw_read_f");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut d =
@@ -1044,53 +990,6 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         [("viewed", srgb(VIEWED)), ("written", srgb(written))]
     }
 
-    /// Host memory's import, where the device imports it, and a buffer over it.
-    struct HostImport {
-        buffer: Buffer,
-        import: crate::Block,
-        pointer: std::ptr::NonNull<u8>,
-        mapping: (std::ptr::NonNull<u8>, std::alloc::Layout),
-        released: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    }
-
-    impl HostImport {
-        /// An import of `len` bytes rounded up to the device's alignment; `None` where the
-        /// device imports no host memory.
-        fn new(name: &str, device: &Device, len: u64) -> Option<HostImport> {
-            let &(_, alignment) = device.core().imports.host.as_ref()?;
-            let len = len.next_multiple_of(alignment);
-            let (pointer, mapping) = host_memory(len, alignment);
-            let (release, released) = releasing();
-            // SAFETY: the memory is the test's, allocated until `end` frees it after the
-            // import's release.
-            let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
-                .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
-            let buffer = (device.new_buffer(import.id, 0, len, None))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            Some(HostImport {
-                buffer,
-                import,
-                pointer,
-                mapping,
-                released,
-            })
-        }
-
-        /// Lets the import go, waits for its release, and frees the memory.
-        fn end(self, device: &Device) {
-            let HostImport {
-                buffer,
-                import,
-                mapping,
-                released,
-                ..
-            } = self;
-            drop((buffer, import));
-            wait_until(device, "the release", || released.load(Ordering::SeqCst));
-            free(mapping);
-        }
-    }
-
     /// A memory a texture over a buffer lies in: what it is called, the buffer, and what reads
     /// its bytes.
     type Memory<'a> = (&'a str, &'a Buffer, Box<dyn Fn() -> Vec<u8> + 'a>);
@@ -1109,34 +1008,15 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         /// An import of `len` bytes rounded up to a page; `None`, printed, where the host has no
         /// `/dev/udmabuf`, the device imports no dma-buf, or it takes no type for this one.
         fn new(name: &str, device: &Device, len: u64) -> Option<DmaImport> {
-            use crate::tests::import::on_device::{memfd, udmabuf};
+            use crate::tests::import::on_device::import_memfd;
             let len = len.next_multiple_of(4096);
-            let memfd = memfd(len);
-            let Some(fd) = udmabuf(&memfd, 0, len) else {
-                skipped(name, "no /dev/udmabuf here, so no dma-buf arm");
-                return None;
-            };
-            if device.core().imports.dma_buf.is_none() {
-                skipped(name, "imports no dma-buf");
-                return None;
-            }
-            let (release, released) = releasing();
-            let import = match device.import_dma_buf((fd, len), len, release) {
-                Ok((import, _)) => import,
-                Err(Error::Limit(
-                    crate::Limit::ImportType { .. } | crate::Limit::ImportCoherence { .. },
-                )) => {
-                    skipped(name, "no type taken for the dma-buf");
-                    return None;
-                }
-                Err(error) => panic!("{name}: the dma-buf's import: {error}"),
-            };
+            let (import, file, released) = import_memfd(name, device, &vec![0; len as usize], len)?;
             let buffer = (device.new_buffer(import.id, 0, len, None))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             Some(DmaImport {
                 buffer,
                 import,
-                file: std::fs::File::from(memfd),
+                file,
                 released,
             })
         }
@@ -1151,6 +1031,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
 
         /// Lets the import go and waits for its release.
         fn end(self, device: &Device) {
+            use crate::tests::import::on_device::wait_until;
             let DmaImport {
                 buffer,
                 import,
@@ -1181,11 +1062,9 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     /// image.
     #[test]
     fn every_device_lands_a_write_through_a_view_of_a_texture_over_a_buffer() {
-        let Some(library) = library() else {
-            return;
-        };
+        let library = library();
         each_device(Label::ViewStorage, |name, _, device| {
-            let write = state(&device, &library, "rrp_sw_rwwrite_f");
+            let write = kernel_state(&device, &library, "rrp_sw_rwwrite_f");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 32))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let align = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8UnormSRGB))
@@ -1201,7 +1080,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 // SAFETY: the buffer is alive, Shared and `len` bytes long; its work completed.
                 unsafe { std::slice::from_raw_parts(contents.as_ptr(), len as usize) }.to_vec()
             };
-            let host = HostImport::new(name, &device, len);
+            let host = HostImport::sized(name, &device, len);
             #[cfg(target_os = "linux")]
             let dma = DmaImport::new(name, &device, len);
             let mut memories: Vec<Memory<'_>> =
@@ -1370,7 +1249,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let shared = (device.new_buffer(block.id, 0, len, None))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let host = HostImport::new(name, &device, len);
+            let host = HostImport::sized(name, &device, len);
             let counters = device.counters();
             let still = || (counters.gauges().textures, counters.metrics().over_copies);
             // Each texture asked about stays until every make is refused, so that no texture's

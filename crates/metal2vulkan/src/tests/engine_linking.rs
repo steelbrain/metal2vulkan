@@ -11,13 +11,9 @@
 //! and the linked functions are part of the compile key. The linked kernel validates on every committed
 //! profile and computes Metal's values on the CPU interpreter. No GPU is used.
 
-use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
-
 use crate::air::ir::print::print_inst;
 use crate::air::ir::InstId;
 use crate::budget::{Budget, SPIRV_WORDS};
-use crate::device::{Device, DeviceDescription};
 use crate::error::{DescriptorError, Error, Feature, LowerFamily, RuntimeInput};
 use crate::library::{FunctionConstantValue, FunctionConstantValues, FunctionStage, Library};
 use crate::lower::select::LowerInputs;
@@ -25,8 +21,8 @@ use crate::metal::DataType;
 use crate::pipeline::compile::{compile_bitcode_linked, EntryRef, LinkedSource};
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SamplerRef, Stage};
 use crate::pipeline::testing::{
-    engine_dir, link_and_validate, llvm_assemble, meter, profile, specialized_entry,
-    typed_module_linked,
+    device, engine_dir, engine_fixture, link_and_validate, llvm_assemble_text, meter, profile,
+    specialized_entry, typed_module_linked,
 };
 use crate::pipeline::{
     ComputePipelineDescriptor, FunctionDescriptor, LinkedFunction, LinkedFunctions, StageSource,
@@ -39,44 +35,15 @@ const CALLER: &str = "linked_visible_caller";
 const SAMPLING: &str = "linked_visible_sampling";
 const FUNCTIONS: &str = "linked_visible_functions";
 
-fn assemble_ll(ll: &Path) -> Vec<u8> {
-    llvm_assemble(ll)
-}
-
-/// The fixture `stem` assembled.
-fn fixture(stem: &str) -> Vec<u8> {
-    assemble_ll(&engine_dir().join(format!("{stem}.ll")))
-}
-
 /// The fixture `stem` with `edit` applied to its text, assembled.
-fn edited(stem: &str, edit: impl FnOnce(String) -> String) -> Option<Vec<u8>> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
+fn edited(stem: &str, edit: impl FnOnce(String) -> String) -> Vec<u8> {
     let text = std::fs::read_to_string(engine_dir().join(format!("{stem}.ll"))).expect("read");
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-linking-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join("m.ll");
-    std::fs::write(&ll, edit(text)).expect("write");
-    let r = assemble_ll(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    r
+    llvm_assemble_text(&edit(text))
 }
 
 /// Both fixtures assembled.
 fn fixtures() -> (Vec<u8>, Vec<u8>) {
-    (fixture(CALLER), fixture(FUNCTIONS))
-}
-
-fn device(stem: &str) -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc).expect("device")
+    (engine_fixture(CALLER), engine_fixture(FUNCTIONS))
 }
 
 fn needs(symbol: &str) -> Error {
@@ -294,7 +261,7 @@ fn in_list<'a>(
 fn a_reference_resolves_to_no_binary_function() {
     use crate::pipeline::LinkedList::{BinaryFunctions, Functions, PrivateFunctions};
     let (caller, functions) = fixtures();
-    let other = fixture("linked_other_functions");
+    let other = engine_fixture("linked_other_functions");
     let none = FunctionConstantValues::defaults();
     let blend = in_list("linked_blend", &functions, &none, Functions);
     let offset = in_list("linked_offset", &caller, &none, PrivateFunctions);
@@ -436,14 +403,12 @@ fn linked_functions_are_part_of_the_key() {
 #[test]
 fn a_linked_function_of_another_signature_links_by_position() {
     let (caller, functions) = fixtures();
-    let Some(renamed) = edited(FUNCTIONS, |text| {
+    let renamed = edited(FUNCTIONS, |text| {
         text.replace("@linked_scale", "@linked_int")
             .replace("!\"linked_scale\"", "!\"linked_int\"")
             .replace("@linked_blend", "@linked_scale")
             .replace("!\"linked_blend\"", "!\"linked_scale\"")
-    }) else {
-        return;
-    };
+    });
     let none = FunctionConstantValues::defaults();
     let linked = [
         LinkedSource::new("linked_scale", &renamed, &none),
@@ -538,8 +503,8 @@ fn a_linked_module_that_does_not_decode_is_refused_only_at_its_calls() {
 /// Here `linked_blend`'s result feeds an observed uniformity test, refused as `Lowering(Simd)` at the `air.is_uniform` call.
 #[test]
 fn a_linked_refusal_locates_an_instruction_of_the_specialized_entry() {
-    let caller = fixture(CALLER);
-    let Some(functions) = edited(FUNCTIONS, |text| {
+    let caller = engine_fixture(CALLER);
+    let functions = edited(FUNCTIONS, |text| {
         let blend = "  %4 = fadd fast float %3, 1.000000e+00\n  ret float %4\n}\n";
         assert_eq!(
             text.matches(blend).count(),
@@ -553,9 +518,7 @@ fn a_linked_refusal_locates_an_instruction_of_the_specialized_entry() {
              %r = select i1 %u, float %4, float 0.000000e+00\n  ret float %r\n}\n\n\
              declare i1 @air.is_uniform.i32(i32)\n",
         )
-    }) else {
-        return;
-    };
+    });
     let none = FunctionConstantValues::defaults();
     let linked = complete(&caller, &functions, &none);
     let refusal = match compile_linked(&caller, &linked, "moltenvk-m3") {

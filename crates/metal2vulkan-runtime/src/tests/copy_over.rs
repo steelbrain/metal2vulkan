@@ -2,13 +2,6 @@
 //! device of the cfg's kind, RGBA8Unorm render targets over a buffer whose rows lie one alignment
 //! past the device's own pitch, which no linear image takes.
 //!
-//! - Over a Shared buffer, once a submission: each command buffer that uses the texture, alone in
-//!   its submission, copies it in once, the host's writes between them reaching the image; a use
-//!   after a fill of the buffer takes the filled bytes, in the fill's command buffer or the next
-//!   one's; a blit's write to the texture is in the buffer for the host once the command buffer
-//!   completes, a blit of the whole texture taking no copy in first. A blit between two parts of
-//!   one texture takes its copy in, one of the whole texture onto itself copies nothing, and one
-//!   between two textures over the same bytes takes the first's texels.
 //! - Such textures' images are counted as each is made and, as each goes, by the copies it took:
 //!   three over one Shared buffer, copied 0, 5 and 11 times, fall one in each of the three counts.
 //! - Over a Managed buffer's device copy, where the device keeps one (and, on a device that keeps
@@ -31,26 +24,11 @@
 //!   events let another queue's command buffer read the buffer, which sees the write, or fill it,
 //!   whose bytes stand. A command buffer that clears such a texture and then lets another queue's
 //!   fill the buffer reads the filled bytes in it.
-//! - Beside such a texture B over a Managed buffer's device copy, a texture A in place over the same
-//!   bytes, at the device's own pitch, is a writer and a reader of the device copy: B takes one copy
-//!   in after a blit, a kernel or a pass wrote A, and its copy back goes ahead of a blit, a draw or a
-//!   pass that reads A.
 //! - Such a texture and its Managed buffer reached through an argument buffer and declared with
 //!   `use_resource`: a kernel's and a draw's write of the texture is in the buffer at its next
 //!   synchronize, a kernel's write of the buffer in the texture at its next use, a kernel that
 //!   reads the buffer sees the texels a command before it in the command buffer wrote, and of the
 //!   two declared written, the one the kernel cannot write marks nothing.
-//! - A blit into a Managed buffer whose heap check ends the segment before it, that segment in a
-//!   submission of its own: the texture over the device copy owes its copy in for the blit, and the
-//!   next command buffer reads the blit's bytes in it.
-//! - The images a Managed buffer keeps for its released textures stay bounded: 200 textures over
-//!   ranges no two of which meet, each written and released with no reader of the device copy,
-//!   every second one released while its write waits unsubmitted behind an event wait, leave the
-//!   device's live textures the same at rounds 100 and 200; a texture released while its write
-//!   waits so is released only once the write was submitted, and the next submission, reading
-//!   nothing of the buffer, takes its copy back and keeps none; a texture written only by a
-//!   command buffer dropped uncommitted owes nothing, and its release frees its image while the
-//!   buffer lives.
 //! - A kernel that declares a Managed buffer read-write and never touches it owes the texture over
 //!   its device copy no copy: the compiled interface's uses decide, not the declaration.
 //! - Over a Shared buffer, what a draw or a dispatch reaches decides, read at the command, the
@@ -69,19 +47,16 @@
 //!   - 512 such textures, bound once and unbound in the command buffer before its draws, cost the
 //!     draws and dispatches that bind none of them nothing: user-space instructions a draw and a
 //!     dispatch within a tenth of those of a command buffer that keeps none, the textures alive in
-//!     both, measured in an optimised build where the kernel offers the counter (Linux);
-//!   - a draw and a dispatch that each write two buffers, bind no texture and meet no texture
-//!     over a buffer cost, while one such texture lives over a block of its own, at most 346
-//!     user-space instructions more than while none lives, the same draw and dispatch in both,
-//!     measured the same way on a device opened without the validation layer.
+//!     both, measured in an optimised build where the kernel offers the counter (Linux).
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, finished, on_each_device, Arena,
+        each_device, each_device_in_both_forms, finished, on_each_device, ran, within, Arena,
     };
     use crate::tests::compute::on_device::{add, step, step_reading_unbound, words, WORDS};
     use crate::tests::draw::on_device as draw;
+    use crate::tests::draw::on_device::{bytes_of, write};
     use crate::tests::labels::Label;
     use crate::tests::skips::{other_form, skipped};
     use crate::tests::storage_element::on_device::{place_id, ARGUMENT_FRAGMENT};
@@ -126,24 +101,6 @@ pub(crate) mod on_device {
         let align = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
             .expect("an alignment");
         ROW.next_multiple_of(align) + align
-    }
-
-    /// The buffer's consumer bytes.
-    fn held(buffer: &Buffer) -> Vec<u8> {
-        let contents = buffer.contents().expect("host bytes");
-        // SAFETY: the buffer's bytes, which no command writes while the test reads them.
-        unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
-    }
-
-    /// Writes `bytes` over the buffer's consumer bytes.
-    fn write(buffer: &Buffer, bytes: &[u8]) {
-        let contents = buffer.contents().expect("host bytes");
-        // SAFETY: the buffer holds `bytes.len()` bytes, and no command reads them meanwhile.
-        unsafe {
-            contents
-                .as_ptr()
-                .copy_from_nonoverlapping(bytes.as_ptr(), bytes.len())
-        };
     }
 
     /// The texture's rows as they lie in `bytes`, `pitch` apart from `offset`, packed.
@@ -194,9 +151,7 @@ pub(crate) mod on_device {
     fn run(name: &str, queue: &CommandQueue, record: impl FnOnce(&CommandBuffer)) {
         let command_buffer = queue.command_buffer().expect("a command buffer");
         record(&command_buffer);
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
     }
 
     /// A blit of `from` into `to`, whole.
@@ -214,14 +169,6 @@ pub(crate) mod on_device {
     /// Of [`copies`], those the commits' copy-ins made (`Metrics::over_copies_captured`).
     fn captured(device: &Device) -> u64 {
         device.counters().metrics().over_copies_captured
-    }
-
-    fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(120);
-        while !done() {
-            assert!(Instant::now() < deadline, "timed out waiting for {what}");
-            thread::sleep(Duration::from_millis(1));
-        }
     }
 
     #[test]
@@ -335,7 +282,7 @@ pub(crate) mod on_device {
             assert_eq!(copies(&device) - before, 1, "{name}: back alone");
             lay(&mut now, &texels(0x5A), 0, pitch);
             assert!(
-                held(&buffer) == now,
+                bytes_of(&buffer) == now,
                 "{name}: the texture's write in the buffer"
             );
             drop((texture, scratch, source, buffer, queue));
@@ -388,9 +335,12 @@ pub(crate) mod on_device {
                 let at = (row * pitch) as usize;
                 now.copy_within(at..at + ROW as usize / 2, at + ROW as usize / 2);
             }
-            assert!(held(&buffer) == now, "{name}: the left half on the right");
+            assert!(
+                bytes_of(&buffer) == now,
+                "{name}: the left half on the right"
+            );
             let itself = counted(&|cb| blit(cb, &first, &first));
-            assert!(held(&buffer) == now, "{name}: the texture onto itself");
+            assert!(bytes_of(&buffer) == now, "{name}: the texture onto itself");
             let source = plain(name, &device, &texels(0x2D));
             let scratch = plain(name, &device, &texels(0));
             let chained = counted(&|cb| {
@@ -403,7 +353,7 @@ pub(crate) mod on_device {
                  {itself}, through two textures over the same bytes {chained}"
             );
             lay(&mut now, &texels(0x2D), 0, pitch);
-            assert!(held(&buffer) == now, "{name}: the texels in the buffer");
+            assert!(bytes_of(&buffer) == now, "{name}: the texels in the buffer");
             assert!(
                 image(name, &scratch) == texels(0x2D),
                 "{name}: the second's texels"
@@ -760,7 +710,7 @@ pub(crate) mod on_device {
                 "{name}: back before the synchronize"
             );
             lay(&mut side, &texels(0x33), 0, pitch);
-            assert!(held(&buffer) == side, "{name}: synchronized");
+            assert!(bytes_of(&buffer) == side, "{name}: synchronized");
 
             // Two textures over one range: the second, read after the first is written, sees it.
             let second = over(&buffer);
@@ -791,7 +741,7 @@ pub(crate) mod on_device {
                 "{name}: held"
             );
             drop(gone);
-            wait_until("the held image freed", || {
+            within("the held image freed", || {
                 device.counters().gauges().textures < textures
             });
             assert_eq!(copies(&device), before, "{name}: nothing copied back");
@@ -804,7 +754,7 @@ pub(crate) mod on_device {
             let before = copies(&device);
             read(name, &kept);
             assert_eq!(copies(&device) - before, 1, "{name}: back before the read");
-            let words = held(&out);
+            let words = bytes_of(&out);
             assert!(
                 words[..ROW as usize] == texels(0x21)[..ROW as usize],
                 "{name}: the kernel reads the texels"
@@ -1101,7 +1051,7 @@ entry:
                     ok(encoder.synchronize_resource(Resource::Buffer(&m)));
                     encoder.end_encoding();
                 });
-                rows(&held(&m), 0, pitch)
+                rows(&bytes_of(&m), 0, pitch)
             };
             // One dispatch of `state` over `grid` with `argument` at buffer 0, `out` at buffer 1 and
             // `declared` declared.
@@ -1175,7 +1125,7 @@ entry:
             });
             check(
                 "a blit's write of T, read in M by a kernel after it",
-                held(&out) == texels(0x6B)[..ROW as usize],
+                bytes_of(&out) == texels(0x6B)[..ROW as usize],
             );
 
             run(name, &queue, |cb| {
@@ -1303,7 +1253,7 @@ entry:
                 (encoder.copy_from_buffer_to_buffer(&managed, 0, &read, 0, LEN)).expect("a copy");
                 encoder.end_encoding();
             });
-            let (now, buffer) = (image(name, &scratch), rows(&held(&read), 0, pitch));
+            let (now, buffer) = (image(name, &scratch), rows(&bytes_of(&read), 0, pitch));
             let changed = buffer != [0x11; TEXELS];
             println!(
                 "over managed split: {name}: {took} submissions, the buffer's bytes changed \
@@ -1416,7 +1366,7 @@ entry:
                 at[1]
             );
             // The last one's copy back goes with a submission that reads nothing of the buffer.
-            wait_until("the last texture kept for its copy back", || kept() == 1);
+            within("the last texture kept for its copy back", || kept() == 1);
             let before = copies(&device);
             run(name, &queue, |cb| blit(cb, &written, &scratch));
             assert_eq!(copies(&device) - before, 1, "{name}: the last copy back");
@@ -1492,7 +1442,7 @@ entry:
             (held.encode_wait_for_event(event.as_event(), 1)).expect("a wait");
             blit(&held, &written, &texture);
             held.commit().expect("a commit");
-            wait_until("the blit's segment held unsubmitted", || {
+            within("the blit's segment held unsubmitted", || {
                 gauges().unsubmitted_command_buffers == 1
             });
             drop(texture);
@@ -1507,7 +1457,7 @@ entry:
             finished(name, &held);
             assert_eq!(held.error(), None, "{name}");
             drop(held);
-            wait_until("the texture released for its copy back", || kept() == 1);
+            within("the texture released for its copy back", || kept() == 1);
             for _ in 0..2 {
                 run(name, &other, |cb| blit(cb, &from, &to));
             }
@@ -1835,7 +1785,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                         "{what}: one synchronize"
                     );
                     lay(&mut want, &expected, 0, pitch);
-                    let held = held(&buffer);
+                    let held = bytes_of(&buffer);
                     assert!(
                         rows(&held, 0, pitch) == expected,
                         "{what}: the texels in the consumer's bytes"
@@ -1898,7 +1848,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 encoder.end_encoding();
             });
             let ran: Vec<u8> = (0..WORDS as u32).flat_map(u32::to_le_bytes).collect();
-            assert!(held(&out)[..WORDS * 4] == ran, "{name}: the kernel ran");
+            assert!(bytes_of(&out)[..WORDS * 4] == ran, "{name}: the kernel ran");
             used("a use after the kernel that leaves the buffer", 0);
             drop((texture, scratch, buffer, out, arena, state, queue));
             (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1966,11 +1916,11 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                     1,
                     "{name}: {what}: the barrier after the three fills"
                 );
-                assert!(held(filled) == want, "{name}: {what}: the bytes filled");
+                assert!(bytes_of(filled) == want, "{name}: {what}: the bytes filled");
             }
             // The same three fills with other values, then a use of the texture, in one command
             // buffer.
-            let mut want = held(&buffer);
+            let mut want = bytes_of(&buffer);
             let before = copies(&device);
             run(name, &queue, |cb| {
                 let mut encoder = cb.blit_command_encoder().expect("an encoder");
@@ -2166,7 +2116,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
             draw::run(name, &command_buffer);
             let back = copies(&device) - before - 1;
             assert!(back >= 1, "{name}: no copy back after the declared write");
-            let bytes = held(&buffer);
+            let bytes = bytes_of(&buffer);
             let mut want = vec![0x11; ROW as usize];
             want[..4].copy_from_slice(&[255, 0, 255, 255]);
             assert_eq!(
@@ -2231,9 +2181,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                     1,
                     "{name}: round {round}: in at the use after the draw"
                 );
-                command_buffer.commit().expect("a commit");
-                finished(name, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}: round {round}");
+                ran(&format!("{name}: round {round}"), &command_buffer);
                 for vid in 0..3u32 {
                     let slot = vid as usize * 16;
                     let stored: Vec<u8> = [vid, 0, 0, 0]
@@ -2243,7 +2191,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                     now[slot..slot + 16].copy_from_slice(&stored);
                 }
                 assert!(
-                    held(&buffer) == now,
+                    bytes_of(&buffer) == now,
                     "{name}: round {round}: the draw's stores in the buffer"
                 );
                 assert!(
@@ -2337,7 +2285,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
             draw::run(name, &command_buffer);
             lay(&mut now, &texels(0x22), 0, pitch);
             assert!(
-                held(&buffer) == now,
+                bytes_of(&buffer) == now,
                 "{name}: the second blit's texels in the buffer"
             );
             drop((texture, buffer, sources, positions, colors, buffers, color));

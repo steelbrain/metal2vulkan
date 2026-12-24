@@ -5,34 +5,28 @@
 //!   (the float read-modify-writes are compare-and-swap loops).
 //! - The committed `kernel_atomic_xor_and_subtract` fixture (device and threadgroup atomics, an
 //!   `f32` subtract) computes its documented result.
-//! - A threadgroup compare-exchange writes the old value back through its `expected` pointer and
-//!   exactly one invocation wins; threadgroup loads and stores are atomic.
 //! - An out-of-bounds atomic is contained (no trap, result 0, memory untouched), through a view
 //!   and through a device address (the sink).
-//! - LLVM `i8`/`i16` atomics on fields sharing buffer or threadgroup words are exact under
-//!   contention, and contained out of bounds.
 //! - 64-bit atomics refuse by the profile's int64-atomic features (the matrix per profile).
 //! - LLVM `fence` instructions: a system fence is `OpMemoryBarrier`, a single-thread one nothing.
 //! - Coherent accesses take the Vulkan memory model where the profile has it with its device
 //!   scope, and `GLSL450` with `Coherent` storage buffers elsewhere, exact either way.
-//! - A coherent access beside a storage image orders the image's texels: `NonPrivateTexel` under the
-//!   Vulkan model, `Coherent` storage images under `GLSL450`.
 
 use std::collections::BTreeMap;
 
 use crate::budget::SPIRV_WORDS;
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
-use crate::device::{Device, DeviceDescription};
 use crate::error::{Capability, Error, Feature, LowerFamily, Unsupported};
 use crate::library::FunctionConstantValues;
 use crate::lower::select::{LowerInputs, Plan};
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
+use crate::pipeline::sym::{PushField, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, fixtures_dir, link_and_validate, llvm_assemble, llvm_assemble_text, meter, profile,
-    typed_module, typed_module_with,
+    buffer_slot, check_l3, compile, fixtures_dir, le_bytes, le_words, link_and_validate,
+    llvm_assemble, llvm_assemble_text, meter, profile, profile_without, typed_module,
+    typed_module_with, DATALAYOUT,
 };
 use crate::spirv::interp::{run, Buffer, Config, InterpError, Order, Resources};
 use crate::spirv::ir::TypedModule;
@@ -45,60 +39,11 @@ const PROFILES: [&str; 4] = [
     "nvidia-pascal-linux",
 ];
 
-const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
-
-fn p(stem: &str) -> DeviceProfile {
-    profile(stem).expect("profile")
-}
-
-/// Committed profile `stem` without `features`.
-fn without(stem: &str, features: &[VkFeature]) -> DeviceProfile {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    for f in features {
-        desc.features.remove(f);
-    }
-    Device::from_queries(desc)
-        .expect("device")
-        .profile()
-        .clone()
-}
-
 fn assemble(body: &str) -> Vec<u8> {
     let text = format!(
         "target datalayout = \"{DATALAYOUT}\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n{body}"
     );
     llvm_assemble_text(&text)
-}
-
-/// Compile entry `entry` of `bc` for `prof` and pass L3.
-fn l3(bc: &[u8], entry: &str, prof: &DeviceProfile, what: &str) {
-    let a = compile(bc, entry, prof).unwrap_or_else(|e| panic!("{what}: compile: {e}"));
-    link_and_validate(&a, prof).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
-}
-
-fn buffer_slot(index: u32) -> ResourceSlot {
-    ResourceSlot {
-        stage: Stage::Kernel,
-        kind: ResourceKind::Buffer,
-        index,
-    }
-}
-
-fn to_bytes(words: &[u32]) -> Vec<u8> {
-    words.iter().flat_map(|w| w.to_le_bytes()).collect()
-}
-
-fn words(bytes: &[u8]) -> Vec<u32> {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
 }
 
 /// Resources of a kernel with `threads` threads and buffers `[[buffer(i)]]` holding `init[i]`,
@@ -119,7 +64,7 @@ fn resources(plan: &Plan, init: &[Vec<u32>], threads: u32) -> Resources {
         .map(|(i, w)| Buffer {
             slot: Some(buffer_slot(i as u32)),
             address: None,
-            bytes: to_bytes(w),
+            bytes: le_bytes(w),
         })
         .collect();
     Resources {
@@ -141,7 +86,7 @@ fn run_orders(m: &TypedModule, res: &Resources) -> Result<Vec<Vec<Vec<u32>>>, In
             ..Config::default()
         };
         let out = run(m, &cfg, res.clone())?;
-        outs.push(out.buffers.iter().map(|b| words(b)).collect());
+        outs.push(out.buffers.iter().map(|b| le_words(b)).collect());
     }
     Ok(outs)
 }
@@ -250,8 +195,8 @@ fn buffer_atomics_are_exact_under_contention() {
     let bc = assemble(COUNTERS);
     const N: u32 = 64;
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "counters", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "counters", &prof, stem);
         let (plan, m) = typed_module(&bc, "counters", &prof).expect("module");
         assert_eq!(uses(&plan, "access.atomic.buffer.float_cas"), 4, "{stem}");
         // Eight integer operations and the float exchange.
@@ -313,8 +258,8 @@ fn the_atomic_xor_and_subtract_fixture_is_exact() {
     let entry = "kernel_atomic_xor_and_subtract";
     let sum: u32 = (1..=N).sum();
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, entry, &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, entry, &prof, stem);
         let (plan, m) = typed_module(&bc, entry, &prof).expect("module");
         let res = resources(&plan, &[vec![0; 2], vec![0; 1], vec![f(10.0)]], N);
         for out in run_orders(&m, &res).expect("run") {
@@ -379,8 +324,8 @@ fn a_threadgroup_compare_exchange_writes_back_its_expected_value() {
     let bc = assemble(TG_CMPXCHG);
     const N: usize = 64;
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "tg_cmpxchg", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "tg_cmpxchg", &prof, stem);
         let (plan, m) = typed_module(&bc, "tg_cmpxchg", &prof).expect("module");
         assert_eq!(
             uses(&plan, "access.atomic.threadgroup.cmpxchg"),
@@ -437,8 +382,8 @@ fn lowers(plan: &Plan, base: &str) -> bool {
 fn an_out_of_bounds_buffer_atomic_is_contained() {
     let bc = assemble(OOB);
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "oob", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "oob", &prof, stem);
         let (plan, m) = typed_module(&bc, "oob", &prof).expect("module");
         assert!(lowers(&plan, "access.atomic.buffer.rmw"), "{stem}");
         let res = resources(&plan, &[vec![0; 8]], 4);
@@ -482,7 +427,7 @@ fn int64_atomics_refuse_by_the_profiles_features() {
     for (space, shared) in [("global", false), ("local", true)] {
         let bc = assemble(&int64_kernel(space));
         for stem in PROFILES {
-            let prof = p(stem);
+            let prof = profile(stem).expect("profile");
             let leaf = &prof.fields().leaf;
             let (have, feature) = if shared {
                 (
@@ -496,7 +441,7 @@ fn int64_atomics_refuse_by_the_profiles_features() {
                 )
             };
             if have && !shared {
-                l3(&bc, "wide", &prof, stem);
+                check_l3(&bc, "wide", &prof, stem);
                 continue;
             }
             let e = compile(&bc, "wide", &prof).expect_err("refused");
@@ -561,8 +506,8 @@ fn int64_buffer_atomics_are_exact_through_device_addresses() {
         "amd-780m-radv",
         "intel-arl-anv",
     ] {
-        let prof = p(stem);
-        l3(&bc, "wide64", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "wide64", &prof, stem);
         let (plan, m) = typed_module(&bc, "wide64", &prof).expect("module");
         let cas = plan
             .census()
@@ -633,8 +578,8 @@ fn result_less_ulong_min_max_atomics_are_exact() {
         "amd-780m-radv",
         "intel-arl-anv",
     ] {
-        let prof = p(stem);
-        l3(&bc, "ulong_min_max", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "ulong_min_max", &prof, stem);
         let (plan, m) = typed_module(&bc, "ulong_min_max", &prof).expect("module");
         // Word 1 starts at the largest value, so every invocation's minimum competes.
         let mut init = vec![0u32; 4];
@@ -704,9 +649,9 @@ fn a_device_address_access_is_named_apart_from_a_descriptor_access() {
         }
     };
     let stem = "amd-780m-hawkpoint-radv";
-    let prof = p(stem);
+    let prof = profile(stem).expect("profile");
     assert!(prof.binds_kernel_buffers(), "{stem}");
-    l3(&bc, entry, &prof, stem);
+    check_l3(&bc, entry, &prof, stem);
     let (plan, found) = names(&prof);
     let forms = plan
         .families
@@ -803,8 +748,8 @@ declare void @llvm.memset.p1.i64(ptr addrspace(1), i8, i64, i1)
 fn a_memory_intrinsic_names_each_side_by_what_it_reaches() {
     let bc = assemble(ADDRESSED_COPIES);
     let entry = "addressed_copies";
-    let (what, prof) = ("lavapipe", p("lavapipe"));
-    l3(&bc, entry, &prof, what);
+    let (what, prof) = ("lavapipe", profile("lavapipe").expect("profile"));
+    check_l3(&bc, entry, &prof, what);
     let (plan, _) = typed_module(&bc, entry, &prof).expect("module");
     let intrinsics = plan
         .census()
@@ -893,8 +838,8 @@ fn llvm_atomics_are_exact_under_contention() {
     let bc = assemble(LLVM_RMW);
     const N: u32 = 64;
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "llvm_rmw", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "llvm_rmw", &prof, stem);
         let (plan, m) = typed_module(&bc, "llvm_rmw", &prof).expect("module");
         assert_eq!(uses(&plan, "access.atomic.buffer.float_cas"), 4, "{stem}");
         assert_eq!(uses(&plan, "access.atomic.buffer.cas"), 3, "{stem}");
@@ -988,8 +933,8 @@ fn llvm_threadgroup_atomics_are_exact() {
     let bc = assemble(LLVM_TG);
     const N: u32 = 64;
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "llvm_tg", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "llvm_tg", &prof, stem);
         let (plan, m) = typed_module(&bc, "llvm_tg", &prof).expect("module");
         assert_eq!(
             uses(&plan, "access.atomic.threadgroup.cmpxchg"),
@@ -1096,8 +1041,8 @@ fn narrow_atomics_are_exact_under_contention() {
     let bc = assemble(NARROW);
     const N: u32 = 64;
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "narrow", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "narrow", &prof, stem);
         let (plan, m) = typed_module(&bc, "narrow", &prof).expect("module");
         // or, xor, and, load.
         assert_eq!(uses(&plan, "access.atomic.buffer.narrow"), 4, "{stem}");
@@ -1198,8 +1143,8 @@ fn narrow_threadgroup_atomics_are_exact() {
     let bc = assemble(NARROW_TG);
     const N: u32 = 64;
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "narrow_tg", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "narrow_tg", &prof, stem);
         let (plan, m) = typed_module(&bc, "narrow_tg", &prof).expect("module");
         assert_eq!(
             uses(&plan, "access.atomic.threadgroup.narrow_cas"),
@@ -1255,8 +1200,8 @@ entry:
 fn an_out_of_bounds_narrow_atomic_is_contained() {
     let bc = assemble(NARROW_OOB);
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "narrow_oob", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "narrow_oob", &prof, stem);
         let (plan, m) = typed_module(&bc, "narrow_oob", &prof).expect("module");
         assert!(lowers(&plan, "access.atomic.buffer.narrow_cas"), "{stem}");
         let res = resources(&plan, &[vec![0; 12]], 4);
@@ -1339,7 +1284,7 @@ fn coherent_accesses_select_the_vulkan_memory_model() {
             assert!(!coherent.vulkan, "{stem}: the memory model");
             assert!(coherent.buffer >= 4, "{stem}: {coherent:?}");
         }
-        l3(&bc, "coherent", &prof, stem);
+        check_l3(&bc, "coherent", &prof, stem);
         let (plan, m) = typed_module(&bc, "coherent", &prof).expect("module");
         assert_eq!(
             plan.families.memory_model.coherent_resources, !vulkan,
@@ -1408,12 +1353,14 @@ fn coherence_profiles() -> Vec<(String, DeviceProfile)> {
         VkFeature::VulkanMemoryModel,
         VkFeature::VulkanMemoryModelDeviceScope,
     ];
-    let mut profiles: Vec<(String, DeviceProfile)> =
-        PROFILES.iter().map(|&s| (s.to_string(), p(s))).collect();
+    let mut profiles: Vec<(String, DeviceProfile)> = PROFILES
+        .iter()
+        .map(|&s| (s.to_string(), profile(s).expect("profile")))
+        .collect();
     for stem in ["amd-780m-hawkpoint-radv", "lavapipe"] {
         profiles.push((
             format!("{stem} without the memory model"),
-            without(stem, &model),
+            profile_without(stem, &model).expect("profile"),
         ));
     }
     profiles
@@ -1751,8 +1698,8 @@ fn a_relaxed_load_acquires_where_its_loops_exit_depends_on_it() {
     use crate::spirv::ir::{Inst, MemoryOrder, Scope};
     let bc = assemble(SPINS);
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "spins", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "spins", &prof, stem);
         let (plan, m) = typed_module(&bc, "spins", &prof).expect("module");
         assert_eq!(uses(&plan, "access.atomic.buffer.spin_load"), 3, "{stem}");
         assert_eq!(uses(&plan, "access.atomic.buffer.load"), 3, "{stem}");

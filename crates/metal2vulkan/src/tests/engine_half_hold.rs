@@ -29,7 +29,9 @@ use crate::lower::select::{select, LowerInputs};
 use crate::lower::simd::WidestPin;
 use crate::memory::plan::analyze_memory;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text, meter, profile};
+use crate::pipeline::testing::{
+    compile, description, link_and_validate, llvm_assemble_text, meter, profile,
+};
 use crate::pipeline::PrecisionNote;
 use crate::spirv::builder::QuantizeForm;
 use crate::spirv::interp::{run, Buffer, Config, Resources};
@@ -183,14 +185,9 @@ const RESULT: f32 = 33.25;
 const DIVIDE_INPUTS: [f32; 4] = [2.0, 0.25, 32768.0, 1.0 / 65536.0];
 const QUOTIENTS: [f32; 5] = [8.0, 2.828_125, 1.0 / 16384.0, 4096.0, 1_073_741_824.0];
 
-/// The bitcode of module `src`.
-fn bitcode_of(src: &str) -> Vec<u8> {
-    llvm_assemble_text(src)
-}
-
 /// The kernel's bitcode.
 fn bitcode() -> Vec<u8> {
-    bitcode_of(KERNEL)
+    llvm_assemble_text(KERNEL)
 }
 
 /// The kernel's module for `p`, and its push range's end.
@@ -418,7 +415,7 @@ fn half_values_are_held_at_16_bits_under_the_float_controls() {
 /// Lavapipe's profile without 16-bit `RoundingModeRTE`: `shaderFloat16`, but a `half` conversion's
 /// rounding the device's (`QuantizeForm::Converted`).
 fn converted_lavapipe() -> DeviceProfile {
-    let mut desc = crate::pipeline::testing::description("lavapipe").expect("profile");
+    let mut desc = description("lavapipe").expect("profile");
     desc.float_controls.f16.rounding_rte = false;
     crate::device::Device::from_queries(desc)
         .expect("device")
@@ -435,7 +432,7 @@ fn converted_lavapipe() -> DeviceProfile {
 /// 16-bit `RoundingModeRTE`. Each answers the exact results on the interpreter.
 #[test]
 fn half_division_and_sqrt_are_16_bit_with_16_bit_floats() {
-    let bc = bitcode_of(DIVIDE);
+    let bc = llvm_assemble_text(DIVIDE);
     for stem in ["intel-irisxe-rplp-anv", "amd-780m-radv", "lavapipe"] {
         let p = profile(stem).expect("profile");
         assert_eq!(quantize_form(&p), QuantizeForm::Controlled, "{stem}");

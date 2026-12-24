@@ -20,16 +20,15 @@
 //!
 //! Then, under the validation layer, `b` in a host-memory import: once the wide command buffer
 //! completed, a narrow one binds the set, the import is let go and freed (its release runs), and
-//! only then is the narrow one committed. The layer reports nothing, as the narrow write nulled
-//! the import's binding before its bind. A device that imports no host memory is skipped,
-//! visibly. `llvm-as` assembles the kernels; without it the tests skip visibly.
+//! only then is the narrow one committed. The layer reports nothing, as the narrow write nulled the
+//! import's binding before its bind. A device that imports no host memory is skipped, visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::bound::Call;
-    use crate::tests::command::on_device::{each_device_with, finished, within};
+    use crate::tests::command::on_device::{each_device_with, ran};
     use crate::tests::compute::on_device::{storage_range_raised, storage_views_alone};
-    use crate::tests::import::on_device::{free, host_memory, releasing};
+    use crate::tests::import::on_device::HostImport;
     use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::tests::skips::skipped;
@@ -38,9 +37,8 @@ mod on_device {
         Device, DispatchType, FunctionDescriptor, Library, MemoryClass, StageSource,
     };
     use ash::vk;
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
     use std::collections::HashMap;
-    use std::sync::atomic::Ordering;
 
     const KERNELS: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
 target triple = "air64_v28-apple-macosx26.0.0"
@@ -81,16 +79,9 @@ entry:
     /// The word `reuse_narrow` writes: 19088743.
     const NARROW: u32 = 0x0123_4567;
 
-    /// The assembled [`KERNELS`], or None where `llvm-as` is missing.
-    fn kernels() -> Option<Library> {
-        match llvm_assemble_text(KERNELS) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                println!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("reuse kernels: {error:?}"),
-        }
+    /// The assembled [`KERNELS`].
+    fn kernels() -> Library {
+        Library::from_air(&llvm_assemble_text(KERNELS)).expect("the library")
     }
 
     /// The state of `function` of `library`.
@@ -148,13 +139,6 @@ entry:
         command_buffer
     }
 
-    /// Commits `command_buffer` and waits for it, which ends with no error.
-    fn run(name: &str, command_buffer: &CommandBuffer) {
-        command_buffer.commit().expect("a commit");
-        finished(name, command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
-    }
-
     /// The bindings each of `calls` wrote null, in order, once each call is held to write again,
     /// a buffer or a null, every binding the set's previous call among them named a buffer at.
     fn nulls_after_earlier_names(name: &str, calls: &[Call]) -> Vec<Vec<u32>> {
@@ -194,9 +178,9 @@ entry:
         let outs = [0; 3].map(|_| shared(name, device, 0));
         let queue = device.new_command_queue(1).expect("a queue");
         core.buffer_sets.watch();
-        run(name, &encoded(name, &queue, &wide, &[&a, &b, &outs[0]]));
-        run(name, &encoded(name, &queue, &narrow, &[&outs[1]]));
-        run(name, &encoded(name, &queue, &wide, &[&a, &b, &outs[2]]));
+        ran(name, &encoded(name, &queue, &wide, &[&a, &b, &outs[0]]));
+        ran(name, &encoded(name, &queue, &narrow, &[&outs[1]]));
+        ran(name, &encoded(name, &queue, &wide, &[&a, &b, &outs[2]]));
         let read = [
             [word(&outs[0], 0), word(&outs[0], 1)],
             [word(&outs[1], 0), 0],
@@ -233,9 +217,7 @@ entry:
     /// under those options is skipped, visibly.
     #[test]
     fn every_device_nulls_a_reused_set_s_bindings_its_write_does_not_name() {
-        let Some(library) = kernels() else {
-            return;
-        };
+        let library = kernels();
         each_device_with(Label::SetReuse, storage_views_alone, |name, _, device| {
             if !device.translator().profile().binds_kernel_buffers() {
                 skipped(
@@ -256,9 +238,7 @@ entry:
     /// skipped, visibly.
     #[test]
     fn every_device_nulls_a_reused_set_s_bindings_its_write_does_not_name_through_uniform_views() {
-        let Some(library) = kernels() else {
-            return;
-        };
+        let library = kernels();
         each_device_with(
             Label::SetReuseUniform,
             storage_range_raised,
@@ -283,9 +263,7 @@ entry:
     /// kernel's buffers so, or imports no host memory, is skipped, visibly.
     #[test]
     fn every_device_commits_a_reused_set_after_an_import_its_earlier_write_named_is_freed() {
-        let Some(library) = kernels() else {
-            return;
-        };
+        let library = kernels();
         each_device_with(
             Label::SetReuseFreed,
             storage_views_alone,
@@ -297,30 +275,21 @@ entry:
                     );
                     return;
                 }
-                let Some(alignment) = (device.core().imports.host.as_ref()).map(|(_, at)| *at)
-                else {
-                    skipped(name, "imports no host memory");
-                    return;
-                };
                 let wide = state(name, &device, &library, "reuse_wide");
                 let narrow = state(name, &device, &library, "reuse_narrow");
-                let len = 256u64.next_multiple_of(alignment);
-                let (pointer, mapping) = host_memory(len, alignment);
-                let (release, released) = releasing();
-                // SAFETY: the memory is the test's, mapped until it frees it after the release.
-                let (block, _) = unsafe { device.import_host_memory(pointer, len, release) }
-                    .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
-                let b = (device.new_buffer(block.id, 0, len, None))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                let Some(host) = HostImport::sized(name, &device, 256) else {
+                    return;
+                };
                 let a = shared(name, &device, A);
                 let outs = [0; 2].map(|_| shared(name, &device, 0));
                 let queue = device.new_command_queue(1).expect("a queue");
-                run(name, &encoded(name, &queue, &wide, &[&a, &b, &outs[0]]));
+                ran(
+                    name,
+                    &encoded(name, &queue, &wide, &[&a, &host.buffer, &outs[0]]),
+                );
                 let held = encoded(name, &queue, &narrow, &[&outs[1]]);
-                drop((b, block));
-                within("the import's release", || released.load(Ordering::SeqCst));
-                run(name, &held);
-                free(mapping);
+                host.end(&device);
+                ran(name, &held);
                 // The import's first word: its bytes 0, 7, 14 and 21 (`host_memory`).
                 let imported = u32::from_le_bytes([0, 7, 14, 21]);
                 let read = [word(&outs[0], 0), word(&outs[0], 1), word(&outs[1], 0)];

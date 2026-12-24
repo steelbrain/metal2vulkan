@@ -19,17 +19,9 @@ use crate::air::abi::{
 use crate::air::bitcode::decode;
 use crate::air::ir::{AddrSpace, FuncId, Type, TypeId, TypeTable};
 use crate::budget::{Budget, Meter};
-use crate::pipeline::testing::{llvm_assemble, Scratch};
+use crate::pipeline::testing::{have_metal_as, llvm_assemble, Scratch};
 
 // ---- Tools and fixtures ----
-
-fn have_metal_as() -> bool {
-    cfg!(target_os = "macos")
-        && Command::new("xcrun")
-            .args(["-f", "metal-as"])
-            .output()
-            .is_ok_and(|o| o.status.success())
-}
 
 fn assemble(tool: &Path, args: &[&std::ffi::OsStr], out: &Path) -> Option<Vec<u8>> {
     let status = Command::new(tool)
@@ -45,7 +37,7 @@ fn assemble(tool: &Path, args: &[&std::ffi::OsStr], out: &Path) -> Option<Vec<u8
 }
 
 fn fixtures_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../metal2vulkan-validation/fixtures/public")
+    metal2vulkan_devtools::fixtures_dir()
 }
 
 fn engine_dir() -> PathBuf {

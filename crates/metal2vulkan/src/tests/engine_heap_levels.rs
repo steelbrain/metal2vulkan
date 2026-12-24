@@ -20,8 +20,6 @@ use crate::pipeline::sym::{
 use crate::pipeline::testing::{compile_kept, link_and_validate, llvm_assemble_text};
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Resources};
 
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
-
 /// A kernel over the `texture2d_array<uint, read_write>` argument buffer 0 holds: `heap_levels`
 /// stores its level count at buffer 1's `gid`.
 const KERNELS: &str = r#"%struct.T = type { ptr addrspace(1) }

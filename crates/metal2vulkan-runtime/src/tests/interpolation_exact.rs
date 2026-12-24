@@ -32,13 +32,15 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{descriptor, examples, floats, pass, run, Buffers, SIDE};
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::{
+        descriptor, examples, floats, pass, texels_of, Buffers, SIDE,
+    };
     use crate::tests::interpolation::on_device::made;
     use crate::tests::labels::Label;
     use crate::{
-        CullMode, Device, Error, Library, PixelFormat, PrecisionNote, PrimitiveType, Region,
-        StageSource, StorageMode, StoreAction, Texture, TextureDescriptor, TextureType,
-        TextureUsage,
+        CullMode, Device, Error, Library, PixelFormat, PrecisionNote, PrimitiveType, StageSource,
+        StorageMode, StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::llvm_assemble_text;
 
@@ -361,16 +363,10 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
         ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
         ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let row = 16 * side as usize;
         let image = row * side as usize;
-        let mut bytes = vec![0; image];
-        let region = Region {
-            origin: [0; 3],
-            size: [side, side, 1],
-        };
-        (resolved.get_bytes(&mut bytes, row as u64, image as u64, region, 0, 0))
-            .expect("get_bytes");
+        let bytes = texels_of(&resolved, 0, 0, image);
         Some(
             bytes
                 .as_chunks::<4>()

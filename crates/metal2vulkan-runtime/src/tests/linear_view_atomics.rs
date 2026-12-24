@@ -29,10 +29,11 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::counters::OverCause;
-    use crate::tests::command::on_device::{each_device, finished, Arena};
+    use crate::tests::command::on_device::{each_device, ran, Arena};
+    use crate::tests::draw::on_device::kernel_state;
     use crate::tests::labels::Label;
     use crate::tests::storage_element::on_device::place_id;
-    use crate::tests::texture_buffers::on_device::{library, state};
+    use crate::tests::texture_buffers::on_device::library;
     use crate::texture::{linear_losses, TextureObject};
     use crate::{
         Buffer, ComputePipelineState, Device, DispatchType, IndexClass, MemoryClass, PixelFormat,
@@ -269,9 +270,7 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
         (encoder.dispatch_threadgroups([1, 1, 1], [THREADS, 1, 1]))
             .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished("linear view atomics", &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(&format!("{name}"), &command_buffer);
     }
 
     /// The copies `device` has counted under `LinearFeatures`.
@@ -362,8 +361,8 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
         library: &crate::Library,
     ) -> (ComputePipelineState, ComputePipelineState) {
         (
-            state(device, library, "view_atomic_slot"),
-            state(device, library, "view_atomic_handle"),
+            kernel_state(device, library, "view_atomic_slot"),
+            kernel_state(device, library, "view_atomic_handle"),
         )
     }
 

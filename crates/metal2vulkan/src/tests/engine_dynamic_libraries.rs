@@ -15,19 +15,16 @@ use metal2vulkan_devtools::metallib::{metallib_linked, universal, wrap, Universa
 use metal2vulkan_devtools::metallib::{MtlbFunction, MtlbLinkage};
 
 use crate::budget::Budget;
-use crate::device::{Device, DeviceDescription};
 use crate::error::{DescriptorError, DiagName, DynamicLibraryProblem, Error, RuntimeInput};
 use crate::library::{DynamicLibrary, FunctionStage, Library, LibraryType};
 use crate::lower::select::LowerInputs;
 use crate::pipeline::compile::compile_stage_kept;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{llvm_assemble_text, meter, profile};
+use crate::pipeline::testing::{device, llvm_assemble_text, meter, profile, HEADER};
 use crate::pipeline::{
     ComputePipelineDescriptor, DynamicLibraries, FunctionDescriptor, StageSource,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
-
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
 /// The version metadata every module below ends with (the container's `VERS` states the same).
 const VERSIONS: &str = "!air.version = !{!90}\n!air.language_version = !{!91}\n\
@@ -200,21 +197,13 @@ fn client_with(variable: bool, dead: bool, dependencies: &[&str]) -> Library {
     Library::parse(&metallib_linked(&[f], &linkage)).expect("client")
 }
 
-fn device() -> Device {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
-    let text = std::fs::read_to_string(path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc).expect("device")
-}
-
 fn stage(lib: &Library, libraries: DynamicLibraries) -> FunctionDescriptor {
     FunctionDescriptor::new(lib.function("k").expect("k")).with_libraries(libraries)
 }
 
 fn compile(fd: FunctionDescriptor) -> Result<(), Error> {
     let d = ComputePipelineDescriptor::new(StageSource::Function(fd));
-    device()
+    device("moltenvk-m3")
         .compile_compute_pipeline(&d, &Budget::standard())
         .map(|_| ())
 }
@@ -288,7 +277,7 @@ fn a_dynamic_library_is_made_as_metal_makes_one() {
         lib.function(SCALE).expect("exported"),
     )));
     assert_eq!(
-        device()
+        device("moltenvk-m3")
             .compile_compute_pipeline(&d, &Budget::standard())
             .map(|_| ()),
         Err(Error::InvalidDescriptor(DescriptorError::EntryNotFound {
@@ -350,7 +339,7 @@ fn a_universal_file_is_the_dynamic_library_it_holds() {
     let air = dylib_bytes("libA.metallib", &module);
     let bare = Library::parse(&air).expect("metallib");
     let gpu = [0xCFu8, 0xFA, 0xED, 0xFE, 0, 0, 0, 0];
-    let client = client("universal-client", true, &[]);
+    let client = client(true, &[]);
     let want: Vec<u32> = (0..16).map(|i| 3 * i + 7).collect();
     for header in UniversalHeader::ALL {
         let bytes = universal(header, &[(0x0100_0013, &gpu), (0x0100_0017, &air)]);
@@ -427,7 +416,7 @@ fn missing_imports_and_unloaded_install_names_are_refused_only_when_used() {
 fn the_searched_libraries_are_part_of_the_key() {
     let (a, b) = (dylib("libA.metallib", 3, 7), dylib("libB.metallib", 5, 11));
     let linked = client(true, &["libA.metallib"]);
-    let dev = device();
+    let dev = device("moltenvk-m3");
     let inputs = LowerInputs::new();
     let key =
         |libraries: DynamicLibraries| dev.function_compile_key(&stage(&linked, libraries), &inputs);

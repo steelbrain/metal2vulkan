@@ -22,26 +22,20 @@
 use std::collections::BTreeMap;
 
 use crate::device::subgroup::{self, OpBits, SimdClass, Tier};
-use crate::device::{Device, DeviceDescription, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::error::{Error, Feature, Needs};
 use crate::lower::arith::legal::{f16_to_f64, f64_to_f16};
 use crate::lower::select::Plan;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, fixtures_dir, link_and_validate, llvm_assemble, llvm_assemble_text, profile,
-    typed_module,
+    compile, fixtures_dir, le_bytes, le_words, link_and_validate, llvm_assemble,
+    llvm_assemble_text, moltenvk, typed_module, wave64, HEADER,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::committed_profiles;
 use crate::spirv::testing::threadgroup_profiles;
-
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
-
-fn assemble_text(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
 
 /// A kernel `name` over device buffers `%b0..` (`[[buffer(i)]]`) and `%t`, the thread index in
 /// the threadgroup; `globals` and `decls` go before and after the function.
@@ -72,25 +66,6 @@ fn kernel(name: &str, buffers: u32, globals: &str, body: &str, decls: &str) -> S
          !17 = !{{i32 2, i32 8, i32 0}}\n!18 = !{{!\"Metal\", i32 4, i32 0, i32 0}}\n",
         list.join(", ")
     )
-}
-
-fn moltenvk() -> DeviceProfile {
-    profile("moltenvk-m3").expect("profile")
-}
-
-/// A wave64-only compute device: the committed RDNA3 description with its subgroup size range
-/// narrowed to 64 (the `Cluster32` tier).
-fn wave64() -> DeviceProfile {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/amd-780m-radv.json");
-    let text = std::fs::read_to_string(&path).expect("read the RDNA3 description");
-    let narrowed = text.replace("\"minSubgroupSize\": 32", "\"minSubgroupSize\": 64");
-    assert_ne!(narrowed, text, "the description names minSubgroupSize");
-    let desc = DeviceDescription::from_khronos_json(&narrowed, None).expect("description");
-    Device::from_queries(desc)
-        .expect("device")
-        .profile()
-        .clone()
 }
 
 /// Buffers `bufs` (bound at slots 0..) after one workgroup of `local` threads ran `m`, identical
@@ -135,18 +110,6 @@ fn run_all(
     }
     assert_eq!(outs[0], outs[1], "order independent");
     outs.swap_remove(0)
-}
-
-fn words(b: &[u8]) -> Vec<u32> {
-    b.as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
-}
-
-fn bytes_of(w: &[u32]) -> Vec<u8> {
-    w.iter().flat_map(|x| x.to_le_bytes()).collect()
 }
 
 fn bit(m: u32, i: u32) -> bool {
@@ -218,7 +181,7 @@ fn edge_triples() -> Vec<(i32, i32, u32)> {
 /// rule and a lane index that overflows `i32`.
 #[test]
 fn edgecheck_matches_the_measured_contract() {
-    let bc = assemble_text(&edge_kernel());
+    let bc = llvm_assemble_text(&edge_kernel());
     let p = moltenvk();
     let triples = edge_triples();
     let n = triples.len() as u32;
@@ -232,9 +195,9 @@ fn edgecheck_matches_the_measured_contract() {
         &m,
         n,
         SubgroupSize::W32,
-        &[bytes_of(&input), vec![0; n as usize * 4]],
+        &[le_bytes(&input), vec![0; n as usize * 4]],
     );
-    let got = words(&out[1]);
+    let got = le_words(&out[1]);
     for (t, &(b, l, c)) in triples.iter().enumerate() {
         assert_eq!(got[t], edgecheck(b, l, c), "edgecheck({b}, {l}, {c})");
     }
@@ -337,7 +300,7 @@ fn global_emasks(loaded: bool) {
     let p = moltenvk();
     for (lanes, bits) in [(4u32, 32u32), (2, 32), (4, 16), (2, 16), (4, 8), (2, 8)] {
         let name = format!("emask_v{lanes}i{bits}");
-        let bc = assemble_text(&emask_global_kernel(&name, lanes, bits, loaded));
+        let bc = llvm_assemble_text(&emask_global_kernel(&name, lanes, bits, loaded));
         let (plan, m) = typed_module(&bc, &name, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
         // Named by the slot's reach: bound, or at its device address (`.psb`).
         let reach = match p.binds_kernel_buffers() && !loaded {
@@ -387,7 +350,7 @@ fn global_emasks(loaded: bool) {
 /// words.
 #[test]
 fn local_emask_accesses_touch_exactly_their_active_lanes() {
-    let bc = assemble_text(&emask_local_kernel());
+    let bc = llvm_assemble_text(&emask_local_kernel());
     let p = moltenvk();
     let (plan, m) = typed_module(&bc, "emask_local", &p).expect("compile");
     // Threadgroup memory is an arena, checked in the shader whatever the buffer encoding: named
@@ -441,7 +404,7 @@ fn a_divergent_emask_load_merges_through_a_phi() {
         body,
         "declare <4 x i32> @llvm.agx3.load.with.emask.global.v4i32(ptr addrspace(1), i16, i16, i16)\n",
     );
-    let bc = assemble_text(&text);
+    let bc = llvm_assemble_text(&text);
     let p = moltenvk();
     let a = compile(&bc, "emask_branch", &p).expect("compile");
     link_and_validate(&a, &p).expect("valid");
@@ -452,9 +415,9 @@ fn a_divergent_emask_load_merges_through_a_phi() {
         &m,
         64,
         SubgroupSize::W32,
-        &[bytes_of(&input), vec![0; 1024]],
+        &[le_bytes(&input), vec![0; 1024]],
     );
-    let got = words(&out[1]);
+    let got = le_words(&out[1]);
     for t in 0..64u32 {
         for i in 0..4 {
             let at = (4 * t + i) as usize;
@@ -487,12 +450,12 @@ fn the_public_edge_lanes_fixture_runs() {
         8,
         SubgroupSize::W32,
         &[
-            bytes_of(&input),
-            bytes_of(&[sentinel; 64]),
-            bytes_of(&[5, 0, 0, 0]),
+            le_bytes(&input),
+            le_bytes(&[sentinel; 64]),
+            le_bytes(&[5, 0, 0, 0]),
         ],
     );
-    let got = words(&out[1]);
+    let got = le_words(&out[1]);
     for g in 0..8u32 {
         for i in 0..4 {
             let lane = g as i32 - 2 + i as i32;
@@ -524,12 +487,12 @@ fn cluster_number_is_zero_everywhere() {
         body,
         "declare i32 @llvm.agx2.cluster.num()\n",
     );
-    let bc = assemble_text(&text);
+    let bc = llvm_assemble_text(&text);
     let p = moltenvk();
     let (plan, m) = typed_module(&bc, "cluster", &p).expect("compile");
     assert_eq!(plan.simd.1, Tier::NoSubgroup, "no subgroup operation");
     let out = run_all(&plan, &m, 64, SubgroupSize::W32, &[vec![0xFF; 256]]);
-    assert!(words(&out[0]).iter().all(|&w| w == 0));
+    assert!(le_words(&out[0]).iter().all(|&w| w == 0));
 }
 
 // ---- shfl ------------------------------------------------------------------------------------
@@ -561,7 +524,7 @@ fn interleave(a: u16, b: u16) -> u32 {
 /// subgroup operation.
 #[test]
 fn shfl_interleaves_the_bits_of_its_operands() {
-    let bc = assemble_text(&shfl_kernel());
+    let bc = llvm_assemble_text(&shfl_kernel());
     let mut pairs = vec![
         (0u16, 0u16),
         (0xFFFF, 0xFFFF),
@@ -593,9 +556,9 @@ fn shfl_interleaves_the_bits_of_its_operands() {
         &m,
         n,
         SubgroupSize::W32,
-        &[bytes_of(&input), vec![0; n as usize * 4]],
+        &[le_bytes(&input), vec![0; n as usize * 4]],
     );
-    let got = words(&out[1]);
+    let got = le_words(&out[1]);
     for (t, &(a, b)) in pairs.iter().enumerate() {
         assert_eq!(got[t], interleave(a, b), "shfl({a:#06x}, {b:#06x})");
     }
@@ -711,7 +674,7 @@ fn decode(b: &[u8], half: bool) -> Vec<f32> {
 
 fn run_matmads(p: &DeviceProfile, tier: Tier, lanes: SubgroupSize, locals: &[u32]) {
     for (op, half, dim) in MATMADS {
-        let bc = assemble_text(&matmad_kernel(op, half));
+        let bc = llvm_assemble_text(&matmad_kernel(op, half));
         let (plan, m) = typed_module(&bc, op, p).unwrap_or_else(|e| panic!("{op}: {e}"));
         assert_eq!(plan.simd.1, tier, "{op}");
         assert_eq!(
@@ -769,7 +732,7 @@ fn matmads_run_emulated_at_8_and_16_lanes() {
 fn matmads_record_their_precision() {
     let p = moltenvk();
     for (op, half, _) in MATMADS {
-        let bc = assemble_text(&matmad_kernel(op, half));
+        let bc = llvm_assemble_text(&matmad_kernel(op, half));
         let a = compile(&bc, op, &p).expect("compile");
         assert!(a.precision.contains(&PrecisionNote::ReductionOrder), "{op}");
         assert!(
@@ -806,7 +769,7 @@ fn agx_kernels_compile_or_refuse_with_the_tier() {
     }
     let mut assembled = Vec::new();
     for (name, text, shuffles) in kernels {
-        let bc = assemble_text(&text);
+        let bc = llvm_assemble_text(&text);
         assembled.push((name, bc, shuffles));
     }
     let (mut ok, mut refused, mut emulated) = (0, 0, 0);
@@ -880,7 +843,7 @@ fn unmodeled_agx_operations_are_refused() {
         ("shape", shape, Feature::AgxUnmodeled),
         ("wide", wide, Feature::AgxUnmodeled),
     ] {
-        let bc = assemble_text(&text);
+        let bc = llvm_assemble_text(&text);
         match compile(&bc, name, &p) {
             Err(Error::Unsupported(u)) => {
                 assert_eq!(u.feature, feature, "{name}");
@@ -925,8 +888,8 @@ fn a_yield_compiles_to_the_same_kernel_without_it() {
     let decl = "declare void @llvm.agx3.yield(i16 noundef zeroext) #0\n\
                 attributes #0 = { convergent nobuiltin nounwind \"no-builtins\" }\n";
     let (yields, plain) = (
-        assemble_text(&kernel("k", 2, "", &body(true), decl)),
-        assemble_text(&kernel("k", 2, "", &body(false), "")),
+        llvm_assemble_text(&kernel("k", 2, "", &body(true), decl)),
+        llvm_assemble_text(&kernel("k", 2, "", &body(false), "")),
     );
     let mut compiled = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
@@ -949,7 +912,7 @@ fn a_yield_compiles_to_the_same_kernel_without_it() {
     for t in 0..local {
         let v = t.wrapping_mul(0x9e37_79b1);
         let a = (v.wrapping_add(t)).wrapping_mul(1_664_525u32.wrapping_pow(4));
-        assert_eq!(words(&out[0])[t as usize], v, "b0[{t}]");
-        assert_eq!(words(&out[1])[t as usize], a, "b1[{t}]");
+        assert_eq!(le_words(&out[0])[t as usize], v, "b0[{t}]");
+        assert_eq!(le_words(&out[1])[t as usize], a, "b1[{t}]");
     }
 }

@@ -12,7 +12,6 @@ pub mod barriers;
 pub mod forwarding;
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::OnceLock;
 
 #[cfg(test)]
@@ -297,8 +296,7 @@ pub(crate) fn committed_descriptions() -> Result<&'static [(String, DeviceDescri
         OnceLock::new();
     DESCRIPTIONS
         .get_or_init(|| {
-            let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-                .join("../metal2vulkan-validation/profiles");
+            let dir = metal2vulkan_devtools::profiles_dir();
             let entries = std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
             let mut out = Vec::new();
             for e in entries {

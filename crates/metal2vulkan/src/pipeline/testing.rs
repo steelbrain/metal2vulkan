@@ -20,16 +20,18 @@ use crate::error::Error;
 use crate::library::{FunctionArtifact, FunctionConstantValues};
 use crate::lower::select::LowerInputs;
 use crate::lower::select::Plan;
+use crate::pipeline::artifact::RenderPipeline;
 use crate::pipeline::compile::{
     compile_bitcode, compile_bitcode_kept, specialized_bitcode_entry, EntryRef, LinkedSource,
 };
 use crate::pipeline::link::{link, LinkInputs, LinkTable};
 use crate::pipeline::relocate::relocate;
+use crate::pipeline::sym::{ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::check_words_valid;
 pub use metal2vulkan_devtools::{
-    engine_dir, fixtures_dir, llvm_assemble, llvm_assemble_text, metal_assemble, try_llvm_assemble,
-    try_llvm_assemble_text, AssembleError,
+    engine_dir, fixtures_dir, llvm_assemble, llvm_assemble_text, metal_assemble, profiles_dir,
+    tools, try_llvm_assemble, try_llvm_assemble_text, AssembleError,
 };
 
 /// A scratch directory of the caller's own, `<temp dir>/<stem>-<process id>-<n>` with `n` from a
@@ -69,9 +71,7 @@ impl Drop for Scratch {
 
 /// The description of committed profile `stem` (`validation/profiles/<stem>.json`).
 pub fn description(stem: &str) -> Result<DeviceDescription, String> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
+    let path = metal2vulkan_devtools::profiles_dir().join(format!("{stem}.json"));
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     DeviceDescription::from_khronos_json(&text, None).map_err(|e| format!("{stem}: {e}"))
 }
@@ -80,6 +80,237 @@ pub fn description(stem: &str) -> Result<DeviceDescription, String> {
 pub fn device(stem: &str) -> Device {
     let desc = description(stem).unwrap_or_else(|e| panic!("{e}"));
     Device::from_queries(desc).unwrap_or_else(|e| panic!("{stem}: {e}"))
+}
+
+/// The data layout of the modules Apple's compiler writes, and it with the triple of macOS 26: what
+/// a test's own AIR text starts with.
+pub const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
+/// See [`DATALAYOUT`].
+pub const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
+
+/// The metadata of the kernel `name`: `buffers` read-write `uint` buffers at indices from 0, then
+/// its `thread_index_in_threadgroup`.
+pub fn kernel_meta(name: &str, buffers: u32) -> String {
+    let mut s = format!(
+        "!air.kernel = !{{!0}}\n!air.version = !{{!90}}\n!air.language_version = !{{!91}}\n\
+         !0 = !{{ptr @{name}, !1, !2}}\n!1 = !{{}}\n!2 = !{{"
+    );
+    let args: Vec<String> = (0..=buffers).map(|i| format!("!{}", 10 + i)).collect();
+    s.push_str(&args.join(", "));
+    s.push_str("}\n");
+    for i in 0..buffers {
+        s.push_str(&format!(
+            "!{} = !{{i32 {i}, !\"air.buffer\", !\"air.location_index\", i32 {i}, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"b{i}\"}}\n",
+            10 + i
+        ));
+    }
+    s.push_str(&format!(
+        "!{} = !{{i32 {buffers}, !\"air.thread_index_in_threadgroup\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"t\"}}\n\
+         !90 = !{{i32 2, i32 8, i32 0}}\n!91 = !{{!\"Metal\", i32 4, i32 0, i32 0}}\n",
+        10 + buffers
+    ));
+    s
+}
+
+/// The instructions of a module's `words`, each with its first word; fails on a module that is cut,
+/// which a test that counts none of something would pass.
+#[track_caller]
+pub fn spirv_insts(words: &[u32]) -> Vec<&[u32]> {
+    let (mut insts, mut rest) = (Vec::new(), words.get(5..).expect("a SPIR-V header"));
+    while let Some(first) = rest.first() {
+        let count = (first >> 16) as usize;
+        assert!(count > 0 && count <= rest.len(), "a cut instruction");
+        let (inst, after) = rest.split_at(count);
+        insts.push(inst);
+        rest = after;
+    }
+    insts
+}
+
+/// The bitcode of the engine fixture `engine/<stem>.ll`.
+#[track_caller]
+pub fn engine_fixture(stem: &str) -> Vec<u8> {
+    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
+}
+
+/// The `.ll` files of `dir`, sorted.
+pub fn ll_files(dir: &Path) -> Vec<PathBuf> {
+    let mut paths = std::fs::read_dir(dir)
+        .unwrap_or_else(|e| panic!("read {}: {e}", dir.display()))
+        .map(|entry| entry.expect("read fixture directory entry").path())
+        .filter(|p| p.extension().is_some_and(|x| x == "ll"))
+        .collect::<Vec<_>>();
+    paths.sort();
+    paths
+}
+
+/// Every public `.ll` fixture but the typed-pointer `.air.ll` companions.
+pub fn opaque_fixtures() -> Vec<PathBuf> {
+    let mut paths = [ll_files(&fixtures_dir()), ll_files(&engine_dir())].concat();
+    paths.retain(|path| !path.to_string_lossy().ends_with(".air.ll"));
+    paths
+}
+
+/// Whether the host has `xcrun metal-as`, which assembles the typed-pointer fixtures.
+pub fn have_metal_as() -> bool {
+    cfg!(target_os = "macos") && tools::run("xcrun", &["-f", "metal-as"]).is_ok()
+}
+
+/// What a tool that not every host has gave, or `None`, said, where it is missing; fails with
+/// `what` where it rejected its input.
+#[track_caller]
+pub fn skip_missing<T>(ran: Result<T, AssembleError>, what: &str) -> Option<T> {
+    match ran {
+        Ok(gave) => Some(gave),
+        Err(AssembleError::Missing(why)) => {
+            eprintln!("SKIPPED: {why}");
+            None
+        }
+        Err(AssembleError::Rejected(why)) => panic!("{what}: {why}"),
+    }
+}
+
+/// The words of `bytes`, little-endian; a tail shorter than a word is left out.
+pub fn le_words(bytes: &[u8]) -> Vec<u32> {
+    (bytes.as_chunks::<4>().0.iter())
+        .map(|word| u32::from_le_bytes(*word))
+        .collect()
+}
+
+/// The bytes of `words`, little-endian.
+pub fn le_bytes(words: &[u32]) -> Vec<u8> {
+    words.iter().flat_map(|word| word.to_le_bytes()).collect()
+}
+
+/// A kernel's buffer `index`, as the linker names it.
+pub fn buffer_slot(index: u32) -> ResourceSlot {
+    ResourceSlot {
+        stage: Stage::Kernel,
+        kind: ResourceKind::Buffer,
+        index,
+    }
+}
+
+/// A kernel's texture `index`, as the linker names it.
+pub fn texture_slot(index: u32) -> ResourceSlot {
+    ResourceSlot {
+        stage: Stage::Kernel,
+        kind: crate::spirv::testing::heap_image(),
+        index,
+    }
+}
+
+/// A kernel's buffer `index`, as its interface names it.
+pub fn buffer_ref(index: u32) -> SlotRef {
+    SlotRef {
+        stage: Stage::Kernel,
+        class: SlotClass::Buffer,
+        index,
+    }
+}
+
+/// A kernel's texture `index`, as its interface names it.
+pub fn texture_ref(index: u32) -> SlotRef {
+    SlotRef {
+        stage: Stage::Kernel,
+        class: SlotClass::Texture,
+        index,
+    }
+}
+
+/// The interpreter's buffer of `bytes` at a kernel's buffer `index`.
+pub fn interp_buffer(index: u32, bytes: Vec<u8>) -> crate::spirv::interp::Buffer {
+    crate::spirv::interp::Buffer {
+        slot: Some(buffer_slot(index)),
+        address: None,
+        bytes,
+    }
+}
+
+/// A push block of 128 zero bytes for `plan`, none of whose push fields spilled to the argument
+/// table.
+#[track_caller]
+pub fn push_bytes(plan: &Plan) -> Vec<u8> {
+    for f in &plan.push.fields {
+        let pushed = matches!(f.loc, crate::pipeline::interface::PushLoc::Push { .. });
+        assert!(pushed, "{:?} in the argument table", f.field);
+    }
+    vec![0u8; 128]
+}
+
+/// How many times `a`'s lowering used the strategy `name`.
+pub fn uses(a: &FunctionArtifact, name: &str) -> u32 {
+    a.strategies.entries.get(name).map_or(0, |u| u.uses)
+}
+
+/// The texture indices of `a`'s interface.
+pub fn texture_slots(a: &FunctionArtifact) -> Vec<u32> {
+    (a.interface.slots.keys())
+        .filter(|slot| slot.class == SlotClass::Texture)
+        .map(|slot| slot.index)
+        .collect()
+}
+
+/// `entry` of `bitcode` on `p`, compiled and, linked alone, valid.
+#[track_caller]
+pub fn compiled(bitcode: &[u8], entry: &str, p: &DeviceProfile) -> Arc<FunctionArtifact> {
+    match compile(bitcode, entry, p) {
+        Ok(a) => {
+            link_and_validate(&a, p).unwrap_or_else(|e| panic!("{entry}: L3: {e}"));
+            a
+        }
+        Err(e) => panic!("{entry}: compile: {e}"),
+    }
+}
+
+/// [`compiled`], for a test that names what it compiles.
+#[track_caller]
+pub fn check_l3(bitcode: &[u8], entry: &str, p: &DeviceProfile, what: &str) {
+    match compile(bitcode, entry, p) {
+        Ok(a) => drop(link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what}: L3: {e}"))),
+        Err(e) => panic!("{what}: compile: {e}"),
+    }
+}
+
+/// `a` linked alone on `p` is valid.
+#[track_caller]
+pub fn check_alone(a: &FunctionArtifact, p: &DeviceProfile) {
+    let table = match link(&[a], &LinkInputs::standalone(), p) {
+        Ok(linked) => linked.table,
+        Err(e) => panic!("link: {e}"),
+    };
+    let words = relocate(a, &table).expect("relocate");
+    check_words_valid(&words, &a.requirements, p).unwrap_or_else(|e| panic!("L3: {e}"));
+}
+
+/// Each stage of `pipeline` is valid on `device`.
+#[track_caller]
+pub fn check_stages(pipeline: &RenderPipeline, device: &Device, what: &str) {
+    for stage in &pipeline.stages {
+        check_words_valid(&stage.spirv, &pipeline.requirements, device.profile())
+            .unwrap_or_else(|e| panic!("{what} {:?}: L3: {e}", stage.stage));
+    }
+}
+
+/// The committed profile of MoltenVK on an M3.
+pub fn moltenvk() -> DeviceProfile {
+    profile("moltenvk-m3").expect("profile")
+}
+
+/// Committed profile `stem` without the image robustness features, which a device may lack.
+pub fn unrobust(stem: &str) -> DeviceProfile {
+    use crate::device::requirements::VkFeature::{RobustImageAccess, RobustImageAccess2};
+    profile_without(stem, &[RobustImageAccess, RobustImageAccess2]).expect(stem)
+}
+
+/// The RDNA3 profile with subgroups of 64 alone.
+pub fn wave64() -> DeviceProfile {
+    let path = profiles_dir().join("amd-780m-radv.json");
+    let text = std::fs::read_to_string(&path).expect("the RDNA3 description");
+    let narrowed = text.replace("\"minSubgroupSize\": 32", "\"minSubgroupSize\": 64");
+    assert_ne!(narrowed, text, "the description names minSubgroupSize");
+    let desc = DeviceDescription::from_khronos_json(&narrowed, None).expect("description");
+    (Device::from_queries(desc).expect("device").profile()).clone()
 }
 
 /// The description of committed profile `stem` as a context at Vulkan 1.2, the runtime's instance

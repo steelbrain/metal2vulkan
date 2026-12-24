@@ -11,8 +11,6 @@
 //! reads the class where one of their views lacks the bit is refused (`bind::heap::tier_read_gaps`).
 //! No GPU is used.
 
-use std::path::Path;
-
 use crate::bind::heap::tier_read_gaps;
 use crate::budget::Budget;
 use crate::device::metal::read_write_tier_formats;
@@ -21,18 +19,11 @@ use crate::device::{Device, DeviceDescription};
 use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::Library;
 use crate::pipeline::sym::{ImageAccess, ImageHandleClass};
-use crate::pipeline::testing::llvm_assemble_text;
+use crate::pipeline::testing::{device, llvm_assemble_text, HEADER};
 use crate::pipeline::{
     ComputePipeline, ComputePipelineDescriptor, FunctionDescriptor, StageSource,
 };
 use crate::vk;
-
-/// `text` assembled by `llvm-as`.
-fn assemble_text(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
 /// Kernel `heap_rw_read` reads the `texture2d<float, read_write>` argument buffer 0 holds at
 /// `(gid, 0)` into buffer 1's `float4` at its index.
@@ -73,20 +64,14 @@ const IRIS: &str = "intel-irisxe-rplp-anv";
 
 /// The description of committed profile `stem`.
 fn description(stem: &str) -> DeviceDescription {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("../metal2vulkan-validation/profiles/{stem}.json"));
+    let path = metal2vulkan_devtools::profiles_dir().join(format!("{stem}.json"));
     let text = std::fs::read_to_string(path).expect("profile");
     DeviceDescription::from_khronos_json(&text, None).expect("description")
 }
 
-/// The device of committed profile `stem`.
-fn device(stem: &str) -> Device {
-    Device::from_queries(description(stem)).expect("device")
-}
-
 /// [`KERNEL`], assembled.
 fn kernel() -> Vec<u8> {
-    assemble_text(&format!("{HEADER}{KERNEL}"))
+    llvm_assemble_text(&format!("{HEADER}{KERNEL}"))
 }
 
 /// [`ENTRY`] of `bc`, compiled on `dev`.

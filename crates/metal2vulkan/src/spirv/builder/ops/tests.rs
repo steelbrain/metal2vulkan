@@ -2029,16 +2029,9 @@ fn undef_takes_data_types() {
 
 mod folding {
     use super::*;
+    use crate::pipeline::testing::buffer_slot;
     use crate::spirv::interp::{run, Buffer, Config, Resources};
     use crate::spirv::ir::TypedModule;
-
-    fn slot(index: u32) -> ResourceSlot {
-        ResourceSlot {
-            stage: Stage::Kernel,
-            kind: ResourceKind::Buffer,
-            index,
-        }
-    }
 
     /// A `u32` storage buffer at `slot(index)`.
     fn buffer(b: &mut ModuleBuilder, index: u32) -> crate::spirv::ids::GlobalId {
@@ -2056,7 +2049,7 @@ mod folding {
                 layout: Some(layout),
             })
             .expect("block");
-        b.resource(slot(index), StorageClass::StorageBuffer, block)
+        b.resource(buffer_slot(index), StorageClass::StorageBuffer, block)
             .expect("resource")
     }
 
@@ -2195,12 +2188,12 @@ mod folding {
         let res = Resources {
             buffers: vec![
                 Buffer {
-                    slot: Some(slot(0)),
+                    slot: Some(buffer_slot(0)),
                     address: None,
                     bytes: vec![0; 4 * words as usize],
                 },
                 Buffer {
-                    slot: Some(slot(1)),
+                    slot: Some(buffer_slot(1)),
                     address: None,
                     bytes: input.iter().flat_map(|w| w.to_le_bytes()).collect(),
                 },

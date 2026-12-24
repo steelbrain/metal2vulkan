@@ -14,11 +14,11 @@
 use std::collections::BTreeMap;
 
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, typed_module,
+    compile, engine_dir, interp_buffer, link_and_validate, llvm_assemble, typed_module,
 };
-use crate::spirv::interp::{run, Buffer, Config, Resources};
+use crate::spirv::interp::{run, Config, Resources};
 use crate::spirv::testing::committed_profiles;
 
 const KERNEL: &str = "nullable_private";
@@ -44,18 +44,6 @@ const METAL: [[f32; WORDS]; THREADS as usize] = [
 
 fn fixture() -> Vec<u8> {
     llvm_assemble(&engine_dir().join(format!("{KERNEL}.ll")))
-}
-
-fn buffer(index: u32, bytes: Vec<u8>) -> Buffer {
-    Buffer {
-        slot: Some(ResourceSlot {
-            stage: Stage::Kernel,
-            kind: ResourceKind::Buffer,
-            index,
-        }),
-        address: None,
-        bytes,
-    }
 }
 
 /// A pointer that is an array element or null compares with null, and reads and writes the
@@ -90,8 +78,8 @@ fn a_thread_pointer_that_may_be_null_answers_as_metal() {
         }
         let res = Resources {
             buffers: vec![
-                buffer(0, vec![0; 4 * WORDS * THREADS as usize]),
-                buffer(1, input.clone()),
+                interp_buffer(0, vec![0; 4 * WORDS * THREADS as usize]),
+                interp_buffer(1, input.clone()),
             ],
             push: vec![0u8; plan.push.push_range.map_or(0, |(_, end)| end as usize)],
             spec: BTreeMap::from(crate::pipeline::threadgroup_constants([THREADS, 1, 1])),

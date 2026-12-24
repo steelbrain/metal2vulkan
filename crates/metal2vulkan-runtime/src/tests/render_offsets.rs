@@ -71,8 +71,9 @@ mod on_device {
     use super::super::{fill_push, RenderCommandEncoder};
     use crate::buffer::BufferObject;
     use crate::tests::command::on_device::each_device_in_both_forms;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        descriptor, examples, library, pass, run, state, target, Buffers,
+        descriptor, examples, library, pass, state, target, Buffers,
     };
     use crate::tests::labels::Label;
     use crate::{
@@ -299,7 +300,7 @@ mod on_device {
                 draw(&mut encoder, 3)?;
                 compare_full_push(&encoder);
                 encoder.end_encoding();
-                run(name, &commands);
+                ran(name, &commands);
                 Ok(())
             };
             let result = exercise();
@@ -416,7 +417,7 @@ mod on_device {
         draw(&mut encoder, 3)?;
         println!("draw_managed_indices: {name}: fast path for index and slot, one copy back");
         encoder.end_encoding();
-        run(name, &commands);
+        ran(name, &commands);
         Ok(())
     }
 }

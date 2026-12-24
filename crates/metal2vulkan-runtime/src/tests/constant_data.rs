@@ -25,8 +25,9 @@ mod on_device {
     use crate::encoder::{decide, Module};
     use crate::pipeline::Need;
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{run, state as render_state, Buffers};
-    use crate::tests::indirect::on_device::function;
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::{first_words, stage, state as render_state, Buffers};
+
     use crate::tests::labels::Label;
     use crate::{
         Buffer, ComputePipelineDescriptor, Dispatch, DispatchType, Library, PrimitiveType,
@@ -178,14 +179,6 @@ define void @cells_fragment(<4 x float> %pos, ptr addrspace(1) %b0, ptr addrspac
         words.iter().flat_map(|w| w.to_le_bytes()).collect()
     }
 
-    /// The first `count` words of `buffer`, whose writers completed.
-    fn words(buffer: &Buffer, count: usize) -> Vec<u32> {
-        let contents = buffer.contents().expect("a Shared buffer");
-        // SAFETY: the work that wrote the buffer completed, and its writes reach the host; the
-        // buffer holds at least `count` words.
-        unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<u32>(), count) }.to_vec()
-    }
-
     #[test]
     fn every_device_reads_constant_tables_past_the_floor_in_every_stage() {
         for (rows, label) in [
@@ -211,7 +204,7 @@ define void @cells_fragment(<4 x float> %pos, ptr addrspace(1) %b0, ptr addrspac
                 let (first, second, drawn) = (out(), out(), out());
                 let vertices = out();
 
-                let descriptor = ComputePipelineDescriptor::new(function(&library, "cells"));
+                let descriptor = ComputePipelineDescriptor::new(stage(&library, "cells"));
                 let kernel = (device
                     .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
                 .unwrap_or_else(|error| panic!("{what}: {error}"));
@@ -231,18 +224,18 @@ define void @cells_fragment(<4 x float> %pos, ptr addrspace(1) %b0, ptr addrspac
                     held.push(data.address());
                 }
                 encoder.end_encoding();
-                run(name, &commands);
+                ran(name, &commands);
                 assert!(held[0] != 0 && held[0] % 16 == 0, "{what}: {held:x?}");
                 assert_eq!(held[0], held[1], "{what}: held once");
                 for out in [&first, &second] {
                     assert!(
-                        words(out, count) == of_each,
+                        first_words(out, count) == of_each,
                         "{what}: the kernel's elements"
                     );
                 }
 
-                let mut d = RenderPipelineDescriptor::new(function(&library, "cells_vertex"));
-                d.fragment = Some(function(&library, "cells_fragment"));
+                let mut d = RenderPipelineDescriptor::new(stage(&library, "cells_vertex"));
+                d.fragment = Some(stage(&library, "cells_fragment"));
                 let render = render_state(name, &device, &d);
                 assert_eq!(
                     render.inner.compiled.draws.constant_data.len(),
@@ -265,9 +258,16 @@ define void @cells_fragment(<4 x float> %pos, ptr addrspace(1) %b0, ptr addrspac
                 (encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0))
                     .unwrap_or_else(|error| panic!("{what}: {error}"));
                 encoder.end_encoding();
-                run(name, &commands);
-                assert_eq!(words(&vertices, 3), of_each[..3], "{what}: the vertices'");
-                assert!(words(&drawn, count) == of_each, "{what}: the fragments'");
+                ran(name, &commands);
+                assert_eq!(
+                    first_words(&vertices, 3),
+                    of_each[..3],
+                    "{what}: the vertices'"
+                );
+                assert!(
+                    first_words(&drawn, count) == of_each,
+                    "{what}: the fragments'"
+                );
                 println!("{what}: {count} elements in each of three stages");
             });
         }
@@ -296,7 +296,7 @@ define void @cells_fragment(<4 x float> %pos, ptr addrspace(1) %b0, ptr addrspac
                 let what = format!("{name}: {entry}, {grid} threads by {size}");
                 let out = buffers.of(&device, &bytes(&[0xEEEE_EEEE; WHOLE as usize]));
                 // A state of its own, no module of which holds its data yet.
-                let descriptor = ComputePipelineDescriptor::new(function(&library, entry));
+                let descriptor = ComputePipelineDescriptor::new(stage(&library, entry));
                 let state = (device
                     .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
                 .unwrap_or_else(|error| panic!("{what}: {error}"));
@@ -321,7 +321,7 @@ define void @cells_fragment(<4 x float> %pos, ptr addrspace(1) %b0, ptr addrspac
                     .unwrap_or_else(|| panic!("{what}: the module {module:?} holds the tables"));
                 // Before the commit: no device runs a module whose tables are nowhere.
                 assert_ne!(data.address(), 0, "{what}: the data of {module:?}");
-                run(name, &commands);
+                ran(name, &commands);
                 let after = device.counters().metrics();
                 let emulated = matches!(module, Module::Emulated | Module::EmulatedPartial);
                 assert_eq!(
@@ -346,7 +346,7 @@ define void @cells_fragment(<4 x float> %pos, ptr addrspace(1) %b0, ptr addrspac
                         false => 0xEEEE_EEEE,
                     })
                     .collect();
-                let got = words(&out, WHOLE as usize);
+                let got = first_words(&out, WHOLE as usize);
                 let wrong = (0..WHOLE as usize).find(|&i| got[i] != expected[i]);
                 assert_eq!(wrong, None, "{what}: the first wrong element of {module:?}");
                 println!("{what}: {module:?}");
@@ -403,7 +403,7 @@ define void @chosen(ptr addrspace(1) %b0, ptr addrspace(1) %b1, i32 %at) {{
             let null = buffers.of(&device, &[0; 8]);
             let mut out = || buffers.of(&device, &bytes(&[0xEEEE_EEEE; 256]));
             let outs = [out(), out()];
-            let descriptor = ComputePipelineDescriptor::new(function(&library, "chosen"));
+            let descriptor = ComputePipelineDescriptor::new(stage(&library, "chosen"));
             let kernel = (device
                 .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -419,9 +419,9 @@ define void @chosen(ptr addrspace(1) %b0, ptr addrspace(1) %b1, i32 %at) {{
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
             }
             encoder.end_encoding();
-            run(name, &commands);
-            assert!(words(&outs[0], 256) == table, "{name}: the table");
-            assert!(words(&outs[1], 256) == own, "{name}: the buffer");
+            ran(name, &commands);
+            assert!(first_words(&outs[0], 256) == table, "{name}: the table");
+            assert!(first_words(&outs[1], 256) == own, "{name}: the buffer");
             println!("{name}: a table and a loaded address through one pointer");
         });
     }

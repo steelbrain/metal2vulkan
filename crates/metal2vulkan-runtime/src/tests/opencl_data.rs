@@ -40,10 +40,11 @@
 //! `llvm-as` assembles them.
 
 use crate::tests::command::on_device::each_device;
+use crate::tests::draw::on_device::bytes_of;
 use crate::tests::labels::Label;
 use crate::tests::opencl_mode::{
-    bytes, bytes_buffer, floats, floats_buffer, kernel_list, library, line, run, state, whole,
-    words, words_buffer,
+    bytes_buffer, floats, floats_buffer, kernel_list, library, line, run, state, whole, words,
+    words_buffer,
 };
 use crate::{Buffer, Device, PrecisionNote};
 
@@ -280,7 +281,7 @@ fn halves_buffer(device: &Device, halves: &[u16]) -> Buffer {
 
 /// The 16-bit words of `buffer`, which no command uses now.
 fn halves(buffer: &Buffer) -> Vec<u16> {
-    bytes(buffer)
+    bytes_of(buffer)
         .as_chunks::<2>()
         .0
         .iter()
@@ -318,7 +319,7 @@ fn opencl_mode_vector_data_moves_bytes_and_shorts_at_odd_elements() {
         run(name, &device, &s, line(4, 1), ONE, &args);
         let mut want = vec![0xee; 16];
         want[1..13].copy_from_slice(&(101..113).collect::<Vec<u8>>());
-        assert_eq!(bytes(&o), want, "{name}");
+        assert_eq!(bytes_of(&o), want, "{name}");
         let mut want = vec![0xeeee; 16];
         want[1..9].copy_from_slice(&(1001..1009).collect::<Vec<u16>>());
         assert_eq!(halves(&t), want, "{name}");

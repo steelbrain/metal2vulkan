@@ -8,7 +8,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::labels::Label;
     use crate::tests::spirv_instructions;
     use crate::{
@@ -181,9 +181,7 @@ entry:
                 .dispatch_threads([threads, 1, 1], [16, 1, 1])
                 .expect("a dispatch");
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let contents = output.contents().expect("a Shared buffer");
             let mut wrong = Vec::new();
             for (gid, x) in INPUTS.into_iter().enumerate() {

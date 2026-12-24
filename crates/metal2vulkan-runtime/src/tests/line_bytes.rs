@@ -18,12 +18,13 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{examples, pass, run, starts_with_a_pass, target};
-    use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::{examples, pass, starts_with_a_pass, target};
+    use crate::tests::import::on_device::HostImport;
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        host_time, Block, Buffer, BufferLayout, ClearColor, CommandBuffer, CommandQueue,
+        host_time, Buffer, BufferLayout, ClearColor, CommandBuffer, CommandQueue,
         ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error,
         FunctionDescriptor, HeapRange, IndexClass, MemoryClass, PixelFormat, StageSource,
         StorageMode, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
@@ -317,7 +318,7 @@ mod on_device {
                 encoder.end_encoding();
             }
         }
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         command_buffer
     }
 
@@ -326,7 +327,6 @@ mod on_device {
         what: &'static str,
         pointer: NonNull<u8>,
         buffer: Buffer,
-        _block: Block,
     }
 
     /// Every kind over `memory` at each pitch: prints what the thread lost, and holds that a line
@@ -535,7 +535,7 @@ mod on_device {
                             done(name, result);
                         }
                         encoder.end_encoding();
-                        run(name, &command_buffer);
+                        ran(name, &command_buffer);
                         (
                             command_buffer.gpu_start_time(),
                             command_buffer.gpu_end_time(),
@@ -567,9 +567,7 @@ mod on_device {
 
     #[test]
     fn every_device_s_writes_and_the_cpus_bytes_in_their_lines() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         each_device(Label::LineBytes, |name, _, device| {
             let state = |function: &str| {
                 let function = library.function(function).expect("the function");
@@ -611,29 +609,18 @@ mod on_device {
                 what: "Shared",
                 pointer: shared.contents.expect("Shared"),
                 buffer: (device.new_buffer(shared.id, 0, LEN, None)).expect("a buffer"),
-                _block: shared,
             };
             over(name, &device, &memory, &sources, &mut next);
-            drop(memory);
-            if let Some((_, alignment)) = device.core().imports.host {
-                let (pointer, mapping) = host_memory(LEN, alignment);
-                let (release, released) = releasing();
-                // SAFETY: the memory is the test's, allocated until it frees it after the
-                // import's release.
-                let (block, _) = unsafe { device.import_host_memory(pointer, LEN, release) }
-                    .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
+            drop((memory, shared));
+            if let Some(host) = HostImport::sized(name, &device, LEN) {
                 let memory = Memory {
                     what: "host memory",
-                    pointer,
-                    buffer: (device.new_buffer(block.id, 0, LEN, None)).expect("a buffer"),
-                    _block: block,
+                    pointer: host.pointer,
+                    buffer: host.buffer.clone(),
                 };
                 over(name, &device, &memory, &sources, &mut next);
                 drop(memory);
-                wait_until(&device, "the release", || released.load(Ordering::SeqCst));
-                free(mapping);
-            } else {
-                println!("line_bytes: {name}: imports no host memory");
+                host.end(&device);
             }
             #[cfg(target_os = "linux")]
             dma_buf(name, &device, &sources, &mut next, LEN);
@@ -643,18 +630,11 @@ mod on_device {
     /// [`over`] a dma-buf of the test's pages, where the kernel and the device take one.
     #[cfg(target_os = "linux")]
     fn dma_buf(name: &str, device: &Device, sources: &Sources, next: &mut u32, len: u64) {
+        use crate::tests::import::on_device::{import_memfd, wait_until};
         use std::os::fd::AsRawFd;
-        let Some((fd, memfd)) = crate::tests::import::on_device::dma_buf(len) else {
-            println!("line_bytes: {name}: no /dev/udmabuf here");
+        let bytes = vec![0; len as usize];
+        let Some((block, memfd, released)) = import_memfd(name, device, &bytes, len) else {
             return;
-        };
-        let (release, released) = releasing();
-        let block = match device.import_dma_buf((fd, len), len, release) {
-            Ok((block, _)) => block,
-            Err(error) => {
-                println!("line_bytes: {name}: no dma-buf import: {error}");
-                return;
-            }
         };
         // SAFETY: a new shared mapping of the test's memfd.
         let base = unsafe {
@@ -672,10 +652,9 @@ mod on_device {
             what: "a dma-buf",
             pointer: NonNull::new(base.cast()).expect("a mapping's address"),
             buffer: (device.new_buffer(block.id, 0, len, None)).expect("a buffer"),
-            _block: block,
         };
         over(name, device, &memory, sources, next);
-        drop(memory);
+        drop((memory, block));
         wait_until(device, "the release", || released.load(Ordering::SeqCst));
         // SAFETY: the mapping above, which nothing uses any more.
         assert_eq!(unsafe { libc::munmap(base, len as usize) }, 0);

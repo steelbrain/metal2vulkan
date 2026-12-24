@@ -15,7 +15,7 @@
 mod on_device {
     use crate::memory::{IDLE_AGE_NANOS, IDLE_EVENTS};
     use crate::tests::command::on_device::{
-        each_device_in_both_forms_with, each_device_with, idle_clock_held,
+        each_device_in_both_forms_with, each_device_with, idle_clock_held, within,
     };
     use crate::tests::compute::on_device::WORDS;
     use crate::tests::labels::Label;
@@ -23,16 +23,6 @@ mod on_device {
     use crate::tests::skips::skipped;
     use crate::{MemoryClass, PixelFormat, TextureDescriptor, TextureType, TextureUsage};
     use std::sync::atomic::Ordering::Relaxed;
-    use std::thread;
-    use std::time::{Duration, Instant};
-
-    fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(120);
-        while !done() {
-            assert!(Instant::now() < deadline, "timed out waiting for {what}");
-            thread::sleep(Duration::from_millis(1));
-        }
-    }
 
     /// The allocation the block-maker thread made ahead of need while the device was full, a
     /// spilled one that no take landed in, goes back by the idle rule once the device has memory
@@ -52,7 +42,7 @@ mod on_device {
             let release = |block| {
                 (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"))
             };
-            wait_until("a wholly free unit in each class", || {
+            within("a wholly free unit in each class", || {
                 core.pool.stocked(MemoryClass::Private) && core.pool.stocked(MemoryClass::Shared)
             });
             core.stands.fail_private.store(1, Relaxed);
@@ -67,20 +57,20 @@ mod on_device {
             // A small block holds the first unit, so the class holds a block throughout; the
             // second is made ahead behind it, and a block takes it whole on the full device.
             let kept = take(1);
-            wait_until("a second unit, and nothing spilled", || {
+            within("a second unit, and nothing spilled", || {
                 core.pool.stocked(MemoryClass::Private) && counters.gauges().spilled_bytes == 0
             });
             core.stands.fail_private.store(u32::MAX, Relaxed);
             let whole = take(unit);
             assert!(whole.device_local, "{name}: the second unit");
-            wait_until("the pool's spilled allocation", || {
+            within("the pool's spilled allocation", || {
                 core.pool.stocked(MemoryClass::Private) && counters.gauges().spilled_bytes == unit
             });
             // The device has memory again.
             core.stands.fail_private.store(0, Relaxed);
             let id = whole.id;
             release(whole);
-            wait_until("the unit given back", || core.pool.holds(id));
+            within("the unit given back", || core.pool.holds(id));
             // Both bounds of the idle rule pass, the idle age on the clock held.
             for _ in 0..=IDLE_EVENTS {
                 core.pool.event(crate::host_time());
@@ -105,7 +95,7 @@ mod on_device {
         each_device_in_both_forms_with(Label::Spill, idle_clock_held, |name, _, device| {
             let core = device.core();
             let counters = device.counters();
-            wait_until("a wholly free unit in each class", || {
+            within("a wholly free unit in each class", || {
                 core.pool.stocked(MemoryClass::Private) && core.pool.stocked(MemoryClass::Shared)
             });
 
@@ -124,7 +114,7 @@ mod on_device {
                     assert!(!block.device_local, "{name}: a spilled block");
                     assert_eq!(counters.gauges().spilled_bytes, block.len, "{name}");
                     (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
-                    wait_until("the spilled block freed", || {
+                    within("the spilled block freed", || {
                         counters.gauges().spilled_bytes == 0
                     });
                     true
@@ -144,7 +134,7 @@ mod on_device {
             let plain = (device.take_block(MemoryClass::Private, MemoryClass::Private.block_len()))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             assert!(plain.device_local, "{name}: the first allocation");
-            wait_until("the pool's spilled allocation", || {
+            within("the pool's spilled allocation", || {
                 core.pool.stocked(MemoryClass::Private)
                     && counters.gauges().spilled_bytes >= MemoryClass::Private.block_len()
             });
@@ -174,7 +164,7 @@ mod on_device {
                     "{name}: the Managed buffer's spilled bytes"
                 );
             });
-            wait_until("the Managed buffer's device copy freed", || {
+            within("the Managed buffer's device copy freed", || {
                 counters.gauges().managed_spilled_bytes == 0
             });
             core.stands.fail_private.store(0, Relaxed);

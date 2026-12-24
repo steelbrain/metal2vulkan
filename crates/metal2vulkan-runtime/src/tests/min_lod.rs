@@ -12,14 +12,14 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, pass, read, run, target, Buffers, SIDE,
+        descriptor, examples, floats, library, pass, put, read, target, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::{
-        Error, FunctionDescriptor, HostBytes, IndexClass, PixelFormat, PrimitiveType, Region,
-        SamplerDescriptor, SamplerMipFilter, StageSource, StorageMode, TextureDescriptor,
-        TextureType, TextureUsage,
+        Error, FunctionDescriptor, IndexClass, PixelFormat, PrimitiveType, SamplerDescriptor,
+        SamplerMipFilter, StageSource, StorageMode, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::device::VkFeature;
     use metal2vulkan::error::Feature;
@@ -82,20 +82,7 @@ mod on_device {
             for (level, colour) in (0..LEVELS).zip(COLOURS) {
                 let side = TEXELS >> level;
                 let bytes = colour.repeat((side * side) as usize);
-                let whole = Region {
-                    origin: [0; 3],
-                    size: [side, side, 1],
-                };
-                let row = u64::from(side) * 4;
-                (texture.replace_region(
-                    whole,
-                    level,
-                    0,
-                    HostBytes::from(&bytes[..]),
-                    row,
-                    row * u64::from(side),
-                ))
-                .unwrap_or_else(|error| panic!("{name}: level {level}: {error}"));
+                put(&texture, level, 0, &bytes);
             }
             let mut sd = SamplerDescriptor::new();
             sd.mip_filter = SamplerMipFilter::Linear;
@@ -124,7 +111,7 @@ mod on_device {
             ok(encoder.set_fragment_sampler_state(Some(&sampler), 0));
             ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             // Level 1 and level 2 half and half: green and blue each 127.5, within the device's
             // filtering of two codes.
             let texels = read(&color, 4);

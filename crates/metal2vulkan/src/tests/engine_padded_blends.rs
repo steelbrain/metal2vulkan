@@ -10,10 +10,8 @@
 //! extended-range forms, which Metal's tile holds as `half`, is refused (`blended_pipelines`). No
 //! GPU is used.
 
-use std::path::Path;
-
 use crate::budget::Budget;
-use crate::device::{Device, DeviceDescription, DeviceProfile};
+use crate::device::{Device, DeviceProfile};
 use crate::error::{Cause, DescriptorError, Error, Feature, FormatCause, MetalAnswer, Needs};
 use crate::library::Library;
 use crate::metal::{BlendFactor, ColorWriteMask, PixelFormat};
@@ -23,7 +21,7 @@ use crate::pipeline::descriptor::{
 };
 use crate::pipeline::link::RenderLinkInputs;
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::testing::{compile_with, engine_dir, fragment_inputs};
+use crate::pipeline::testing::{compile_with, device, engine_dir, fragment_inputs};
 use crate::spirv::testing::committed_profiles;
 
 /// Fixture `stem` assembled.
@@ -98,16 +96,6 @@ fn state(
     let mut r = RenderLinkInputs::new();
     r.color_attachments[0] = Some(attachment(pf, factors, mask));
     fragment_inputs(&r, p)
-}
-
-/// The device of committed profile `stem`.
-fn device(stem: &str) -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc).expect("device")
 }
 
 /// Whether `e` is a refusal the device's lack of a capability makes, whatever the blend.

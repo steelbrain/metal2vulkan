@@ -13,8 +13,9 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, pass, read, run, state, target, Buffers, SIDE,
+        descriptor, examples, floats, pass, read, state, target, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::{LoadAction, PixelFormat, PrimitiveType, ScissorRect, TextureUsage};
@@ -100,7 +101,7 @@ mod on_device {
                 }
                 encoder.end_encoding();
             }
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let half = SIDE / 2;
             let want: Vec<u8> = (0..SIDE)
                 .flat_map(|y| (0..SIDE).map(move |x| (x, y)))

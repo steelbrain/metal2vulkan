@@ -19,16 +19,15 @@
 //! over the import, and in the order the queue runs the command buffers every image moves home
 //! once, before any command names it.
 //!
-//! `llvm-as` assembles the kernel's and the draw's libraries; without it the tests are skipped,
-//! visibly, as are devices that import no host memory.
+//! The tests skip, visibly, devices that import no host memory.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::device::lock;
-    use crate::tests::command::on_device::{each_device, finished};
-    use crate::tests::draw::on_device::{descriptor, examples, library, pass, run, state};
+    use crate::tests::command::on_device::{each_device, finished, ran};
+    use crate::tests::draw::on_device::{descriptor, examples, library, pass, state};
     use crate::tests::draw::on_device::{floats, Buffers};
-    use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
+    use crate::tests::import::on_device::{wait_until, HostImport};
     use crate::tests::labels::Label;
     use crate::tests::layouts::{moves, Recording};
     use crate::tests::skips::skipped;
@@ -149,8 +148,8 @@ mod on_device {
     }
 
     /// The device's kernel that reads a texture's texels into a buffer.
-    fn reader(name: &str, device: &Device) -> Option<ComputePipelineState> {
-        let rows = library(&fixtures_dir().join("examples/texel_rows.ll"))?;
+    fn reader(name: &str, device: &Device) -> ComputePipelineState {
+        let rows = library(&fixtures_dir().join("examples/texel_rows.ll"));
         let source = StageSource::Function(FunctionDescriptor::new(
             rows.function("rows_read").expect("the function"),
         ));
@@ -159,7 +158,7 @@ mod on_device {
             crate::tests::no_constexpr_samplers,
         ))
         .unwrap_or_else(|error| panic!("{name}: rows_read: {error}"));
-        Some(state)
+        state
     }
 
     /// What one command buffer holds before its read of T2: a pass that clears T1 and draws its
@@ -192,7 +191,7 @@ mod on_device {
             encoder.end_encoding();
         }
         rows(name, &command_buffer, reader, (t2, out), [WIDTH, HEIGHT]);
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         read_out(format, out)
     }
 
@@ -264,17 +263,14 @@ mod on_device {
         reader: &ComputePipelineState,
         (format, apart): (Format, bool),
     ) {
-        let Some((_, alignment)) = device.core().imports.host.as_ref() else {
-            skipped(name, "imports no host memory");
-            return;
-        };
-        let alignment = *alignment;
         let name = &format!("{name}: {format:?}, apart {apart}");
         let answer = (device.minimum_linear_texture_alignment(format.pixel()))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let pitch = PITCH.next_multiple_of(answer);
-        let len = (u64::from(HEIGHT) * pitch).next_multiple_of(alignment);
-        let (pointer, mapping) = host_memory(len, alignment);
+        let Some(host) = HostImport::sized(name, device, u64::from(HEIGHT) * pitch) else {
+            return;
+        };
+        let (pointer, len) = (host.pointer, host.len);
         let write = |bytes: &[u8]| {
             // SAFETY: the test's allocation of `len` bytes, which no command reaches meanwhile.
             unsafe {
@@ -287,15 +283,10 @@ mod on_device {
             // SAFETY: as above.
             unsafe { std::slice::from_raw_parts(pointer.as_ptr(), len as usize) }.to_vec()
         };
-        let (release, released) = releasing();
-        // SAFETY: the memory is the test's, allocated until it frees it after the import's
-        // release.
-        let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
-            .unwrap_or_else(|error| panic!("{name}: the import: {error}"));
         // T2's buffer, and T1's: the same one, or, apart, a second over the same bytes.
-        let b2 = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
+        let b2 = &host.buffer;
         let b1 = match apart {
-            true => (device.new_buffer(import.id, 0, len, None)).expect("a buffer"),
+            true => (device.new_buffer(host.block.id, 0, len, None)).expect("a buffer"),
             false => b2.clone(),
         };
         let first = IndexClass::Texture.range().start;
@@ -319,7 +310,7 @@ mod on_device {
         let out_block = (device.take_block(MemoryClass::Shared, 16 * texels))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let out = (device.new_buffer(out_block.id, 0, 16 * texels, Some(0))).expect("a buffer");
-        let library = examples().expect("the draw's library, which llvm-as assembled");
+        let library = examples();
         let draw_state = state(
             name,
             device,
@@ -364,20 +355,14 @@ mod on_device {
             after.over_copies - before.over_copies,
             after.over_copies_imported - before.over_copies_imported,
         );
-        drop((queue, t1, t2, b1, b2, import, out, out_block, buffers));
-        wait_until(device, "the release", || released.load(Ordering::SeqCst));
-        free(mapping);
+        drop((queue, t1, t2, b1, out, out_block, buffers));
+        host.end(device);
     }
 
     #[test]
     fn two_textures_over_imported_host_memory_read_the_cpus_texels_and_each_others_draw() {
-        if examples().is_none() {
-            return;
-        }
         each_device(Label::ImportedAliases, |name, _, device| {
-            let Some(reader) = reader(name, &device) else {
-                return;
-            };
+            let reader = reader(name, &device);
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, 2)).expect("a grant");
             // BGRA8Unorm first: the RGBA16Float images then take places the first run's freed.
@@ -467,26 +452,22 @@ mod on_device {
         (live, first): (&Live, u32),
         format: Format,
     ) -> Held {
-        let alignment = (device.core().imports.host.as_ref()).map_or(1, |&(_, a)| a);
         let name = &format!("{name}: composite in {format:?}");
         let done = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
         let answer = (device.minimum_linear_texture_alignment(format.pixel()))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let pitch = PITCH.next_multiple_of(answer);
-        let len = (u64::from(HEIGHT) * pitch).next_multiple_of(alignment);
-        let (pointer, mapping) = host_memory(len, alignment);
+        let Some(host) = HostImport::sized(name, device, u64::from(HEIGHT) * pitch) else {
+            return;
+        };
+        let (pointer, len) = (host.pointer, host.len);
         // SAFETY: the test's allocation of `len` bytes, which no command reaches yet.
         let under = unsafe { std::slice::from_raw_parts(pointer.as_ptr(), len as usize) };
         let bytes = pages(format, under, pitch, |x, y| cpu(x, y, 0));
         // SAFETY: as above.
         unsafe { (pointer.as_ptr()).copy_from_nonoverlapping(bytes.as_ptr(), bytes.len()) };
-        let (release, released) = releasing();
-        // SAFETY: the memory is the test's, allocated until it frees it after the import's
-        // release.
-        let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
-            .unwrap_or_else(|error| panic!("{name}: the import: {error}"));
-        let compositor = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
-        let drawer = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
+        let compositor = &host.buffer;
+        let drawer = (device.new_buffer(host.block.id, 0, len, None)).expect("a buffer");
         let mut d = TextureDescriptor::new(TextureType::Type2D, format.pixel(), WIDTH, HEIGHT);
         d.usage = TextureUsage::SHADER_READ;
         let read = (compositor.new_texture(&d, Some(first), 0, pitch))
@@ -497,7 +478,7 @@ mod on_device {
             .unwrap_or_else(|error| panic!("{name}: T11: {error}"));
         let drawn_id = live.enter(name, &drawn);
         let copied = read.copied_over().is_some() || drawn.copied_over().is_some();
-        let library = examples().expect("the draw's library, which llvm-as assembled");
+        let library = examples();
         let reading = state(
             name,
             device,
@@ -542,7 +523,7 @@ mod on_device {
             done(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             encoder.end_encoding();
         }
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let texels = u64::from(SIDE * SIDE);
         let out_block = (device.take_block(MemoryClass::Shared, 16 * texels))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -550,7 +531,7 @@ mod on_device {
         for (index, target) in targets.iter().enumerate() {
             let command_buffer = queue.command_buffer().expect("a command buffer");
             rows(name, &command_buffer, reader, (target, &out), [SIDE, SIDE]);
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             exact(
                 &format!("{name}: target {index}'s texels, T75's at each pixel"),
                 &read_out(format, &out),
@@ -574,10 +555,9 @@ mod on_device {
         }
         drop((command_buffer, queue, read, drawn, targets, reference));
         drop(reference_buffer);
-        drop((compositor, drawer, import, out, out_block, buffers));
+        drop((drawer, out, out_block, buffers));
         (device.release_block(reference_block)).unwrap_or_else(|error| panic!("{name}: {error}"));
-        wait_until(device, "the release", || released.load(Ordering::SeqCst));
-        free(mapping);
+        host.end(device);
         held
     }
 
@@ -638,14 +618,9 @@ mod on_device {
     /// driver's sizes and alignments, so it is printed, with the places, and never asserted.
     #[test]
     fn own_images_over_imported_memory_move_home_once_before_their_copies_in_places_of_their_own() {
-        if examples().is_none() {
-            return;
-        }
         let _recording = Recording::start();
         each_device(Label::OwnImageMoves, |name, _, device| {
-            let Some(reader) = reader(name, &device) else {
-                return;
-            };
+            let reader = reader(name, &device);
             if device.core().imports.host.is_none() {
                 skipped(name, "imports no host memory");
                 return;

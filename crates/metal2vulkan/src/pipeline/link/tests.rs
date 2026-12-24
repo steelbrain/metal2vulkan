@@ -5,6 +5,7 @@
 mod property;
 mod render;
 
+use crate::pipeline::testing::{description, profile};
 use std::collections::BTreeSet;
 
 use super::*;
@@ -28,10 +29,6 @@ use crate::spirv::ir::{
 use crate::spirv::serialize::serialize;
 
 // ---- Fixtures ----
-
-pub(super) fn profile(stem: &str) -> DeviceProfile {
-    crate::pipeline::testing::profile(stem).expect("profile")
-}
 
 /// Whether `r` is the refusal of an attribute fixed-function input cannot
 /// fetch as laid out (`Feature::VertexInputLayout`).
@@ -511,7 +508,7 @@ fn the_contract_checks_interface_variables_against_the_stage_io() {
 #[test]
 fn bindings_and_spec_ids_are_dense_and_exact() {
     use vk::DescriptorType as T;
-    let p = profile("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let (v, fr) = (Stage::Vertex, Stage::Fragment);
     let vs = iface(
         v,
@@ -589,7 +586,7 @@ fn bindings_and_spec_ids_are_dense_and_exact() {
 /// function's from the vertex function's end, where it was placed.
 #[test]
 fn push_ranges_are_the_stage_windows() {
-    let p = profile("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let sb = |stage| {
         PushField::SlotBindOffset(SlotRef {
             stage,
@@ -631,7 +628,7 @@ fn push_ranges_are_the_stage_windows() {
 /// The stage list must match the pipeline kind.
 #[test]
 fn stages_must_match_the_pipeline_kind() {
-    let p = profile("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let k = artifact(iface(Stage::Kernel, vec![], vec![]), None);
     let v = artifact(iface(Stage::Vertex, vec![], vec![]), None);
     let f = artifact(iface(Stage::Fragment, vec![], vec![]), None);
@@ -662,7 +659,7 @@ fn stages_must_match_the_pipeline_kind() {
 /// fragment function where it rasterizes.
 #[test]
 fn a_mesh_pipeline_takes_its_stages_in_order() {
-    let p = profile("lavapipe");
+    let p = profile("lavapipe").expect("profile");
     let o = artifact(iface(Stage::Object, vec![], vec![]), None);
     let m = artifact(iface(Stage::Mesh, vec![], vec![]), None);
     let v = artifact(iface(Stage::Vertex, vec![], vec![]), None);
@@ -710,7 +707,7 @@ fn primitive_varying(name: &str, ty: IoType) -> IoVariable {
 #[test]
 fn a_mesh_pipelines_fragment_reads_its_primitive_outputs_per_primitive() {
     use crate::error::RuntimeInput;
-    let p = profile("lavapipe");
+    let p = profile("lavapipe").expect("profile");
     let f4 = io_ty(IoNumeric::Float, 4);
     let u1 = io_ty(IoNumeric::Uint, 1);
     let flat = Some(Interpolation::Flat);
@@ -800,7 +797,7 @@ fn a_mesh_pipelines_fragment_reads_its_primitive_outputs_per_primitive() {
 #[test]
 fn behind_the_agx_flag_a_narrower_input_takes_its_output_s_location() {
     use crate::device::requirements::VkFeature;
-    let p = profile("lavapipe");
+    let p = profile("lavapipe").expect("profile");
     let [f2, f4] = [2, 4].map(|n| io_ty(IoNumeric::Float, n));
     let [u1, u2, u3] = [1, 2, 3].map(|n| io_ty(IoNumeric::Uint, n));
     let flat = Some(Interpolation::Flat);
@@ -898,7 +895,7 @@ fn behind_the_agx_flag_a_narrower_input_takes_its_output_s_location() {
 /// vertex function compiled alone does not, is this translator's gap (`Ours`).
 #[test]
 fn metals_link_errors_are_metals_and_the_flagged_count_is_ours() {
-    let p = profile("lavapipe");
+    let p = profile("lavapipe").expect("profile");
     let [f2, f4] = [2, 4].map(|n| io_ty(IoNumeric::Float, n));
     let mut h4 = f4;
     h4.source_bits = 16;
@@ -943,7 +940,7 @@ fn metals_link_errors_are_metals_and_the_flagged_count_is_ours() {
 fn half_to_float_varyings_link_across_vertex_to_fragment_stages() {
     use IoNumeric::{Float, Uint};
     use VaryingCause::{BitWidth, NumericClass};
-    let p = profile("lavapipe");
+    let p = profile("lavapipe").expect("profile");
     let f4 = io_ty(Float, 4);
     let flat = Some(Interpolation::Flat);
     let nopersp = Some(Interpolation::Smooth {
@@ -1093,7 +1090,7 @@ fn acceleration_structures_bind_at_their_buffer_slot() {
             })
             .collect::<Vec<_>>()
     };
-    let p = profile("lavapipe");
+    let p = profile("lavapipe").expect("profile");
     let a = artifact(iface(k, descs(1), vec![]), None);
     let l = link(&[&a], &LinkInputs::compute(), &p).expect("link");
     let b = &l.layout.sets[0].bindings[0];
@@ -1187,7 +1184,7 @@ fn heap_class(access: ImageAccess) -> HandleClass {
 #[test]
 fn heap_arrays_are_set_one_s_identity_arrays() {
     use vk::DescriptorType as T;
-    let p = profile("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let (v, fr) = (Stage::Vertex, Stage::Fragment);
     let (sampled, storage) = (
         heap_class(ImageAccess::Sampled),
@@ -1283,7 +1280,7 @@ fn heap_arrays_are_set_one_s_identity_arrays() {
 fn a_second_plane_class_is_set_two_s_array() {
     use crate::device::requirements::VkLimit;
     use vk::DescriptorType as T;
-    let p = profile("amd-780m-radv");
+    let p = profile("amd-780m-radv").expect("profile");
     assert!(p.second_planes());
     let (v, fr) = (Stage::Vertex, Stage::Fragment);
     let sampled = heap_class(ImageAccess::Sampled);
@@ -1341,7 +1338,7 @@ fn a_second_plane_class_is_set_two_s_array() {
         l.table.bindings[&res(fr, ResourceKind::Heap(sampled), 0)],
         (1, 0)
     );
-    let mut below = crate::pipeline::testing::description("amd-780m-radv").expect("profile");
+    let mut below = description("amd-780m-radv").expect("profile");
     below
         .limits
         .max_per_stage_descriptor_update_after_bind_sampled_images = 196_608;
@@ -1383,7 +1380,7 @@ pub(super) fn io_stage(stage: Stage, io: StageIo) -> FunctionArtifact {
 #[test]
 fn locations_follow_the_stage_io_contract() {
     // The attributes are fixed function and so take locations.
-    let p = profile("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let f4 = io_ty(IoNumeric::Float, 4);
     let u1 = io_ty(IoNumeric::Uint, 1);
     let vs = io_stage(
@@ -1483,7 +1480,7 @@ fn locations_follow_the_stage_io_contract() {
 fn the_raw_viewport_index_links_behind_a_vertex_function_that_writes_it() {
     use crate::error::RuntimeInput;
     use crate::pipeline::stage_io::StageBuiltin;
-    let p = profile("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let f4 = io_ty(IoNumeric::Float, 4);
     let raw = IoVariable {
         key: VaryingKey::viewport_index(),
@@ -1542,7 +1539,7 @@ fn the_raw_viewport_index_links_behind_a_vertex_function_that_writes_it() {
 /// refused naming the limit.
 #[test]
 fn varyings_share_locations_by_class_and_interpolation() {
-    let mut p = profile("moltenvk-m3");
+    let mut p = profile("moltenvk-m3").expect("profile");
     let f = |n| io_ty(IoNumeric::Float, n);
     let u = |n| io_ty(IoNumeric::Uint, n);
     let flat = Some(Interpolation::Flat);
@@ -1644,7 +1641,7 @@ fn varyings_share_locations_by_class_and_interpolation() {
 /// the vertex limit does not, and are refused naming the evaluation limit where it does not.
 #[test]
 fn an_evaluation_stage_s_outputs_fit_the_evaluation_output_limit() {
-    let mut p = profile("moltenvk-m3");
+    let mut p = profile("moltenvk-m3").expect("profile");
     let f4 = io_ty(IoNumeric::Float, 4);
     let names = ["a", "b", "c"];
     let outputs = names.iter().map(|&n| varying(n, f4, None)).collect();
@@ -1689,7 +1686,7 @@ fn an_evaluation_stage_s_outputs_fit_the_evaluation_output_limit() {
 /// Beyond what packing fits, the pipeline is refused naming the limit.
 #[test]
 fn a_mesh_functions_outputs_share_locations_by_vertex_and_by_primitive() {
-    let mut p = profile("lavapipe");
+    let mut p = profile("lavapipe").expect("profile");
     let f = |n| io_ty(IoNumeric::Float, n);
     let flat = Some(Interpolation::Flat);
     let outputs = vec![
@@ -1775,7 +1772,7 @@ fn a_mesh_functions_outputs_fit_the_devices_output_memory() {
     for (granularity, vertices, primitives) in [(0, 33, 5), (1, 33, 5), (8, 40, 8), (32, 64, 32)] {
         let bytes = (2 + 4) * 16 * vertices + (1 + 2) * 16 * primitives;
         let refused = |output: u32, payload: u32| {
-            let mut p = profile("lavapipe");
+            let mut p = profile("lavapipe").expect("profile");
             p.edit(|x| {
                 let mesh = &mut x.limits.mesh;
                 mesh.mesh_output_per_vertex_granularity = granularity;
@@ -1817,7 +1814,7 @@ fn a_mesh_functions_outputs_fit_the_devices_output_memory() {
 /// A pipeline one of whose modules carries no relocatable `Component` keeps a location for each.
 #[test]
 fn unread_outputs_share_the_last_locations() {
-    let mut p = profile("moltenvk-m3");
+    let mut p = profile("moltenvk-m3").expect("profile");
     let f = |n| io_ty(IoNumeric::Float, n);
     let u = |n| io_ty(IoNumeric::Uint, n);
     let outputs = vec![
@@ -1882,7 +1879,7 @@ fn unread_outputs_share_the_last_locations() {
 /// failure; too many attributes is refused naming the limit.
 #[test]
 fn stage_io_roles_and_attribute_limits_are_checked() {
-    let mut p = profile("moltenvk-m3");
+    let mut p = profile("moltenvk-m3").expect("profile");
     let f4 = io_ty(IoNumeric::Float, 4);
     let mut k = iface(Stage::Kernel, vec![], vec![]);
     k.io = stage_io(vec![], vec![varying("x", f4, None)]);
@@ -1916,7 +1913,7 @@ fn stage_io_roles_and_attribute_limits_are_checked() {
 /// pipeline: a descriptor error naming the key.
 #[test]
 fn specialization_disagreements_are_descriptor_errors() {
-    let p = profile("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let vs = iface(
         Stage::Vertex,
         vec![],

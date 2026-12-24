@@ -27,16 +27,18 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::error::{Error, Limit};
-    use crate::tests::command::on_device::{each_device, finished, within, Arena};
+    use crate::tests::command::on_device::{each_device, ran, within, Arena};
     use crate::tests::compute::on_device::words;
-    use crate::tests::draw::on_device::{examples, pass, run, state as render_state, target};
+    use crate::tests::draw::on_device::{
+        examples, pass, put, state as render_state, target, texels_of,
+    };
     use crate::tests::draw::on_device::{vertices, Buffers};
     use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, ComputeCommandEncoder, ComputePipelineDescriptor,
         ComputePipelineState, Device, DispatchType, FunctionDescriptor, IndexClass, Library,
-        PixelFormat, PrimitiveType, Region, RenderPipelineDescriptor, StageSource, StorageMode,
-        Texture, TextureDescriptor, TextureType, TextureUsage,
+        PixelFormat, PrimitiveType, RenderPipelineDescriptor, StageSource, StorageMode, Texture,
+        TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::llvm_assemble_text;
 
@@ -172,16 +174,9 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
     }
 
     /// Level `level` of the `RGBA32Float` texture, texel by texel, row by row.
-    fn level_texels(name: &str, texture: &Texture, level: u32) -> Vec<[f32; 4]> {
+    fn level_texels(texture: &Texture, level: u32) -> Vec<[f32; 4]> {
         let side = side(level);
-        let mut bytes = vec![0u8; (side * side * 16) as usize];
-        let region = Region {
-            origin: [0; 3],
-            size: [side, side, 1],
-        };
-        let row = u64::from(side) * 16;
-        (texture.get_bytes(&mut bytes, row, row * u64::from(side), region, level, 0))
-            .unwrap_or_else(|error| panic!("{name}: level {level}: {error}"));
+        let bytes = texels_of(texture, level, 0, (side * side * 16) as usize);
         let words: Vec<f32> = (bytes.as_chunks::<4>().0.iter())
             .map(|w| f32::from_le_bytes(*w))
             .collect();
@@ -195,11 +190,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
             let want: Vec<[f32; 4]> = (0..side * side)
                 .map(|i| want(level, i % side, i / side))
                 .collect();
-            assert_eq!(
-                level_texels(name, texture, level),
-                want,
-                "{name}: level {level}"
-            );
+            assert_eq!(level_texels(texture, level), want, "{name}: level {level}");
         }
     }
 
@@ -219,20 +210,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
                 .flat_map(|i| fill(level, i % side, i / side))
                 .flat_map(f32::to_le_bytes)
                 .collect();
-            let region = Region {
-                origin: [0; 3],
-                size: [side, side, 1],
-            };
-            let row = u64::from(side) * 16;
-            (texture.replace_region(
-                region,
-                level,
-                0,
-                crate::HostBytes::from(&bytes[..]),
-                row,
-                row * u64::from(side),
-            ))
-            .unwrap_or_else(|error| panic!("{name}: level {level}: {error}"));
+            put(&texture, level, 0, &bytes);
         }
         texture
     }
@@ -272,9 +250,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
                 call(encoder.dispatch_threads([side(level), side(level), 1], [1, 1, 1]));
             }
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             holds(name, &texture, |level, x, y| match level {
                 0..3 => [x as f32, y as f32, level as f32, 1.0],
                 _ => fill(level, x, y),
@@ -316,9 +292,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
             call(encoder.dispatch_threads([1, 1, 1], [1, 1, 1]));
             encoder.end_encoding();
             assert_eq!(pushed() - before, 2, "{name}: the level count");
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             assert_eq!(words(&out)[0], LEVELS, "{name}: get_num_mip_levels");
         });
     }
@@ -346,9 +320,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
                     .unwrap_or_else(|error| panic!("{name}: nil at level {level}: {error}"));
             }
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             holds(name, &texture, fill);
         });
     }
@@ -396,9 +368,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
             );
             assert_eq!(runs(), 2, "{name}: the binds again");
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let written = |at: u32| {
                 move |level: u32, x: u32, y: u32| match level == at {
                     true => [x as f32, y as f32, level as f32, 1.0],
@@ -456,7 +426,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
             }
             encoder.end_encoding();
             assert_eq!(pushed() - before, 3, "{name}: the draws");
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             holds(name, &texture, |level, x, y| match (level, x, y) {
                 (1 | 2, 0, 0) => [1.0, 2.0, level as f32, 1.0],
                 _ => fill(level, x, y),
@@ -502,9 +472,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
             }
             assert_eq!(runs(), 4096, "{name}: the refused dispatch holds no run");
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             drop(command_buffer);
             drop(textures.remove(0));
             within("the first texture's run", || runs() == 4095);
@@ -517,9 +485,7 @@ declare i32 @air.get_num_mip_levels_texture_2d(ptr addrspace(1))
                 .unwrap_or_else(|error| panic!("{name}: the 4,097th texture, again: {error}"));
             assert_eq!(runs(), 4096, "{name}");
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             drop(command_buffer);
             drop(textures);
             within("every run's return", || runs() == 0);

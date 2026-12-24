@@ -179,8 +179,8 @@ pub(crate) mod on_device {
     use crate::buffer::BufferObject;
     use crate::submit::UNSEEN_JOINS;
     use crate::tests::command::on_device::{
-        behind_busy, each_device, each_device_in_both_forms, fill, finished, two_queues, within,
-        Arena,
+        behind_busy, each_device, each_device_in_both_forms, fill, finished, ran, two_queues,
+        within, Arena,
     };
     use crate::tests::compute::on_device::{add, add_unbound, quiet_step, step, WORDS};
     use crate::tests::draw::on_device::{
@@ -652,9 +652,7 @@ pub(crate) mod on_device {
         encoder.set_buffer(Some(&managed), 0, 0).expect("a buffer");
         (encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1])).expect("a dispatch");
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished("the step", &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(&format!("{name}"), &command_buffer);
         let stepped: Vec<u32> = host.iter().map(|x| x * 2 + 1).collect();
         assert!(
             read(&managed, len as usize) == bytes(if two { &host } else { &stepped }),
@@ -666,9 +664,7 @@ pub(crate) mod on_device {
         let reader = add(device);
         let command_buffer = queue.command_buffer().expect("a command buffer");
         kernel(&command_buffer, &reader, [&managed, &zero, &out]);
-        command_buffer.commit().expect("a commit");
-        finished("the reader", &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(&format!("{name}"), &command_buffer);
         assert!(
             read(&out, len as usize) == bytes(if two { &host } else { &stepped }),
             "{name}: the reader reads {} (two copies: {two})",
@@ -723,9 +719,7 @@ pub(crate) mod on_device {
             (managed.did_modify_range(0, 256)).unwrap_or_else(|error| panic!("{name}: {error}"));
             let command_buffer = queue.command_buffer().expect("a command buffer");
             kernel(&command_buffer, &state, [&managed, &zero, &out]);
-            command_buffer.commit().expect("a commit");
-            finished("the kernel", &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(&format!("{name}"), &command_buffer);
             assert!(
                 read(&out, 256) == a,
                 "{name}: the bytes named before the commit (device copy: {copied})"
@@ -923,16 +917,12 @@ pub(crate) mod on_device {
             (managed.did_modify_range(0, 256)).unwrap_or_else(|error| panic!("{name}: {error}"));
             let elsewhere = queue.command_buffer().expect("a command buffer");
             kernel(&elsewhere, &state, [&other, &zero, &scratch]);
-            elsewhere.commit().expect("a commit");
-            finished("the kernel over other buffers", &elsewhere);
-            assert_eq!(elsewhere.error(), None, "{name}");
+            ran(&format!("{name}"), &elsewhere);
 
             let reader = queue.command_buffer().expect("a command buffer");
             kernel(&reader, &state, [&managed, &zero, &out]);
             write(&managed, 0, &table);
-            reader.commit().expect("a commit");
-            finished("the reader", &reader);
-            assert_eq!(reader.error(), None, "{name}");
+            ran(&format!("{name}"), &reader);
             assert!(
                 read(&out, 256) == table,
                 "{name}: the reader reads the table written after the name, taken at the first \
@@ -970,9 +960,7 @@ pub(crate) mod on_device {
                 let before = counters.metrics();
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 kernel(&command_buffer, &state, [&managed, &zero, &out]);
-                command_buffer.commit().expect("a commit");
-                finished("the kernel", &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}");
+                ran(&format!("{name}"), &command_buffer);
                 let after = counters.metrics();
                 (
                     after.runtime_command_buffers - before.runtime_command_buffers,
@@ -1157,9 +1145,7 @@ pub(crate) mod on_device {
     /// [`takes_at_naming_commit`] for each way a render encoder names a buffer ([`RenderWay`]).
     #[test]
     fn every_device_takes_a_named_range_at_a_commit_whose_render_encoder_names_its_buffer() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device_in_both_forms(Label::ManagedNamedByARenderEncoder, |name, _, device| {
             let state = render_state(name, &device, &d);
@@ -1354,9 +1340,7 @@ pub(crate) mod on_device {
             for _ in 0..3 {
                 let elsewhere = queue.command_buffer().expect("a command buffer");
                 kernel(&elsewhere, &state, [&other, &zero, &out]);
-                elsewhere.commit().expect("a commit");
-                finished("a kernel over other buffers", &elsewhere);
-                assert_eq!(elsewhere.error(), None, "{name}");
+                ran(&format!("{name}"), &elsewhere);
             }
             let reached = address_bytes(&device, &managed, &into, 256);
             let captured = counters.metrics().managed_bytes_captured - before;
@@ -1370,9 +1354,7 @@ pub(crate) mod on_device {
             drop(managed);
             let after = queue.command_buffer().expect("a command buffer");
             kernel(&after, &state, [&other, &zero, &out]);
-            after.commit().expect("a commit");
-            finished("a kernel after the buffer went", &after);
-            assert_eq!(after.error(), None, "{name}");
+            ran(&format!("{name}"), &after);
             println!("managed never named: {name}: device copy {copied}");
             drop((after, queue, state, zero, other, out, into, arena));
             (device.release_block(cpu)).unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1400,9 +1382,7 @@ pub(crate) mod on_device {
                 let before = counters.metrics().managed_bytes_captured;
                 let reader = queue.command_buffer().expect("a command buffer");
                 kernel(&reader, &state, [&managed, &zero, &out]);
-                reader.commit().expect("a commit");
-                finished("the reader", &reader);
-                assert_eq!(reader.error(), None, "{name}");
+                ran(&format!("{name}"), &reader);
                 assert!(
                     read(&out, 256) == bytes,
                     "{name}: the reader reads every byte written (device copy: {copied})"
@@ -1439,9 +1419,7 @@ pub(crate) mod on_device {
     /// texel is the triangle's; from the zeros the draw would cover none.
     #[test]
     fn every_device_draws_from_the_bytes_left_out_between_two_named_ranges() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device_in_both_forms(Label::ManagedBesideANameDrawn, |name, _, device| {
             let copied = !device.has_unified_memory();
@@ -1466,9 +1444,7 @@ pub(crate) mod on_device {
                 ok(encoder.set_vertex_buffer(Some(&colors), 48, 1));
                 ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                 encoder.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished("the draw", &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}");
+                ran(&format!("{name}"), &command_buffer);
                 read_texels(&color, 4)
             };
             write(&managed, 0, &[0; 256]);
@@ -1513,9 +1489,7 @@ pub(crate) mod on_device {
                     let before = counters.metrics().managed_bytes_captured;
                     let reader = queue.command_buffer().expect("a command buffer");
                     kernel_at(&reader, &state, [&managed, &zero, &out], length - 256);
-                    reader.commit().expect("a commit");
-                    finished("the reader", &reader);
-                    assert_eq!(reader.error(), None, "{name}: {length}");
+                    ran(&format!("{name}: {length}"), &reader);
                     assert_eq!(
                         read(&out, 256),
                         [end; 256],
@@ -1591,16 +1565,12 @@ pub(crate) mod on_device {
                 let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
                 ok(record(&mut encoder));
                 encoder.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished(name, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}");
+                ran(name, &command_buffer);
             };
             let seen = |managed: &Buffer| {
                 let reader = queue.command_buffer().expect("a command buffer");
                 kernel(&reader, &state, [managed, &zero, &out]);
-                reader.commit().expect("a commit");
-                finished("the reader", &reader);
-                assert_eq!(reader.error(), None, "{name}");
+                ran(&format!("{name}"), &reader);
                 read(&out, LENGTH as usize)
             };
             let cpu = block(MemoryClass::Shared);
@@ -1997,9 +1967,7 @@ pub(crate) mod on_device {
                 looked, want,
                 "{name}: {form}: the buffers the commit looks up (device copy: {copied})"
             );
-            command_buffer.commit().expect("a commit");
-            finished("the reader", &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(&format!("{name}"), &command_buffer);
             drop((
                 command_buffer,
                 queue,
@@ -2065,9 +2033,7 @@ pub(crate) mod on_device {
 
                 let reader = other.command_buffer().expect("a command buffer");
                 kernel(&reader, &state, [&managed, &zero, &out]);
-                reader.commit().expect("a commit");
-                finished("the reader", &reader);
-                assert_eq!(reader.error(), None, "{name}");
+                ran(&format!("{name}"), &reader);
                 assert_eq!(
                     capturing.status(),
                     CommandBufferStatus::Committed,
@@ -2511,37 +2477,14 @@ pub(crate) mod on_device {
     #[cfg(target_os = "linux")]
     #[test]
     fn every_device_makes_a_managed_buffer_over_an_imported_dma_buf() {
-        use crate::tests::import::on_device::{memfd, udmabuf};
-        use crate::{ImportHandle, Limit};
+        use crate::tests::import::on_device::import_memfd;
         use std::os::unix::fs::FileExt;
         each_device_in_both_forms(Label::ManagedOverADmaBuf, |name, _, device| {
             const LEN: u64 = 64 << 10;
             let copied = !device.core().unified_memory();
-            let memfd = memfd(LEN);
-            let Some(fd) = udmabuf(&memfd, 0, LEN) else {
-                crate::tests::skips::skipped(name, "no /dev/udmabuf here");
+            let Some((block, pages, _)) = import_memfd(name, &device, &[0; LEN as usize], LEN)
+            else {
                 return;
-            };
-            let block = match device.import_dma_buf((fd, LEN), LEN, None) {
-                Ok((block, _)) => block,
-                Err(
-                    error @ Error::Limit(
-                        Limit::NoImport {
-                            handle: ImportHandle::DmaBuf,
-                        }
-                        | Limit::ImportType {
-                            handle: ImportHandle::DmaBuf,
-                            ..
-                        }
-                        | Limit::ImportCoherence {
-                            handle: ImportHandle::DmaBuf,
-                        },
-                    ),
-                ) => {
-                    crate::tests::skips::skipped(name, format_args!("not imported here ({error})"));
-                    return;
-                }
-                Err(error) => panic!("{name}: the import: {error}"),
             };
             assert_eq!(
                 (block.class, block.contents),
@@ -2559,7 +2502,6 @@ pub(crate) mod on_device {
             );
             let state = add(&device);
             let queue = device.new_command_queue(4).expect("a queue");
-            let pages = std::fs::File::from(memfd);
             for word in [0xA1u8, 0xB2] {
                 let bytes = vec![word; 256];
                 (pages.write_all_at(&bytes, 0)).expect("the consumer's write");
@@ -2567,9 +2509,7 @@ pub(crate) mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 kernel(&command_buffer, &state, [&managed, &zero, &out]);
-                command_buffer.commit().expect("a commit");
-                finished("the kernel", &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}");
+                ran(&format!("{name}"), &command_buffer);
                 assert!(
                     read(&out, 256) == bytes,
                     "{name}: the bytes written through the consumer's mapping, {word:#x} \
@@ -3371,9 +3311,7 @@ pub(crate) mod on_device {
             let state = add(&device);
             let queue = device.new_command_queue(4).expect("a queue");
             let run = |command_buffer: &CommandBuffer| {
-                command_buffer.commit().expect("a commit");
-                finished(name, command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}");
+                ran(name, command_buffer);
             };
             let ran = [false, true].map(|later| {
                 let first = queue.command_buffer().expect("a command buffer");
@@ -3463,9 +3401,7 @@ pub(crate) mod on_device {
             (blit.copy_from_buffer_to_buffer(&managed, 0, &copied, 0, OVER_LEN)).expect("a copy");
             let backs = managed_over_bytes(&device) - backs;
             blit.end_encoding();
-            writer.commit().expect("a commit");
-            finished(name, &writer);
-            assert_eq!(writer.error(), None, "{name}");
+            ran(name, &writer);
             let written = over_filled(&bytes, 0x3C);
             let got = read(&copied, OVER_LEN as usize);
             println!(

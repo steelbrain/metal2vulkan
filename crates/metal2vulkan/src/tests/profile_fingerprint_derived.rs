@@ -44,7 +44,6 @@ use crate::pipeline::compile::{compile_stage, InputsFrom};
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::testing::{engine_dir, llvm_assemble};
 use crate::pipeline::FunctionDescriptor;
-use std::path::Path;
 
 /// The kernel the compiles below translate, and the fixture that holds it: a kernel with two
 /// device pointers and a threadgroup array, so it compiles under the default lowering inputs.
@@ -56,9 +55,7 @@ const RUN: u64 = 8;
 
 /// The committed profile the devices are made from.
 fn description(stem: &str) -> DeviceDescription {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
+    let path = metal2vulkan_devtools::profiles_dir().join(format!("{stem}.json"));
     let text = std::fs::read_to_string(&path).expect("committed profile");
     DeviceDescription::from_khronos_json(&text, None).expect("description")
 }

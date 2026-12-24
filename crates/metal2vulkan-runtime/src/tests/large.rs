@@ -14,7 +14,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished, Arena};
+    use crate::tests::command::on_device::{each_device, finished, ran, Arena};
     use crate::tests::compute::on_device::{add, step, WORDS};
     use crate::tests::labels::Label;
     use crate::{Buffer, CommandQueue, ComputePipelineState, Device, DispatchType, MemoryClass};
@@ -83,9 +83,7 @@ mod on_device {
                     .expect("a read");
             }
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}: the reads");
+            ran(&format!("{name}: the reads"), &command_buffer);
             outs.iter().map(words).collect()
         }
 
@@ -107,9 +105,7 @@ mod on_device {
                     .expect("a write");
             }
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}: the writes");
+            ran(&format!("{name}: the writes"), &command_buffer);
         }
 
         /// Reads `big`'s pages as `before`, steps them, and reads them as `before * 2 + 1`, on
@@ -304,9 +300,7 @@ mod on_device {
                         .write_volatile(0xabcd_0000 + index as u32)
                 };
             }
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}: the write");
+            ran(&format!("{name}: the write"), &command_buffer);
             // SAFETY: the block is alive and holds `WORDS` words; the work completed.
             let after: Vec<u32> = (0..WORDS)
                 .map(|index| unsafe { contents.as_ptr().add(index).read_volatile() })

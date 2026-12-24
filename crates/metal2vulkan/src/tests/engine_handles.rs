@@ -20,9 +20,6 @@
 //! - A sampler loaded from an argument buffer is a heap handle of its own domain: a lookup in the
 //!   stage's sampler table and a non-uniform element of the set-1 sampler array of the sample's
 //!   use, paired with the heap image (`argument_buffer_samplers_are_heap_lookups`).
-//! - A handle used as a byte pointer is `HandleAsPointer`. The pipeline state an encoded compute
-//!   command is set to is a pipeline-state handle, so such a command reaches its family's refusal
-//!   instead.
 
 use crate::budget::Budget;
 use crate::device::profile::DeviceProfile;
@@ -40,15 +37,14 @@ use crate::pipeline::sym::{
     HandleClass, ImageAccess, ImageDim, ImageHandleClass, ResourceKind, SampledType, SlotClass,
 };
 use crate::pipeline::testing::{
-    compile, compile_given_storage_format, engine_dir, fixtures_dir, link_and_validate,
-    llvm_assemble, llvm_assemble_text, profile, typed_module,
+    compile, compile_given_storage_format, compiled, description, engine_dir, engine_fixture,
+    fixtures_dir, link_and_validate, llvm_assemble, llvm_assemble_text, moltenvk, texture_slots,
+    typed_module, uses, DATALAYOUT,
 };
 use crate::pipeline::{ComputePipelineDescriptor, FunctionDescriptor, StageSource};
 use crate::spirv::testing::threadgroup_profiles;
 use crate::spirv::testing::{committed_descriptions, committed_profiles};
 use crate::vk;
-
-const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
 
 /// The entries of `engine/handles` that compile on every profile.
 const OK: [&str; 7] = [
@@ -65,25 +61,11 @@ fn fixture() -> Vec<u8> {
     engine_fixture("handles")
 }
 
-fn engine_fixture(name: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{name}.ll")))
-}
-
 fn assemble(body: &str) -> Vec<u8> {
     let text = format!(
         "target datalayout = \"{DATALAYOUT}\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n{body}"
     );
     llvm_assemble_text(&text)
-}
-
-fn m3() -> DeviceProfile {
-    profile("moltenvk-m3").expect("profile")
-}
-
-fn ok(bc: &[u8], entry: &str, p: &DeviceProfile) -> std::sync::Arc<FunctionArtifact> {
-    let a = compile(bc, entry, p).unwrap_or_else(|e| panic!("{entry}: compile: {e}"));
-    link_and_validate(&a, p).unwrap_or_else(|e| panic!("{entry}: L3: {e}"));
-    a
 }
 
 fn unsupported(e: Error) -> Unsupported {
@@ -112,20 +94,6 @@ pub(super) fn count(a: &FunctionArtifact, op: u16) -> usize {
         .count()
 }
 
-/// The texture slots the function's interface names.
-fn texture_slots(a: &FunctionArtifact) -> Vec<u32> {
-    a.interface
-        .slots
-        .keys()
-        .filter(|s| s.class == SlotClass::Texture)
-        .map(|s| s.index)
-        .collect()
-}
-
-pub(super) fn uses(a: &FunctionArtifact, name: &str) -> u32 {
-    a.strategies.entries.get(name).map_or(0, |u| u.uses)
-}
-
 /// The uses of heap lookup `base` (`access.handle.lookup`, `access.handle.sampler_lookup`),
 /// whatever memory its resource ID's load reaches: a bound buffer's view, device addresses
 /// (`.psb`) or both (`.psb_and_view`).
@@ -136,14 +104,14 @@ fn lookups(a: &FunctionArtifact, base: &str) -> u32 {
         .sum()
 }
 
-pub(super) const OP_SWITCH: u16 = 251;
-const OP_SELECTION_MERGE: u16 = 247;
-const OP_LABEL: u16 = 248;
-const OP_DPDX: u16 = 207;
-const OP_DPDY: u16 = 208;
-const OP_IMAGE_SAMPLE_IMPLICIT_LOD: u16 = 87;
-pub(super) const OP_IMAGE_SAMPLE_EXPLICIT_LOD: u16 = 88;
-const OP_IMAGE_QUERY_LOD: u16 = 105;
+pub(super) const OP_SWITCH: u16 = crate::spv::Op::Switch as u16;
+const OP_SELECTION_MERGE: u16 = crate::spv::Op::SelectionMerge as u16;
+const OP_LABEL: u16 = crate::spv::Op::Label as u16;
+const OP_DPDX: u16 = crate::spv::Op::DPdx as u16;
+const OP_DPDY: u16 = crate::spv::Op::DPdy as u16;
+const OP_IMAGE_SAMPLE_IMPLICIT_LOD: u16 = crate::spv::Op::ImageSampleImplicitLod as u16;
+pub(super) const OP_IMAGE_SAMPLE_EXPLICIT_LOD: u16 = crate::spv::Op::ImageSampleExplicitLod as u16;
+const OP_IMAGE_QUERY_LOD: u16 = crate::spv::Op::ImageQueryLod as u16;
 
 /// Every handle entry compiles, links, and validates on every committed profile.
 #[test]
@@ -172,7 +140,7 @@ fn handle_entries_compile_on_every_profile() {
 #[test]
 fn a_selected_texture_switches_at_each_use() {
     let bc = fixture();
-    let a = ok(&bc, "select_read", &m3());
+    let a = compiled(&bc, "select_read", &moltenvk());
     assert_eq!(uses(&a, "access.handle.select"), 1);
     assert_eq!(uses(&a, "texture.read.switch"), 1);
     assert_eq!(uses(&a, "texture.query.switch"), 2);
@@ -182,12 +150,12 @@ fn a_selected_texture_switches_at_each_use() {
     let slots = texture_slots(&a);
     assert_eq!(slots, vec![0, 1]);
 
-    let a = ok(&bc, "phi_read", &m3());
+    let a = compiled(&bc, "phi_read", &moltenvk());
     assert_eq!(uses(&a, "texture.read.switch"), 1);
     assert_eq!(count(&a, OP_SWITCH), 1);
 
     // A storage texture or null: one arm, and the null handle's write is dropped.
-    let a = ok(&bc, "select_null_write", &m3());
+    let a = compiled(&bc, "select_null_write", &moltenvk());
     assert_eq!(uses(&a, "texture.null_handle"), 1);
     assert_eq!(uses(&a, "texture.write.switch"), 1);
 }
@@ -197,7 +165,7 @@ fn a_selected_texture_switches_at_each_use() {
 #[test]
 fn texture_array_elements_are_static_slots() {
     let bc = fixture();
-    let a = ok(&bc, "array_read", &m3());
+    let a = compiled(&bc, "array_read", &moltenvk());
     assert_eq!(uses(&a, "access.handle.array_load.clamped"), 1);
     assert_eq!(uses(&a, "access.handle.array_load"), 1);
     assert_eq!(uses(&a, "texture.read.switch"), 1);
@@ -210,7 +178,7 @@ fn texture_array_elements_are_static_slots() {
 #[test]
 fn selected_samplers_switch_per_combination() {
     let bc = fixture();
-    let a = ok(&bc, "sampler_select", &m3());
+    let a = compiled(&bc, "sampler_select", &moltenvk());
     // `ss[gid & 1]`: one switch over two samplers; `v.sample(s)`: two textures, then two
     // samplers in each arm.
     assert_eq!(uses(&a, "sampler.sample.switch"), 2);
@@ -266,7 +234,7 @@ fn assert_no_tangled_in_a_switch(a: &FunctionArtifact) {
 #[test]
 fn tangled_samples_hoist_their_gradients_out_of_the_switch() {
     let bc = fixture();
-    let a = ok(&bc, "fragment_select_sample", &m3());
+    let a = compiled(&bc, "fragment_select_sample", &moltenvk());
     assert_eq!(uses(&a, "sampler.sample_hoisted_grad.switch"), 2);
     assert!(a.precision.contains(&PrecisionNote::GradFromBias));
     assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 0);
@@ -285,7 +253,7 @@ fn tangled_samples_hoist_their_gradients_out_of_the_switch() {
 fn a_selected_lod_query_queries_every_candidate_before_its_switch() {
     let bc = fixture();
     for (stem, p) in committed_profiles().expect("profiles") {
-        let a = ok(&bc, "fragment_select_lod", &p);
+        let a = compiled(&bc, "fragment_select_lod", &p);
         assert_eq!(uses(&a, "sampler.query_lod.switch"), 1, "{stem}");
         assert_eq!(count(&a, OP_IMAGE_QUERY_LOD), 2, "{stem}");
         assert_eq!(count(&a, OP_SWITCH), 1, "{stem}");
@@ -427,7 +395,7 @@ declare float @air.calculate_clamped_lod_texture_2d(ptr addrspace(1), ptr addrsp
 fn lod_query_candidates_are_bounded() {
     let (at, past) = (lod_query_array(16), lod_query_array(17));
     for (stem, p) in committed_profiles().expect("profiles") {
-        let a = ok(&at, "lod_query_array", &p);
+        let a = compiled(&at, "lod_query_array", &p);
         assert_eq!(uses(&a, "sampler.query_lod.switch"), 1, "{stem}");
         assert_eq!(count(&a, OP_IMAGE_QUERY_LOD), 16, "{stem}");
         assert_no_tangled_in_a_switch(&a);
@@ -589,7 +557,7 @@ fn a_switch_is_named_by_the_check_its_arms_take() {
         let bc = assemble(&switched(op));
         for (stem, p, want) in [
             ("runtime-floor without image robustness", &floor, on_floor),
-            ("moltenvk-m3", &m3(), on_m3),
+            ("moltenvk-m3", &moltenvk(), on_m3),
         ] {
             let a = compile_given_storage_format(&bc, "switched", p, PixelFormat::RGBA32Float)
                 .unwrap_or_else(|e| panic!("{op:?} on {stem}: compile: {e}"));
@@ -603,14 +571,14 @@ fn a_switch_is_named_by_the_check_its_arms_take() {
     assert!(wrong.is_empty(), "{wrong:#?}");
     let bc = assemble(&switched(AtomicMax));
     for (stem, p, want) in [
-        ("moltenvk-m3", m3(), "texture.atomic_max.switch"),
+        ("moltenvk-m3", moltenvk(), "texture.atomic_max.switch"),
         (
             "moltenvk-m3 without image robustness",
             without_robust_images("moltenvk-m3"),
             "texture.atomic_max_guarded.switch",
         ),
     ] {
-        let a = ok(&bc, "switched", &p);
+        let a = compiled(&bc, "switched", &p);
         assert_eq!(switches(&a), [(want.into(), 1)], "{stem}");
     }
 }
@@ -618,11 +586,7 @@ fn a_switch_is_named_by_the_check_its_arms_take() {
 /// Profile `stem` with image robustness removed (`robustImageAccess` and `robustImageAccess2`).
 fn without_robust_images(stem: &str) -> DeviceProfile {
     use crate::device::requirements::VkFeature;
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
+    let mut desc = description(stem).expect("description");
     desc.features.remove(&VkFeature::RobustImageAccess);
     desc.features.remove(&VkFeature::RobustImageAccess2);
     Device::from_queries(desc)
@@ -688,7 +652,7 @@ declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
             .map(|name| (name.to_string(), 1))
             .collect::<Vec<_>>()
     };
-    let robust = ok(&bc, "heap_ops", &m3());
+    let robust = compiled(&bc, "heap_ops", &moltenvk());
     assert_eq!(
         heap(&robust),
         named([
@@ -697,7 +661,7 @@ declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
             "texture.write.heap"
         ])
     );
-    let checked = ok(&bc, "heap_ops", &without_robust_images("moltenvk-m3"));
+    let checked = compiled(&bc, "heap_ops", &without_robust_images("moltenvk-m3"));
     assert_eq!(
         heap(&checked),
         named([
@@ -750,10 +714,10 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
 /// shader bounds checks. The last two fields say whether the array is volatile and which
 /// memory model the kernel selects.
 fn volatile_profiles() -> [(&'static str, DeviceProfile, bool, BarrierModel); 4] {
-    use crate::pipeline::testing::profile_without;
+    use crate::pipeline::testing::{moltenvk, profile_without};
     let scope = VkFeature::VulkanMemoryModelDeviceScope;
     [
-        ("moltenvk-m3", m3(), true, BarrierModel::Vulkan),
+        ("moltenvk-m3", moltenvk(), true, BarrierModel::Vulkan),
         (
             "without device scope",
             profile_without("moltenvk-m3", &[scope]).expect("profile"),
@@ -812,7 +776,7 @@ fn a_heap_class_read_and_written_through_two_members_is_volatile() {
         let classes: Vec<_> = heap.values().map(|h| h.class()).collect();
         assert!(classes.iter().all(|c| c.is_some() && *c == classes[0]));
         assert!(heap.values().all(|h| h.volatile == volatile), "{volatile}");
-        let a = ok(&bc, "heap_rw", &p);
+        let a = compiled(&bc, "heap_rw", &p);
         // The emitted module says so: under `GLSL450` the class's one heap array is decorated
         // `Volatile`, and nothing else is.
         let w = &a.module.words;
@@ -913,7 +877,7 @@ fn a_volatile_image_kernel_s_barrier_and_shared_accesses_follow_its_memory_model
     let bc = assemble(VOLATILE_ARENA);
     for (stem, p, volatile, model) in volatile_profiles() {
         let vulkan = model == BarrierModel::Vulkan;
-        let a = ok(&bc, "volatile_arena", &p);
+        let a = compiled(&bc, "volatile_arena", &p);
         let bytes: Vec<u8> = (a.module.words.iter())
             .flat_map(|w| w.to_le_bytes())
             .collect();
@@ -1106,7 +1070,7 @@ fn render_functions_with_volatile_images_take_the_vulkan_model_outside_an_interl
                 texels.iter().all(|t| t.volatile() == (held && vulkan)),
                 "{what}: {texels:?}"
             );
-            let a = ok(bc, entry, &p);
+            let a = compiled(bc, entry, &p);
             let w = &a.module.words;
             let decorated: Vec<u32> = insts(w)
                 .iter()
@@ -1122,9 +1086,9 @@ fn render_functions_with_volatile_images_take_the_vulkan_model_outside_an_interl
 
 /// The `Volatile` decoration, and the instructions of a variable's type chain.
 const DECORATION_VOLATILE: u32 = 21;
-const OP_VARIABLE: u16 = 59;
-const OP_TYPE_POINTER: u16 = 32;
-const OP_TYPE_RUNTIME_ARRAY: u16 = 29;
+const OP_VARIABLE: u16 = crate::spv::Op::Variable as u16;
+const OP_TYPE_POINTER: u16 = crate::spv::Op::TypePointer as u16;
+const OP_TYPE_RUNTIME_ARRAY: u16 = crate::spv::Op::TypeRuntimeArray as u16;
 /// `OpTypeVoid` to `OpTypeForwardPointer`: the instructions declaring a type.
 const OP_TYPES: std::ops::RangeInclusive<u16> = 19..=39;
 
@@ -1273,7 +1237,7 @@ fn a_texture_atomic_and_a_read_of_one_storage_array_are_volatile() {
                 .chain(texture.slots.values().map(|s| s.volatile))
                 .collect();
             assert!(flags.iter().all(|&v| v == volatile), "{what}: {flags:?}");
-            let a = ok(&bc, entry, &p);
+            let a = compiled(&bc, entry, &p);
             // The `R32ui` array and the formatless one, each decorated `Volatile` where the
             // device leaves the atomic to robustness under GLSL450, and nothing else.
             let w = &a.module.words;
@@ -1379,7 +1343,7 @@ fn heap_beside_store(storage: bool, coherent: bool) -> String {
 #[test]
 fn a_coherent_access_beside_a_heap_storage_image_compiles() {
     let profiles = [
-        ("moltenvk-m3", m3()),
+        ("moltenvk-m3", moltenvk()),
         (
             "moltenvk-m3 without image robustness",
             without_robust_images("moltenvk-m3"),
@@ -1438,7 +1402,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 !10 = !{!"Metal", i32 4, i32 0, i32 0}
 "#,
     );
-    let mut compiled = 0;
+    let mut heaps = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         match compile(&bc, "lookup_psb", &p) {
             Ok(a) => {
@@ -1448,7 +1412,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                 assert_eq!(uses(&a, "access.handle.lookup.psb"), 1, "{stem}");
                 assert_eq!(uses(&a, "access.handle.lookup"), 0, "{stem}");
                 assert_eq!(uses(&a, heap_read(&p)), 1, "{stem}");
-                compiled += 1;
+                heaps += 1;
             }
             Err(e) => {
                 let u = unsupported(e);
@@ -1463,10 +1427,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
             }
         }
     }
-    assert!(
-        compiled > 0,
-        "no committed profile has a heap and u64 atomics"
-    );
+    assert!(heaps > 0, "no committed profile has a heap and u64 atomics");
 }
 
 /// Nested argument buffers: `top.mid` points to an argument buffer that holds a texture `t` and
@@ -1586,7 +1547,7 @@ fn nested_argument_buffer_handles_are_heap_lookups() {
     );
     assert!(merged.contains("%sel = select"), "{merged}");
     let bc = assemble(&merged);
-    let u = unsupported(compile(&bc, "nested_handles", &m3()).expect_err("refused"));
+    let u = unsupported(compile(&bc, "nested_handles", &moltenvk()).expect_err("refused"));
     assert_eq!(
         (u.feature, u.needs),
         (Feature::ArgumentBufferTextures, Needs::NotImplemented)
@@ -1641,9 +1602,9 @@ pub(super) fn has_sampled_heap(p: &DeviceProfile) -> bool {
         && d.update_after_bind_sampled_image
 }
 
-const OP_DECORATE: u16 = 71;
-const OP_FUNCTION: u16 = 54;
-const OP_FUNCTION_CALL: u16 = 57;
+const OP_DECORATE: u16 = crate::spv::Op::Decorate as u16;
+const OP_FUNCTION: u16 = crate::spv::Op::Function as u16;
+const OP_FUNCTION_CALL: u16 = crate::spv::Op::FunctionCall as u16;
 
 /// The `(set, binding)` of every binding symbol of `t` whose kind satisfies `f`, sorted.
 fn bindings_of(t: &LinkTable, f: fn(&ResourceKind) -> bool) -> Vec<(u32, u32)> {
@@ -1730,7 +1691,7 @@ declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
 !10 = !{!"Metal", i32 4, i32 0, i32 0}
 "#,
     );
-    let mut compiled = 0;
+    let mut heaps = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         let d = &p.fields().descriptors;
         let heap = d.runtime_descriptor_array
@@ -1758,7 +1719,7 @@ declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
                 assert_eq!(uses(&a, "texture.is_null.heap"), 1, "{stem}");
                 // One class: both members and the merged handle name one array.
                 assert_eq!(bindings_of(&t, is_heap), one_heap(&a), "{stem}");
-                compiled += 1;
+                heaps += 1;
             }
             Err(e) => {
                 assert!(!heap, "{stem}: {e}");
@@ -1768,7 +1729,7 @@ declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
             }
         }
     }
-    assert!(compiled > 0, "no committed profile has a storage heap");
+    assert!(heaps > 0, "no committed profile has a storage heap");
 }
 
 /// A kernel writing the `half4` (or, `float`, the `float4`) of buffer 1 at its index through an
@@ -1815,7 +1776,7 @@ declare void @air.write_texture_2d.{elem}(ptr addrspace(1), <2 x i32>, {ty}, i32
 fn a_heap_texel_write_is_the_devices_write() {
     for float in [false, true] {
         let bc = assemble(&heap_texel_write_kernel(float));
-        let mut compiled = 0;
+        let mut heaps = 0;
         for (stem, p) in committed_profiles().expect("profiles") {
             let what = format!("{stem} float {float}");
             let a = match compile(&bc, "heap_texel_write", &p) {
@@ -1836,9 +1797,9 @@ fn a_heap_texel_write_is_the_devices_write() {
                 "{what}: {:?}",
                 a.precision
             );
-            compiled += 1;
+            heaps += 1;
         }
-        assert!(compiled > 0, "no committed profile writes through a heap");
+        assert!(heaps > 0, "no committed profile writes through a heap");
     }
 }
 
@@ -1915,7 +1876,7 @@ declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
 #[test]
 fn a_selected_member_resource_id_is_a_heap_lookup() {
     let bc = member_word_module("texture2d<half, sample>", false);
-    let mut compiled = 0;
+    let mut heaps = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         match compile(&bc, "heap_word", &p) {
             Ok(a) => {
@@ -1925,7 +1886,7 @@ fn a_selected_member_resource_id_is_a_heap_lookup() {
                 assert_eq!(lookups(&a, "access.handle.lookup"), 1, "{stem}");
                 assert_eq!(uses(&a, "texture.query.heap"), 1, "{stem}");
                 assert_eq!(bindings_of(&t, is_heap), one_heap(&a), "{stem}");
-                compiled += 1;
+                heaps += 1;
             }
             Err(e) => {
                 assert!(!has_sampled_heap(&p), "{stem}: {e}");
@@ -1935,13 +1896,13 @@ fn a_selected_member_resource_id_is_a_heap_lookup() {
             }
         }
     }
-    assert!(compiled > 0, "no committed profile has a sampled heap");
+    assert!(heaps > 0, "no committed profile has a sampled heap");
     let mixed = member_word_module("texture2d<half, write>", false);
-    let u = unsupported(compile(&mixed, "heap_word", &m3()).expect_err("mixed accesses"));
+    let u = unsupported(compile(&mixed, "heap_word", &moltenvk()).expect_err("mixed accesses"));
     assert_eq!(u.feature, Feature::ArgumentBufferTextures);
     assert_eq!(u.needs, Needs::NotImplemented);
     let observed = member_word_module("texture2d<half, sample>", true);
-    let e = compile(&observed, "heap_word", &m3()).expect_err("observed integer");
+    let e = compile(&observed, "heap_word", &moltenvk()).expect_err("observed integer");
     assert!(matches!(&e, Error::Unsupported(_)), "observed integer: {e}");
 }
 
@@ -1998,7 +1959,7 @@ fn dynamic_argument_buffer_elements_are_heap_lookups() {
         ),
     ];
     for (entry, has_heap, strategies) in cases {
-        let mut compiled = 0;
+        let mut heaps = 0;
         for (stem, p) in committed_profiles().expect("profiles") {
             match compile(&bc, entry, &p) {
                 Ok(a) => {
@@ -2015,7 +1976,7 @@ fn dynamic_argument_buffer_elements_are_heap_lookups() {
                     }
                     assert!(texture_slots(&a).is_empty(), "{stem} {entry}");
                     assert_eq!(bindings_of(&t, is_heap), one_heap(&a), "{stem} {entry}");
-                    compiled += 1;
+                    heaps += 1;
                 }
                 Err(e) => {
                     assert!(!has_heap(&p), "{stem} {entry}: {e}");
@@ -2025,7 +1986,7 @@ fn dynamic_argument_buffer_elements_are_heap_lookups() {
                 }
             }
         }
-        assert!(compiled > 0, "{entry}: no committed profile has its heap");
+        assert!(heaps > 0, "{entry}: no committed profile has its heap");
     }
 }
 
@@ -2035,7 +1996,7 @@ fn dynamic_argument_buffer_elements_are_heap_lookups() {
 fn are_heap_lookups(fixture: &str, entries: &[(&str, u32)]) {
     let bc = engine_fixture(fixture);
     for &(entry, loads) in entries {
-        let mut compiled = 0;
+        let mut heaps = 0;
         let mut wrong = Vec::new();
         for (stem, p) in committed_profiles().expect("profiles") {
             match compile(&bc, entry, &p) {
@@ -2046,7 +2007,7 @@ fn are_heap_lookups(fixture: &str, entries: &[(&str, u32)]) {
                     assert_eq!(lookups(&a, "access.handle.lookup"), loads, "{stem} {entry}");
                     assert!(texture_slots(&a).is_empty(), "{stem} {entry}");
                     assert_eq!(bindings_of(&t, is_heap), one_heap(&a), "{stem} {entry}");
-                    compiled += 1;
+                    heaps += 1;
                 }
                 Err(e) => {
                     let u = unsupported(e);
@@ -2064,7 +2025,7 @@ fn are_heap_lookups(fixture: &str, entries: &[(&str, u32)]) {
             "{entry} is refused:\n{}",
             wrong.join("\n")
         );
-        assert!(compiled > 0, "{entry}: no committed profile has its heap");
+        assert!(heaps > 0, "{entry}: no committed profile has its heap");
     }
 }
 
@@ -2186,7 +2147,7 @@ fn an_element_of_one_of_two_handle_arrays_is_a_slot_of_either() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-const OP_TYPE_IMAGE: u16 = 25;
+const OP_TYPE_IMAGE: u16 = crate::spv::Op::TypeImage as u16;
 
 /// The `(Dim, Depth, Sampled)` operands of every `OpTypeImage` of a module.
 fn image_types(a: &FunctionArtifact) -> Vec<(u32, u32, u32)> {
@@ -2204,7 +2165,7 @@ fn image_types(a: &FunctionArtifact) -> Vec<(u32, u32, u32)> {
 #[test]
 fn an_argument_buffer_depth_texture_reads_through_the_float_class() {
     let bc = fixture();
-    let mut compiled = 0;
+    let mut heaps = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         let heap = has_sampled_heap(&p) && has_storage_heap(&p);
         match compile(&bc, "argument_buffer_depth_read", &p) {
@@ -2239,7 +2200,7 @@ fn an_argument_buffer_depth_texture_reads_through_the_float_class() {
                 for (dim, depth, _) in image_types(&a) {
                     assert_eq!((dim, depth), (1, 0), "{stem}");
                 }
-                compiled += 1;
+                heaps += 1;
             }
             Err(e) => {
                 assert!(!heap, "{stem}: {e}");
@@ -2249,7 +2210,7 @@ fn an_argument_buffer_depth_texture_reads_through_the_float_class() {
             }
         }
     }
-    assert!(compiled > 0, "no committed profile has both heaps");
+    assert!(heaps > 0, "no committed profile has both heaps");
 }
 
 /// A fragment that samples an argument buffer's cube and queries its level count and width, and
@@ -2303,7 +2264,7 @@ declare i32 @air.get_array_size_texture_cube_array(ptr addrspace(1))
 !13 = !{!"Metal", i32 4, i32 0, i32 0}
 "#,
     );
-    let mut compiled = 0;
+    let mut heaps = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         let a = match compile(&bc, "heap_cube_queries", &p) {
             Ok(a) => a,
@@ -2344,17 +2305,17 @@ declare i32 @air.get_array_size_texture_cube_array(ptr addrspace(1))
         assert_eq!(count(&a, OP_IMAGE_QUERY_LEVELS), 1, "{stem}");
         assert_eq!(count(&a, OP_IMAGE_QUERY_SIZE_LOD), 2, "{stem}");
         assert_eq!(count(&a, OP_UDIV), 0, "{stem}");
-        compiled += 1;
+        heaps += 1;
     }
     assert!(
-        compiled > 0,
+        heaps > 0,
         "no committed profile has the sampled heap and cube arrays"
     );
 }
 
-const OP_IMAGE_QUERY_SIZE_LOD: u16 = 103;
-const OP_IMAGE_QUERY_LEVELS: u16 = 106;
-const OP_UDIV: u16 = 134;
+const OP_IMAGE_QUERY_SIZE_LOD: u16 = crate::spv::Op::ImageQuerySizeLod as u16;
+const OP_IMAGE_QUERY_LEVELS: u16 = crate::spv::Op::ImageQueryLevels as u16;
+const OP_UDIV: u16 = crate::spv::Op::UDiv as u16;
 
 /// A dynamic index over a struct whose texture members differ names no one member: refused
 /// `ArgumentBufferTextures NotImplemented`, as a span over several members is.
@@ -2393,7 +2354,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 !10 = !{!"Metal", i32 4, i32 0, i32 0}
 "#,
     );
-    let u = unsupported(compile(&bc, "heap_members", &m3()).expect_err("refused"));
+    let u = unsupported(compile(&bc, "heap_members", &moltenvk()).expect_err("refused"));
     assert_eq!(u.feature, Feature::ArgumentBufferTextures);
     assert_eq!(u.needs, Needs::NotImplemented);
 }
@@ -2434,7 +2395,7 @@ declare { <4 x float>, i8 } @air.sample_texture_cube_grad.v4f32(ptr addrspace(1)
 !12 = !{!"Metal", i32 4, i32 0, i32 0}
 "#,
     );
-    let mut compiled = 0;
+    let mut heaps = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         let a = match compile(&bc, "argument_sampler_cube_grad", &p) {
             Ok(a) => a,
@@ -2471,9 +2432,9 @@ declare { <4 x float>, i8 } @air.sample_texture_cube_grad.v4f32(ptr addrspace(1)
             a.precision.contains(&PrecisionNote::CubeGradientFootprint),
             "{stem}"
         );
-        compiled += 1;
+        heaps += 1;
     }
-    assert!(compiled > 0, "no committed profile has the sampled heap");
+    assert!(heaps > 0, "no committed profile has the sampled heap");
 }
 
 /// Several sampler candidates beside a heap texture are a switch-at-use over them, one arm per
@@ -2514,7 +2475,7 @@ declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr a
 !12 = !{!"Metal", i32 4, i32 0, i32 0}
 "#,
     );
-    let p = m3();
+    let p = moltenvk();
     let a = compile(&bc, "heap_selected_sampler", &p).unwrap_or_else(|e| panic!("{e}"));
     link_and_validate(&a, &p).unwrap_or_else(|e| panic!("L3: {e}"));
 }
@@ -2584,7 +2545,7 @@ declare void @air.write_imageblock_slice_to_texture_2d.i16.{suffix}(ptr addrspac
 /// `ImageblockCause::SliceWrite` (its class has no source).
 #[test]
 fn an_imageblock_slice_writes_an_argument_buffer_texture() {
-    let mut compiled = 0;
+    let mut heaps = 0;
     for (name, ty, lanes) in [
         ("heap_slice", "half4", 4),
         ("heap_slice_two_lanes", "half2", 2),
@@ -2629,12 +2590,12 @@ fn an_imageblock_slice_writes_an_argument_buffer_texture() {
                 "{name} on {stem}"
             );
             assert!(texture_slots(&a).is_empty(), "{name} on {stem}");
-            compiled += 1;
+            heaps += 1;
         }
     }
-    assert!(compiled > 0, "no committed profile has the storage heap");
+    assert!(heaps > 0, "no committed profile has the storage heap");
     let bc = heap_slice_module("i16", "short4", 4, "short");
-    let u = unsupported(compile(&bc, "heap_slice", &m3()).expect_err("heap_slice_integer"));
+    let u = unsupported(compile(&bc, "heap_slice", &moltenvk()).expect_err("heap_slice_integer"));
     assert_eq!(u.feature, Feature::Imageblocks);
     assert_eq!(u.needs, Needs::NotImplemented);
     assert_eq!(
@@ -2644,9 +2605,10 @@ fn an_imageblock_slice_writes_an_argument_buffer_texture() {
     );
 }
 
-pub(super) const OP_IMAGE_SAMPLE_DREF_EXPLICIT_LOD: u16 = 90;
-const OP_IMAGE_GATHER: u16 = 96;
-const OP_IMAGE_DREF_GATHER: u16 = 97;
+pub(super) const OP_IMAGE_SAMPLE_DREF_EXPLICIT_LOD: u16 =
+    crate::spv::Op::ImageSampleDrefExplicitLod as u16;
+const OP_IMAGE_GATHER: u16 = crate::spv::Op::ImageGather as u16;
+const OP_IMAGE_DREF_GATHER: u16 = crate::spv::Op::ImageDrefGather as u16;
 
 /// What [`heap_compare_kernel`] compares through, and [`heap_linear_kernel`] samples through: a
 /// constexpr sampler of these words, runtime sampler slot 0, or the sampler its argument buffer
@@ -2752,7 +2714,7 @@ fn heap_depth_comparisons_are_the_device_s() {
     for (through, gather) in cases {
         let name = format!("{through:?} gather {gather}");
         let bc = assemble(&heap_compare_kernel(through, gather));
-        let mut compiled = 0;
+        let mut heaps = 0;
         for (stem, p) in committed_profiles().expect("profiles") {
             let what = format!("{name} on {stem}");
             let a = match compile(&bc, "k", &p) {
@@ -2783,17 +2745,17 @@ fn heap_depth_comparisons_are_the_device_s() {
                 .map(|c| c.depth_compare)
                 .collect();
             assert_eq!(classes, [true], "{what}");
-            compiled += 1;
+            heaps += 1;
         }
         assert!(
-            compiled > 0,
+            heaps > 0,
             "{name}: no committed profile has the sampled heap"
         );
     }
 }
 
-pub(super) const OP_SAMPLED_IMAGE: u16 = 86;
-const OP_IMAGE_FETCH: u16 = 95;
+pub(super) const OP_SAMPLED_IMAGE: u16 = crate::spv::Op::SampledImage as u16;
+const OP_IMAGE_FETCH: u16 = crate::spv::Op::ImageFetch as u16;
 
 /// A constexpr sampler's words: linear filters, no mip filter, normalized coordinates clamped to
 /// the edge.
@@ -2891,7 +2853,7 @@ fn heap_linear_samples_are_the_device_s() {
     for (through, three) in cases {
         let name = format!("{through:?} 3D {three}");
         let bc = assemble(&heap_linear_kernel(through, three));
-        let mut compiled = 0;
+        let mut heaps = 0;
         for (stem, p) in committed_profiles().expect("profiles") {
             let what = format!("{name} on {stem}");
             let a = match compile(&bc, "k", &p) {
@@ -2915,10 +2877,10 @@ fn heap_linear_samples_are_the_device_s() {
                 false => "sampler.heap.sample",
             };
             assert_eq!(uses(&a, census), 1, "{what}");
-            compiled += 1;
+            heaps += 1;
         }
         assert!(
-            compiled > 0,
+            heaps > 0,
             "{name}: no committed profile has the sampled heap"
         );
     }
@@ -2990,7 +2952,7 @@ fn heap_half_texels_round_the_device_s_texel() {
         let name = format!("{through:?} gather {gather}");
         let bc = assemble(&heap_plain_half_kernel(through, gather));
         let float = assemble(&heap_plain_kernel(through, gather));
-        let mut compiled = 0;
+        let mut heaps = 0;
         for (stem, p) in committed_profiles().expect("profiles") {
             let what = format!("{name} on {stem}");
             let a = match compile(&bc, "k", &p) {
@@ -3012,9 +2974,9 @@ fn heap_half_texels_round_the_device_s_texel() {
                 notes.contains(&PrecisionNote::HalfTexelConversion),
                 "{what}: {notes:?}"
             );
-            compiled += 1;
+            heaps += 1;
         }
-        assert!(compiled > 0, "{name}: no profile compiled it");
+        assert!(heaps > 0, "{name}: no profile compiled it");
     }
 }
 
@@ -3035,7 +2997,7 @@ fn heap_gathers_and_nearest_samples_are_the_device_s() {
     for (through, gather) in cases {
         let name = format!("{through:?} gather {gather}");
         let bc = assemble(&heap_plain_kernel(through, gather));
-        let mut compiled = 0;
+        let mut heaps = 0;
         for (stem, p) in committed_profiles().expect("profiles") {
             let what = format!("{name} on {stem}");
             let a = match compile(&bc, "k", &p) {
@@ -3056,10 +3018,10 @@ fn heap_gathers_and_nearest_samples_are_the_device_s() {
             assert_eq!(count(&a, device), 1, "{what}");
             assert_eq!(count(&a, OP_IMAGE_FETCH), 0, "{what}");
             assert_eq!(count(&a, OP_SAMPLED_IMAGE), 1, "{what}");
-            compiled += 1;
+            heaps += 1;
         }
         assert!(
-            compiled > 0,
+            heaps > 0,
             "{name}: no committed profile has the sampled heap"
         );
     }
@@ -3102,7 +3064,7 @@ declare i32 @air.get_width_texture_2d(ptr addrspace(1), i32)
 !6 = !{!"Metal", i32 4, i32 0, i32 0}
 "#,
     );
-    let u = unsupported(compile(&bc, "handle_bytes", &m3()).expect_err("refused"));
+    let u = unsupported(compile(&bc, "handle_bytes", &moltenvk()).expect_err("refused"));
     assert_eq!(u.feature, Feature::HandleAsPointer);
     assert_eq!(u.needs, Needs::NotRepresentable);
 }
@@ -3168,7 +3130,7 @@ fn a_command_set_to_an_argument_buffer_pipeline_state_is_its_family_refusal() {
         "pipeline_bytes",
         "  %b = load i32, ptr addrspace(1) %pso, align 4\n  %v = add i32 %b, %t",
     ));
-    let u = unsupported(compile(&bc, "pipeline_bytes", &m3()).expect_err("refused"));
+    let u = unsupported(compile(&bc, "pipeline_bytes", &moltenvk()).expect_err("refused"));
     assert_eq!(
         (u.feature, u.needs),
         (Feature::HandleAsPointer, Needs::NotRepresentable)
@@ -3357,7 +3319,7 @@ fn expect_everywhere(bc: &[u8], entry: &str, want: Option<(Refusal, u32)>) {
     for (stem, p) in committed_profiles().expect("profiles") {
         match want {
             None => {
-                ok(bc, entry, &p);
+                compiled(bc, entry, &p);
             }
             Some((refusal, at)) => {
                 let u = unsupported(compile(bc, entry, &p).expect_err(entry));
@@ -3761,7 +3723,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
 !9 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
     let bc = assemble(body);
-    let mut compiled = 0;
+    let mut heaps = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         match compile(&bc, "agg_heap", &p) {
             Ok(a) => {
@@ -3770,7 +3732,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
                 assert_eq!(uses(&a, "arith.aggregate.forward"), 1, "{stem}");
                 assert_eq!(lookups(&a, "access.handle.lookup"), 1, "{stem}");
                 assert_eq!(uses(&a, heap_read(&p)), 1, "{stem}");
-                compiled += 1;
+                heaps += 1;
             }
             Err(e) => {
                 assert!(!has_sampled_heap(&p), "{stem}: {e}");
@@ -3782,7 +3744,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
             }
         }
     }
-    assert!(compiled > 0, "no committed profile has a heap");
+    assert!(heaps > 0, "no committed profile has a heap");
 
     let merged = format!(
         r#"{AGG_TYPES}
@@ -3805,7 +3767,7 @@ y:
         agg_meta("agg_merged")
     );
     let bc = assemble(&merged);
-    let a = ok(&bc, "agg_merged", &m3());
+    let a = compiled(&bc, "agg_merged", &moltenvk());
     assert_eq!(uses(&a, "arith.aggregate.handle"), 1);
     assert_eq!(uses(&a, "arith.aggregate.member"), 0);
     assert_eq!(texture_slots(&a), vec![0]);
@@ -3876,17 +3838,11 @@ fn an_argument_sampler_is_read_through_the_identity_sampler_arrays() {
             "{stem}: {compiled:?}"
         );
     }
-    let m3 = || {
-        (committed_descriptions().expect("descriptions").iter())
-            .find(|(stem, _)| stem == "moltenvk-m3")
-            .map(|(_, desc)| desc.clone())
-            .expect("moltenvk-m3")
-    };
     for lacking in [
         VkFeature::DescriptorBindingPartiallyBound,
         VkFeature::ShaderSampledImageArrayNonUniformIndexing,
     ] {
-        let mut desc = m3();
+        let mut desc = description("moltenvk-m3").expect("description");
         desc.features.remove(&lacking);
         let got = arrays(desc);
         assert!(got.is_err(), "{lacking:?}: {got:?}");

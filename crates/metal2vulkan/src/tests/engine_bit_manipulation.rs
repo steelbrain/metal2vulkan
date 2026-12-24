@@ -8,29 +8,23 @@
 //! `i64`, scalar and on 2-, 3- and 4-lane vectors, `ctlz` and `cttz` with the zero-poison flag
 //! false (a zero operand answers the width) and true (no zero operand), and the funnel shifts on
 //! two distinct operands with amounts past the width. The owned fixture `engine/interleave_bits`
-//! holds MSL 4.1's `interleave` and `deinterleave` at each width, checked the same way. Each runs on `moltenvk-m3` (64-bit
-//! containers); `i8` and `i16` are held in 32-bit containers on every profile. `llvm-as` and
-//! `xcrun metal-as` assemble; a missing tool skips visibly. No GPU is used.
+//! holds MSL 4.1's `interleave` and `deinterleave` at each width, checked the same way. Each runs
+//! on `moltenvk-m3` (64-bit containers); `i8` and `i16` are held in 32-bit containers on every
+//! profile. `llvm-as` and `xcrun metal-as` assemble. No GPU is used.
 
 use std::collections::BTreeMap;
 
-use crate::device::DeviceProfile;
 use crate::lower::select::Plan;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, metal_assemble,
-    profile, typed_module, AssembleError,
+    compile, engine_dir, link_and_validate, llvm_assemble_text, metal_assemble, moltenvk,
+    try_llvm_assemble, typed_module, AssembleError,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
 use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::committed_profiles;
 
 const STEM: &str = "kernel_bit_manipulation";
-
-/// The committed `moltenvk-m3` profile: 64-bit operands in 64-bit containers.
-fn m3() -> DeviceProfile {
-    profile("moltenvk-m3").expect("profile")
-}
 
 fn mask(n: u32) -> u64 {
     if n == 64 {
@@ -134,7 +128,7 @@ fn spellings(stem: &str) -> Vec<(&'static str, Vec<u8>)> {
     for (what, assembled) in [
         (
             "llvm-as",
-            llvm_assemble(&engine_dir().join(format!("{stem}.ll"))),
+            try_llvm_assemble(&engine_dir().join(format!("{stem}.ll"))),
         ),
         (
             "metal-as",
@@ -271,7 +265,7 @@ fn the_bit_manipulation_fixture_answers_its_definition() {
         .flat_map(|(&w, n)| bit_ops_words(w, n))
         .collect();
     for (what, bc) in spellings(STEM) {
-        let (stem, p) = ("moltenvk-m3", m3());
+        let (stem, p) = ("moltenvk-m3", moltenvk());
         let (plan, m) =
             typed_module(&bc, "bit_ops", &p).unwrap_or_else(|e| panic!("{what} {stem}: {e:?}"));
         let fill = FILL.to_le_bytes().repeat(16 * 48);
@@ -357,7 +351,7 @@ fn interleave_and_deinterleave_answer_their_definition() {
             link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what} on {stem}: {e}"));
         }
         let (plan, m) =
-            typed_module(&bc, INTERLEAVE, &m3()).unwrap_or_else(|e| panic!("{what}: {e:?}"));
+            typed_module(&bc, INTERLEAVE, &moltenvk()).unwrap_or_else(|e| panic!("{what}: {e:?}"));
         let out = run_kernel(what, &plan, &m, 16, &[x.clone(), vec![0; 16 * 32]]);
         let got: Vec<u32> = out[1]
             .as_chunks::<4>()
@@ -589,15 +583,8 @@ fn family(op: Op) {
             cells.push((n, lanes, format!("k_i{n}_x{lanes}"), count));
         }
     }
-    let bc = match llvm_assemble_text(&module(op, &cells)) {
-        Ok(bc) => bc,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the {op:?} module: {why}"),
-    };
-    let (stem, p) = ("moltenvk-m3", m3());
+    let bc = llvm_assemble_text(&module(op, &cells));
+    let (stem, p) = ("moltenvk-m3", moltenvk());
     for (n, lanes, name, count) in &cells {
         let (n, count) = (*n, *count);
         let bytes = (n / 8) as usize;

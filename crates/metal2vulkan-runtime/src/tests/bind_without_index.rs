@@ -11,7 +11,8 @@
 mod on_device {
     use crate::error::{Error, Refusal};
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{pass, run, target};
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::{pass, target};
     use crate::tests::labels::Label;
     use crate::{
         DispatchType, IndexClass, PixelFormat, StorageMode, TextureDescriptor, TextureType,
@@ -94,7 +95,7 @@ mod on_device {
                 "{name}: render"
             );
             render.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             println!(
                 "{name}: each bind of a texture reached through its views refused with its slot"
             );

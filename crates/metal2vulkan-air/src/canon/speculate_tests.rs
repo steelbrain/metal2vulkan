@@ -2,18 +2,14 @@
 //! shapes measured on the M3 Max (macOS 27.0.1), and what `expand` makes of them.
 
 use super::speculate::{decisions, expand, Decision};
-use crate::budget::{Budget, Meter};
+use super::tests::air_call;
+use crate::budget::tests::meter;
 use crate::graph::{Cfg, DomTree};
-use crate::intrinsics::AirIntrinsic;
 use crate::ir::build::{FunctionBuilder, ModuleBuilder};
 use crate::ir::{
-    AddrSpace, BinOp, BlockId, Body, Callee, ConstTable, FastMath, InstId, InstKind, IntPredicate,
-    Param, Type, TypeId, TypeTable, Value,
+    AddrSpace, BinOp, BlockId, Body, ConstTable, FastMath, InstId, InstKind, IntPredicate, Param,
+    Type, TypeId, TypeTable, Value,
 };
-
-fn meter() -> Meter {
-    Meter::new(&Budget::default())
-}
 
 /// The types a body uses.
 struct Types {
@@ -104,20 +100,6 @@ fn built(build: impl FnOnce(&mut FunctionBuilder<'_>, &Types)) -> Built {
         consts: parts.consts,
         param_tys,
     }
-}
-
-/// A call of the `air.*` intrinsic `name` of type `ret(params)`.
-fn air_call(
-    f: &mut FunctionBuilder<'_>,
-    name: &str,
-    ret: TypeId,
-    params: &[TypeId],
-    args: &[Value],
-) -> Value {
-    let ty = f.module().fn_ty(ret, params);
-    let decl = f.module().declare(name, ty);
-    let op = AirIntrinsic::parse(name).unwrap_or_else(|| panic!("{name}"));
-    f.push(ret, InstKind::call(Callee::Air { decl, op }, args))
 }
 
 fn first(f: &mut FunctionBuilder<'_>, t: &Types, x: Value) -> Value {

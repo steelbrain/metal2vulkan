@@ -15,18 +15,15 @@
 //!   zero load or no store (`lower::access::local`). The kernel compiles and passes L3 on every committed profile with
 //!   the sampled heap; on the others it is refused as every argument-buffer handle is there,
 //!   `ArgumentBufferTextures`.
-//! - `parked_heap_handles_read` reads the parked handles back from the cell, and
-//!   `parked_heap_handles_copied` reads them through a whole-struct copy into a second cell: the
-//!   cell holds each as its heap handle, and the loads read it.
 //! - `parked_heap_handles_stepped` reads a weight through the address of another at a run-time
 //!   index, offset by a second GEP: that address is no GEP into an array field, its offsets stay
 //!   unknown, the struct stays open, and the texture's store into it stays `Lowering(Access)`.
 
 use crate::error::{Error, Feature, LowerFamily};
-use crate::pipeline::testing::{compile, engine_dir, link_and_validate, llvm_assemble};
+use crate::pipeline::testing::{compile, engine_dir, link_and_validate, llvm_assemble, uses};
 use crate::spirv::testing::committed_profiles;
 
-use super::engine_handles::{has_sampled_heap, uses};
+use super::engine_handles::has_sampled_heap;
 
 fn fixture() -> Vec<u8> {
     llvm_assemble(&engine_dir().join("parked_heap_handles.ll"))

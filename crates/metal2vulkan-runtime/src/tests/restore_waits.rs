@@ -14,18 +14,15 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
+    use crate::tests::import::on_device::HostImport;
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
-        Block, Buffer, Device, ExportHandle, IndexClass, MemoryClass, Metrics, PixelFormat,
-        RestoreFence, Texture, TextureDescriptor, TextureType, TextureUsage,
+        Device, ExportHandle, IndexClass, MemoryClass, Metrics, PixelFormat, RestoreFence, Texture,
+        TextureDescriptor, TextureType, TextureUsage,
     };
-    use std::alloc::Layout;
-    use std::ptr::NonNull;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{mpsc, Arc};
+    use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
     const WIDTH: u32 = 16;
@@ -56,23 +53,16 @@ mod on_device {
 
     /// A buffer over host memory's import whose textures are in place, so each make restores.
     struct Over {
-        buffer: Buffer,
-        import: Block,
+        host: HostImport,
         d: TextureDescriptor,
         pitch: u64,
         first: u32,
-        released: Arc<AtomicBool>,
-        mapping: (NonNull<u8>, Layout),
     }
 
     impl Over {
         /// The import and its buffer, with `makes` texture indices granted, where the device
         /// imports host memory and takes a texture over it in place; `None`, said, elsewhere.
         fn new(name: &str, device: &Device, makes: u32) -> Option<Over> {
-            let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
-                skipped(name, "imports no host memory");
-                return None;
-            };
             if !device.has_unified_memory() {
                 skipped(name, "not unified memory, so no restore");
                 return None;
@@ -80,27 +70,17 @@ mod on_device {
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let pitch = (u64::from(WIDTH) * 4).next_multiple_of(answer);
-            let len = (pitch * u64::from(HEIGHT)).next_multiple_of(alignment);
-            let (pointer, mapping) = host_memory(len, alignment);
-            let (release, released) = releasing();
-            // SAFETY: the memory is the test's, allocated until it frees it after the import's
-            // release.
-            let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
-                .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
-            let buffer = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
+            let host = HostImport::sized(name, device, pitch * u64::from(HEIGHT))?;
             let mut d =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
             d.usage = TextureUsage::SHADER_READ;
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, makes)).expect("a grant");
             let over = Over {
-                buffer,
-                import,
+                host,
                 d,
                 pitch,
                 first,
-                released,
-                mapping,
             };
             if over.make(0).copied_over().is_some() {
                 skipped(name, "the texture is the counted copy");
@@ -113,6 +93,7 @@ mod on_device {
         /// A texture over the buffer at the `at`th index granted.
         fn make(&self, at: u32) -> Texture {
             (self
+                .host
                 .buffer
                 .new_texture(&self.d, Some(self.first + at), 0, self.pitch))
             .unwrap_or_else(|error| panic!("a make: {error}"))
@@ -121,16 +102,7 @@ mod on_device {
         /// Gives up the buffer and the import, and frees the memory once the import's release
         /// came.
         fn end(self, device: &Device) {
-            let Over {
-                buffer,
-                import,
-                released,
-                mapping,
-                ..
-            } = self;
-            drop((buffer, import));
-            wait_until(device, "the release", || released.load(Ordering::SeqCst));
-            free(mapping);
+            self.host.end(device);
         }
     }
 
@@ -168,7 +140,7 @@ mod on_device {
             assert!(submissions >= 1, "{name}: its own submission among them");
             assert_eq!((shared, shared_wait), (0, 0), "{name}: no shared upload");
             let mut fence = Counted::default();
-            let fenced = (over.buffer).new_texture_in_place_fenced(
+            let fenced = (over.host.buffer).new_texture_in_place_fenced(
                 &over.d,
                 Some(over.first + 2),
                 0,
@@ -228,7 +200,8 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: a buffer in the export: {error}"));
             let (sent, made) = mpsc::channel();
             std::thread::scope(|scope| {
-                let (buffer, d, index, pitch) = (&over.buffer, &over.d, over.first + 1, over.pitch);
+                let (buffer, d, index, pitch) =
+                    (&over.host.buffer, &over.d, over.first + 1, over.pitch);
                 // Whether the texture is in place, so the make restored.
                 scope.spawn(move || {
                     let made = buffer.new_texture(d, Some(index), 0, pitch);

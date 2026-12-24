@@ -27,7 +27,7 @@ use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::stage_io::StageBuiltin;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    engine_dir, link_and_validate, llvm_assemble, meter, typed_module_with,
+    description, engine_fixture, le_words, link_and_validate, meter, typed_module_with,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::testing::committed_profiles;
@@ -38,11 +38,7 @@ const TESSELLATED: &str = "base_instance_after_tessellation";
 const TESSELLATED_STORES: &str = "draw_bases_after_tessellation";
 
 fn fixture() -> Vec<u8> {
-    assemble("rvc_draw_bases")
-}
-
-fn assemble(stem: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
+    engine_fixture("rvc_draw_bases")
 }
 
 fn compile(bc: &[u8], entry: &str, p: &DeviceProfile) -> Result<Arc<FunctionArtifact>, Error> {
@@ -92,16 +88,6 @@ fn vertex_entries_read_the_builtins() {
         }
     }
     assert!(builtins > 0, "{builtins}");
-}
-
-/// The words of `bytes`.
-fn words(bytes: &[u8]) -> Vec<u32> {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
 }
 
 /// On the CPU interpreter: four vertices of two instances drawn from the first vertex and instance
@@ -173,7 +159,7 @@ fn each_vertex_reads_its_draw_s_bases() {
                         ]);
                     }
                 }
-                assert_eq!(words(&out.buffers[0]), want, "{what}");
+                assert_eq!(le_words(&out.buffers[0]), want, "{what}");
                 ran += 1;
             }
         }
@@ -189,7 +175,7 @@ fn each_vertex_reads_its_draw_s_bases() {
 #[test]
 fn the_base_instance_after_tessellation_is_the_patch_input() {
     let bc = fixture();
-    let stores = assemble("tess_draw_bases");
+    let stores = engine_fixture("tess_draw_bases");
     let mut carried = 0;
     let profiles = committed_profiles().expect("committed profiles");
     for (stem, p) in profiles {
@@ -233,7 +219,7 @@ fn the_base_instance_after_tessellation_is_the_patch_input() {
 #[test]
 fn a_draw_s_bases_need_shader_draw_parameters() {
     let bc = fixture();
-    let mut desc = crate::pipeline::testing::description("lavapipe").expect("lavapipe");
+    let mut desc = description("lavapipe").expect("lavapipe");
     assert!(desc.features.remove(&VkFeature::ShaderDrawParameters));
     let device = crate::device::Device::from_queries(desc).expect("device");
     for entry in [WIDE, NARROW, TESSELLATED] {

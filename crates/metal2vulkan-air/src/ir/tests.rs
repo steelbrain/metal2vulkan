@@ -3,13 +3,10 @@
 use std::collections::HashSet;
 
 use super::*;
+use crate::budget::tests::meter;
 use crate::budget::{Budget, Meter};
 use crate::error::{BitcodeError, InputErrorKind, VerifyError};
 use crate::error::{Error, Feature, Limit};
-
-fn meter() -> Meter {
-    Meter::new(&Budget::default())
-}
 
 /// `ALL` lists are complete and duplicate-free. Each `position` is an exhaustive match, so a new
 /// variant fails to compile here until it is listed.

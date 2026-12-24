@@ -11,8 +11,9 @@
 #![cfg(any(m2v_gpu, m2v_cpu_icd))]
 
 use super::command::on_device::{each_device_and_without, Without};
-use super::draw::on_device::{floats, library, read, readable, run, state, Buffers, SIDE};
+use super::draw::on_device::{floats, library, read, readable, state, Buffers, SIDE};
 use super::labels::Label;
+use crate::tests::command::on_device::ran;
 use crate::{
     AttachmentReadCause, Buffer, ColorAttachmentDescriptor, CompareFunction,
     DepthStencilDescriptor, DrawKind, Error, FunctionDescriptor, Gap, IndexClass, LoadAction,
@@ -167,7 +168,7 @@ fn every_device_reads_the_depth_its_pass_attaches() {
                     encode(&mut encoder, &depths, z, left, (&solid, &writing), &depth);
                 }
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
             }
             let before = device.counters().metrics();
             let mut command_buffer = queue.command_buffer().expect("a command buffer");
@@ -193,7 +194,7 @@ fn every_device_reads_the_depth_its_pass_attaches() {
                 }
             }
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = device.counters().metrics();
             if !cut {
                 assert_eq!(
@@ -243,7 +244,7 @@ fn every_device_reads_the_depth_its_pass_attaches() {
         ok(encoder.set_depth_stencil_state(Some(&still)));
         ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
     });
 }
 

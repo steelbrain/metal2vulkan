@@ -18,22 +18,13 @@ use crate::budget::{Budget, Meter, LEDGER_BYTES};
 use crate::device::DeviceProfile;
 use crate::error::{Error, Limit};
 use crate::lower::access::index::index_values;
-use crate::lower::select::Plan;
 use crate::memory::plan::analyze_memory;
-use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble_text, meter, typed_module,
+    buffer_slot, compile, link_and_validate, llvm_assemble_text, meter, profile, push_bytes,
+    typed_module, HEADER,
 };
 use crate::spirv::ids::{DemoteTy, ScalarTy};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
-
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
-
-/// Committed profile `stem`.
-fn profile_with(stem: &str) -> DeviceProfile {
-    crate::pipeline::testing::profile(stem).expect(stem)
-}
 
 /// The runtime's floor and a device above it.
 const PROFILES: [&str; 2] = ["runtime-floor", "moltenvk-m3"];
@@ -42,12 +33,8 @@ const PROFILES: [&str; 2] = ["runtime-floor", "moltenvk-m3"];
 fn profiles() -> Vec<(String, DeviceProfile)> {
     PROFILES
         .into_iter()
-        .map(|stem| (stem.to_owned(), profile_with(stem)))
+        .map(|stem| (stem.to_owned(), profile(stem).expect("profile")))
         .collect()
-}
-
-fn assemble_text(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
 }
 
 /// A kernel `name` over `device` buffers `data` (0, read-write), `out` (1, read-write), and
@@ -66,14 +53,6 @@ fn kernel(name: &str, body: &str, params: (&str, u32)) -> String {
     )
 }
 
-fn kslot(index: u32) -> ResourceSlot {
-    ResourceSlot {
-        stage: Stage::Kernel,
-        kind: ResourceKind::Buffer,
-        index,
-    }
-}
-
 /// A buffer bound at its start over `data` padded with zeros to a multiple of 16.
 fn bound(index: u32, data: &[u8]) -> Buffer {
     let mut bytes = data.to_vec();
@@ -81,23 +60,10 @@ fn bound(index: u32, data: &[u8]) -> Buffer {
         bytes.push(0);
     }
     Buffer {
-        slot: Some(kslot(index)),
+        slot: Some(buffer_slot(index)),
         address: None,
         bytes,
     }
-}
-
-/// Zero push bytes of `plan` (every field is in the push window), which
-/// `identity_harness::bind` then fills.
-fn push_bytes(plan: &Plan) -> Vec<u8> {
-    for f in &plan.push.fields {
-        assert!(
-            matches!(f.loc, PushLoc::Push { .. }),
-            "{:?} in the argument table",
-            f.field
-        );
-    }
-    vec![0u8; 128]
 }
 
 fn pattern(n: usize) -> Vec<u8> {
@@ -188,7 +154,7 @@ fn index_words_are_exact() {
             "  %o = load i32, ptr addrspace(1) %2, align 4\n{}{TAIL}",
             k.prep
         );
-        let bc = assemble_text(&kernel(k.name, &body, ("int", 4)));
+        let bc = llvm_assemble_text(&kernel(k.name, &body, ("int", 4)));
         for (what, p) in profiles() {
             let what = format!("{what} {}", k.name);
             let a = compile(&bc, k.name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -215,7 +181,7 @@ fn an_index_word_used_in_other_blocks_crosses_as_a_word() {
     let body = format!(
         "  %o = load i32, ptr addrspace(1) %2, align 4\n  %s = sext i32 %o to i64\n  %t = add nsw i64 %s, 3\n  %c = icmp slt i32 %o, 0\n  br i1 %c, label %neg, label %pos\nneg:\n{TAIL}pos:\n  %omid = getelementptr i8, ptr addrspace(1) %0, i64 64\n  %q = getelementptr inbounds i32, ptr addrspace(1) %omid, i64 %t\n  %w = load i32, ptr addrspace(1) %q, align 4\n  store i32 %w, ptr addrspace(1) %1, align 4\n  store i32 -1, ptr addrspace(1) %q, align 4\n  ret void\n"
     );
-    let bc = assemble_text(&kernel(name, &body, ("int", 4)));
+    let bc = llvm_assemble_text(&kernel(name, &body, ("int", 4)));
     for (what, p) in profiles() {
         let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
         assert!(
@@ -272,9 +238,9 @@ fn index_arithmetic_with_other_uses_or_operators_keeps_64_bits() {
     ];
     for (name, prep) in cases {
         let body = format!("  %o = load i32, ptr addrspace(1) %2, align 4\n{prep}{TAIL}");
-        let bc = assemble_text(&kernel(name, &body, ("long", 8)));
+        let bc = llvm_assemble_text(&kernel(name, &body, ("long", 8)));
         for stem in PROFILES {
-            let p = profile_with(stem);
+            let p = profile(stem).expect("profile");
             let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{name} {stem}: {e}"));
             assert!(
                 !a.strategies.entries.contains_key("arith.index_word"),
@@ -291,8 +257,8 @@ fn index_arithmetic_with_other_uses_or_operators_keeps_64_bits() {
 fn a_wide_pointer_index_keeps_its_64_bit_form() {
     let name = "wide_pointer_index";
     let body = "  %o = load i32, ptr addrspace(1) %2, align 4\n  %pp = getelementptr i8, ptr addrspace(1) %2, i64 8\n  %q = load ptr addrspace(1), ptr addrspace(1) %pp, align 8\n  %s = zext i32 %o to i64\n  %t = add i64 %s, 1\n  %p = getelementptr inbounds i32, ptr addrspace(1) %q, i64 %t\n  %v = load i32, ptr addrspace(1) %p, align 4\n  store i32 %v, ptr addrspace(1) %1, align 4\n  ret void\n";
-    let bc = assemble_text(&kernel(name, body, ("long", 8)));
-    let p = profile_with("moltenvk-m3");
+    let bc = llvm_assemble_text(&kernel(name, body, ("long", 8)));
+    let p = profile("moltenvk-m3").expect("profile");
     let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{e}"));
     assert!(!a.strategies.entries.contains_key("arith.index_word"));
     assert!(a.strategies.entries.contains_key("arith.int"));
@@ -306,7 +272,7 @@ fn a_wide_pointer_index_keeps_its_64_bit_form() {
 /// it with `LimitExceeded(WorkUnits)`.
 #[test]
 fn the_index_value_scan_is_metered_and_linear() {
-    let p = profile_with("runtime-floor");
+    let p = profile("runtime-floor").expect("profile");
     for n in [16usize, 64, 256] {
         let name = format!("index_chains_{n}");
         let mut body = String::from("  %o = load i32, ptr addrspace(1) %2, align 4\n");
@@ -316,7 +282,7 @@ fn the_index_value_scan_is_metered_and_linear() {
             );
         }
         body += "  ret void\n";
-        let bc = assemble_text(&kernel(&name, &body, ("int", 4)));
+        let bc = llvm_assemble_text(&kernel(&name, &body, ("int", 4)));
         let m = &mut meter();
         let decoded = air::decode(&bc, m).expect("decode");
         let req = air::SpecRequest {

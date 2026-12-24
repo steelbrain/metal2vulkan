@@ -26,8 +26,6 @@
 //!   after the first command buffer completed and dropped and every chunk of the ring was written
 //!   again, and also where the first command buffer drops uncommitted; 200 cuts leave the ring no
 //!   larger than 100 did. So are those of two passes that go on in one command buffer.
-//! - A Managed buffer bound before a cut and not again has its named range taken by each piece's
-//!   commit.
 //! - `reads_unbound` and `writes_unbound` answer for each command buffer's own draws, and
 //!   `wrote_block` for what was declared before the cut in both.
 //! - A heap declared before a cut lives until the second piece retires.
@@ -37,11 +35,11 @@
 mod on_device {
     use crate::tests::command::on_device::{
         behind_busy, each_device, each_device_and_without, each_device_in_both_forms, finished,
-        on_each_device, within, Without,
+        on_each_device, ran, within, Without,
     };
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, pass, read, readable, run, state, target, texels,
+        descriptor, examples, floats, library, pass, read, readable, state, target, texels,
         vertices, Buffers, BLUE, GREEN, SIDE,
     };
     use crate::tests::labels::Label;
@@ -289,7 +287,7 @@ mod on_device {
             1 => {
                 let earlier = queue.command_buffer().expect("a command buffer");
                 ok(name, earlier.render_command_encoder(&clear(&into))).end_encoding();
-                run(name, &earlier);
+                ran(name, &earlier);
                 let mut p = pass(&into, None);
                 p.color_attachments[0].load_action = LoadAction::Load;
                 p
@@ -340,7 +338,7 @@ mod on_device {
             }
         }
         encoder.end_encoding();
-        run(name, &held);
+        ran(name, &held);
         for command_buffer in &before {
             finished(name, command_buffer);
             assert_eq!(command_buffer.error(), None, "{name}: a piece");
@@ -447,7 +445,7 @@ mod on_device {
                     let next = queue.command_buffer().expect("a command buffer");
                     let whole = PassCut::Whole(KeptWhole::AttachmentRead);
                     assert_eq!(ok(name, encoder.continue_in(&next)), whole, "{name}");
-                    run(name, &next);
+                    ran(name, &next);
                 }
                 ok(name, encoder.memory_barrier());
                 ok(
@@ -455,7 +453,7 @@ mod on_device {
                     encoder.draw_primitives(TRIANGLE, WHITE as u32, 3, 1, 0),
                 );
                 encoder.end_encoding();
-                run(name, &held);
+                ran(name, &held);
                 texels.push(read(&color, 4));
             }
             assert_eq!(texels[1], texels[0], "{name}: the texels of the cut pass");
@@ -527,7 +525,7 @@ mod on_device {
                 let next = queue.command_buffer().expect("a command buffer");
                 assert_eq!(encoder.pass_kept_whole(), Some(why), "{name}");
                 kept(encoder, &next, why);
-                run(name, &next);
+                ran(name, &next);
             };
             let refused = |encoder: &mut RenderCommandEncoder, next: &CommandBuffer, want: &str| {
                 assert_eq!(encoder.pass_kept_whole(), None, "{name}: {want}");
@@ -546,7 +544,7 @@ mod on_device {
             let command_buffer = encoded(&with, &two, &|encoder| {
                 whole(encoder, KeptWhole::Memoryless);
             });
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(
                 read(&color, 4),
                 want,
@@ -567,7 +565,7 @@ mod on_device {
                 );
                 whole(encoder, KeptWhole::Visibility);
             });
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(read(&color, 4), want, "{name}: with a mode set");
             assert_eq!(words(&counts)[0], 96, "{name}: the samples counted");
 
@@ -577,11 +575,11 @@ mod on_device {
                         let next = other_queue.command_buffer().expect("a command buffer");
                         assert_eq!(encoder.pass_kept_whole(), None, "{name}");
                         kept(encoder, &next, KeptWhole::OtherQueue);
-                        run(name, &next);
+                        ran(name, &next);
                     }
                     1 => {
                         let next = queue.command_buffer().expect("a command buffer");
-                        run(name, &next);
+                        ran(name, &next);
                         refused(encoder, &next, "Committed");
                     }
                     2 => {
@@ -589,15 +587,15 @@ mod on_device {
                         let blit = ok(name, next.blit_command_encoder());
                         refused(encoder, &next, "EncoderOpen");
                         blit.end_encoding();
-                        run(name, &next);
+                        ran(name, &next);
                     }
                     _ => {
                         let next = foreign_queue.command_buffer().expect("a command buffer");
                         refused(encoder, &next, "OtherDevice");
-                        run(name, &next);
+                        ran(name, &next);
                     }
                 });
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 assert_eq!(read(&color, 4), want, "{name}: case {case}");
             }
 
@@ -632,7 +630,7 @@ mod on_device {
             );
             whole(&mut encoder, KeptWhole::Planes);
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             drop((planes, surface, block));
             drop((foreign_queue, other));
         });
@@ -696,7 +694,7 @@ mod on_device {
             cut(name, &queue, &mut encoder, &mut held);
             ok(name, encoder.draw_primitives(TRIANGLE, TOP as u32, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &held);
+            ran(name, &held);
             finished(name, &first);
             assert_eq!(words(&counts), [64, 32], "{name}: each piece's samples");
         });
@@ -815,12 +813,12 @@ mod on_device {
                     assert_eq!(ok(name, encoder.continue_in(&third)), PassCut::Cut);
                     ok(name, encoder.draw_primitives(TRIANGLE, 0, 3, 1, 0));
                     encoder.end_encoding();
-                    run(name, &first);
+                    ran(name, &first);
                 }
                 if rewrites {
                     write_the_ring(name, &device, &color[2]);
                 }
-                run(name, &third);
+                ran(name, &third);
             };
             two(true);
             for (at, to) in [BLUE, GREEN].into_iter().enumerate() {
@@ -858,7 +856,7 @@ mod on_device {
             ok(name, encoder.set_vertex_bytes(&chunk, 0));
         }
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
     }
 
     #[test]
@@ -899,7 +897,7 @@ mod on_device {
                             let next = queue.command_buffer().expect("a command buffer");
                             assert_eq!(ok(name, encoder.continue_in(&next)), PassCut::Cut);
                             if commits {
-                                run(name, &held);
+                                ran(name, &held);
                             }
                             // The piece before is dropped here.
                             held = next;
@@ -907,7 +905,7 @@ mod on_device {
                         }
                         ok(name, encoder.draw_primitives(TRIANGLE, 0, 3, 1, 0));
                         encoder.end_encoding();
-                        run(name, &held);
+                        ran(name, &held);
                         assert_eq!(read(&color, 4), texels(|_, _| BLUE), "{name}: the texels");
                     }
                 }
@@ -921,8 +919,8 @@ mod on_device {
                 ok(name, encoder.set_vertex_bytes(&whole, 0));
                 assert_eq!(ok(name, encoder.continue_in(&next)), PassCut::Cut);
                 encoder.end_encoding();
-                run(name, &first);
-                run(name, &next);
+                ran(name, &first);
+                ran(name, &next);
                 let blocks = device.counters().gauges().ring_blocks;
                 match turn {
                     100 => held = blocks,
@@ -976,7 +974,7 @@ mod on_device {
             write(GREEN);
             ok(name, encoder.draw_primitives(TRIANGLE, TOP as u32, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &held);
+            ran(name, &held);
             let want = texels(|_, y| match y {
                 0..4 => GREEN,
                 _ => BLUE,
@@ -1038,8 +1036,8 @@ mod on_device {
                     );
                     assert!(piece.wrote_block(block.id), "{name}: the write declared");
                 }
-                run(name, &first);
-                run(name, &next);
+                ran(name, &first);
+                ran(name, &next);
             }
             // A heap declared before the cut lives until the second piece retires.
             let heap = (device.take_block(MemoryClass::Shared, 256)).expect("a block");
@@ -1052,9 +1050,9 @@ mod on_device {
             encoder.end_encoding();
             ok(name, device.release_block(heap));
             assert_eq!(memory.strong_count(), 2, "{name}: each piece's");
-            run(name, &first);
+            ran(name, &first);
             within(name, || memory.strong_count() == 1);
-            run(name, &next);
+            ran(name, &next);
             within(name, || memory.strong_count() == 0);
             drop((written, block));
         });
@@ -1182,8 +1180,8 @@ mod on_device {
             assert_eq!(ok(name, cut), PassCut::Cut, "{name}");
             ok(name, encoder.draw_primitives(TRIANGLE, 0, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &first);
-            run(name, &next);
+            ran(name, &first);
+            ran(name, &next);
             if turn >= CUTS {
                 counts.push(retired);
             }

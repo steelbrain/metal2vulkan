@@ -6,6 +6,7 @@
 use super::*;
 use crate::lower::arith::fma::{self, Fma, Route};
 use crate::lower::arith::libm::Lib;
+use crate::pipeline::testing::spirv_insts;
 
 /// `(x, y, fast::fmod(x, y))`: the lanes of case 08bc6611 whose fast reciprocal of `y` is the
 /// correctly rounded `1 / y` (917 of 1,024; these are its special lanes and 44 others drawn at
@@ -182,9 +183,9 @@ fn fast_fmod_answers_as_metal_on_the_devices_fma() {
 /// `Log` and `Pow`, and `fast::sqrt` one `Sqrt`, never Metal's `x · rsqrt(x)`.
 #[test]
 fn fast_functions_are_metals_compositions() {
-    const OP_CONSTANT: u32 = 43;
-    const OP_EXT_INST: u32 = 12;
-    const OP_FMUL: u32 = 133;
+    const OP_CONSTANT: u32 = crate::spv::Op::Constant as u32;
+    const OP_EXT_INST: u32 = crate::spv::Op::ExtInst as u32;
+    const OP_FMUL: u32 = crate::spv::Op::FMul as u32;
     // GLSL.std.450: Pow, Exp, Log, Exp2, Log2, Sqrt, InverseSqrt.
     const GLSL: [u32; 7] = [26, 27, 28, 29, 30, 31, 32];
     let f = float(32);
@@ -195,21 +196,19 @@ fn fast_functions_are_metals_compositions() {
         .expect("kernel");
         let words = crate::spirv::serialize::serialize(m).expect("words").words;
         let (mut ext, mut fmul, mut consts) = ([0u32; 7], 0, Vec::new());
-        let mut i = 5;
-        while i < words.len() {
-            let (n, code) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
+        for inst in spirv_insts(&words) {
+            let code = inst[0] & 0xFFFF;
             if code == OP_EXT_INST {
-                if let Some(k) = GLSL.iter().position(|g| words.get(i + 4) == Some(g)) {
+                if let Some(k) = GLSL.iter().position(|g| inst.get(4) == Some(g)) {
                     ext[k] += 1;
                 }
             }
             if code == OP_FMUL {
                 fmul += 1;
             }
-            if code == OP_CONSTANT && n == 4 {
-                consts.push(words[i + 3]);
+            if code == OP_CONSTANT && inst.len() == 4 {
+                consts.push(inst[3]);
             }
-            i += n.max(1);
         }
         (ext, fmul, consts)
     };
@@ -273,8 +272,8 @@ fn pow_exponents_are_the_integers_from_2_to_16() {
 /// without precise `float` `powr`'s selects.
 #[test]
 fn pow_const_int_emits_fmul_chain_without_transcendentals() {
-    const OP_EXT_INST: u32 = 12;
-    const OP_FMUL: u32 = 133;
+    const OP_EXT_INST: u32 = crate::spv::Op::ExtInst as u32;
+    const OP_FMUL: u32 = crate::spv::Op::FMul as u32;
     let f = float(32);
     for (k, precise_powr, want_fmuls) in [
         (2u8, false, 1u32),
@@ -291,16 +290,14 @@ fn pow_const_int_emits_fmul_chain_without_transcendentals() {
         .expect("kernel");
         let words = crate::spirv::serialize::serialize(m).expect("words").words;
         let (mut ext, mut fmul) = (0u32, 0u32);
-        let mut i = 5;
-        while i < words.len() {
-            let (n, code) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
+        for inst in spirv_insts(&words) {
+            let code = inst[0] & 0xFFFF;
             if code == OP_EXT_INST {
                 ext += 1;
             }
             if code == OP_FMUL {
                 fmul += 1;
             }
-            i += n.max(1);
         }
         assert_eq!(ext, 0, "k={k} precise_powr={precise_powr} emitted ExtInst");
         assert_eq!(

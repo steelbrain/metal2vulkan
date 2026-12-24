@@ -14,7 +14,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::{
@@ -76,9 +76,7 @@ entry:
         let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
         encode(&mut encoder);
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
     }
 
     /// `count` submissions that each copy the texture into `out`, every byte of which then is
@@ -174,9 +172,7 @@ entry:
                 (compute.dispatch_threadgroups([1, 1, 1], [threads, 1, 1]))
                     .unwrap_or_else(|error| panic!("{name}: the write: {error}"));
                 compute.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished(name, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}");
+                ran(name, &command_buffer);
                 // SAFETY: the submission has completed; nothing else reaches the bytes.
                 let bytes =
                     unsafe { std::slice::from_raw_parts(contents.as_ptr(), out.length() as usize) };

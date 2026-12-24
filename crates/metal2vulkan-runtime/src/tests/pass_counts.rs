@@ -17,21 +17,6 @@
 //!   the feedback loop or the target's shadow records none, the move's or the copy's own barrier
 //!   ordering every earlier command and taking the target from home; nor does an encoder that
 //!   begins no rendering, which moves nothing home either.
-//! - `Metrics::repeated_state_sets`: the viewport, scissor, cull, winding, stencil reference and
-//!   blend colour setters' calls that set the value the encoder holds.
-//! - `Metrics::renderings_not_begun`: an encoder with no draw begins its rendering only for a
-//!   clear, a resolve or a visibility result query (each once), a colour's, a multisample
-//!   colour's and a depth and stencil target's, a loaded depth beside a cleared stencil among
-//!   them, each texel read back; one that loads and stores, or does not care to store, begins
-//!   none.
-//! - `Metrics::over_copies_before_clears`: of a render target over a buffer in an image of its
-//!   own, none before a pass whose load writes it whole (`Clear` or `DontCare`), at its first use
-//!   in a submission or after a write of its buffer, each `Metrics::over_copies` counted and the
-//!   buffer's texels read back; and of an `RGB10A8_2P_XR10` texture over a surface's two planes,
-//!   each in an image of its own, of render-target usage with shader-read usage and without it,
-//!   none into its alpha plane before a pass that clears it whole, and both planes' before a pass
-//!   that clears part of it; the alpha plane is the texture's element of set 2 only where shaders
-//!   read it.
 //! - `Metrics::over_copies` of a pass and the reads after it, each in a command buffer of its own
 //!   and all in one submission, over a Shared, a Private and a Managed buffer (with one copy and
 //!   with two): a target cleared whole takes no copy in, for the reads neither, though its store
@@ -46,21 +31,21 @@
 mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, finished, BODY_RUN,
+        each_device, each_device_in_both_forms, finished, ran, BODY_RUN,
     };
     use crate::tests::draw::on_device::{
-        descriptor, examples, read, readable, run, state, target, texels, vertices, Buffers, BLACK,
-        BLUE, GREEN, SIDE,
+        bytes_of, descriptor, examples, pass_of, put, read, readable, state, target, texels,
+        vertices, Buffers, BLACK, BLUE, GREEN, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::tests::managed::on_device::new_managed;
     use crate::texture::TextureObject;
     use crate::{
-        BlitOption, Buffer, BufferLayout, ClearColor, CommandBuffer, CullMode, Device, Error,
-        HostBytes, IndexClass, LoadAction, MemoryClass, Metrics, PixelFormat, PrimitiveType,
-        Region, RenderPassDescriptor, RenderPipelineState, ScissorRect, StorageMode, StoreAction,
-        Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage, Viewport,
-        VisibilityResultMode, Winding, YCbCrMatrix, YCbCrRange,
+        BlitOption, BufferLayout, ClearColor, CommandBuffer, CullMode, Device, Error, IndexClass,
+        LoadAction, MemoryClass, Metrics, PixelFormat, PrimitiveType, RenderPassDescriptor,
+        RenderPipelineState, ScissorRect, StorageMode, StoreAction, Texture, TextureDescriptor,
+        TexturePlace, TextureType, TextureUsage, Viewport, VisibilityResultMode, Winding,
+        YCbCrMatrix, YCbCrRange,
     };
 
     /// `d`'s render command encoder on `command_buffer`, ended with nothing encoded.
@@ -70,27 +55,10 @@ mod on_device {
             .end_encoding();
     }
 
-    /// A pass of `color` that loads it by `load` and stores it.
-    fn pass_of(color: &Texture, load: LoadAction) -> RenderPassDescriptor {
-        let mut d = RenderPassDescriptor::default();
-        let c = &mut d.color_attachments[0];
-        c.texture = Some(color.clone());
-        c.load_action = load;
-        c.store_action = StoreAction::Store;
-        d
-    }
-
     /// `texture`'s `SIDE` by `SIDE` texels, each `texel`.
     fn fill(texture: &Texture, texel: [u8; 4]) {
         let bytes = texel.repeat((SIDE * SIDE) as usize);
-        let region = Region {
-            origin: [0; 3],
-            size: [SIDE, SIDE, 1],
-        };
-        let row = u64::from(SIDE * 4);
-        let image = row * u64::from(SIDE);
-        (texture.replace_region(region, 0, 0, HostBytes::from(&bytes[..]), row, image))
-            .expect("replace_region");
+        put(texture, 0, 0, &bytes);
     }
 
     /// `SIDE` by `SIDE` texels, each `texel`.
@@ -133,7 +101,7 @@ mod on_device {
             // The upload that moves the new target to its home layout, in a submission apart.
             let upload = queue.command_buffer().expect("a command buffer");
             (upload.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
-            run(name, &upload);
+            ran(name, &upload);
             let counters = device.counters();
             settled(&device);
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -151,7 +119,7 @@ mod on_device {
                     ok(encoder.draw_primitives(PrimitiveType::Triangle, first, 3, 1, 0));
                 }
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
             };
             let counts = |from: &Metrics, to: &Metrics| {
                 [
@@ -276,7 +244,7 @@ mod on_device {
                     ok(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
                 }
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let after = counters.metrics();
                 [
                     after.pass_start_barriers - before.pass_start_barriers,
@@ -305,13 +273,6 @@ mod on_device {
             assert_eq!(empty, [0; 3], "{name}: the pass without draws' barriers");
             drop(color);
         });
-    }
-
-    /// The bytes of a Shared buffer, as the host reads them.
-    fn bytes_of(buffer: &Buffer) -> Vec<u8> {
-        let contents = buffer.contents().expect("a Shared buffer");
-        // SAFETY: the buffer is alive, `length` bytes long, and no pending command reaches it.
-        unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
     }
 
     /// An encoder that ends with no draw begins its pass's rendering only where the rendering
@@ -380,7 +341,7 @@ mod on_device {
                         .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
                 }
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let after = counters.metrics();
                 [
                     after.renderings_not_begun - before.renderings_not_begun,
@@ -493,7 +454,7 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             }
             blit.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(
                 bytes_of(&depths),
                 0.25f32.to_le_bytes().repeat(texels),
@@ -587,7 +548,7 @@ mod on_device {
             encoder.set_scissor_rect(ScissorRect { x: 1, ..whole });
             encoder.set_cull_mode(CullMode::Front);
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let repeated = counters.metrics().repeated_state_sets - before.repeated_state_sets;
             assert_eq!(
                 repeated, 12,
@@ -666,7 +627,7 @@ mod on_device {
             let mut part = pass_of(&over, LoadAction::Clear);
             part.render_target_width = 8;
             encode(name, &command_buffer, &part);
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let parted = counters.metrics();
             assert_eq!(
                 counted(&before, &parted),
@@ -683,7 +644,7 @@ mod on_device {
             fill(&command_buffer);
             encode(name, &command_buffer, &blue);
             encode(name, &command_buffer, &pass_of(&over, LoadAction::Load));
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let cleared = counters.metrics();
             assert_eq!(
                 counted(&parted, &cleared),
@@ -709,7 +670,7 @@ mod on_device {
             let mut undefined = pass_of(&over, LoadAction::DontCare);
             undefined.color_attachments[0].store_action = StoreAction::Store;
             encode(name, &command_buffer, &undefined);
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = counters.metrics();
             assert_eq!(
                 counted(&cleared, &after),
@@ -802,7 +763,7 @@ mod on_device {
         (blit.copy_from_buffer(&red_bytes, packed, all, &red_texture, origin))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         blit.end_encoding();
-        run(name, &filled);
+        ran(name, &filled);
         let mut kept = Vec::new();
         let mut counts = Vec::new();
         for (index, &(what, does, copies_in)) in (first..).zip(cases) {
@@ -1164,7 +1125,7 @@ mod on_device {
             let command_buffer = queue.command_buffer().expect("a command buffer");
             fill(&command_buffer);
             encode(name, &command_buffer, &blue);
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let whole = counters.metrics();
             assert_eq!(
                 counted(&before, &whole),
@@ -1179,7 +1140,7 @@ mod on_device {
             let mut part = blue.clone();
             part.render_target_width = 8;
             encode(name, &command_buffer, &part);
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let parted = counters.metrics();
             assert_eq!(
                 counted(&whole, &parted),
@@ -1214,7 +1175,7 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: the blit: {error}"));
             blit.end_encoding();
             encode(name, &command_buffer, &pass_of(&surfaced, LoadAction::Load));
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let blitted = counters.metrics();
             assert_eq!(
                 counted(&parted, &blitted),
@@ -1305,7 +1266,7 @@ mod on_device {
                 ok(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
                 encoder.end_encoding();
                 let after = counters.metrics();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let counts = [
                     after.rendering_interrupts - before.rendering_interrupts,
                     after.renderings_before_first_draw - before.renderings_before_first_draw,
@@ -1386,7 +1347,7 @@ mod on_device {
             ok(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
             encoder.end_encoding();
             let after = counters.metrics();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let counts = [
                 after.rendering_interrupts - before.rendering_interrupts,
                 after.renderings_before_first_draw - before.renderings_before_first_draw,

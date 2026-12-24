@@ -19,13 +19,12 @@ use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble_text, profile, typed_module,
+    compile, engine_dir, kernel_meta, le_words, link_and_validate, llvm_assemble_text, profile,
+    typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::{Inst, StorageClass, Type, TypedModule};
 use crate::spirv::testing::refuses_threadgroup_memory;
-
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
 /// Two devices, with and without robust descriptors, and one without the Vulkan memory model.
 const PROFILES: [&str; 3] = ["moltenvk-m3", "lavapipe", NO_VULKAN_MODEL];
@@ -66,36 +65,7 @@ fn p(stem: &str) -> DeviceProfile {
 }
 
 fn assemble(text: &str) -> Vec<u8> {
-    assemble_text(&format!("{HEADER}{text}"))
-}
-
-/// Assemble the whole module `text`.
-fn assemble_text(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
-/// Kernel metadata for `name`: `buffers` read-write `device` buffers of `uint`, then the thread's
-/// index in its threadgroup.
-fn meta(name: &str, buffers: u32) -> String {
-    let mut s = format!(
-        "!air.kernel = !{{!0}}\n!air.version = !{{!90}}\n!air.language_version = !{{!91}}\n\
-         !0 = !{{ptr @{name}, !1, !2}}\n!1 = !{{}}\n!2 = !{{"
-    );
-    let args: Vec<String> = (0..=buffers).map(|i| format!("!{}", 10 + i)).collect();
-    s.push_str(&args.join(", "));
-    s.push_str("}\n");
-    for i in 0..buffers {
-        s.push_str(&format!(
-            "!{} = !{{i32 {i}, !\"air.buffer\", !\"air.location_index\", i32 {i}, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"b{i}\"}}\n",
-            10 + i
-        ));
-    }
-    s.push_str(&format!(
-        "!{} = !{{i32 {buffers}, !\"air.thread_index_in_threadgroup\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"t\"}}\n\
-         !90 = !{{i32 2, i32 8, i32 0}}\n!91 = !{{!\"Metal\", i32 4, i32 0, i32 0}}\n",
-        10 + buffers
-    ));
-    s
+    llvm_assemble_text(&format!("{HEADER}{text}"))
 }
 
 /// A kernel `name(b0, .., b{buffers-1}, t)`: `types`, then the function with `body`.
@@ -106,17 +76,8 @@ fn kernel(name: &str, buffers: u32, types: &str, body: &str) -> String {
     format!(
         "{types}\ndefine void @{name}({}, i32 %t) {{\n{body}}}\n\n{}",
         params.join(", "),
-        meta(name, buffers)
+        kernel_meta(name, buffers)
     )
-}
-
-fn words(bytes: &[u8]) -> Vec<u32> {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
 }
 
 /// The resources of `plan` with buffer `i` holding `bufs[i]`, each bound at its start.
@@ -166,7 +127,7 @@ fn run_both(m: &TypedModule, res: &Resources) -> Vec<Vec<u32>> {
             ..Config::default()
         };
         let out = run(m, &cfg, res.clone()).expect("run");
-        outs.push(out.buffers.iter().map(|b| words(b)).collect::<Vec<_>>());
+        outs.push(out.buffers.iter().map(|b| le_words(b)).collect::<Vec<_>>());
     }
     assert_eq!(outs[0], outs[1], "scheduling orders disagree");
     outs.swap_remove(0)
@@ -841,8 +802,8 @@ fn handles_with_volatile(
     }
     assert_eq!(body.matches(line).count(), 1, "{entry} has one {line}");
     let volatile = body.replace(line, &line.replacen(" load ", " load volatile ", 1));
-    let plain = assemble_text(&format!("{head}{body}{tail}"));
-    let volatile = assemble_text(&format!("{head}{volatile}{tail}"));
+    let plain = llvm_assemble_text(&format!("{head}{body}{tail}"));
+    let volatile = llvm_assemble_text(&format!("{head}{volatile}{tail}"));
     (volatile, plain)
 }
 

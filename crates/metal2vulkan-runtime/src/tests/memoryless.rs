@@ -48,7 +48,9 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::device::lock;
-    use crate::tests::command::on_device::{each_device, each_device_in_both_time_forms, finished};
+    use crate::tests::command::on_device::{
+        each_device, each_device_in_both_time_forms, finished, ran,
+    };
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, read, state, target as color_target, Buffers,
     };
@@ -715,7 +717,7 @@ mod on_device {
     fn transient_memoryless_fetches_in_place_and_falls_back_past_bound_or_without_own_inputs() {
         use crate::tests::command::on_device::each_device_with;
         use crate::tests::draw::on_device::{
-            descriptor, examples, floats, read, readable, run, state, SIDE,
+            descriptor, examples, floats, read, readable, state, SIDE,
         };
         use crate::{
             ClearColor, ColorAttachmentDescriptor, Device, DeviceOptions, FunctionDescriptor,
@@ -847,7 +849,7 @@ define <{ <4 x i32> }> @fold_x1(<4 x float> noundef %0) local_unnamed_addr {
                 }
                 enc.end_encoding();
                 drop(p);
-                run(name, &cmd);
+                ran(name, &cmd);
             };
             let run_fetch = |out: &Texture, slot: usize, target: Texture| match slot {
                 1 => run_pair(out, slot, target, &sc1, &fc1),
@@ -884,7 +886,7 @@ define <{ <4 x i32> }> @fold_x1(<4 x float> noundef %0) local_unnamed_addr {
             let enc = cmd.render_command_encoder(&dp).unwrap();
             enc.end_encoding();
             drop(dp);
-            run(name, &cmd);
+            ran(name, &cmd);
 
             let scratch = device.new_texture(&td, Some(4097)).unwrap();
             let may_transient =

@@ -43,8 +43,8 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
-    use crate::tests::draw::on_device::Buffers;
+    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::draw::on_device::{fixture, texels_of, Buffers};
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
@@ -56,7 +56,7 @@ pub(crate) mod on_device {
         TextureDescriptor, TextureType, TextureUsage,
     };
     use ash::vk;
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, llvm_assemble_text};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble_text};
 
     /// The textures' width, a multiple of 16.
     pub(crate) const WIDTH: u32 = 64;
@@ -71,12 +71,6 @@ pub(crate) mod on_device {
     /// The kernels' fixture's library.
     fn library() -> Library {
         fixture("fpv_srgb_storage")
-    }
-
-    /// The library of the owned fixture `name`.
-    pub(crate) fn fixture(name: &str) -> Library {
-        Library::from_air(&llvm_assemble(&engine_dir().join(format!("{name}.ll"))))
-            .expect("the library")
     }
 
     /// The kernel `kernel`'s state.
@@ -194,9 +188,7 @@ pub(crate) mod on_device {
         encoder.set_buffer(Some(width), 0, 1).expect("a buffer");
         let dispatched = encoder.dispatch_threadgroups([WIDTH / 16, 1, 1], [16, 1, 1]);
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished("sRGB twins", &command_buffer);
-        assert_eq!(command_buffer.error(), None);
+        ran("sRGB twins", &command_buffer);
         dispatched
     }
 
@@ -257,14 +249,7 @@ pub(crate) mod on_device {
                             panic!("{name}: {format:?}: {kernel}, a twin {encodes}: {other:?}")
                         }
                     }
-                    let mut stored = vec![0; WIDTH as usize * 4];
-                    let region = Region {
-                        origin: [0; 3],
-                        size: [WIDTH, 1, 1],
-                    };
-                    let pitch = u64::from(WIDTH) * 4;
-                    (texture.get_bytes(&mut stored, pitch, pitch, region, 0, 0))
-                        .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                    let stored = texels_of(&texture, 0, 0, WIDTH as usize * 4);
                     for (i, value) in taken.iter().enumerate() {
                         for (channel, &byte) in order.iter().enumerate() {
                             let want = code(value[channel], channel == 3);
@@ -443,9 +428,7 @@ pub(crate) mod on_device {
             }
         };
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished("sRGB draws", &command_buffer);
-        assert_eq!(command_buffer.error(), None);
+        ran("sRGB draws", &command_buffer);
         drawn
     }
 
@@ -505,14 +488,7 @@ pub(crate) mod on_device {
                             panic!("{name}: {format:?}: {writer}, a twin {alias:?}: {other:?}")
                         }
                     }
-                    let mut stored = vec![0; WIDTH as usize * 4];
-                    let region = Region {
-                        origin: [0; 3],
-                        size: [WIDTH, 1, 1],
-                    };
-                    let pitch = u64::from(WIDTH) * 4;
-                    (texture.get_bytes(&mut stored, pitch, pitch, region, 0, 0))
-                        .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                    let stored = texels_of(&texture, 0, 0, WIDTH as usize * 4);
                     for (i, value) in taken.iter().enumerate() {
                         for (channel, &byte) in order.iter().enumerate() {
                             let want = code(value[channel], channel == 3);
@@ -637,9 +613,7 @@ pub(crate) mod on_device {
             ok(encoder.set_fragment_buffer(Some(&width), 0, 1));
             ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             for (texture, texels, encoded) in [(&srgb, 3, true), (&unorm, WIDTH as usize, false)] {
                 let mut stored = vec![0; WIDTH as usize * 4];
                 let region = Region {

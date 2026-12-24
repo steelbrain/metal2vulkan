@@ -9,13 +9,11 @@
 //! the body's loops stay in it. `engine/fragment_fetch` covers framebuffer fetch: input
 //! attachments, ordered between draws. No GPU is used.
 
-use std::path::Path;
-
 use crate::budget::Budget;
 use crate::device::requirements::VkFeature;
 use crate::device::subgroup::OpBits;
+use crate::device::Device;
 use crate::device::DeviceProfile;
-use crate::device::{Device, DeviceDescription};
 use crate::error::{Capability, Error, Feature, LowerFamily, Needs};
 use crate::library::Library;
 use crate::lower::fragment::DiscardForm;
@@ -26,20 +24,13 @@ use crate::pipeline::descriptor::{
 };
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::testing::{
-    compile, compile_with, engine_dir, interlocked_coherence, link_and_validate, llvm_assemble,
-    moltenvk_msl_compile, profile, typed_module, AssembleError, Scratch,
+    compile, compile_with, description, device, engine_dir, engine_fixture, interlocked_coherence,
+    link_and_validate, llvm_assemble, llvm_assemble_text, moltenvk_msl_compile, profile,
+    spirv_insts, typed_module, AssembleError, Scratch,
 };
 use crate::spirv::ids::FuncId;
 use crate::spirv::ir::{ExecMode, Inst, Terminator, TypedModule};
 use crate::spirv::testing::{committed_profiles, is_moltenvk_capture};
-
-fn assemble(path: &Path) -> Vec<u8> {
-    llvm_assemble(path)
-}
-
-fn fixture(name: &str) -> Vec<u8> {
-    assemble(&engine_dir().join(format!("{name}.ll")))
-}
 
 /// What a module's discard lowering left behind.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -134,8 +125,8 @@ fn discard_profiles() -> Vec<(String, DeviceProfile)> {
 #[test]
 fn discard_forms_follow_the_d6_matrix() {
     let (new, old) = (
-        fixture("fragment_discard"),
-        fixture("fragment_discard_msl22"),
+        engine_fixture("fragment_discard"),
+        engine_fixture("fragment_discard_msl22"),
     );
     let profiles = discard_profiles();
     for (stem, p) in &profiles {
@@ -248,7 +239,7 @@ fn discard_guards(m: &TypedModule) -> usize {
 /// guarded where it does not ([`NO_DEMOTE`]). Every module passes L3.
 #[test]
 fn predication_guards_the_side_effects_after_a_site() {
-    let bc = fixture("fragment_discard");
+    let bc = engine_fixture("fragment_discard");
     let mut predicated = 0;
     for (stem, p) in discard_profiles() {
         let f = p.fields();
@@ -286,7 +277,7 @@ fn predication_guards_the_side_effects_after_a_site() {
 #[test]
 fn a_predicated_discard_guards_each_later_store_atomic_and_image_write() {
     use crate::spirv::ir::ValueOrigin;
-    let bc = fixture("rch_guarded_effects");
+    let bc = engine_fixture("rch_guarded_effects");
     // (entry, its side effects after the discard)
     let cases = [
         ("rch_guarded_store", 1),
@@ -378,12 +369,7 @@ fn a_discard_without_a_language_version_is_refused() {
         .map(|l| format!("{l}\n"))
         .collect();
     assert_ne!(stripped.len(), text.len(), "the fixture states its version");
-    let scratch = Scratch::new("m2v-fragment-test");
-    let dir = scratch.path();
-    let path = dir.join("unversioned.ll");
-    std::fs::write(&path, stripped).expect("write");
-    let bc = assemble(&path);
-    let Some(bc) = bc else { return };
+    let bc = llvm_assemble_text(&stripped);
     let (_, p) = committed_profiles()
         .expect("profiles")
         .into_iter()
@@ -401,14 +387,11 @@ fn a_discard_without_a_language_version_is_refused() {
 /// Whether module `words` holds a constant composite of 256 or more constituents: Metal's sRGB
 /// table (`lower::arith::srgb::declare`), which no other initializer of these fixtures reaches.
 pub(super) fn holds_srgb_table(words: &[u32]) -> bool {
-    const CONSTANT_COMPOSITE: u32 = 44;
-    let mut at = 5;
-    while let Some(&first) = words.get(at) {
-        let count = (first >> 16) as usize;
-        if first & 0xffff == CONSTANT_COMPOSITE && count >= 3 + 256 {
+    const CONSTANT_COMPOSITE: u32 = crate::spv::Op::ConstantComposite as u32;
+    for inst in spirv_insts(words) {
+        if inst[0] & 0xffff == CONSTANT_COMPOSITE && inst.len() >= 3 + 256 {
             return true;
         }
-        at += count.max(1);
     }
     false
 }
@@ -448,16 +431,6 @@ fn fetch_inputs(colors: &[Option<ColorAttachmentDescriptor>], p: &DeviceProfile)
     inputs
 }
 
-/// `stem`'s committed profile, as a device.
-fn committed_device(stem: &str) -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc).expect("device")
-}
-
 /// Function `name` of the library of bitcode `bc`.
 fn library_function(bc: &[u8], name: &str) -> FunctionDescriptor {
     FunctionDescriptor::new(
@@ -477,7 +450,10 @@ fn library_function(bc: &[u8], name: &str) -> FunctionDescriptor {
 /// pipeline's. The whole pipeline of each links on `moltenvk-m3` and `lavapipe`.
 #[test]
 fn a_fetched_extended_unorm_attachment_is_decoded() {
-    let (blend, rgb) = (fixture("exf_fetch_blend"), fixture("xrf_fetch"));
+    let (blend, rgb) = (
+        engine_fixture("exf_fetch_blend"),
+        engine_fixture("xrf_fetch"),
+    );
     let note = PrecisionNote::ExtendedRangeFetch;
     let reads = [
         (PixelFormat::BGR10XR, &blend, "exf_fetch_blend"),
@@ -509,9 +485,9 @@ fn a_fetched_extended_unorm_attachment_is_decoded() {
         }
     }
     assert!(checked > 0, "no committed profile");
-    let io = fixture("stage_io");
+    let io = engine_fixture("stage_io");
     for stem in ["moltenvk-m3", "lavapipe"] {
-        let dev = committed_device(stem);
+        let dev = device(stem);
         for (pf, bc, entry) in reads {
             let mut d = RenderPipelineDescriptor::new(StageSource::Function(library_function(
                 &io,
@@ -539,7 +515,7 @@ fn a_fetched_extended_unorm_attachment_is_decoded() {
 fn xr_srgb_blend_and_color_input_share_the_fetch_plan() {
     use crate::metal::BlendFactor;
     use crate::pipeline::sym::PushField;
-    let bc = fixture("exf_fetch_blend");
+    let bc = engine_fixture("exf_fetch_blend");
     let dev = tile_image_device();
     let p = dev.profile();
     let mut colors = read_colors(PixelFormat::BGR10XRSRGB, true);
@@ -598,7 +574,10 @@ fn xr_srgb_blend_and_color_input_share_the_fetch_plan() {
 #[test]
 fn a_fetched_extended_range_attachment_is_refused() {
     use crate::error::{Attachment, Cause, FormatCause};
-    let (blend, three) = (fixture("exf_fetch_blend"), fixture("exf_fetch_three"));
+    let (blend, three) = (
+        engine_fixture("exf_fetch_blend"),
+        engine_fixture("exf_fetch_three"),
+    );
     let refused = |r: Result<std::sync::Arc<crate::library::FunctionArtifact>, Error>,
                    cause: FormatCause,
                    what: &str| match r {
@@ -651,9 +630,9 @@ fn a_fetched_extended_range_attachment_is_refused() {
         refused(r, FormatCause::ExtendedRangeRead, &format!("{stem}: three"));
     }
     assert!(checked > 0, "no committed profile");
-    let io = fixture("stage_io");
+    let io = engine_fixture("stage_io");
     let stem = "moltenvk-m3";
-    let dev = committed_device(stem);
+    let dev = device(stem);
     let mut d = RenderPipelineDescriptor::new(StageSource::Function(library_function(
         &io,
         "stage_io_vertex_position",
@@ -687,7 +666,7 @@ fn a_fetched_extended_range_attachment_is_refused() {
 #[test]
 fn a_fetched_two_plane_attachment_reads_its_alpha_plane_through_input_attachments() {
     use crate::pipeline::sym::PushField;
-    let blend = fixture("exf_fetch_blend");
+    let blend = engine_fixture("exf_fetch_blend");
     let stem = "moltenvk-m3";
     let p = profile(stem).expect("profile");
     assert!(!(p.fields().enabled.features).contains(&VkFeature::AttachmentFeedbackLoopLayout));
@@ -781,7 +760,7 @@ fn a_fetched_two_plane_attachment_reads_its_alpha_plane_through_input_attachment
 #[test]
 fn a_fetched_two_plane_attachment_reads_its_alpha_plane() {
     use crate::pipeline::sym::PushField;
-    let blend = fixture("exf_fetch_blend");
+    let blend = engine_fixture("exf_fetch_blend");
     let pf = PixelFormat::RGB10A82PXR10;
     let mut checked = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
@@ -810,8 +789,8 @@ fn a_fetched_two_plane_attachment_reads_its_alpha_plane() {
         checked += 1;
     }
     assert!(checked > 0, "no committed profile with the feedback loop");
-    let io = fixture("stage_io");
-    let dev = committed_device("lavapipe");
+    let io = engine_fixture("stage_io");
+    let dev = device("lavapipe");
     let mut d = RenderPipelineDescriptor::new(StageSource::Function(library_function(
         &io,
         "stage_io_vertex_position",
@@ -831,10 +810,7 @@ fn a_fetched_two_plane_attachment_reads_its_alpha_plane() {
 
 /// `moltenvk-m3` with `features` removed from its description.
 pub(super) fn moltenvk_without(features: &[VkFeature]) -> DeviceProfile {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
-    let text = std::fs::read_to_string(path).expect("profile");
-    let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
+    let mut desc = description("moltenvk-m3").expect("description");
     for f in features {
         assert!(desc.features.remove(f), "moltenvk-m3 has {f:?}");
     }
@@ -857,7 +833,7 @@ fn pixel_interlock() -> Needs {
 /// in Metal), else keeps the demoted site, else refuses as the device gap needing demote.
 #[test]
 fn a_later_simdgroup_operation_predicates_with_a_whole_quad_exit() {
-    let bc = fixture("fragment_rog");
+    let bc = engine_fixture("fragment_rog");
     let mut quads = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         quads += usize::from(fragment_quads(&p));
@@ -881,7 +857,7 @@ fn a_later_simdgroup_operation_predicates_with_a_whole_quad_exit() {
 /// `RequireFullQuadsKHR` kept it a lane of a later `simd_sum` (master's gate at 5991e117).
 #[test]
 fn a_demoting_site_exits_a_quad_of_helpers_before_a_later_simdgroup_operation() {
-    let bc = fixture("fragment_discard_hoist");
+    let bc = engine_fixture("fragment_discard_hoist");
     let mut exited = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         let f = p.fields();
@@ -1010,9 +986,9 @@ fn sum_placements(bc: &[u8], entry: &str) -> Vec<Placement> {
 #[test]
 fn a_sum_before_a_discard_takes_metals_placement() {
     let (hoist, counts, old) = (
-        fixture("fragment_discard_hoist"),
-        fixture("fragment_discard_counts"),
-        fixture("fragment_discard_msl22"),
+        engine_fixture("fragment_discard_hoist"),
+        engine_fixture("fragment_discard_counts"),
+        engine_fixture("fragment_discard_msl22"),
     );
     let p = profile("amd-780m-radv").expect("profile");
     let noted = |bc: &[u8], entry: &str| {
@@ -1045,7 +1021,7 @@ fn a_sum_before_a_discard_takes_metals_placement() {
 /// not: no Vulkan query tells a device that shades a clipped triangle as several apart.
 #[test]
 fn a_fragment_group_operation_records_the_clipping_split_on_every_device() {
-    let bc = fixture("fragment_discard_msl22");
+    let bc = engine_fixture("fragment_discard_msl22");
     let note = PrecisionNote::QuadsSplitByClipping;
     let mut noted = 0;
     for (stem, p) in crate::spirv::testing::committed_profiles().expect("committed profiles") {
@@ -1153,7 +1129,7 @@ fn check_interlocked(m: &TypedModule, mode: ExecMode, what: &str) -> FuncId {
 /// `tests::engine_dead_reads`.)
 #[test]
 fn raster_order_groups_run_the_body_inside_the_interlock() {
-    let bc = fixture("fragment_rog");
+    let bc = engine_fixture("fragment_rog");
     let entries = [
         "rog_buffer",
         "rog_texture",
@@ -1197,7 +1173,7 @@ fn raster_order_groups_run_the_body_inside_the_interlock() {
 /// `framebuffer_fetch_reads_an_input_attachment_ordered_between_draws`.)
 #[test]
 fn a_group_of_color_outputs_alone_needs_no_interlock() {
-    let bc = fixture("fragment_rog");
+    let bc = engine_fixture("fragment_rog");
     let below = moltenvk_without(&[VkFeature::FragmentShaderPixelInterlock]);
     let profiles = committed_profiles()
         .expect("profiles")
@@ -1237,7 +1213,7 @@ fn a_group_of_color_outputs_alone_needs_no_interlock() {
 /// alone.
 #[test]
 fn without_the_pixel_interlock_a_sample_rate_group_is_refused() {
-    let bc = fixture("fragment_rog");
+    let bc = engine_fixture("fragment_rog");
     let p = moltenvk_without(&[VkFeature::FragmentShaderPixelInterlock]);
     for entry in ["rog_sample", "rog_buffer"] {
         assert_eq!(
@@ -1252,7 +1228,7 @@ fn without_the_pixel_interlock_a_sample_rate_group_is_refused() {
 /// between `Begin` and `End`.
 #[test]
 fn a_loop_in_a_raster_order_group_stays_in_the_interlocked_body() {
-    let bc = fixture("fragment_rog");
+    let bc = engine_fixture("fragment_rog");
     let mut interlocked = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         if !p.fields().fragment.pixel_interlock {
@@ -1275,7 +1251,10 @@ fn a_loop_in_a_raster_order_group_stays_in_the_interlocked_body() {
 /// stays a demote.
 #[test]
 fn an_interlocked_discard_kills_only_in_the_entry() {
-    let (new, old) = (fixture("fragment_rog"), fixture("fragment_rog_msl22"));
+    let (new, old) = (
+        engine_fixture("fragment_rog"),
+        engine_fixture("fragment_rog_msl22"),
+    );
     let mut cases: Vec<(String, DeviceProfile)> = committed_profiles()
         .expect("profiles")
         .into_iter()
@@ -1335,9 +1314,9 @@ struct Interlocked<'a> {
 #[test]
 fn every_access_inside_the_interlock_is_coherent() {
     let (rog, dvp, arg) = (
-        fixture("fragment_rog"),
-        fixture("dvp_rog_coherence"),
-        fixture("a3_rog_argument_buffer"),
+        engine_fixture("fragment_rog"),
+        engine_fixture("dvp_rog_coherence"),
+        engine_fixture("a3_rog_argument_buffer"),
     );
     let cases = [
         Interlocked {
@@ -1476,7 +1455,7 @@ attributes #1 = {{ convergent nounwind willreturn }}
     let dir = scratch.path();
     let path = dir.join("f.ll");
     std::fs::write(&path, text).expect("write");
-    assemble(&path)
+    llvm_assemble(&path)
 }
 
 /// The answer of `f` in the module `bc` on each committed profile, as whether it records `note`:
@@ -1518,17 +1497,12 @@ fn a_varying_the_device_interpolates_records_the_device_interpolation_note() {
 /// The opcodes of every instruction in `words`, and the capabilities it declares.
 fn opcodes_and_capabilities(words: &[u32]) -> (Vec<u32>, Vec<u32>) {
     let (mut ops, mut caps) = (Vec::new(), Vec::new());
-    let mut i = 5;
-    while let Some(&w) = words.get(i) {
-        let (len, op) = ((w >> 16) as usize, w & 0xFFFF);
+    for inst in spirv_insts(words) {
+        let op = inst[0] & 0xFFFF;
         ops.push(op);
         if op == 17 {
-            caps.extend(words.get(i + 1).copied());
+            caps.extend(inst.get(1).copied());
         }
-        if len == 0 {
-            break;
-        }
-        i += len;
     }
     (ops, caps)
 }
@@ -1543,9 +1517,8 @@ fn a_fragment_functions_derivatives_are_fine() {
     const UNQUALIFIED: [u32; 3] = [207, 208, 209];
     const FINE: [u32; 3] = [210, 211, 212];
     const DERIVATIVE_CONTROL: u32 = 51;
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/fixtures/public/fragment_quad_derivatives.ll");
-    let bc = assemble(&path);
+    let path = metal2vulkan_devtools::fixtures_dir().join("fragment_quad_derivatives.ll");
+    let bc = llvm_assemble(&path);
     let mut compiled = 0;
     for (stem, p) in committed_profiles().expect("committed profiles") {
         let a = match compile(&bc, "fragment_quad_derivatives", &p) {
@@ -1577,20 +1550,16 @@ fn a_derivative_of_a_half_is_rounded_to_half() {
     const DX_AND_DY: [u32; 2] = [210, 211]; // OpDPdxFine, OpDPdyFine
     const FWIDTH: u32 = 212; // OpFwidthFine
     const ROUNDINGS: [u32; 2] = [115, 116]; // OpFConvert, OpQuantizeToF16
-    const FUNCTION: u32 = 54; // OpFunction
+    const FUNCTION: u32 = crate::spv::Op::Function as u32; // OpFunction
     const FLOAT_TYPE: u32 = 22; // OpTypeFloat
     const SUM: u32 = 129; // OpFAdd
-    let bc = fixture("fragment_half_derivatives");
+    let bc = engine_fixture("fragment_half_derivatives");
     for (stem, p) in committed_profiles().expect("committed profiles") {
         let a = compile(&bc, "hd_differences", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         let words = &a.module.words;
         let mut code = Vec::new();
-        let mut i = 5;
-        while i < words.len() {
-            let len = (words[i] >> 16) as usize;
-            assert!(len > 0 && i + len <= words.len(), "malformed module");
-            code.push((words[i] & 0xFFFF, &words[i + 1..i + len]));
-            i += len;
+        for inst in spirv_insts(words) {
+            code.push((inst[0] & 0xFFFF, &inst[1..]));
         }
         let half = (code.iter())
             .find(|(op, operands)| *op == FLOAT_TYPE && operands[1] == 16)
@@ -1647,7 +1616,7 @@ fn subpass_images(words: &[u32]) -> usize {
 fn an_arrayed_color_read_is_at_the_fragments_own_layer() {
     use crate::pipeline::stage_io::StageBuiltin;
     use crate::spv::{BuiltIn, Decoration, Op};
-    let bc = fixture("exf_fetch_count");
+    let bc = engine_fixture("exf_fetch_count");
     let layers = |words: &[u32]| {
         let (mut i, mut n) = (5, 0);
         while i < words.len() {
@@ -1661,12 +1630,12 @@ fn an_arrayed_color_read_is_at_the_fragments_own_layer() {
         }
         n
     };
-    let mut without = crate::pipeline::testing::description("lavapipe").expect("profile");
+    let mut without = description("lavapipe").expect("profile");
     without.features.remove(&VkFeature::ShaderOutputLayer);
     without.features.remove(&VkFeature::GeometryShader);
     without.features.remove(&VkFeature::MeshShader);
     let without = Device::from_queries(without).expect("device");
-    let with = committed_device("lavapipe");
+    let with = device("lavapipe");
     for (what, dev, arrayed, want) in [
         ("arrayed", &with, true, 1),
         ("2D", &with, false, 0),
@@ -1700,7 +1669,10 @@ fn an_arrayed_color_read_is_at_the_fragments_own_layer() {
 /// and the module declares none.
 #[test]
 fn own_pixel_reads_take_their_colours_input_where_the_word_says_so() {
-    let (fetch, tob) = (fixture("exf_fetch_count"), fixture("tob_renders"));
+    let (fetch, tob) = (
+        engine_fixture("exf_fetch_count"),
+        engine_fixture("tob_renders"),
+    );
     for stem in ["lavapipe", "runtime-floor", "intel-irisxe-anv"] {
         let p = profile(stem).expect("profile");
         for (bc, entry, pf, colors, slots) in [
@@ -1739,7 +1711,7 @@ fn own_pixel_reads_take_their_colours_input_where_the_word_says_so() {
 /// `VariantKey::tile_image_attachments`.
 fn tile_image_device() -> Device {
     use crate::device::VkExtension;
-    let mut desc = crate::pipeline::testing::description("lavapipe").expect("profile");
+    let mut desc = description("lavapipe").expect("profile");
     desc.extensions.insert(VkExtension::ExtShaderTileImage);
     desc.features
         .insert(VkFeature::ShaderTileImageColorReadAccess);
@@ -1755,9 +1727,9 @@ fn tile_image_reads_emit_color_attachment_read_ext_and_validate() {
     use crate::device::{SpirvExtension, VkExtension};
     use crate::pipeline::sym::PushField;
     let (fetch, tob, blend) = (
-        fixture("exf_fetch_count"),
-        fixture("tob_renders"),
-        fixture("exf_fetch_blend"),
+        engine_fixture("exf_fetch_count"),
+        engine_fixture("tob_renders"),
+        engine_fixture("exf_fetch_blend"),
     );
     let dev = tile_image_device();
     let p = dev.profile();
@@ -1857,7 +1829,7 @@ fn tile_image_reads_emit_color_attachment_read_ext_and_validate() {
 /// its texture (the feedback loop's form), each defined in a helper, does not note it.
 #[test]
 fn a_tile_image_fetch_notes_its_value_undefined_in_helpers() {
-    let fetch = fixture("exf_fetch_count");
+    let fetch = engine_fixture("exf_fetch_count");
     let dev = tile_image_device();
     let p = dev.profile();
     let helpers = |notes: &[PrecisionNote]| notes.contains(&PrecisionNote::UndefinedFetchInHelpers);
@@ -1886,7 +1858,7 @@ fn a_tile_image_fetch_notes_its_value_undefined_in_helpers() {
 /// color output alone.
 #[test]
 fn a_blends_tile_image_read_notes_nothing_of_order_or_helpers() {
-    let bc = fixture("rt6_samples");
+    let bc = engine_fixture("rt6_samples");
     let dev = tile_image_device();
     let p = dev.profile();
     let mut c = ColorAttachmentDescriptor::new(PixelFormat::BGR10XRSRGB);
@@ -1916,7 +1888,7 @@ fn a_blends_tile_image_read_notes_nothing_of_order_or_helpers() {
 /// and only its key differs.
 #[test]
 fn a_content_that_fetches_nothing_lowers_as_without_tile_images() {
-    let tob = fixture("tob_renders");
+    let tob = engine_fixture("tob_renders");
     let dev = tile_image_device();
     let p = dev.profile();
     let attachments = vec![Some(ColorAttachmentDescriptor::new(
@@ -1958,7 +1930,7 @@ fn instructions(words: &[u32]) -> Vec<&[u32]> {
 #[test]
 fn a_multisampled_tile_image_fetch_reads_its_own_sample() {
     use crate::spv::{BuiltIn, Decoration, Dim, Op};
-    let fetch = fixture("exf_fetch_count");
+    let fetch = engine_fixture("exf_fetch_count");
     let dev = tile_image_device();
     let p = dev.profile();
     let attachments = vec![Some(ColorAttachmentDescriptor::new(
@@ -2021,7 +1993,7 @@ define <{ float, float }> @colors(<4 x float> %pos) memory(none) {
 !4 = !{!"air.render_target", i32 1, i32 0, !"air.arg_type_name", !"float"}
 !5 = !{i32 2, i32 8, i32 0}
 !6 = !{!"Metal", i32 4, i32 0, i32 0}"#;
-    let bc = crate::pipeline::testing::llvm_assemble_text(source);
+    let bc = llvm_assemble_text(source);
     for (stem, p) in committed_profiles().expect("profiles") {
         let (_, module) = typed_module(&bc, "colors", &p).expect("colors");
         let nodes = module.blocks().iter().flat_map(|b| &b.insts);

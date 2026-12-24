@@ -9,24 +9,23 @@
 use super::*;
 use crate::air::intrinsics::{PackDir, PackFormat as P};
 use crate::lower::arith::pack;
+use crate::pipeline::testing::spirv_insts;
 use crate::spv::GlslStd450Op as G;
 
 /// The `GLSL.std.450` instruction numbers module `m` uses, once per use, and its `OpFMul` count.
 fn instructions(m: TypedModule) -> (Vec<u32>, usize) {
-    const OP_EXT_INST: u32 = 12;
-    const OP_FMUL: u32 = 133;
+    const OP_EXT_INST: u32 = crate::spv::Op::ExtInst as u32;
+    const OP_FMUL: u32 = crate::spv::Op::FMul as u32;
     let words = crate::spirv::serialize::serialize(m).expect("words").words;
     let (mut ext, mut fmul) = (Vec::new(), 0);
-    let mut i = 5;
-    while i < words.len() {
-        let (n, code) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
+    for inst in spirv_insts(&words) {
+        let code = inst[0] & 0xFFFF;
         if code == OP_EXT_INST {
-            ext.extend(words.get(i + 4).copied());
+            ext.extend(inst.get(4).copied());
         }
         if code == OP_FMUL {
             fmul += 1;
         }
-        i += n.max(1);
     }
     ext.sort_unstable();
     (ext, fmul)

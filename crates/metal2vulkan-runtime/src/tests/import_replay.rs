@@ -16,8 +16,9 @@
 mod on_device {
     use crate::tests::capture_replay::on_device::{capture_of, child, numbers_of};
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::devices_of_the_cfgs_kind;
-    use crate::tests::draw::on_device::{examples, run};
+    use crate::tests::draw::on_device::examples;
     use crate::tests::import::on_device::{memfd, releasing, udmabuf, wait_until};
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
@@ -217,7 +218,7 @@ mod on_device {
             let mut encoder = commands.blit_command_encoder().expect("an encoder");
             (encoder.copy_from_buffer_to_buffer(from, 0, to, 0, len)).expect("a copy");
             encoder.end_encoding();
-            run(name, &commands);
+            ran(name, &commands);
         };
         let total = file.metadata().expect("the memfd").len();
         let mut before = vec![0; total as usize];
@@ -542,7 +543,7 @@ mod on_device {
             done(encoder.set_bytes(&1.0f32.to_le_bytes(), 2));
             done(encoder.dispatch_threads([(total / 4) as u32, 1, 1], [64, 1, 1]));
             encoder.end_encoding();
-            run(name, &commands);
+            ran(name, &commands);
             let contents = sums.contents().expect("Shared");
             // SAFETY: the buffer's bytes, which no command writes any more.
             let read = unsafe { std::slice::from_raw_parts(contents.as_ptr(), total as usize) };

@@ -38,8 +38,6 @@ pub(super) const PROFILES: [&str; 4] = [
     "nvidia-rtx50-linux",
 ];
 
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
-
 /// `stem` through `Device::from_queries`.
 fn queried_device(stem: &str) -> Device {
     let desc = description(stem).expect("description");
@@ -332,15 +330,15 @@ struct Shape {
 }
 
 fn shape(words: &[u32]) -> Shape {
-    const TYPE_FLOAT: u32 = 22;
-    const TYPE_ARRAY: u32 = 28;
-    const TYPE_POINTER: u32 = 32;
-    const CONSTANT: u32 = 43;
-    const VARIABLE: u32 = 59;
-    const ACCESS_CHAIN: u32 = 65;
-    const BITCAST: u32 = 124;
-    const SELECTION_MERGE: u32 = 247;
-    const LABEL: u32 = 248;
+    const TYPE_FLOAT: u32 = crate::spv::Op::TypeFloat as u32;
+    const TYPE_ARRAY: u32 = crate::spv::Op::TypeArray as u32;
+    const TYPE_POINTER: u32 = crate::spv::Op::TypePointer as u32;
+    const CONSTANT: u32 = crate::spv::Op::Constant as u32;
+    const VARIABLE: u32 = crate::spv::Op::Variable as u32;
+    const ACCESS_CHAIN: u32 = crate::spv::Op::AccessChain as u32;
+    const BITCAST: u32 = crate::spv::Op::Bitcast as u32;
+    const SELECTION_MERGE: u32 = crate::spv::Op::SelectionMerge as u32;
+    const LABEL: u32 = crate::spv::Op::Label as u32;
     const WORKGROUP: u32 = 4;
     let mut floats = BTreeMap::new();
     let mut arrays = BTreeMap::new();

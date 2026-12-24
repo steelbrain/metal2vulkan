@@ -39,17 +39,19 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device, each_device_with};
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, pass, read, run, without_dual_source, Buffers, SIDE,
+        descriptor, examples, floats, library, pass, put, read, texels_of, without_dual_source,
+        Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::{
-        ClearColor, ColorAttachmentDescriptor, Device, FunctionDescriptor, HostBytes, IndexClass,
-        Library, LoadAction, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
-        RenderPipelineDescriptor, RenderPipelineState, StageSource, StorageMode, StoreAction,
-        Texture, TextureDescriptor, TextureType, TextureUsage,
+        ClearColor, ColorAttachmentDescriptor, Device, FunctionDescriptor, IndexClass, Library,
+        LoadAction, PixelFormat, PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor,
+        RenderPipelineState, StageSource, StorageMode, StoreAction, Texture, TextureDescriptor,
+        TextureType, TextureUsage,
     };
     use metal2vulkan::metal::format::ExtendedRange;
     use metal2vulkan::metal::{BlendFactor as F, BlendOperation as O, ColorWriteMask as M};
@@ -317,10 +319,6 @@ mod on_device {
         let values = buffers.of(device, &values);
         let shape = buffers.of(device, &[W.to_le_bytes(), 1u32.to_le_bytes()].concat());
         let queue = device.new_command_queue(1).expect("a queue");
-        let region = Region {
-            origin: [0; 3],
-            size: [W, H, 1],
-        };
         let row = u64::from(W) * 4;
         let mut p = RenderPassDescriptor::default();
         p.color_attachments[0].texture = Some(target.clone());
@@ -353,8 +351,7 @@ mod on_device {
                 failures.push(format!("{what}: made without an ordered read"));
             }
             let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
-            (target.replace_region(region, 0, 0, HostBytes::from(&bytes[..]), row, 0))
-                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            put(&target, 0, 0, &bytes);
             let before = device.counters().metrics();
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut encoder = (command_buffer.render_command_encoder(&p))
@@ -365,11 +362,9 @@ mod on_device {
             draw(encoder.set_fragment_buffer(Some(&shape), 0, 1));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = device.counters().metrics();
-            let mut got = vec![0u8; (row * u64::from(H)) as usize];
-            (target.get_bytes(&mut got, row, row * u64::from(H), region, 0, 0))
-                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            let got = texels_of(&target, 0, 0, (row * u64::from(H)) as usize);
             let (mut equal, mut one, mut more, mut largest, mut tops) = (0, 0, 0, 0, 0);
             for (word, (&o, &d)) in (got.as_chunks::<4>().0.iter())
                 .map(|&b| u32::from_le_bytes(b))
@@ -644,11 +639,6 @@ mod on_device {
         let values = buffers.of(device, &values);
         let shape = buffers.of(device, &[W.to_le_bytes(), 1u32.to_le_bytes()].concat());
         let queue = device.new_command_queue(1).expect("queue");
-        let region = Region {
-            origin: [0; 3],
-            size: [W, H, 1],
-        };
-        let row = u64::from(W) * 8;
         let mut pass = RenderPassDescriptor::default();
         pass.color_attachments[0].texture = Some(target.clone());
         pass.color_attachments[0].load_action = LoadAction::Load;
@@ -680,9 +670,7 @@ mod on_device {
                 "{name}: {blend} made without a destination read"
             );
             let bytes = initial_fields(mask);
-            target
-                .replace_region(region, 0, 0, HostBytes::from(&bytes[..]), row, 0)
-                .expect("initial fields");
+            put(&target, 0, 0, &bytes);
             let before = device.counters().metrics();
             let cb = queue.command_buffer().expect("a command buffer");
             let mut e = cb.render_command_encoder(&pass).expect("a pass");
@@ -692,7 +680,7 @@ mod on_device {
             e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
                 .expect("a draw");
             e.end_encoding();
-            run(name, &cb);
+            ran(name, &cb);
             let after = device.counters().metrics();
             let reads = (
                 after.attachment_loop_reads - before.attachment_loop_reads,
@@ -712,10 +700,7 @@ mod on_device {
                 },
                 "{name}: {blend}"
             );
-            let mut got = vec![0u8; bytes.len()];
-            target
-                .get_bytes(&mut got, row, 0, region, 0, 0)
-                .expect("the fields");
+            let got = texels_of(&target, 0, 0, bytes.len());
             let mut largest = 0;
             for (i, (&pixel, &old)) in got
                 .as_chunks::<8>()
@@ -873,7 +858,7 @@ mod on_device {
                 .expect("a draw");
         }
         e.end_encoding();
-        run(name, &cb);
+        ran(name, &cb);
         let (drawn, cleared) = (image_codes(over(first)), image_codes(over(clear)));
         let mean = std::array::from_fn(|i| (drawn[i] + cleared[i]) / 2.0);
         for (i, texel) in read(&resolved, 8).as_chunks::<8>().0.iter().enumerate() {

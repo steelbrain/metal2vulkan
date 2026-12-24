@@ -66,12 +66,7 @@ attributes #1 = {{ convergent mustprogress nounwind willreturn }}
 
 /// `body` (the definition of kernel `name`) assembled with the module's header and metadata.
 fn assemble(name: &str, body: &str) -> Vec<u8> {
-    assemble_text(&format!("{HEADER}\n{body}\n{}", footer(name)))
-}
-
-/// Module `text` (kernel `name`) assembled.
-fn assemble_text(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
+    llvm_assemble_text(&format!("{HEADER}\n{body}\n{}", footer(name)))
 }
 
 /// Each thread reads and rewrites its own word between barriers, reads two constant words of a
@@ -642,8 +637,7 @@ fn accesses_one_thread_of_a_simdgroup_runs_take_no_barrier() {
 /// emulated simdgroups.
 #[test]
 fn the_busy_kernel_takes_no_subgroup() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/fixtures/public/engine/rfs_agx_yield.ll");
+    let path = metal2vulkan_devtools::engine_dir().join("rfs_agx_yield.ll");
     let bc = llvm_assemble(&path);
     for profile_name in LONE_PROFILES {
         let p = profile(profile_name).expect("profile");
@@ -780,7 +774,7 @@ target triple = "air64_v28-apple-macosx26.0.0"
 /// 500 MiB ceilings, and the clock of a suite that runs beside other jobs says nothing of the first
 /// (a loaded debug run took more than 20 s).
 fn steps_cost(steps: usize, accs: usize, pointers: bool) -> (u64, u64, Result<(), Error>) {
-    let bc = assemble_text(&barrier_free_steps(steps, accs, pointers));
+    let bc = llvm_assemble_text(&barrier_free_steps(steps, accs, pointers));
     let p = profile("nvidia-rtx5080-laptop").expect("profile");
     let mut m = Meter::new(&Budget::default());
     let compiled = compile_bitcode(

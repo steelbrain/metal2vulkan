@@ -14,13 +14,14 @@ mod on_device {
     use crate::pipeline::FieldValue;
     use crate::render::{DrawPlace, FRAGMENT, VERTEX};
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, pass, read, run, target, Buffers, SIDE,
+        descriptor, examples, floats, library, pass, put, read, target, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::{
-        ColorAttachmentDescriptor, Device, Error, FunctionDescriptor, Gap, HostBytes, IndexClass,
-        NumberedSampler, PixelFormat, PrimitiveType, Region, RenderCommandEncoder,
+        ColorAttachmentDescriptor, Device, Error, FunctionDescriptor, Gap, IndexClass,
+        NumberedSampler, PixelFormat, PrimitiveType, RenderCommandEncoder,
         RenderPipelineDescriptor, RenderPipelineState, StageSource, Texture, TextureDescriptor,
         TextureType, TextureUsage,
     };
@@ -125,12 +126,7 @@ mod on_device {
             let srgb = texture(name, &device, PixelFormat::RGBA8UnormSRGB, next);
             let drawn = texture(name, &device, PixelFormat::RGBA8Unorm, next + 1);
             let bytes: Vec<u8> = TEXEL.repeat(16);
-            let whole = Region {
-                origin: [0; 3],
-                size: [4, 4, 1],
-            };
-            (drawn.replace_region(whole, 0, 0, HostBytes::from(&bytes[..]), 16, 64))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            put(&drawn, 0, 0, &bytes);
             let mut buffers = Buffers::new(&device);
             // `colored_vertex`'s attributes: a triangle that covers the target, and its colours.
             let positions = buffers.of(&device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
@@ -217,7 +213,7 @@ mod on_device {
                 call((form.bind)(&mut encoder, Some(&drawn)));
                 call(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let texels = read(&color, 4);
                 for (i, texel) in texels.as_chunks::<4>().0.iter().enumerate() {
                     let [x, y] = [i as u32 % SIDE, i as u32 / SIDE];

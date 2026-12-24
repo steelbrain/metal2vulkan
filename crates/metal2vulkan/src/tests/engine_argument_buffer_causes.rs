@@ -27,25 +27,20 @@
 //! No GPU is used.
 
 use crate::device::profile::DeviceProfile;
-use crate::device::{Device, DeviceDescription, VkFeature};
+use crate::device::{Device, VkFeature};
 use crate::error::{ArgumentBufferCause, Error, Feature, Needs};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, profile,
+    compile, description, engine_fixture, link_and_validate, llvm_assemble_text, profile,
+    DATALAYOUT,
 };
 
 use super::engine_layoutless_handles::image_accesses;
-
-const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
 
 fn assemble_text(body: &str) -> Vec<u8> {
     let text = format!(
         "target datalayout = \"{DATALAYOUT}\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n{body}"
     );
     llvm_assemble_text(&text)
-}
-
-fn assemble_fixture(stem: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
 }
 
 /// A read of texture `%t` at `(gid, 0)` into `out[0]`, then `ret`.
@@ -259,10 +254,7 @@ declare {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1), ptr a
 
 /// moltenvk-m3's device without `feature`, or its refusal where that device is below the floor.
 fn m3_without(feature: VkFeature) -> Result<DeviceProfile, Error> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
-    let text = std::fs::read_to_string(path).expect("profile");
-    let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
+    let mut desc = description("moltenvk-m3").expect("description");
     desc.features.remove(&feature);
     Ok(Device::from_queries(desc)?.profile().clone())
 }
@@ -293,8 +285,8 @@ fn each_argument_buffer_refusal_names_its_cause() {
     let (text, no_layout, aob, ubt) = (
         assemble_text(&kernels()),
         assemble_text(&no_layout()),
-        assemble_fixture("argument_buffer_or_bound"),
-        assemble_fixture("ubt_untyped_buffer_texture"),
+        engine_fixture("argument_buffer_or_bound"),
+        engine_fixture("ubt_untyped_buffer_texture"),
     );
     let m3: DeviceProfile = profile("moltenvk-m3").expect("profile");
     let mut outcomes: Vec<(&str, &str, Result<(), Error>)> = vec![

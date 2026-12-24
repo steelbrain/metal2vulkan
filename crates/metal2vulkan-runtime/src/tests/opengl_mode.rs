@@ -30,13 +30,13 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{library, read, run, state, target, Buffers, SIDE};
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::{library, put, read, stage, state, target, Buffers, SIDE};
     use crate::tests::labels::Label;
     use crate::{
-        Buffer, ClearColor, ColorAttachmentDescriptor, Device, Error, FunctionDescriptor,
-        IndexClass, Library, LoadAction, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
-        RenderPipelineDescriptor, RenderPipelineState, StageSource, StorageMode, Texture,
-        TextureDescriptor, TextureType, TextureUsage,
+        Buffer, ClearColor, ColorAttachmentDescriptor, Device, Error, IndexClass, Library,
+        LoadAction, PixelFormat, PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor,
+        RenderPipelineState, StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::error::DescriptorError;
     use metal2vulkan_devtools::fixtures_dir;
@@ -51,12 +51,6 @@ mod on_device {
     /// The fixture's library.
     fn examples() -> Library {
         library(&fixtures_dir().join("examples/icb_linked_arguments.ll"))
-    }
-
-    fn stage(library: &Library, name: &str) -> StageSource {
-        StageSource::Function(FunctionDescriptor::new(
-            library.function(name).expect("the function"),
-        ))
     }
 
     /// A descriptor of `vertex` and `fragment` drawing into `RGBA8Unorm`, in OpenGL mode where
@@ -87,12 +81,7 @@ mod on_device {
             .chain(&TEXEL)
             .flat_map(|v: &f32| v.to_le_bytes())
             .collect();
-        let region = Region {
-            origin: [0; 3],
-            size: [2, 1, 1],
-        };
-        (texture.replace_region(region, 0, 0, crate::HostBytes::from(&bytes[..]), 32, 0))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        put(&texture, 0, 0, &bytes);
         texture
     }
 
@@ -128,7 +117,7 @@ mod on_device {
         ok(encoder.set_vertex_buffer(Some(out), 0, 0));
         ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         read(&target, 4)
     }
 

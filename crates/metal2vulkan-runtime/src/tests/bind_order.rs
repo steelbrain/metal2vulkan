@@ -19,7 +19,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device_with, finished};
+    use crate::tests::command::on_device::{each_device_with, ran};
     use crate::tests::compute::on_device::{storage_range_raised, storage_views_alone};
     use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
@@ -107,9 +107,7 @@ entry:
                 .unwrap_or_else(|error| panic!("{name}: subset {subset}: {error}"));
         }
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
         let calls: Vec<_> = (core.buffer_sets.calls().into_iter())
             .map(|(_, call)| call)
             .collect();

@@ -4,19 +4,17 @@
 //! a CPU device a read past the end ends the process. Thread `i` reads three words of element `i`,
 //! which the translator reads from one address, and every word is its own; a null pointer's are
 //! zeros.
-//!
-//! `llvm-as` assembles the kernel; without it the test skips visibly.
 
 #[cfg(all(unix, any(m2v_gpu, m2v_cpu_icd)))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::import::on_device::{releasing, wait_until};
-    use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::{
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
         Resource, ResourceUsage, StageSource,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
     use std::ptr::NonNull;
     use std::sync::atomic::Ordering;
 
@@ -97,22 +95,15 @@ define void @element_words(ptr addrspace(2) noundef %held, ptr addrspace(1) noun
     /// memory holds, and through a null pointer they are zeros.
     #[test]
     fn every_device_reads_the_fields_behind_a_loaded_pointer_to_the_memory_s_end() {
-        let bitcode = match llvm_assemble_text(KERNEL) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("loaded_pointer_ends: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(KERNEL);
         let library = Library::from_air(&bitcode).expect("the library");
         let function = library.function("element_words").expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        each_device(Label::LoadedPointerEnds, |name, _, device| {
+        each_device(|name, _, device| {
             let Some((_, alignment)) = device.core().imports.host.as_ref() else {
-                println!("loaded_pointer_ends: {name}: imports no host memory");
+                skipped(name, "imports no host memory");
                 return;
             };
             let len = (64usize << 10).next_multiple_of(*alignment as usize);

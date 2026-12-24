@@ -14,19 +14,9 @@
 //!   (`src/tests/engine_absent_handles.rs` follows the handle through memory, aggregates and
 //!   merges). A write to (or fence of) the gated-off texture itself is dropped, as Metal drops it
 //!   on every device and layer measured. Gated on, the same kernels compile.
-//! - A fragment function's read of a gated-off texture is the same absent read.
-//! - A gated-off input that only feeds an output gated by the same constant is not observed (the
-//!   return stores only declared outputs), so the entry compiles without either.
 //! - A gated-off value argument whose read nothing observes compiles (the read is `undef`); an
 //!   observed read reads zero (`src/tests/engine_stage_io.rs` and
 //!   `src/tests/engine_absent_value_arguments.rs`).
-//! - A gated-off varying stored into a private struct whose field nothing reads, and whose address
-//!   sits in a pointer cell nothing reads, is not observed; a read of the field is, and reads zero.
-//! - What nothing observes after specialization goes before lowering: the element address of a
-//!   gated-off texture array that only the constant's branch read compiles.
-//! - Two color outputs at one `[[color(0)]]`, each gated by its own constant, compile under every
-//!   set that leaves at most one; the set that leaves both is the invalid request
-//!   `DuplicateColorOutput`, as Metal refuses it when it makes the function.
 //! - A sampled texture whose slot a function constant sets (`engine/overlapping_slots`) compiles
 //!   where the constant puts it apart from the write texture at texture(1); where it puts both on
 //!   slot 1, the compile is the invalid request `OverlappingArgument`, as Metal refuses it when it
@@ -34,7 +24,6 @@
 //!
 //! No GPU is used.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use crate::budget::SPIRV_WORDS;
@@ -44,16 +33,14 @@ use crate::library::{FunctionArtifact, FunctionConstantValue, FunctionConstantVa
 use crate::metal::DataType;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
-use crate::pipeline::link::link;
-use crate::pipeline::link::LinkInputs;
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::relocate::relocate;
 use crate::pipeline::stage_io::{IoRole, StageBuiltin};
-use crate::pipeline::sym::{PushField, SlotClass};
+use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
-    engine_dir, fixtures_dir, llvm_assemble, llvm_assemble_text, meter, profile, Scratch,
+    check_alone, engine_dir, fixtures_dir, llvm_assemble, llvm_assemble_text, meter, profile,
+    texture_slots,
 };
-use crate::spirv::testing::{check_words_valid, committed_profiles};
+use crate::spirv::testing::committed_profiles;
 
 const HAS_TINT: u32 = 0;
 const HAS_SIZE: u32 = 1;
@@ -61,16 +48,8 @@ const HAS_SECOND: u32 = 2;
 const HAS_SOURCE: u32 = 3;
 const HAS_BLEND: u32 = 4;
 
-fn assemble(path: &Path) -> Vec<u8> {
-    llvm_assemble(path)
-}
-
 fn fixture() -> Vec<u8> {
-    assemble(&engine_dir().join("function_constant_interface.ll"))
-}
-
-fn prof(stem: &str) -> DeviceProfile {
-    profile(stem).expect("committed profile")
+    llvm_assemble(&engine_dir().join("function_constant_interface.ll"))
 }
 
 /// `entry` compiled with the boolean constants `on` true and every other constant undefined.
@@ -102,15 +81,6 @@ fn compile_bools(
     .unwrap_or_else(|e| panic!("{entry} with {bools:?}: {e}"))
 }
 
-/// Link `a` alone, relocate it, and run L3.
-fn validate(a: &FunctionArtifact, p: &DeviceProfile) {
-    let t = link(&[a], &LinkInputs::standalone(), p)
-        .unwrap_or_else(|e| panic!("link: {e}"))
-        .table;
-    let words = relocate(a, &t).expect("relocate");
-    check_words_valid(&words, &a.requirements, p).unwrap_or_else(|e| panic!("L3: {e}"));
-}
-
 /// The AIR user keys of the varyings `a` outputs.
 fn varyings(a: &FunctionArtifact) -> Vec<String> {
     a.interface
@@ -129,7 +99,7 @@ fn varyings(a: &FunctionArtifact) -> Vec<String> {
 fn gated_off_vertex_outputs_leave_the_interface() {
     let bc = fixture();
     for stem in ["moltenvk-m3", "runtime-floor"] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let off = compile_with(&bc, "fc_vertex_gated_outputs", &[], &p);
         assert_eq!(varyings(&off), ["generated(5shadeDv4_f)"], "{stem}");
         assert_eq!(
@@ -141,7 +111,7 @@ fn gated_off_vertex_outputs_leave_the_interface() {
             ],
             "{stem}: a vertex function whose point size is gated off writes the default"
         );
-        validate(&off, &p);
+        check_alone(&off, &p);
 
         let on = compile_with(&bc, "fc_vertex_gated_outputs", &[HAS_TINT, HAS_SIZE], &p);
         assert_eq!(
@@ -157,7 +127,7 @@ fn gated_off_vertex_outputs_leave_the_interface() {
             "{stem}: {:?}",
             on.interface.io.builtins
         );
-        validate(&on, &p);
+        check_alone(&on, &p);
     }
 }
 
@@ -177,13 +147,13 @@ fn a_gated_off_color_output_leaves_the_interface() {
             .collect()
     };
     for stem in ["moltenvk-m3", "runtime-floor"] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let off = compile_with(&bc, "fc_fragment_gated_color", &[], &p);
         assert_eq!(colors(&off), [0], "{stem}");
-        validate(&off, &p);
+        check_alone(&off, &p);
         let on = compile_with(&bc, "fc_fragment_gated_color", &[HAS_SECOND], &p);
         assert_eq!(colors(&on), [0, 1], "{stem}");
-        validate(&on, &p);
+        check_alone(&on, &p);
     }
 }
 
@@ -193,7 +163,7 @@ fn a_gated_off_color_output_leaves_the_interface() {
 fn an_unobserved_gated_off_input_compiles() {
     let bc = fixture();
     for stem in ["moltenvk-m3", "runtime-floor"] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let off = compile_with(&bc, "fc_fragment_unobserved_input", &[], &p);
         assert!(off.interface.io.inputs.is_empty(), "{stem}");
         assert!(
@@ -201,7 +171,7 @@ fn an_unobserved_gated_off_input_compiles() {
                 .any(|f| matches!(f.field, PushField::FetchedColor { .. })),
             "{stem}: no fetch"
         );
-        validate(&off, &p);
+        check_alone(&off, &p);
     }
     // Defined (and so declared), the color input is read: a framebuffer fetch. Each profile reads
     // color 0's input attachment, ordered between draws alone and noted.
@@ -211,7 +181,7 @@ fn an_unobserved_gated_off_input_compiles() {
             EntryRef::Name("fc_fragment_unobserved_input"),
             &FunctionConstantValues::defaults()
                 .with_index(HAS_BLEND, FunctionConstantValue::new(DataType::Bool, [1])),
-            &prof(stem),
+            &profile(stem).expect("profile"),
             &LoweringInputs::new(),
             &mut meter(),
             SPIRV_WORDS,
@@ -266,7 +236,7 @@ fn absent_read(bc: &[u8], entry: &str, bools: &[(u32, bool)]) {
     for (stem, p) in committed_profiles().expect("profiles") {
         match compile_result(bc, entry, bools, &p) {
             Ok(a) => {
-                validate(&a, &p);
+                check_alone(&a, &p);
             }
             Err(Error::NeedsInput(_)) => {}
             other => panic!("{stem}: {entry} {bools:?}: {:?}", other.map(|_| ())),
@@ -279,7 +249,7 @@ fn absent_read(bc: &[u8], entry: &str, bools: &[(u32, bool)]) {
 fn compiles(bc: &[u8], entry: &str, bools: &[(u32, bool)]) {
     for (stem, p) in committed_profiles().expect("profiles") {
         match compile_result(bc, entry, bools, &p) {
-            Ok(a) => validate(&a, &p),
+            Ok(a) => check_alone(&a, &p),
             Err(Error::NeedsInput(_)) => {}
             Err(e) => panic!("{stem}: {entry} {bools:?}: {e}"),
         }
@@ -294,7 +264,7 @@ fn compiles(bc: &[u8], entry: &str, bools: &[(u32, bool)]) {
 /// true the two gated textures' computed slots coincide, a set specialization keeps apart.)
 #[test]
 fn an_observed_operation_on_an_absent_texture_is_an_absent_read() {
-    let bc = assemble(&fixtures_dir().join("kernel_absent_texture_reads_zero.ll"));
+    let bc = llvm_assemble(&fixtures_dir().join("kernel_absent_texture_reads_zero.ll"));
     absent_read(&bc, "absent_texture_reads_zero", &[]);
 }
 
@@ -324,7 +294,7 @@ fn a_present_texture_through_an_absent_sampler_is_an_absent_read() {
 fn an_absent_input_feeding_only_an_absent_output_compiles() {
     let bc = fixture();
     for stem in ["moltenvk-m3", "runtime-floor"] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let v = compile_with(&bc, "fc_vertex_input_to_output", &[], &p);
         assert!(varyings(&v).is_empty(), "{stem}");
         let attrs: Vec<u32> = v
@@ -338,7 +308,7 @@ fn an_absent_input_feeding_only_an_absent_output_compiles() {
             })
             .collect();
         assert_eq!(attrs, [0], "{stem}");
-        validate(&v, &p);
+        check_alone(&v, &p);
         let f = compile_with(&bc, "fc_fragment_input_to_output", &[], &p);
         let colors: Vec<u32> = f
             .interface
@@ -356,7 +326,7 @@ fn an_absent_input_feeding_only_an_absent_output_compiles() {
                 .any(|f| matches!(f.field, PushField::FetchedColor { .. })),
             "{stem}: no fetch"
         );
-        validate(&f, &p);
+        check_alone(&f, &p);
     }
 }
 
@@ -444,13 +414,9 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
 !21 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
 
-/// [`PRIVATE_INPUT`] assembled in a scratch directory removed before this returns.
+/// [`PRIVATE_INPUT`] assembled.
 fn private_input() -> Vec<u8> {
-    let scratch = Scratch::new("m2v-fc-private-input");
-    let dir = scratch.path();
-    let ll = dir.join("private_input.ll");
-    std::fs::write(&ll, PRIVATE_INPUT).expect("write");
-    assemble(&ll)
+    llvm_assemble_text(PRIVATE_INPUT)
 }
 
 /// The AIR user keys of the varyings `a` reads.
@@ -475,20 +441,20 @@ fn inputs(a: &FunctionArtifact) -> Vec<String> {
 fn an_absent_input_stored_into_private_memory_nothing_reads_compiles() {
     let bc = private_input();
     for stem in ["moltenvk-m3", "runtime-floor"] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let off = compile_with(&bc, "fc_fragment_private_input", &[], &p);
         assert_eq!(inputs(&off), ["generated(2stDv2_f)"], "{stem}");
-        validate(&off, &p);
+        check_alone(&off, &p);
         let on = compile_with(&bc, "fc_fragment_private_input", &[0], &p);
         assert_eq!(inputs(&on), ["generated(2stDv2_f)"], "{stem}");
-        validate(&on, &p);
+        check_alone(&on, &p);
         let read = compile_with(&bc, "fc_fragment_private_input_read", &[], &p);
         assert!(
             !inputs(&read).contains(&"generated(2uvDv2_f)".to_owned()),
             "{stem}: {:?}",
             inputs(&read)
         );
-        validate(&read, &p);
+        check_alone(&read, &p);
     }
 }
 
@@ -551,35 +517,20 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
 !21 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
 
-/// The texture slots `a` binds.
-fn texture_slots(a: &FunctionArtifact) -> Vec<u32> {
-    a.interface
-        .slots
-        .keys()
-        .filter(|s| s.class == SlotClass::Texture)
-        .map(|s| s.index)
-        .collect()
-}
-
 /// Gated off, the constant's branch goes, leaving the texture array's element address with no use:
 /// its read of the array is unobserved and reads `undef`. Nothing observes the address, so it goes
 /// before lowering, which never sees an element address into an absent table; gated on, the kernel
 /// binds all four textures.
 #[test]
 fn an_absent_texture_array_s_element_address_nothing_uses_compiles() {
-    let scratch = Scratch::new("m2v-fc-absent-table");
-    let dir = scratch.path();
-    let ll = dir.join("absent_table.ll");
-    std::fs::write(&ll, ABSENT_TABLE).expect("write");
-    let bc = assemble(&ll);
-    let Some(bc) = bc else { return };
+    let bc = llvm_assemble_text(ABSENT_TABLE);
     for (stem, p) in committed_profiles().expect("profiles") {
         let off = compile_bools(&bc, "fc_kernel_absent_table", &[(0, false)], &p);
         assert!(texture_slots(&off).is_empty(), "{stem}");
-        validate(&off, &p);
+        check_alone(&off, &p);
         let on = compile_with(&bc, "fc_kernel_absent_table", &[0], &p);
         assert_eq!(texture_slots(&on), [0, 1, 2, 3], "{stem}");
-        validate(&on, &p);
+        check_alone(&on, &p);
     }
 }
 
@@ -648,18 +599,13 @@ fn color_outputs(a: &FunctionArtifact) -> Vec<u32> {
 /// translated with one store winning.
 #[test]
 fn two_remaining_outputs_at_one_color_are_an_invalid_request() {
-    let scratch = Scratch::new("m2v-fc-shared-color");
-    let dir = scratch.path();
-    let ll = dir.join("shared_color.ll");
-    std::fs::write(&ll, SHARED_COLOR).expect("write");
-    let bc = assemble(&ll);
-    let Some(bc) = bc else { return };
+    let bc = llvm_assemble_text(SHARED_COLOR);
     let entry = "fc_fragment_shared_color";
     for (stem, p) in committed_profiles().expect("profiles") {
         for (a, b, colors) in [(false, false, 0), (true, false, 1), (false, true, 1)] {
             let f = compile_bools(&bc, entry, &[(0, a), (1, b)], &p);
             assert_eq!(color_outputs(&f), vec![0; colors], "{stem} {a} {b}");
-            validate(&f, &p);
+            check_alone(&f, &p);
         }
         let mut both = FunctionConstantValues::defaults();
         for i in [0, 1] {
@@ -695,7 +641,7 @@ fn two_remaining_outputs_at_one_color_are_an_invalid_request() {
 /// texture standing for both.
 #[test]
 fn two_textures_on_one_slot_are_an_invalid_request() {
-    let bc = assemble(&engine_dir().join("overlapping_slots.ll"));
+    let bc = llvm_assemble(&engine_dir().join("overlapping_slots.ll"));
     let entry = "overlapping_slots";
     let compile = |n: u32, p: &DeviceProfile| {
         let values = FunctionConstantValues::defaults().with_index(
@@ -714,7 +660,7 @@ fn two_textures_on_one_slot_are_an_invalid_request() {
     };
     for (stem, p) in committed_profiles().expect("profiles") {
         match compile(0, &p) {
-            Ok(apart) => validate(&apart, &p),
+            Ok(apart) => check_alone(&apart, &p),
             Err(Error::NeedsInput(RuntimeInput::StorageTextureFormat { .. }))
                 if !p.fields().images.storage_write_without_format => {}
             Err(e) => panic!("{stem} n = 0: {e}"),
@@ -744,12 +690,7 @@ fn an_observed_element_of_an_absent_texture_table_is_an_absent_read() {
     let guard = "br i1 %on, label %read, label %done";
     assert!(ABSENT_TABLE.contains(guard));
     let text = ABSENT_TABLE.replace(guard, "br label %read");
-    let scratch = Scratch::new("m2v-fc-absent-element");
-    let dir = scratch.path();
-    let ll = dir.join("absent_element.ll");
-    std::fs::write(&ll, text).expect("write");
-    let bc = assemble(&ll);
-    let Some(bc) = bc else { return };
+    let bc = llvm_assemble_text(&text);
     let entry = "fc_kernel_absent_table";
     absent_read(&bc, entry, &[(0, false)]);
     compiles(&bc, entry, &[(0, true)]);
@@ -830,7 +771,7 @@ fn an_absent_read_takes_zero_and_marks_nothing() {
             let a = compile_result(&bc, entry, &off, &p)
                 .unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
             assert_eq!(texture_slots(&a), Vec::<u32>::new(), "{stem} {entry}");
-            validate(&a, &p);
+            check_alone(&a, &p);
         }
     }
 }

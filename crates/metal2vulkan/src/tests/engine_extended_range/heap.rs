@@ -3,6 +3,7 @@
 //! single-level 10-bit plane through the same argument.
 
 use super::*;
+use crate::pipeline::testing::llvm_assemble;
 
 /// Synthetic AIR written for this test: kernel `k` reads the `texture2d<half, access::read>` its
 /// argument buffer (buffer 1, `{ texture2d<half, access::read> t; }`) holds at texel `(gid, 0)`,
@@ -135,6 +136,7 @@ define void @k(ptr addrspace(1) %out, ptr addrspace(2) %m, {param}i32 %gid) {{
 /// device's arithmetic and rounded by `narrow::round`, which records the note too.
 #[test]
 fn heap_half_texels_round_by_the_device_s_conversion() {
+    use crate::pipeline::testing::description;
     use crate::pipeline::PrecisionNote;
     let consts = FunctionConstantValues::defaults();
     let entry = EntryRef::Name("k");
@@ -157,10 +159,7 @@ fn heap_half_texels_round_by_the_device_s_conversion() {
             4,
         ),
     ];
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
-    let text = std::fs::read_to_string(&path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
+    let desc = description("moltenvk-m3").expect("description");
     let p = Device::from_queries(desc)
         .expect("device")
         .profile()
@@ -214,8 +213,7 @@ fn heap_half_texels_round_by_the_device_s_conversion() {
 /// runtime chooses the content by tell a reader from a writer.
 #[test]
 fn padded_handles_change_only_the_functions_that_reach_textures_through_handles() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/fixtures/public/engine/pph_accesses.ll");
+    let path = metal2vulkan_devtools::engine_dir().join("pph_accesses.ll");
     let bc = llvm_assemble(&path);
     let consts = FunctionConstantValues::defaults();
     let mut ran = 0;

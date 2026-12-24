@@ -22,21 +22,15 @@ use super::engine_word_phases::{bound_identity_profiles, device_alignments};
 use crate::device::requirements::VkFeature;
 use crate::lower::select::LowerInputs;
 use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::sym::{PushField, ResourceKind, SlotClass, SlotRef, Stage};
-use crate::pipeline::testing::{compile_with, engine_dir, link_and_validate, llvm_assemble};
+use crate::pipeline::sym::{PushField, ResourceKind};
+use crate::pipeline::testing::{
+    buffer_ref, compile_with, engine_dir, link_and_validate, llvm_assemble,
+};
 use crate::vk;
 use metal2vulkan_devtools::vector_word_phases::{FIXTURE, VEC16, WORDS};
 
 fn bitcode() -> Vec<u8> {
     llvm_assemble(&engine_dir().join(format!("{FIXTURE}.ll")))
-}
-
-fn slot(index: u32) -> SlotRef {
-    SlotRef {
-        stage: Stage::Kernel,
-        class: SlotClass::Buffer,
-        index,
-    }
 }
 
 /// The committed identity profiles that bind a kernel's buffers, by stem; lavapipe's is not one.
@@ -85,7 +79,7 @@ fn a_kernel_reaches_its_buffers_through_set_0_views_at_their_bind_offsets() {
                 (a.interface.push.fields.iter()).map(|f| f.field).collect();
             for index in [0, 1] {
                 assert!(
-                    fields.contains(&PushField::SlotBindOffset(slot(index))),
+                    fields.contains(&PushField::SlotBindOffset(buffer_ref(index))),
                     "{what}: {fields:?}"
                 );
             }
@@ -121,7 +115,7 @@ fn a_kernel_reaches_its_buffers_through_set_0_views_at_their_bind_offsets() {
 fn a_word_bound_slot_keeps_its_device_address() {
     let bc = bitcode();
     let mut inputs = LowerInputs::new();
-    inputs.word_bound_buffers = [slot(0), slot(1)].into();
+    inputs.word_bound_buffers = [buffer_ref(0), buffer_ref(1)].into();
     for (stem, p) in &bound_profiles() {
         let what = format!("{VEC16} word-bound on {stem}");
         let a = compile_with(&bc, VEC16, p, &inputs).unwrap_or_else(|e| panic!("{what}: {e}"));

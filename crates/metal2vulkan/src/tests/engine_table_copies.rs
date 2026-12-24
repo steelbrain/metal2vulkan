@@ -24,8 +24,7 @@ use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::relocate::relocate;
-use crate::pipeline::sym::SlotClass;
-use crate::pipeline::testing::{llvm_assemble_text, meter};
+use crate::pipeline::testing::{llvm_assemble_text, meter, texture_slots};
 use crate::spirv::testing::{check_words_valid, committed_profiles};
 
 /// The kernels (module docs). Argument 0 is the table `ts`, argument 1 `out`.
@@ -93,16 +92,6 @@ fn compile(bc: &[u8], entry: &str, p: &DeviceProfile) -> Result<Arc<FunctionArti
         &mut meter(),
         SPIRV_WORDS,
     )
-}
-
-/// The texture slots `a` binds.
-fn texture_slots(a: &FunctionArtifact) -> Vec<u32> {
-    a.interface
-        .slots
-        .keys()
-        .filter(|s| s.class == SlotClass::Texture)
-        .map(|s| s.index)
-        .collect()
 }
 
 /// Each kernel compiles on every committed profile, binds the slots its element may be, and

@@ -23,8 +23,8 @@
 //!   `TRANSFER_SRC_OPTIMAL` into it in `TRANSFER_DST_OPTIMAL`; the run prints the formats, aspects
 //!   and layouts recorded.
 
-use crate::tests::command::on_device::{each_device, finished};
-use crate::tests::draw::on_device::{floats, state, Buffers};
+use crate::tests::command::on_device::{each_device, ran};
+use crate::tests::draw::on_device::{bytes_of, floats, state, Buffers};
 use crate::tests::labels::Label;
 use crate::tests::layouts::{image_copies, Recording};
 use crate::texture::TextureObject;
@@ -61,13 +61,6 @@ fn depth(x: u32, y: u32) -> f32 {
 /// The library of the owned fixture `file`.
 fn library(file: &str) -> Library {
     Library::from_air(&llvm_assemble(&engine_dir().join(file))).expect("the library")
-}
-
-/// A Shared buffer's bytes, as the host reads them.
-fn read(buffer: &Buffer) -> Vec<u8> {
-    let contents = buffer.contents().expect("a Shared buffer");
-    // SAFETY: the buffer is alive, `length` bytes long, and no GPU work uses it.
-    unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
 }
 
 /// The 32-bit floats of `bytes`.
@@ -279,26 +272,24 @@ fn route(
         );
     }
     encoder.end_encoding();
-    command_buffer.commit().expect("a commit");
-    finished(name, &command_buffer);
-    assert_eq!(command_buffer.error(), None, "{name}");
+    ran(name, &command_buffer);
 
     let bits = |values: &[f32]| values.iter().map(|v| v.to_bits()).collect::<Vec<u32>>();
     exact(
         name,
         "level 0's depth",
-        &bits(&floats_of(&read(&depth_out))),
+        &bits(&floats_of(&bytes_of(&depth_out))),
         &bits(&depths),
     );
     exact(
         name,
         "level 0's stencil",
-        &read(&stencil_out),
+        &bytes_of(&stencil_out),
         &vec![STENCIL; texels],
     );
     // Each lane's answer with no offset, as the bits of its four channels.
     let answers = |out: &Buffer| {
-        let values = floats_of(&read(out));
+        let values = floats_of(&bytes_of(out));
         (0..texels)
             .map(|lane| {
                 let at = 4 * PER_LANE * lane;

@@ -1944,7 +1944,6 @@ fn pass_begun(
 /// plain barrier first is a step before its move home.
 #[test]
 fn a_first_move_from_the_general_layout_is_a_move_home_only_over_another_api_s_memory() {
-    use ash::vk::Handle;
     let general = vk::ImageLayout::GENERAL;
     let barrier = |from: u32, to: u32, level: u32| {
         vk::ImageMemoryBarrier2::default()
@@ -2011,7 +2010,6 @@ fn a_first_move_from_the_general_layout_is_a_move_home_only_over_another_api_s_m
 /// or writes part of it, follows the discard as a step that drops its bytes.
 #[test]
 fn a_whole_rendering_makes_a_discard_good_and_any_other_rendering_does_not() {
-    use ash::vk::Handle;
     let device = vk::Device::from_raw(1);
     let [whole, short] = [2, 3].map(vk::Image::from_raw);
     let command_buffer = vk::CommandBuffer::from_raw(4);
@@ -2051,7 +2049,6 @@ fn a_whole_rendering_makes_a_discard_good_and_any_other_rendering_does_not() {
 /// device group's render areas follow the discard as uses that drop its bytes.
 #[test]
 fn a_render_pass_object_s_whole_begin_makes_a_discard_good_and_any_other_does_not() {
-    use ash::vk::Handle;
     let device = vk::Device::from_raw(1);
     let command_buffer = vk::CommandBuffer::from_raw(2);
     let extent = vk::Extent3D {
@@ -2154,13 +2151,14 @@ mod on_device {
         barriers, feedback_moves, forget, home_moves, moves, named, submit_thread_barriers,
         submitted, Ordered, Recording, COPY_IN,
     };
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, finished, ran};
+    use crate::tests::draw::on_device::{put, texels_of};
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
-        BufferLayout, ClearColor, HostBytes, IndexClass, LoadAction, MemoryClass, PixelFormat,
-        Region, RenderPassDescriptor, StorageMode, StoreAction, TextureDescriptor, TexturePlace,
+        BufferLayout, ClearColor, IndexClass, LoadAction, MemoryClass, PixelFormat, Region,
+        RenderPassDescriptor, StorageMode, StoreAction, TextureDescriptor, TexturePlace,
         TextureType, TextureUsage,
     };
     use ash::vk;
@@ -2254,9 +2252,7 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 encoder.end_encoding();
             }
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let mut bytes = vec![0; (ROW * u64::from(HEIGHT)) as usize];
             let whole = Region {
                 origin: [0; 3],
@@ -2366,13 +2362,8 @@ mod on_device {
             d.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
             let target = new(&d, first + 2);
             let size = [WIDTH, HEIGHT, 1];
-            let whole = Region {
-                origin: [0; 3],
-                size,
-            };
             let written = vec![0x5Au8; (ROW * u64::from(HEIGHT)) as usize];
-            (a.replace_region(whole, 0, 0, crate::HostBytes::from(&written[..]), ROW, 0))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            put(&a, 0, 0, &written);
             let queue = device.new_command_queue(4).expect("a queue");
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut blit = command_buffer.blit_command_encoder().expect("an encoder");
@@ -2388,12 +2379,8 @@ mod on_device {
             let encoder = (command_buffer.render_command_encoder(&pass))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
-            let mut read = vec![0u8; written.len()];
-            (b.get_bytes(&mut read, ROW, 0, whole, 0, 0))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            ran(name, &command_buffer);
+            let read = texels_of(&b, 0, 0, written.len());
             assert_eq!(read, written, "{name}: the bytes through the copy");
             let after = (device.counters().metrics(), barriers(handle));
             let recorded = after.1 - before.1;
@@ -2467,13 +2454,8 @@ mod on_device {
             d.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
             let target = new(&d, first + 3);
             let size = [WIDTH, HEIGHT, 1];
-            let whole = Region {
-                origin: [0; 3],
-                size,
-            };
             let written = vec![0x69u8; (ROW * u64::from(HEIGHT)) as usize];
-            (a.replace_region(whole, 0, 0, HostBytes::from(&written[..]), ROW, 0))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            put(&a, 0, 0, &written);
             let queue = device.new_command_queue(4).expect("a queue");
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut blit = command_buffer.blit_command_encoder().expect("an encoder");
@@ -2490,12 +2472,8 @@ mod on_device {
             let encoder = (command_buffer.render_command_encoder(&pass))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
-            let mut read = vec![0u8; written.len()];
-            (b.get_bytes(&mut read, ROW, 0, whole, 0, 0))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            ran(name, &command_buffer);
+            let read = texels_of(&b, 0, 0, written.len());
             assert_eq!(read, written, "{name}: the bytes through the copy");
             let after = (device.counters().metrics(), home_moves(handle));
             let (counted, recorded) =
@@ -2587,9 +2565,7 @@ mod on_device {
             (blit.copy_from_texture(&a, at, size, &b, at))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             blit.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let [all, submit, clears, recorded, on_submit] = grown(before);
             println!(
                 "submit barriers: {name}: new textures: {recorded} recorded, {on_submit} on the \
@@ -2607,13 +2583,8 @@ mod on_device {
                 "{name}: new textures: the barriers and the submit thread's, against those seen"
             );
             let before = read();
-            let whole = Region {
-                origin: [0; 3],
-                size,
-            };
             let written = vec![0x3Cu8; (ROW * u64::from(HEIGHT)) as usize];
-            (a.replace_region(whole, 0, 0, HostBytes::from(&written[..]), ROW, 0))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            put(&a, 0, 0, &written);
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut blit = command_buffer.blit_command_encoder().expect("an encoder");
             (blit.copy_from_texture(&a, at, size, &b, at))
@@ -2627,12 +2598,8 @@ mod on_device {
             let encoder = (command_buffer.render_command_encoder(&pass))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
-            let mut bytes = vec![0u8; written.len()];
-            (b.get_bytes(&mut bytes, ROW, 0, whole, 0, 0))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            ran(name, &command_buffer);
+            let bytes = texels_of(&b, 0, 0, written.len());
             assert_eq!(bytes, written, "{name}: the bytes through the copy");
             let [all, submit, clears, recorded, on_submit] = grown(before);
             println!(
@@ -2709,9 +2676,7 @@ mod on_device {
             (blit.copy_from_buffer(&source, packed, size, &texture, at))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             blit.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let submitted = submitted(handle);
             for order in &submitted {
                 let end = order
@@ -2787,9 +2752,7 @@ mod on_device {
                 done(blit.copy_from_texture(&texture, at, size, &plain, at));
                 done(blit.copy_from_texture(&plain, at, size, &texture, at));
                 blit.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished(name, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}");
+                ran(name, &command_buffer);
             }
             // Each copy's old layout: the last barrier's for the image before it.
             let (mut old, mut into, mut back) = (None, Vec::new(), Vec::new());
@@ -2879,16 +2842,9 @@ mod on_device {
             let short = [WIDTH / 2 - 1, HEIGHT / 2, 1];
             done(blit.copy_from_buffer(&source, packed, short, &texture, level(1)));
             blit.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let texels = vec![0x5a; (ROW * u64::from(HEIGHT)) as usize];
-            let whole = Region {
-                origin: [0; 3],
-                size: [WIDTH, HEIGHT, 1],
-            };
-            (texture.replace_region(whole, 0, 0, HostBytes::from(&texels[..]), ROW, 0))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            put(&texture, 0, 0, &texels);
             // The upload runs ahead of a command buffer committed after it.
             let after = queue.command_buffer().expect("a command buffer");
             after.commit().expect("a commit");
@@ -2962,9 +2918,7 @@ mod on_device {
                 let encoder = (command_buffer.render_command_encoder(&pass))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 encoder.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished(name, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}");
+                ran(name, &command_buffer);
             };
             let olds = || {
                 (named(handle, texture.image()).windows(2))

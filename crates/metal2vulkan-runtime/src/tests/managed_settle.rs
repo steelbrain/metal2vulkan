@@ -19,6 +19,7 @@ use crate::device::lock;
 use crate::tests::command::on_device::{each_device_in_both_forms, finished, PATIENCE};
 use crate::tests::compute::on_device::{add, WORDS};
 use crate::tests::devices_of_the_cfgs_kind;
+use crate::tests::draw::on_device::{bytes_of, put as put_texels, texels_of};
 use crate::tests::labels::Label;
 use crate::tests::skips::other_form;
 use crate::texture::TextureObject;
@@ -38,13 +39,6 @@ const ROW: usize = WIDTH as usize * 4;
 const FILLED: std::ops::Range<usize> = 0..256;
 const TEXTURE: u64 = 1024;
 const NAMED: std::ops::Range<usize> = 4096..4160;
-
-/// The bytes the host has mapped of a buffer.
-fn host(buffer: &Buffer) -> Vec<u8> {
-    let contents = buffer.contents().expect("host bytes");
-    // SAFETY: the buffer's bytes, which no command writes while the test reads them.
-    unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
-}
 
 /// Writes `bytes` from byte `at` of those.
 fn put(buffer: &Buffer, at: usize, bytes: &[u8]) {
@@ -76,7 +70,7 @@ fn moved(device: &Device, private: &Block, bytes: Option<&[u8]>) -> Vec<u8> {
     blit.end_encoding();
     command_buffer.commit().expect("a commit");
     finished("a block's copy", &command_buffer);
-    host(&side)
+    bytes_of(&side)
 }
 
 /// What a kernel reads of `buffer`, bound: each run of its words added to zeros.
@@ -101,7 +95,7 @@ fn read(device: &Device, buffer: &Buffer) -> Vec<u8> {
     encoder.end_encoding();
     command_buffer.commit().expect("a commit");
     finished("the kernel", &command_buffer);
-    host(&sums)
+    bytes_of(&sums)
 }
 
 fn texels() -> TextureDescriptor {
@@ -167,7 +161,7 @@ fn every_device_saves_managed_buffers_settled_and_makes_them_again() {
             (buffer, shared, private)
         };
         let (buffer, _shared, private) = managed(&device, 0, LEN);
-        let mut expected = host(&buffer);
+        let mut expected = bytes_of(&buffer);
         let mut theirs = expected.clone();
 
         // The GPU writes the buffer, then a texture over it: neither is synchronized, and nothing
@@ -186,7 +180,7 @@ fn every_device_saves_managed_buffers_settled_and_makes_them_again() {
             .map(|at| (at as u8).wrapping_mul(7) ^ 0xc6)
             .collect();
         let from = plain(&device);
-        (from.replace_region(WHOLE, 0, 0, (&drawn[..]).into(), ROW as u64, 0)).expect("texels");
+        put_texels(&from, 0, 0, &drawn);
         let over = (buffer.new_texture(&texels(), Some(4096), TEXTURE, pitch))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         assert_eq!(
@@ -219,7 +213,7 @@ fn every_device_saves_managed_buffers_settled_and_makes_them_again() {
         expected[NAMED].fill(0xc3);
         theirs[NAMED].fill(0xc3);
         let (made, _made_shared, made_private) = managed(&device, 0x3c, LEN);
-        let first = host(&made);
+        let first = bytes_of(&made);
 
         assert!(device.wait_idle(Duration::from_secs(60)).expect("a wait"));
         let before = submissions();
@@ -235,7 +229,10 @@ fn every_device_saves_managed_buffers_settled_and_makes_them_again() {
         if !copied {
             theirs.copy_from_slice(&expected);
         }
-        assert!(host(&buffer) == theirs, "{name}: the consumer's own bytes");
+        assert!(
+            bytes_of(&buffer) == theirs,
+            "{name}: the consumer's own bytes"
+        );
         let written = buffer.device_copy_written();
         assert_eq!(written, copied, "{name}: a command wrote the device copy");
         let saved = private.map(|private| moved(&device, &private, None));
@@ -280,15 +277,14 @@ fn every_device_saves_managed_buffers_settled_and_makes_them_again() {
             "{name}: what a kernel reads of the restored buffer"
         );
         assert!(
-            host(&restored) == theirs,
+            bytes_of(&restored) == theirs,
             "{name}: the consumer's bytes after"
         );
         let over = (restored.new_texture(&texels(), Some(4096), TEXTURE, pitch))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let to = plain(&fresh);
         blit(&fresh, &over, &to);
-        let mut bytes = vec![0; drawn.len()];
-        (to.get_bytes(&mut bytes, ROW as u64, 0, WHOLE, 0, 0)).expect("texels");
+        let bytes = texels_of(&to, 0, 0, drawn.len());
         assert!(bytes == drawn, "{name}: what a texture over it holds");
         drop(over);
 
@@ -385,7 +381,7 @@ fn a_settle_after_the_idle_wait_makes_the_last_writes_copy_back() {
             .map(|at| (at as u8).wrapping_mul(5) ^ 0x3a)
             .collect();
         let from = plain(&device);
-        (from.replace_region(WHOLE, 0, 0, (&drawn[..]).into(), ROW as u64, 0)).expect("texels");
+        put_texels(&from, 0, 0, &drawn);
         let over = (buffer.new_texture(&texels(), Some(4096), TEXTURE, pitch))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         assert!(over.managed_over().is_some(), "{name}: its own image");

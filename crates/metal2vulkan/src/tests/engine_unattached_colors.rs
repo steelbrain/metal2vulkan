@@ -1,8 +1,6 @@
 //! A render pipeline's fragment function keeps no output at a color it writes that the pipeline
 //! has no attachment for, whose write Metal discards. No device is opened; nothing runs on a GPU.
 
-use std::path::Path;
-
 use crate::budget::Budget;
 use crate::device::{Device, DeviceDescription};
 use crate::library::Library;
@@ -11,16 +9,12 @@ use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, VertexAttributeDescriptor, VertexBufferLayoutDescriptor,
     VertexDescriptor,
 };
-use crate::pipeline::testing::{engine_dir, llvm_assemble};
+use crate::pipeline::testing::engine_fixture;
 use crate::pipeline::{FunctionDescriptor, RenderPipelineDescriptor, StageSource};
-
-fn fixture(stem: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
-}
 
 /// Every committed profile as a device, by stem.
 fn devices() -> Vec<(String, Device)> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../metal2vulkan-validation/profiles");
+    let dir = metal2vulkan_devtools::profiles_dir();
     let mut out = Vec::new();
     for e in std::fs::read_dir(&dir).expect("profiles") {
         let path = e.expect("entry").path();
@@ -87,7 +81,7 @@ fn render_descriptor(bc: &[u8]) -> RenderPipelineDescriptor {
 /// without attachment 0, the coverage reading its alpha.
 #[test]
 fn a_render_pipeline_writes_no_color_it_has_no_attachment_for() {
-    let bc = fixture("stage_io");
+    let bc = engine_fixture("stage_io");
     for stem in ["lavapipe", "moltenvk-m3", "amd-780m-radv"] {
         let dev = device(stem);
         let outputs = |edit: &dyn Fn(&mut RenderPipelineDescriptor)| {

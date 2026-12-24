@@ -5,7 +5,9 @@
 //! a `float`: an integer input is flat whatever its keys say, so the float one is what tells flat
 //! from smooth.
 
-use crate::pipeline::testing::{compile, fixtures_dir, link_and_validate, llvm_assemble, profile};
+use crate::pipeline::testing::{
+    compile, fixtures_dir, link_and_validate, llvm_assemble, profile, spirv_insts,
+};
 
 /// On `nvidia-rtx50-linux`, the fragment function compiles, links and validates, and its float
 /// input is `Flat`-decorated, as its integer input is. The expectations row holds the other
@@ -22,12 +24,9 @@ fn a_centre_key_beside_flat_compiles() {
     use crate::spv::{Decoration, Op};
     const INPUT: u32 = 1;
     let (mut floats, mut pointers, mut vars, mut flat) = (vec![], vec![], vec![], vec![]);
-    let mut at = 5;
-    while at < words.len() {
-        let count = (words[at] >> 16) as usize;
-        assert!(count > 0, "a zero-length instruction");
-        let ops = &words[at + 1..at + count];
-        match words[at] & 0xffff {
+    for inst in spirv_insts(&words) {
+        let ops = &inst[1..];
+        match inst[0] & 0xffff {
             op if op == Op::TypeFloat as u32 && ops.get(1) == Some(&32) => floats.push(ops[0]),
             op if op == Op::TypePointer as u32
                 && ops.get(1) == Some(&INPUT)
@@ -41,7 +40,6 @@ fn a_centre_key_beside_flat_compiles() {
             }
             _ => {}
         }
-        at += count;
     }
     assert_eq!(vars.len(), 1, "one float input");
     assert!(flat.contains(&vars[0]), "the float input is Flat: {flat:?}");
@@ -97,12 +95,9 @@ fn an_integer_input_reads_flat_under_every_key_set() {
         // variables of those pointers, and each decoration of an id.
         const INPUT: u32 = 1;
         let (mut ints, mut pointers, mut vars, mut decorations) = (vec![], vec![], vec![], vec![]);
-        let mut at = 5;
-        while at < words.len() {
-            let count = (words[at] >> 16) as usize;
-            assert!(count > 0, "{keys}: a zero-length instruction");
-            let ops = &words[at + 1..at + count];
-            match words[at] & 0xffff {
+        for inst in spirv_insts(&words) {
+            let ops = &inst[1..];
+            match inst[0] & 0xffff {
                 op if op == Op::TypeInt as u32 && ops.get(1) == Some(&32) => ints.push(ops[0]),
                 op if op == Op::TypePointer as u32
                     && ops.get(1) == Some(&INPUT)
@@ -114,7 +109,6 @@ fn an_integer_input_reads_flat_under_every_key_set() {
                 op if op == Op::Decorate as u32 => decorations.push((ops[0], ops[1])),
                 _ => {}
             }
-            at += count;
         }
         assert_eq!(vars.len(), 1, "{keys}: one integer input");
         let of_input: Vec<u32> = (decorations.iter())

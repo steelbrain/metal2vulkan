@@ -11,12 +11,12 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{library, pass, run, state, target, Buffers};
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::{first_words, library, pass, state, target, Buffers};
     use crate::tests::labels::Label;
     use crate::{
-        Buffer, ColorAttachmentDescriptor, CullMode, Device, Error, FunctionDescriptor,
-        PixelFormat, PrimitiveType, RenderCommandEncoder, RenderPipelineDescriptor, StageSource,
-        TextureUsage,
+        ColorAttachmentDescriptor, CullMode, Device, Error, FunctionDescriptor, PixelFormat,
+        PrimitiveType, RenderCommandEncoder, RenderPipelineDescriptor, StageSource, TextureUsage,
     };
     use metal2vulkan::metal::VertexFormat;
     use metal2vulkan::pipeline::{
@@ -88,16 +88,8 @@ mod on_device {
         e.set_cull_mode(CullMode::None);
         body(&mut e);
         e.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         state.inner.compiled.draws.bindings.is_empty()
-    }
-
-    /// The words of Shared `buffer`, `words` of them, once the work that wrote them finished.
-    fn words(buffer: &Buffer, words: usize) -> Vec<u32> {
-        let contents = buffer.contents().expect("a Shared buffer");
-        // SAFETY: the buffer holds `words` words, which the finished draws wrote and whose writes
-        // reach the host.
-        unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<u32>(), words) }.to_vec()
     }
 
     /// Even with an aligned layout, a device missing the scaled vertex formats must fetch the
@@ -156,7 +148,7 @@ mod on_device {
                         ok(&label, e.draw_primitives(PrimitiveType::Point, 0, 2, 1, 0));
                     });
                     assert!(pulled, "{label}");
-                    let got = words(&out, 8);
+                    let got = first_words(&out, 8);
                     let mut want = want.map(f32::to_bits);
                     if halfway {
                         let read = f32::from_bits(got[6]);
@@ -207,7 +199,7 @@ mod on_device {
                         e.draw_primitives(PrimitiveType::Point, 0, VERTICES, 1, 0),
                     );
                 });
-                assert_eq!(words(&out, want.len()), want, "{label}");
+                assert_eq!(first_words(&out, want.len()), want, "{label}");
                 if stride > limit || offset % 4 != 0 || stride % 4 != 0 {
                     assert!(pulled, "{label}");
                 }
@@ -245,7 +237,7 @@ mod on_device {
                     ok(name, draw);
                 });
                 assert!(pulled, "{name}, {step:?}");
-                let got = words(&out, SEGMENT as usize / 4);
+                let got = first_words(&out, SEGMENT as usize / 4);
                 for id in FIRST..FIRST + VERTICES {
                     let slot = (id & 3) as usize * 2;
                     assert_eq!(&got[slot..slot + 2], &[0, id], "{name}, {step:?}");
@@ -310,7 +302,7 @@ mod on_device {
                     draw(e, 4);
                 });
                 assert_eq!(in_shader, pulled, "{label}");
-                let got = words(&out, want.len());
+                let got = first_words(&out, want.len());
                 assert_eq!(got, want, "{label}: each vertex's element and id");
             }
             println!("{name}: each vertex at its bind's stride, fixed-function and pulled");
@@ -372,7 +364,7 @@ mod on_device {
                     );
                 }
             });
-            let got = words(&out, want.len());
+            let got = first_words(&out, want.len());
             assert_eq!(got, want, "{name}: each vertex's element and id");
             let made = device.counters().metrics().pulled_twins - before;
             assert_eq!(made, 1, "{name}: one pulled twin for every such draw");
@@ -437,7 +429,7 @@ mod on_device {
                         }
                     });
                     assert!(!in_shader, "{label}: vertex input fetches");
-                    let got = words(&out, want.len());
+                    let got = first_words(&out, want.len());
                     assert_eq!(got, want, "{label}: each vertex's element and id");
                 }
             }

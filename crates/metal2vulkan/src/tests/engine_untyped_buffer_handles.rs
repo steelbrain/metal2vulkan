@@ -17,20 +17,16 @@ use crate::budget::SPIRV_WORDS;
 use crate::library::FunctionConstantValues;
 use crate::lower::select::LowerInputs;
 use crate::pipeline::compile::{compile_bitcode_linked, EntryRef, LinkedSource};
-use crate::pipeline::testing::{engine_dir, link_and_validate, llvm_assemble, meter};
+use crate::pipeline::testing::{engine_fixture, link_and_validate, meter};
 use crate::spirv::testing::committed_profiles;
 use crate::spv::Op;
-
-fn assemble(stem: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
-}
 
 /// Each entry, alone and calling the linked `ubt_shade`, compiles and samples through the heap.
 #[test]
 fn an_untyped_buffer_read_as_handles_samples_through_the_heap() {
     let (caller, visible) = (
-        assemble("ubt_untyped_buffer_texture"),
-        assemble("ubt_visible_material"),
+        engine_fixture("ubt_untyped_buffer_texture"),
+        engine_fixture("ubt_visible_material"),
     );
     let none = FunctionConstantValues::defaults();
     let linked = [LinkedSource::new("ubt_shade", &visible, &none)];

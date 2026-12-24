@@ -16,9 +16,6 @@
 //!   reads it.
 //! - The linear row rounding starts at the texel's bytes: rows laid at the row itself answer the
 //!   texel's bytes, rows padded to a power of two answer it, and rows padded otherwise answer none.
-//! - Over every venue's linear layout, a render target over a buffer stays in place only where the
-//!   subresource and its backing end within its own rows and the buffer. A sampled texture
-//!   keeps the bound of its texels.
 //! - Under a device cfg, on every device of the cfg's kind: bytes written with `replace_region`
 //!   read back with `get_bytes`, the same, for a level of a 2D texture, rows apart at a pitch with
 //!   padding, a 3D region two images deep, a slice of an array, a cube's face, a depth texture,
@@ -31,12 +28,6 @@
 //! - Under a device cfg, `replace_region` reads its bytes in place through `HostBytes::from_raw`,
 //!   from memory no slice covers, and copies the region's bytes once: `bytes_copied` grows by the
 //!   region's rows alone, not the padding between them, and the texture reads them back.
-//! - The zero source's copies over a block-compressed image write each element of every level,
-//!   layer and slice once, each within the zero source. Under a device cfg, a new texture reads
-//!   zero in every subresource in the place another texture wrote and gave back, Shared and
-//!   Private, colour, depth and block-compressed, and each counts one clear of its image's bytes;
-//!   the device's first texture, in memory no resource used, reads zero too, by one clear on every
-//!   device.
 
 use crate::arrays::Grants;
 use crate::error::{Error, Limit, Refusal};
@@ -778,8 +769,7 @@ mod on_device {
     /// no device enables `VK_EXT_zero_initialize_device_memory`.
     #[test]
     fn every_device_reads_zero_from_a_new_texture_where_another_was_written() {
-        use crate::tests::command::on_device::{finished, within};
-        use crate::texture::TextureObject;
+        use crate::tests::command::on_device::{ran, within};
         const OLD: u8 = 0xa5;
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
@@ -952,9 +942,7 @@ mod on_device {
                         });
                     }
                     encoder.end_encoding();
-                    command_buffer.commit().expect("a commit");
-                    finished(&name, &command_buffer);
-                    assert_eq!(command_buffer.error(), None, "{name}: {format:?}");
+                    ran(&format!("{name}: {format:?}"), &command_buffer);
                     // SAFETY: the buffer is alive, `end` bytes long, and its copies completed.
                     let read =
                         unsafe { std::slice::from_raw_parts(contents.as_ptr(), end as usize) };
@@ -1048,7 +1036,7 @@ mod on_device {
     /// clears and one such barrier, and both read zero.
     #[test]
     fn every_device_counts_one_zeroing_barrier_for_an_upload_that_clears_two_textures() {
-        use crate::tests::command::on_device::{finished, within};
+        use crate::tests::command::on_device::{ran, within};
         use crate::texture::TextureObject;
         const SIDE: u32 = 64;
         const ROW: u64 = SIDE as u64 * 4;
@@ -1107,9 +1095,7 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 }
                 encoder.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished(&name, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}");
+                ran(&name, &command_buffer);
                 // SAFETY: the buffer is alive, `len` bytes long, and its copies completed.
                 unsafe { std::slice::from_raw_parts(contents.as_ptr(), len as usize) }.to_vec()
             };

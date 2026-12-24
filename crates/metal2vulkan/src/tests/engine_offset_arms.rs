@@ -28,10 +28,8 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
     compile, compile_with, description, engine_dir, link_and_validate, llvm_assemble,
-    llvm_assemble_text, profile,
+    llvm_assemble_text, profile, spirv_insts, HEADER,
 };
-
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
 /// `a2_dynamic_texel_offset`'s constexpr sampler: nearest, clamp to edge, normalized.
 const NEAREST_WORDS: u64 = 34_901_797_601_017_929;
@@ -47,14 +45,14 @@ const PIXEL_ZERO_LINEAR_WORDS: u64 = PIXEL_ZERO_WORDS | 1 << 9 | 1 << 11;
 
 /// `GLSL.std.450`'s `Floor`.
 const GLSL_FLOOR: u32 = 8;
-const OP_EXT_INST: u16 = 12;
-const OP_DPDX: u16 = 207;
-const OP_DPDY: u16 = 208;
-const OP_IMAGE_SAMPLE_IMPLICIT_LOD: u16 = 87;
-const OP_IMAGE_SAMPLE_EXPLICIT_LOD: u16 = 88;
-const OP_IMAGE_GATHER: u16 = 96;
-const OP_SWITCH: u16 = 251;
-const OP_BIT_FIELD_S_EXTRACT: u16 = 202;
+const OP_EXT_INST: u16 = crate::spv::Op::ExtInst as u16;
+const OP_DPDX: u16 = crate::spv::Op::DPdx as u16;
+const OP_DPDY: u16 = crate::spv::Op::DPdy as u16;
+const OP_IMAGE_SAMPLE_IMPLICIT_LOD: u16 = crate::spv::Op::ImageSampleImplicitLod as u16;
+const OP_IMAGE_SAMPLE_EXPLICIT_LOD: u16 = crate::spv::Op::ImageSampleExplicitLod as u16;
+const OP_IMAGE_GATHER: u16 = crate::spv::Op::ImageGather as u16;
+const OP_SWITCH: u16 = crate::spv::Op::Switch as u16;
+const OP_BIT_FIELD_S_EXTRACT: u16 = crate::spv::Op::BitFieldSExtract as u16;
 
 /// The image-operand mask bits of `ConstOffset` and `Offset`.
 const CONST_OFFSET: u32 = 0x8;
@@ -92,14 +90,8 @@ fn armed_profiles() -> Vec<(&'static str, DeviceProfile)> {
 /// The instructions of a SPIR-V module: (opcode, words).
 fn insts(words: &[u32]) -> Vec<(u16, &[u32])> {
     let mut out = Vec::new();
-    let mut at = 5;
-    while let Some(w) = words.get(at) {
-        let n = ((w >> 16) as usize).max(1);
-        let Some(inst) = words.get(at..at + n) else {
-            break;
-        };
-        out.push(((w & 0xffff) as u16, inst));
-        at += n;
+    for inst in spirv_insts(words) {
+        out.push(((inst[0] & 0xffff) as u16, inst));
     }
     out
 }

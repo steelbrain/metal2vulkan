@@ -1,5 +1,10 @@
 use super::*;
 
+/// A meter of the default budget, with no deadline.
+pub(crate) fn meter() -> Meter {
+    Meter::new(&Budget::default())
+}
+
 fn past() -> Instant {
     // `Instant` cannot go below the platform epoch; now() is already "reached" for `>=`.
     Instant::now()

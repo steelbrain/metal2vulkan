@@ -6,29 +6,20 @@
 //!   more is refused naming the limit, as is 32768 on a 16 KiB profile.
 //! - `[[threadgroup(n)]]` regions follow the static globals at offsets that are specialization
 //!   sums: results are exact for every specialized length.
-//! - Byte stores into threadgroup memory by neighbouring invocations of different subgroups
-//!   preserve each other (two word atomics).
-//! - An alloca whose accesses are punned lives in the private arena, word-composed and
-//!   byte-exact.
-//! - Typed allocas and closed constant globals are `Private` arrays indexed by access chains; their
-//!   dynamic indices are bounded (a typed alloca's out-of-range load
-//!   is 0 and its out-of-range store is dropped; a constant global's out-of-range load reads the
-//!   level's last element) and unclamped without it.
 
 use std::collections::BTreeMap;
 
 use crate::budget::{Budget, Meter, LEDGER_BYTES, SPIRV_WORDS, WORK_UNITS};
-use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkLimit;
 use crate::error::{AccessCause, Capability, Cause, Error, Feature, Limit, Needs, Unsupported};
 use crate::library::FunctionConstantValues;
 use crate::lower::select::{LowerInputs, Plan};
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage};
+use crate::pipeline::sym::{PushField, SpecKey};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, profile,
-    typed_module,
+    buffer_slot, check_l3, compile, engine_dir, le_words, llvm_assemble, llvm_assemble_text,
+    profile, typed_module, DATALAYOUT,
 };
 use crate::spirv::interp::{run, Buffer, Config, InterpError, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
@@ -36,25 +27,11 @@ use crate::spirv::ir::TypedModule;
 /// Profiles with 16 and 32 KiB of shared memory.
 const PROFILES: [&str; 3] = ["moltenvk-m3", "runtime-floor", "lavapipe"];
 
-const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
-
-fn p(stem: &str) -> DeviceProfile {
-    profile(stem).expect("profile")
-}
-
 fn assemble(body: &str) -> Vec<u8> {
     let text = format!(
         "target datalayout = \"{DATALAYOUT}\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n{body}"
     );
     llvm_assemble_text(&text)
-}
-
-fn out_slot(index: u32) -> ResourceSlot {
-    ResourceSlot {
-        stage: Stage::Kernel,
-        kind: ResourceKind::Buffer,
-        index,
-    }
 }
 
 /// The resources of a one-output kernel with `threads` threads: output buffer `index` of
@@ -85,22 +62,13 @@ fn resources(
     }
     Resources {
         buffers: vec![Buffer {
-            slot: Some(out_slot(index)),
+            slot: Some(buffer_slot(index)),
             address: None,
             bytes: vec![0; words * 4],
         }],
         push,
         spec: s,
     }
-}
-
-fn words(bytes: &[u8]) -> Vec<u32> {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
 }
 
 /// Run in both scheduling orders; both must agree. Returns the output words.
@@ -113,15 +81,10 @@ fn run_both(m: &TypedModule, res: &Resources) -> Result<Vec<u32>, InterpError> {
             order,
             ..Config::default()
         };
-        outs.push(words(&run(m, &cfg, res.clone())?.buffers[0]));
+        outs.push(le_words(&run(m, &cfg, res.clone())?.buffers[0]));
     }
     assert_eq!(outs[0], outs[1], "scheduling orders disagree");
     Ok(outs.swap_remove(0))
-}
-
-fn l3(bc: &[u8], entry: &str, prof: &DeviceProfile, what: &str) {
-    let a = compile(bc, entry, prof).unwrap_or_else(|e| panic!("{what}: compile: {e}"));
-    link_and_validate(&a, prof).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
 }
 
 /// The 32768-byte static threadgroup array is exactly the arena, so it fits
@@ -131,9 +94,9 @@ fn l3(bc: &[u8], entry: &str, prof: &DeviceProfile, what: &str) {
 fn a_32768_byte_threadgroup_array_compiles_for_moltenvk_and_lavapipe() {
     let bc = llvm_assemble(&engine_dir().join("threadgroup_32k.ll"));
     for stem in ["moltenvk-m3", "lavapipe"] {
-        let prof = p(stem);
+        let prof = profile(stem).expect("profile");
         assert_eq!(prof.fields().limits.max_compute_shared_memory_size, 32768);
-        l3(&bc, "threadgroup_32k", &prof, stem);
+        check_l3(&bc, "threadgroup_32k", &prof, stem);
         let (plan, m) = typed_module(&bc, "threadgroup_32k", &prof).expect("module");
         let tg = plan.families.access.local.tg.as_ref().expect("an arena");
         assert_eq!((tg.static_size, tg.regions.len()), (32768, 0), "{stem}");
@@ -192,12 +155,24 @@ fn the_static_arena_is_checked_against_max_compute_shared_memory_size() {
     let over = assemble(&big_array_kernel(8193));
     let full = assemble(&big_array_kernel(8192));
     let half = assemble(&big_array_kernel(4096));
-    let e = compile(&over, "big", &p("moltenvk-m3")).expect_err("over the limit");
+    let e = compile(&over, "big", &profile("moltenvk-m3").expect("profile"))
+        .expect_err("over the limit");
     assert_eq!(strip(e), refusal(32772, 32768));
-    let e = compile(&full, "big", &p("runtime-floor")).expect_err("over 16 KiB");
+    let e = compile(&full, "big", &profile("runtime-floor").expect("profile"))
+        .expect_err("over 16 KiB");
     assert_eq!(strip(e), refusal(32768, 16384));
-    l3(&full, "big", &p("moltenvk-m3"), "moltenvk-m3 32768");
-    l3(&half, "big", &p("runtime-floor"), "runtime-floor 16384");
+    check_l3(
+        &full,
+        "big",
+        &profile("moltenvk-m3").expect("profile"),
+        "moltenvk-m3 32768",
+    );
+    check_l3(
+        &half,
+        "big",
+        &profile("runtime-floor").expect("profile"),
+        "runtime-floor 16384",
+    );
 }
 
 const REGIONS: &str = r#"@s = internal addrspace(3) global [3 x i32] undef, align 4
@@ -254,8 +229,8 @@ declare void @air.wg.barrier(i32, i32)
 fn threadgroup_regions_follow_their_specialized_lengths() {
     let bc = assemble(REGIONS);
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "regions", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "regions", &prof, stem);
         let a = compile(&bc, "regions", &prof).expect("compile");
         for index in [0, 1] {
             assert!(
@@ -312,8 +287,8 @@ declare void @air.wg.barrier(i32, i32)
 "#,
     );
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "bytes", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "bytes", &prof, stem);
         let (plan, m) = typed_module(&bc, "bytes", &prof).expect("module");
         let res = resources(&plan, 0, 64, 64, &[]);
         let want: Vec<u32> = (0..64u32).map(|t| ((63 - t) * 7) & 0xFF).collect();
@@ -358,8 +333,8 @@ fn a_punned_alloca_lives_in_the_private_arena() {
 "#,
     );
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "punned", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "punned", &prof, stem);
         let (plan, m) = typed_module(&bc, "punned", &prof).expect("module");
         assert_eq!(plan.families.access.local.private, Some(8), "{stem}");
         assert!(
@@ -424,8 +399,8 @@ fn constant_private_offsets_decide_their_checks() {
 "#,
     );
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "konst", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "konst", &prof, stem);
         let (plan, m) = typed_module(&bc, "konst", &prof).expect("module");
         assert!(
             plan.census().contains_key("access.private.load.checked"),
@@ -522,8 +497,8 @@ fn typed_alloca_body() -> String {
 fn typed_alloca_indices_are_clamped_under_isolation() {
     let bc = assemble(&two_word_kernel("typed", "", &typed_alloca_body()));
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "typed", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "typed", &prof, stem);
         let (plan, m) = typed_module(&bc, "typed", &prof).expect("module");
         let local = &plan.families.access.local;
         assert_eq!(local.typed.len(), 2, "{stem}");
@@ -628,8 +603,8 @@ fn nested_levels_body() -> String {
 fn typed_allocas_index_nested_levels_dynamically() {
     let bc = assemble(&two_word_kernel("nested", "", &nested_levels_body()));
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "nested", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "nested", &prof, stem);
         let (plan, m) = typed_module(&bc, "nested", &prof).expect("module");
         let local = &plan.families.access.local;
         assert_eq!(local.typed.len(), 3, "{stem}");
@@ -681,8 +656,8 @@ fn an_alloca_of_chunked_vectors_lives_in_the_private_arena() {
   %v1 = bitcast float %e6 to i32"#;
     let bc = assemble(&two_word_kernel("chunked", "", body));
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "chunked", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "chunked", &prof, stem);
         let (plan, m) = typed_module(&bc, "chunked", &prof).expect("module");
         let local = &plan.families.access.local;
         assert!(local.typed.is_empty(), "{stem}");
@@ -717,8 +692,8 @@ fn constant_private_arrays_are_clamped_under_isolation() {
   %v1 = load i32, ptr addrspace(2) %q, align 4"#;
     let bc = assemble(&two_word_kernel("tables", TABLES, body));
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "tables", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "tables", &prof, stem);
         let (plan, m) = typed_module(&bc, "tables", &prof).expect("module");
         assert_eq!(plan.families.access.local.typed.len(), 2, "{stem}");
         let census = plan.census();
@@ -784,8 +759,8 @@ exit:
         ),
     );
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "compares", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "compares", &prof, stem);
         let (plan, m) = typed_module(&bc, "compares", &prof).expect("module");
         let census = plan.census();
         assert!(
@@ -938,8 +913,8 @@ end:
         let text = text.replace(&open, &format!("{open}entry0:\n"));
         let bc = assemble(&text);
         for stem in PROFILES {
-            let prof = p(stem);
-            l3(&bc, name, &prof, stem);
+            let prof = profile(stem).expect("profile");
+            check_l3(&bc, name, &prof, stem);
             let (plan, m) = typed_module(&bc, name, &prof).expect("module");
             assert_eq!(
                 plan.families.access.local.typed.len(),
@@ -990,8 +965,8 @@ join:
         );
         let bc = assemble(&two_word_kernel(name, globals, &body));
         for stem in PROFILES {
-            let prof = p(stem);
-            l3(&bc, name, &prof, stem);
+            let prof = profile(stem).expect("profile");
+            check_l3(&bc, name, &prof, stem);
             let (plan, m) = typed_module(&bc, name, &prof).expect("module");
             let res = resources(&plan, 0, 32, 16, &[]);
             let want: Vec<u32> = (0..16u32)
@@ -1026,7 +1001,7 @@ join:
     let name = "tg_displaced";
     let bc = assemble(&two_word_kernel(name, globals, body));
     for stem in PROFILES {
-        match compile(&bc, name, &p(stem)) {
+        match compile(&bc, name, &profile(stem).expect("profile")) {
             Err(Error::Unsupported(u)) => {
                 assert_eq!(
                     u.cause,
@@ -1060,8 +1035,8 @@ fn run_blob_select(name: &str, body: &str, want: impl Fn(u32) -> [u32; 2]) {
     let bc = assemble(&two_word_kernel(name, BLOB_PAIR, body));
     let want: Vec<u32> = (0..16u32).flat_map(&want).collect();
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, name, &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, name, &prof, stem);
         let (plan, m) = typed_module(&bc, name, &prof).expect("module");
         assert!(
             plan.census().contains_key("access.blob.pointer_select"),
@@ -1173,8 +1148,8 @@ wait:
         .flat_map(|_| [(x << 8) | y, (6 << 8) | 6])
         .collect();
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "const_geps", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "const_geps", &prof, stem);
         let (plan, m) = typed_module(&bc, "const_geps", &prof).expect("module");
         assert_eq!(
             plan.families.access.local.typed.len(),
@@ -1238,7 +1213,7 @@ fn levels_work(
         &bc,
         EntryRef::Name("levels"),
         &FunctionConstantValues::defaults(),
-        &p("lavapipe"),
+        &profile("lavapipe").expect("profile"),
         &LowerInputs::new(),
         &mut m,
         SPIRV_WORDS,
@@ -1311,7 +1286,7 @@ fn an_alloca_of_a_shared_struct_dag_is_planned_in_linear_work() {
         &bc,
         EntryRef::Name("struct_dag"),
         &FunctionConstantValues::defaults(),
-        &p("lavapipe"),
+        &profile("lavapipe").expect("profile"),
         &LowerInputs::new(),
         &mut m,
         SPIRV_WORDS,
@@ -1360,7 +1335,7 @@ fn struct_dag_cost(depth: u32) -> (u64, u64, Result<(), Error>) {
         &bc,
         EntryRef::Name("struct_dag"),
         &FunctionConstantValues::defaults(),
-        &p("lavapipe"),
+        &profile("lavapipe").expect("profile"),
         &LowerInputs::new(),
         &mut m,
         SPIRV_WORDS,
@@ -1425,17 +1400,17 @@ fn a_struct_dag_keeps_its_values_typed_or_untyped() {
     for (depth, typed, private, blob, interpret) in cases {
         let bc = assemble(&struct_dag_kernel(depth, true));
         for stem in PROFILES {
-            let prof = p(stem);
+            let prof = profile(stem).expect("profile");
             let storage = prof.fields().function_storage;
             if private.is_some_and(|b| b > storage) {
-                l3(&bc, "struct_dag", &prof, stem);
+                check_l3(&bc, "struct_dag", &prof, stem);
                 let (plan, _) = typed_module(&bc, "struct_dag", &prof).expect("module");
                 let local = &plan.families.access.local;
                 assert!(local.private_device, "{depth}, {stem}");
                 assert_eq!(held(&plan), blob.map(|b| (b, true)), "{depth}, {stem}");
                 continue;
             }
-            l3(&bc, "struct_dag", &prof, stem);
+            check_l3(&bc, "struct_dag", &prof, stem);
             let (plan, m) = typed_module(&bc, "struct_dag", &prof).expect("module");
             let local = &plan.families.access.local;
             assert_eq!(local.typed.len(), typed, "{depth}, {stem}");
@@ -1485,8 +1460,8 @@ fn the_typed_room_s_boundary_keeps_the_values() {
     for extra in [17, 18] {
         let name = format!("room_{extra}");
         let bc = assemble(&room_kernel(extra));
-        let prof = p("moltenvk-m3");
-        l3(&bc, "room", &prof, &name);
+        let prof = profile("moltenvk-m3").expect("profile");
+        check_l3(&bc, "room", &prof, &name);
         let (plan, m) = typed_module(&bc, "room", &prof).expect("module");
         let local = &plan.families.access.local;
         let typed = extra == 17;
@@ -1538,7 +1513,7 @@ fn the_private_arena_s_bound_is_its_u32_offsets() {
         let bc = assemble(&arena_bound_kernel(extra));
         for stem in PROFILES {
             assert_eq!(
-                compile(&bc, "arena_bound", &p(stem)).err(),
+                compile(&bc, "arena_bound", &profile(stem).expect("profile")).err(),
                 Some(Error::LimitExceeded(Limit::PrivateArenaBytes)),
                 "{name}, {stem}"
             );
@@ -1583,8 +1558,8 @@ fn a_vector_constant_s_lanes_are_packed_in_the_blob() {
         .flat_map(|t| [v[t % 15] | z[t & 7] << 8, (t % 12) as u32 + 1])
         .collect();
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "packed_lanes", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "packed_lanes", &prof, stem);
         let (plan, m) = typed_module(&bc, "packed_lanes", &prof).expect("module");
         let constant = plan.families.access.blob.as_ref().expect("a blob");
         assert_eq!(constant.bytes.to_vec(), blob, "{stem}");
@@ -1636,8 +1611,8 @@ read:
         })
         .collect();
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "tg_literal", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "tg_literal", &prof, stem);
         let (plan, m) = typed_module(&bc, "tg_literal", &prof).expect("module");
         let res = resources(&plan, 0, 32, 16, &[]);
         assert_eq!(run_both(&m, &res).expect("run"), want, "{stem}");
@@ -1690,7 +1665,7 @@ fn an_integer_threadgroup_address_outside_the_static_objects_is_refused() {
         };
         let bc = assemble(&text);
         for stem in PROFILES {
-            match compile(&bc, name, &p(stem)) {
+            match compile(&bc, name, &profile(stem).expect("profile")) {
                 Err(Error::Unsupported(u)) => {
                     assert_eq!(
                         u.feature,

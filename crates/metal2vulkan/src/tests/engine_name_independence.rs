@@ -24,13 +24,13 @@
 //! `engine/` directory), in four tests that each take every fourth fixture; real AIR leaves most
 //! values numbered, so each fixture perturbs a few names, but the sweep grows with the fixtures.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::device::{Device, DeviceDescription};
 use crate::error::Error;
 use crate::library::{FunctionStage, Library};
 use crate::pipeline::testing::{
-    engine_dir, fixtures_dir, link_standalone, try_llvm_assemble_text, AssembleError,
+    engine_dir, fixtures_dir, link_standalone, try_llvm_assemble_text, AssembleError, HEADER,
 };
 use crate::pipeline::{ComputePipelineDescriptor, FunctionDescriptor, LoweringInputs, StageSource};
 use crate::Budget;
@@ -204,7 +204,7 @@ fn rename_names_the_contract_does_not_own(source: &str) -> (String, usize) {
 const PROFILES: [&str; 2] = ["nvidia-rtx5080-laptop", "runtime-floor"];
 
 fn devices() -> Vec<(&'static str, Device)> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../metal2vulkan-validation/profiles");
+    let dir = metal2vulkan_devtools::profiles_dir();
     PROFILES
         .iter()
         .map(|&stem| {
@@ -312,11 +312,7 @@ enum Checked {
 
 /// Compile `source` and its renamed twin on `devices`, and require every entry point to compile to
 /// the same words or be refused the same way.
-fn assert_name_independent(
-    label: &str,
-    source: &str,
-    devices: &[(&str, Device)],
-) -> Option<Checked> {
+fn assert_name_independent(label: &str, source: &str, devices: &[(&str, Device)]) -> Checked {
     for prefix in [RENAMED_SYMBOL, RENAMED_TYPE, RENAMED_LOCAL] {
         assert!(
             !source.contains(prefix),
@@ -374,10 +370,10 @@ fn assert_name_independent(
             perturbed.as_ref().map(|_| "decodes")
         ),
     }
-    Some(match original {
+    match original {
         Ok(entries) => Checked::Compared { entries, renamed },
         Err(why) => Checked::Undecodable(why),
-    })
+    }
 }
 
 fn brief(outcome: &Outcome) -> String {
@@ -400,12 +396,6 @@ fn compiled_modules(entries: &[(FunctionStage, Vec<Outcome>)]) -> Vec<&[u32]> {
 }
 
 // ---- Authored inputs ----
-
-/// The module header of the authored inputs: Metal 4's target and the AIR version metadata a
-/// compiled `.air` carries.
-const HEADER: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
-target triple = "air64_v28-apple-macosx26.0.0"
-"#;
 
 /// The module-level metadata every authored input ends with (numbered from 90 up, clear of the
 /// inputs' own).
@@ -517,9 +507,9 @@ const ENTRY_ALREADY_NAMED_MAIN: &str = r#"define void @main(ptr addrspace(1) nou
 
 /// Compile an authored input and its renamed twin; every entry point must compile on every
 /// profile. Returns the original's modules.
-fn authored_modules(label: &str, body: &str) -> Option<Vec<Vec<u32>>> {
+fn authored_modules(label: &str, body: &str) -> Vec<Vec<u32>> {
     let devices = devices();
-    let (entries, renamed) = match assert_name_independent(label, &authored(body), &devices)? {
+    let (entries, renamed) = match assert_name_independent(label, &authored(body), &devices) {
         Checked::Compared { entries, renamed } => (entries, renamed),
         Checked::Undecodable(why) => panic!("{label} does not decode: {why}"),
         Checked::Unassembled(why) => panic!("llvm-as rejects {label}: {why}"),
@@ -538,12 +528,10 @@ fn authored_modules(label: &str, body: &str) -> Option<Vec<Vec<u32>>> {
             );
         }
     }
-    Some(
-        compiled_modules(&entries)
-            .into_iter()
-            .map(<[u32]>::to_vec)
-            .collect(),
-    )
+    compiled_modules(&entries)
+        .into_iter()
+        .map(<[u32]>::to_vec)
+        .collect()
 }
 
 #[test]
@@ -554,7 +542,7 @@ fn identifiers_that_look_like_contract_names_are_still_just_identifiers() {
 /// The `Dim` operand of each `OpTypeImage` in `words` (SPIR-V: opcode 25, the dimension at word 3).
 fn image_dims(words: &[u32]) -> Vec<u32> {
     const HEADER_WORDS: usize = 5;
-    const OP_TYPE_IMAGE: u32 = 25;
+    const OP_TYPE_IMAGE: u32 = crate::spv::Op::TypeImage as u32;
     let mut dims = Vec::new();
     let mut index = HEADER_WORDS;
     while index < words.len() {
@@ -571,12 +559,10 @@ fn image_dims(words: &[u32]) -> Vec<u32> {
 #[test]
 fn the_texture_shape_comes_from_the_metadata_not_the_handle_type_name() {
     const DIM_2D: u32 = 1;
-    let Some(modules) = authored_modules(
+    let modules = authored_modules(
         "the misleadingly typed texture handle",
         MISLEADING_HANDLE_TYPE_NAME,
-    ) else {
-        return;
-    };
+    );
     for words in modules {
         assert_eq!(
             image_dims(&words),
@@ -631,13 +617,12 @@ fn fixtures_compile_the_same_under_renamed_identifiers(part: usize) {
             .display()
             .to_string();
         match assert_name_independent(&label, &source, &devices) {
-            None => return,
-            Some(Checked::Compared { entries, renamed }) if renamed > 0 => {
+            Checked::Compared { entries, renamed } if renamed > 0 => {
                 perturbed += 1;
                 compiled += usize::from(!compiled_modules(&entries).is_empty());
             }
-            Some(Checked::Compared { .. } | Checked::Undecodable(_)) => {}
-            Some(Checked::Unassembled(why)) => {
+            Checked::Compared { .. } | Checked::Undecodable(_) => {}
+            Checked::Unassembled(why) => {
                 eprintln!("{label}: this llvm-as rejects it, so it is not compared: {why}");
                 unassembled += 1;
             }

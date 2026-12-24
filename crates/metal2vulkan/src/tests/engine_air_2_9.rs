@@ -24,7 +24,7 @@
 //! CPU interpreter computes its documented words.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::device::DeviceProfile;
 use crate::lower::select::Plan;
@@ -32,7 +32,7 @@ use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, engine_dir, fixtures_dir, link_and_validate, link_standalone, llvm_assemble,
-    llvm_assemble_text, meter, profile, typed_module,
+    llvm_assemble_text, meter, opaque_fixtures, profile, typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order as RunOrder, Resources, SubgroupSize};
 use crate::spirv::testing::{committed_profiles, spirv_dis};
@@ -153,29 +153,6 @@ fn respell(text: &str) -> Option<String> {
     changed.then_some(out)
 }
 
-/// Bitcode of `text` through `llvm-as`.
-fn assemble(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
-/// Every public `.ll` fixture (not the typed `.air.ll` companions).
-fn fixtures() -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    for dir in [fixtures_dir(), engine_dir()] {
-        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
-            .expect("fixture directory")
-            .map(|e| e.expect("entry").path())
-            .filter(|p| {
-                let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-                name.ends_with(".ll") && !name.ends_with(".air.ll")
-            })
-            .collect();
-        files.sort();
-        out.extend(files);
-    }
-    out
-}
-
 /// What entry `entry` of `bitcode` compiles to on `p`: its standalone words, or its refusal.
 fn outcome(bitcode: &[u8], entry: &str, p: &DeviceProfile) -> Result<Vec<u32>, String> {
     match compile(bitcode, entry, p) {
@@ -230,14 +207,14 @@ fn respelling_inserts_the_operands() {
 fn air_2_9_spelling_compiles_to_the_same_words() {
     let profiles = committed_profiles().expect("committed profiles");
     let (mut respelled_fixtures, mut compared) = (0, 0);
-    for path in fixtures() {
+    for path in opaque_fixtures() {
         let name = path.display().to_string();
         let text = std::fs::read_to_string(&path).expect("fixture text");
         let Some(respelled) = respell(&text) else {
             continue;
         };
         let old = llvm_assemble(Path::new(&path));
-        let new = assemble(&respelled);
+        let new = llvm_assemble_text(&respelled);
         let entries: Vec<String> = crate::air::decode(&old, &mut meter())
             .unwrap_or_else(|e| panic!("{name}: decode: {e}"))
             .abi
@@ -502,7 +479,7 @@ fn a_compare_exchange_failing_acquiring_keeps_its_acquire() {
         !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, \
         !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", \
         !\"air.arg_name\", !\"out\"}\n!5 = !{i32 2, i32 8, i32 0}\n";
-    let bc = assemble(text);
+    let bc = llvm_assemble_text(text);
     let p = profile("nvidia-rtx50-linux").expect("profile");
     let a = compile(&bc, "k", &p).unwrap_or_else(|e| panic!("k: {e}"));
     let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("k: {e}"));

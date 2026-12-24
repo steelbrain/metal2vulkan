@@ -21,8 +21,9 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        descriptor, examples, pass, read, run, target, vertices, Buffers, CONSTEXPR, SIDE,
+        descriptor, examples, pass, read, target, vertices, Buffers, CONSTEXPR, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
@@ -107,7 +108,7 @@ mod on_device {
         draw(encoder.set_fragment_texture(Some(view), 0));
         draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         read(&color, 4)
     }
 
@@ -129,7 +130,7 @@ mod on_device {
         ))
         .unwrap_or_else(|error| panic!("{name}: a copy out: {error}"));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         rows_of(out, 0, ROW)
     }
 
@@ -151,7 +152,7 @@ mod on_device {
         ))
         .unwrap_or_else(|error| panic!("{name}: a copy in: {error}"));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
     }
 
     /// A view of `texture` in `format` at `index`.
@@ -261,7 +262,7 @@ mod on_device {
                 ))
                 .unwrap_or_else(|error| panic!("{label}: a copy out of it: {error}"));
                 encoder.end_encoding();
-                run(&label, &command_buffer);
+                ran(&label, &command_buffer);
                 let moved = view(&label, &from, PixelFormat::RGBA8Unorm, FIRST);
                 drop(own);
                 assert_eq!(

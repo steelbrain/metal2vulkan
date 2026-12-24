@@ -20,7 +20,7 @@ pub(crate) mod on_device {
     use crate::pipeline::{Constant, Field, FieldValue, Interface, Memory, OwnMemory, Place};
     use crate::tests::budget::DriverBars;
     use crate::tests::command::on_device::{
-        each_device, each_device_with, finished, shared_event, Arena, PATIENCE,
+        each_device, each_device_with, finished, ran, shared_event, Arena, PATIENCE,
     };
     use crate::tests::kernels;
     use crate::tests::labels::Label;
@@ -197,9 +197,7 @@ pub(crate) mod on_device {
     }
 
     fn run(name: &str, command_buffer: &CommandBuffer) {
-        command_buffer.commit().expect("a commit");
-        finished(name, command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, command_buffer);
     }
 
     /// The dispatches' barriers by source grown from `before` to `after`, in their order: after

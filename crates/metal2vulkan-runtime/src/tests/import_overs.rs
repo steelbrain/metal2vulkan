@@ -9,76 +9,32 @@
 //! - a render target over the buffer, cleared and drawn, holds the draw's texels in the memfd,
 //!   every other byte as the CPU wrote it.
 //!
-//! `llvm-as` assembles the kernels' and the draw's library; without it the tests are skipped,
-//! visibly, as are devices that import no dma-buf and hosts without `/dev/udmabuf`.
+//! The tests skip, visibly, devices that import no dma-buf and hosts without `/dev/udmabuf`.
 
 #[cfg(all(target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        descriptor, examples, pass, run, state, texels, vertices, Buffers, BLACK, GREEN, SIDE,
+        descriptor, examples, pass, state, texels, texels_of, vertices, Buffers, BLACK, GREEN, SIDE,
     };
-    use crate::tests::import::on_device::{memfd, releasing, udmabuf, wait_until};
+    use crate::tests::import::on_device::{import_memfd, wait_until};
     use crate::tests::labels::Label;
     use crate::tests::layouts::{moves, no_external_preinitialized, Recording};
-    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
-        Block, Buffer, BufferLayout, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
-        Device, DispatchType, Error, FunctionDescriptor, IndexClass, Library, Limit, MemoryClass,
-        Metrics, PixelFormat, PrimitiveType, Region, StageSource, StorageMode, Texture,
-        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        Buffer, BufferLayout, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
+        Device, DispatchType, Error, FunctionDescriptor, IndexClass, Library, MemoryClass, Metrics,
+        PixelFormat, PrimitiveType, StageSource, StorageMode, Texture, TextureDescriptor,
+        TexturePlace, TextureType, TextureUsage,
     };
     use std::fs::File;
     use std::os::unix::fs::FileExt;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::Arc;
+    use std::sync::atomic::Ordering;
 
     const WIDTH: u32 = 64;
     const HEIGHT: u32 = 8;
     const ROW: u64 = WIDTH as u64 * 4;
-
-    /// A dma-buf of a memfd of `bytes`' length, the CPU's `bytes` written into the memfd first,
-    /// imported: the block, the memfd and the release's flag. `None`, printed, where the host
-    /// has no `/dev/udmabuf`, the device imports no dma-buf, or its rule takes no type for it.
-    fn imported(
-        name: &str,
-        device: &Device,
-        bytes: &[u8],
-    ) -> Option<(Block, File, Arc<AtomicBool>)> {
-        imported_padded(name, device, bytes, bytes.len() as u64)
-    }
-
-    /// [`imported`], as a block of `bytes`' length over a dma-buf of `chunk` bytes, the rest of
-    /// them padding.
-    fn imported_padded(
-        name: &str,
-        device: &Device,
-        bytes: &[u8],
-        chunk: u64,
-    ) -> Option<(Block, File, Arc<AtomicBool>)> {
-        let len = bytes.len() as u64;
-        let memfd = memfd(chunk);
-        let Some(fd) = udmabuf(&memfd, 0, chunk) else {
-            skipped(name, "no /dev/udmabuf here");
-            return None;
-        };
-        let file = File::from(memfd);
-        file.write_all_at(bytes, 0).expect("the CPU's bytes");
-        if device.core().imports.dma_buf.is_none() {
-            skipped(name, "imports no dma-buf");
-            return None;
-        }
-        let (release, released) = releasing();
-        match device.import_dma_buf((fd, chunk), len, release) {
-            Ok((block, _)) => Some((block, file, released)),
-            Err(Error::Limit(Limit::ImportType { .. } | Limit::ImportCoherence { .. })) => {
-                skipped(name, "no type taken for the dma-buf");
-                None
-            }
-            Err(error) => panic!("{name}: the import: {error}"),
-        }
-    }
 
     /// The memfd's `len` bytes.
     fn pages(file: &File, len: u64) -> Vec<u8> {
@@ -169,7 +125,7 @@ mod on_device {
         done(encoder.set_bytes(&1.0f32.to_le_bytes(), 2));
         done(encoder.dispatch_threads([floats, 1, 1], [64, 1, 1]));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
     }
 
     /// A texture over a dma-buf's buffer whose texels the CPU wrote is read exact by a kernel,
@@ -180,9 +136,7 @@ mod on_device {
     /// an import's address keeps this one's, the texture takes the same form.
     #[test]
     fn every_device_reads_a_texture_over_a_dma_buf_and_the_buffer_under_it_exact() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         each_device(Label::ImportOvers, |name, _, device| {
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
@@ -209,7 +163,7 @@ mod on_device {
         let len = (pitch * u64::from(HEIGHT)).next_multiple_of(4096);
         let bytes = round_bytes(len, 0);
         let chunk = len.next_multiple_of(granule);
-        let (block, file, released) = imported_padded(name, device, &bytes, chunk)?;
+        let (block, file, released) = import_memfd(name, device, &bytes, chunk)?;
         if let Some(replays) = device.dma_buf_replay_granule() {
             assert_eq!(
                 block.capture_info().is_ok(),
@@ -265,13 +219,7 @@ mod on_device {
                     _ => 255 - host[byte],
                 })
                 .collect();
-            let mut got = vec![0; want.len()];
-            let region = Region {
-                origin: [0; 3],
-                size: [WIDTH, HEIGHT, 1],
-            };
-            (inverted.get_bytes(&mut got, ROW, ROW * u64::from(HEIGHT), region, 0, 0))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let got = texels_of(&inverted, 0, 0, want.len());
             assert!(
                 got == want,
                 "{name}: round {round}: the kernel read the CPU's texels"
@@ -320,7 +268,9 @@ mod on_device {
             let pitch = ROW.next_multiple_of(answer);
             let len = (pitch * u64::from(HEIGHT)).next_multiple_of(4096);
             let host = round_bytes(len, 0);
-            let Some((block, _file, released)) = imported(name, &device, &host) else {
+            let Some((block, _file, released)) =
+                import_memfd(name, &device, &host, host.len() as u64)
+            else {
                 return;
             };
             let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
@@ -354,7 +304,7 @@ mod on_device {
             ))
             .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let want: Vec<u8> = (0..u64::from(HEIGHT))
                 .flat_map(|y| (0..ROW).map(move |x| (y * pitch + x) as usize))
                 .map(|byte| host[byte])
@@ -405,9 +355,7 @@ mod on_device {
     #[test]
     fn every_device_draws_into_a_render_target_over_a_dma_buf_exact() {
         const SENTINEL: u8 = 0xC3;
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let draw = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         each_device(Label::ImportOversDraw, |name, _, device| {
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
@@ -416,7 +364,7 @@ mod on_device {
             let pitch = row.next_multiple_of(answer);
             let len = (pitch * u64::from(SIDE)).next_multiple_of(4096);
             let Some((block, file, released)) =
-                imported(name, &device, &vec![SENTINEL; len as usize])
+                import_memfd(name, &device, &vec![SENTINEL; len as usize], len)
             else {
                 return;
             };
@@ -448,7 +396,7 @@ mod on_device {
             // The top half, green, over the clear's black.
             done(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = counters.metrics();
             let taken = form(name, &target, &before, &after);
             let drawn = texels(|_, y| match y < SIDE / 2 {

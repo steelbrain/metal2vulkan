@@ -48,15 +48,16 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, each_device_with, finished, Arena};
+    use crate::tests::command::on_device::{each_device, each_device_with, ran, Arena};
+    use crate::tests::draw::on_device::put;
     use crate::tests::labels::Label;
     use crate::tests::storage_element::on_device::place_id;
     use crate::tests::texture_buffers::on_device::{described, no_formatless_texel_buffers};
     use crate::{
         Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
-        FunctionDescriptor, Gap, HostBytes, IndexClass, Instance, Library, MemoryClass,
-        PixelFormat, Region, Resource, ResourceUsage, StageSource, StorageElementCase, Texture,
-        TextureBacking, TextureDescriptor, TextureType, TextureUsage,
+        FunctionDescriptor, Gap, IndexClass, Instance, Library, MemoryClass, PixelFormat, Region,
+        Resource, ResourceUsage, StageSource, StorageElementCase, Texture, TextureBacking,
+        TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::device::FormatUsage;
     use metal2vulkan::error::Feature;
@@ -571,20 +572,8 @@ declare void @air.fence_texture_buffer_1d(ptr addrspace(1))
             _ => (2, 4),
         };
         for slice in 0..slices {
-            let region = Region {
-                origin: [0; 3],
-                size: [4, rows, 1],
-            };
             let at = (slice * 64) as usize;
-            (texture.replace_region(
-                region,
-                0,
-                slice,
-                HostBytes::from(&bytes[at..at + 16 * rows as usize]),
-                16,
-                u64::from(16 * rows),
-            ))
-            .unwrap_or_else(|error| panic!("{name}: {kernel}: {error}"));
+            put(&texture, 0, slice, &bytes[at..at + 16 * rows as usize]);
         }
         texture
     }
@@ -666,9 +655,7 @@ declare void @air.fence_texture_buffer_1d(ptr addrspace(1))
                         (encoder.set_compute_pipeline_state(&pipeline)).expect("the state");
                         let dispatched = encoder.dispatch_threadgroups([1, 1, 1], [THREADS, 1, 1]);
                         encoder.end_encoding();
-                        command_buffer.commit().expect("a commit");
-                        finished("heap texture atomics", &command_buffer);
-                        assert_eq!(command_buffer.error(), None, "{name}: {kernel}");
+                        ran(&format!("{name}: {kernel}"), &command_buffer);
                         let both = layers(name, &shape, &texture);
                         let (layer0, layer1) = both.split_at(TEXELS as usize);
                         // A declared write of a texture buffer whose format the device does not
@@ -760,21 +747,9 @@ declare void @air.fence_texture_buffer_1d(ptr addrspace(1))
         d.array_length = 2;
         d.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
         let texture = device.new_texture(&d, Some(index)).expect("a texture");
-        let region = Region {
-            origin: [0; 3],
-            size: [4, 4, 1],
-        };
         for slice in 0..2 {
             let at = slice as usize * 64;
-            (texture.replace_region(
-                region,
-                0,
-                slice,
-                HostBytes::from(&bytes[at..at + 64]),
-                16,
-                64,
-            ))
-            .expect("the texels");
+            put(&texture, 0, slice, &bytes[at..at + 64]);
         }
         texture
     }
@@ -824,9 +799,7 @@ declare void @air.fence_texture_buffer_1d(ptr addrspace(1))
                 (encoder.dispatch_threadgroups([1, 1, 1], [TEXELS, 1, 1]))
                     .unwrap_or_else(|error| panic!("{name}: {member}: {error}"));
                 encoder.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished("heap atomic group members", &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}: {member}");
+                ran(&format!("{name}: {member}"), &command_buffer);
                 let stored = words(&out, 4 * TEXELS as usize);
                 let shape = &SHAPES[0];
                 let after = layers(name, shape, &texture);
@@ -928,9 +901,7 @@ declare void @air.fence_texture_buffer_1d(ptr addrspace(1))
                 (encoder.dispatch_threadgroups([1, 1, 1], [2 * TEXELS, 1, 1]))
                     .unwrap_or_else(|error| panic!("{name}: {kernel} {format:?}: {error}"));
                 encoder.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished("texel buffer rereads", &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}: {kernel} {format:?}");
+                ran(&format!("{name}: {kernel} {format:?}"), &command_buffer);
                 let begun: Vec<u32> = (0..2)
                     .flat_map(|layer| (0..TEXELS).map(move |i| start(layer, i)))
                     .collect();

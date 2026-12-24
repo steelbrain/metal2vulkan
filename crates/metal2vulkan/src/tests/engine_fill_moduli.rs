@@ -20,7 +20,7 @@ use crate::device::subgroup::Tier;
 use crate::device::DeviceProfile;
 use crate::lower::select::Plan;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{engine_dir, llvm_assemble, profile, typed_module};
+use crate::pipeline::testing::{engine_dir, llvm_assemble, profile, typed_module, wave64};
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
 
@@ -211,11 +211,7 @@ fn fill_moduli_run_direct_at_32_lanes() {
 
 #[test]
 fn fill_moduli_run_cluster32_at_64_lanes() {
-    run_kernels(
-        &super::engine_simd::wave64(),
-        Tier::Cluster32,
-        &[SubgroupSize::W64],
-    );
+    run_kernels(&wave64(), Tier::Cluster32, &[SubgroupSize::W64]);
 }
 
 #[test]

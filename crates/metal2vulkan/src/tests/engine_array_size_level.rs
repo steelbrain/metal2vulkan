@@ -8,9 +8,6 @@
 //!   (the constant 0, the constant 9, or a value the kernel loads). Every module links and passes
 //!   L3 , and each size query in it is at the constant level 0 (`OpImageQuerySizeLod`) or of a
 //!   storage view (`OpImageQuerySize`): the operand's value reaches no query.
-//! - Of a multisampled array, which has one level, the operand is no form of the query: decode
-//!   refuses the call `InvalidInput` (`DeclaredSignatureMismatch`, naming the declaration and the
-//!   function that calls it), on every profile.
 //!
 //! MSL's `get_array_size()` takes no level, so no authored MSL compiles to the operand form; the
 //! kernels here are written as IR.
@@ -18,13 +15,13 @@
 use crate::air::error::{DiagName, InputErrorKind, IntrinsicError};
 use crate::device::profile::DeviceProfile;
 use crate::error::{Error, Needs};
-use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text};
+use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text, spirv_insts};
 use crate::spirv::testing::committed_profiles;
 
-const OP_CONSTANT: u32 = 43;
-const OP_CONSTANT_NULL: u32 = 46;
-const OP_IMAGE_QUERY_SIZE_LOD: u32 = 103;
-const OP_IMAGE_QUERY_SIZE: u32 = 104;
+const OP_CONSTANT: u32 = crate::spv::Op::Constant as u32;
+const OP_CONSTANT_NULL: u32 = crate::spv::Op::ConstantNull as u32;
+const OP_IMAGE_QUERY_SIZE_LOD: u32 = crate::spv::Op::ImageQuerySizeLod as u32;
+const OP_IMAGE_QUERY_SIZE: u32 = crate::spv::Op::ImageQuerySize as u32;
 
 /// A kernel `k` that stores the array size of its texture `t` (`[[texture(0)]]`, of type `$TY`
 /// and access `$ACCESS`) to word 0 of `out` (`[[buffer(0)]]`), and copies word 1 of `out`, which
@@ -187,11 +184,8 @@ fn outcome(bc: &[u8], p: &DeviceProfile, what: &str) -> Outcome {
 /// The instructions of a SPIR-V module, each with its opcode word.
 fn insts(words: &[u32]) -> Vec<&[u32]> {
     let mut out = Vec::new();
-    let mut i = 5;
-    while i < words.len() {
-        let n = ((words[i] >> 16) as usize).max(1);
-        out.push(&words[i..(i + n).min(words.len())]);
-        i += n;
+    for inst in spirv_insts(words) {
+        out.push(inst);
     }
     out
 }

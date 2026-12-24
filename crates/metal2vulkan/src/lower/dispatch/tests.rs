@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::testing::spirv_insts;
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::{natural_layout, ExecModel, LayoutRule, StorageClass, TypedModule};
 use crate::spirv::testing::assert_valid;
@@ -427,14 +428,12 @@ fn a_pinned_subgroup_size_reads_no_subgroup_size_builtin() {
         let words = crate::spirv::serialize::serialize(m)
             .expect("serialize")
             .words;
-        let mut at = 5;
         let mut found = false;
-        while let Some(&first) = words.get(at) {
-            let (count, op) = ((first >> 16) as usize, first & 0xffff);
+        for inst in spirv_insts(&words) {
+            let op = inst[0] & 0xffff;
             found |= op == crate::spv::Op::Decorate as u32
-                && words.get(at + 2) == Some(&(crate::spv::Decoration::BuiltIn as u32))
-                && words.get(at + 3) == Some(&(crate::spv::BuiltIn::SubgroupSize as u32));
-            at += count.max(1);
+                && inst.get(2) == Some(&(crate::spv::Decoration::BuiltIn as u32))
+                && inst.get(3) == Some(&(crate::spv::BuiltIn::SubgroupSize as u32));
         }
         found
     };

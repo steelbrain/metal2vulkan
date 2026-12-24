@@ -10,14 +10,14 @@
 mod on_device {
     use crate::render::FRAGMENT;
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, pass, read, readable, run, state, vertices, Buffers, SIDE,
+        descriptor, examples, floats, pass, put, read, readable, state, vertices, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::tests::patch::on_device::wide_fragment;
     use crate::{
-        Error, FunctionDescriptor, HostBytes, IndexClass, Library, PixelFormat, PrimitiveType,
-        Region, StageSource,
+        Error, FunctionDescriptor, IndexClass, Library, PixelFormat, PrimitiveType, StageSource,
     };
     use ash::vk;
     use metal2vulkan_devtools::llvm_assemble_text;
@@ -55,21 +55,8 @@ mod on_device {
             let green = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
             let color = readable(&device, PixelFormat::RGBA8Unorm, 1, 4097);
             let texels = (SIDE * SIDE) as usize;
-            let row = u64::from(SIDE) * 4;
-            let whole = Region {
-                origin: [0; 3],
-                size: [SIDE, SIDE, 1],
-            };
             let bytes = [0u8, 255, 0, 255].repeat(texels);
-            (green.replace_region(
-                whole,
-                0,
-                0,
-                HostBytes::from(&bytes[..]),
-                row,
-                row * u64::from(SIDE),
-            ))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            put(&green, 0, 0, &bytes);
             let queue = device.new_command_queue(4).expect("a queue");
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             for (what, again, texel) in [
@@ -104,7 +91,7 @@ mod on_device {
                 ok(encoder.set_render_pipeline_state(again));
                 ok(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 assert_eq!(
                     read(&color, 4),
                     texel.repeat(texels),

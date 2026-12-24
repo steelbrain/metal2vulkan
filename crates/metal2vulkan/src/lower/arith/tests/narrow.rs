@@ -2265,18 +2265,19 @@ fn half_arithmetic_on_the_device_is_the_rounded_result() {
 /// (`Contraction::Allowed`), an undecorated `OpFAdd`, `OpFSub` or `OpFMul`, and no `Fma`.
 #[test]
 fn half_arithmetic_on_the_device_is_one_16_bit_instruction() {
+    use crate::pipeline::testing::spirv_insts;
     use crate::spirv::serialize::serialize;
     use std::collections::BTreeSet;
     // SPIR-V opcodes, `GLSL.std.450 Fma` and the `NoContraction` decoration.
-    const OP_TYPE_FLOAT: u32 = 22;
-    const OP_TYPE_VECTOR: u32 = 23;
-    const OP_EXT_INST: u32 = 12;
-    const OP_DECORATE: u32 = 71;
-    const OP_FCONVERT: u32 = 115;
-    const OP_FADD: u32 = 129;
-    const OP_FSUB: u32 = 131;
-    const OP_FMUL: u32 = 133;
-    const OP_FDIV: u32 = 136;
+    const OP_TYPE_FLOAT: u32 = crate::spv::Op::TypeFloat as u32;
+    const OP_TYPE_VECTOR: u32 = crate::spv::Op::TypeVector as u32;
+    const OP_EXT_INST: u32 = crate::spv::Op::ExtInst as u32;
+    const OP_DECORATE: u32 = crate::spv::Op::Decorate as u32;
+    const OP_FCONVERT: u32 = crate::spv::Op::FConvert as u32;
+    const OP_FADD: u32 = crate::spv::Op::FAdd as u32;
+    const OP_FSUB: u32 = crate::spv::Op::FSub as u32;
+    const OP_FMUL: u32 = crate::spv::Op::FMul as u32;
+    const OP_FDIV: u32 = crate::spv::Op::FDiv as u32;
     const NO_CONTRACTION: u32 = 42;
     const FMA: u32 = 50;
     let h = half();
@@ -2293,11 +2294,8 @@ fn half_arithmetic_on_the_device_is_one_16_bit_instruction() {
             let words = serialize(m).expect("serialize").words;
             let insts = || {
                 let mut out = Vec::new();
-                let mut i = 5;
-                while i < words.len() {
-                    let n = ((words[i] >> 16) as usize).max(1);
-                    out.push(&words[i..(i + n).min(words.len())]);
-                    i += n;
+                for inst in spirv_insts(&words) {
+                    out.push(inst);
                 }
                 out
             };

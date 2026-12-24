@@ -20,12 +20,11 @@
 //! The module is our own: `xcrun metal -S -emit-llvm` of the MSL in [`MODULE`]'s comment, written
 //! with opaque pointers and without its alias metadata. `llvm-as` assembles it. No GPU is used.
 
+use crate::pipeline::testing::{check_stages, device};
 use std::collections::BTreeSet;
-use std::path::Path;
 
 use crate::budget::Budget;
 use crate::cache::VariantKey;
-use crate::device::{Device, DeviceDescription};
 use crate::error::{DescriptorError, Error, RuntimeInput};
 use crate::library::Library;
 use crate::metal::{PixelFormat, VertexFormat, VertexStepFunction};
@@ -36,8 +35,7 @@ use crate::pipeline::descriptor::{
 use crate::pipeline::lower_inputs::{LoweringInputs, VertexFetch};
 use crate::pipeline::stage_io::{Interpolation, IoRole};
 use crate::pipeline::sym::VaryingKey;
-use crate::pipeline::{RenderPipeline, StageEntries};
-use crate::spirv::testing::check_words_valid;
+use crate::pipeline::StageEntries;
 
 /// The module, from
 ///
@@ -171,19 +169,6 @@ fn module() -> Vec<u8> {
     metal2vulkan_devtools::llvm_assemble_text(MODULE)
 }
 
-fn device(stem: &str) -> Device {
-    device_with(stem)
-}
-
-fn device_with(stem: &str) -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let description = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(description).expect("device")
-}
-
 fn function(bc: &[u8], name: &str) -> FunctionDescriptor {
     FunctionDescriptor::new(
         Library::from_air(bc)
@@ -220,14 +205,6 @@ fn keys(names: &[&str]) -> BTreeSet<VaryingKey> {
         .collect()
 }
 
-/// Every stage of `p` passes L3 on `dev`.
-fn valid(p: &RenderPipeline, dev: &Device, what: &str) {
-    for m in &p.stages {
-        check_words_valid(&m.spirv, &p.requirements, dev.profile())
-            .unwrap_or_else(|e| panic!("{what} {:?}: L3: {e}", m.stage));
-    }
-}
-
 /// Whether the key flow's vertex inputs fetch attribute 0 in fixed function.
 fn fixed_function(inputs: &LoweringInputs) -> bool {
     inputs
@@ -258,7 +235,7 @@ fn a_fragment_reads_flat_what_its_vertex_function_writes_alike_at_every_vertex()
         "lavapipe",
         "moltenvk-m3",
     ] {
-        let dev = device_with(stem);
+        let dev = device(stem);
         for (step, samples) in [
             (VertexStepFunction::PerVertex, 1),
             (VertexStepFunction::PerInstance, 1),
@@ -353,7 +330,7 @@ fn a_fragment_reads_flat_what_its_vertex_function_writes_alike_at_every_vertex()
                 .compile_render_variant(&d, &VariantKey::new(), &budget)
                 .unwrap_or_else(|e| panic!("{what}: {e}"));
             assert_eq!(pipe.key, k.pipeline, "{what}");
-            valid(&pipe, &dev, &what);
+            check_stages(&pipe, &dev, &what);
 
             // The stages compiled on their own link as the pipeline.
             let mut separate = d.clone();

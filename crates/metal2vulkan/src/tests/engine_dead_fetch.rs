@@ -16,10 +16,8 @@
 //! `UnorderedFetchWithinDraw`.
 //! No GPU is used.
 
-use std::path::Path;
-
 use crate::budget::Budget;
-use crate::device::{Device, DeviceDescription};
+use crate::device::Device;
 use crate::error::Error;
 use crate::library::{FunctionConstantValue, FunctionConstantValues, Library};
 use crate::metal::{BlendFactor, BlendOperation, DataType, PixelFormat};
@@ -27,7 +25,7 @@ use crate::pipeline::artifact::{PrecisionNote, RenderPipeline};
 use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
 };
-use crate::pipeline::testing::{engine_dir, fetched_colors, llvm_assemble};
+use crate::pipeline::testing::{description, engine_dir, fetched_colors, llvm_assemble};
 use crate::spirv::testing::{check_words_valid, committed_profiles};
 
 /// The fixture's fragment functions.
@@ -40,10 +38,7 @@ fn fixture_library() -> Library {
 
 /// The device of committed profile `stem`.
 fn device(stem: &str) -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("../metal2vulkan-validation/profiles/{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
+    let desc = description(stem).expect("description");
     Device::from_queries(desc).expect("device")
 }
 

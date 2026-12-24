@@ -13,22 +13,11 @@
 //!   `engine/multisample`, writing memory).
 //! - The alpha test is run by the fragment function, against the encoder's reference as a push
 //!   field; `Always` keeps the pipeline.
-//! - The logic operation leaves the normalized, sRGB and integer attachments unblended (unwritten
-//!   under a no-op), so copy and no-op draw on every device; the others take Vulkan's `logicOp`
-//!   where the device has it (lavapipe), and are refused where it does not (MoltenVK, lavapipe
-//!   with the feature off) and where Metal's operation is not built.
-//! - The sample coverage is Metal's masks by the window pixel's place in its quad, ANDed with the
-//!   sample mask: alike at every place the Vulkan mask, else applied by the fragment function from
-//!   its pixel.
-//! - A single-sampled attachment of a signed normalized format notes the minimum code Metal's
-//!   pass rewrites (`PrecisionNote::SnormMinimumKept`) on the fragment stage.
 //! - Each property not built refuses a value other than Metal's default `NotImplemented`, naming
 //!   it (the coverage at 8 samples, where Metal was not measured). A compute pipeline's `needs_custom_border_color_samplers`, which changes nothing, keeps
 //!   its key.
 //!
 //! No GPU is used.
-
-use std::path::Path;
 
 use crate::budget::Budget;
 use crate::device::{Device, DeviceDescription};
@@ -39,7 +28,7 @@ use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, ComputePipelineDescriptor, FunctionDescriptor, PrivateRenderState,
     RenderPipelineDescriptor, StageSource,
 };
-use crate::pipeline::testing::{engine_dir, llvm_assemble};
+use crate::pipeline::testing::{device, engine_dir, llvm_assemble, spirv_insts};
 use crate::pipeline::RenderPipeline;
 use crate::spirv::testing::check_words_valid;
 
@@ -47,19 +36,6 @@ const STEMS: [&str; 2] = ["lavapipe", "moltenvk-m3"];
 
 fn fixture(stem: &str) -> Library {
     Library::from_air(&llvm_assemble(&engine_dir().join(format!("{stem}.ll")))).expect("library")
-}
-
-fn device(stem: &str) -> Device {
-    device_with(stem)
-}
-
-fn device_with(stem: &str) -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let description = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(description).expect("device")
 }
 
 /// The fullscreen triangle drawn white into one `RGBA8Unorm` attachment at `samples`.
@@ -206,8 +182,8 @@ fn the_sample_mask_is_its_bits_within_the_sample_count() {
 /// The storage classes of the variables `words` decorates `BuiltIn SampleMask` (1 `Input`, 3
 /// `Output`), sorted.
 fn sample_mask_variables(words: &[u32]) -> Vec<u32> {
-    const DECORATE: u32 = 71;
-    const VARIABLE: u32 = 59;
+    const DECORATE: u32 = crate::spv::Op::Decorate as u32;
+    const VARIABLE: u32 = crate::spv::Op::Variable as u32;
     const BUILT_IN: u32 = 11;
     const SAMPLE_MASK: u32 = 20;
     let (mut ids, mut classes) = (Vec::new(), Vec::new());
@@ -322,15 +298,13 @@ fn a_function_that_could_tell_applies_the_mask_itself() {
 /// (the one mask, or the four masks packed a byte each where they differ between a quad's
 /// pixels) are among them.
 fn constants(words: &[u32]) -> Vec<u32> {
-    const CONSTANT: u32 = 43;
+    const CONSTANT: u32 = crate::spv::Op::Constant as u32;
     let mut out = Vec::new();
-    let mut i = 5;
-    while i < words.len() {
-        let (op, n) = (words[i] & 0xffff, (words[i] >> 16) as usize);
-        if op == CONSTANT && n == 4 {
-            out.push(words[i + 3]);
+    for inst in spirv_insts(words) {
+        let op = inst[0] & 0xffff;
+        if op == CONSTANT && inst.len() == 4 {
+            out.push(inst[3]);
         }
-        i += n.max(1);
     }
     out
 }
@@ -776,9 +750,7 @@ fn the_logic_operation_draws_as_metal_s_or_is_refused() {
 
 /// The device of profile `stem` with each feature of `features` off.
 fn device_without(stem: &str, features: &[&str]) -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
+    let path = metal2vulkan_devtools::profiles_dir().join(format!("{stem}.json"));
     let mut text = std::fs::read_to_string(path).expect("profile");
     for f in features {
         let on = format!("\"{f}\": true");

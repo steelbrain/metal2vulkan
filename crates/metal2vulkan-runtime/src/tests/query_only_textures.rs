@@ -7,7 +7,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::draw::on_device::Buffers;
     use crate::tests::labels::Label;
     use crate::{
@@ -133,9 +133,7 @@ declare i32 @air.get_array_size_texture_cube_array(ptr addrspace(1))
                 (encoder.dispatch_threads([THREADS, 1, 1], [THREADS, 1, 1]))
                     .unwrap_or_else(|error| panic!("{name}: {entry}: {error}"));
                 encoder.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished(name, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}: {entry}");
+                ran(&format!("{name}: {entry}"), &command_buffer);
                 let contents = out.contents().expect("a Shared buffer");
                 // SAFETY: the dispatch that wrote the buffer completed, and its writes reach the
                 // host.

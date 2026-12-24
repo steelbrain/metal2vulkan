@@ -8,7 +8,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
@@ -115,9 +115,7 @@ entry:
                     };
                     dispatched.unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
                     encoder.end_encoding();
-                    command_buffer.commit().expect("a commit");
-                    finished(name, &command_buffer);
-                    assert_eq!(command_buffer.error(), None, "{name}");
+                    ran(name, &command_buffer);
                     // SAFETY: the words lie in the buffer, which is alive, and its work completed.
                     let got = |i: u32| unsafe {
                         (contents.as_ptr().cast::<u32>())

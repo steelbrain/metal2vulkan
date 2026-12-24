@@ -35,7 +35,7 @@
 mod on_device {
     use crate::buffer::BufferObject;
     use crate::counters::{OverCause, PlaneLayoutCause};
-    use crate::tests::command::on_device::{each_device_in_both_forms_with, finished};
+    use crate::tests::command::on_device::{each_device_in_both_forms_with, ran};
     use crate::tests::labels::Label;
     use crate::tests::managed::on_device::new_managed;
     use crate::tests::texture_buffers::on_device::{described, no_formatless_texel_buffers};
@@ -238,9 +238,7 @@ mod on_device {
             (blit.copy_from_buffer_to_buffer(source, 0, target, 0, REGION))
                 .unwrap_or_else(|error| panic!("{}: a blit: {error}", self.name));
             blit.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(&self.name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{}: a blit", self.name);
+            ran(&format!("{}: a blit", self.name), &command_buffer);
         }
 
         /// The bytes shaders reach of `buffer`, read back through a blit.
@@ -346,9 +344,7 @@ mod on_device {
             (compute.dispatch_threads(grid, group))
                 .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
             compute.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}: {what}");
+            ran(&format!("{name}: {what}"), &command_buffer);
             then();
             let after = counters.metrics().over_copies;
             assert_eq!(

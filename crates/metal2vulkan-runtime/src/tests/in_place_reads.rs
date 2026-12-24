@@ -17,19 +17,20 @@
 mod on_device {
     use crate::floor::DriverBug;
     use crate::tests::blit::on_device::settled;
+    use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device, each_device_and_without, Without};
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, read, readable, run, state, two_slices, Buffers,
-        BLUE, SIDE,
+        descriptor, examples, floats, library, put, read, readable, state, texels_of, two_slices,
+        Buffers, BLUE, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
-        ClearColor, ColorAttachmentDescriptor, Device, Error, FunctionDescriptor, HostBytes,
-        IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType, Region,
-        RenderPassDescriptor, RenderPipelineDescriptor, StageSource, StorageMode, StoreAction,
-        TextureDescriptor, TextureType, TextureUsage,
+        ClearColor, ColorAttachmentDescriptor, Device, Error, FunctionDescriptor, IndexClass,
+        LoadAction, MemoryClass, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
+        RenderPipelineDescriptor, StageSource, StorageMode, StoreAction, TextureDescriptor,
+        TextureType, TextureUsage,
     };
     use metal2vulkan::metal::{BlendFactor, ColorWriteMask};
     use metal2vulkan_devtools::fixtures_dir;
@@ -126,18 +127,11 @@ mod on_device {
                     }
                 }
                 encoder.end_encoding();
-                run(name, &command);
+                ran(name, &command);
                 let after = device.counters().metrics();
                 let reads = after.attachment_in_place_reads - before.attachment_in_place_reads;
                 let barriers = after.in_pass_barriers - before.in_pass_barriers;
-                let mut bytes = vec![0; (WIDTH * WIDTH * 4) as usize];
-                let region = Region {
-                    origin: [0; 3],
-                    size: [WIDTH, WIDTH, 1],
-                };
-                let row = u64::from(WIDTH) * 4;
-                (color.get_bytes(&mut bytes, row, row * u64::from(WIDTH), region, 0, 0))
-                    .expect("get_bytes");
+                let bytes = texels_of(&color, 0, 0, (WIDTH * WIDTH * 4) as usize);
                 let wrong = bytes
                     .as_chunks::<4>()
                     .0
@@ -228,7 +222,7 @@ mod on_device {
                 // The upload that moves the new target to its home layout, in a submission apart.
                 let upload = queue.command_buffer().expect("a command buffer");
                 (upload.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
-                run(name, &upload);
+                ran(name, &upload);
                 let counters = device.counters();
                 settled(&device);
                 let before = counters.metrics();
@@ -256,7 +250,7 @@ mod on_device {
                 draw(encoder.set_render_pipeline_state(&reading));
                 draw(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let after = counters.metrics();
                 let counted = [
                     after.attachment_loop_reads - before.attachment_loop_reads,
@@ -373,7 +367,7 @@ mod on_device {
             let queue = device.new_command_queue(4).expect("a queue");
             let upload = queue.command_buffer().expect("a command buffer");
             (upload.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
-            run(name, &upload);
+            ran(name, &upload);
             let counters = device.counters();
             settled(&device);
             let before = counters.metrics();
@@ -398,7 +392,7 @@ mod on_device {
             draw(encoder.set_render_pipeline_state(&reading));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = counters.metrics();
             let counted = [
                 after.attachment_loop_reads - before.attachment_loop_reads,
@@ -501,7 +495,7 @@ mod on_device {
             ok(encoder.set_render_pipeline_state(&own));
             ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = counters.metrics();
             let texel = |x: u32| match x % 4 {
                 0 => [255, 255, 0, 255],
@@ -578,7 +572,7 @@ mod on_device {
             // The upload that moves the new target to its home layout, in a submission apart.
             let upload = queue.command_buffer().expect("a command buffer");
             (upload.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
-            run(name, &upload);
+            ran(name, &upload);
             let counters = device.counters();
             settled(&device);
             let before = counters.metrics();
@@ -604,7 +598,7 @@ mod on_device {
             draw(encoder.set_render_pipeline_state(&first));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 9, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = counters.metrics();
             let counted = [
                 after.attachment_loop_reads - before.attachment_loop_reads,
@@ -733,7 +727,7 @@ mod on_device {
                             draw(encoder.memory_barrier());
                         }
                         encoder.end_encoding();
-                        run(name, &command_buffer);
+                        ran(name, &command_buffer);
                         let after = counters.metrics();
                         (color.get_bytes(&mut bytes, row, image, region, 0, 0)).expect("get_bytes");
                         let want = (4 * ROUNDS) as f32;
@@ -815,11 +809,6 @@ mod on_device {
                 let positions = buffers.of(&device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
                 let ones = buffers.of(&device, &floats(&[1.0; 3 * 4]));
                 let colors = [4096, 4097].map(|i| readable(&device, PixelFormat::R32Float, 1, i));
-                let region = Region {
-                    origin: [0; 3],
-                    size: [SIDE, SIDE, 1],
-                };
-                let row = u64::from(SIDE) * 4;
                 let filled = |value: f32| floats(&[value; (SIDE * SIDE) as usize]);
                 let mut pass = RenderPassDescriptor::default();
                 for (c, texture) in pass.color_attachments.iter_mut().zip(&colors) {
@@ -838,8 +827,7 @@ mod on_device {
                     let row_applies = device.core().capabilities.raster_order && !ordered;
                     for (texture, value) in colors.iter().zip([0.0, 10.0]) {
                         let bytes = filled(value);
-                        (texture.replace_region(region, 0, 0, HostBytes::from(&bytes[..]), row, 0))
-                            .unwrap_or_else(|error| panic!("{name}: {error}"));
+                        put(&texture, 0, 0, &bytes);
                     }
                     let before = counters.metrics();
                     let command_buffer = queue.command_buffer().expect("a command buffer");
@@ -862,7 +850,7 @@ mod on_device {
                         draw(encoder.memory_barrier());
                     }
                     encoder.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                     let after = counters.metrics();
                     assert_eq!(read(&colors[0], 4), filled(15.0), "{name}: every texel");
                     if !in_place {
@@ -947,7 +935,7 @@ mod on_device {
                     enc.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0)
                         .unwrap();
                     enc.end_encoding();
-                    run(name, &command);
+                    ran(name, &command);
                     let after = counters.metrics();
                     let copies = u64::from(!source.looped());
                     let counts = (
@@ -1043,7 +1031,7 @@ mod on_device {
                         enc.memory_barrier().unwrap();
                     }
                     enc.end_encoding();
-                    run(name, &command);
+                    ran(name, &command);
                     let after = counters.metrics();
                     let counts = (
                         after.attachment_in_place_reads - before.attachment_in_place_reads,

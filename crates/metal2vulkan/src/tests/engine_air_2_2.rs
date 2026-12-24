@@ -10,11 +10,11 @@
 //! inserted after every vertex input's location. Both spellings compile, entry by entry, on every
 //! committed profile to the same SPIR-V words (or the same refusal).
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::device::DeviceProfile;
 use crate::pipeline::testing::{
-    compile, engine_dir, fixtures_dir, link_standalone, llvm_assemble, llvm_assemble_text, meter,
+    compile, link_standalone, llvm_assemble, llvm_assemble_text, meter, opaque_fixtures,
 };
 use crate::spirv::testing::committed_profiles;
 
@@ -58,24 +58,6 @@ fn respell(text: &str) -> (String, usize) {
     (out, n)
 }
 
-/// Every public `.ll` fixture (not the typed `.air.ll` companions).
-fn fixtures() -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    for dir in [fixtures_dir(), engine_dir()] {
-        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
-            .expect("fixture directory")
-            .map(|e| e.expect("entry").path())
-            .filter(|p| {
-                let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-                name.ends_with(".ll") && !name.ends_with(".air.ll")
-            })
-            .collect();
-        files.sort();
-        out.extend(files);
-    }
-    out
-}
-
 /// What entry `entry` of `bitcode` compiles to on `p`: its standalone words, or its refusal.
 fn outcome(bitcode: &[u8], entry: &str, p: &DeviceProfile) -> Result<Vec<u32>, String> {
     let a = compile(bitcode, entry, p).map_err(|e| e.to_string())?;
@@ -117,7 +99,7 @@ fn respelling_inserts_the_key_after_each_location() {
 fn air_2_2_vertex_inputs_compile_to_the_same_words() {
     let profiles = committed_profiles().expect("committed profiles");
     let (mut respelled_fixtures, mut inputs, mut compared, mut compiled) = (0, 0, 0, 0);
-    for path in fixtures() {
+    for path in opaque_fixtures() {
         let name = path.display().to_string();
         let text = std::fs::read_to_string(&path).expect("fixture text");
         let (respelled, n) = respell(&text);

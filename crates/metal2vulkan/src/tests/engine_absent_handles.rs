@@ -38,12 +38,9 @@ use crate::error::Error;
 use crate::library::{FunctionArtifact, FunctionConstantValue, FunctionConstantValues};
 use crate::metal::DataType;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
-use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::relocate::relocate;
-use crate::pipeline::sym::SlotClass;
-use crate::pipeline::testing::{llvm_assemble_text, meter};
-use crate::spirv::testing::{check_words_valid, committed_profiles};
+use crate::pipeline::testing::{check_alone, llvm_assemble_text, meter, texture_slots};
+use crate::spirv::testing::committed_profiles;
 
 /// The kernels (module docs). Argument 0 is the removed texture `t` (a table `ts` in
 /// `ah_table_element`, the removed sampler `s` in `ah_sampler_stack`), gated by `has_t`;
@@ -291,25 +288,6 @@ fn compile(
     )
 }
 
-/// Link `a` alone, relocate it, and run L3.
-fn validate(a: &FunctionArtifact, p: &DeviceProfile) {
-    let t = link(&[a], &LinkInputs::standalone(), p)
-        .unwrap_or_else(|e| panic!("link: {e}"))
-        .table;
-    let words = relocate(a, &t).expect("relocate");
-    check_words_valid(&words, &a.requirements, p).unwrap_or_else(|e| panic!("L3: {e}"));
-}
-
-/// The texture slots `a` binds.
-fn texture_slots(a: &FunctionArtifact) -> Vec<u32> {
-    a.interface
-        .slots
-        .keys()
-        .filter(|s| s.class == SlotClass::Texture)
-        .map(|s| s.index)
-        .collect()
-}
-
 /// With `has_t` false, each shape compiles on every committed profile into an absent read that
 /// takes zero and marks nothing (no fact, no status push field or binding), binds only the
 /// present texture a merge may still choose (no slot for the removed one), and validates.
@@ -327,7 +305,7 @@ fn a_removed_handle_reached_through_any_shape_is_an_absent_read() {
                 _ => &[],
             };
             assert_eq!(texture_slots(&a), present, "{stem} {entry}");
-            validate(&a, &p);
+            check_alone(&a, &p);
         }
     }
 }
@@ -339,7 +317,7 @@ fn a_present_handle_through_the_same_shapes_is_read() {
     for (stem, p) in committed_profiles().expect("profiles") {
         for entry in KERNELS {
             match compile(&bc, entry, true, &p) {
-                Ok(a) => validate(&a, &p),
+                Ok(a) => check_alone(&a, &p),
                 Err(Error::NeedsInput(_)) => {}
                 Err(e) => panic!("{stem} {entry}: {e}"),
             }

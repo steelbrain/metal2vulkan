@@ -31,12 +31,13 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{
-        each_device_in_both_forms, each_device_with, finished, within,
+        each_device_in_both_forms, each_device_with, ran, within,
     };
+    use crate::tests::draw::on_device::kernel_state;
     use crate::tests::labels::Label;
     use crate::tests::managed::on_device::new_managed;
     use crate::tests::texture_buffers::on_device::{
-        described, library, no_formatless_texel_buffers, state,
+        described, library, no_formatless_texel_buffers,
     };
     use crate::{
         Buffer, ComputePipelineState, Device, DispatchType, Error, Gap, IndexClass, MemoryClass,
@@ -125,9 +126,7 @@ mod on_device {
         let threads = u32::try_from(THREADS).expect("threads");
         (encoder.dispatch_threadgroups([1, 1, 1], [threads, 1, 1])).expect("the dispatch");
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished("texture buffer views", &command_buffer);
-        assert_eq!(command_buffer.error(), None);
+        ran("texture buffer views", &command_buffer);
         let contents = out.contents().expect("a Shared buffer");
         // SAFETY: the buffer is alive, Shared, of `THREADS` int4s, and no work in flight writes it.
         let words =
@@ -315,7 +314,7 @@ mod on_device {
     fn every_device_reads_a_texture_buffer_through_its_views() {
         let library = kernel_library();
         each_device_in_both_forms(Label::TextureBufferViews, |name, _, device| {
-            let kernel = state(&device, &library, "tbv_read_int");
+            let kernel = kernel_state(&device, &library, "tbv_read_int");
             run(name, &device, &kernel, (&r32(), 1));
             run(name, &device, &kernel, (&r16(), 101));
             refusals(name, &device, 201);
@@ -328,7 +327,7 @@ mod on_device {
         let library = kernel_library();
         let edit = described(no_formatless_texel_buffers);
         each_device_with(Label::TextureBufferViewsAsWords, edit, |name, _, device| {
-            let kernel = state(&device, &library, "tbv_read_int");
+            let kernel = kernel_state(&device, &library, "tbv_read_int");
             assert!(
                 run(name, &device, &kernel, (&r16(), 1)),
                 "{name}: R16Sint is held as words without formatless texel buffers"

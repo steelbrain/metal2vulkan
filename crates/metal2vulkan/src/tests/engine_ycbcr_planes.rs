@@ -9,12 +9,11 @@ use std::collections::BTreeSet;
 
 use crate::lower::select::LowerInputs;
 use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
-use crate::pipeline::testing::{compile_with, link_and_validate, link_standalone};
+use crate::pipeline::testing::{compile_with, engine_fixture, link_and_validate, link_standalone};
 use crate::pipeline::PrecisionNote;
 use crate::spirv::testing::committed_profiles;
 
 use super::engine_identity_contain::insts;
-use super::engine_mesh::fixture;
 
 /// `fpv_swizzled_reads`' texture slot.
 const SLOT: SlotRef = SlotRef {
@@ -31,7 +30,7 @@ const SLOT: SlotRef = SlotRef {
 /// kernel does not declare leaves its module as it was, word for word.
 #[test]
 fn a_slot_bound_to_a_texture_held_as_its_planes_converts_them() {
-    let bc = fixture("fpv_swizzled_reads");
+    let bc = engine_fixture("fpv_swizzled_reads");
     let mut planes = LowerInputs::new();
     planes.two_plane_slots.insert(SLOT);
     let mut elsewhere = LowerInputs::new();
@@ -85,7 +84,10 @@ fn a_slot_bound_to_a_texture_held_as_its_planes_converts_them() {
 /// a handle, lowers under it to the module it lowers to without it, word for word.
 #[test]
 fn two_plane_handles_convert_only_in_a_function_that_reaches_textures_through_handles() {
-    let (heap, slots) = (fixture("a4_heap_sample"), fixture("fpv_swizzled_reads"));
+    let (heap, slots) = (
+        engine_fixture("a4_heap_sample"),
+        engine_fixture("fpv_swizzled_reads"),
+    );
     let mut handles = LowerInputs::new();
     handles.two_plane_handles = true;
     let mut ran = 0;
@@ -119,14 +121,14 @@ fn two_plane_handles_convert_only_in_a_function_that_reaches_textures_through_ha
 /// dominators first). `RGB10A8_2P_XR10`'s alpha plane is read in a branch of its own, after the
 /// merge of the planes' branch (`lower::texture::planes::alpha_branched`).
 fn second_plane_loads(words: &[u32]) -> Vec<bool> {
-    const DECORATE: u32 = 71;
+    const DECORATE: u32 = crate::spv::Op::Decorate as u32;
     const DESCRIPTOR_SET: u32 = 34;
-    const ACCESS_CHAIN: u32 = 65;
-    const IN_BOUNDS_ACCESS_CHAIN: u32 = 66;
-    const LOAD: u32 = 61;
-    const FUNCTION: u32 = 54;
-    const LABEL: u32 = 248;
-    const BRANCH_CONDITIONAL: u32 = 250;
+    const ACCESS_CHAIN: u32 = crate::spv::Op::AccessChain as u32;
+    const IN_BOUNDS_ACCESS_CHAIN: u32 = crate::spv::Op::InBoundsAccessChain as u32;
+    const LOAD: u32 = crate::spv::Op::Load as u32;
+    const FUNCTION: u32 = crate::spv::Op::Function as u32;
+    const LABEL: u32 = crate::spv::Op::Label as u32;
+    const BRANCH_CONDITIONAL: u32 = crate::spv::Op::BranchConditional as u32;
     // OpImageSample{Implicit,Explicit}Lod, their Dref forms, OpImageFetch, OpImageGather,
     // OpImageDrefGather and OpImageRead.
     const IMAGE_ACCESSES: [u32; 8] = [87, 88, 89, 90, 95, 96, 97, 98];
@@ -163,7 +165,10 @@ fn second_plane_loads(words: &[u32]) -> Vec<bool> {
 /// committed profile that holds the second-plane array.
 #[test]
 fn an_access_without_implicit_derivatives_reads_the_second_plane_only_in_a_branch() {
-    let (slots, heap) = (fixture("fpv_swizzled_reads"), fixture("a4_heap_sample"));
+    let (slots, heap) = (
+        engine_fixture("fpv_swizzled_reads"),
+        engine_fixture("a4_heap_sample"),
+    );
     let mut at_slot = LowerInputs::new();
     at_slot.two_plane_slots.insert(SLOT);
     let mut handles = LowerInputs::new();

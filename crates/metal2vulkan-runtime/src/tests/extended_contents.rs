@@ -20,9 +20,10 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::counters::Gauge;
+    use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device, PATIENCE};
     use crate::tests::draw::on_device::{
-        descriptor, examples, library, pass, read, run, state, target, Buffers, SIDE,
+        descriptor, examples, library, pass, read, state, target, Buffers, SIDE,
     };
     use crate::tests::extended_range::on_device::{
         filled, texel, Readers, LANES, LANES_TEXEL, SRGB,
@@ -302,7 +303,7 @@ mod on_device {
                         for answer in &encoded.answers {
                             assert!(answer.is_ok(), "{name}: {answer:?}");
                         }
-                        run(name, &encoded.command_buffer);
+                        ran(name, &encoded.command_buffer);
                     });
                 }
             });
@@ -359,7 +360,7 @@ mod on_device {
             step(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
         }
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let texels = read(&color, 16);
         std::array::from_fn(|x| {
             std::array::from_fn(|c| {

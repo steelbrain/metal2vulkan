@@ -8,7 +8,8 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{run, Buffers};
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::Buffers;
     use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, StageSource,
@@ -148,7 +149,7 @@ declare void @air.wg.barrier(i32, i32)
                 }
                 .unwrap_or_else(|error| panic!("{name}: {length} bytes: {error}"));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let word = |g: u32, w: u32| {
                     // SAFETY: `g * n + w` is a word of the buffer, and its work completed.
                     unsafe { contents.as_ptr().add((g * n + w) as usize).read_volatile() }

@@ -11,13 +11,9 @@ use crate::error::Error;
 use crate::library::FunctionConstantValues;
 use crate::lower::select::LowerInputs;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
-use crate::pipeline::testing::{link_and_validate, llvm_assemble_text, profile};
-
-const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
-
-fn p(stem: &str) -> DeviceProfile {
-    profile(stem).expect("profile")
-}
+use crate::pipeline::testing::{
+    link_and_validate, llvm_assemble_text, profile, spirv_insts, DATALAYOUT,
+};
 
 fn assemble(body: &str) -> Vec<u8> {
     let text = format!(
@@ -29,7 +25,7 @@ fn assemble(body: &str) -> Vec<u8> {
 /// The work units and ledger peak of compiling entry `entry` of `bc` for `stem`, with L3 when it
 /// translates.
 fn charged(bc: &[u8], entry: &str, stem: &str) -> Result<(u64, u64), Error> {
-    charged_on(bc, entry, &p(stem), stem)
+    charged_on(bc, entry, &profile(stem).expect("profile"), stem)
 }
 
 /// [`charged`] on profile `prof`, named `stem` in messages.
@@ -101,7 +97,7 @@ fn homes_kernel(arena: u32, typed: u32) -> String {
 /// 32.0 s in a test build where this code took 6.8 s, L3 included (one run each).
 #[test]
 fn many_arena_and_typed_allocas_are_found_without_a_scan() {
-    let mut prof = p("moltenvk-m3");
+    let mut prof = profile("moltenvk-m3").expect("profile");
     prof.edit(|f| f.function_storage = 192 * 1024);
     let work = |n: u32| {
         let bc = assemble(&homes_kernel(n, n));
@@ -226,17 +222,11 @@ fn slots_past_the_storage_limit_move_in_one_pass() {
 /// The `(literal, label)` pairs of every `OpSwitch` in module `words`.
 fn switch_pairs(words: &[u32]) -> Vec<usize> {
     let mut out = Vec::new();
-    let mut at = 5;
-    while let Some(first) = words.get(at) {
-        let count = (first >> 16) as usize;
-        if count == 0 {
-            break;
-        }
+    for inst in spirv_insts(words) {
         // `OpSwitch selector default (literal label)*`, one-word literals for a 32-bit selector.
-        if first & 0xffff == 251 {
-            out.push((count - 3) / 2);
+        if inst[0] & 0xffff == 251 {
+            out.push((inst.len() - 3) / 2);
         }
-        at += count;
     }
     out
 }
@@ -265,7 +255,7 @@ fn switch_kernel(cases: u32) -> String {
 /// The pairs of each `OpSwitch` of `@cases` with `cases` case values on `stem`, after L3.
 fn source_switches(cases: u32, stem: &str) -> Vec<usize> {
     let bc = assemble(&switch_kernel(cases));
-    let prof = p(stem);
+    let prof = profile(stem).expect("profile");
     let mut m = Meter::with_caps(&Budget::default(), WORK_UNITS, LEDGER_BYTES);
     let a = compile_bitcode(
         &bc,

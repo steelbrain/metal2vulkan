@@ -29,7 +29,7 @@ use crate::error::Error;
 use crate::library::FunctionArtifact;
 use crate::lower::select::LowerInputs;
 use crate::pipeline::testing::{
-    compile_with, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
+    compile_with, engine_dir, engine_fixture, link_and_validate, llvm_assemble_text,
 };
 use crate::spirv_binary::{parse_bytes, Operand};
 use crate::spv::{Decoration, Op};
@@ -39,10 +39,6 @@ const PAIRS: [(&str, &str); 2] = [
     ("ubh_sampled", "ubh_typed_sampled"),
     ("ubh_storage", "ubh_typed_storage"),
 ];
-
-fn assembled(stem: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
-}
 
 /// The image instructions of `words` in module order, each with the set-1 bindings its operands
 /// reach through loads, access chains, sampled images and image extractions: what an access
@@ -163,8 +159,8 @@ fn runs() -> Vec<(String, DeviceProfile, LowerInputs)> {
 #[test]
 fn an_untyped_buffer_s_handles_lower_as_its_typed_twin_s() {
     let (untyped, typed) = (
-        assembled("ubh_untyped_buffer_handles"),
-        assembled("ubh_typed_handles"),
+        engine_fixture("ubh_untyped_buffer_handles"),
+        engine_fixture("ubh_typed_handles"),
     );
     let mut compared = 0;
     let mut refused = 0;
@@ -234,9 +230,9 @@ fn an_untyped_buffer_s_handles_lower_as_its_typed_twin_s() {
 ///   `select` or by a helper's two returns: `Lowering(Access)`, `HandleUse`.
 #[test]
 fn a_handle_a_helper_returns_in_an_aggregate_lowers_as_its_load() {
-    let direct = assembled("ubh_untyped_buffer_handles");
-    let metal = assembled("ubh_returned_pack");
-    let typed = assembled("ubh_typed_returned_pack");
+    let direct = engine_fixture("ubh_untyped_buffer_handles");
+    let metal = engine_fixture("ubh_returned_pack");
+    let typed = engine_fixture("ubh_typed_returned_pack");
     let module = std::fs::read_to_string(engine_dir().join("ubh_untyped_buffer_handles.ll"))
         .expect("fixture");
     const PACK: &str = "{ ptr addrspace(1), { ptr addrspace(2) }, float }";
@@ -323,8 +319,8 @@ fn a_handle_a_helper_returns_in_an_aggregate_lowers_as_its_load() {
         ),
     ];
     let mut bitcode = Vec::new();
-    for (name, text, _) in &forms {
-        bitcode.push(llvm_assemble_text(text))
+    for (_, text, _) in &forms {
+        bitcode.push(llvm_assemble_text(text));
     }
     let mut seen = Vec::new();
     let mut want = Vec::new();

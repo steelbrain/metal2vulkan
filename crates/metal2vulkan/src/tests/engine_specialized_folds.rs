@@ -22,14 +22,10 @@ use crate::metal::DataType;
 use crate::metal::PixelFormat;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::descriptor::{ColorAttachmentDescriptor, RenderPipelineDescriptor};
-use crate::pipeline::testing::{description, engine_dir, link_standalone, llvm_assemble};
+use crate::pipeline::testing::{description, engine_fixture, link_standalone};
 use crate::pipeline::{FunctionDescriptor, LoweringInputs, StageSource};
 use crate::vk;
 use crate::Budget;
-
-fn fixture(stem: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
-}
 
 fn device() -> Device {
     let description = description("nvidia-rtx5080-laptop").expect("committed description");
@@ -56,7 +52,7 @@ fn with(constants: &[(u32, FunctionConstantValue)]) -> FunctionConstantValues {
 
 /// The kernel `k` of `fold_static_init_widen` compiled with `constants`: its words, linked alone.
 fn kernel(constants: &[(u32, FunctionConstantValue)]) -> Vec<u32> {
-    let bitcode = fixture("fold_static_init_widen");
+    let bitcode = engine_fixture("fold_static_init_widen");
     let library = Library::from_air(&bitcode).expect("library");
     let mut descriptor = FunctionDescriptor::new(library.function("k").expect("entry"));
     descriptor.constants = with(constants);
@@ -77,7 +73,7 @@ fn fragment(
     (vertex, fragment): (&str, &str),
     constants: &[(u32, FunctionConstantValue)],
 ) -> (usize, Vec<PrecisionNote>) {
-    let bitcode = fixture(stem);
+    let bitcode = engine_fixture(stem);
     let library = Library::from_air(&bitcode).expect("library");
     let function = |name| FunctionDescriptor::new(library.function(name).expect("entry"));
     let mut shaded = function(fragment);
@@ -172,12 +168,8 @@ fn a_static_initializer_widening_a_vector_constant_compiles() {
         ];
         kernel(&constants)
     };
-    let Some(a) = widened([1, 200, 3, 255], 7) else {
-        return;
-    };
-    let Some(b) = widened([1, 200, 3, 254], 7) else {
-        return;
-    };
+    let a = widened([1, 200, 3, 255], 7);
+    let b = widened([1, 200, 3, 254], 7);
     // The widened lanes are the module's constants: another value is other words.
     assert_ne!(a, b);
 }

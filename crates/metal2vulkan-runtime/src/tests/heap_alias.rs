@@ -18,7 +18,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, finished, ran};
     use crate::tests::draw::on_device::{examples, library};
     use crate::tests::labels::Label;
     use crate::{
@@ -440,9 +440,7 @@ pub(crate) mod on_device {
         write(name, &cb, kernels, &c, c_buffer);
         read(name, &cb, kernels, &c, &c_out);
         read(name, &cb, kernels, &b, &b_out);
-        cb.commit().expect("a commit");
-        finished(name, &cb);
-        assert_eq!(cb.error(), None, "{name}");
+        ran(name, &cb);
         // B holds A's texels inverted: `invert_texels` writes 1 - rgb and keeps alpha.
         let inverted: Vec<f32> = (a_in.as_chunks::<4>().0.iter())
             .flat_map(|&[r, g, b, alpha]| [1.0 - r, 1.0 - g, 1.0 - b, alpha])
@@ -913,9 +911,7 @@ pub(crate) mod on_device {
             let a_out = buffers.of(name, device, &vec![f32::NAN; a_in.len()]);
             let cb = queue.command_buffer().expect("a command buffer");
             write(name, &cb, kernels, &a, &a_buffer);
-            cb.commit().expect("a commit");
-            finished(name, &cb);
-            assert_eq!(cb.error(), None, "{name}: A's write");
+            ran(&format!("{name}: A's write"), &cb);
             // B over A's bytes, made after A's write completed: its first command buffer reads A,
             // then writes B.
             let b = place(
@@ -930,9 +926,7 @@ pub(crate) mod on_device {
             let cb = queue.command_buffer().expect("a command buffer");
             read(name, &cb, kernels, &a, &a_out);
             write(name, &cb, kernels, &b, &b_buffer);
-            cb.commit().expect("a commit");
-            finished(name, &cb);
-            assert_eq!(cb.error(), None, "{name}: A's read, then B's write");
+            ran(&format!("{name}: A's read, then B's write"), &cb);
             let what = format!("A read before B ({format:?} {width}x{height}) is first written");
             let lost = wrong(&what, &a, &a_out, &reads(&a, &a_in));
             println!(

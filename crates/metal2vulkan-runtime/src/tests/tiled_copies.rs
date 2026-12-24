@@ -41,9 +41,6 @@
 //!   `RGB9E5Float`, whose levels Metal leaves to the GPU too (zero on the 5300M, neither zero nor
 //!   a mean on the UHD 630), every level past the first is zero at each take, a write into one
 //!   between them included.
-//! - A command buffer that keeps a tiled texture owing no fill, by a blit from it, costs the
-//!   calling thread, with its commit, what one keeping a plain texture does, within a tenth (an
-//!   instruction budget, `crate::tests::budget`), and takes no fill.
 //! - Over a Private buffer, and over a Managed buffer with a device copy, the make is
 //!   `Refusal::TiledTextureNotShared`, naming the buffer's storage mode, as Metal answers nil there
 //!   (over a Managed buffer, on the AMD GPU). With unified memory a Managed buffer is its bytes,
@@ -52,7 +49,8 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, finished, ran};
+    use crate::tests::draw::on_device::{bytes_of, write};
     use crate::tests::labels::Label;
     use crate::tests::layouts::{submit_thread_global_barriers, Recording};
     use crate::texture::TextureObject;
@@ -92,24 +90,6 @@ mod on_device {
         (0..LEN).map(|i| (i % 251) as u8 ^ seed).collect()
     }
 
-    /// The buffer's bytes.
-    fn held(buffer: &Buffer) -> Vec<u8> {
-        let contents = buffer.contents().expect("host bytes");
-        // SAFETY: the buffer's bytes, which no command writes while the test reads them.
-        unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
-    }
-
-    /// Writes `bytes` over the buffer's, with no call.
-    fn write(buffer: &Buffer, bytes: &[u8]) {
-        let contents = buffer.contents().expect("host bytes");
-        // SAFETY: the buffer holds `bytes.len()` bytes, and no command reads them meanwhile.
-        unsafe {
-            contents
-                .as_ptr()
-                .copy_from_nonoverlapping(bytes.as_ptr(), bytes.len())
-        };
-    }
-
     /// The texture's rows as they lie in `bytes`, `pitch` apart from the buffer's start, packed.
     fn rows(bytes: &[u8], pitch: u64) -> Vec<u8> {
         (0..u64::from(HEIGHT))
@@ -126,9 +106,7 @@ mod on_device {
     fn read(name: &str, queue: &CommandQueue, texture: &Texture, scratch: &Texture) -> Vec<u8> {
         let command_buffer = queue.command_buffer().expect("a command buffer");
         blit(&command_buffer, texture, scratch);
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
         let mut texels = vec![0; TEXELS];
         (scratch.image_bytes(&mut texels, ROW, whole(), 0, 0))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -229,7 +207,7 @@ mod on_device {
                 };
                 (texture.replace_region(row, 0, 0, d.as_slice().into(), ROW, 0))
                     .unwrap_or_else(|e| panic!("{name}: {what}: {e}"));
-                if held(&buffer)[..ROW as usize] != d[..] {
+                if bytes_of(&buffer)[..ROW as usize] != d[..] {
                     misses.push(format!("{what}: replace_region: row 0 not in the buffer"));
                 }
                 let mut laid = rows(&a, pitch);
@@ -266,9 +244,7 @@ mod on_device {
     fn run(name: &str, queue: &CommandQueue, record: impl FnOnce(&CommandBuffer)) {
         let command_buffer = queue.command_buffer().expect("a command buffer");
         record(&command_buffer);
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
     }
 
     #[test]
@@ -312,7 +288,7 @@ mod on_device {
             run(name, &queue, |command_buffer| {
                 blit(command_buffer, &written, &texture)
             });
-            if held(&buffer) != filled {
+            if bytes_of(&buffer) != filled {
                 misses.push("the blit's write into the texture reached the buffer, not Metal's");
             }
             if read(name, &queue, &texture, &scratch) != g {
@@ -616,7 +592,7 @@ mod on_device {
             }
             encoder.end_encoding();
         });
-        let bytes = held(out);
+        let bytes = bytes_of(out);
         let mut at = 0;
         (0..levels)
             .map(|level| {
@@ -907,7 +883,7 @@ mod on_device {
                 expect("the use", scratch_holds(&mut texels), first);
                 let again = holds(&read(name, &queue, &texture, &scratch), ROW, &values);
                 expect("a later command buffer", again, later);
-                let buffer_holds = holds(&rows(&held(&buffer), ROW), ROW, &values);
+                let buffer_holds = holds(&rows(&bytes_of(&buffer), ROW), ROW, &values);
                 let kept = match row {
                     "a" | "a'" | "c'" => "B",
                     _ => "C",

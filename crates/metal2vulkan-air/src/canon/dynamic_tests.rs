@@ -7,39 +7,17 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use super::tests::{abi, request, store};
 use super::*;
 use crate::abi::{
-    AbiInt, Access, AirAbi, ArgTypeInfo, BufferArg, CompileOptions, EntryPoint, ModuleLimits,
-    ParamBinding, ParamRole, Slot, Stage,
+    AbiInt, Access, AirAbi, ArgTypeInfo, BufferArg, EntryPoint, ParamBinding, ParamRole, Slot,
+    Stage,
 };
 use crate::bitcode::Decoded;
-use crate::budget::{Budget, Meter};
+use crate::budget::tests::meter;
 use crate::ir::build::{FunctionBuilder, ModuleBuilder};
 use crate::ir::print::print;
 use crate::ir::{Align, BinOp, Const, ConstId, FastMath, Global, Linkage, Visibility};
-
-fn meter() -> Meter {
-    Meter::new(&Budget::default())
-}
-
-fn abi() -> AirAbi {
-    AirAbi {
-        air_version: None,
-        language: None,
-        compile: CompileOptions::default(),
-        limits: ModuleLimits::default(),
-        entries: Vec::new(),
-        function_constants: Vec::new(),
-        static_samplers: Vec::new(),
-        global_bindings: Vec::new(),
-        visible_function_refs: Vec::new(),
-        visible_functions: Vec::new(),
-        core_image_kernels: Vec::new(),
-        linkage_signature: None,
-        structs: Vec::new(),
-        producer: None,
-    }
-}
 
 /// One `i32 (i32 x)` function of a test module: `x * mul`, plus each of `calls` applied to `x`,
 /// plus each variable of `reads` (an `i32` in the constant space).
@@ -211,7 +189,10 @@ fn library(name: &str, defs: &[Def<'_>], vars: &[(&str, u64)]) -> DynamicModule 
     flat_table(&mut m, &names.imports);
     DynamicModule {
         install_name: name.as_bytes().into(),
-        code: Ok(Arc::new(Decoded::of(m.finish().unwrap(), abi()))),
+        code: Ok(Arc::new(Decoded::of(
+            m.finish().unwrap(),
+            abi(Vec::new(), Vec::new()),
+        ))),
     }
 }
 
@@ -255,7 +236,7 @@ fn client_of(
     let k = k.finish();
     flat_table(&mut m, &names.imports);
     let module = m.finish().unwrap();
-    let mut abi = abi();
+    let mut abi = abi(Vec::new(), Vec::new());
     abi.entries = vec![EntryPoint {
         func: k,
         stage: Stage::Kernel {
@@ -288,19 +269,6 @@ fn client_of(
     (module, abi)
 }
 
-fn store(f: &mut FunctionBuilder<'_>, val: Value, ptr: Value) {
-    f.push_void(InstKind::store(val, ptr, Align::from_bytes(4)));
-}
-
-fn request() -> SpecRequest {
-    SpecRequest {
-        call_stack_depth: 1,
-        open_cl_mode: false,
-        entry: "k".into(),
-        constants: BTreeMap::new(),
-    }
-}
-
 /// The kernel calling (and reading) what `kernel` names, specialized against `libraries`.
 fn specialize_with(
     (module, abi): (Module, AirAbi),
@@ -311,7 +279,7 @@ fn specialize_with(
         libraries,
         unloaded,
     };
-    specialize_dynamic(module, &abi, &request(), (&[], &links), &mut meter())
+    specialize_dynamic(module, &abi, &request(&[]), (&[], &links), &mut meter())
 }
 
 fn kernel<'a>(calls: &'a [&'a str], reads: &'a [&'a str]) -> Def<'a> {

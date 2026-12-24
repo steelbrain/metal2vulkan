@@ -141,14 +141,12 @@ fn fill(debug: bool) -> String {
     out
 }
 
-/// `text` assembled.
-fn assemble(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
 #[test]
 fn a_kernel_with_line_tables_and_recorded_sources_compiles_to_the_same_words() {
-    let (debug, plain) = (assemble(&fill(true)), assemble(&fill(false)));
+    let (debug, plain) = (
+        llvm_assemble_text(&fill(true)),
+        llvm_assemble_text(&fill(false)),
+    );
     assert_ne!(debug, plain, "the debug info reaches the bitcode");
     let profiles = committed_profiles().expect("profiles");
     assert!(!profiles.is_empty());
@@ -225,10 +223,10 @@ fn linked_visible_functions_with_line_tables_compile_to_the_same_words() {
         read("linked_visible_functions"),
     );
     let (caller, functions, debug_caller, debug_functions) = (
-        assemble(&caller),
-        assemble(&functions),
-        assemble(&with_line_tables(&caller)),
-        assemble(&with_line_tables(&functions)),
+        llvm_assemble_text(&caller),
+        llvm_assemble_text(&functions),
+        llvm_assemble_text(&with_line_tables(&caller)),
+        llvm_assemble_text(&with_line_tables(&functions)),
     );
     assert_ne!(debug_caller, caller, "the debug info reaches the bitcode");
     let none = FunctionConstantValues::defaults();

@@ -27,19 +27,11 @@ use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::stage_io::{IoRole, StageBuiltin};
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    engine_dir, link_and_validate, llvm_assemble, meter, profile, typed_module_specialized,
+    engine_fixture, link_and_validate, meter, profile, typed_module_specialized,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
 use crate::spirv::ir::TypedModule;
 use crate::spirv::testing::committed_profiles;
-
-fn assemble(stem: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
-}
-
-fn prof(stem: &str) -> DeviceProfile {
-    profile(stem).expect("committed profile")
-}
 
 /// The boolean constants `on` true, every other constant undefined (so its gate is off).
 fn constants(on: &[u32]) -> FunctionConstantValues {
@@ -121,7 +113,7 @@ fn run_kernel(plan: &Plan, m: &TypedModule) -> Vec<u32> {
 /// `threads_per_threadgroup`, 4. On every committed profile.
 #[test]
 fn an_absent_kernel_builtin_reads_zero() {
-    let bc = assemble("fca_kernel_absent_builtin");
+    let bc = engine_fixture("fca_kernel_absent_builtin");
     let entry = "fca_kernel_absent_builtin";
     for (stem, p) in committed_profiles().expect("profiles") {
         for (on, want) in [(false, 0), (true, 4)] {
@@ -157,10 +149,10 @@ fn attributes(a: &FunctionArtifact) -> Vec<u32> {
 /// writes its `tint` varying (zero); gated on, it reads attribute 1 too.
 #[test]
 fn an_absent_vertex_attribute_is_not_declared() {
-    let bc = assemble("fca_vertex_absent_attribute");
+    let bc = engine_fixture("fca_vertex_absent_attribute");
     let entry = "fca_vertex_absent_attribute";
     for stem in ["moltenvk-m3", "runtime-floor"] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         for (on, want) in [(false, vec![0]), (true, vec![0, 1])] {
             let gates: &[u32] = if on { &[0] } else { &[] };
             let a = compile_with(&bc, entry, gates, &p)
@@ -193,7 +185,7 @@ const HAS_BARYCENTRIC: u32 = 3;
 /// geometry, tessellation, or barycentric features those builtins need.
 #[test]
 fn absent_fragment_inputs_declare_nothing() {
-    let bc = assemble("fca_fragment_absent_inputs");
+    let bc = engine_fixture("fca_fragment_absent_inputs");
     let entry = "fca_fragment_absent_inputs";
     for (stem, p) in committed_profiles().expect("profiles") {
         let a = compile_with(&bc, entry, &[], &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
@@ -225,9 +217,9 @@ fn absent_fragment_inputs_declare_nothing() {
 /// pipeline's state.
 #[test]
 fn each_fragment_input_gated_on_is_declared() {
-    let bc = assemble("fca_fragment_absent_inputs");
+    let bc = engine_fixture("fca_fragment_absent_inputs");
     let entry = "fca_fragment_absent_inputs";
-    let p = prof("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let tint = compile_with(&bc, entry, &[HAS_TINT], &p).expect("has_tint");
     let users: Vec<String> = tint
         .interface

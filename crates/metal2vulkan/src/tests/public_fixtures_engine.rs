@@ -23,22 +23,11 @@ use std::path::{Path, PathBuf};
 use crate::device::DeviceProfile;
 use crate::error::{Error, Needs};
 use crate::pipeline::testing::{
-    compile, engine_dir, fixtures_dir, link_and_validate, metal_assemble, meter, try_llvm_assemble,
-    AssembleError,
+    compile, engine_dir, fixtures_dir, link_and_validate, ll_files, metal_assemble, meter,
+    try_llvm_assemble, AssembleError,
 };
 use crate::spirv::testing::{every_committed_profile, first_of_each_compile};
 use crate::tests::engine_workgroup_layout::assert_no_explicit_layout;
-
-/// `.ll` files directly in `dir`, sorted by name.
-fn ll_files(dir: &Path) -> Vec<PathBuf> {
-    let mut paths = std::fs::read_dir(dir)
-        .unwrap_or_else(|e| panic!("read {}: {e}", dir.display()))
-        .map(|entry| entry.expect("read fixture directory entry").path())
-        .filter(|p| p.extension().is_some_and(|x| x == "ll"))
-        .collect::<Vec<_>>();
-    paths.sort();
-    paths
-}
 
 /// Every fixture as (name, path): its file name, after `engine/` for one of that directory.
 pub(super) fn fixtures() -> Vec<(String, PathBuf)> {

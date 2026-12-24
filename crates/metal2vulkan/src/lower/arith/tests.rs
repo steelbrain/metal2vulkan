@@ -21,7 +21,7 @@ use super::nan::NanTest;
 use super::ops::{self, BitcastPlan, CastKind};
 use crate::air::ir::{BinOp as AirBin, FloatPredicate, IntFlags, IntPredicate};
 use crate::device::DeviceProfile;
-use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::testing::{buffer_slot, spirv_insts};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder, QuantizeForm};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{FuncId, GlobalId, TypeId, Value};
@@ -97,14 +97,6 @@ fn words(f: Form) -> usize {
 
 // ---- Kernel ----
 
-fn slot(index: u32) -> ResourceSlot {
-    ResourceSlot {
-        stage: Stage::Kernel,
-        kind: ResourceKind::Buffer,
-        index,
-    }
-}
-
 fn u32_ty(b: &mut ModuleBuilder) -> BResult<TypeId> {
     b.ty(Type::Int {
         width: 32,
@@ -123,7 +115,7 @@ fn buffer(b: &mut ModuleBuilder, index: u32) -> BResult<GlobalId> {
         members: [rta].into(),
         layout: Some(layout),
     })?;
-    b.resource(slot(index), StorageClass::StorageBuffer, block)
+    b.resource(buffer_slot(index), StorageClass::StorageBuffer, block)
 }
 
 fn k32(fb: &mut FunctionBuilder<'_>, v: u32) -> BResult<Value> {
@@ -536,12 +528,12 @@ fn dispatch_module(
     let res = Resources {
         buffers: vec![
             Buffer {
-                slot: Some(slot(0)),
+                slot: Some(buffer_slot(0)),
                 address: None,
                 bytes: vec![0; n * words(out) * 4],
             },
             Buffer {
-                slot: Some(slot(1)),
+                slot: Some(buffer_slot(1)),
                 address: None,
                 bytes: input.iter().flat_map(|w| w.to_le_bytes()).collect(),
             },
@@ -2429,8 +2421,8 @@ fn exact_float_functions_answer_their_instructions() {
 #[test]
 fn functions_with_an_instruction_are_that_instruction() {
     use crate::spv::GlslStd450Op as G;
-    const OP_EXT_INST: u32 = 12;
-    const OP_BITCAST: u32 = 124;
+    const OP_EXT_INST: u32 = crate::spv::Op::ExtInst as u32;
+    const OP_BITCAST: u32 = crate::spv::Op::Bitcast as u32;
     let read = |op: FloatFn, f: Form, lib: Lib| {
         let m = kernel(&vec![f; op.arity()], f, &|fb, a| {
             math::float_fn(fb, op, f, Contraction::Forbidden, a, &lib)
@@ -2438,14 +2430,12 @@ fn functions_with_an_instruction_are_that_instruction() {
         .expect("kernel");
         let words = crate::spirv::serialize::serialize(m).expect("words").words;
         let (mut ext, mut bitcasts) = (Vec::new(), 0);
-        let mut i = 5;
-        while i < words.len() {
-            let (n, code) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
+        for inst in spirv_insts(&words) {
+            let code = inst[0] & 0xFFFF;
             if code == OP_EXT_INST {
-                ext.extend(words.get(i + 4).copied());
+                ext.extend(inst.get(4).copied());
             }
             bitcasts += usize::from(code == OP_BITCAST);
-            i += n.max(1);
         }
         (ext, bitcasts)
     };
@@ -2522,11 +2512,9 @@ fn functions_with_an_instruction_are_that_instruction() {
                         let m = kernel(&vec![f; op.arity()], f, &|_, a| Ok(a[0])).expect("kernel");
                         let words = crate::spirv::serialize::serialize(m).expect("words").words;
                         let mut own = 0;
-                        let mut i = 5;
-                        while i < words.len() {
-                            let (n, code) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
+                        for inst in spirv_insts(&words) {
+                            let code = inst[0] & 0xFFFF;
                             own += usize::from(code == OP_BITCAST);
-                            i += n.max(1);
                         }
                         assert_eq!(bitcasts, own, "{what}: on the bits");
                     }
@@ -2579,18 +2567,16 @@ fn round_adds_its_step_without_contraction() {
                 .expect("kernel");
                 let words = crate::spirv::serialize::serialize(m).expect("words").words;
                 let (mut adds, mut uncontracted) = (Vec::new(), Vec::new());
-                let mut i = 5;
-                while i < words.len() {
-                    let (n, code) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
+                for inst in spirv_insts(&words) {
+                    let code = inst[0] & 0xFFFF;
                     if code == Op::FAdd as u32 {
-                        adds.extend(words.get(i + 2).copied());
+                        adds.extend(inst.get(2).copied());
                     }
                     if code == Op::Decorate as u32
-                        && words.get(i + 2) == Some(&(Decoration::NoContraction as u32))
+                        && inst.get(2) == Some(&(Decoration::NoContraction as u32))
                     {
-                        uncontracted.extend(words.get(i + 1).copied());
+                        uncontracted.extend(inst.get(1).copied());
                     }
-                    i += n.max(1);
                 }
                 assert_eq!(adds.len(), 1, "{what}: OpFAdds {adds:?}");
                 assert!(
@@ -4349,8 +4335,8 @@ fn float_to_bool_convert_is_metals_reading() {
 #[test]
 fn the_minimum_and_maximum_family_takes_the_device_instructions() {
     // SPIR-V `OpExtInst`, `OpIsNan`; GLSL.std.450 `NMin`, `NMax`, `NClamp`.
-    const OP_EXT_INST: u32 = 12;
-    const OP_IS_NAN: u32 = 156;
+    const OP_EXT_INST: u32 = crate::spv::Op::ExtInst as u32;
+    const OP_IS_NAN: u32 = crate::spv::Op::IsNan as u32;
     const DEVICE: [u32; 3] = [79, 80, 81];
     let counts = |op: FloatFn, f: Form| -> (usize, usize) {
         let m = kernel(&vec![f; op.arity()], f, &|fb, a| {
@@ -4359,16 +4345,14 @@ fn the_minimum_and_maximum_family_takes_the_device_instructions() {
         .expect("kernel");
         let words = crate::spirv::serialize::serialize(m).expect("words").words;
         let (mut ext, mut nan) = (0, 0);
-        let mut i = 5;
-        while i < words.len() {
-            let (n, code) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
-            if code == OP_EXT_INST && words.get(i + 4).is_some_and(|g| DEVICE.contains(g)) {
+        for inst in spirv_insts(&words) {
+            let code = inst[0] & 0xFFFF;
+            if code == OP_EXT_INST && inst.get(4).is_some_and(|g| DEVICE.contains(g)) {
                 ext += 1;
             }
             if code == OP_IS_NAN {
                 nan += 1;
             }
-            i += n.max(1);
         }
         (ext, nan)
     };

@@ -1,9 +1,8 @@
 //! L0 tests of the P8a data model and builder: construction-time acceptance and rejection.
 
 use crate::error::{Error, InternalKind};
-use crate::pipeline::sym::{
-    AirUserKey, Axis, PushField, ResourceKind, ResourceSlot, SpecKey, Stage, VaryingKey,
-};
+use crate::pipeline::sym::{AirUserKey, Axis, PushField, ResourceSlot, SpecKey, Stage, VaryingKey};
+use crate::pipeline::testing::buffer_slot;
 use crate::spirv::builder::ModuleBuilder;
 use crate::spirv::error::{
     BuildError, ConstRule, ControlRule, EntryRule, GlobalRule, LayoutViolation, OperandRule,
@@ -88,14 +87,6 @@ impl T {
                 offsets: offsets.into(),
             }),
         })
-    }
-}
-
-fn slot(index: u32) -> ResourceSlot {
-    ResourceSlot {
-        stage: Stage::Kernel,
-        kind: ResourceKind::Buffer,
-        index,
     }
 }
 
@@ -672,24 +663,26 @@ fn resources_need_their_class_shape_and_a_unique_slot() {
     let block = t.laid(LayoutRule::Std430, true, &[f]);
     let laid = t.laid(LayoutRule::Std430, false, &[f]);
     let g =
-        t.b.resource(slot(0), StorageClass::StorageBuffer, block)
+        t.b.resource(buffer_slot(0), StorageClass::StorageBuffer, block)
             .expect("ssbo");
     assert_eq!(
-        t.b.resource(slot(0), StorageClass::StorageBuffer, block),
-        Err(BuildError::Global(GlobalRule::DuplicateResource(slot(0))))
+        t.b.resource(buffer_slot(0), StorageClass::StorageBuffer, block),
+        Err(BuildError::Global(GlobalRule::DuplicateResource(
+            buffer_slot(0)
+        )))
     );
     assert_eq!(
-        t.b.resource(slot(1), StorageClass::StorageBuffer, laid),
+        t.b.resource(buffer_slot(1), StorageClass::StorageBuffer, laid),
         Err(BuildError::Global(GlobalRule::ResourceType))
     );
     assert_eq!(
-        t.b.resource(slot(1), StorageClass::Private, block),
+        t.b.resource(buffer_slot(1), StorageClass::Private, block),
         Err(BuildError::Global(GlobalRule::ResourceClass(
             StorageClass::Private
         )))
     );
     let blocks = t.array(block, 4, None);
-    t.b.resource(slot(2), StorageClass::StorageBuffer, blocks)
+    t.b.resource(buffer_slot(2), StorageClass::StorageBuffer, blocks)
         .expect("descriptor array of blocks");
     let sampler = t.ty(Type::Sampler);
     let samplers = t.ty(Type::RuntimeArray {
@@ -744,7 +737,8 @@ fn only_storage_images_are_volatile_and_never_under_the_vulkan_model() {
         t.b.resource(texture(1), StorageClass::UniformConstant, views);
     let read =
         t.b.resource(texture(2), StorageClass::UniformConstant, sampled);
-    let ssbo = t.b.resource(slot(0), StorageClass::StorageBuffer, block);
+    let ssbo =
+        t.b.resource(buffer_slot(0), StorageClass::StorageBuffer, block);
     let (one, array, read, ssbo) = (
         one.expect("image"),
         array.expect("views"),
@@ -839,10 +833,10 @@ fn coherent_resources_are_the_shared_ones_and_never_under_the_vulkan_model() {
         t.b.resource(texture(2), StorageClass::UniformConstant, sampled)
             .expect("sampled");
     let ssbo =
-        t.b.resource(slot(0), StorageClass::StorageBuffer, block)
+        t.b.resource(buffer_slot(0), StorageClass::StorageBuffer, block)
             .expect("ssbo");
     let ubo =
-        t.b.resource(slot(1), StorageClass::Uniform, uniform_block)
+        t.b.resource(buffer_slot(1), StorageClass::Uniform, uniform_block)
             .expect("ubo");
     let m = finish_compute(t.b).expect("a GLSL450 module with coherent resources");
     let want: BTreeSet<GlobalId> = [one, array, ssbo].into_iter().collect();
@@ -1426,7 +1420,7 @@ fn declaration_order_is_topological() {
     let v4 = t.vec(f, 4);
     let arr = t.array(v4, 2, Some(16));
     let block = t.laid(LayoutRule::Std430, true, &[u, arr]);
-    t.b.resource(slot(0), StorageClass::StorageBuffer, block)
+    t.b.resource(buffer_slot(0), StorageClass::StorageBuffer, block)
         .expect("ssbo");
     let tg =
         t.b.spec(SpecKey::TgLength(0), u, ConstBits(4))

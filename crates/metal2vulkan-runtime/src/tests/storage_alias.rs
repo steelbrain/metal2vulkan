@@ -53,19 +53,19 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::hazard::Access;
-    use crate::tests::command::on_device::{each_device, each_device_with, finished};
-    use crate::tests::draw::on_device::Buffers;
+    use crate::tests::command::on_device::{each_device, each_device_with, ran};
+    use crate::tests::draw::on_device::{fixture, put, texels_of, Buffers};
     use crate::tests::labels::Label;
     use crate::tests::srgb_twin::on_device::{
-        dispatch, draw, fixture, half, render_state, state, unhalf, WIDTH,
+        dispatch, draw, half, render_state, state, unhalf, WIDTH,
     };
     use crate::tests::storage_element::on_device::{place_id, ARGUMENT_KERNELS};
     use crate::tests::texture_buffers::on_device::described;
     use crate::texture::{StorageGap, TextureObject};
     use crate::{
-        ComputePipelineState, Device, DispatchType, Error, Gap, HostBytes, IndexClass, Library,
-        PixelFormat, Region, Resource, ResourceUsage, StorageElementCase, StorageMode, Texture,
-        TextureBacking, TextureDescriptor, TextureType, TextureUsage,
+        ComputePipelineState, Device, DispatchType, Error, Gap, IndexClass, Library, PixelFormat,
+        Resource, ResourceUsage, StorageElementCase, StorageMode, Texture, TextureBacking,
+        TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::device::{DeviceDescription, FormatUsage, VkFeature};
     use metal2vulkan::metal::format::ExtendedRange;
@@ -464,15 +464,8 @@ mod on_device {
     }
 
     /// The texture's bytes, `bytes` a texel.
-    fn bytes_of(name: &str, texture: &Texture, bytes: usize) -> Vec<u8> {
-        let mut out = vec![0; WIDTH as usize * bytes];
-        let region = Region {
-            origin: [0; 3],
-            size: [WIDTH, 1, 1],
-        };
-        let pitch = (WIDTH as usize * bytes) as u64;
-        (texture.get_bytes(&mut out, pitch, pitch, region, 0, 0))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+    fn bytes_of(texture: &Texture, bytes: usize) -> Vec<u8> {
+        let out = texels_of(texture, 0, 0, WIDTH as usize * bytes);
         out
     }
 
@@ -513,7 +506,7 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"))
             };
             let check = |how: &str, texture: &Texture| {
-                let got = bytes_of(name, texture, len);
+                let got = bytes_of(texture, len);
                 for (i, (got, want)) in got.chunks(len).zip(want.chunks(len)).enumerate() {
                     assert!(
                         matches(format, direct, got, want),
@@ -525,7 +518,7 @@ mod on_device {
             };
             let written = make(1, TextureUsage::SHADER_WRITE);
             if !direct && !extends(name, device, &written, alias) {
-                let before = bytes_of(name, &written, len);
+                let before = bytes_of(&written, len);
                 let usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
                 let updated = make(3, usage);
                 for (how, result) in [
@@ -548,7 +541,7 @@ mod on_device {
                     );
                 }
                 assert_eq!(
-                    bytes_of(name, &written, len),
+                    bytes_of(&written, len),
                     before,
                     "{name}: {format:?}: a refused write landed"
                 );
@@ -614,7 +607,7 @@ mod on_device {
             unsafe {
                 std::ptr::copy_nonoverlapping(contents.as_ptr(), reads.as_mut_ptr(), reads.len())
             };
-            let stored = bytes_of(name, &updated, len);
+            let stored = bytes_of(&updated, len);
             // Without `shaderStorageImageReadWithoutFormat` the device answers the read per
             // format, and Intel's Windows driver for the UHD Graphics 630 answers it for
             // `BGRA8Unorm`, whose reads give zero (the runtime README's known gap): no case is of
@@ -808,13 +801,7 @@ mod on_device {
                 let texture = (device.new_texture(&descriptor(format, usage), Some(1)))
                     .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
                 let before: Vec<u8> = (0..WIDTH as usize * len).map(|i| i as u8 ^ 0x5a).collect();
-                let region = Region {
-                    origin: [0; 3],
-                    size: [WIDTH, 1, 1],
-                };
-                let pitch = (WIDTH as usize * len) as u64;
-                (texture.replace_region(region, 0, 0, HostBytes::from(&before[..]), pitch, 0))
-                    .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                put(&texture, 0, 0, &before);
                 place_id(&argument, &texture);
                 let extended = extends(name, device, &texture, alias);
                 let want = match extended {
@@ -837,16 +824,14 @@ mod on_device {
                         encoder.dispatch_threadgroups([1, 1, 1], [2, 1, 1])
                     })();
                     encoder.end_encoding();
-                    command_buffer.commit().expect("a commit");
-                    finished("storage aliases", &command_buffer);
-                    assert_eq!(command_buffer.error(), None);
+                    ran("storage aliases", &command_buffer);
                     answered
                 };
                 (encoded(false)).unwrap_or_else(|error| {
                     panic!("{name}: {format:?}: the undeclared write: {error}")
                 });
                 assert_eq!(
-                    bytes_of(name, &texture, len),
+                    bytes_of(&texture, len),
                     before,
                     "{name}: {format:?}: an undeclared write through the resource ID landed"
                 );

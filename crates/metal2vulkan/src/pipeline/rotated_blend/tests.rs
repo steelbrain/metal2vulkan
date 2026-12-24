@@ -2,13 +2,11 @@
 //! channel by channel, and Vulkan's of the image holding it rotated, under the chosen state and
 //! second output.
 
-use std::path::Path;
-
 use super::*;
-use crate::device::{Device, DeviceDescription};
+use crate::device::Device;
 use crate::error::Needs;
 use crate::metal::PixelFormat;
-use crate::pipeline::testing::profile;
+use crate::pipeline::testing::{description, moltenvk, profile};
 
 /// One texel's four channels.
 type Texel = [f64; 4];
@@ -186,10 +184,6 @@ fn attachment(
     a.destination_alpha_blend_factor = da;
     a.alpha_blend_operation = alpha;
     a
-}
-
-fn moltenvk() -> DeviceProfile {
-    profile("moltenvk-m3").expect("profile")
 }
 
 /// Every pair of Metal's color factors, under alpha factors that read nothing, the source's or
@@ -386,10 +380,7 @@ fn blends_no_factor_gives_are_refused_typed() {
 fn a_second_output_needs_dual_source_blending() {
     use BlendFactor as F;
     use BlendOperation as O;
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
-    let text = std::fs::read_to_string(path).expect("profile");
-    let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
+    let mut desc = description("moltenvk-m3").expect("description");
     assert!(desc.features.remove(&VkFeature::DualSrcBlend));
     let p = Device::from_queries(desc)
         .expect("device")

@@ -1,7 +1,5 @@
 //! Multisample resolves in the pass.
 //!
-//! - A store action that resolves needs a resolve texture (`Refusal::ResolveTexture`), and
-//!   `Unknown` resolves only where the attachment names one; no other action resolves.
 //! - Under a device cfg, on every device of the cfg's kind: a 4-sample `RGBA8Unorm` attachment
 //!   resolves into level 1 and slice 1 of a 2D array, each pixel the average of its samples (a
 //!   pixel half covered within one code of the half's, the device's rounding, which the pass's
@@ -59,10 +57,6 @@
 //! - With transient memory available and the attachment feedback loop hidden, only an uninterrupted
 //!   `MultisampleResolve` of a transient colour discards the source. Check both store operations
 //!   and the resolved pixels, including after a late change of the store action.
-//! - Under a device cfg, on every device of the cfg's kind, as Metal keeps a memoryless
-//!   attachment's contents for its whole render encoder: a 4-sample `RGBA8Unorm` attachment of
-//!   `Memoryless` storage keeps what a draw rendered into it across a rendering its encoder ends
-//!   and begins again (a draw that stores, then a memory barrier), and resolves both draws.
 
 use crate::error::{Error, Refusal};
 use crate::pass::resolving;
@@ -106,12 +100,13 @@ fn a_resolving_action_needs_a_resolve_texture_and_unknown_resolves_where_one_is_
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::floor::DriverBug;
+    use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{
         each_device, each_device_and_without, each_device_in_both_forms,
         each_device_in_both_forms_with, each_device_with, Without,
     };
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, pass, run, state, target, Buffers, SIDE,
+        descriptor, examples, floats, pass, state, target, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::tests::layouts::{global_barriers, Recording};
@@ -225,7 +220,7 @@ pub(crate) mod on_device {
         draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
         draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
     }
 
     /// The pass's encoder's error, where making it fails.
@@ -310,7 +305,7 @@ pub(crate) mod on_device {
                 0,
                 "{name}: a draw past a declaration of a texture made for no shader reads"
             );
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
         });
     }
 
@@ -473,7 +468,7 @@ pub(crate) mod on_device {
             (encoder.set_color_store_action(StoreAction::MultisampleResolve, 0))
                 .unwrap_or_else(|error| panic!("{name}: a late resolve: {error}"));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let cleared = read_at(&late, SIDE, 4, 0, 0);
             assert!(
                 cleared.chunks(4).all(|t| t == [0, 0, 0, 255]),
@@ -650,7 +645,7 @@ pub(crate) mod on_device {
             .unwrap_or_else(|error| panic!("{name}: {option:?}: {error}"));
         }
         blit.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let bytes = |buffer: &Buffer| {
             let contents = buffer.contents().expect("a Shared buffer");
             // SAFETY: the buffer is alive, `length` bytes long, and no GPU work uses it.
@@ -790,7 +785,7 @@ pub(crate) mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             encoder.end_encoding();
         }
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
     }
 
     /// The options of a device that takes the driver-bug row `DriverBug::DrawlessResolve`.
@@ -881,7 +876,7 @@ pub(crate) mod on_device {
                             }
                             encoder.end_encoding();
                         }
-                        run(name, &command_buffer);
+                        ran(name, &command_buffer);
                         let after = device.counters().metrics();
                         after.renderings_not_begun - before.renderings_not_begun
                     };
@@ -1334,7 +1329,7 @@ pub(crate) mod on_device {
                                 .unwrap_or_else(|error| panic!("{name}: {error}"));
                             blit.end_encoding();
                         }
-                        run(name, command_buffer);
+                        ran(name, command_buffer);
                     };
                     let command_buffer = queue.command_buffer().expect("a command buffer");
                     let encoder = (command_buffer.render_command_encoder(&first))
@@ -1456,7 +1451,7 @@ pub(crate) mod on_device {
                             .unwrap_or_else(|error| panic!("{name}: {error}"));
                         blit.end_encoding();
                     }
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                     let after = device.counters().metrics();
                     let copy_bytes = after.resolve_copy_bytes - before.resolve_copy_bytes;
                     let area_bytes = u64::from(reach) * u64::from(reach) * 4;
@@ -1521,7 +1516,7 @@ pub(crate) mod on_device {
                                 .unwrap_or_else(|error| panic!("{name}: {error}"));
                             blit.end_encoding();
                         }
-                        run(name, &command_buffer);
+                        ran(name, &command_buffer);
                         let copies =
                             device.counters().metrics().resolve_copies - before.resolve_copies;
                         assert_eq!(
@@ -1908,7 +1903,7 @@ pub(crate) mod on_device {
                     }
                     enc.end_encoding();
                     let begins = core.render_passes.begins();
-                    run(name, &cmd);
+                    ran(name, &cmd);
                     assert_eq!(begins, [wanted], "{name}: {action:?}, late={late}");
                     assert_eq!(
                         read(&output, 4),
@@ -2010,7 +2005,7 @@ pub(crate) mod on_device {
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
             encoder.end_encoding();
             let begins = device.core().render_passes.begins();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             if deferred {
                 // Both keep the samples: the second loads what the first stored.
                 let want = [

@@ -27,10 +27,10 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::buffer::BufferObject;
-    use crate::tests::command::on_device::{each_device, finished, PATIENCE};
+    use crate::tests::command::on_device::{each_device, finished, ran, PATIENCE};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::draw::on_device::{
-        descriptor, examples, pass, read, run, target, vertices, Buffers, CONSTEXPR, SIDE,
+        descriptor, examples, pass, read, target, vertices, Buffers, CONSTEXPR, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
@@ -353,9 +353,7 @@ pub(crate) mod on_device {
                 }
             }))
             .unwrap_or_else(|error| panic!("{name}: the stand-in's copy: {error}"));
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
         }
     }
 
@@ -682,7 +680,7 @@ pub(crate) mod on_device {
         draw(encoder.set_fragment_texture(Some(view), 0));
         draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         read(&color, 4)
     }
 

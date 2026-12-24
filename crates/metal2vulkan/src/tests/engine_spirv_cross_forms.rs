@@ -24,7 +24,6 @@
 //! (`moltenvk_msl_compile`). No GPU is used.
 
 use std::collections::BTreeSet;
-use std::path::Path;
 
 use crate::device::{Device, DeviceDescription};
 use crate::error::Error;
@@ -36,19 +35,19 @@ use crate::pipeline::{FunctionDescriptor, LoweringInputs, RenderPipelineDescript
 use crate::spirv::testing::check_words_valid;
 use crate::Budget;
 
-const OP_ENTRY_POINT: u32 = 15;
-const OP_TYPE_BOOL: u32 = 20;
-const OP_TYPE_VECTOR: u32 = 23;
-const OP_TYPE_ARRAY: u32 = 28;
-const OP_TYPE_STRUCT: u32 = 30;
-const OP_VARIABLE: u32 = 59;
-const OP_DECORATE: u32 = 71;
-const OP_FUNCTION: u32 = 54;
-const OP_FUNCTION_END: u32 = 56;
+const OP_ENTRY_POINT: u32 = crate::spv::Op::EntryPoint as u32;
+const OP_TYPE_BOOL: u32 = crate::spv::Op::TypeBool as u32;
+const OP_TYPE_VECTOR: u32 = crate::spv::Op::TypeVector as u32;
+const OP_TYPE_ARRAY: u32 = crate::spv::Op::TypeArray as u32;
+const OP_TYPE_STRUCT: u32 = crate::spv::Op::TypeStruct as u32;
+const OP_VARIABLE: u32 = crate::spv::Op::Variable as u32;
+const OP_DECORATE: u32 = crate::spv::Op::Decorate as u32;
+const OP_FUNCTION: u32 = crate::spv::Op::Function as u32;
+const OP_FUNCTION_END: u32 = crate::spv::Op::FunctionEnd as u32;
 const DECORATION_BUILTIN: u32 = 11;
 const BUILTIN_SAMPLE_MASK: u32 = 20;
 const STORAGE_INPUT: u32 = 1;
-const OP_SELECT: u32 = 169;
+const OP_SELECT: u32 = crate::spv::Op::Select as u32;
 
 fn library(name: &str) -> Library {
     Library::from_air(&llvm_assemble(&engine_dir().join(format!("{name}.ll")))).expect("library")
@@ -56,7 +55,7 @@ fn library(name: &str) -> Library {
 
 /// Every committed profile, by stem.
 fn devices() -> Vec<(String, Device)> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../metal2vulkan-validation/profiles");
+    let dir = metal2vulkan_devtools::profiles_dir();
     let mut out: Vec<(String, Device)> = std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
         .map(|e| e.expect("profile directory entry").path())

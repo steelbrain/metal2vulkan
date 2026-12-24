@@ -14,7 +14,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
@@ -80,9 +80,7 @@ mod on_device {
                     .dispatch_threads([n, 1, 1], [n, 1, 1])
                     .unwrap_or_else(|error| panic!("{name} {entry}: the dispatch: {error}"));
                 encoder.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished(name, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name} {entry}");
+                ran(&format!("{name} {entry}"), &command_buffer);
                 let contents = output.contents().expect("a Shared buffer");
                 // The word `float` arithmetic rounded once gives, where the note reaches it.
                 let notes = state.precision_notes();

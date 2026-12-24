@@ -28,11 +28,8 @@ use std::collections::BTreeMap;
 use crate::budget::SPIRV_WORDS;
 use crate::device::{DeviceProfile, SubgroupSizes};
 use crate::pipeline::compile::compile_bitcode_kept;
-use crate::pipeline::testing::{link_and_validate, meter, profile};
-use crate::pipeline::{
-    EntryRef, LoweringInputs, PushField, PushLoc, ResourceKind, ResourceSlot, SlotClass, SlotRef,
-    Stage,
-};
+use crate::pipeline::testing::{buffer_slot, link_and_validate, meter, profile};
+use crate::pipeline::{EntryRef, LoweringInputs, PushField, PushLoc, SlotClass, SlotRef};
 use crate::spirv::interp::{
     run, BarrierRule, Buffer, Config, Order, Outcome, Resources, SubgroupSize,
 };
@@ -141,14 +138,6 @@ impl CpuInterp {
     }
 }
 
-fn slot(index: u32) -> ResourceSlot {
-    ResourceSlot {
-        stage: Stage::Kernel,
-        kind: ResourceKind::Buffer,
-        index,
-    }
-}
-
 impl Execute for CpuInterp {
     fn target(&self) -> Target {
         Target {
@@ -193,7 +182,7 @@ impl Execute for CpuInterp {
         let mut buffers = Vec::new();
         for (index, bytes) in contents.enumerate() {
             buffers.push(Buffer {
-                slot: Some(slot(
+                slot: Some(buffer_slot(
                     u32::try_from(index).map_err(|error| error.to_string())?,
                 )),
                 address: Some(host_address(index)),

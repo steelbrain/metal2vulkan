@@ -29,10 +29,8 @@
 //! The encode's and the blend's words are `lower::arith`'s tests'
 //! (`word_attachments_store_metals_words`, `a_packed_word_attachment_blend_stores_metals_words`).
 
-use std::path::Path;
-
 use crate::budget::Budget;
-use crate::device::{Device, DeviceDescription};
+use crate::device::Device;
 use crate::error::{Error, Feature, Needs, RuntimeInput};
 use crate::library::Library;
 use crate::lower::select::LowerInputs;
@@ -47,7 +45,7 @@ use crate::pipeline::lower_inputs::{ColorForm, HeldColor};
 use crate::pipeline::relocate::relocate;
 use crate::pipeline::stage_io::{IoNumeric, IoRole};
 use crate::pipeline::testing::{
-    compile, compile_with, description, engine_dir, fragment_inputs, llvm_assemble, profile,
+    compile, compile_with, description, device, engine_dir, fragment_inputs, llvm_assemble, profile,
 };
 use crate::spirv::testing::{check_words_valid, spirv_dis};
 use crate::vk;
@@ -212,16 +210,6 @@ fn fragment_outputs_to_word_attachments_write_the_word() {
             }
         }
     }
-}
-
-/// The device of committed profile `stem`.
-fn device(stem: &str) -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc).expect("device")
 }
 
 /// A word attachment written under a mask of some of its channels, or blended, is the device's

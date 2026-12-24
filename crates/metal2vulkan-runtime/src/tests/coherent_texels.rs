@@ -19,12 +19,13 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::draw::on_device::put;
     use crate::tests::labels::Label;
     use crate::{
-        ComputePipelineDescriptor, DispatchType, FunctionDescriptor, HostBytes, IndexClass,
-        Library, MemoryClass, PixelFormat, Region, StageSource, StorageMode, TextureDescriptor,
-        TextureType, TextureUsage,
+        ComputePipelineDescriptor, DispatchType, FunctionDescriptor, IndexClass, Library,
+        MemoryClass, PixelFormat, StageSource, StorageMode, TextureDescriptor, TextureType,
+        TextureUsage,
     };
     use metal2vulkan_devtools::{llvm_assemble, llvm_assemble_text};
 
@@ -112,13 +113,8 @@ declare void @air.store.device_coherent.i32.p1i32(i32, ptr addrspace(1))
             let texels: Vec<u8> = (0..HEIGHT)
                 .flat_map(|y| (0..WIDTH).flat_map(move |x| before(x, y).to_ne_bytes()))
                 .collect();
-            let whole = Region {
-                origin: [0; 3],
-                size: [WIDTH, HEIGHT, 1],
-            };
             let row = u64::from(WIDTH) * 4;
-            (texture.replace_region(whole, 0, 0, HostBytes::from(&texels[..]), row, 0))
-                .unwrap_or_else(|error| panic!("{name}: the texels: {error}"));
+            put(&texture, 0, 0, &texels);
             let len = row * u64::from(HEIGHT);
             let block = (device.take_block(MemoryClass::Shared, len))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -135,9 +131,7 @@ declare void @air.store.device_coherent.i32.p1i32(i32, ptr addrspace(1))
             done(encoder.set_buffer(Some(&out), 0, 0));
             done(encoder.dispatch_threads([WIDTH, HEIGHT, 1], [8, 8, 1]));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let contents = out.contents().expect("a Shared buffer");
             // SAFETY: the buffer holds `len` bytes, which no command writes any more.
             let bytes = unsafe { std::slice::from_raw_parts(contents.as_ptr(), len as usize) };
@@ -199,13 +193,7 @@ declare void @air.store.device_coherent.i32.p1i32(i32, ptr addrspace(1))
                 let texture = (device.new_texture(&d, Some(first)))
                     .unwrap_or_else(|error| panic!("{name}: the texture: {error}"));
                 let zeros = vec![0u8; WRITERS as usize * 4];
-                let whole = Region {
-                    origin: [0; 3],
-                    size: [WRITERS, 1, 1],
-                };
-                let row = u64::from(WRITERS) * 4;
-                (texture.replace_region(whole, 0, 0, HostBytes::from(&zeros[..]), row, 0))
-                    .unwrap_or_else(|error| panic!("{name}: the texels: {error}"));
+                put(&texture, 0, 0, &zeros);
                 let len = 256 + u64::from(WRITERS) * 8;
                 let block = (device.take_block(MemoryClass::Shared, len))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -224,9 +212,7 @@ declare void @air.store.device_coherent.i32.p1i32(i32, ptr addrspace(1))
                 done(encoder.set_buffer(Some(&out), 0, 1));
                 done(encoder.dispatch_threadgroups([2, 1, 1], [WRITERS, 1, 1]));
                 encoder.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished(name, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}");
+                ran(name, &command_buffer);
                 let contents = out.contents().expect("a Shared buffer");
                 // SAFETY: the buffer holds `len - 256` bytes, which no command writes any more.
                 let bytes =

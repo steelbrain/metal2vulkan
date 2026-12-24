@@ -9,13 +9,9 @@
 //! - Every committed profile validates the modules (L3).
 //! - A dynamic layout records its stride, a fixed one none; a step by thread position records
 //!   the region.
-//!
-//! `llvm-as` assembles the fixture; without it the tests skip visibly.
-
-use std::path::Path;
 
 use crate::budget::{Budget, SPIRV_WORDS};
-use crate::device::{Device, DeviceDescription};
+use crate::device::Device;
 use crate::error::{DescriptorError, Error, Feature, LowerFamily, Needs, RuntimeInput};
 use crate::library::{FunctionConstantValues, Library};
 use crate::metal::{AttributeFormat, IndexType, StepFunction};
@@ -25,33 +21,14 @@ use crate::pipeline::descriptor::{
 };
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::sym::PushField;
-use crate::pipeline::testing::{
-    engine_dir, link_and_validate, llvm_assemble, meter, AssembleError,
-};
+use crate::pipeline::testing::{device, engine_dir, link_and_validate, llvm_assemble, meter};
 use crate::pipeline::{
     ComputePipeline, ComputePipelineDescriptor, FunctionDescriptor, StageSource,
 };
 use crate::spirv::testing::committed_profiles;
 
-fn fixture() -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join("kernel_stage_in.ll")) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected kernel_stage_in.ll: {why}"),
-    }
-}
-
-/// Committed profile `stem` as a device.
-fn device(stem: &str) -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc).expect("device")
+fn fixture() -> Vec<u8> {
+    llvm_assemble(&engine_dir().join("kernel_stage_in.ll"))
 }
 
 /// A stage-input descriptor: `attributes` as `(index, format, offset, buffer)`, `layouts` as
@@ -136,10 +113,10 @@ fn pipeline(
 /// A kernel reading a stage input needs the descriptor; one that lacks the attribute or its layout,
 /// or steps every 0th thread, is invalid, and so are a render-stage step and a constant step at a
 /// rate other than 0. An indexed step at a rate past 1 compiles, as Metal's does (an M3 Max read
-/// its element at rates 2 and 3, job 68668).
+/// its element at rates 2 and 3).
 #[test]
 fn descriptor_refusals_are_typed() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let dev = device("moltenvk-m3");
     let fetch = |d: Option<&StageInputDescriptor>| pipeline(&dev, &bc, "stage_in_fetch", d);
     let grid = |x: (StepFunction, u32)| {
@@ -281,7 +258,7 @@ fn descriptor_refusals_are_typed() {
 /// descriptor does.
 #[test]
 fn compiled_kernels_and_keys_follow_the_descriptor() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let dev = device("moltenvk-m3");
     let f = function(&bc, "stage_in_fetch");
     let a = fetch_descriptor(
@@ -396,7 +373,7 @@ fn every_step() -> Vec<StageInputDescriptor> {
 /// L3 on every committed profile: each step's module links and validates wherever it compiles.
 #[test]
 fn every_committed_profile_validates_the_fetch() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let region = descriptor(
         &[(0, AttributeFormat::Float, 0, 1)],
         &[(1, 4, StepFunction::ThreadPositionInGridX, 1)],
@@ -458,7 +435,7 @@ fn every_committed_profile_validates_the_fetch() {
 /// `StageInStride(1)`.
 #[test]
 fn a_fixed_layout_records_no_stride_and_a_dynamic_one_records_its_own() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let mut d = fetch_descriptor(
         (StepFunction::ThreadPositionInGridX, 1),
         (StepFunction::ThreadPositionInGridY, 1),
@@ -489,7 +466,7 @@ fn a_fixed_layout_records_no_stride_and_a_dynamic_one_records_its_own() {
 /// so the kernel places `PushField::StageInRegion`.
 #[test]
 fn a_step_by_thread_position_records_the_region() {
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let dev = device("moltenvk-m3");
     for x in [
         (StepFunction::ThreadPositionInGridX, 2),
@@ -515,12 +492,11 @@ fn a_step_by_thread_position_records_the_region() {
 /// (`narrow::to_bits`), so its module encodes no `half` (no `OpFConvert` to a 16-bit float, no
 /// `PackHalf2x16`) on any committed profile, with the attribute's format `Half2` (both lanes read)
 /// or `Half` (the second lane missing, `0`). An encode there narrows the device's widening of a
-/// NaN field to the device's NaN: the RTX 5080 Laptop read `0x7E01` and `0xFE01` as `0x7FFF`
-/// (job 68835).
+/// NaN field to the device's NaN: the RTX 5080 Laptop read `0x7E01` and `0xFE01` as `0x7FFF`.
 #[test]
 fn a_half_attribute_reinterpreted_unchanged_encodes_no_half() {
     use crate::lower::arith::narrow::quantize_form;
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let (mut compiled, mut encoding) = (Vec::new(), Vec::new());
     for format in [AttributeFormat::Half2, AttributeFormat::Half] {
         let mut d = fetch_descriptor(
@@ -612,7 +588,7 @@ fn half_encodes(words: &[u32]) -> usize {
 #[test]
 fn a_narrow_float_stage_in_attribute_read_as_float_notes_the_device_s_nan() {
     use crate::pipeline::artifact::PrecisionNote;
-    let Some(bc) = fixture() else { return };
+    let bc = fixture();
     let mut checked = Vec::new();
     for (format, noted) in [
         (AttributeFormat::FloatRG11B10, true),

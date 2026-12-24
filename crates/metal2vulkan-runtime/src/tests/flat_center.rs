@@ -12,7 +12,8 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{pass, read, run, state, target, SIDE};
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::{pass, read, state, target, SIDE};
     use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, Error, FunctionDescriptor, Library, PixelFormat, PrimitiveType,
@@ -120,7 +121,7 @@ define <4 x i32> @{name}(float %f, i32 %u) {{
                 draw(encoder.set_render_pipeline_state(&state));
                 draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let bytes = read(&color, 16);
                 let words: Vec<u32> = (bytes.as_chunks::<4>().0.iter())
                     .map(|w| u32::from_le_bytes(*w))

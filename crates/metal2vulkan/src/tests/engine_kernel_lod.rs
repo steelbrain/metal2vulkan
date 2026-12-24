@@ -10,13 +10,12 @@
 //!
 //! The values are checked by the fixture's authored cases on Metal; here the structure.
 
-use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
 use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::FunctionArtifact;
 use crate::pipeline::sym::{PushField, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, compile_kept, engine_dir, link_and_validate, llvm_assemble, profile,
+    compile, compile_kept, engine_dir, link_and_validate, llvm_assemble, moltenvk, profile, uses,
 };
 use crate::spirv::testing::committed_profiles;
 
@@ -37,10 +36,6 @@ const KERNELS: [&str; 11] = [
 
 fn fixture() -> Vec<u8> {
     llvm_assemble(&engine_dir().join("rfs_kernel_lod.ll"))
-}
-
-fn m3() -> DeviceProfile {
-    profile("moltenvk-m3").expect("profile")
 }
 
 /// The profiles the runtime sampler's query is checked on.
@@ -82,13 +77,9 @@ fn has_constant(a: &FunctionArtifact, bits: u32) -> bool {
         .any(|(o, at)| *o == OP_CONSTANT && w[*at] >> 16 == 4 && w[at + 3] == bits)
 }
 
-fn uses(a: &FunctionArtifact, name: &str) -> u32 {
-    a.strategies.entries.get(name).map_or(0, |u| u.uses)
-}
-
-const OP_CONSTANT: u16 = 43;
-const OP_IMAGE_QUERY_LOD: u16 = 105;
-const OP_IMAGE_QUERY_LEVELS: u16 = 106;
+const OP_CONSTANT: u16 = crate::spv::Op::Constant as u16;
+const OP_IMAGE_QUERY_LOD: u16 = crate::spv::Op::ImageQueryLod as u16;
+const OP_IMAGE_QUERY_LEVELS: u16 = crate::spv::Op::ImageQueryLevels as u16;
 
 /// Every kernel compiles and passes L3 on every committed profile, and the vertex function where
 /// the profile lets a vertex function store (it writes its levels to a buffer; elsewhere it is
@@ -139,7 +130,7 @@ fn every_query_compiles_and_a_depth_query_is_refused_on_every_profile() {
 #[test]
 fn a_constexpr_samplers_query_is_its_minimum_level() {
     let bc = fixture();
-    let p = m3();
+    let p = moltenvk();
     for (entry, level) in [
         ("lod_2d_linear_clamp", Some(19.0 / 64.0)),
         ("lod_2d_nearest_clamp", Some(3.0)),

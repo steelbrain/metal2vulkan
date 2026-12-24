@@ -1,8 +1,6 @@
 //! Device tests over the committed profiles (`validation/profiles/`, read-only) and synthetic
 //! descriptions.
 
-use std::path::PathBuf;
-
 use super::description::required_features;
 use super::*;
 use crate::device::requirements::{ApiVersion, FormatUsage, VkExtension, VkFeature};
@@ -20,7 +18,7 @@ mod subgroup;
 
 /// Every committed profile: (file stem, JSON text), sorted by stem.
 pub(super) fn committed_profiles() -> Vec<(String, String)> {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../metal2vulkan-validation/profiles");
+    let dir = metal2vulkan_devtools::profiles_dir();
     let mut out: Vec<(String, String)> = std::fs::read_dir(&dir)
         .expect("validation/profiles is readable")
         .map(|e| e.expect("directory entry").path())

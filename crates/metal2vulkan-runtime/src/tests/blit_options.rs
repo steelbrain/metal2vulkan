@@ -142,23 +142,17 @@ fn a_plane_option_copies_the_aspect_it_names_where_the_format_has_it() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{run, target, Buffers, SIDE};
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::{bytes_of, target, Buffers, SIDE};
     use crate::tests::labels::Label;
     use crate::{
-        BlitOption, Buffer, BufferLayout, LoadAction, PixelFormat, RenderPassDescriptor,
-        StorageMode, StoreAction, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        BufferLayout, LoadAction, PixelFormat, RenderPassDescriptor, StorageMode, StoreAction,
+        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
 
     /// The size of the texture that is no render target.
     const WIDE: u32 = 150;
     const HIGH: u32 = 70;
-
-    /// A Shared buffer's bytes, as the host reads them.
-    fn read(buffer: &Buffer) -> Vec<u8> {
-        let contents = buffer.contents().expect("a Shared buffer");
-        // SAFETY: the buffer is alive, `length` bytes long, and no GPU work uses it.
-        unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
-    }
 
     /// A place at `origin` in level 0 and slice 0.
     fn at(origin: [u32; 3]) -> TexturePlace {
@@ -286,19 +280,23 @@ mod on_device {
                 Stencil,
             ));
             blit.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
 
             let mut stencil = vec![0x5a; side * side];
             for (i, byte) in region.iter().enumerate() {
                 stencil[(1 + i / 3) * side + 2 + i % 3] = *byte;
             }
-            assert_eq!(read(&stencil_out), stencil, "{name}: the stencil plane");
+            assert_eq!(bytes_of(&stencil_out), stencil, "{name}: the stencil plane");
             let depth: Vec<u8> = (0..side * side)
                 .flat_map(|_| 0.25f32.to_le_bytes())
                 .collect();
-            assert_eq!(read(&depth_out), depth, "{name}: the depth plane");
-            assert_eq!(read(&d16_out), d16_bytes, "{name}: Depth16Unorm's depth");
-            assert_eq!(read(&s8_out), s8_bytes, "{name}: Stencil8's stencil");
+            assert_eq!(bytes_of(&depth_out), depth, "{name}: the depth plane");
+            assert_eq!(
+                bytes_of(&d16_out),
+                d16_bytes,
+                "{name}: Depth16Unorm's depth"
+            );
+            assert_eq!(bytes_of(&s8_out), s8_bytes, "{name}: Stencil8's stencil");
             println!(
                 "{name}: the stencil and the depth plane of Depth32Float_Stencil8, the depth of \
                  Depth16Unorm and the stencil of Stencil8 copied through their options"
@@ -378,9 +376,9 @@ mod on_device {
                         }
                     }
                     blit.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                     for (option, written, to, expected) in read_back {
-                        let got = read(&to);
+                        let got = bytes_of(&to);
                         let differ = got.iter().zip(&expected).filter(|(a, b)| a != b).count();
                         assert_eq!(
                             differ,

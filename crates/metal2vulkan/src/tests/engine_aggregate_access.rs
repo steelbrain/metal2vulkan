@@ -7,9 +7,8 @@
 //! same-type cast, passed by value to a function that adds the struct's `float4` to one of them,
 //! and stored whole into the output buffer after that sum. It translates on the tested profiles and
 //! runs on the CPU interpreter, which computes what Metal does. `llvm-as` assembles it.
-use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{compile_kept, llvm_assemble_text, profile};
-use crate::spirv::interp::{run, Buffer, Config, Resources};
+use crate::pipeline::testing::{compile_kept, interp_buffer, llvm_assemble_text, profile};
+use crate::spirv::interp::{run, Config, Resources};
 
 /// `struct P { float4 rect; float4x4 m; }`, `kernel k(constant P &p [[buffer(0)]], device float4
 /// *out [[buffer(1)]])`: `out[0] = row(p.m, 1) + p.rect`, then `p.m`'s rows into `out[1..5]`.
@@ -52,18 +51,6 @@ attributes #0 = { nounwind }
 !9 = !{i32 0, i32 16, i32 0, !"float4", !"rect", i32 16, i32 64, i32 0, !"float4x4", !"m"}
 "#;
 
-fn buffer(index: u32, bytes: Vec<u8>) -> Buffer {
-    Buffer {
-        slot: Some(ResourceSlot {
-            stage: Stage::Kernel,
-            kind: ResourceKind::Buffer,
-            index,
-        }),
-        address: None,
-        bytes,
-    }
-}
-
 fn floats(v: &[f32]) -> Vec<u8> {
     v.iter().flat_map(|x| x.to_le_bytes()).collect()
 }
@@ -85,7 +72,7 @@ fn an_aggregate_buffer_access_moves_every_member() {
         let (_, _, module) =
             compile_kept(&bitcode, "k", &profile).unwrap_or_else(|e| panic!("{stem}: {e}"));
         let res = Resources {
-            buffers: vec![buffer(0, floats(&p)), buffer(1, vec![0; 80])],
+            buffers: vec![interp_buffer(0, floats(&p)), interp_buffer(1, vec![0; 80])],
             push: vec![0; 128],
             spec: Default::default(),
         };

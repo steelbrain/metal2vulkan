@@ -8,21 +8,15 @@
 use crate::device::profile::DeviceProfile;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::testing::{
-    compile, compile_kept, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
+    compile, compile_kept, engine_fixture, link_and_validate, llvm_assemble_text, HEADER,
 };
 use crate::spirv::testing::{committed_profiles, spirv_dis};
-
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
 /// A constexpr sampler: magnify nearest, minify linear, repeat.
 const SAMPLER_WORDS: u64 = 34901797601020050;
 
 fn assemble(body: &str) -> Vec<u8> {
     llvm_assemble_text(&format!("{HEADER}{body}"))
-}
-
-fn fixture(stem: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
 }
 
 /// A fragment function `f` that, four trips, takes a value of its position and its trip number
@@ -128,7 +122,7 @@ fn reading(bc: &[u8], entry: &str, stem: &str, p: &DeviceProfile) -> (&'static s
 /// `DeviceReconvergence`, on every committed profile, as no loop re-enters them.
 #[test]
 fn derivatives_outside_a_re_entered_loop_state_no_mode_and_no_note() {
-    let tangle = fixture("rch_helper_tangle");
+    let tangle = engine_fixture("rch_helper_tangle");
     let one_latch = assemble(&looped(false, false));
     let one_latch_dfdx = assemble(&looped(false, true));
     let cases: [(&[u8], &str); 9] = [
@@ -181,7 +175,7 @@ fn a_derivative_in_a_re_entered_loop_keeps_the_mode_and_the_note() {
 /// reconverges, whatever its samples do.
 #[test]
 fn a_fragment_quad_operation_keeps_the_mode() {
-    let tangle = fixture("rch_helper_tangle");
+    let tangle = engine_fixture("rch_helper_tangle");
     let mut compiled = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         if !p.fields().subgroup.maximal_reconvergence {
@@ -216,7 +210,7 @@ fn a_fragment_simdgroup_operation_keeps_the_mode() {
     ];
     let profiles = committed_profiles().expect("profiles");
     for (fixture_stem, entries) in cases {
-        let bc = fixture(fixture_stem);
+        let bc = engine_fixture(fixture_stem);
         for &entry in entries {
             let mut compiled = 0;
             for (stem, p) in &profiles {

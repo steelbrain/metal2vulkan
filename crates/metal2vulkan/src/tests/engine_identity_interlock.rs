@@ -26,7 +26,7 @@ use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
 };
 use crate::pipeline::sym::PushField;
-use crate::pipeline::testing::{description, engine_dir, llvm_assemble};
+use crate::pipeline::testing::{description, engine_dir, llvm_assemble, spirv_insts};
 use crate::spirv::testing::check_words_valid;
 use crate::vk;
 
@@ -82,17 +82,14 @@ fn fragment(p: &RenderPipeline) -> &StageModule {
 /// Whether `words` interlocks: an interlock execution mode (`PixelInterlockOrderedEXT` 5366 to
 /// `ShadingRateInterlockUnorderedEXT` 5371) or an `OpBeginInvocationInterlockEXT` (5364).
 fn interlocks(words: &[u32]) -> bool {
-    const OP_EXECUTION_MODE: u32 = 16;
+    const OP_EXECUTION_MODE: u32 = crate::spv::Op::ExecutionMode as u32;
     const OP_BEGIN_INTERLOCK: u32 = 5364;
-    let mut at = 5;
-    while at < words.len() {
-        let len = (words[at] >> 16) as usize;
-        let op = words[at] & 0xffff;
-        let mode = words.get(at + 2).copied().unwrap_or(0);
+    for inst in spirv_insts(words) {
+        let op = inst[0] & 0xffff;
+        let mode = inst.get(2).copied().unwrap_or(0);
         if op == OP_BEGIN_INTERLOCK || (op == OP_EXECUTION_MODE && (5366..=5371).contains(&mode)) {
             return true;
         }
-        at += len.max(1);
     }
     false
 }

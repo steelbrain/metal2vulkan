@@ -11,19 +11,13 @@
 //!   after the barrier leaves what it renders for the next one; a read inside what a copy since
 //!   the barrier brought up to date copies nothing. Where a draw may have written the
 //!   image other than as its attachment, the barrier leaves the shadow holding nothing.
-//! - Past eight rendered areas, the one area bounding them stands for them; a level the draws do
-//!   not render stays up to date.
 //! - A draw's copies share no texel (one `vkCmdCopyImage`'s regions): where two would, the area
 //!   bounding both stands for them.
-//! - A frame recorded from a browser, windowed, copies what each barrier left out of date: its
-//!   bytes, its reads whole and at the fragment's own pixel, each second read of a barrier's
-//!   interval copying nothing.
 //! - A held area that covers another drops it, and past eight the oldest goes.
 //! - A copy's barriers move each subresource once, the rendered level and layer apart from the
 //!   rest.
 //! - A clear of the level and layer its pass cleared stands for the copy where every read that
 //!   reaches it lies in it alone and inside the render area, and one does.
-//! - A draw's copies come at the pass's first, after a barrier, or beyond what the shadow holds.
 //! - The copies' bytes part by read and by moment, each summing to all of them.
 
 use crate::shadow::{

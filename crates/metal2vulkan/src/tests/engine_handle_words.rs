@@ -16,11 +16,9 @@ use crate::error::{AccessCause, Cause, Error, Feature, LowerFamily, Unsupported}
 use crate::library::FunctionConstantValues;
 use crate::pipeline::testing::{
     compile, fixtures_dir, link_and_validate, llvm_assemble, llvm_assemble_text, meter, profile,
-    specialized_entry,
+    specialized_entry, uses,
 };
 use crate::spirv::testing::committed_profiles;
-
-use super::engine_handles::uses;
 
 fn fixture() -> Vec<u8> {
     llvm_assemble(&fixtures_dir().join("kernel_handle_word_joins.ll"))
@@ -66,17 +64,12 @@ fn variant(entry: &str, edits: &[(&str, &str)]) -> Vec<u8> {
         assert_eq!(body.matches(from).count(), 1, "{entry}: {from}");
         body = body.replacen(from, to, 1);
     }
-    assemble_text(&format!("{}{body}{}", &text[..start], &text[end..]))
+    llvm_assemble_text(&format!("{}{body}{}", &text[..start], &text[end..]))
 }
 
 /// The fixture's text.
 fn fixture_text() -> String {
     std::fs::read_to_string(fixtures_dir().join("kernel_handle_word_joins.ll")).expect("fixture")
-}
-
-/// `text` assembled.
-fn assemble_text(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
 }
 
 /// The sampler entries over an `array<sampler, 8>` (the fixture's is of one, the most the authored
@@ -105,7 +98,7 @@ fn a_sampler_word_at_a_run_time_index_of_eight_compiles_on_every_profile() {
         assert_eq!(text.matches(from).count(), n, "{from}");
         text = text.replace(from, to);
     }
-    let bc = assemble_text(&text);
+    let bc = llvm_assemble_text(&text);
     let mut failed = Vec::new();
     for (stem, p) in committed_profiles().expect("profiles") {
         for entry in [

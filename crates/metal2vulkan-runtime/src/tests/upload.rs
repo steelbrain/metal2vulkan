@@ -44,10 +44,11 @@ mod on_device {
     use crate::staging::{At, BAND_LEN, REGIONS, REGION_LEN};
     use crate::submit::{HOMES_PRUNE, UPLOAD_BYTES, UPLOAD_ENTRIES};
     use crate::tests::command::on_device::{
-        behind_busy, each_device, each_device_in_both_forms, finished, stocked, within, Busy,
+        behind_busy, each_device, each_device_in_both_forms, finished, ran, stocked, within, Busy,
         Resume, PATIENCE,
     };
     use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::draw::on_device::bytes_of;
     use crate::tests::labels::Label;
     use crate::{
         Buffer, BufferLayout, CommandBuffer, CommandBufferStatus, Device, DeviceOptions, Error,
@@ -58,14 +59,6 @@ mod on_device {
     use std::sync::{Arc, Barrier};
     use std::thread;
     use std::time::{Duration, Instant};
-
-    fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(120);
-        while !done() {
-            assert!(Instant::now() < deadline, "timed out waiting for {what}");
-            thread::sleep(Duration::from_millis(1));
-        }
-    }
 
     /// A Shared RGBA8 texture of `side` texels square.
     fn square(side: u32) -> TextureDescriptor {
@@ -105,7 +98,7 @@ mod on_device {
                 (device.new_texture(&square(256), Some(4096)))
                     .unwrap_or_else(|error| panic!("{name}: {error}")),
             );
-            wait_until("the next Private allocation", || {
+            within("the next Private allocation", || {
                 core.pool.stocked(MemoryClass::Private) && counters.gauges().textures == 0
             });
             drop(clock);
@@ -130,10 +123,10 @@ mod on_device {
                     "{name}: {homes} textures await a move"
                 );
             }
-            wait_until("the released textures freed", || {
+            within("the released textures freed", || {
                 counters.gauges().textures == 0
             });
-            wait_until("their allocations idle", || in_use() == base);
+            within("their allocations idle", || in_use() == base);
             println!(
                 "upload: {name}: after the released textures, {:?}",
                 counters.gauges()
@@ -228,7 +221,7 @@ mod on_device {
             // copy that finds no room makes a further region rather than wait. So no count of
             // submissions is bound; once the thread has taken every flushed upload, the calls
             // left unsent are those since the last flush, which take less than half the region.
-            wait_until(
+            within(
                 &format!("{name}: the flushed uploads of {calls} copies of {call} bytes submitted"),
                 || !core.work.flushing() && submissions() > before,
             );
@@ -255,7 +248,7 @@ mod on_device {
             // those waits. Once the mark reaches the reads' last submission, the ring is empty,
             // and starts again at 0.
             let (last_read, seen) = (core.work.progress(), core.done.completed());
-            wait_until(
+            within(
                 "the completion thread's mark at the reads' last submission",
                 || core.done.completed() >= last_read,
             );
@@ -312,7 +305,7 @@ mod on_device {
                     )
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 drop(texture);
-                wait_until("the released texture freed with no later call", || {
+                within("the released texture freed with no later call", || {
                     counters.gauges().textures == targets.len() as u64
                 });
             }
@@ -327,7 +320,7 @@ mod on_device {
             device
                 .release_block(released)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            wait_until(
+            within(
                 "the released block back in the pool with no later call",
                 || core.pool.holds(released_id),
             );
@@ -361,7 +354,7 @@ mod on_device {
                 .release_block(fills)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             drop(device);
-            wait_until("the teardown", || counters.gauges() == Gauges::default());
+            within("the teardown", || counters.gauges() == Gauges::default());
             println!(
                 "upload: {name}: {calls} copies waited {waited} times, {rounds} released textures; \
                  metrics {:?}",
@@ -425,7 +418,7 @@ mod on_device {
                     // The read's span taken, the first of a region of its own, its copy behind
                     // the busy work; then the rest of the region filled.
                     let spans = index * (fills + 1);
-                    wait_until("the read's span", || {
+                    within("the read's span", || {
                         core.work.staging_spans(core).len() > spans
                     });
                     for _ in 0..fills {
@@ -435,7 +428,7 @@ mod on_device {
                 // Each region's first span a read's, sent: a call that finds no room finds every
                 // region's oldest span held by its read, not an upload to send.
                 let per = fills + 1;
-                wait_until("the reads' copies sent", || {
+                within("the reads' copies sent", || {
                     let spans = core.work.staging_spans(core);
                     spans.len() == REGIONS * per
                         && (spans.iter().step_by(per))
@@ -459,7 +452,7 @@ mod on_device {
                         len,
                     )
                 });
-                wait_until("the write's sleep", || {
+                within("the write's sleep", || {
                     counters.metrics().staging_sleeps > sleeps
                 });
                 thread::sleep(Duration::from_millis(50));
@@ -510,7 +503,7 @@ mod on_device {
                 );
                 drop(busy);
                 drop((fill, device));
-                wait_until("the teardown", || counters.gauges() == Gauges::default());
+                within("the teardown", || counters.gauges() == Gauges::default());
             }
         }
     }
@@ -547,7 +540,7 @@ mod on_device {
                 let mut bytes = vec![0; len as usize];
                 read.get_bytes(&mut bytes, u64::from(side * 4), len, whole(side), 0, 0)
             });
-            wait_until("the read's submission", || {
+            within("the read's submission", || {
                 counters.metrics().submissions > submitted
             });
             assert!(
@@ -558,7 +551,7 @@ mod on_device {
             let _ = reader.join().expect("the reader");
             drop(busy);
             drop(device);
-            wait_until("the teardown", || counters.gauges() == Gauges::default());
+            within("the teardown", || counters.gauges() == Gauges::default());
         }
     }
 
@@ -605,7 +598,7 @@ mod on_device {
             let core = device.core();
             let value = core.work.flush();
             (core.done.wait(core, value)).unwrap_or_else(|error| panic!("{name}: {error}"));
-            wait_until("the completion thread's mark at the wait", || {
+            within("the completion thread's mark at the wait", || {
                 core.done.completed() >= value
             });
             let bytes: Vec<u8> = (0..large * large * 4).map(|i| (i % 251) as u8).collect();
@@ -637,7 +630,7 @@ mod on_device {
             // room, so the read's bands find it in the two regions.
             let value = core.work.flush();
             (core.done.wait(core, value)).unwrap_or_else(|error| panic!("{name}: {error}"));
-            wait_until("the completion thread's mark at the write", || {
+            within("the completion thread's mark at the write", || {
                 core.done.completed() >= value
             });
             let mut read = vec![0; len as usize];
@@ -652,7 +645,7 @@ mod on_device {
             drop(clock);
             drop((texture, big));
             drop(device);
-            wait_until("the teardown", || counters.gauges() == Gauges::default());
+            within("the teardown", || counters.gauges() == Gauges::default());
         }
     }
 
@@ -738,11 +731,11 @@ mod on_device {
                 "{name}: the calls after the first commit go with the next one"
             );
             assert!(
-                read(&first_out) == vec![0xA1; len as usize],
+                bytes_of(&first_out) == vec![0xA1; len as usize],
                 "{name}: the first command buffer reads the bytes from before the later call"
             );
             assert!(
-                read(&next_out) == vec![0xB2; len as usize],
+                bytes_of(&next_out) == vec![0xB2; len as usize],
                 "{name}: the next command buffer reads the bytes of the later call"
             );
             drop((
@@ -816,7 +809,7 @@ mod on_device {
                 "{name}: the calls go with the held command buffer"
             );
             assert!(
-                read(&seen) == vec![0xB2; len as usize],
+                bytes_of(&seen) == vec![0xB2; len as usize],
                 "{name}: the held command buffer reads the call's bytes"
             );
             let copied = queue.command_buffer().expect("a command buffer");
@@ -824,7 +817,7 @@ mod on_device {
             copied.commit().expect("a commit");
             finished(name, &copied);
             assert!(
-                read(&seen) == vec![0x3C; len as usize],
+                bytes_of(&seen) == vec![0x3C; len as usize],
                 "{name}: its own write lands over the call's"
             );
             drop((held, copied, event, queue, made, written, texture, seen));
@@ -1222,7 +1215,7 @@ mod on_device {
                  {carried:?}, the queue's expected run {run:?} ns as the group went; {trace:?}"
             );
             assert!(
-                read(&out) == vec![0xD4; len as usize],
+                bytes_of(&out) == vec![0xD4; len as usize],
                 "{name}: the later copy's bytes are the texture's"
             );
             drop((held, points, queue, texture, out));
@@ -1335,10 +1328,8 @@ mod on_device {
             (blit.copy_from_buffer_to_buffer(&managed, 0, &out, 0, 256))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             blit.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
-            assert_eq!(read(&out), vec![0xA5; 256], "{name}: the bytes named");
+            ran(name, &command_buffer);
+            assert_eq!(bytes_of(&out), vec![0xA5; 256], "{name}: the bytes named");
             let committed = own();
             println!("own command buffers: {name}: copy-in {copies}; {before:?} -> {committed:?}");
             assert_eq!(
@@ -1418,12 +1409,5 @@ mod on_device {
         ))
         .unwrap_or_else(|error| panic!("{name}: {error}"));
         encoder.end_encoding();
-    }
-
-    /// A Shared buffer's bytes, as the host reads them.
-    fn read(buffer: &Buffer) -> Vec<u8> {
-        let contents = buffer.contents().expect("a Shared buffer");
-        // SAFETY: the buffer is alive, `length` bytes long, and no GPU work uses it.
-        unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
     }
 }

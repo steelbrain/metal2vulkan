@@ -15,24 +15,9 @@
 //!   addresses name, and `ab_slot_address` stores each element's Metal address (the slot's
 //!   address, `gpuAddress` plus its bind offset, plus the element's offset) and increments it.
 //!   Nothing else is written.
-//! - A slot pointer stored as a value is its Metal address, an 8-byte store, through another slot
-//!   (`sp_into_slot`, generated), through a pointer loaded from memory (`sp_through_loaded`), and
-//!   into a thread cell whose bytes are read at an offset only the run knows, an open cell
-//!   (`sp_open_cell`): each passes L3 and stores Metal's address on the CPU interpreter.
-//! - Memory reached through a `constant` pointer loaded from memory is loaded through `NonWritable`
-//!   places, whatever else the kernel stores; memory reached through a `device` one is not, and a
-//!   volatile or coherent load of either is not (generated, `CONSTANT_LOADS`).
 //! - Loads of one block at neighbouring offsets of one loaded `constant` pointer, or of one element
 //!   of what it names, are read from one address under one null check, no byte past the last they
 //!   load read (generated, [`POINTER_LOADS`]).
-//! - A null pointer loaded from memory, and its members up to 64 KiB past it, reach no byte near
-//!   address 0: `ab_address` at a `gpuAddress` of 8 reads zeros at the zero range,
-//!   `sp_through_loaded` through a loaded pointer of 0 writes nothing, and `at_through_loaded`'s
-//!   atomic through it runs nothing and answers 0.
-//! - A thread's array of slot pointers read and written at run-time indices
-//!   (`engine/kernel_buffer_pointer_arrays`) is a closed cell, its address carried by value in an
-//!   `array_ref` or the array zero-filled beside those accesses: each element is its slot
-//!   pointer's static form, and each kernel computes Metal's words on the CPU interpreter.
 
 use std::collections::BTreeMap;
 
@@ -44,9 +29,9 @@ use crate::device::profile::DeviceProfile;
 use crate::lower::dispatch::region_bytes;
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, SlotClass, SlotRef, SpecKey, Stage};
+use crate::pipeline::sym::{PushField, SpecKey};
 use crate::pipeline::testing::{
-    compile_kept, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
+    buffer_ref, compile_kept, engine_fixture, link_and_validate, llvm_assemble_text,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::ir::TypedModule;
@@ -62,18 +47,6 @@ const SLOT0: u64 = 0x1_0000_0000;
 const SLOT1: u64 = 0x4_0000_0000;
 const FIRST: u64 = 0x2_0000_0000;
 const SECOND: u64 = 0x3_0000_1000;
-
-fn assemble(name: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{name}.ll")))
-}
-
-fn slot(index: u32) -> SlotRef {
-    SlotRef {
-        stage: Stage::Kernel,
-        class: SlotClass::Buffer,
-        index,
-    }
-}
 
 fn words(values: impl IntoIterator<Item = u32>) -> Vec<u8> {
     values.into_iter().flat_map(u32::to_le_bytes).collect()
@@ -170,7 +143,7 @@ fn config() -> Config {
 /// `a[i] + b[i]` through them, and the plan reads no root table.
 #[test]
 fn an_argument_buffers_pointer_members_are_the_device_addresses_they_hold() {
-    let bc = assemble("ab_pointers");
+    let bc = engine_fixture("ab_pointers");
     let n = THREADS as u32 + 4;
     let a = words((0..n).map(|k| 0x1000 + k));
     let b = words((0..n).map(|k| 0x7000_0000 + 3 * k));
@@ -204,7 +177,7 @@ fn an_argument_buffers_pointer_members_are_the_device_addresses_they_hold() {
 /// start: thread `i` stores the word `i` past it.
 #[test]
 fn a_stored_gpu_address_is_the_device_address_it_holds() {
-    let bc = assemble("ab_pointers");
+    let bc = engine_fixture("ab_pointers");
     let n = THREADS as u32 + 2;
     let words_at = words((0..n).map(|k| 0xA000_0000 | k));
     let held = addresses(&[FIRST + 8]);
@@ -233,7 +206,7 @@ fn a_stored_gpu_address_is_the_device_address_it_holds() {
 /// pointer lands in the element.
 #[test]
 fn a_slot_pointer_converted_to_an_integer_is_its_metal_address() {
-    let bc = assemble("ab_pointers");
+    let bc = engine_fixture("ab_pointers");
     const BIND: u64 = 16;
     let elements: Vec<u32> = (0..THREADS as u32 + 1).map(|k| 0x500 + 7 * k).collect();
     let mut buf = vec![0xEE; BIND as usize];
@@ -254,7 +227,7 @@ fn a_slot_pointer_converted_to_an_integer_is_its_metal_address() {
             "{stem}: a wide parameter"
         );
         assert!(
-            (plan.push.fields.iter()).any(|f| f.field == PushField::SlotBounds(slot(0))),
+            (plan.push.fields.iter()).any(|f| f.field == PushField::SlotBounds(buffer_ref(0))),
             "{stem}: the slot is not checked: {:?}",
             plan.push.fields
         );
@@ -277,7 +250,7 @@ fn a_slot_pointer_converted_to_an_integer_is_its_metal_address() {
 /// compiles with no root table: its handle is read at the loaded address.
 #[test]
 fn a_texture_behind_an_argument_buffers_pointer_member_is_read_at_the_loaded_address() {
-    let bc = assemble("ab_tier2");
+    let bc = engine_fixture("ab_tier2");
     for (stem, p) in identity_profiles() {
         compiled(&bc, ("ab_indexed", false), &stem, &p);
     }
@@ -440,7 +413,7 @@ fn with_zero_mapped(plan: &Plan, mut push: Vec<u8>) -> Vec<u8> {
 /// buffer lies below 64 KiB, so a load, a store or an atomic there traps the interpreter.
 #[test]
 fn a_loaded_null_pointer_and_its_members_read_zeros_and_write_nothing() {
-    let bc = assemble("ab_pointers");
+    let bc = engine_fixture("ab_pointers");
     let stored = llvm_assemble_text(STORED_SLOT_POINTERS);
     let atomic = llvm_assemble_text(ATOMIC_THROUGH_LOADED);
     let zeros = [0u8; 16];
@@ -535,8 +508,8 @@ define void @slots_only(ptr addrspace(1) noundef "air-buffer-no-alias" %src, ptr
 fn floor_compares(words: &[u32]) -> usize {
     use super::engine_identity_contain::insts;
     use crate::lower::access::dynamic::NULL_FLOOR;
-    const CONSTANT: u32 = 43;
-    const UGREATER_THAN_EQUAL: u32 = 174;
+    const CONSTANT: u32 = crate::spv::Op::Constant as u32;
+    const UGREATER_THAN_EQUAL: u32 = crate::spv::Op::UGreaterThanEqual as u32;
     let floor = [NULL_FLOOR as u32, (NULL_FLOOR >> 32) as u32];
     let floors: Vec<u32> = insts(words)
         .filter(|(op, i)| *op == CONSTANT && i.len() == 5 && i[3..] == floor)
@@ -555,7 +528,7 @@ fn floor_compares(words: &[u32]) -> usize {
 /// `ab_address`, which reads through an address it loads, takes the floor's compare.
 #[test]
 fn a_kernel_that_loads_no_pointer_carries_no_null_floor() {
-    let loaded = assemble("ab_pointers");
+    let loaded = engine_fixture("ab_pointers");
     let slots_only = llvm_assemble_text(SLOTS_ONLY);
     let bound = (bound_identity_profiles().into_iter()).filter(|(_, p)| p.binds_kernel_buffers());
     let forms = (identity_profiles()
@@ -675,7 +648,7 @@ fn run_array_kernel(
 /// Metal's words on the CPU interpreter, the other slots unchanged.
 #[test]
 fn an_array_of_slot_pointers_is_a_closed_cell_read_and_written_at_run_time_indices() {
-    let bc = assemble("kernel_buffer_pointer_arrays");
+    let bc = engine_fixture("kernel_buffer_pointer_arrays");
     let n = THREADS as u32;
     let (a, b, c) = (
         (0..n).map(|k| 0x100 + k).collect::<Vec<u32>>(),
@@ -1033,14 +1006,7 @@ const POINTER_LOADS: [PointerLoads<'_>; 13] = [
 #[test]
 fn neighbouring_loads_through_a_loaded_constant_pointer_are_read_from_one_address() {
     for (what, loads, between, (want_loads, want_checks)) in POINTER_LOADS {
-        let bc = match llvm_assemble_text(&pointer_loads_kernel(loads, between)) {
-            Ok(bc) => bc,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(e) => panic!("{what}: {e:?}"),
-        };
+        let bc = llvm_assemble_text(&pointer_loads_kernel(loads, between));
         let shift = if loads.iter().all(|(_, half, _)| *half) {
             2
         } else {

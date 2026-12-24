@@ -28,8 +28,9 @@
 mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, read, run, state, target, Buffers, BLUE,
+        descriptor, examples, floats, read, state, target, Buffers, BLUE,
     };
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
@@ -109,7 +110,7 @@ mod on_device {
             draw(encoder.set_render_pipeline_state(&reading));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = counters.metrics();
             let loop_reads = after.attachment_loop_reads - before.attachment_loop_reads;
             let copies = after.attachment_read_copies - before.attachment_read_copies;

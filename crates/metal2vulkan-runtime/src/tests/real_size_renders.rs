@@ -47,13 +47,6 @@
 //!   `RGBA16Unorm` at 256x128 (the 8-bit pattern's channels times 257), each holding the
 //!   pattern's complement by a blit, then cleared by a pass of one attachment that draws the
 //!   pattern into the same rectangle: copied out and sampled, every texel compared.
-//! - `every_device_samples_a_screen_through_its_view_in_its_own_pass_every_texel`: Private
-//!   targets of rt's own at a screen's 2560x1600, `BGRA8Unorm` and `BGR10A2Unorm`, each holding
-//!   the pattern's complement by a blit, then drawn through its own-format view (identity
-//!   swizzle) by a pass that loads it, draws the pattern into the rectangle and, after a memory
-//!   barrier, samples the view, its own attachment, at each pixel's centre and writes the
-//!   complement of what it read: copied out and sampled through the view, every texel compared,
-//!   with the device's form and the pass's attachment counters.
 //!
 //! The shaders write each unorm channel's `k` of `L` (its largest value) as a float the target
 //! is to store as `k`. Vulkan's conversion of a float to a normalized fixed-point value pins only

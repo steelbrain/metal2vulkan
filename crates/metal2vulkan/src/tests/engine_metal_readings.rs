@@ -16,13 +16,12 @@
 
 use std::collections::BTreeMap;
 
-use crate::device::profile::DeviceProfile;
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, profile,
-    typed_module,
+    compile, engine_dir, le_words, link_and_validate, llvm_assemble, llvm_assemble_text, moltenvk,
+    spirv_insts, typed_module,
 };
 use crate::spirv::interp::{
     run as interp_run, run_with_images, Buffer, Config, Image, Order, Resources,
@@ -31,15 +30,9 @@ use crate::spirv::ir::TypedModule;
 use crate::tests::identity_harness;
 use crate::vk;
 
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
-
 /// Bitcode of the module `body` (after the AIR header).
 fn assemble(body: &str) -> Vec<u8> {
     llvm_assemble_text(&format!("{HEADER}{body}"))
-}
-
-fn m3() -> DeviceProfile {
-    profile("moltenvk-m3").expect("profile")
 }
 
 /// The offset Metal applies for component `x`: its low four bits as a two's-complement value.
@@ -70,24 +63,18 @@ const OFFSETS: [(i32, i32); 16] = [
 /// The instructions of a SPIR-V module: (opcode, words).
 fn insts(words: &[u32]) -> Vec<(u16, &[u32])> {
     let mut out = Vec::new();
-    let mut at = 5;
-    while let Some(w) = words.get(at) {
-        let n = ((w >> 16) as usize).max(1);
-        let Some(inst) = words.get(at..at + n) else {
-            break;
-        };
-        out.push(((w & 0xffff) as u16, inst));
-        at += n;
+    for inst in spirv_insts(words) {
+        out.push(((inst[0] & 0xffff) as u16, inst));
     }
     out
 }
 
-const OP_CONSTANT: u16 = 43;
-const OP_EXT_INST: u16 = 12;
-const OP_IMAGE_SAMPLE_EXPLICIT_LOD: u16 = 88;
-const OP_IMAGE_FETCH: u16 = 95;
-const OP_IMAGE_GATHER: u16 = 96;
-const OP_BIT_FIELD_S_EXTRACT: u16 = 202;
+const OP_CONSTANT: u16 = crate::spv::Op::Constant as u16;
+const OP_EXT_INST: u16 = crate::spv::Op::ExtInst as u16;
+const OP_IMAGE_SAMPLE_EXPLICIT_LOD: u16 = crate::spv::Op::ImageSampleExplicitLod as u16;
+const OP_IMAGE_FETCH: u16 = crate::spv::Op::ImageFetch as u16;
+const OP_IMAGE_GATHER: u16 = crate::spv::Op::ImageGather as u16;
+const OP_BIT_FIELD_S_EXTRACT: u16 = crate::spv::Op::BitFieldSExtract as u16;
 const GLSL_SCLAMP: u32 = 45;
 
 /// The `Offset` operand of every instruction `op` whose image-operand mask is word `mask_at`: the
@@ -129,7 +116,7 @@ fn constant(words: &[u32], id: u32) -> Option<u32> {
 fn dynamic_offsets_are_read_as_their_low_four_bits() {
     let path = engine_dir().join("a2_dynamic_texel_offset.ll");
     let bc = llvm_assemble(&path);
-    let p = m3();
+    let p = moltenvk();
     let a = compile(&bc, "a2_dynamic_texel_offset", &p).expect("compile");
     let (_, words) = link_and_validate(&a, &p).expect("L3");
     let all = insts(&words);
@@ -224,15 +211,6 @@ fn run(m: &TypedModule, res: &Resources, image: &Image, groups: u32) -> Vec<Vec<
     outs.swap_remove(0)
 }
 
-fn words(bytes: &[u8]) -> Vec<u32> {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
-}
-
 /// The words of a nearest, clamp-to-edge, pixel-coordinate constexpr sampler (`coord::pixel`,
 /// `filter::nearest`); with bits 9 and 11 set it is `filter::linear`.
 const PIXEL_NEAREST: u64 = 34_901_797_601_050_697;
@@ -279,7 +257,7 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
 #[test]
 fn a_pixel_fetch_adds_the_offset_metal_applies() {
     let bc = assemble(&offset_kernel());
-    let p = m3();
+    let p = moltenvk();
     let a = compile(&bc, "k", &p).expect("compile");
     link_and_validate(&a, &p).expect("L3");
     assert_eq!(
@@ -309,7 +287,7 @@ fn a_pixel_fetch_adds_the_offset_metal_applies() {
         .flatten()
         .collect();
     let res = resources(&plan, &[offs, vec![0xab; 4 * OFFSETS.len()]]);
-    let out = words(&run(&m, &res, &image, OFFSETS.len() as u32)[1]);
+    let out = le_words(&run(&m, &res, &image, OFFSETS.len() as u32)[1]);
     for (lane, (ox, oy)) in OFFSETS.iter().enumerate() {
         let (x, y) = (32 + applied(*ox), 32 + applied(*oy));
         assert_eq!(
@@ -369,7 +347,7 @@ declare {{ <4 x i16>, i8 }} @air.sample_texture_2d.u.v4i16(ptr addrspace(1), ptr
 /// corner a linear filter would blend with three neighbours.
 #[test]
 fn an_integer_texture_samples_nearest_through_a_linear_sampler() {
-    let p = m3();
+    let p = moltenvk();
     for (name, words) in [
         ("nearest", PIXEL_NEAREST),
         ("linear", PIXEL_NEAREST | LINEAR),
@@ -462,7 +440,7 @@ fn a_multi_level_break_tail_runs_once_per_outer_iteration() {
     const TRIPS: [u32; 2] = [3, 4];
     let path = engine_dir().join("a3_multi_level_break_tail.ll");
     let bc = llvm_assemble(&path);
-    let p = m3();
+    let p = moltenvk();
     let (plan, m) = typed_module(&bc, "a3_multi_level_break_tail", &p).expect("typed module");
     let stop: Vec<u32> = (0..LANES).map(|t| 7 * t % 17).collect();
     let bytes = |w: &[u32]| -> Vec<u8> { w.iter().flat_map(|x| x.to_le_bytes()).collect() };
@@ -475,7 +453,7 @@ fn a_multi_level_break_tail_runs_once_per_outer_iteration() {
     let out = interp_run(&m, &Config::default(), res)
         .unwrap_or_else(|e| panic!("interpreter: {e:?}"))
         .buffers;
-    assert_eq!(words(&out[2]), MULTI_LEVEL_BREAK_METAL);
+    assert_eq!(le_words(&out[2]), MULTI_LEVEL_BREAK_METAL);
 
     // The reading: lanes share a mask exactly when they stop in the same outer iteration.
     let inner = TRIPS[1];

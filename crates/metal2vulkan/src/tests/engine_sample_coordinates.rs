@@ -18,10 +18,8 @@
 use crate::device::requirements::VkProperty;
 use crate::library::FunctionArtifact;
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
+    compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, uses, HEADER,
 };
-
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
 /// Bitcode of the module `body` (after the AIR header).
 fn assemble(body: &str) -> Vec<u8> {
@@ -202,10 +200,6 @@ declare {{ <4 x float>, i8 }} {decl}
 {state_md}{tail}"#,
         arg_mds = arg_mds.join(", "),
     )
-}
-
-fn uses(a: &FunctionArtifact, name: &str) -> u32 {
-    a.strategies.entries.get(name).map_or(0, |u| u.uses)
 }
 
 /// Whether compiled `a` requires the device's sampler (`VkProperty::DeviceSampling`).

@@ -76,11 +76,12 @@
 mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{
-        each_device, each_device_under_the_view, finished, on_each_device, shared_event, within,
-        PATIENCE,
+        each_device, each_device_under_the_view, finished, on_each_device, ran, shared_event,
+        within, PATIENCE,
     };
     use crate::tests::copy_over::on_device::FILL;
     use crate::tests::draw::on_device as draw;
+    use crate::tests::draw::on_device::{bytes_of, fixture, put, texels_of};
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
     use crate::tests::labels::Label;
     use crate::tests::layouts::{coherence_calls, Recording};
@@ -90,15 +91,15 @@ mod on_device {
         Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandBuffer,
         CommandBufferStatus, CommandQueue, ComputeCommandEncoder, ComputePipelineDescriptor,
         ComputePipelineState, CullMode, Device, DispatchType, Error, FunctionDescriptor,
-        FunctionHandle, HeapRange, HostBytes, IndexClass, Library, Limit, LinkedFunction,
-        LoadAction, MemoryClass, Metrics, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
+        FunctionHandle, HeapRange, IndexClass, Library, Limit, LinkedFunction, LoadAction,
+        MemoryClass, Metrics, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
         RenderPipelineDescriptor, Resource, ResourceUsage, SharedEvent, StageSource, StorageMode,
         Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
         VisibleFunctionTableDescriptor,
     };
     use metal2vulkan::bind::function_table_entry_offset;
     use metal2vulkan::pipeline::LinkedFunctions;
-    use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble, llvm_assemble_text};
+    use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble_text};
     use std::sync::atomic::Ordering;
 
     /// From `before` to `after`: the flushes, their bytes, the invalidates, their bytes, the
@@ -218,13 +219,6 @@ mod on_device {
         atom.unwrap_or_else(|| panic!("{name}: the view built the coherence state"))
     }
 
-    /// `command_buffer` committed and complete with no error.
-    fn run(name: &str, command_buffer: &CommandBuffer) {
-        command_buffer.commit().expect("a commit");
-        finished(name, command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
-    }
-
     /// Writes `bytes` over the first bytes of `buffer`, which no command uses meanwhile.
     fn write(buffer: &Buffer, bytes: &[u8]) {
         assert!(bytes.len() as u64 <= buffer.length(), "the bytes fit");
@@ -234,14 +228,6 @@ mod on_device {
         unsafe {
             (contents.as_ptr()).copy_from_nonoverlapping(bytes.as_ptr(), bytes.len());
         }
-    }
-
-    /// The bytes of `buffer`, read once the work that wrote them completed.
-    fn bytes_of(buffer: &Buffer) -> Vec<u8> {
-        let contents = buffer.contents().expect("host bytes");
-        // SAFETY: the buffer is alive and holds its length's bytes, which no command writes
-        // meanwhile.
-        unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
     }
 
     /// `len` bytes, the `i`th `seed + 7 i`.
@@ -261,12 +247,6 @@ mod on_device {
             .collect()
     }
 
-    /// The fixture `fixture`'s library.
-    fn library(fixture: &str) -> Library {
-        Library::from_air(&llvm_assemble(&engine_dir().join(format!("{fixture}.ll"))))
-            .expect("the library")
-    }
-
     /// A command buffer of `queue` with one fill of `range` of `buffer` to `value`, committed and
     /// complete with no error.
     fn fill(
@@ -281,7 +261,7 @@ mod on_device {
         (encoder.fill_buffer(buffer, range, value))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
     }
 
     /// The calls of the zero source's make, then of a fill into a Shared buffer, of one into a
@@ -333,18 +313,11 @@ mod on_device {
         // A texture with no index: only its copies reach it.
         let texture =
             (device.new_texture_for_views(&d)).unwrap_or_else(|error| panic!("{name}: {error}"));
-        let whole = Region {
-            origin: [0; 3],
-            size: [4, 4, 1],
-        };
         let texels: Vec<u8> = (0..64).collect();
         let before = counters.metrics();
-        (texture.replace_region(whole, 0, 0, HostBytes::from(&texels[..]), 16, 0))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        put(&texture, 0, 0, &texels);
         let replaced = counters.metrics();
-        let mut read = vec![0u8; 64];
-        (texture.get_bytes(&mut read, 16, 0, whole, 0, 0))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let read = texels_of(&texture, 0, 0, 64);
         let staged_in = calls(&before, &replaced);
         let staged_out = calls(&replaced, &counters.metrics());
         println!(
@@ -633,7 +606,7 @@ mod on_device {
                 (encoder.copy_from_texture_to_buffer(texture, at, size, &out, layout))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 calls(&before, &counters.metrics())
             };
             let mut indices = 4096..;
@@ -724,7 +697,7 @@ mod on_device {
         (encoder.dispatch_threadgroups([2, 1, 1], [THREADS / 2, 1, 1]))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         calls(&before, &counters.metrics())
     }
 
@@ -737,7 +710,7 @@ mod on_device {
     #[test]
     fn every_device_opened_under_the_view_flushes_a_buffer_declared_with_use_resource() {
         let _recording = Recording::start();
-        let library = library("ab_pointers");
+        let library = fixture("ab_pointers");
         each_device_under_the_view(Label::CoherenceUseResource, |name, _, device, _| {
             let atom = atom(name, &device);
             let state = ab_address(name, &device, &library);
@@ -796,7 +769,7 @@ mod on_device {
     #[test]
     fn every_device_opened_under_the_view_flushes_and_settles_a_shared_heap_named_by_use_heap() {
         let _recording = Recording::start();
-        let library = library("ab_pointers");
+        let library = fixture("ab_pointers");
         each_device_under_the_view(Label::CoherenceUseHeap, |name, _, device, _| {
             let atom = atom(name, &device);
             let state = ab_address(name, &device, &library);
@@ -863,7 +836,7 @@ mod on_device {
                 (encoder.copy_from_buffer_to_buffer(from, 0, to, 0, LEN))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 calls(&before, &counters.metrics())
             };
             let round = |host: &[u8]| {
@@ -906,8 +879,8 @@ mod on_device {
         let _recording = Recording::start();
         const CALLS: u32 = 12;
         let (caller, functions) = (
-            library("visible_table_caller"),
-            library("visible_table_functions"),
+            fixture("visible_table_caller"),
+            fixture("visible_table_functions"),
         );
         let function = |name: &str| functions.function(name).expect(name);
         let linked = LinkedFunctions::new()
@@ -948,7 +921,7 @@ mod on_device {
                 (encoder.dispatch_threads([CALLS, 1, 1], [CALLS, 1, 1]))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 calls(&before, &counters.metrics())
             };
             // The first dispatch takes the first uses; the second, its entries swapped by the
@@ -1147,7 +1120,7 @@ mod on_device {
                 (encoder.copy_from_buffer(source, LAYOUT, size, &texture, to))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 calls(&before, &counters.metrics())
             };
             // The texture's buffer once the region took `host`'s rows: the zeros of its make
@@ -1269,7 +1242,7 @@ mod on_device {
             (encoder.copy_from_buffer_to_buffer(&filled, 0, &written, 0, LEN))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let copied = calls(&before, &counters.metrics());
             let into = atoms(shared.offset + AT, LEN, atom);
 
@@ -1301,7 +1274,7 @@ mod on_device {
             let encoder = (command_buffer.render_command_encoder(&pass))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let cleared = calls(&before, &counters.metrics());
             let over = atoms(block.offset, len, atom);
             println!(
@@ -1407,7 +1380,7 @@ mod on_device {
                     (encoder.dispatch_threads([width, HEIGHT, 1], [16, 1, 1]))
                         .unwrap_or_else(|error| panic!("{name}: {form}: {error}"));
                     encoder.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                     calls(&before, &counters.metrics())
                 };
                 // The first dispatch takes the texture's first use; the second is counted.
@@ -1517,7 +1490,7 @@ mod on_device {
                     ok(encoder.set_fragment_buffer(Some(&runs), 0, 0));
                     ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                     encoder.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                     calls(&before, &counters.metrics())
                 };
                 // The first draw takes the texture's first use; the second is counted.
@@ -1553,7 +1526,7 @@ mod on_device {
     #[test]
     fn every_device_opened_under_the_view_flushes_a_block_declared_read_and_settles_none_of_it() {
         let _recording = Recording::start();
-        let library = library("ab_pointers");
+        let library = fixture("ab_pointers");
         each_device_under_the_view(Label::CoherenceReadBlock, |name, _, device, _| {
             let atom = atom(name, &device);
             let counters = Seen {
@@ -1590,7 +1563,7 @@ mod on_device {
                     command_buffer.writes_unbound(),
                     "{name}: the declared block is written only by the conservative answer"
                 );
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 calls(&before, &counters.metrics())
             };
             // The first dispatch takes the first uses; the second is counted.
@@ -1667,7 +1640,7 @@ mod on_device {
                     placed.is_some(),
                     "{name}: the pass writes the heap's block where the image lies in it"
                 );
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 calls(&before, &counters.metrics())
             };
             // The first pass takes the texture's first use; the second is counted.
@@ -1737,7 +1710,7 @@ mod on_device {
                 command_buffer.wrote_block(destination.id),
                 "{name}: the blit's destination is written"
             );
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert!(
                 command_buffer.wrote_block(source.id)
                     && command_buffer.reads_unbound()
@@ -1774,7 +1747,7 @@ mod on_device {
                 device.has_unified_memory(),
                 "{name}: a Shared heap's render target writes its block where its image lies there"
             );
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
         });
     }
 

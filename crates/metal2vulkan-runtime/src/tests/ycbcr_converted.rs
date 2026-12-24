@@ -44,7 +44,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::counters::OverCause;
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::draw::on_device::{floats, library, state, Buffers};
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
@@ -490,9 +490,7 @@ pub(crate) mod on_device {
             .unwrap_or_else(|error| panic!("{name}: the pass: {error}"));
         draw(&mut encoder);
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
     }
 
     /// Draws `state`'s full-screen fill of `values` (`SIDE` across) through `scissor`, the whole

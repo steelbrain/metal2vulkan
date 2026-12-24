@@ -10,7 +10,7 @@
 
 use crate::budget::Budget;
 use crate::device::requirements::VkExtension;
-use crate::device::{Device, DeviceDescription};
+use crate::device::Device;
 use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::{FunctionArtifact, Library};
 use crate::metal::PixelFormat;
@@ -19,19 +19,16 @@ use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::stage_io::StageBuiltin;
 use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
-    compile, engine_dir, fixtures_dir, link_and_validate, llvm_assemble,
+    compile, description, engine_dir, fixtures_dir, link_and_validate, llvm_assemble,
+    llvm_assemble_text,
 };
 use crate::pipeline::{PrecisionNote, RuntimeDependency};
 use crate::spirv::testing::committed_profiles;
 
-fn assemble(path: &std::path::Path) -> Vec<u8> {
-    llvm_assemble(path)
-}
-
 const ENTRY: &str = "fragment_depth_stencil";
 
 fn stencil_fixture() -> Vec<u8> {
-    assemble(&fixtures_dir().join("fragment_depth_stencil.ll"))
+    llvm_assemble(&fixtures_dir().join("fragment_depth_stencil.ll"))
 }
 
 /// The refusal of a stencil output on a device without stencil export.
@@ -108,10 +105,7 @@ fn the_stencil_output_takes_the_extension_or_draws_by_bits() {
 
 /// The device of committed profile `stem` under `policy`.
 fn device(stem: &str) -> Device {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("../metal2vulkan-validation/profiles/{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
+    let desc = description(stem).expect("description");
     Device::from_queries(desc).expect("device")
 }
 
@@ -132,7 +126,7 @@ fn function(bc: &[u8], name: &str) -> StageSource {
 #[test]
 fn a_render_pipeline_without_stencil_export_draws_the_output_by_bits() {
     let (io, stencil) = (
-        assemble(&engine_dir().join("stage_io.ll")),
+        llvm_assemble(&engine_dir().join("stage_io.ll")),
         stencil_fixture(),
     );
     {
@@ -177,8 +171,8 @@ fn a_render_pipeline_without_stencil_export_draws_the_output_by_bits() {
 #[test]
 fn without_stencil_export_a_function_that_writes_a_color_or_memory_refuses_the_output() {
     let (stx, ms) = (
-        assemble(&engine_dir().join("stx_stencil.ll")),
-        assemble(&engine_dir().join("stx_stencil_ms.ll")),
+        llvm_assemble(&engine_dir().join("stx_stencil.ll")),
+        llvm_assemble(&engine_dir().join("stx_stencil_ms.ll")),
     );
     let mut seen = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
@@ -229,15 +223,7 @@ fn a_seq_cst_fence_beside_a_stencil_output_is_no_write_of_the_functions() {
     let fence = "  tail call void @air.atomic.fence(i32 1, i32 5, i32 2)\n";
     let text = text.replacen(ret, &format!("{fence}{ret}"), 1)
         + "\ndeclare void @air.atomic.fence(i32, i32, i32)\n";
-    let dir = std::env::temp_dir().join(format!("m2v-stencil-fence-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("a scratch directory");
-    let path = dir.join("stx_stencil_fence.ll");
-    std::fs::write(&path, text).expect("the edited fixture");
-    let bc = assemble(&path);
-    std::fs::remove_dir_all(&dir).expect("the scratch directory goes");
-    let Some(bc) = bc else {
-        return;
-    };
+    let bc = llvm_assemble_text(&text);
     let mut seen = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         if p.fields().fragment.stencil_export {

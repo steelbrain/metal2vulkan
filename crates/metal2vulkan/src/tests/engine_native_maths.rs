@@ -18,11 +18,13 @@ use crate::lower::select::{select, LowerInputs};
 use crate::lower::simd::WidestPin;
 use crate::memory::plan::analyze_memory;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text, meter, profile};
+use crate::pipeline::testing::{
+    compile, link_and_validate, llvm_assemble_text, meter, profile, spirv_insts,
+};
 use crate::pipeline::PrecisionNote;
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 
-const OP_FUNCTION: u32 = 54;
+const OP_FUNCTION: u32 = crate::spv::Op::Function as u32;
 
 /// A kernel: its name, the body defining `%r` from `%a`, `%b` and `%c`, and the note its device
 /// form records.
@@ -275,15 +277,12 @@ fn the_nan_and_min_max_are_the_device_s() {
 /// The `GLSL.std.450` instruction numbers and the opcodes of `words`' instructions.
 fn instructions(words: &[u32]) -> (Vec<u32>, Vec<u32>) {
     let (mut ext, mut ops) = (Vec::new(), Vec::new());
-    let mut i = 5;
-    while i < words.len() {
-        let (len, op) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
-        assert!(len > 0 && i + len <= words.len(), "malformed module");
+    for inst in spirv_insts(words) {
+        let op = inst[0] & 0xFFFF;
         if op == crate::spv::Op::ExtInst as u32 {
-            ext.push(words[i + 4]);
+            ext.push(inst[4]);
         }
         ops.push(op);
-        i += len;
     }
     (ext, ops)
 }

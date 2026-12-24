@@ -15,8 +15,6 @@ use crate::pipeline::testing::{
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::testing::committed_profiles;
 
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
-
 /// One built-in a kernel reads: its global variable and its element width (16 or 32).
 #[derive(Clone, Copy)]
 struct Read {
@@ -203,15 +201,10 @@ fn kernel(reads: &[Read], global: bool) -> String {
     )
 }
 
-/// `text` assembled.
-fn assemble(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
 /// The global form and the parameter form of a kernel reading `reads`.
 fn both(reads: &[Read]) -> (Vec<u8>, Vec<u8>) {
-    let g = assemble(&kernel(reads, true));
-    let p = assemble(&kernel(reads, false));
+    let g = llvm_assemble_text(&kernel(reads, true));
+    let p = llvm_assemble_text(&kernel(reads, false));
     (g, p)
 }
 
@@ -371,7 +364,7 @@ fn a_global_builtin_read_at_an_unknown_lane_is_refused() {
          !12 = !{{i32 0, !\"air.buffer\", !\"air.location_index\", i32 0, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"out\"}}\n\
          !17 = !{{i32 2, i32 8, i32 0}}\n!18 = !{{!\"Metal\", i32 4, i32 0, i32 0}}\n"
     );
-    let bc = assemble(&text);
+    let bc = llvm_assemble_text(&text);
     let p = crate::pipeline::testing::profile("moltenvk-m3").expect("profile");
     match compile(&bc, "k", &p) {
         Err(Error::Unsupported(u)) => {

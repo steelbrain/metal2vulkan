@@ -1,21 +1,19 @@
 //! The families once refused are typed and located, and `air.is_uniform` stands for its asserted
 //! `true` only where nothing observes its result.
 //!
-//! Every module is written here, assembled with `llvm-as` (a missing tool skips visibly), and
-//! compiled by the engine for every committed profile. Each family is
-//! `Unsupported{needs: NotImplemented}` with its own feature on every profile until it lands,
-//! located in the input: a call or instruction at its (function, block, instruction), an entry
-//! parameter or the entry's interface at its ABI metadata. A refused call names its callee.
+//! Every module is written here, assembled with `llvm-as`, and compiled by the engine for every
+//! committed profile. Each family is `Unsupported{needs: NotImplemented}` with its own feature on
+//! every profile until it lands, located in the input: a call or instruction at its (function,
+//! block, instruction), an entry parameter or the entry's interface at its ABI metadata. A refused
+//! call names its callee.
 
 use crate::air::error::{CanonError, InputErrorKind};
 use crate::device::profile::DeviceProfile;
 use crate::error::{DiagName, Error, Feature, Location, LowerFamily, Needs, Unsupported};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, profile, AssembleError, Scratch,
+    compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, profile, HEADER,
 };
 use crate::spirv::testing::{committed_profiles, threadgroup_profiles};
-
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
 /// The version metadata every module below ends with.
 const VERSIONS: &str = "!air.version = !{!90}\n!air.language_version = !{!91}\n\
@@ -27,21 +25,9 @@ const OUT: &str = "!{i32 0, !\"air.buffer\", !\"air.location_index\", i32 0, i32
                    i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", \
                    !\"air.arg_name\", !\"out\"}";
 
-/// `text` (after [`HEADER`]) assembled from a scratch file, or `None` when `llvm-as` is missing.
-fn assemble(tag: &str, text: &str) -> Option<Vec<u8>> {
-    let scratch = Scratch::new(&format!("m2v-engine-refused-{tag}"));
-    let dir = scratch.path();
-    let path = dir.join("module.ll");
-    std::fs::write(&path, format!("{HEADER}{text}{VERSIONS}")).expect("write");
-    let bc = llvm_assemble(&path);
-    match bc {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {tag}: {why}"),
-    }
+/// `text` (after [`HEADER`]) assembled.
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(&format!("{HEADER}{text}{VERSIONS}"))
 }
 
 /// A kernel `k(device uint *out [[buffer(0)]], uint tid [[thread_position_in_grid]])` whose body
@@ -111,11 +97,7 @@ fn assert_at_metadata(u: &Unsupported, entry: &str, arg: Option<u32>) {
 #[test]
 fn the_size_of_a_patch_without_a_count_is_refused() {
     const ENTRY: &str = "patch_control_point_open";
-    let bc = match llvm_assemble(&engine_dir().join(format!("{ENTRY}.ll"))) {
-        Ok(bc) => bc,
-        Err(AssembleError::Missing(why)) => return eprintln!("SKIPPED: {why}"),
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {ENTRY}: {why}"),
-    };
+    let bc = llvm_assemble(&engine_dir().join(format!("{ENTRY}.ll")));
     let u = refusal(&bc, ENTRY);
     assert_refused(&u, Feature::UnknownIntrinsic);
     let symbol = Some(DiagName::new("air.get_num_patch_control_points"));
@@ -133,9 +115,7 @@ fn escaped_acceleration_structures_are_ray_tracing() {
          align 4\n  ret void\n",
         "declare float @air.some_future_op(i32)\n",
     );
-    let Some(bc) = assemble("future", &future) else {
-        return;
-    };
+    let bc = assemble(&future);
     let u = refusal(&bc, "k");
     assert_eq!(u.feature, Feature::UnknownIntrinsic, "{u}");
     assert_eq!(u.needs, Needs::NotImplemented, "{u}");
@@ -148,9 +128,7 @@ fn escaped_acceleration_structures_are_ray_tracing() {
                  !4}\n!4 = !{i32 1, !\"air.instance_acceleration_structure\", \
                  !\"air.location_index\", i32 1, i32 1, !\"air.read\", !\"air.arg_type_name\", \
                  !\"acceleration_structure<instancing>\", !\"air.arg_name\", !\"scene\"}\n";
-    let Some(bc) = assemble("accel", &format!("{accel}!3 = {OUT}\n")) else {
-        return;
-    };
+    let bc = assemble(&format!("{accel}!3 = {OUT}\n"));
     // A device that traces rays binds the structure and refuses the escape where it stands; any
     // other refuses the structure's argument, naming what it lacks.
     for (stem, p) in committed_profiles().expect("committed profiles") {
@@ -173,15 +151,9 @@ fn escaped_acceleration_structures_are_ray_tracing() {
 /// which is not decoded yet. Each is refused where it is called, naming it.
 #[test]
 fn undecodable_ray_tracing_names_are_ray_tracing() {
-    for (tag, callee) in [
-        (
-            "intersect-tag",
-            "air.intersect.triangle_data.some_future_tag",
-        ),
-        (
-            "query",
-            "air.next_intersection_query.instancing.triangle_data",
-        ),
+    for callee in [
+        "air.intersect.triangle_data.some_future_tag",
+        "air.next_intersection_query.instancing.triangle_data",
     ] {
         let text = kernel(
             &format!(
@@ -190,9 +162,7 @@ fn undecodable_ray_tracing_names_are_ray_tracing() {
             ),
             &format!("declare i32 @{callee}(i32)\n"),
         );
-        let Some(bc) = assemble(tag, &text) else {
-            return;
-        };
+        let bc = assemble(&text);
         let u = refusal(&bc, "k");
         assert_refused(&u, Feature::RayTracing);
         assert_eq!(u.symbol, Some(DiagName::new(callee)), "{u}");
@@ -207,9 +177,7 @@ fn indirect_calls_are_dynamic_calls() {
         "  %f = load ptr, ptr addrspace(1) %0, align 8\n  call void %f()\n  ret void\n",
         "",
     );
-    let Some(bc) = assemble("indirect", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let u = refusal(&bc, "k");
     assert_refused(&u, Feature::DynamicCall);
     assert_eq!(u.symbol, None, "{u}");
@@ -225,9 +193,7 @@ fn calls_to_undefined_functions_are_linking() {
         &format!("  call void @{callee}(ptr addrspace(1) %0)\n  ret void\n"),
         &format!("declare void @{callee}(ptr addrspace(1))\n"),
     );
-    let Some(bc) = assemble("linking", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let u = refusal(&bc, "k");
     assert_refused(&u, Feature::Linking);
     assert_eq!(u.symbol, Some(DiagName::new(callee)), "{u}");
@@ -252,9 +218,7 @@ fn a_mistyped_call_to_a_defined_function_is_invalid_input() {
 }
 ",
     );
-    let Some(bc) = assemble("mistyped-defined", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     for (stem, p) in committed_profiles().expect("committed profiles") {
         match compile(&bc, "k", &p) {
             Err(Error::InvalidInput(e)) => {
@@ -284,9 +248,7 @@ fn a_mistyped_call_to_an_undefined_function_is_linking() {
         "declare void @ext(ptr addrspace(1), i32)
 ",
     );
-    let Some(bc) = assemble("mistyped-undefined", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let u = refusal(&bc, "k");
     assert_refused(&u, Feature::Linking);
     assert_eq!(u.symbol, Some(DiagName::new("ext")), "{u}");
@@ -302,9 +264,7 @@ fn imageblocks_are_refused() {
          ptr addrspace(1) %0, align 4\n  ret void\n",
         "declare i16 @air.get_imageblock_width()\n",
     );
-    let Some(bc) = assemble("imageblock", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let u = refusal(&bc, "k");
     assert_refused(&u, Feature::Imageblocks);
     assert!(u.to_string().contains("Imageblocks: Missing;"), "{u}");
@@ -333,9 +293,7 @@ fn a_threadgroup_address_made_from_an_integer_is_not_representable() {
         "",
     );
     for (tag, text) in [("tg-int-atomic", atomic), ("tg-int-load", load)] {
-        let Some(bc) = assemble(tag, &text) else {
-            return;
-        };
+        let bc = assemble(&text);
         // On every profile that takes threadgroup memory.
         let u = refusal_on(&bc, "k", threadgroup_profiles().expect("profiles"));
         assert_eq!(u.feature, Feature::DereferenceLoadedPointer, "{tag}: {u}");
@@ -373,9 +331,7 @@ fn a_post_tessellation_call_to_another_declaration_is_linking() {
                 float 0.0, float 1.0>\n";
     let decls = "declare void @v.MTL_CONTROL_POINT_FN()\n";
     let text = format!("{}{patch}{decls}", vertex(&[], ", !9", body, ""));
-    let Some(bc) = assemble("tessellation-call", &text) else {
-        return;
-    };
+    let bc = assemble(&text);
     let u = refusal(&bc, "v");
     assert_refused(&u, Feature::Linking);
     assert_eq!(
@@ -411,9 +367,7 @@ fn an_observed_uniformity_result_is_refused() {
                        %j\nj:\n  %u = phi i1 [ %ua, %a ], [ true, %b ]\n  %s = select i1 %u, i32 \
                        1, i32 2\n";
     for (tag, body) in [("observed", direct), ("observed-phi", through_phi)] {
-        let Some(bc) = assemble(tag, &uniform_kernel(body)) else {
-            return;
-        };
+        let bc = assemble(&uniform_kernel(body));
         let u = refusal(&bc, "uniform_k");
         assert_eq!(
             u.feature,
@@ -439,9 +393,7 @@ fn an_assumed_uniformity_result_is_true() {
                         tail call void @llvm.assume(i1 %w)\n  %s = add i32 %1, 7\n";
     let p = profile("moltenvk-m3").expect("profile");
     for (tag, body, calls) in [("assumed", direct, 1u32), ("assumed-phi", through_phis, 2)] {
-        let Some(bc) = assemble(tag, &uniform_kernel(body)) else {
-            return;
-        };
+        let bc = assemble(&uniform_kernel(body));
         let a = compile(&bc, "uniform_k", &p).unwrap_or_else(|e| panic!("{tag}: {e}"));
         assert_eq!(
             a.strategies

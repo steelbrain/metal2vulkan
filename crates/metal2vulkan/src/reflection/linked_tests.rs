@@ -9,7 +9,7 @@ use crate::air::abi::ParamRole;
 use crate::budget::{Budget, Meter};
 use crate::library::Library;
 use crate::metal::{BlendFactor, ColorWriteMask, PixelFormat};
-use crate::pipeline::testing::{fixtures_dir, llvm_assemble};
+use crate::pipeline::testing::{description, fixtures_dir, llvm_assemble, spirv_insts};
 use crate::pipeline::{
     ColorAttachmentDescriptor, FunctionDescriptor, MeshPipelineDescriptor,
     RenderPipelineDescriptor, StageEntries, StageSource,
@@ -80,13 +80,10 @@ fn a_vertex_function_returns_a_value_where_its_type_is_not_void() {
 /// to buffers (lavapipe's), as the `void` function does.
 #[test]
 fn a_rasterizing_void_vertex_function_is_refused_at_its_link() {
-    use crate::device::{Device, DeviceDescription};
+    use crate::device::Device;
     use crate::error::{DescriptorError, Error};
     let library = library();
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/lavapipe.json");
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let description = DeviceDescription::from_khronos_json(&text, None).expect("profile");
+    let description = description("lavapipe").expect("description");
     let device = Device::from_queries(description).expect("device");
     let refused = Err(Error::InvalidDescriptor(
         DescriptorError::RasterizedVoidVertex,
@@ -325,23 +322,19 @@ fn values_followed_forward_reach_what_is_kept_exactly_where_the_linking_keeps_th
 
 /// The `Location`s of the `Input` variables of SPIR-V module `words` (built-ins carry none).
 fn input_locations(words: &[u32]) -> Vec<u32> {
-    const OP_VARIABLE: u32 = 59;
-    const OP_DECORATE: u32 = 71;
+    const OP_VARIABLE: u32 = crate::spv::Op::Variable as u32;
+    const OP_DECORATE: u32 = crate::spv::Op::Decorate as u32;
     const LOCATION: u32 = 30;
     const INPUT: u32 = 1;
     let mut inputs = Vec::new();
     let mut decorated = Vec::new();
-    let mut at = 5;
-    while let Some(&first) = words.get(at) {
-        let length = (first >> 16) as usize;
-        assert!(length > 0, "an instruction of zero words at {at}");
-        let word = |k: usize| words.get(at + k).copied().unwrap_or(u32::MAX);
-        match first & 0xffff {
+    for inst in spirv_insts(words) {
+        let word = |k: usize| inst.get(k).copied().unwrap_or(u32::MAX);
+        match inst[0] & 0xffff {
             OP_VARIABLE if word(3) == INPUT => inputs.push(word(2)),
             OP_DECORATE if word(2) == LOCATION => decorated.push((word(1), word(3))),
             _ => {}
         }
-        at += length;
     }
     let mut out: Vec<u32> = decorated
         .into_iter()
@@ -362,7 +355,7 @@ fn input_locations(words: &[u32]) -> Vec<u32> {
 /// answer unmeasured.
 #[test]
 fn a_dropped_unwritten_fragment_input_is_absent_from_the_compiled_fragment() {
-    use crate::device::{Device, DeviceDescription};
+    use crate::device::Device;
     let library = library();
     let rgb = ColorWriteMask::RED
         .union(ColorWriteMask::GREEN)
@@ -370,12 +363,7 @@ fn a_dropped_unwritten_fragment_input_is_absent_from_the_compiled_fragment() {
     let devices: Vec<(&str, Device)> = ["moltenvk-m3", "runtime-floor"]
         .into_iter()
         .map(|stem| {
-            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../metal2vulkan-validation/profiles")
-                .join(format!("{stem}.json"));
-            let text = std::fs::read_to_string(&path)
-                .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-            let description = DeviceDescription::from_khronos_json(&text, None).expect(stem);
+            let description = description(stem).expect("description");
             (stem, Device::from_queries(description).expect(stem))
         })
         .collect();
@@ -429,15 +417,11 @@ fn a_dropped_unwritten_fragment_input_is_absent_from_the_compiled_fragment() {
 /// pair; dropped, each compile reads it as zero (no input variable) and links.
 #[test]
 fn tessellated_and_mesh_pipelines_drop_an_unwritten_fragment_input_as_a_vertex_function_s() {
-    use crate::device::{Device, DeviceDescription};
+    use crate::device::Device;
     let library = library();
     // A profile with tessellation and mesh shading.
     let stem = "nvidia-rtx5080-laptop";
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let description = DeviceDescription::from_khronos_json(&text, None).expect(stem);
+    let description = description(stem).expect("description");
     let device = Device::from_queries(description).expect(stem);
     let budget = Budget::standard();
     for attached in [true, false] {
@@ -484,7 +468,7 @@ fn two_keys_of_one_content_specialize_each_stage_once() {
     use crate::cache::VariantKey;
     use crate::device::Device;
     let library = library();
-    let description = crate::pipeline::testing::description("lavapipe").expect("lavapipe");
+    let description = description("lavapipe").expect("lavapipe");
     let device = Device::from_queries(description).expect("lavapipe");
     let budget = Budget::standard();
     let mut descriptor = RenderPipelineDescriptor::new(source(&library, "varying_vertex"));
@@ -507,7 +491,7 @@ fn a_private_sample_mask_s_lowering_reads_the_shared_entry() {
     use crate::cache::VariantKey;
     use crate::device::Device;
     let library = library();
-    let description = crate::pipeline::testing::description("lavapipe").expect("lavapipe");
+    let description = description("lavapipe").expect("lavapipe");
     let device = Device::from_queries(description).expect("lavapipe");
     let mut descriptor = RenderPipelineDescriptor::new(source(&library, "varying_vertex"));
     descriptor.fragment = Some(source(&library, "depth_writing_fragment"));

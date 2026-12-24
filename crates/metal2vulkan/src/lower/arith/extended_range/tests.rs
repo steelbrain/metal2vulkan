@@ -11,7 +11,7 @@ use crate::metal::format::padded_srgb::{R10X6_SRGB_ENCODE_FIRST, RG10X12_SRGB_WR
 use crate::metal::format::ExtendedRange;
 use crate::metal::TextureWriteRoundingMode;
 use crate::pipeline::lower_inputs::ExtendedRangeColor;
-use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::testing::{buffer_slot, spirv_insts};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{GlobalId, TypeId, Value};
@@ -37,14 +37,6 @@ enum Op {
     Output(bool, FloatFmt),
 }
 
-fn slot(index: u32) -> ResourceSlot {
-    ResourceSlot {
-        stage: Stage::Kernel,
-        kind: ResourceKind::Buffer,
-        index,
-    }
-}
-
 fn storage_buffer(b: &mut ModuleBuilder, index: u32, elem: TypeId) -> BResult<GlobalId> {
     let rta = b.ty(Type::RuntimeArray {
         elem,
@@ -55,7 +47,7 @@ fn storage_buffer(b: &mut ModuleBuilder, index: u32, elem: TypeId) -> BResult<Gl
         members: [rta].into(),
         layout: Some(layout),
     })?;
-    b.resource(slot(index), StorageClass::StorageBuffer, block)
+    b.resource(buffer_slot(index), StorageClass::StorageBuffer, block)
 }
 
 /// Word `k` of invocation `i`'s `n` words in `buf`.
@@ -154,12 +146,12 @@ fn run(form: ExtendedRange, op: Op, lanes: &[[u32; 4]]) -> Vec<[u32; 4]> {
     let res = Resources {
         buffers: vec![
             Buffer {
-                slot: Some(slot(0)),
+                slot: Some(buffer_slot(0)),
                 address: None,
                 bytes,
             },
             Buffer {
-                slot: Some(slot(1)),
+                slot: Some(buffer_slot(1)),
                 address: None,
                 bytes: vec![0xAB; lanes.len() * 16],
             },
@@ -365,14 +357,12 @@ fn module_words(m: TypedModule) -> Vec<u32> {
 /// Whether `words` hold a `GLSL.std.450` `Pow` and an initialized `Private` variable (a table).
 fn pow_and_table(words: &[u32]) -> (bool, bool) {
     let (mut pow, mut table) = (false, false);
-    let mut at = 5;
-    while at < words.len() {
-        let (count, op) = ((words[at] >> 16) as usize, words[at] & 0xFFFF);
+    for inst in spirv_insts(words) {
+        let op = inst[0] & 0xFFFF;
         // `OpExtInst` 12 (instruction number 26, `Pow`); `OpVariable` 59 with an initializer in
         // `Private` (6).
-        pow |= op == 12 && words.get(at + 4) == Some(&26);
-        table |= op == 59 && count == 5 && words.get(at + 3) == Some(&6);
-        at += count.max(1);
+        pow |= op == 12 && inst.get(4) == Some(&26);
+        table |= op == 59 && inst.len() == 5 && inst.get(3) == Some(&6);
     }
     (pow, table)
 }

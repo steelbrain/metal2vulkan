@@ -26,8 +26,8 @@ use crate::lower::simd::WidestPin;
 use crate::memory::plan::analyze_memory;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, compile_kept, device_nan_bits, link_and_validate, llvm_assemble_text, meter, profile,
-    typed_module,
+    compile, compile_kept, description, device_nan_bits, link_and_validate, llvm_assemble_text,
+    meter, profile, typed_module,
 };
 use crate::pipeline::PrecisionNote;
 use crate::spirv::builder::QuantizeForm;
@@ -81,12 +81,7 @@ fn module_of(kernels: &[(&str, &str)]) -> String {
 
 /// The module's bitcode.
 fn bitcode() -> Vec<u8> {
-    assemble(&module())
-}
-
-/// `text` assembled by `llvm-as` (in a directory of its own named after `stem`).
-fn assemble(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
+    llvm_assemble_text(&module())
 }
 
 /// `entry` on `p` on the interpreter (whose conversion and quantize round to nearest even) with
@@ -381,7 +376,7 @@ fn decodes(m: &TypedModule) -> (usize, usize) {
 /// `half`s' values on the interpreter (whose widening is exact).
 #[test]
 fn a_half_decode_is_the_devices_widening_inside_loops_and_out() {
-    let bc = assemble(&decode_module());
+    let bc = llvm_assemble_text(&decode_module());
     // Word 0: 1.5 (0x3E00) and -2.5 (0xC100); the loop sums both; word 3 takes 1.5.
     // Words 4 and 5: 2.0 (0x4000), 1.0 (0x3C00), 0.5 (0x3800) and 0.25 (0x3400); their sum goes
     // to word 6.
@@ -532,7 +527,7 @@ fn barred(m: &TypedModule) -> (usize, usize) {
 fn a_native_conversion_converts_the_value_itself() {
     use crate::device::Device;
     let bc = bitcode();
-    let mut lavapipe = crate::pipeline::testing::description("lavapipe").expect("profile");
+    let mut lavapipe = description("lavapipe").expect("profile");
     lavapipe.float_controls.f16.rounding_rte = false;
     let lavapipe = Device::from_queries(lavapipe)
         .expect("device")
@@ -884,14 +879,14 @@ fn nvidia_computes_half_on_16_bit_floats_under_the_float_controls() {
     use crate::device::requirements::{FloatControl, FloatWidth};
     use crate::device::{Device, DeviceDescription};
     use crate::spv::ExecutionMode as M;
-    let bc = assemble(&module_of(&NATIVE));
+    let bc = llvm_assemble_text(&module_of(&NATIVE));
     let of = |desc: DeviceDescription| {
         Device::from_queries(desc)
             .expect("device")
             .profile()
             .clone()
     };
-    let laptop = crate::pipeline::testing::description("nvidia-rtx5080-laptop").expect("profile");
+    let laptop = description("nvidia-rtx5080-laptop").expect("profile");
     let nvidia = [
         (
             "nvidia-rtx50-linux",
@@ -990,8 +985,8 @@ fn nvidia_computes_half_on_16_bit_floats_under_the_float_controls() {
 fn half_computes_in_16_bits_whichever_float_controls_the_device_declares() {
     use crate::device::{Device, DeviceDescription};
     use crate::spv::ExecutionMode as M;
-    let bc = assemble(&module_of(&NATIVE));
-    let described = |stem: &str| crate::pipeline::testing::description(stem).expect("profile");
+    let bc = llvm_assemble_text(&module_of(&NATIVE));
+    let described = |stem: &str| description(stem).expect("profile");
     let with = |stem: &str, edit: fn(&mut DeviceDescription)| {
         let mut desc = described(stem);
         edit(&mut desc);
@@ -1121,14 +1116,14 @@ fn half_without_denorm_preserve_computes_in_16_bits_under_the_other_two_controls
     use crate::device::requirements::{FloatControl, FloatWidth};
     use crate::device::{Device, DeviceDescription};
     use crate::spv::ExecutionMode as M;
-    let bc = assemble(&module_of(&NATIVE));
+    let bc = llvm_assemble_text(&module_of(&NATIVE));
     let of = |desc: DeviceDescription| {
         Device::from_queries(desc)
             .expect("device")
             .profile()
             .clone()
     };
-    let described = |stem: &str| crate::pipeline::testing::description(stem).expect("profile");
+    let described = |stem: &str| description(stem).expect("profile");
     let mut laptop = described("nvidia-rtx5080-laptop");
     laptop.float_controls.f16.denorm_preserve = false;
     let mut radv = described("amd-780m-radv");
@@ -1267,7 +1262,7 @@ fn half_load_module() -> String {
 #[test]
 fn a_half_read_from_memory_is_the_devices_widening_on_every_profile() {
     use crate::spv::ExecutionMode as M;
-    let bc = assemble(&half_load_module());
+    let bc = llvm_assemble_text(&half_load_module());
     let mut forms = std::collections::BTreeMap::new();
     for (stem, p) in &committed_profiles().expect("profiles") {
         let form = quantize_form(p);
@@ -1426,7 +1421,7 @@ fn f16_arithmetic(words: &[u32]) -> Vec<(crate::spv::Op, bool)> {
 #[test]
 fn half_arithmetic_on_the_device_takes_the_airs_contraction() {
     use crate::spv::{ExecutionMode as M, Op};
-    let bc = assemble(&module_of(&CONTRACTION));
+    let bc = llvm_assemble_text(&module_of(&CONTRACTION));
     let (mut seen, mut fast_without) = (0, 0);
     for (stem, p) in &committed_profiles().expect("profiles") {
         if !half_in_16_bits(p) {
@@ -1500,7 +1495,7 @@ fn a_half_division_in_float_scales_no_operand() {
         "half_quotient",
         "  %ha = fptrunc float %a to half\n  %hb = fptrunc float %b to half\n  %hq = fdiv half %ha, %hb\n  %r = fpext half %hq to float\n",
     )];
-    let bc = assemble(&module_of(&DIVISION));
+    let bc = llvm_assemble_text(&module_of(&DIVISION));
     let mut seen = 0;
     for (stem, p) in &committed_profiles().expect("profiles") {
         if p.fields().leaf.float16 {

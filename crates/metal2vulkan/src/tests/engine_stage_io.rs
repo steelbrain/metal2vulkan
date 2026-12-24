@@ -29,7 +29,7 @@ use crate::pipeline::stage_io::{
 use crate::pipeline::sym::{Symbol, VaryingKey};
 use crate::pipeline::testing::{
     compile, engine_dir, llvm_assemble, llvm_assemble_text, meter, profile, profile_without,
-    zero_relocations,
+    spirv_insts, zero_relocations,
 };
 use crate::spirv::testing::check_words_valid;
 
@@ -39,22 +39,13 @@ fn fixture() -> Vec<u8> {
     llvm_assemble(&engine_dir().join("stage_io.ll"))
 }
 
-fn prof(stem: &str) -> crate::device::DeviceProfile {
-    profile(stem).expect("committed profile")
-}
-
 /// Whether `words` hold an `OpDecorate <id> Invariant` (opcode 71, decoration 18).
 fn decorates_invariant(words: &[u32]) -> bool {
-    let mut i = 5;
-    while let Some(&w) = words.get(i) {
-        let (len, op) = ((w >> 16) as usize, w & 0xFFFF);
-        if op == 71 && len == 3 && words.get(i + 2) == Some(&18) {
+    for inst in spirv_insts(words) {
+        let op = inst[0] & 0xFFFF;
+        if op == 71 && inst.len() == 3 && inst.get(2) == Some(&18) {
             return true;
         }
-        if len == 0 {
-            return false;
-        }
-        i += len;
     }
     false
 }
@@ -78,7 +69,7 @@ fn validate(a: &FunctionArtifact, t: &LinkTable, p: &crate::device::DeviceProfil
 fn stage_entries_compile_and_validate_alone() {
     let bc = fixture();
     for stem in PROFILES {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         for entry in [
             "stage_io_vertex",
             "stage_io_vertex_position",
@@ -96,7 +87,7 @@ fn stage_entries_compile_and_validate_alone() {
 #[test]
 fn the_interface_contract_describes_every_key() {
     let bc = fixture();
-    let p = prof("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let v = compile(&bc, "stage_io_vertex", &p).expect("vertex");
     let io = &v.interface.io;
     let attrs: Vec<(u32, IoNumeric, u8, u8)> = io
@@ -232,7 +223,7 @@ fn the_interface_contract_describes_every_key() {
 #[test]
 fn locations_are_relocation_only() {
     let bc = fixture();
-    let p = prof("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let v = compile(&bc, "stage_io_vertex", &p).expect("vertex");
     let t = alone(&v, &p);
     let mut shifted = t.clone();
@@ -252,7 +243,7 @@ fn locations_are_relocation_only() {
 fn feature_dependent_entries_name_their_capability() {
     use crate::device::requirements::VkFeature as F;
     let bc = fixture();
-    let floor = prof("runtime-floor");
+    let floor = profile("runtime-floor").expect("profile");
     let needs = |entry: &str, feature: Feature, without: F| {
         let p = profile_without("runtime-floor", &[without]).expect("below the runtime's floor");
         match compile(&bc, entry, &p) {
@@ -308,7 +299,7 @@ fn feature_dependent_entries_name_their_capability() {
         Feature::DualSourceBlending,
         F::DualSrcBlend,
     );
-    let m = prof("moltenvk-m3");
+    let m = profile("moltenvk-m3").expect("profile");
     for entry in [
         "stage_io_vertex_clip",
         "stage_io_vertex_layer",
@@ -344,7 +335,7 @@ fn feature_dependent_entries_name_their_capability() {
 #[test]
 fn the_vertex_fetch_projection_selects_fixed_function_or_pulled() {
     let bc = fixture();
-    let p = prof("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let mut desc = VertexDescriptor::new();
     desc.layouts
         .insert(0, VertexBufferLayoutDescriptor::new(Some(16)));
@@ -540,7 +531,7 @@ pub(super) fn point_size_stores(words: &[u32]) -> Vec<Option<bool>> {
 fn a_point_size_past_metals_largest_point_is_stored_as_it() {
     let bc = fixture();
     for stem in PROFILES {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let a = compile(&bc, "stage_io_vertex", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         let words = validate(&a, &alone(&a, &p), &p);
         assert_eq!(
@@ -564,17 +555,10 @@ fn a_point_size_past_metals_largest_point_is_stored_as_it() {
 #[test]
 fn a_computed_point_size_declares_the_point_class() {
     use crate::pipeline::sym::SpecKey;
-    let Some(bc) = fixture() else { return };
-    let sized = match llvm_assemble(&engine_dir().join("primitive_sizes_and_positions.ll")) {
-        Ok(b) => b,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as: {why}"),
-    };
+    let bc = fixture();
+    let sized = llvm_assemble(&engine_dir().join("primitive_sizes_and_positions.ll"));
     for stem in PROFILES {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         for (bc, entry, declared) in [
             (&sized, "psp_point", true),
             (&bc, "stage_io_vertex", false),
@@ -607,7 +591,7 @@ fn a_device_below_metals_largest_point_announces_its_point_size() {
         ("nvidia-rtx5080-laptop", false),
         ("amd-780m-radv", false),
     ] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let a = compile(&bc, "stage_io_vertex", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         assert_eq!(a.precision.contains(&note), below, "{stem}");
         let bare = compile(&bc, "stage_io_vertex_position", &p)
@@ -628,7 +612,7 @@ fn a_device_below_metals_largest_point_announces_its_point_size() {
 fn a_vertex_function_without_outputs_writes_the_default_point_size() {
     let bc = llvm_assemble(&engine_dir().join("ob3_index_buffer.ll"));
     for stem in ["runtime-floor", "moltenvk-m3"] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let a = compile(&bc, "ob3_index_buffer", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         assert!(a.interface.io.outputs.is_empty(), "{stem}: a void function");
         assert_eq!(
@@ -656,7 +640,7 @@ fn a_gated_off_attribute_in_use_reads_zero() {
     use crate::library::FunctionConstantValue;
     use crate::metal::DataType;
     let bc = llvm_assemble(&engine_dir().join("stage_io_gated.ll"));
-    let p = prof("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let run = |on: bool| {
         compile_bitcode(
             &bc,
@@ -884,7 +868,7 @@ fn a_bfloat_color_output_is_not_metal() {
 fn a_half_color_output_records_its_precision() {
     use crate::lower::select::LowerInputs;
     use crate::pipeline::artifact::PrecisionNote;
-    use crate::pipeline::testing::compile_with;
+    use crate::pipeline::testing::{compile_with, profile};
     let bc = fixture();
     let fast = PrecisionNote::HalfOutputFastMathBlend;
     let safe = PrecisionNote::HalfOutputPrecision;
@@ -896,7 +880,7 @@ fn a_half_color_output_records_its_precision() {
     };
     // Profiles with sample-rate shading, which the function's sample input needs.
     for stem in ["moltenvk-m3", "amd-780m-radv", "lavapipe"] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let half = compile(&bc, "stage_io_fragment_point", &p).expect("half");
         assert!(!half.precision.contains(&fast), "{stem}");
         assert!(!half.precision.contains(&safe), "{stem}");
@@ -977,10 +961,10 @@ fn output_widths(words: &[u32]) -> Vec<u32> {
 fn a_half_color_output_is_declared_32_bit_on_every_device() {
     use crate::device::requirements::VkFeature;
     use crate::lower::select::LowerInputs;
-    use crate::pipeline::testing::compile_with;
+    use crate::pipeline::testing::{compile_with, profile};
     let bc = fixture();
     for stem in ["moltenvk-m3", "amd-780m-radv", "lavapipe"] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let half = compile(&bc, "stage_io_fragment_point", &p).expect("half");
         let words = validate(&half, &alone(&half, &p), &p);
         assert_eq!(output_widths(&words), [32], "{stem}");
@@ -1052,7 +1036,7 @@ fn a_half_output_without_fast_math_is_noted_where_its_attachment_blends() {
         ("min", all, blend(F::ONE, F::ONE, O::MIN), true),
     ];
     for stem in ["moltenvk-m3", "amd-780m-radv", "lavapipe"] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let f = compile(&disabled, "stage_io_fragment_point", &p).expect("half");
         assert_eq!(f.interface.io.half_blend_colors, [0], "{stem}");
         assert!(!f.precision.contains(&note), "{stem}");
@@ -1105,7 +1089,7 @@ fn a_half_output_with_fast_math_is_noted_where_its_attachment_stores() {
         ("no channel written, blended", none, over, false),
     ];
     for stem in ["moltenvk-m3", "amd-780m-radv", "lavapipe"] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let f = compile(&bc, "stage_io_fragment_point", &p).expect("half");
         assert_eq!(f.interface.io.half_fast_colors, [0], "{stem}");
         assert!(!f.precision.contains(&note), "{stem}");

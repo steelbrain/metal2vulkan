@@ -7,7 +7,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
@@ -123,9 +123,7 @@ declare half @air.fma.f16(half, half, half)
                 .dispatch_threads([N, 1, 1], [64, 1, 1])
                 .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let contents = output.contents().expect("a Shared buffer");
             let (mut told_apart, mut metal, mut wrong) = (0, 0, Vec::new());
             for t in 0..N {

@@ -37,17 +37,18 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, pass, read, run, target, vertices, Buffers,
-        CONSTEXPR, SIDE,
+        descriptor, examples, floats, library, pass, put, read, target, texels_of, vertices,
+        Buffers, CONSTEXPR, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::tests::spirv_instructions;
     use crate::{
         Device, Error, FunctionDescriptor, IndexClass, Library, NumberedSampler, PixelFormat,
-        PrimitiveType, Region, RenderPipelineDescriptor, RenderPipelineState, StageSource,
-        StorageMode, TextureDescriptor, TextureType, TextureUsage,
+        PrimitiveType, RenderPipelineDescriptor, RenderPipelineState, StageSource, StorageMode,
+        TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::device::VkFeature;
     use metal2vulkan::error::Feature;
@@ -391,7 +392,7 @@ declare i32 @air.quad_shuffle_rotate_down.u.i32(i32, i16)
         ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
         ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         read(&color, 16)
     }
 
@@ -740,20 +741,7 @@ declare i32 @air.quad_shuffle_rotate_down.u.i32(i32, i16)
                 .flat_map(|_| 0..SIDE)
                 .flat_map(|x| [x, 0, 0, 0].into_iter().flat_map(half))
                 .collect();
-            let whole = Region {
-                origin: [0; 3],
-                size: [SIDE, SIDE, 1],
-            };
-            let row = u64::from(SIDE * 8);
-            (source.replace_region(
-                whole,
-                0,
-                0,
-                crate::HostBytes::from(&bytes[..]),
-                row,
-                row * u64::from(SIDE),
-            ))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            put(&source, 0, 0, &bytes);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
             let trips = buffers.of(&device, &TRIPS.to_le_bytes());
@@ -774,7 +762,7 @@ declare i32 @air.quad_shuffle_rotate_down.u.i32(i32, i16)
             draw(encoder.set_fragment_buffer(Some(&trips), 0, 0));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let texels = read(&color, 16);
             for y in 0..SIDE {
                 for x in 0..SIDE {
@@ -891,16 +879,10 @@ declare i32 @air.quad_shuffle_rotate_down.u.i32(i32, i16)
             ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
             ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let row = CUT as usize * 16;
             let bytes = row * CUT as usize;
-            let mut texels = vec![0; bytes];
-            let region = Region {
-                origin: [0; 3],
-                size: [CUT, CUT, 1],
-            };
-            (color.get_bytes(&mut texels, row as u64, bytes as u64, region, 0, 0))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let texels = texels_of(&color, 0, 0, bytes);
             let mut past = 0;
             for y in 0..CUT {
                 for x in 0..CUT {

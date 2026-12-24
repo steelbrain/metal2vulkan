@@ -47,10 +47,9 @@
 //! descriptor's index type and index buffer index, with the rows that cross two of those at once.
 
 use std::collections::BTreeSet;
-use std::path::Path;
 
 use crate::budget::{Budget, Meter};
-use crate::device::{Device, DeviceDescription};
+use crate::device::Device;
 use crate::library::Library;
 use crate::metal::{AttributeFormat, IndexType, StepFunction};
 use crate::pipeline::compile::{compile_stage, InputsFrom, StageEntries};
@@ -59,7 +58,7 @@ use crate::pipeline::descriptor::{
     StageInputLayoutDescriptor, StageSource,
 };
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::testing::{engine_dir, llvm_assemble};
+use crate::pipeline::testing::{device, engine_dir, llvm_assemble};
 use crate::pipeline::FunctionDescriptor;
 
 /// The entry the sweep is over: a kernel whose `[[stage_in]]` declares and reads attributes 0 to 4.
@@ -78,15 +77,6 @@ const SPARE_B: u32 = 5;
 
 /// The read layout's stride, which is one element of the source buffer.
 const ELEMENT: u32 = 64;
-
-/// The committed profile the sweep compiles for.
-fn device() -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
-    let text = std::fs::read_to_string(path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc).expect("device")
-}
 
 fn fixture() -> Vec<u8> {
     llvm_assemble(&engine_dir().join("kernel_stage_in.ll"))
@@ -510,7 +500,7 @@ fn every_row_states_a_descriptor_of_its_own() {
 #[test]
 fn an_unread_attribute_changes_no_word_of_the_module() {
     let bitcode = fixture();
-    let device = device();
+    let device = device("moltenvk-m3");
     let kernel = kernel(&bitcode);
     let rows = rows();
     let mut baseline: Option<(String, Vec<u32>)> = None;
@@ -566,7 +556,7 @@ fn an_unread_attribute_changes_no_word_of_the_module() {
 #[test]
 fn an_unread_attribute_keys_a_translation_of_its_own() {
     let bitcode = fixture();
-    let device = device();
+    let device = device("moltenvk-m3");
     let kernel = kernel(&bitcode);
     let entries = StageEntries::new();
     let rows = rows();
@@ -632,7 +622,7 @@ fn an_unread_attribute_keys_a_translation_of_its_own() {
 #[test]
 fn every_row_narrows_to_the_read_set_alone() {
     let bitcode = fixture();
-    let device = device();
+    let device = device("moltenvk-m3");
     let kernel = kernel(&bitcode);
     let entries = StageEntries::new();
     let rows = rows();
@@ -672,7 +662,7 @@ fn every_row_narrows_to_the_read_set_alone() {
 #[test]
 fn narrowing_the_inputs_changes_no_word_of_the_module() {
     let bitcode = fixture();
-    let device = device();
+    let device = device("moltenvk-m3");
     let kernel = kernel(&bitcode);
     let entries = StageEntries::new();
     let compile = |inputs: &LoweringInputs, name: &str| -> Vec<u32> {
@@ -718,7 +708,7 @@ fn narrowing_the_inputs_changes_no_word_of_the_module() {
 #[test]
 fn a_narrowed_kernel_still_makes_every_row_s_pipeline() {
     let bitcode = fixture();
-    let device = device();
+    let device = device("moltenvk-m3");
     let kernel = kernel(&bitcode);
     let entries = StageEntries::new();
     let budget = Budget::standard();
@@ -762,7 +752,7 @@ fn a_narrowed_kernel_still_makes_every_row_s_pipeline() {
 #[test]
 fn a_read_attribute_is_part_of_the_key() {
     let bitcode = fixture();
-    let device = device();
+    let device = device("moltenvk-m3");
     let kernel = kernel(&bitcode);
     let entries = StageEntries::new();
     let plain = (IndexType::UInt32, INDEX_A);

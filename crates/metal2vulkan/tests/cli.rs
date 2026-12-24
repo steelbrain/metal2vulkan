@@ -18,8 +18,8 @@ use metal2vulkan::pipeline::{
 use metal2vulkan::repro::ReproDevice;
 use metal2vulkan::Budget;
 
-fn repo() -> &'static Path {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+fn repo() -> PathBuf {
+    metal2vulkan_devtools::workspace_dir().join("crates/metal2vulkan")
 }
 
 fn fixture(name: &str) -> PathBuf {

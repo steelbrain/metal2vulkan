@@ -134,7 +134,7 @@ fn a_copy_past_the_uniform_range_changes_the_dispatch_facts() {
 mod on_device {
     use crate::tests::command::on_device::{
         each_device, each_device_in_both_forms, each_device_in_both_forms_with, each_device_with,
-        finished,
+        ran,
     };
     use crate::tests::draw::on_device::library;
     use crate::tests::labels::Label;
@@ -242,9 +242,7 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
         }
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
         let contents = (destination.contents())
             .expect("a Shared buffer")
             .cast::<u32>();
@@ -678,9 +676,7 @@ entry:
             (encoder.dispatch_threads([1, 1, 1], [1, 1, 1]))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
         };
         // A commit before the puts that names another buffer: it takes the make's copy of the
         // chunk's first bytes, zeros.
@@ -853,9 +849,7 @@ entry:
                     }
                     encoder.end_encoding();
                 }
-                command_buffer.commit().expect("a commit");
-                finished(name, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}");
+                ran(name, &command_buffer);
                 let after = device.counters().metrics();
                 let contents = out.contents().expect("a Shared buffer").cast::<u32>();
                 let wrong: Vec<u64> = (0..=ROUNDS)

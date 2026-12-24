@@ -338,14 +338,9 @@ mod ycbcr_converted;
 mod ycbcr_planes;
 mod ycbcr_render;
 
-/// This crate's directory: the test process's `CARGO_MANIFEST_DIR` where it holds the crate's
-/// sources (cargo and nextest set it for each test, and an archive run elsewhere remaps it to the
-/// workspace it runs in), else the directory the tests were built in.
+/// This crate's directory in the checkout ([`metal2vulkan_devtools::workspace_dir`]).
 pub(crate) fn crate_dir() -> std::path::PathBuf {
-    std::env::var_os("CARGO_MANIFEST_DIR")
-        .map(std::path::PathBuf::from)
-        .filter(|dir| dir.join("src").join("lib.rs").is_file())
-        .unwrap_or_else(|| env!("CARGO_MANIFEST_DIR").into())
+    metal2vulkan_devtools::workspace_dir().join("crates/metal2vulkan-runtime")
 }
 
 /// Every product source file under `src/`, the tests excepted, with its path under `src/`, in

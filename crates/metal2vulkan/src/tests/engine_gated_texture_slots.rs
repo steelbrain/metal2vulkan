@@ -23,20 +23,16 @@
 //!   and `!x`, Metal's own spelling of mutually exclusive alternatives. Under each value the one
 //!   alternative left keeps slot 0, so "drop every gated texture" cannot pass the test above.
 
-use std::path::Path;
-
-use crate::device::{Device, DeviceDescription};
+use crate::device::Device;
 use crate::error::Error;
 use crate::library::{CompiledFunction, FunctionConstantValue, FunctionConstantValues, Library};
 use crate::metal::DataType;
 use crate::pipeline::sym::SlotClass;
-use crate::pipeline::testing::{link_and_validate, llvm_assemble_text};
+use crate::pipeline::testing::{
+    device, link_and_validate, llvm_assemble_text, spirv_insts, HEADER,
+};
 use crate::pipeline::{FunctionDescriptor, LoweringInputs};
 use crate::Budget;
-
-const HEADER: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
-target triple = "air64_v28-apple-macosx26.0.0"
-"#;
 
 const TRAILER: &str = r#"!air.version = !{!93}
 !air.language_version = !{!94}
@@ -124,20 +120,6 @@ entry:
 !4 = !{i32 1, !"air.function_constant", !6, !"air.texture", !"air.location_index", i32 0, i32 1, !"air.write", !"air.arg_type_name", !"texture2d<float, write>", !"air.arg_name", !"live"}
 "#;
 
-/// `llvm-as` of `text`.
-fn assemble(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
-fn device(stem: &str) -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let description = DeviceDescription::from_khronos_json(&text, None).expect(stem);
-    Device::from_queries(description).expect(stem)
-}
-
 /// Profiles that bind textures by descriptor and by heap index.
 const PROFILES: [&str; 2] = ["nvidia-rtx5080-laptop", "moltenvk-m3"];
 
@@ -148,7 +130,7 @@ fn compile(
     x: bool,
     stem: &str,
 ) -> (Device, Result<CompiledFunction, Error>) {
-    let bitcode = assemble(&format!("{HEADER}\n{common}\n{form}\n{TRAILER}"));
+    let bitcode = llvm_assemble_text(&format!("{HEADER}\n{common}\n{form}\n{TRAILER}"));
     let device = device(stem);
     let library = Library::from_air(&bitcode).expect("the kernel decodes");
     let mut descriptor = FunctionDescriptor::new(library.function("blit").expect("the kernel"));
@@ -188,7 +170,7 @@ fn a_summed_slot_the_constants_leave_out_takes_no_slot() {
             "{stem}: x off leaves only the live texture, at slot 0"
         );
         let on = texture_slots(SUMMED, "true", true, stem);
-        assert_eq!(on, Some(vec![0, 1]), "{stem}: x on declares both");
+        assert_eq!(on, vec![0, 1], "{stem}: x on declares both");
     }
 }
 
@@ -209,10 +191,8 @@ fn a_literal_slot_keeps_its_slot_under_its_own_constant() {
 /// The number of `OpImageWrite` instructions in SPIR-V `words`.
 fn image_writes(words: &[u32]) -> usize {
     let mut n = 0;
-    let mut i = 5;
-    while let Some(w) = words.get(i) {
-        n += usize::from(w & 0xFFFF == 99);
-        i += ((w >> 16) as usize).max(1);
+    for inst in spirv_insts(words) {
+        n += usize::from(inst[0] & 0xFFFF == 99);
     }
     n
 }

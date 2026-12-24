@@ -98,8 +98,9 @@ mod on_device {
     use crate::pass::srgb_code;
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, read, run, state, Buffers, BLUE, SIDE,
+        descriptor, examples, floats, library, read, state, Buffers, BLUE, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::tests::linear_view_atomics::on_device::lacks;
@@ -418,7 +419,7 @@ mod on_device {
         step(encoder.set_buffer(Some(&at), 0, 1));
         step(encoder.dispatch_threads([texels as u32, 1, 1], [SIDE, 1, 1]));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let contents = out.contents().expect("a Shared buffer");
         // SAFETY: the buffer holds a `float4` for each texel, which the completed dispatch wrote.
         let floats =
@@ -466,7 +467,7 @@ mod on_device {
                         .render_command_encoder(&pass(&target, Some(clear))))
                     .unwrap_or_else(|e| panic!("{what}: {e}"));
                     encoder.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                     let color = clear.map(|c| c as f32);
                     let want = (word.output_word(color))
                         .unwrap_or_else(|| word.pack(color.map(srgb_code)));
@@ -504,7 +505,7 @@ mod on_device {
                     draw(encoder.set_fragment_buffer(Some(&shape), 0, 1));
                     draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                     encoder.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                     stored = words(&read(&target, unit), unit);
                     for (i, (&o, &w)) in outputs.iter().zip(&stored).enumerate() {
                         assert!(
@@ -573,7 +574,7 @@ mod on_device {
                 draw(encoder.set_render_pipeline_state(&reading));
                 draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let after = counters.metrics();
                 let loop_reads = after.attachment_loop_reads - before.attachment_loop_reads;
                 let copies = after.attachment_read_copies - before.attachment_read_copies;
@@ -691,7 +692,7 @@ mod on_device {
         ))
         .unwrap_or_else(|e| panic!("{name}: {e}"));
         blit.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let contents = out.contents().expect("a Shared buffer");
         // SAFETY: the buffer holds the bytes, and its command buffer completed.
         unsafe { std::slice::from_raw_parts(contents.as_ptr(), row * SIDE as usize) }.to_vec()
@@ -760,7 +761,7 @@ mod on_device {
                 let encoder = (command_buffer.render_command_encoder(&p))
                     .unwrap_or_else(|e| panic!("{what}: {e}"));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let color = CLEAR.map(|c| c as f32);
                 let want =
                     (word.output_word(color)).unwrap_or_else(|| word.pack(color.map(srgb_code)));
@@ -818,7 +819,7 @@ mod on_device {
                 let encoder = (command_buffer.render_command_encoder(&pass(&texture, Some(CLEAR))))
                     .unwrap_or_else(|e| panic!("{what}: {e}"));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let color = CLEAR.map(|c| c as f32);
                 let want =
                     (word.output_word(color)).unwrap_or_else(|| word.pack(color.map(srgb_code)));
@@ -965,7 +966,7 @@ mod on_device {
                     let encoder = (command_buffer.render_command_encoder(&p))
                         .unwrap_or_else(|e| panic!("{what}: the clears: {e}"));
                     encoder.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                     let color = CLEAR.map(|c| c as f32);
                     let want = (word.output_word(color))
                         .unwrap_or_else(|| word.pack(color.map(srgb_code)));
@@ -1001,7 +1002,7 @@ mod on_device {
                     draw(encoder.set_fragment_buffer(Some(&shape), 0, 1));
                     draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                     encoder.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                     let stored = words(&held(&buffer, unit, pitch), unit);
                     for (i, (&o, &w)) in outputs.iter().zip(&stored).enumerate() {
                         assert!(

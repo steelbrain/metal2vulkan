@@ -13,29 +13,23 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::lower::access::psb::ZERO_RANGE_READ;
 use crate::pipeline::sym::PushField;
-use crate::pipeline::testing::{compile_kept, link_and_validate};
+use crate::pipeline::testing::{compile_kept, link_and_validate, llvm_assemble_text, spirv_insts};
 use crate::pipeline::SEQ_CST_FENCE_WORD;
 use crate::spirv::testing::committed_profiles;
 use metal2vulkan_devtools::litmus::store_buffering;
-use metal2vulkan_devtools::llvm_assemble_text;
 
-const OP_VARIABLE: u32 = 59;
-const OP_CONSTANT: u32 = 43;
-const OP_TYPE_POINTER: u32 = 32;
-const OP_ACCESS_CHAIN: u32 = 65;
-const OP_CONVERT_U_TO_PTR: u32 = 120;
-const OP_CONTROL_BARRIER: u32 = 224;
-const OP_MEMORY_BARRIER: u32 = 225;
-const OP_ATOMIC_IADD: u32 = 234;
+const OP_VARIABLE: u32 = crate::spv::Op::Variable as u32;
+const OP_CONSTANT: u32 = crate::spv::Op::Constant as u32;
+const OP_TYPE_POINTER: u32 = crate::spv::Op::TypePointer as u32;
+const OP_ACCESS_CHAIN: u32 = crate::spv::Op::AccessChain as u32;
+const OP_CONVERT_U_TO_PTR: u32 = crate::spv::Op::ConvertUToPtr as u32;
+const OP_CONTROL_BARRIER: u32 = crate::spv::Op::ControlBarrier as u32;
+const OP_MEMORY_BARRIER: u32 = crate::spv::Op::MemoryBarrier as u32;
+const OP_ATOMIC_IADD: u32 = crate::spv::Op::AtomicIAdd as u32;
 
 /// SPIR-V's `Device` scope and `PhysicalStorageBuffer` storage class.
 const DEVICE: u32 = 1;
 const CLASS_PSB: u32 = 5349;
-
-/// Bitcode of `text` through `llvm-as`.
-fn assemble(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
 
 /// One `OpAtomicIAdd`: its scope, its semantics, the value it adds and its pointer's storage
 /// class.
@@ -55,12 +49,11 @@ fn adds_and_barriers(words: &[u32]) -> (Vec<Add>, Vec<u32>) {
     let mut result_type = BTreeMap::new();
     let (mut adds, mut barriers) = (Vec::new(), Vec::new());
     let mut raw = Vec::new();
-    let mut i = 5;
-    while let Some(&w) = words.get(i) {
-        let (len, op) = ((w >> 16) as usize, w & 0xFFFF);
-        let operand = |k: usize| words.get(i + k).copied();
+    for inst in spirv_insts(words) {
+        let op = inst[0] & 0xFFFF;
+        let operand = |k: usize| inst.get(k).copied();
         match op {
-            OP_CONSTANT if len == 4 => {
+            OP_CONSTANT if inst.len() == 4 => {
                 if let (Some(id), Some(v)) = (operand(2), operand(3)) {
                     constants.insert(id, v);
                 }
@@ -80,10 +73,6 @@ fn adds_and_barriers(words: &[u32]) -> (Vec<Add>, Vec<u32>) {
             OP_CONTROL_BARRIER => barriers.push(operand(3)),
             _ => {}
         }
-        if len == 0 {
-            break;
-        }
-        i += len;
     }
     let constant = |id: Option<u32>| id.and_then(|id| constants.get(&id).copied());
     for (ptr, scope, sem, value) in raw {
@@ -152,7 +141,7 @@ fn a_seq_cst_fence_adds_to_its_scope_s_word_and_no_other_fence_does() {
         if fence.contains("@air.wg.barrier") {
             text.push_str("\ndeclare void @air.wg.barrier(i32, i32, i32)\n");
         }
-        let bc = assemble(&text);
+        let bc = llvm_assemble_text(&text);
         kernels.push((fence, want, bc));
     }
     for (stem, p) in committed_profiles().expect("committed profiles") {
@@ -220,7 +209,7 @@ fn a_barrier_within_its_threadgroup_adds_nothing_to_the_fence_word() {
     let mut kernels = Vec::new();
     for (barrier, declaration) in cases {
         let text = format!("{}\n{declaration}\n", store_buffering(barrier));
-        let bc = assemble(&text);
+        let bc = llvm_assemble_text(&text);
         kernels.push((barrier, bc));
     }
     for (stem, p) in committed_profiles().expect("committed profiles") {
@@ -258,9 +247,9 @@ fn the_fence_word_lies_past_the_zero_range_s_reads() {
     assert_eq!(command[at + 8..at + 12], [0; 4], "the index token's bytes");
 }
 
-const OP_ATOMIC_LOAD: u32 = 227;
-const OP_ATOMIC_STORE: u32 = 228;
-const OP_ATOMIC_EXCHANGE: u32 = 229;
+const OP_ATOMIC_LOAD: u32 = crate::spv::Op::AtomicLoad as u32;
+const OP_ATOMIC_STORE: u32 = crate::spv::Op::AtomicStore as u32;
+const OP_ATOMIC_EXCHANGE: u32 = crate::spv::Op::AtomicExchange as u32;
 
 /// One memory operation or barrier of a module, in the order its words hold them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -279,12 +268,11 @@ enum Event {
 fn events(words: &[u32]) -> Vec<Event> {
     let mut constants = BTreeMap::new();
     let mut raw = Vec::new();
-    let mut i = 5;
-    while let Some(&w) = words.get(i) {
-        let (len, op) = ((w >> 16) as usize, w & 0xFFFF);
-        let operand = |k: usize| words.get(i + k).copied().unwrap_or(u32::MAX);
+    for inst in spirv_insts(words) {
+        let op = inst[0] & 0xFFFF;
+        let operand = |k: usize| inst.get(k).copied().unwrap_or(u32::MAX);
         match op {
-            OP_CONSTANT if len == 4 => {
+            OP_CONSTANT if inst.len() == 4 => {
                 constants.insert(operand(2), operand(3));
             }
             OP_ATOMIC_LOAD => raw.push((op, [0; 3])),
@@ -294,10 +282,6 @@ fn events(words: &[u32]) -> Vec<Event> {
             OP_ATOMIC_IADD => raw.push((op, [operand(4), operand(5), operand(6)])),
             _ => {}
         }
-        if len == 0 {
-            break;
-        }
-        i += len;
     }
     let c = |id: u32| *constants.get(&id).expect("a constant operand");
     raw.into_iter()
@@ -379,7 +363,7 @@ fn a_seq_cst_atomic_operation_takes_the_fence() {
     ];
     let mut kernels = Vec::new();
     for (store, load, exchange) in cases {
-        let bc = assemble(&ordered_litmus(store, load, exchange));
+        let bc = llvm_assemble_text(&ordered_litmus(store, load, exchange));
         kernels.push((store, load, exchange, bc));
     }
     for (stem, p) in committed_profiles().expect("committed profiles") {

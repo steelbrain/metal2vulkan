@@ -6,10 +6,11 @@
 #![cfg(any(m2v_gpu, m2v_cpu_icd))]
 
 use crate::tests::command::on_device::each_device;
+use crate::tests::draw::on_device::bytes_of;
 use crate::tests::labels::Label;
 use crate::tests::skips::skipped;
 use crate::{
-    BlitOption, Buffer, BufferLayout, Device, DispatchType, Error, HeapRange, IndexClass, Limit,
+    BlitOption, BufferLayout, Device, DispatchType, Error, HeapRange, IndexClass, Limit,
     LoadAction, MemoryClass, PixelFormat, Refusal, Region, RenderPassDescriptor, StorageMode,
     StoreAction, Texture, TextureContentsCause, TextureContentsDiffers, TextureContentsInfo,
     TextureDescriptor, TexturePlace, TextureType, TextureUsage,
@@ -689,12 +690,6 @@ fn every_device_saves_the_samples_a_blit_copies() {
             assert!(save(&what, &texture).1 == [given], "{what}: saved again");
         }
     });
-}
-
-fn bytes_of(buffer: &Buffer) -> Vec<u8> {
-    let contents = buffer.contents().expect("a Shared buffer");
-    // SAFETY: the buffer is alive, `length` bytes long, and no GPU work uses it.
-    unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
 }
 
 /// A colour's samples, one value a sample by their order, survive: contents whose texel names its

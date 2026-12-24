@@ -28,7 +28,8 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::draw::on_device::first_words;
     use crate::tests::labels::Label;
     use crate::{
         Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
@@ -169,14 +170,6 @@ source_filename = "private_sinks.metal"
             .unwrap_or_else(|error| panic!("{name}: {entry}: {error}"))
     }
 
-    /// The words of `buffer`, read once its writer completed.
-    fn words(buffer: &Buffer, count: usize) -> Vec<u32> {
-        let contents = buffer.contents().expect("a Shared buffer");
-        // SAFETY: the work that wrote the buffer completed, and its writes reach the host; the
-        // buffer holds at least `count` words.
-        unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<u32>(), count) }.to_vec()
-    }
-
     /// Write `values` to `buffer`'s first words.
     fn fill(buffer: &Buffer, values: &[u32]) {
         let contents = buffer.contents().expect("a Shared buffer");
@@ -209,10 +202,8 @@ source_filename = "private_sinks.metal"
         (encoder.dispatch_threadgroups([GROUPS, 1, 1], [THREADS, 1, 1]))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
-        words(out, count)
+        ran(name, &command_buffer);
+        first_words(out, count)
     }
 
     #[test]

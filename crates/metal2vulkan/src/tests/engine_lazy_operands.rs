@@ -12,19 +12,8 @@
 //!
 //! `llvm-as` and `spirv-cross` are external.
 use crate::pipeline::testing::{
-    compile, fixtures_dir, link_and_validate, llvm_assemble, moltenvk_msl, profile, AssembleError,
+    compile, fixtures_dir, link_and_validate, llvm_assemble, moltenvk_msl, profile, skip_missing,
 };
-
-fn skip_missing<T>(r: Result<T, AssembleError>, what: &str) -> Option<T> {
-    match r {
-        Ok(x) => Some(x),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("{what}: {why}"),
-    }
-}
 
 /// The subgroup calls SPIRV-Cross writes in MSL (its `spvSubgroup*`/`spvQuad*` helpers and
 /// Metal's `simd_*`/`quad_*` functions).

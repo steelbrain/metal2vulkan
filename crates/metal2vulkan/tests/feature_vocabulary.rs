@@ -22,11 +22,11 @@
 
 use metal2vulkan::device::VkFeature;
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// The repository root.
 fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    metal2vulkan_devtools::workspace_dir()
 }
 
 /// The text of the source file `relative` to the repository root.

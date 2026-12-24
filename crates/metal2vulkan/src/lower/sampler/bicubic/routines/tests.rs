@@ -2,6 +2,7 @@
 //! does.
 
 use super::{define_line, define_plane};
+use crate::pipeline::testing::spirv_insts;
 use crate::spirv::builder::ModuleBuilder;
 use crate::spirv::error::BResult;
 use crate::spirv::ir::{ExecMode, ExecModel, Type, TypedModule};
@@ -9,15 +10,12 @@ use crate::spirv::serialize::serialize;
 
 /// Each `OpFunction`'s function control in `words`, in module order.
 fn controls(words: &[u32]) -> Vec<u32> {
-    let mut i = 5;
     let mut out = Vec::new();
-    while i < words.len() {
-        let (len, opcode) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
-        assert!(len > 0 && i + len <= words.len(), "malformed module");
+    for inst in spirv_insts(words) {
+        let opcode = inst[0] & 0xFFFF;
         if opcode == crate::spv::Op::Function as u32 {
-            out.push(words[i + 3]);
+            out.push(inst[3]);
         }
-        i += len;
     }
     out
 }

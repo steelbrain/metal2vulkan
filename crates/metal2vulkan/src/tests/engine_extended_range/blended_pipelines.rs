@@ -27,13 +27,12 @@
 //! An unblended mask of some of the codes one word holds (the two-plane `_sRGB`
 //! twin's) is refused on every device (`FormatCause::ExtendedRangeMask`): their merge over an
 //! ordered read of the attachment is not built. No GPU is used.
-//!
-//! `llvm-as` assembles the fixture `rt6_samples`; without it the tests skip visibly.
 
 use super::*;
 use crate::error::{Cause, Error, FormatCause, Needs, Unsupported};
 use crate::metal::{BlendFactor, ColorWriteMask};
 use crate::pipeline::descriptor::{ColorAttachmentDescriptor, RenderPipelineDescriptor};
+use crate::pipeline::testing::{description, device, llvm_assemble};
 use crate::pipeline::RenderPipeline;
 use crate::vk;
 
@@ -48,26 +47,12 @@ const VENUES: [&str; 4] = [
 /// The formats a wide-gamut layer asks for.
 const FORMATS: [PixelFormat; 2] = [PixelFormat::BGRA10XR, PixelFormat::BGRA10XRSRGB];
 
-/// The device of committed profile `stem`.
-fn device(stem: &str) -> Device {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc).expect("device")
-}
-
-/// The fixture's library; `None` (skipped) without `llvm-as`.
-fn library() -> Option<Library> {
-    match llvm_assemble(&crate::pipeline::testing::engine_dir().join("rt6_samples.ll")) {
-        Ok(b) => Some(Library::from_air(&b).expect("library")),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected rt6_samples.ll: {why}"),
-    }
+/// The fixture's library.
+fn library() -> Library {
+    Library::from_air(&llvm_assemble(
+        &crate::pipeline::testing::engine_dir().join("rt6_samples.ll"),
+    ))
+    .expect("library")
 }
 
 /// Whether `e` is the lavapipe profile's gap at four samples: no multisampled color attachment of
@@ -196,9 +181,7 @@ fn with_the_unorm_image(mut desc: DeviceDescription) -> DeviceDescription {
 /// otherwise, and each missing capability on the floor and on MoltenVK.
 #[test]
 fn wide_gamut_client_pipelines_blend_the_codes_or_are_refused() {
-    let Some(library) = library() else {
-        return;
-    };
+    let library = library();
     let function = |name: &str| {
         StageSource::Function(FunctionDescriptor::new(
             library.function(name).expect("function"),
@@ -358,9 +341,7 @@ fn wide_gamut_client_pipelines_blend_the_codes_or_are_refused() {
 /// are [`wide_gamut_client_pipelines_blend_the_codes_or_are_refused`]'s.
 #[test]
 fn unwritten_and_masked_extended_range_attachments_are_made() {
-    let Some(library) = library() else {
-        return;
-    };
+    let library = library();
     let function = |name: &str| {
         StageSource::Function(FunctionDescriptor::new(
             library.function(name).expect("function"),
@@ -456,9 +437,7 @@ fn unwritten_and_masked_extended_range_attachments_are_made() {
 /// source-over with a second output. The unwritten attachment takes no blend on either.
 #[test]
 fn the_floor_blends_bgra10_xr_codes_and_refuses_its_twin() {
-    let Some(library) = library() else {
-        return;
-    };
+    let library = library();
     let function = |name: &str| {
         StageSource::Function(FunctionDescriptor::new(
             library.function(name).expect("function"),
@@ -474,11 +453,7 @@ fn the_floor_blends_bgra10_xr_codes_and_refuses_its_twin() {
     ];
     let plus = [F::One; 4];
     let stem = "runtime-floor";
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let floor = DeviceDescription::from_khronos_json(&text, None).expect("description");
+    let floor = description(stem).expect("description");
     let mut desc = with_the_unorm_image(floor);
     let single = Device::from_queries(desc.clone()).expect("device");
     assert!(
@@ -551,9 +526,7 @@ fn the_floor_blends_bgra10_xr_codes_and_refuses_its_twin() {
 /// the raw format's samples may name that instead.
 #[test]
 fn a_mask_of_some_codes_of_a_word_is_refused_on_every_device() {
-    let Some(library) = library() else {
-        return;
-    };
+    let library = library();
     let function = |name: &str| {
         StageSource::Function(FunctionDescriptor::new(
             library.function(name).expect("function"),

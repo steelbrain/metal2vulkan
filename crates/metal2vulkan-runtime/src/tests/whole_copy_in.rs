@@ -22,7 +22,7 @@
 //!   repro of the same calls), and none with the move from undefined.
 
 use crate::blit::{texture_copy, Side};
-use crate::tests::command::on_device::{each_device, finished};
+use crate::tests::command::on_device::{each_device, finished, ran};
 use crate::tests::labels::Label;
 use crate::texture::{Placed, TextureObject};
 use crate::{
@@ -404,9 +404,7 @@ fn a_copy_between_textures_keeps_every_texel_outside_its_region() {
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
             }
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
         };
         // Into the whole of level 0 slice 1, which moves from undefined; then into it again, a
         // region short of the level's edge on each side; and into level 1 slice 0, a region

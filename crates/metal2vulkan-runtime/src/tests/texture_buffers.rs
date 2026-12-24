@@ -40,16 +40,17 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, each_device_with, finished,
+        each_device, each_device_in_both_forms, each_device_with, ran,
     };
+    use crate::tests::draw::on_device::kernel_state;
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::{
-        Buffer, BufferLayout, ComputePipelineDescriptor, ComputePipelineState, Device,
-        DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, HeapRange, IndexClass,
-        Instance, Library, MemoryClass, PixelFormat, Refusal, Region, SizeAndAlign, StageSource,
-        StorageElementCase, StorageMode, Texture, TextureBacking, TextureDescriptor, TexturePlace,
-        TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage, TextureViewKind,
+        Buffer, BufferLayout, ComputePipelineState, Device, DeviceOptions, DispatchType, Error,
+        Gap, HeapRange, IndexClass, Instance, Library, MemoryClass, PixelFormat, Refusal, Region,
+        SizeAndAlign, StorageElementCase, StorageMode, Texture, TextureBacking, TextureDescriptor,
+        TexturePlace, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
+        TextureViewKind,
     };
     use ash::vk;
     use metal2vulkan::device::{DeviceDescription, VkFeature};
@@ -65,16 +66,6 @@ pub(crate) mod on_device {
     /// `bitcode`'s library.
     pub(crate) fn library(bitcode: Vec<u8>) -> Library {
         Library::from_air(&bitcode).expect("the library")
-    }
-
-    /// The kernel `name`'s state.
-    pub(crate) fn state(device: &Device, library: &Library, name: &str) -> ComputePipelineState {
-        let function = library.function(name).expect("the kernel");
-        let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
-            FunctionDescriptor::new(function),
-        ));
-        (device.new_compute_pipeline_state(&descriptor, |samplers| Ok(vec![0; samplers.len()])))
-            .unwrap_or_else(|error| panic!("{name}: {error}"))
     }
 
     /// A texture buffer's descriptor: `width` texels of `pixel_format`, of `usage`.
@@ -142,9 +133,7 @@ pub(crate) mod on_device {
         }
         let dispatched = encoder.dispatch_threadgroups([1, 1, 1], [threads, 1, 1]);
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished("texture buffers", &command_buffer);
-        assert_eq!(command_buffer.error(), None);
+        ran("texture buffers", &command_buffer);
         dispatched
     }
 
@@ -191,7 +180,7 @@ pub(crate) mod on_device {
             .unwrap_or_else(|error| panic!("{name}: the written texture buffer: {error}"));
             assert_eq!(read.descriptor().storage_mode, StorageMode::Shared);
             assert_eq!(read.gpu_resource_id().index, 1);
-            let kernel = state(&device, &library, "ob1_texel_buffer");
+            let kernel = kernel_state(&device, &library, "ob1_texel_buffer");
             let writes = buffer_features(&device, vk::Format::R32_UINT)
                 .contains(vk::FormatFeatureFlags2::STORAGE_WRITE_WITHOUT_FORMAT);
             match (
@@ -328,7 +317,7 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
             let texels =
                 (data.new_texture(&descriptor(PixelFormat::R32Uint, 4, usage), Some(1), 0, 16))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let kernel = state(&device, &library, "tb_atomic");
+            let kernel = kernel_state(&device, &library, "tb_atomic");
             (dispatch(&device, &kernel, &[&texels], &[&out], 4))
                 .unwrap_or_else(|error| panic!("{name}: the dispatch: {error:?}"));
             let answers = words(&out);
@@ -365,9 +354,7 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
         let mut blit = (command_buffer.blit_command_encoder()).expect("a blit encoder");
         (blit.copy_from_buffer_to_buffer(held, 0, staging, 0, held.length())).expect("the copy");
         blit.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished("heap words", &command_buffer);
-        assert_eq!(command_buffer.error(), None);
+        ran("heap words", &command_buffer);
         words(staging)[..words_in(held)].to_vec()
     }
 
@@ -383,9 +370,7 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
         let mut blit = (command_buffer.blit_command_encoder()).expect("a blit encoder");
         (blit.copy_from_buffer_to_buffer(staging, 0, held, 0, held.length())).expect("the copy");
         blit.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished("heap words", &command_buffer);
-        assert_eq!(command_buffer.error(), None);
+        ran("heap words", &command_buffer);
     }
 
     /// A buffer's words.
@@ -415,7 +400,7 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
             let io = (device.take_block(MemoryClass::Shared, BLOCK)).expect("a block");
             let out = (device.new_buffer(io.id, 0, 64, Some(0))).expect("a buffer");
             let staging = (device.new_buffer(io.id, 4096, 64, Some(0))).expect("a buffer");
-            let kernel = state(&device, &library, "tb_atomic");
+            let kernel = kernel_state(&device, &library, "tb_atomic");
             let usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
             let alignment = (device.minimum_texture_buffer_alignment(PixelFormat::R32Uint))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -507,7 +492,7 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
             d.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
             let texels =
                 (device.new_texture(&d, Some(1))).unwrap_or_else(|error| panic!("{name}: {error}"));
-            let kernel = state(&device, &library, "tb_atomic");
+            let kernel = kernel_state(&device, &library, "tb_atomic");
             (dispatch(&device, &kernel, &[&texels], &[&out], 4))
                 .unwrap_or_else(|error| panic!("{name}: the dispatch: {error:?}"));
             let answers = words(&out);
@@ -620,7 +605,7 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
             (blit.copy_from_buffer_to_buffer(&held, 0, &out_bytes, 0, LEN))
                 .unwrap_or_else(|error| panic!("{name}: the buffer's bytes: {error}"));
             blit.end_encoding();
-            let kernel = state(&device, &library, "tb_blit_read");
+            let kernel = kernel_state(&device, &library, "tb_blit_read");
             let mut encoder =
                 (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
             (encoder.set_compute_pipeline_state(&kernel)).expect("the state");
@@ -629,9 +614,7 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
             (encoder.dispatch_threadgroups([1, 1, 1], [64, 1, 1]))
                 .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             // The texture buffer's bytes as the fill and the copy in leave them.
             let mut expected = vec![0x5a_u8; LEN as usize];
             let first = (AT + 16 * 4) as usize;
@@ -710,9 +693,7 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
             (blit.copy_from_texture(&texture, at(0, 2), [16, 1, 1], &b, at(32, 0)))
                 .unwrap_or_else(|error| panic!("{name}: the texture into B: {error}"));
             blit.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let bytes: Vec<u8> = words(&data)
                 .iter()
                 .flat_map(|word| word.to_ne_bytes())

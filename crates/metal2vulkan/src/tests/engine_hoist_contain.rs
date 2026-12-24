@@ -43,9 +43,9 @@ use super::engine_word_phases::{bound_identity_profiles, identity_profiles, slot
 use crate::lower::dispatch::region_bytes;
 use crate::lower::select::LowerInputs;
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, SlotClass, SlotRef, Stage};
+use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
-    compile_kept, compile_kept_with, link_and_validate, llvm_assemble_text,
+    buffer_ref, compile_kept, compile_kept_with, link_and_validate, llvm_assemble_text,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 
@@ -184,20 +184,7 @@ join:\n\
 
 /// The hoist kernel assembled.
 fn assemble() -> Vec<u8> {
-    assemble_text(&hoist_kernel())
-}
-
-/// Kernel `text` (`name`) assembled.
-fn assemble_text(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
-fn slot(index: u32) -> SlotRef {
-    SlotRef {
-        stage: Stage::Kernel,
-        class: SlotClass::Buffer,
-        index,
-    }
+    llvm_assemble_text(&hoist_kernel())
 }
 
 /// That `extra`'s hoisted load is checked in module `words` of push fields `fields`: the slot is
@@ -207,11 +194,11 @@ fn slot(index: u32) -> SlotRef {
 /// storage view's elsewhere.
 fn assert_checked(what: &str, fields: &BTreeSet<PushField>, words: &[u32], flag_addressed: bool) {
     assert!(
-        fields.contains(&PushField::SlotGuestBase(slot(1))),
+        fields.contains(&PushField::SlotGuestBase(buffer_ref(1))),
         "{what}: extra is not reached by its device address"
     );
     assert!(
-        fields.contains(&PushField::SlotBounds(slot(1))),
+        fields.contains(&PushField::SlotBounds(buffer_ref(1))),
         "{what}: the hoisted load's slot reads no bounds"
     );
     assert!(
@@ -249,7 +236,7 @@ fn a_word_bound_slot_checks_its_hoisted_load_and_a_bound_view_does_not() {
         .collect();
     assert!(!profiles.is_empty(), "no committed profile binds");
     let mut word_bound = LowerInputs::new();
-    word_bound.word_bound_buffers = [slot(1)].into();
+    word_bound.word_bound_buffers = [buffer_ref(1)].into();
     for (stem, p) in &profiles {
         let what = format!("{stem}, extra bound below its alignment");
         let (a, plan, _) = compile_kept_with(&bc, "hoist", p, &word_bound)
@@ -262,8 +249,8 @@ fn a_word_bound_slot_checks_its_hoisted_load_and_a_bound_view_does_not() {
         link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
         let fields: BTreeSet<PushField> = plan.push.fields.iter().map(|f| f.field).collect();
         for f in [
-            PushField::SlotGuestBase(slot(1)),
-            PushField::SlotBounds(slot(1)),
+            PushField::SlotGuestBase(buffer_ref(1)),
+            PushField::SlotBounds(buffer_ref(1)),
             PushField::ZeroAddress,
         ] {
             assert!(!fields.contains(&f), "{stem}: the bound view pushes {f:?}");
@@ -389,14 +376,14 @@ fn a_hoisted_load_reads_nothing_outside_a_short_or_unbound_binding() {
 /// identity domains; the hoist leaves it where it is, behind the store to `out`.
 #[test]
 fn a_speculated_arms_constant_reference_load_is_checked_in_the_address_form() {
-    let bc = assemble_text(&spec_kernel());
+    let bc = llvm_assemble_text(&spec_kernel());
     let profiles = identity_profiles();
     assert!(!profiles.is_empty());
     for (stem, p) in &profiles {
         let (a, plan, _) = compile_kept(&bc, "spec", p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         link_and_validate(&a, p).unwrap_or_else(|e| panic!("{stem}: L3: {e}"));
         let fields: BTreeSet<PushField> = plan.push.fields.iter().map(|f| f.field).collect();
-        for f in [PushField::SlotBounds(slot(1)), PushField::ZeroAddress] {
+        for f in [PushField::SlotBounds(buffer_ref(1)), PushField::ZeroAddress] {
             assert!(fields.contains(&f), "{stem}: no {f:?}");
         }
         // `k`'s load, the only one, reads through a selected address.
@@ -411,7 +398,7 @@ fn a_speculated_arms_constant_reference_load_is_checked_in_the_address_form() {
 /// The `wide` kernel of each form: its name and its bitcode.
 fn wide_kernels() -> [(&'static str, Vec<u8>); 2] {
     [("wide, word", false), ("wide, pointer", true)]
-        .map(|(what, pointer)| (what, assemble_text(&wide_kernel(pointer))))
+        .map(|(what, pointer)| (what, llvm_assemble_text(&wide_kernel(pointer))))
 }
 
 /// A speculated arm's load of `k` through a wide pointer, of a word or of a pointer, is checked
@@ -437,8 +424,8 @@ fn a_speculated_arms_load_through_a_wide_pointer_is_checked() {
             link_and_validate(&a, p).unwrap_or_else(|e| panic!("{at}: L3: {e}"));
             let fields: BTreeSet<PushField> = plan.push.fields.iter().map(|f| f.field).collect();
             for f in [
-                PushField::SlotGuestBase(slot(1)),
-                PushField::SlotBounds(slot(1)),
+                PushField::SlotGuestBase(buffer_ref(1)),
+                PushField::SlotBounds(buffer_ref(1)),
                 PushField::ZeroAddress,
             ] {
                 assert!(fields.contains(&f), "{at}: no {f:?}");

@@ -23,7 +23,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, each_device_in_both_forms, finished};
+    use crate::tests::command::on_device::{each_device, each_device_in_both_forms, finished, ran};
     use crate::tests::exported_overs::on_device::STORE_THROUGH;
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
@@ -119,9 +119,7 @@ mod on_device {
             let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
             encode(&mut encoder);
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
         }
 
         /// A fill of `buffer` with `byte`, in a command buffer of its own.
@@ -216,9 +214,7 @@ mod on_device {
         (compute.dispatch_threadgroups([words / 64, 1, 1], [64, 1, 1]))
             .unwrap_or_else(|error| panic!("{name}: the write: {error}"));
         compute.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
     }
 
     #[test]
@@ -340,9 +336,7 @@ mod on_device {
             let cleared = |color, bytes: [u8; 4]| {
                 let before = copies(&device);
                 let command_buffer = clear(name, &at, &texture, color);
-                command_buffer.commit().expect("a commit");
-                finished(name, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}: the clear");
+                ran(&format!("{name}: the clear"), &command_buffer);
                 let clear = copies(&device) - before;
                 let texels = bytes.repeat(TEXELS / 4);
                 (clear, at.reads(name, &texture, 3, &texels))

@@ -263,10 +263,6 @@ fn module(kernels: &[Kernel]) -> String {
     s
 }
 
-fn assemble(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
 /// The first committed profile by name.
 fn first_profile() -> Vec<(String, DeviceProfile)> {
     committed_profiles()
@@ -283,8 +279,8 @@ fn exported_float_notes_are_the_ones_a_compile_records() {
     let mut compared = 0;
     for (elem, token, ll, fmt) in ELEMS {
         // A compile decodes its whole module: small modules keep the test fast.
-        for (chunk, kernels) in kernels(elem, token, ll, fmt, any).chunks(16).enumerate() {
-            let bitcode = assemble(&module(kernels));
+        for kernels in kernels(elem, token, ll, fmt, any).chunks(16) {
+            let bitcode = llvm_assemble_text(&module(kernels));
             for (stem, p) in &profiles {
                 for k in kernels {
                     let what = format!("{} on {stem}", k.name);
@@ -490,7 +486,7 @@ fn a_signalling_float_nan_constant_records_the_devices_nan_encoding() {
         store("qnan", "float", "i32 2143290145", 4),
         store("half_snan", "half", "i16 31745", 2),
     ];
-    let bc = assemble(&module(&kernels));
+    let bc = llvm_assemble_text(&module(&kernels));
     for (stem, p) in first_profile() {
         for (name, noted) in [("snan", true), ("qnan", false), ("half_snan", false)] {
             let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{name} on {stem}: {e}"));

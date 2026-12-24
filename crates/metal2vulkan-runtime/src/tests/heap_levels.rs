@@ -12,7 +12,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished, Arena};
+    use crate::tests::command::on_device::{each_device, ran, Arena};
     use crate::tests::labels::Label;
     use crate::tests::storage_element::on_device::place_id;
     use crate::{
@@ -162,9 +162,7 @@ mod on_device {
         (encoder.set_compute_pipeline_state(pipeline)).expect("the state");
         (encoder.dispatch_threadgroups([1, 1, 1], [THREADS, 1, 1])).expect("the dispatch");
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished("heap texture levels", &command_buffer);
-        assert_eq!(command_buffer.error(), None);
+        ran("heap texture levels", &command_buffer);
         words(&out, THREADS as usize)
     }
 

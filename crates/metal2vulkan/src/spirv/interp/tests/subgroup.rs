@@ -55,7 +55,7 @@ fn uniform_subgroup_operations() {
     for sg in WIDTHS {
         let n = sg.lanes();
         let out = run_both(&m, cfg(1, sg, Order::Forward), &buffers(&[64 * 9]));
-        let w = words(&out.buffers[0]);
+        let w = le_words(&out.buffers[0]);
         for li in 0..64u32 {
             let base = li / n * n;
             let lane = li % n;
@@ -108,7 +108,7 @@ fn divergent_selection_sees_only_active_lanes_and_reconverges() {
     for sg in WIDTHS {
         let n = sg.lanes();
         let out = run_both(&m, cfg(1, sg, Order::Forward), &buffers(&[128]));
-        let w = words(&out.buffers[0]);
+        let w = le_words(&out.buffers[0]);
         for li in 0..64usize {
             let arm = if li % 2 == 0 { n / 2 } else { n };
             assert_eq!(&w[li * 2..li * 2 + 2], &[arm, n], "lane {li} width {n}");
@@ -144,7 +144,7 @@ fn lanes_leaving_a_loop_early_wait_at_its_merge() {
         let n = sg.lanes();
         let q = n / 4;
         let out = run_both(&m, cfg(1, sg, Order::Forward), &buffers(&[128]));
-        let w = words(&out.buffers[0]);
+        let w = le_words(&out.buffers[0]);
         for li in 0..64usize {
             // Iteration k runs the lanes with li % 4 > k: 3q, 2q, then q lanes.
             let want = [0, 3 * q, 5 * q, 6 * q][li % 4];
@@ -203,7 +203,7 @@ fn a_divergent_subgroup_barrier_orders_its_tangle_under_maximal_reconvergence() 
         },
     );
     let out = run_both(&m, Config::default(), &buffers(&[32]));
-    let w = words(&out.buffers[0]);
+    let w = le_words(&out.buffers[0]);
     for li in 0..32u32 {
         let want = if li < 16 { li ^ 1 } else { li };
         assert_eq!(w[li as usize], want, "lane {li}");
@@ -246,7 +246,7 @@ fn bool_reductions() {
         cfg(1, SubgroupSize::W32, Order::Forward),
         &buffers(&[128]),
     );
-    let w = words(&out.buffers[0]);
+    let w = le_words(&out.buffers[0]);
     for li in 0..64usize {
         let want: [u32; 2] = if li < 32 { [1, 1] } else { [0, 1] };
         assert_eq!(&w[li * 2..li * 2 + 2], &want);

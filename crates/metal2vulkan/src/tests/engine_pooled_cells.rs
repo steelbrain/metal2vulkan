@@ -21,11 +21,11 @@
 
 use crate::error::{Error, Feature, LowerFamily};
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, profile, typed_module,
+    compile, engine_dir, interp_buffer, link_and_validate, llvm_assemble, profile, typed_module,
 };
-use crate::spirv::interp::{run, Buffer, Config, Resources};
+use crate::spirv::interp::{run, Config, Resources};
 use crate::spirv::testing::committed_profiles;
 use std::collections::BTreeMap;
 
@@ -64,18 +64,6 @@ fn fixture() -> Vec<u8> {
     llvm_assemble(&engine_dir().join("pooled_cells.ll"))
 }
 
-fn buffer(index: u32, bytes: Vec<u8>) -> Buffer {
-    Buffer {
-        slot: Some(ResourceSlot {
-            stage: Stage::Kernel,
-            kind: ResourceKind::Buffer,
-            index,
-        }),
-        address: None,
-        bytes,
-    }
-}
-
 /// Kernel `entry` on every committed profile: compiled, past L3, reading pointers through cell
 /// loads, and run on the CPU interpreter over `in[i] = i + 0.5` with `third` at buffer 2 when
 /// given; its words checked against `metal`.
@@ -105,11 +93,11 @@ fn answers_as_metal(bc: &[u8], entry: &str, third: Option<Vec<u8>>, metal: &[[f3
             }
         }
         let mut buffers = vec![
-            buffer(0, vec![0; 4 * WORDS * THREADS as usize]),
-            buffer(1, input.clone()),
+            interp_buffer(0, vec![0; 4 * WORDS * THREADS as usize]),
+            interp_buffer(1, input.clone()),
         ];
         if let Some(b) = &third {
-            buffers.push(buffer(2, b.clone()));
+            buffers.push(interp_buffer(2, b.clone()));
         }
         let res = Resources {
             buffers,

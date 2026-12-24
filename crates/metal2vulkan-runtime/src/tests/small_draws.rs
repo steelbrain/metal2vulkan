@@ -19,22 +19,23 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{
         each_device, each_device_in_both_forms, on_each_device, open_each_device,
     };
     use crate::tests::copy_over::on_device::copied;
     use crate::tests::draw::on_device::{
-        floats, library, pass, read, readable, run, state, target, Buffers, SIDE,
+        floats, library, pass, put, read, readable, state, target, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::{
         BlockId, Buffer, ColorAttachmentDescriptor, CommandBufferError, CullMode, Device,
-        DeviceOptions, DispatchType, Error, FunctionDescriptor, HeapRange, HostBytes, IndexBuffer,
-        IndexClass, IndexType, Library, MemoryClass, PixelFormat, PrimitiveType, Refusal, Region,
-        RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineState, Resource,
-        ResourceUsage, SamplerDescriptor, SamplerState, ScissorRect, StageSource, StorageMode,
-        Texture, TextureDescriptor, TextureSwizzle, TextureSwizzleChannels, TextureType,
-        TextureUsage, Viewport, YCbCrMatrix, YCbCrRange,
+        DeviceOptions, DispatchType, Error, FunctionDescriptor, HeapRange, IndexBuffer, IndexClass,
+        IndexType, Library, MemoryClass, PixelFormat, PrimitiveType, Refusal, RenderCommandEncoder,
+        RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, SamplerDescriptor,
+        SamplerState, ScissorRect, StageSource, StorageMode, Texture, TextureDescriptor,
+        TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage, Viewport, YCbCrMatrix,
+        YCbCrRange,
     };
     use metal2vulkan::metal::{SamplerMipFilter, VertexFormat};
     use metal2vulkan::pipeline::{
@@ -219,19 +220,7 @@ mod on_device {
                 t.usage = TextureUsage::SHADER_READ;
                 let texture = (device.new_texture(&t, index.next()))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
-                let region = Region {
-                    origin: [0; 3],
-                    size: [4, 4, 1],
-                };
-                (texture.replace_region(
-                    region,
-                    0,
-                    0,
-                    HostBytes::from(&texel.repeat(16)[..]),
-                    16,
-                    64,
-                ))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                put(&texture, 0, 0, &texel.repeat(16)[..]);
                 texture
             });
             let samplers = [1, 2].map(|index| {
@@ -346,7 +335,7 @@ mod on_device {
                 let drawn = mixed_draws(&mut encoder, (&resources, round), &states, &mut random);
                 encoder.end_encoding();
                 let expected = drawn.unwrap_or_else(|error| panic!("{name}: {error}"));
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 assert_eq!(read(&color, 4), expected, "{name}: encoder {round}");
             }
             println!("{name}: each of 64 draws in 32 encoders with its own arguments");
@@ -468,21 +457,9 @@ mod on_device {
             // Level `level` of `texture`, every texel `texel`.
             let filled = |texture: Texture, level: u32, texel: &[u8]| {
                 let side = 4 >> level;
-                let region = Region {
-                    origin: [0; 3],
-                    size: [side, side, 1],
-                };
                 let bytes = texel.repeat((side * side) as usize);
                 let row = u64::from(side) * texel.len() as u64;
-                (texture.replace_region(
-                    region,
-                    level,
-                    0,
-                    HostBytes::from(&bytes[..]),
-                    row,
-                    row * u64::from(side),
-                ))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                put(&texture, level, 0, &bytes);
                 texture
             };
             // The three fields of 0 or 1 an extended-range format's 10 bits hold, blue lowest.
@@ -575,7 +552,7 @@ mod on_device {
             (command_buffer.render_command_encoder(&clear))
                 .unwrap_or_else(|error| panic!("{name}: {error}"))
                 .end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             hold("a render target alone", target, [[255, 255, 0, 255]; 2]);
             let own = readable(device, P::RGBA8Unorm, 1, next());
             hold("the pass's own target", own.clone(), [[0, 0, 0, 255]; 2]);
@@ -721,7 +698,7 @@ mod on_device {
                     shown.push(format!("{named:?} through {samplers:?}, red {red}"));
                 }
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let got = read(&color, 4);
                 for (pixel, shown) in shown.iter().enumerate() {
                     let at = 4 * pixel..4 * pixel + 4;
@@ -767,7 +744,7 @@ mod on_device {
             ok(encoder.set_fragment_texture(Some(&kinds.textures[1].1), 0));
             ok(draw(&mut encoder));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let texels = read(&color, 4);
             assert_eq!(
                 texels[..12],
@@ -818,7 +795,7 @@ mod on_device {
             let counters = device.counters();
             let captured = || counters.metrics().managed_bytes_captured;
             // The other buffers' first bytes, taken at the next commit whatever it names.
-            run(name, &queue.command_buffer().expect("a command buffer"));
+            ran(name, &queue.command_buffer().expect("a command buffer"));
             let pixels = u64::from(SIDE * SIDE);
             let copied = match device.has_unified_memory() {
                 true => 0,
@@ -851,7 +828,7 @@ mod on_device {
                 }
                 encoder.end_encoding();
                 let before = captured();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 assert_eq!(captured(), before, "{name}: the drawing commit");
                 assert_eq!(read(&color, 4), expected, "{name}: turn {turn}");
             }
@@ -1107,7 +1084,7 @@ mod on_device {
                     .expect("a count");
                     count = counted / DRAWS;
                     encoder.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                 }
                 println!(
                     "{name}: user-space instructions a small {}draw, its buffers {}, {change:?} \
@@ -1177,7 +1154,7 @@ mod on_device {
                     }
                     encoder.end_encoding();
                 }
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
             }
             println!("{name}: eight encoders opened with the room of an earlier one's draws");
         });
@@ -1283,7 +1260,7 @@ mod on_device {
                         counts.push(counted / DRAWS);
                     }
                     encoder.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                 }
                 // The first encoder's draws grew what the command buffer records into.
                 if let [_, few, many] = counts[..] {
@@ -1363,7 +1340,7 @@ mod on_device {
                     "{name}: resources declared, and those written"
                 );
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
             }
             // The first encoder's declarations grew what the command buffer keeps them in.
             if let [_, few, many] = counts[..] {
@@ -1545,7 +1522,7 @@ declare {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1), ptr a
                         .expect("a count");
                         counted = all / DRAWS;
                         encoder.end_encoding();
-                        run(name, &command_buffer);
+                        ran(name, &command_buffer);
                     }
                     println!(
                     "{name}: user-space instructions a draw, 2 states in turn, {count} textures: \

@@ -33,11 +33,12 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{library, pass, run, state, Buffers};
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::{library, pass, put, state, texels_of, Buffers};
     use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, CullMode, Device, Error, FunctionDescriptor, IndexClass,
-        Library, NumberedSampler, PixelFormat, PrecisionNote, PrimitiveType, Region,
+        Library, NumberedSampler, PixelFormat, PrecisionNote, PrimitiveType,
         RenderPipelineDescriptor, StageSource, StorageMode, Texture, TextureDescriptor,
         TextureType, TextureUsage,
     };
@@ -102,39 +103,14 @@ mod on_device {
         d.storage_mode = StorageMode::Shared;
         let texture =
             (device.new_texture(&d, Some(index))).unwrap_or_else(|error| panic!("{name}: {error}"));
-        let row = u64::from(side) * unit;
-        (texture.replace_region(
-            region(side, rows),
-            0,
-            0,
-            crate::HostBytes::from(bytes),
-            row,
-            row * u64::from(rows),
-        ))
-        .unwrap_or_else(|error| panic!("{name}: {error}"));
+        put(&texture, 0, 0, bytes);
         texture
-    }
-
-    fn region(side: u32, rows: u32) -> Region {
-        Region {
-            origin: [0; 3],
-            size: [side, rows, 1],
-        }
     }
 
     /// The `WIDTH` by `HEIGHT` texels of `texture`, four 32-bit words each.
     fn words(texture: &Texture) -> Vec<[u32; 4]> {
         let row = WIDTH as usize * 16;
-        let mut bytes = vec![0; row * HEIGHT as usize];
-        (texture.get_bytes(
-            &mut bytes,
-            row as u64,
-            (row * HEIGHT as usize) as u64,
-            region(WIDTH, HEIGHT),
-            0,
-            0,
-        ))
-        .expect("get_bytes");
+        let bytes = texels_of(texture, 0, 0, row * HEIGHT as usize);
         bytes
             .as_chunks::<16>()
             .0
@@ -192,7 +168,7 @@ mod on_device {
         draw(encoder.set_fragment_buffer(Some(&runs), 0, 0));
         draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let got = words(&out);
         let written = pixels()
             .zip(&got)
@@ -315,7 +291,7 @@ mod on_device {
             draw(encoder.set_fragment_texture(Some(&noise), 1));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let got = words(&out);
             let (mut lost, mut extra) = (Vec::new(), 0);
             for ((x, y), texel) in pixels().zip(&got) {
@@ -383,7 +359,7 @@ mod on_device {
             draw(encoder.set_fragment_bytes(&WIDTH.to_le_bytes(), 2));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let read = |buffer: &crate::Buffer| -> Vec<u32> {
                 let contents = buffer.contents().expect("a Shared buffer");
                 // SAFETY: the buffer holds `pixels` words, which the finished draw wrote and whose

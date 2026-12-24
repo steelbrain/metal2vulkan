@@ -33,7 +33,7 @@ use std::collections::BTreeMap;
 use crate::air::intrinsics::Fp8;
 use crate::device::requirements::VkFeature;
 use crate::device::subgroup::{self, OpBits, SimdClass, Tier};
-use crate::device::{Device, DeviceDescription, DeviceProfile};
+use crate::device::DeviceProfile;
 use crate::error::{Error, Feature, Needs};
 use crate::lower::arith::legal::{f16_to_f64, f64_to_f16};
 use crate::lower::arith::narrow::Fp8Layout;
@@ -42,8 +42,9 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::interface::{AccessSet, Window};
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, fixtures_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
-    metal_assemble, profile, typed_module, AssembleError,
+    compile, engine_dir, fixtures_dir, le_bytes, link_and_validate, llvm_assemble,
+    llvm_assemble_text, metal_assemble, moltenvk, profile, typed_module, wave64, AssembleError,
+    HEADER,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
@@ -60,25 +61,6 @@ const ENTRIES: [&str; 3] = [
 
 fn owned() -> Vec<u8> {
     llvm_assemble(&engine_dir().join("simd_matrix.ll"))
-}
-
-fn moltenvk() -> DeviceProfile {
-    profile("moltenvk-m3").expect("profile")
-}
-
-/// A wave64-only compute device: the committed RDNA3 description with its subgroup size range
-/// narrowed to 64 (the `Cluster32` tier).
-fn wave64() -> DeviceProfile {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/amd-780m-radv.json");
-    let text = std::fs::read_to_string(&path).expect("read the RDNA3 description");
-    let narrowed = text.replace("\"minSubgroupSize\": 32", "\"minSubgroupSize\": 64");
-    assert_ne!(narrowed, text, "the description names minSubgroupSize");
-    let desc = DeviceDescription::from_khronos_json(&narrowed, None).expect("description");
-    Device::from_queries(desc)
-        .expect("device")
-        .profile()
-        .clone()
 }
 
 /// The tiers: (profile, tier, subgroup size, threadgroup sizes). `lavapipe` and `runtime-floor`,
@@ -500,12 +482,6 @@ fn block_accesses_are_exact_memory_facts() {
 
 // ---- hand-written AIR ----------------------------------------------------------------------
 
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
-
-fn assemble_text(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
 /// A kernel `name` over device buffers `%b0..` (`[[buffer(i)]]`) and `%t`, the thread index in
 /// its simdgroup; `decls` go after the function.
 fn kernel(name: &str, buffers: u32, body: &str, decls: &str) -> String {
@@ -588,7 +564,7 @@ fn fp8_bytes(l: Fp8Layout, seed: u32) -> Vec<u8> {
 fn fp8_factors_multiply_exactly() {
     for (fmt, f) in FP8 {
         let name = format!("mac_{fmt}");
-        let bc = assemble_text(&fp8_kernel(&name, fmt));
+        let bc = llvm_assemble_text(&fp8_kernel(&name, fmt));
         let l = Fp8Layout::of(f);
         let (ab, bb) = (fp8_bytes(l, 11), fp8_bytes(l, 12));
         let mut a = [[0.0; 8]; 8];
@@ -686,7 +662,7 @@ fn products_of_16x16x16_are_refused_as_their_own_feature() {
 fn unmeasured_forms_are_refused() {
     let p = moltenvk();
     for (name, text) in refused_kernels() {
-        let bc = assemble_text(&text);
+        let bc = llvm_assemble_text(&text);
         match compile(&bc, name, &p) {
             Err(Error::Unsupported(u)) => {
                 assert_eq!(u.feature, Feature::SimdgroupMatrix, "{name}");
@@ -767,16 +743,12 @@ fn threadgroup_offset_kernel(name: &str) -> String {
     kernel(name, 3, &body, &decls)
 }
 
-fn words(v: &[u32]) -> Vec<u8> {
-    v.iter().flat_map(|x| x.to_le_bytes()).collect()
-}
-
 /// A runtime leading dimension and origin address the cells the MSL formula names; the blocks'
 /// buffers are read and written as a whole (no constant extent), the descriptor words as loaded.
 #[test]
 fn runtime_descriptors_address_the_formula_cells() {
     let name = "runtime_descriptors";
-    let bc = assemble_text(&runtime_descriptor_kernel(name));
+    let bc = llvm_assemble_text(&runtime_descriptor_kernel(name));
     let (n, m, ox, oy) = (12usize, 10usize, 3usize, 2usize);
     let input = ints(128, 13);
     let sentinel = f64::from(f32::from_bits(0x7F7F_7F7F));
@@ -786,7 +758,7 @@ fn runtime_descriptors_address_the_formula_cells() {
             want[(r + 1) + (c + 2) * m] = input[(r + oy) * n + (c + ox)];
         }
     }
-    let desc = words(&[n as u32, m as u32, ox as u32, oy as u32]);
+    let desc = le_bytes(&[n as u32, m as u32, ox as u32, oy as u32]);
     for (p, tier, lanes, locals) in tiers() {
         let (plan, module) = typed_module(&bc, name, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(plan.simd.1, tier, "{name}");
@@ -831,7 +803,7 @@ fn block_at_arguments_kernel(name: &str) -> String {
 #[test]
 fn a_block_at_a_buffer_s_start_is_checked_against_its_end() {
     let name = "block_at_arguments";
-    let bc = assemble_text(&block_at_arguments_kernel(name));
+    let bc = llvm_assemble_text(&block_at_arguments_kernel(name));
     // Row `r` of the block starts at element `16 r`: 68 elements end inside row 4, 100 inside
     // row 6.
     let (loaded, stored) = (68, 100);
@@ -904,7 +876,7 @@ fn block_through_pointers_kernel(name: &str) -> String {
 #[test]
 fn a_block_through_a_loaded_pointer_stands_at_its_address() {
     let name = "block_through_pointers";
-    let bc = assemble_text(&block_through_pointers_kernel(name));
+    let bc = llvm_assemble_text(&block_through_pointers_kernel(name));
     let (n, start, back) = (12usize, 20usize, 3usize);
     let input = ints(128, 23);
     let sentinel = f64::from(f32::from_bits(0x7F7F_7F7F));
@@ -940,7 +912,7 @@ fn a_block_through_a_loaded_pointer_stands_at_its_address() {
 #[test]
 fn constant_geps_into_the_threadgroup_arena_keep_their_displacement() {
     let name = "threadgroup_offsets";
-    let bc = assemble_text(&threadgroup_offset_kernel(name));
+    let bc = llvm_assemble_text(&threadgroup_offset_kernel(name));
     let input = ints(256, 17);
     let mut want = Vec::new();
     for r in 0..8 {
@@ -960,7 +932,7 @@ fn constant_geps_into_the_threadgroup_arena_keep_their_displacement() {
                 &module,
                 l,
                 lanes,
-                &[f32s(&input), vec![0xFF; 96 * 4], words(&[16])],
+                &[f32s(&input), vec![0xFF; 96 * 4], le_bytes(&[16])],
             );
             assert_eq!(read_f32(&out[1]), want, "local {l}");
         }
@@ -1001,7 +973,7 @@ fn matrix_kernels_compile_or_refuse_with_the_tier() {
     }
     for (fmt, _) in FP8 {
         let name = format!("mac_{fmt}");
-        let bc = assemble_text(&fp8_kernel(&name, fmt));
+        let bc = llvm_assemble_text(&fp8_kernel(&name, fmt));
         kernels.push((name, bc, product));
     }
     for (name, text) in [
@@ -1014,7 +986,7 @@ fn matrix_kernels_compile_or_refuse_with_the_tier() {
             threadgroup_offset_kernel("threadgroup_offsets"),
         ),
     ] {
-        let bc = assemble_text(&text);
+        let bc = llvm_assemble_text(&text);
         kernels.push((name.to_string(), bc, OpBits::BASIC));
     }
     let (mut ok, mut refused) = (0, 0);
@@ -1064,7 +1036,7 @@ fn a_block_is_named_by_the_memory_it_reaches() {
     use crate::library::FunctionConstantValues;
     use crate::lower::select::LowerInputs;
     use crate::pipeline::compile::{plan_bitcode, EntryRef};
-    use crate::pipeline::testing::meter;
+    use crate::pipeline::testing::{meter, moltenvk};
 
     let bc = owned();
     let p = moltenvk();
@@ -1270,7 +1242,7 @@ fn an_array_of_matrices_holding_fragments_holds_two_elements_each() {
             Index::Carried { admitted: false },
         ),
     ] {
-        let bc = assemble_text(&fragment_kernel(name, n as u32, spoil, index));
+        let bc = llvm_assemble_text(&fragment_kernel(name, n as u32, spoil, index));
         let whole = spoil || matches!(index, Index::Carried { admitted: false });
         for (p, tier, lanes, locals) in tiers() {
             let (plan, module) =
@@ -1362,7 +1334,7 @@ fn held_elements_accessed_through_memory_keep_the_fragment() {
         ("matrices_lane_through_memory", Through::Lane(1)),
         ("matrices_past_the_fragment", Through::Lane(2)),
     ] {
-        let bc = assemble_text(&through_memory_kernel(name, n as u32, through));
+        let bc = llvm_assemble_text(&through_memory_kernel(name, n as u32, through));
         let whole = matches!(through, Through::Lane(i) if i > 1);
         for (p, tier, lanes, locals) in tiers() {
             let (plan, module) =
@@ -1407,7 +1379,7 @@ fn a_shuffle_into_a_fragment_moves_only_its_two_elements() {
         ),
         ("whole_shuffle", Index::Carried { admitted: false }, false),
     ] {
-        let bc = assemble_text(&fragment_kernel(name, n as u32, false, index));
+        let bc = llvm_assemble_text(&fragment_kernel(name, n as u32, false, index));
         for (p, tier, lanes, locals) in tiers() {
             let (plan, module) =
                 typed_module(&bc, name, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1452,7 +1424,7 @@ fn matrices_held_as_fragments_count_their_two_elements() {
         } else {
             "matrices_fragments"
         };
-        let bc = assemble_text(&fragment_kernel(name, 16, spoil, Index::Const));
+        let bc = llvm_assemble_text(&fragment_kernel(name, 16, spoil, Index::Const));
         let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{name}: {e}"));
         let arena = (a.facts.iter()).find_map(|f| match f {
             crate::pipeline::facts::RuntimeFact::PrivateArena { slot_bytes } => Some(*slot_bytes),
@@ -1564,8 +1536,8 @@ const STORE3: &str = "air.simdgroup_matrix_8x8_store.v64f32.p3f32";
 fn air27_block_operations_compile_to_their_air28_words() {
     let name = "legacy_blocks";
     let (old, new) = (
-        assemble_text(&legacy_pair_kernel(name, true)),
-        assemble_text(&legacy_pair_kernel(name, false)),
+        llvm_assemble_text(&legacy_pair_kernel(name, true)),
+        llvm_assemble_text(&legacy_pair_kernel(name, false)),
     );
     let mut compiled = Vec::new();
     for (stem, p) in committed_profiles().expect("profiles") {

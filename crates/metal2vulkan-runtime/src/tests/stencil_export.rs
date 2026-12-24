@@ -206,18 +206,18 @@ declare { <4 x i32>, i8 } @air.read_texture_2d_ms.u.v4i32(ptr addrspace(1), ptr 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use super::{replacing, STENCIL_FRAGMENTS};
-    use crate::tests::command::on_device::{
-        each_device, each_device_and_without, finished, Without,
+    use crate::tests::command::on_device::{each_device, each_device_and_without, ran, Without};
+    use crate::tests::draw::on_device::{
+        bytes_of, examples, floats, library, stage, Buffers, SIDE,
     };
-    use crate::tests::draw::on_device::{examples, floats, library, Buffers, SIDE};
     use crate::tests::labels::Label;
     use crate::{
         Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CompareFunction,
-        DepthStencilDescriptor, DepthStencilState, Device, DrawKind, Error, FunctionDescriptor,
-        Gap, IndexClass, Library, LoadAction, PixelFormat, PrimitiveType, RenderPassDescriptor,
-        RenderPipelineDescriptor, RenderPipelineState, ScissorRect, StageSource, StencilOperation,
-        StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace, TextureType,
-        TextureUsage, VisibilityResultMode,
+        DepthStencilDescriptor, DepthStencilState, Device, DrawKind, Error, Gap, IndexClass,
+        Library, LoadAction, PixelFormat, PrimitiveType, RenderPassDescriptor,
+        RenderPipelineDescriptor, RenderPipelineState, ScissorRect, StencilOperation, StorageMode,
+        StoreAction, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        VisibilityResultMode,
     };
     use metal2vulkan::error::Feature;
     use metal2vulkan::metal::ColorWriteMask;
@@ -255,12 +255,6 @@ mod on_device {
         Library::from_air(&llvm_assemble_text(STENCIL_FRAGMENTS)).expect("the library")
     }
 
-    fn stage(library: &Library, name: &str) -> StageSource {
-        StageSource::Function(FunctionDescriptor::new(
-            library.function(name).expect("the function"),
-        ))
-    }
-
     /// A pipeline of `colored_vertex` and `fragment`, drawing into a `format` attachment as its
     /// depth (where the format has it) and its stencil, and no colour attachment.
     fn descriptor(
@@ -289,13 +283,6 @@ mod on_device {
     /// The bit draws the device counted.
     fn bit_draws(device: &Device) -> u64 {
         device.counters().metrics().stencil_bit_draws
-    }
-
-    /// A Shared buffer's bytes, as the host reads them.
-    fn bytes(buffer: &Buffer) -> Vec<u8> {
-        let contents = buffer.contents().expect("a Shared buffer");
-        // SAFETY: the buffer is alive, `length` bytes long, and no GPU work uses it.
-        unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
     }
 
     fn floats_of(bytes: &[u8]) -> Vec<f32> {
@@ -426,8 +413,8 @@ mod on_device {
             [&depth_out, &stencil_out],
         );
         Stored {
-            stencil: bytes(&stencil_out),
-            depth: floats_of(&bytes(&depth_out)),
+            stencil: bytes_of(&stencil_out),
+            depth: floats_of(&bytes_of(&depth_out)),
             bit_draws: bit_draws(device) - before,
         }
     }
@@ -480,9 +467,7 @@ mod on_device {
             }
         }
         blit.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, command_buffer);
     }
 
     /// Panics, naming the first texel and how many differ, where `got` is not `want`.
@@ -726,11 +711,9 @@ mod on_device {
         }
         ok(encoder.set_visibility_result_mode(VisibilityResultMode::Disabled, 0));
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
         let after = metrics();
-        let word = u64::from_le_bytes(bytes(&visibility).try_into().expect("8 bytes"));
+        let word = u64::from_le_bytes(bytes_of(&visibility).try_into().expect("8 bytes"));
         Counted {
             word: match mode {
                 VisibilityResultMode::Boolean => u64::from(word != 0),
@@ -929,9 +912,7 @@ mod on_device {
             ok(encoder.set_depth_stencil_state(Some(&equal)));
             refused(quad(&mut encoder), "under Equal");
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let refusals = match export {
                 true => "made and drawn: a colour beside the stencil, Equal",
                 false => {
@@ -1110,11 +1091,11 @@ mod on_device {
             let counted = bit_draws(&device) - before;
 
             let want: Vec<u8> = (0..SIDE * SIDE).map(|i| quadrant(i) as u8).collect();
-            exact(name, "the route's stencil", &bytes(&stencil_out), &want);
+            exact(name, "the route's stencil", &bytes_of(&stencil_out), &want);
             exact(
                 name,
                 "the route's depth",
-                &bits(&floats_of(&bytes(&depth_out))),
+                &bits(&floats_of(&bytes_of(&depth_out))),
                 &bits(&depths),
             );
             let colours = crate::tests::draw::on_device::read(&colors_target, 4);

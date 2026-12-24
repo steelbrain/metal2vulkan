@@ -23,7 +23,7 @@ use crate::pipeline::interface::PushLoc;
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    engine_dir, link_and_validate, llvm_assemble, meter, profile, typed_module_with,
+    engine_fixture, link_and_validate, meter, profile, typed_module_with,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::{AtomicOp, Inst, TypedModule};
@@ -77,7 +77,7 @@ fn sized_copies_are_metals_on_lavapipe() {
 /// the copy through byte pointers does.
 #[test]
 fn a_sized_copy_through_word_pointers_moves_whole_words() {
-    let bc = bitcode(SIZED.name);
+    let bc = engine_fixture(SIZED.name);
     // The first of a sub-word store's two atomics.
     let pair = |i: &Inst| {
         matches!(
@@ -121,10 +121,6 @@ const SIZED: Fixture = Fixture {
     kernels: &[("1", 1), ("2", 2), ("4", 4), ("words", 4)],
     events: false,
 };
-
-fn bitcode(fixture: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{fixture}.ll")))
-}
 
 struct Kernel {
     what: String,
@@ -296,7 +292,7 @@ fn reference(p: &Params, size: usize, simdgroups: usize, events: bool) -> Vec<u3
 /// Every configuration's threadgroup memory and events are Metal's on `profile`, for each element
 /// size, in whole and partial simdgroups.
 fn copies_are_metals(fixture: &Fixture, (stem, widths): (&str, &[SubgroupSize])) {
-    let bc = bitcode(fixture.name);
+    let bc = engine_fixture(fixture.name);
     let src: Vec<u8> = (0..SRC_BYTES).map(src_byte).collect();
     for &(suffix, size) in fixture.kernels {
         let entry = format!("{}_{suffix}", fixture.name);

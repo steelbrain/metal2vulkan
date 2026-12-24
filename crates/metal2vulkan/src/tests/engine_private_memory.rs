@@ -13,14 +13,6 @@
 //!   (`RuntimeFact::PrivateArena`), and a vertex or fragment function runs, recording
 //!   `PrecisionNote::FunctionStorageAssumed`, up to the 192 KiB Metal was measured to hold; 64
 //!   bytes more is refused needing that.
-//! - An array reached only at constant indices counts nothing: six times the floor compiles with
-//!   no note on the RTX 5080's profile and RDNA 3's.
-//! - An array whose every index the constants bound counts only what they reach: the kernel
-//!   `reached` declares 256 KiB and reaches 128 bytes of it, which both profiles hold with no
-//!   note; with one index unbounded it keeps the 256 KiB in the runtime's memory on both. So do the
-//!   owned MSL fixtures `engine/private_reach_tiles`'s kernels on RDNA 3's profile: one whose tile
-//!   sizes, function constants, reach 128 bytes of its 256 KiB, and one whose loop a buffer word
-//!   bounds.
 
 use crate::budget::SPIRV_WORDS;
 use crate::device::{DeviceProfile, VkLimit};
@@ -33,7 +25,7 @@ use crate::pipeline::compile::{compile_bitcode_linked, EntryRef, LinkedSource};
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
-    compile, compile_kept, engine_dir, link_and_validate, llvm_assemble, meter, profile,
+    compile, compile_kept, engine_fixture, link_and_validate, meter, profile,
 };
 
 /// The functions, `words`, `vwords` and `fwords` with a private array of `n` words.
@@ -381,11 +373,6 @@ fn an_array_its_bounded_indices_reach_in_part_keeps_only_that_part() {
     }
 }
 
-/// The owned fixture `engine/{stem}`, assembled.
-fn fixture(stem: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
-}
-
 /// The owned fixtures `engine/private_reach_tiles` (kernels written for their largest tile, each
 /// thread keeping `float acc[32][32][4][4][4]`, 256 KiB, and calling the visible function
 /// `postfix`) and `engine/private_reach_functions` (`postfix`), compiled from MSL by the Metal
@@ -396,8 +383,8 @@ fn fixture(stem: &str) -> Vec<u8> {
 #[test]
 fn a_tile_kernel_holds_only_the_corner_its_tile_sizes_reach() {
     let (tiles, functions) = (
-        fixture("private_reach_tiles"),
-        fixture("private_reach_functions"),
+        engine_fixture("private_reach_tiles"),
+        engine_fixture("private_reach_functions"),
     );
     let uint = |v: u32| FunctionConstantValue::new(DataType::UInt, v.to_le_bytes());
     let sizes = FunctionConstantValues::defaults()

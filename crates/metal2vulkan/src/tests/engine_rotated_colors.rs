@@ -29,7 +29,7 @@ use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, VertexAttributeDescriptor, VertexBufferLayoutDescriptor,
     VertexDescriptor,
 };
-use crate::pipeline::testing::{engine_dir, llvm_assemble};
+use crate::pipeline::testing::{engine_dir, llvm_assemble, spirv_insts};
 use crate::pipeline::{
     FunctionDescriptor, PrecisionNote, RenderPipeline, RenderPipelineDescriptor, StageSource,
 };
@@ -37,8 +37,7 @@ use crate::vk;
 
 /// Every committed profile as a device from `Device::from_queries`, by stem.
 fn devices() -> Vec<(String, Device)> {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles");
+    let dir = metal2vulkan_devtools::profiles_dir();
     let mut out = Vec::new();
     for entry in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
         let path = entry.expect("profile directory entry").path();
@@ -106,16 +105,10 @@ fn fragment_instructions(pipeline: &RenderPipeline, op: crate::spv::Op) -> Vec<V
         .filter(|s| s.stage == vk::ShaderStage::FRAGMENT)
     {
         let words = &s.spirv;
-        let mut at = 5;
-        while at < words.len() {
-            let count = (words[at] >> 16) as usize;
-            if count == 0 {
-                break;
+        for inst in spirv_insts(words) {
+            if inst[0] & 0xffff == op as u32 {
+                out.push(inst[1..].to_vec());
             }
-            if words[at] & 0xffff == op as u32 {
-                out.push(words[at + 1..at + count].to_vec());
-            }
-            at += count;
         }
     }
     out

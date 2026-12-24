@@ -20,7 +20,8 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::draw::on_device::{bytes_of, write};
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
@@ -58,28 +59,10 @@ mod on_device {
         .unwrap_or_else(|error| panic!("{name}: {function}: {error}"))
     }
 
-    /// The bytes of `buffer`, read by the host.
-    fn held(buffer: &Buffer) -> Vec<u8> {
-        let contents = buffer.contents().expect("Shared");
-        // SAFETY: the buffer's bytes, which no command writes while the test reads them.
-        unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
-    }
-
-    /// Writes `bytes` over `buffer`'s from its start.
-    fn write(buffer: &Buffer, bytes: &[u8]) {
-        let contents = buffer.contents().expect("Shared");
-        // SAFETY: the buffer holds `bytes.len()` bytes, and no command reads them meanwhile.
-        unsafe {
-            contents
-                .as_ptr()
-                .copy_from_nonoverlapping(bytes.as_ptr(), bytes.len())
-        };
-    }
-
     /// The bytes `rows_read` read into `buffer`: each channel's float, written as the byte it is
     /// over 255.
     fn channels(buffer: &Buffer) -> Vec<u8> {
-        (held(buffer).as_chunks::<4>().0.iter())
+        (bytes_of(buffer).as_chunks::<4>().0.iter())
             .map(|f| (f32::from_ne_bytes(*f) * 255.0).round().clamp(0.0, 255.0) as u8)
             .collect()
     }
@@ -194,9 +177,7 @@ mod on_device {
         done(e3.set_buffer(Some(&copy_out), 0, 1));
         done(e3.dispatch_threads([(len / 16) as u32, 1, 1], [16, 1, 1]));
         e3.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
 
         let form = match (in_place, declared) {
             (true, _) => "in place",
@@ -222,8 +203,8 @@ mod on_device {
                 );
             }
         };
-        first_wrong("B after encoder 1", &held(&b), &expected);
-        first_wrong("encoder 3's copy of B", &held(&copy_out), &expected);
+        first_wrong("B after encoder 1", &bytes_of(&b), &expected);
+        first_wrong("encoder 3's copy of B", &bytes_of(&copy_out), &expected);
         // Encoder 2's output: each texel's channels as floats, each the byte over 255.
         let read = channels(&read_out);
         let mut want = Vec::with_capacity(read.len());
@@ -330,9 +311,7 @@ mod on_device {
                 encode(false, &t3, &second_read);
             }
         }
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
         let moved = device.counters().metrics().over_copies - copies;
 
         let first_wrong = |what: &str, now: &[u8], want: &[u8]| {
@@ -357,7 +336,7 @@ mod on_device {
                 under_t3.extend_from_slice(&sentinels[below..below + 4]);
             }
         }
-        first_wrong("B", &held(&b), &expected);
+        first_wrong("B", &bytes_of(&b), &expected);
         match beside {
             false => first_wrong("encoder 2's read of T2", &channels(&first_read), &written),
             true => {

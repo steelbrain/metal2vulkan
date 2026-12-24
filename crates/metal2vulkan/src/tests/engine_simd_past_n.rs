@@ -30,7 +30,7 @@ use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile_kept, engine_dir, link_and_validate, llvm_assemble, profile, typed_module_with,
+    compile_kept, engine_fixture, le_bytes, le_words, link_and_validate, profile, typed_module_with,
 };
 use crate::pipeline::LoweringInputs;
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
@@ -43,10 +43,6 @@ const WIDTHS: [SubgroupSize; 3] = [SubgroupSize::W8, SubgroupSize::W16, Subgroup
 
 /// The poison every output word starts as.
 const POISON: u32 = 0xABAB_ABAB;
-
-fn fixture(stem: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
-}
 
 /// The source lanes `src[0..32]`: `(L + 16) & 31` for even `L`, `L ^ 2` for odd `L`.
 fn sources() -> Vec<u32> {
@@ -240,18 +236,6 @@ fn run_all(
     outs.swap_remove(0)
 }
 
-fn bytes(w: &[u32]) -> Vec<u8> {
-    w.iter().flat_map(|x| x.to_le_bytes()).collect()
-}
-
-fn words(b: &[u8]) -> Vec<u32> {
-    b.as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
-}
-
 type Compiled<'a> = &'a dyn Fn(&[u8], &str) -> (Plan, TypedModule);
 
 /// Run both fixtures at each threadgroup size of `sizes` under both inputs, at each subgroup
@@ -261,19 +245,19 @@ fn check_on(what: &str, sizes: &[u32], widths: &[SubgroupSize], compiled: Compil
         ("dsm2_shuffle_past_n", false),
         ("dsm2_shuffle_past_n_more", true),
     ] {
-        let bc = fixture(stem);
+        let bc = engine_fixture(stem);
         let (plan, m) = compiled(&bc, stem);
         let per = if more { 10 } else { 3 };
         for &n in sizes {
             for other in [false, true] {
                 let x = inputs(n, other);
                 let bufs = [
-                    bytes(&x),
-                    bytes(&src_buffer(more)),
+                    le_bytes(&x),
+                    le_bytes(&src_buffer(more)),
                     vec![0xAB; (4 * per * n) as usize],
                 ];
                 for &lanes in widths {
-                    let out = words(&run_all(&plan, &m, n, lanes, &bufs)[2]);
+                    let out = le_words(&run_all(&plan, &m, n, lanes, &bufs)[2]);
                     for t in 0..n {
                         let got = &out[(per * t) as usize..(per * (t + 1)) as usize];
                         let want: Vec<Option<u32>> = if more {

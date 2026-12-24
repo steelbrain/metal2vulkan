@@ -23,7 +23,7 @@ use crate::device::DeviceProfile;
 use crate::lower::arith::legal::f64_to_f16;
 use crate::lower::select::Plan;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{engine_dir, llvm_assemble, profile, typed_module};
+use crate::pipeline::testing::{engine_dir, llvm_assemble, profile, typed_module, wave64};
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
 
@@ -223,11 +223,7 @@ fn simd_products_and_rotate_up_run_direct_at_32_lanes() {
 /// 32-lane cluster.
 #[test]
 fn simd_products_and_rotate_up_run_cluster32_at_64_lanes() {
-    run_kernels(
-        &super::engine_simd::wave64(),
-        Tier::Cluster32,
-        &[SubgroupSize::W64],
-    );
+    run_kernels(&wave64(), Tier::Cluster32, &[SubgroupSize::W64]);
 }
 
 /// `lavapipe` cannot pin 32 lanes: the simdgroups are emulated through workgroup memory, a tree

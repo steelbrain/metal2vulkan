@@ -3,34 +3,9 @@
 //! (`Stands::fail_submits`, `Stands::pass_submits`): Vulkan leaves everything the call names as it
 //! was, and the device lives but in the last test.
 //!
-//! - One failed call: the submit thread waits for the work before it, frees the pool's idle
-//!   allocations, and makes the call once more, which goes: the command buffer completes, one
-//!   retry counted.
-//! - One failed call while the block-maker thread is late past any wait for it: the submit thread
-//!   frees the idle allocation itself; and where the consumer's unmap hook panics in that free,
-//!   the submit thread goes on to its retry.
-//! - Two failed calls: the command buffer never runs and ends `OutOfMemory`, the device not lost;
-//!   the upload of its commit runs (a host write into a texture before the commit reads back),
-//!   its fill of a buffer does not, its event keeps its value, and a later command buffer's fill
-//!   and signal land.
-//! - Two failed calls of a command buffer's second part, its first having run, or of its first, its
-//!   second not yet submitted: its retirement resets the timestamp query the first part wrote, or
-//!   none.
-//! - A group sent member by member whose second part's calls fail: the first member completes,
-//!   the second and the third end `OutOfMemory`.
-//! - A new texture the failed command buffer alone was to write reads zero: its move home and its
-//!   zeroing are the runtime's upload, which runs.
-//! - A heap texture placed over a buffer's bytes, which the failed command buffer was to write
-//!   after a fill of the buffer, moving it from undefined in place: the runtime moves it in the
-//!   failed command buffer's place, so a later command buffer's read finds it in its home layout,
-//!   under the layer.
 //! - A texture over a Private buffer, or over a Managed buffer's device copy, in an image of its
 //!   own, which the failed command buffer was to clear whole, still owes its copy in: its next
 //!   read finds the buffer's bytes.
-//! - Three failed calls lose the device: command buffers committed right then, while the submit
-//!   thread is still in the pass that met the loss, go in no submission and end as never in
-//!   flight, in order, their handlers run. So do another queue's held group and what waits for an
-//!   event where the loss comes in the pass of a stop.
 
 use crate::device::lock;
 use crate::submit::IN_FLIGHT;
@@ -39,15 +14,16 @@ use crate::tests::command::on_device::{
     behind_busy, each_device, each_device_in_both_forms, each_device_with, fill, finished,
     shared_event, stocked, within, word, Arena, Busy, BODY_RUN, PATIENCE,
 };
+use crate::tests::draw::on_device::{put, texels_of};
 use crate::tests::labels::Label;
 use crate::tests::skips::other_form;
 use crate::texture::TextureObject;
 use crate::{
     AllocationId, AllocationInfo, BlockMappings, Buffer, BufferLayout, ClearColor, CommandBuffer,
     CommandBufferError, CommandBufferStatus, CommandQueue, Device, DeviceOptions, HeapRange,
-    HostBytes, IndexClass, LoadAction, MemoryClass, Metrics, PixelFormat, Region,
-    RenderPassDescriptor, SharedEvent, StorageMode, StoreAction, TextureDescriptor, TexturePlace,
-    TextureType, TextureUsage,
+    IndexClass, LoadAction, MemoryClass, Metrics, PixelFormat, Region, RenderPassDescriptor,
+    SharedEvent, StorageMode, StoreAction, TextureDescriptor, TexturePlace, TextureType,
+    TextureUsage,
 };
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
@@ -239,14 +215,8 @@ fn a_submission_failed_twice_for_memory_ends_its_command_buffer() {
         (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
         let texture =
             (device.new_texture(&d, Some(4096))).unwrap_or_else(|e| panic!("{name}: {e}"));
-        let whole = Region {
-            origin: [0; 3],
-            size: [side, side, 1],
-        };
-        let row = u64::from(side) * 4;
         let written: Vec<u8> = (0..side * side * 4).map(|at| (at * 7 + 3) as u8).collect();
-        (texture.replace_region(whole, 0, 0, HostBytes::from(&written[..]), row, 0))
-            .unwrap_or_else(|e| panic!("{name}: a host write: {e}"));
+        put(&texture, 0, 0, &written);
         let core = device.core();
         let before = device.counters().metrics();
         core.stands.fail_submits.store(2, Relaxed);
@@ -276,9 +246,7 @@ fn a_submission_failed_twice_for_memory_ends_its_command_buffer() {
         );
         assert_eq!(word(&target), 0, "{name}: the fill never ran");
         assert_eq!(event.signaled_value(), 0, "{name}: the signal never ran");
-        let mut read = vec![0; written.len()];
-        (texture.get_bytes(&mut read, row, 0, whole, 0, 0))
-            .unwrap_or_else(|e| panic!("{name}: a host read: {e}"));
+        let read = texels_of(&texture, 0, 0, written.len());
         assert_eq!(read, written, "{name}: the upload of the commit ran");
         let later = queue.command_buffer().expect("a command buffer");
         fill(&later, &later_target, 9);

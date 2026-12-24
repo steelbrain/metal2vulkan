@@ -45,8 +45,8 @@ fn a_range_given_back_is_the_next_taken_and_live_buffers_lie_apart() {
 #[test]
 fn releases_under_work_in_flight_stay_flat() {
     let device = rt::system_default(None).unwrap();
-    let report = (device.own_row(OwnRow::ReleasesUnderWork))
-        .expect("a row of the runtime's own")
+    let report = device
+        .own_row(OwnRow::ReleasesUnderWork)
         .unwrap_or_else(|why| panic!("{why}"));
     println!("releases_under_work: {}", report.lines.join("; "));
 }
@@ -58,8 +58,8 @@ fn releases_under_work_in_flight_stay_flat() {
 #[test]
 fn two_queues_complete_each_waiter_after_its_signaller() {
     let device = rt::system_default(None).unwrap();
-    let report = (device.own_row(OwnRow::TwoQueues))
-        .expect("a row of the runtime's own")
+    let report = device
+        .own_row(OwnRow::TwoQueues)
         .unwrap_or_else(|why| panic!("{why}"));
     println!("two_queues: {}", report.lines.join("; "));
     let count = |key: &str| (report.metrics.iter()).find(|(name, _)| *name == key);
@@ -87,8 +87,8 @@ fn two_queues_complete_each_waiter_after_its_signaller() {
 #[test]
 fn slow_reuse_makes_each_long_length_once_and_frees_nothing() {
     let device = rt::system_default(None).unwrap();
-    let report = (device.own_row(OwnRow::SlowReuse))
-        .expect("a row of the runtime's own")
+    let report = device
+        .own_row(OwnRow::SlowReuse)
         .unwrap_or_else(|why| panic!("{why}"));
     println!("slow_reuse: {}", report.lines.join("; "));
     assert!(report.times.is_empty());
@@ -112,8 +112,8 @@ fn slow_reuse_makes_each_long_length_once_and_frees_nothing() {
 fn returns_to_fixed_comes_back_within_its_patience_and_records_how_soon() {
     let run = || {
         let device = rt::system_default(None).unwrap();
-        let report = (device.own_row(OwnRow::ReturnsToFixed))
-            .expect("a row of the runtime's own")
+        let report = device
+            .own_row(OwnRow::ReturnsToFixed)
             .unwrap_or_else(|why| panic!("{why}"));
         println!("returns_to_fixed: {}", report.lines.join("; "));
         report
@@ -139,9 +139,7 @@ fn returns_to_fixed_comes_back_within_its_patience_and_records_how_soon() {
 /// `@drop`.
 fn churned(name: &str, row: OwnRow) {
     let device = rt::system_default(None).unwrap();
-    let report: OwnReport = (device.own_row(row))
-        .expect("a row of the runtime's own")
-        .unwrap_or_else(|why| panic!("{why}"));
+    let report: OwnReport = device.own_row(row).unwrap_or_else(|why| panic!("{why}"));
     for line in &report.lines {
         println!("{name}: {line}");
     }

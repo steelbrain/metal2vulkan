@@ -20,18 +20,12 @@ use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, device_nan_bits, link_and_validate, llvm_assemble_text, profile, typed_module,
+    check_l3, compile, device_nan_bits, llvm_assemble_text, profile, typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::{StorageClass, TypedModule};
 
 const PROFILES: [&str; 3] = ["moltenvk-m3", "runtime-floor", "lavapipe"];
-
-const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
-
-fn p(stem: &str) -> DeviceProfile {
-    profile(stem).expect("profile")
-}
 
 fn assemble(body: &str) -> Vec<u8> {
     let text = format!(
@@ -181,11 +175,6 @@ fn assert_bits(noted: bool, got: &[u32], want: &[u32], what: &str) {
     }
 }
 
-fn l3(bc: &[u8], entry: &str, prof: &DeviceProfile, what: &str) {
-    let a = compile(bc, entry, prof).unwrap_or_else(|e| panic!("{what}: compile: {e}"));
-    link_and_validate(&a, prof).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
-}
-
 /// The `Workgroup` variables the module declares.
 fn workgroup_variables(m: &TypedModule) -> usize {
     m.globals()
@@ -201,8 +190,8 @@ fn workgroup_variables(m: &TypedModule) -> usize {
 fn a_half_threadgroup_array_is_a_typed_workgroup_object() {
     let bc = assemble(&halves("halves", "", ""));
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "halves", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "halves", &prof, stem);
         let (plan, m) = typed_module(&bc, "halves", &prof).expect("module");
         let local = &plan.families.access.local;
         assert_eq!(local.tg, None, "{stem}: no arena");
@@ -245,8 +234,8 @@ fn a_float_array_beside_the_half_one_is_typed_too() {
         extra,
     ));
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "mixed", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "mixed", &prof, stem);
         let (plan, m) = typed_module(&bc, "mixed", &prof).expect("module");
         let local = &plan.families.access.local;
         assert_eq!(local.tg, None, "{stem}: no arena");
@@ -288,9 +277,9 @@ fn the_array_stays_in_the_arena_where_the_structure_does_not_allow_a_typed_objec
     for (name, globals, extra) in cases {
         let bc = assemble(&halves(name, globals, extra));
         for stem in PROFILES {
-            let prof = p(stem);
+            let prof = profile(stem).expect("profile");
             let what = format!("{name} on {stem}");
-            l3(&bc, name, &prof, &what);
+            check_l3(&bc, name, &prof, &what);
             let (plan, m) = typed_module(&bc, name, &prof).expect("module");
             let local = &plan.families.access.local;
             assert!(local.tg.is_some(), "{what}: an arena");
@@ -339,8 +328,8 @@ declare void @air.wg.barrier(i32, i32)
 "#;
     let bc = assemble(text);
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "region", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "region", &prof, stem);
         let (plan, _) = typed_module(&bc, "region", &prof).expect("module");
         let local = &plan.families.access.local;
         let tg = local.tg.as_ref().expect("an arena");
@@ -373,8 +362,8 @@ define void @big(ptr addrspace(1) %out, i32 %t) {{
     );
     let bc = assemble(&text);
     for stem in ["moltenvk-m3", "lavapipe"] {
-        let prof = p(stem);
-        l3(&bc, "big", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "big", &prof, stem);
         let (plan, _) = typed_module(&bc, "big", &prof).expect("module");
         let local = &plan.families.access.local;
         let tg = local.tg.as_ref().expect("an arena");

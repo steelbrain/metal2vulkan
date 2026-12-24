@@ -20,9 +20,8 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::device::Core;
-    use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, finished, stocked,
-    };
+    use crate::tests::command::on_device::{each_device, each_device_in_both_forms, ran, stocked};
+    use crate::tests::draw::on_device::write;
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
@@ -58,17 +57,6 @@ mod on_device {
         let contents = buffer.contents().expect("Shared");
         // SAFETY: the buffer's bytes, which no command writes while the test reads them.
         unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }
-    }
-
-    /// Writes `bytes` over the buffer's.
-    fn write(buffer: &Buffer, bytes: &[u8]) {
-        let contents = buffer.contents().expect("Shared");
-        // SAFETY: the buffer holds `bytes.len()` bytes, and no command reads them meanwhile.
-        unsafe {
-            contents
-                .as_ptr()
-                .copy_from_nonoverlapping(bytes.as_ptr(), bytes.len())
-        };
     }
 
     /// The texture's rows as they lie in `bytes`, `pitch` apart from `offset`, packed.
@@ -238,9 +226,7 @@ mod on_device {
                 )
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             assert!(
                 counters.host_reaches() > reaches,
                 "{name}: the blit's segment reaches the host"
@@ -422,9 +408,7 @@ mod on_device {
                 let encoder = (command_buffer.render_command_encoder(&pass))
                     .unwrap_or_else(|error| panic!("{name}: {height} rows: {error}"));
                 encoder.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished(name, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}: {height} rows");
+                ran(&format!("{name}: {height} rows"), &command_buffer);
                 let moved = counters.metrics().over_copies - copies;
                 assert_eq!(
                     moved > 0,

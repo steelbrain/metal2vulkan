@@ -9,11 +9,6 @@
 //!   its enabling capabilities the profile enables (`Geometry` or `Tessellation`; `Geometry` or
 //!   `ShaderLayer`; `MultiViewport` or `ShaderViewportIndex`), and refused as needing any one of
 //!   their features on a profile with none.
-//! - `[[barycentric_coord]]` reads `BaryCoordKHR` or `BaryCoordNoPerspKHR`, its leading lanes for a
-//!   `float` or `float2`, and for a `float3` its first two lanes and `1 - (x + y)` of them as the
-//!   third, Metal's, on a profile with `fragmentShaderBarycentric`, and is refused needing the
-//!   feature on a profile without it; the linked graphics state states whether the fragment
-//!   function reads it.
 //!
 //! Every module that compiles passes L3 (`spirv-val` and requirements within the profile) under the
 //! stage-only numbering. No GPU is used.
@@ -29,7 +24,7 @@ use crate::pipeline::relocate::relocate;
 use crate::pipeline::stage_io::{Interpolation, IoNumeric, IoRole, IoType, StageBuiltin};
 use crate::pipeline::testing::{
     compile, compile_kept, compile_with, engine_dir, fragment_inputs, llvm_assemble, profile,
-    profile_without,
+    profile_without, spirv_insts,
 };
 use crate::spirv::ir::{BinOp, ConstKind, Constant, Contraction, Inst, TypedModule, ValueOrigin};
 use crate::spirv::testing::check_words_valid;
@@ -46,10 +41,6 @@ fn fixture() -> Vec<u8> {
     llvm_assemble(&engine_dir().join("stage_io_tail.ll"))
 }
 
-fn prof(stem: &str) -> DeviceProfile {
-    profile(stem).expect("committed profile")
-}
-
 /// Link `a` alone, relocate it, and run L3; the relocated words.
 fn validate(a: &FunctionArtifact, p: &DeviceProfile) -> Vec<u32> {
     let t = link(&[a], &LinkInputs::standalone(), p)
@@ -62,22 +53,16 @@ fn validate(a: &FunctionArtifact, p: &DeviceProfile) -> Vec<u32> {
 
 /// Whether `words` hold an instruction with opcode `op`.
 fn has_op(words: &[u32], op: u32) -> bool {
-    let mut i = 5;
-    while let Some(&w) = words.get(i) {
-        let len = (w >> 16) as usize;
-        if w & 0xFFFF == op {
+    for inst in spirv_insts(words) {
+        if inst[0] & 0xFFFF == op {
             return true;
         }
-        if len == 0 {
-            return false;
-        }
-        i += len;
     }
     false
 }
 
-const OP_SELECT: u32 = 169;
-const OP_I_NOT_EQUAL: u32 = 171;
+const OP_SELECT: u32 = crate::spv::Op::Select as u32;
+const OP_I_NOT_EQUAL: u32 = crate::spv::Op::INotEqual as u32;
 
 fn refused(a: Result<std::sync::Arc<FunctionArtifact>, Error>, entry: &str) -> (Feature, Needs) {
     match a {
@@ -103,7 +88,7 @@ fn bool_varyings_are_flat_uints_converted_at_both_ends() {
     let bool_ty = |n: u8| (IoNumeric::Uint, n, 1u8);
     let parts = |t: &IoType| (t.numeric, t.components, t.source_bits);
     for stem in ["moltenvk-m3", "lavapipe", "runtime-floor"] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let v = compile(&bc, "tail_vertex_bool", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         let mut r = RenderLinkInputs::new();
         r.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
@@ -163,7 +148,7 @@ fn a_fragment_primitive_id_takes_the_enabled_alternative() {
         ("moltenvk-m3", Cap::Tessellation, F::TessellationShader),
         ("lavapipe", Cap::Geometry, F::GeometryShader),
     ] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let a =
             compile(&bc, "tail_fragment_primitive", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         let r = &a.requirements;
@@ -217,7 +202,7 @@ fn fragment_layer_and_viewport_inputs_take_the_enabled_alternatives() {
         ("lavapipe", [Cap::Geometry, Cap::MultiViewport]),
         ("runtime-floor", [Cap::ShaderLayer, Cap::MultiViewport]),
     ] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let a = compile(&bc, "tail_fragment_layer", &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         for cap in caps {
             assert!(
@@ -271,7 +256,7 @@ fn fragment_layer_and_viewport_inputs_take_the_enabled_alternatives() {
 fn barycentric_coordinates_read_the_khr_builtins() {
     let bc = fixture();
     for stem in ["amd-780m-radv", "moltenvk-m3"] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let a = compile(&bc, "tail_fragment_barycentric", &p).expect("barycentric");
         assert_eq!(
             a.interface.io.builtins,
@@ -289,7 +274,7 @@ fn barycentric_coordinates_read_the_khr_builtins() {
         validate(&a, &p);
     }
     for stem in ["amd-780m-radv", "moltenvk-m3"] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let s = compile(&bc, "tail_fragment_barycentric_scalar", &p).expect("scalar barycentric");
         assert_eq!(
             s.interface.io.builtins,
@@ -312,7 +297,7 @@ fn without_the_feature_the_weights_are_refused() {
         "nvidia-pascal-linux",
         "runtime-floor",
     ] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         assert!(!p.fields().fragment.barycentric, "{stem}");
         for entry in [
             "tail_fragment_barycentric",
@@ -381,7 +366,7 @@ fn third_weights(m: &TypedModule) -> usize {
 fn the_third_barycentric_weight_is_one_minus_the_first_two() {
     let bc = fixture();
     for stem in ["amd-780m-radv", "nvidia-rtx5080-laptop", "moltenvk-m3"] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         for (entry, weights) in [
             ("tail_fragment_barycentric", 3),
             ("tail_fragment_barycentric_scalar", 0),
@@ -404,7 +389,7 @@ fn the_third_barycentric_weight_is_one_minus_the_first_two() {
 #[test]
 fn the_graphics_state_states_whether_the_fragment_function_reads_barycentric_coordinates() {
     let bc = fixture();
-    let p = prof("amd-780m-radv");
+    let p = profile("amd-780m-radv").expect("profile");
     let mut r = RenderLinkInputs::new();
     r.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
     let v = compile(&bc, "tail_vertex_bool", &p).expect("vertex");

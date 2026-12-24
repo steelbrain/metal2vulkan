@@ -1,9 +1,5 @@
 //! The device's compiled kernels by content (`kernel_map`).
 //!
-//! - The map of at most `cap` entries, filled past its cap, holds `cap`, forgets the least
-//!   recently used (a lookup counts as a use), and keeps the entry it holds when a key is kept
-//!   twice. Its idle trim forgets the entries last used at or before its time that its predicate
-//!   takes, and keeps the rest.
 //! - Under a device cfg, on every device of the cfg's kind: two states of one content share one
 //!   translation, one shader module and one `VkPipeline` per variant, for a kernel that tiles its
 //!   grid and for one that observes its threadgroups, and a make whose equal landed in the map

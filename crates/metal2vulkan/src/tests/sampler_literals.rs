@@ -54,11 +54,6 @@ declare <4 x float> @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr addrspace
     )
 }
 
-/// The bitcode of `text`.
-fn assembled(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
 #[test]
 fn a_literal_sampler_compiles_as_the_global_of_a_later_compile() {
     let profiles = committed_profiles().expect("profiles");
@@ -70,8 +65,8 @@ fn a_literal_sampler_compiles_as_the_global_of_a_later_compile() {
              !air.sampler_states = !{{!9}}\n!9 = !{{!\"air.sampler_state\", ptr addrspace(2) @s}}\n"
         );
         let (older, later) = (
-            assembled(&sampling(&pointer, "")),
-            assembled(&sampling("@s", &global)),
+            llvm_assemble_text(&sampling(&pointer, "")),
+            llvm_assemble_text(&sampling("@s", &global)),
         );
         for (stem, p) in &profiles {
             let made = [&older, &later].map(|bitcode| {
@@ -97,7 +92,7 @@ fn a_pointer_that_is_no_sampler_s_word_stays_refused() {
     // Without the bit every one-word sampler sets, and with a filter code no sampler has.
     for word in [0x0008_0049u64, 0x8000_0000_0008_0649] {
         let pointer = format!("inttoptr (i64 {} to ptr addrspace(2))", word.cast_signed());
-        let bitcode = assembled(&sampling(&pointer, ""));
+        let bitcode = llvm_assemble_text(&sampling(&pointer, ""));
         for (stem, p) in committed_profiles().expect("profiles") {
             let made = compile(&bitcode, "sampled", &p);
             assert!(

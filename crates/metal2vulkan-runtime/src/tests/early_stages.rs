@@ -15,19 +15,20 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device, each_device_with};
     use crate::tests::draw::on_device::{
-        self as draw, examples, floats, library, run, state, Buffers, BLUE, GREEN,
+        self as draw, examples, floats, library, stage, state, Buffers, BLUE, GREEN,
     };
     use crate::tests::indirect::on_device as indirect;
     use crate::tests::labels::Label;
     use crate::tests::layouts::{fragment_barriers, Recording};
     use crate::{
         Buffer, BufferLayout, ColorAttachmentDescriptor, CommandBuffer, CullMode, Device,
-        DeviceOptions, Error, FunctionDescriptor, IndexClass, Library, LoadAction,
-        MeshPipelineDescriptor, PixelFormat, PrimitiveType, RenderPassDescriptor,
-        RenderPipelineDescriptor, RenderPipelineState, ScissorRect, StageSource, StorageMode,
-        StoreAction, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        DeviceOptions, Error, IndexClass, Library, LoadAction, MeshPipelineDescriptor, PixelFormat,
+        PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState,
+        ScissorRect, StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace,
+        TextureType, TextureUsage,
     };
     use metal2vulkan::metal::ColorWriteMask;
     use metal2vulkan::pipeline::TessellationDescriptor;
@@ -44,12 +45,6 @@ mod on_device {
         result.unwrap_or_else(|error| panic!("{name}: {error}"))
     }
 
-    fn function(library: &Library, name: &str) -> StageSource {
-        StageSource::Function(FunctionDescriptor::new(
-            library.function(name).expect("the function"),
-        ))
-    }
-
     /// A pipeline of `vertex` and `fragment` that renders `colors` attachments and, past the first,
     /// writes them where `writes`.
     fn pipeline(
@@ -58,8 +53,8 @@ mod on_device {
         (colors, samples): (usize, u32),
         writes: bool,
     ) -> RenderPipelineDescriptor {
-        let mut d = RenderPipelineDescriptor::new(function(library, vertex));
-        d.fragment = Some(function(library, fragment));
+        let mut d = RenderPipelineDescriptor::new(stage(library, vertex));
+        d.fragment = Some(stage(library, fragment));
         d.raster_sample_count = samples;
         for (at, c) in d.color_attachments.iter_mut().take(colors).enumerate() {
             let mut color = ColorAttachmentDescriptor::new(FORMAT);
@@ -129,7 +124,7 @@ mod on_device {
         let queue = device.new_command_queue(1).expect("a queue");
         let cb = queue.command_buffer().expect("a command buffer");
         copy(name, &cb, texture, at, &into);
-        run(name, &cb);
+        ran(name, &cb);
         first(&into)
     }
 
@@ -235,7 +230,7 @@ mod on_device {
             let mut encoder = done(name, cb.render_command_encoder(&blue(&seen)));
             read_last(name, &mut encoder, &reading, &fresh);
             encoder.end_encoding();
-            run(name, &cb);
+            ran(name, &cb);
             drop(cb);
             assert_eq!(
                 waited(&device),
@@ -313,7 +308,7 @@ mod on_device {
                     read_last(name, &mut encoder, &reading, &fresh);
                     read_last(name, &mut encoder, &reading, &fresh);
                     encoder.end_encoding();
-                    run(name, &cb);
+                    ran(name, &cb);
                     drop(cb);
                     let interrupted = interrupts() - interrupted;
                     println!(
@@ -344,7 +339,7 @@ mod on_device {
                 let cb = queue.command_buffer().expect("a command buffer");
                 long(name, &cb, &fresh, &long_state, None);
                 long(name, &cb, &seen[0], &long_state, None);
-                run(name, &cb);
+                ran(name, &cb);
                 assert_eq!(
                     fragment_barriers(handle) - before,
                     ahead_of(&device, 2),
@@ -438,7 +433,7 @@ mod on_device {
                     false => done(name, encoder.draw_primitives(triangle, 1, 3, 1, 0)),
                 }
                 encoder.end_encoding();
-                run(name, &cb);
+                ran(name, &cb);
                 for at in [0, 7] {
                     assert_eq!(
                         texel(name, &device, &drawn, at),
@@ -461,7 +456,7 @@ mod on_device {
         );
         let solid = pipeline(&reads, ["var_rect", "var_solid"], (1, 1), true);
         let mut writing =
-            RenderPipelineDescriptor::new(function(&bases, "draw_bases_in_a_vertex_function"));
+            RenderPipelineDescriptor::new(stage(&bases, "draw_bases_in_a_vertex_function"));
         writing.color_attachments[0] = Some(ColorAttachmentDescriptor::new(FORMAT));
         writing.rasterization_enabled = false;
         let _recording = Recording::start();
@@ -486,7 +481,7 @@ mod on_device {
                 encoder.draw_primitives(PrimitiveType::Triangle, 0, 6, 4, 0),
             );
             encoder.end_encoding();
-            run(name, &cb);
+            ran(name, &cb);
             assert_ne!(
                 first(&color),
                 1.0f32.to_le_bytes(),
@@ -542,7 +537,7 @@ mod on_device {
                 copy(name, &cb, color, LONG - 1, into);
             }
             assert!(!cb.waits(), "{name}: behind a copy's barrier");
-            run(name, &cb);
+            ran(name, &cb);
             let ahead = fragment_barriers(handle) - before;
             println!("early stages: {name}: {ahead} barriers of the fragment stages alone");
             for (at, into) in into.iter().enumerate() {
@@ -556,11 +551,11 @@ mod on_device {
             let next = queue.command_buffer().expect("a command buffer");
             long(name, &next, &colors[0], &solid, None);
             long(name, &next, &colors[1], &solid, None);
-            run(name, &next);
+            ran(name, &next);
             let next = queue.command_buffer().expect("a command buffer");
             copy(name, &next, &colors[1], LONG - 1, &into[0]);
             assert!(!next.waits(), "{name}: past a command buffer's end");
-            run(name, &next);
+            ran(name, &next);
             assert_eq!(
                 first(&into[0]),
                 GREEN8,
@@ -600,7 +595,7 @@ mod on_device {
             let cb = queue.command_buffer().expect("a command buffer");
             long(name, &cb, &many, &solid, None);
             done(name, cb.render_command_encoder(&pass)).end_encoding();
-            run(name, &cb);
+            ran(name, &cb);
             for at in [0, LONG - 1] {
                 assert_eq!(
                     texel(name, &device, &resolved, at),
@@ -640,7 +635,7 @@ mod on_device {
         let mut commands = plain();
         commands.support_indirect_command_buffers = true;
         let alone = |library, name| {
-            let mut d = RenderPipelineDescriptor::new(function(library, name));
+            let mut d = RenderPipelineDescriptor::new(stage(library, name));
             d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(FORMAT));
             d.rasterization_enabled = false;
             d
@@ -648,8 +643,8 @@ mod on_device {
         let mut writes_after = alone(&patches, "draw_bases_after_tessellation");
         writes_after.tessellation = Some(TessellationDescriptor::default());
         let wide = PixelFormat::RGBA32Uint;
-        let mut drawn_patches = RenderPipelineDescriptor::new(function(&ids, "tess_primitive_ids"));
-        drawn_patches.fragment = Some(function(&ids, "tess_primitive_ids_fragment"));
+        let mut drawn_patches = RenderPipelineDescriptor::new(stage(&ids, "tess_primitive_ids"));
+        drawn_patches.fragment = Some(stage(&ids, "tess_primitive_ids_fragment"));
         drawn_patches.color_attachments[0] = Some(ColorAttachmentDescriptor::new(wide));
         drawn_patches.tessellation = Some(TessellationDescriptor::default());
         let rows = [
@@ -695,8 +690,8 @@ mod on_device {
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
             for (mesh, waits) in [("mesh_barrier_cover", false), ("mesh_barrier_writer", true)] {
-                let mut d = MeshPipelineDescriptor::new(function(&meshes, mesh));
-                d.fragment = Some(function(&meshes, "mesh_barrier_fragment"));
+                let mut d = MeshPipelineDescriptor::new(stage(&meshes, mesh));
+                d.fragment = Some(stage(&meshes, "mesh_barrier_fragment"));
                 d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(wide));
                 if !listed {
                     println!("early stages: {name}: no mesh set, {mesh} not made");
@@ -759,7 +754,7 @@ mod on_device {
                     ),
                 }
                 encoder.end_encoding();
-                run(name, &cb);
+                ran(name, &cb);
                 let ahead = fragment_barriers(handle) - before;
                 assert_eq!(
                     indirect::marks(name, &draw::read(&drawn, 16)),
@@ -835,7 +830,7 @@ mod on_device {
                         encoder.end_encoding();
                     }
                 }
-                run(name, &cb);
+                ran(name, &cb);
                 let got = match copies {
                     true => first(&into),
                     false => texel(name, &device, &seen[1], 0),

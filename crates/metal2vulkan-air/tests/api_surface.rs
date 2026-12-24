@@ -23,8 +23,13 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+/// This crate's directory in the checkout.
+fn crate_dir() -> PathBuf {
+    metal2vulkan_devtools::workspace_dir().join("crates/metal2vulkan-air")
+}
+
 fn src_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
+    crate_dir().join("src")
 }
 
 /// The attribute and doc lines directly above line `i`.
@@ -242,7 +247,7 @@ fn scanned() -> BTreeSet<String> {
 }
 
 fn table() -> BTreeSet<String> {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/api_surface.txt");
+    let file = crate_dir().join("tests/api_surface.txt");
     std::fs::read_to_string(&file)
         .unwrap_or_else(|e| panic!("{file:?}: {e}"))
         .lines()

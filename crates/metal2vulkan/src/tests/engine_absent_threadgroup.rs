@@ -32,12 +32,10 @@ use crate::error::{Error, Feature};
 use crate::library::{FunctionArtifact, FunctionConstantValue, FunctionConstantValues};
 use crate::metal::DataType;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
-use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::relocate::relocate;
-use crate::pipeline::testing::{llvm_assemble_text, meter};
+use crate::pipeline::testing::{check_alone, llvm_assemble_text, meter};
+use crate::spirv::testing::committed_profiles;
 use crate::spirv::testing::threadgroup_profiles;
-use crate::spirv::testing::{check_words_valid, committed_profiles};
 
 /// The kernels (module docs). Argument 0 is the removed threadgroup memory `tg`, gated by
 /// `has_tg`; argument 1 `out`; argument 2 `tid`.
@@ -167,15 +165,6 @@ fn compile(
     )
 }
 
-/// Link `a` alone, relocate it, and run L3.
-fn validate(a: &FunctionArtifact, p: &DeviceProfile) {
-    let t = link(&[a], &LinkInputs::standalone(), p)
-        .unwrap_or_else(|e| panic!("link: {e}"))
-        .table;
-    let words = relocate(a, &t).expect("relocate");
-    check_words_valid(&words, &a.requirements, p).unwrap_or_else(|e| panic!("L3: {e}"));
-}
-
 /// With `has_tg` false, the loads and the atomic of `at_accesses` are absent reads that take zero,
 /// and the writes of `at_stores` go: on every profile neither kernel marks anything (no fact, no
 /// status push field or binding), and both validate.
@@ -186,7 +175,7 @@ fn absent_threadgroup_memory_reads_zero_and_drops_its_writes() {
         for entry in ["at_accesses", "at_stores"] {
             let a =
                 compile(&bc, entry, false, &p).unwrap_or_else(|e| panic!("{stem} {entry}: {e}"));
-            validate(&a, &p);
+            check_alone(&a, &p);
         }
     }
 }
@@ -213,7 +202,7 @@ fn present_threadgroup_memory_is_read() {
     for (stem, p) in threadgroup_profiles().expect("profiles") {
         for entry in ["at_accesses", "at_stores", "at_compared"] {
             match compile(&bc, entry, true, &p) {
-                Ok(a) => validate(&a, &p),
+                Ok(a) => check_alone(&a, &p),
                 Err(Error::NeedsInput(_)) => {}
                 Err(e) => panic!("{stem} {entry}: {e}"),
             }

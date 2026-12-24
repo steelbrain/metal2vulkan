@@ -13,7 +13,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished, on_each_device, within, Arena};
+    use crate::tests::command::on_device::{each_device, on_each_device, ran, within, Arena};
     use crate::tests::compute::on_device::{step_with_length, words, WORDS};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::labels::Label;
@@ -78,9 +78,7 @@ mod on_device {
     /// Commits `command_buffer`, which completes with no error, and waits for its retirement,
     /// past which it holds no variant (its queue's command buffer gauge falls after its holds go).
     fn retired(name: &str, counters: &Counters, command_buffer: CommandBuffer) {
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
         drop(command_buffer);
         within("the command buffer's retirement", || {
             counters.gauges().command_buffers == 0

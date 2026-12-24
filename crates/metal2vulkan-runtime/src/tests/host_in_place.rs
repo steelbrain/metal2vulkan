@@ -27,12 +27,11 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device, each_device_in_both_forms};
-    use crate::tests::draw::on_device::run;
-    use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
+    use crate::tests::import::on_device::HostImport;
     use crate::tests::labels::Label;
     use crate::tests::layouts::{moves, no_external_preinitialized, Recording};
-    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, BufferLayout, CommandQueue, Error, IndexClass, MemoryClass, Metrics, OverCause,
@@ -83,7 +82,7 @@ mod on_device {
         ))
         .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let contents = out.contents().expect("Shared");
         // SAFETY: the buffer's bytes, which no command writes any more.
         unsafe { std::slice::from_raw_parts(contents.as_ptr(), (ROW * u64::from(HEIGHT)) as usize) }
@@ -112,23 +111,14 @@ mod on_device {
     fn every_device_keeps_a_texture_over_host_memory_in_place_after_one_restore() {
         let _recording = Recording::start();
         each_device(Label::HostInPlace, |name, _, device| {
-            let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
-                skipped(name, "imports no host memory");
-                return;
-            };
             let handle = device.core().device.handle();
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let pitch = ROW.next_multiple_of(answer);
-            let len = (pitch * u64::from(HEIGHT)).next_multiple_of(alignment);
-            // The CPU's first bytes, before the texture's making.
-            let (pointer, mapping) = host_memory(len, alignment);
-            let (release, released) = releasing();
-            // SAFETY: the memory is the test's, allocated until it frees it after the import's
-            // release.
-            let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
-                .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
-            let buffer = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
+            let Some(host) = HostImport::sized(name, &device, pitch * u64::from(HEIGHT)) else {
+                return;
+            };
+            let (buffer, pointer, len) = (&host.buffer, host.pointer, host.len);
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, 1)).expect("a grant");
             let out_len = ROW * u64::from(HEIGHT);
@@ -142,7 +132,7 @@ mod on_device {
             // A fill of row 3 through the buffer, submitted before the making and not waited for.
             let fill = queue.command_buffer().expect("a command buffer");
             let mut encoder = fill.blit_command_encoder().expect("an encoder");
-            (encoder.fill_buffer(&buffer, 3 * pitch..3 * pitch + ROW, 0x77))
+            (encoder.fill_buffer(buffer, 3 * pitch..3 * pitch + ROW, 0x77))
                 .unwrap_or_else(|error| panic!("{name}: the fill: {error}"));
             encoder.end_encoding();
             fill.commit().expect("a commit");
@@ -254,7 +244,7 @@ mod on_device {
             ))
             .unwrap_or_else(|error| panic!("{name}: the write: {error}"));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert!(
                 texels(pointer, pitch) == written,
                 "{name}: {taken}: the pages hold the blit's texels"
@@ -295,19 +285,8 @@ mod on_device {
                 host_pair(&start, &end),
                 restore_pair(&start, &end)
             );
-            drop((
-                queue,
-                fill,
-                command_buffer,
-                texture,
-                out,
-                source,
-                out_block,
-                buffer,
-                import,
-            ));
-            wait_until(&device, "the release", || released.load(Ordering::SeqCst));
-            free(mapping);
+            drop((queue, fill, command_buffer, texture, out, source, out_block));
+            host.end(&device);
         });
     }
 
@@ -323,22 +302,14 @@ mod on_device {
     #[test]
     fn each_device_takes_a_texture_over_host_memory_in_place_by_its_device_type() {
         each_device_in_both_forms(Label::HostByType, |name, _, device| {
-            let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
-                skipped(name, "imports no host memory");
-                return;
-            };
             let unified = device.has_unified_memory();
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let pitch = ROW.next_multiple_of(answer);
-            let len = (pitch * u64::from(HEIGHT)).next_multiple_of(alignment);
-            let (pointer, mapping) = host_memory(len, alignment);
-            let (release, released) = releasing();
-            // SAFETY: the memory is the test's, allocated until it frees it after the import's
-            // release.
-            let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
-                .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
-            let buffer = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
+            let Some(host) = HostImport::sized(name, &device, pitch * u64::from(HEIGHT)) else {
+                return;
+            };
+            let (buffer, pointer) = (&host.buffer, host.pointer);
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, 1)).expect("a grant");
             let out_len = ROW * u64::from(HEIGHT);
@@ -404,9 +375,8 @@ mod on_device {
                     assert_eq!(*bytes, out_len, "{name}: read {round} copies its texels");
                 }
             }
-            drop((queue, texture, out, out_block, buffer, import));
-            wait_until(&device, "the release", || released.load(Ordering::SeqCst));
-            free(mapping);
+            drop((queue, texture, out, out_block));
+            host.end(&device);
         });
     }
 
@@ -424,10 +394,6 @@ mod on_device {
     fn each_device_copies_a_texture_over_host_memory_off_unified_memory_whatever_its_size_and_usage(
     ) {
         each_device_in_both_forms(Label::HostCopyByUsage, |name, _, device| {
-            let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
-                skipped(name, "imports no host memory");
-                return;
-            };
             let unified = device.has_unified_memory();
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, 9)).expect("a grant");
@@ -453,14 +419,10 @@ mod on_device {
                 let answer = (device.minimum_linear_texture_alignment(format))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 let pitch = (u64::from(width) * 4).next_multiple_of(answer);
-                let len = (pitch * u64::from(height)).next_multiple_of(alignment);
-                let (pointer, mapping) = host_memory(len, alignment);
-                let (release, released) = releasing();
-                // SAFETY: the memory is the test's, allocated until it frees it after the
-                // import's release.
-                let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
-                    .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
-                let buffer = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
+                let Some(host) = HostImport::sized(name, &device, pitch * u64::from(height)) else {
+                    return;
+                };
+                let buffer = &host.buffer;
                 for (what, usage) in usages {
                     let mut d = TextureDescriptor::new(TextureType::Type2D, format, width, height);
                     d.usage = usage;
@@ -489,9 +451,7 @@ mod on_device {
                     }
                     drop(texture);
                 }
-                drop((buffer, import));
-                wait_until(&device, "the release", || released.load(Ordering::SeqCst));
-                free(mapping);
+                host.end(&device);
             }
         });
     }
@@ -512,22 +472,14 @@ mod on_device {
     #[test]
     fn each_device_restores_a_texture_over_host_memory_inside_its_make() {
         each_device_in_both_forms(Label::HostMake, |name, _, device| {
-            let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
-                skipped(name, "imports no host memory");
-                return;
-            };
             let unified = device.has_unified_memory();
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let pitch = ROW.next_multiple_of(answer);
-            let len = (pitch * u64::from(HEIGHT)).next_multiple_of(alignment);
-            let (pointer, mapping) = host_memory(len, alignment);
-            let (release, released) = releasing();
-            // SAFETY: the memory is the test's, allocated until it frees it after the import's
-            // release.
-            let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
-                .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
-            let buffer = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
+            let Some(host) = HostImport::sized(name, &device, pitch * u64::from(HEIGHT)) else {
+                return;
+            };
+            let (buffer, pointer) = (&host.buffer, host.pointer);
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, 40)).expect("a grant");
             let mut index = first;
@@ -549,7 +501,7 @@ mod on_device {
                 (encoder.fill_buffer(&other, 0..4, value))
                     .unwrap_or_else(|error| panic!("{name}: the other fill: {error}"));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
             };
             // The texels of every row: `before` in row 0, `after` in the rest.
             let expected = |before: u8, after: u8| -> Vec<u8> {
@@ -671,16 +623,12 @@ mod on_device {
             let frame_answer = (device.minimum_linear_texture_alignment(PixelFormat::BGRA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let frame_pitch = (u64::from(frame_width) * 4).next_multiple_of(frame_answer);
-            let frame_len = (frame_pitch * u64::from(frame_height)).next_multiple_of(alignment);
-            let (frame_pointer, frame_mapping) = host_memory(frame_len, alignment);
-            let (frame_release, frame_released) = releasing();
-            // SAFETY: the memory is the test's, allocated until it frees it after the import's
-            // release.
-            let (frame_import, _) =
-                unsafe { device.import_host_memory(frame_pointer, frame_len, frame_release) }
-                    .unwrap_or_else(|error| panic!("{name}: the frame's import: {error}"));
-            let frame_buffer =
-                (device.new_buffer(frame_import.id, 0, frame_len, None)).expect("a buffer");
+            let Some(of_frame) =
+                HostImport::sized(name, &device, frame_pitch * u64::from(frame_height))
+            else {
+                return;
+            };
+            let frame_buffer = &of_frame.buffer;
             let mut frame = TextureDescriptor::new(
                 TextureType::Type2D,
                 PixelFormat::BGRA8Unorm,
@@ -712,13 +660,9 @@ mod on_device {
                 32 * u64::from(in_place),
                 "{name}: a frame's make in place restores its bytes inside it"
             );
-            drop((queue, other_queue, out, other, out_block, buffer, import));
-            drop((frame_buffer, frame_import));
-            wait_until(&device, "the releases", || {
-                released.load(Ordering::SeqCst) && frame_released.load(Ordering::SeqCst)
-            });
-            free(mapping);
-            free(frame_mapping);
+            drop((queue, other_queue, out, other, out_block));
+            host.end(&device);
+            of_frame.end(&device);
         });
     }
 
@@ -894,10 +838,6 @@ mod on_device {
     #[test]
     fn each_device_fences_a_host_writer_around_the_restore_alone() {
         each_device_in_both_forms(Label::HostFence, |name, _, device| {
-            let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
-                skipped(name, "imports no host memory");
-                return;
-            };
             let unified = device.has_unified_memory();
             let counters = device.counters();
             let first = IndexClass::Texture.range().start;
@@ -907,15 +847,11 @@ mod on_device {
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::BGRA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let pitch = (u64::from(width) * 4).next_multiple_of(answer);
-            let len = (pitch * u64::from(height)).next_multiple_of(alignment);
-            let (pointer, mapping) = host_memory(len, alignment);
+            let Some(host) = HostImport::sized(name, &device, pitch * u64::from(height)) else {
+                return;
+            };
+            let (buffer, pointer, len) = (&host.buffer, host.pointer, host.len);
             let base = pointer.as_ptr() as usize;
-            let (release, released) = releasing();
-            // SAFETY: the memory is the test's, allocated until it frees it after the import's
-            // release.
-            let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
-                .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
-            let buffer = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
             let mut frame =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::BGRA8Unorm, width, height);
             frame.usage = TextureUsage::SHADER_READ;
@@ -985,10 +921,7 @@ mod on_device {
                     "{name}: a refusal as not in place calls no fence"
                 );
                 println!("host_fence: {name}: unified memory false: the counted copy, no fence");
-                drop(buffer);
-                drop(import);
-                wait_until(&device, "the release", || released.load(Ordering::SeqCst));
-                free(mapping);
+                host.end(&device);
                 return;
             }
 
@@ -1096,28 +1029,23 @@ mod on_device {
             let small_answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let small_pitch = ROW.next_multiple_of(small_answer);
-            let small_len = (small_pitch * u64::from(HEIGHT)).next_multiple_of(alignment);
-            let (small_pointer, small_mapping) = host_memory(small_len, alignment);
-            let (small_release, small_released) = releasing();
-            // SAFETY: the memory is the test's, allocated until it frees it after the import's
-            // release.
-            let (small_import, _) =
-                unsafe { device.import_host_memory(small_pointer, small_len, small_release) }
-                    .unwrap_or_else(|error| panic!("{name}: the small import: {error}"));
-            let small_buffer =
-                (device.new_buffer(small_import.id, 0, small_len, None)).expect("a buffer");
+            let Some(of_small) = HostImport::sized(name, &device, small_pitch * u64::from(HEIGHT))
+            else {
+                return;
+            };
+            let small_buffer = &of_small.buffer;
             let mut small =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
             small.usage = TextureUsage::SHADER_READ;
             let sizes = [
                 (
-                    &buffer,
+                    buffer,
                     &frame,
                     pitch,
                     format!("{width}x{height} BGRA8Unorm"),
                 ),
                 (
-                    &small_buffer,
+                    small_buffer,
                     &small,
                     small_pitch,
                     format!("{WIDTH}x{HEIGHT} RGBA8Unorm"),
@@ -1156,12 +1084,8 @@ mod on_device {
                     spans[8], spans[15], makes[8], makes[15]
                 );
             }
-            drop((small_buffer, small_import, buffer, import));
-            wait_until(&device, "the releases", || {
-                released.load(Ordering::SeqCst) && small_released.load(Ordering::SeqCst)
-            });
-            free(mapping);
-            free(small_mapping);
+            host.end(&device);
+            of_small.end(&device);
         });
     }
 }

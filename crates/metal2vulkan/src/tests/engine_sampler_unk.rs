@@ -22,60 +22,35 @@
 //! tests accept and count.
 
 use crate::device::profile::DeviceProfile;
-use crate::device::requirements::VkFeature;
 use crate::device::{Device, DeviceDescription};
 use crate::error::{Error, Needs};
 use crate::library::FunctionArtifact;
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
+    compile, engine_dir, engine_fixture, link_and_validate, llvm_assemble_text, spirv_insts,
+    unrobust, uses,
 };
 use crate::pipeline::PrecisionNote;
 use crate::spirv::testing::committed_profiles;
 
-const OP_EXT_INST: u16 = 12;
-const OP_CONSTANT: u16 = 43;
+const OP_EXT_INST: u16 = crate::spv::Op::ExtInst as u16;
+const OP_CONSTANT: u16 = crate::spv::Op::Constant as u16;
 /// `Length` in `GLSL.std.450`.
 const GLSL_LENGTH: u32 = 66;
 /// `FMax` in `GLSL.std.450`.
 const GLSL_FMAX: u32 = 40;
-const OP_IMAGE_SAMPLE_IMPLICIT_LOD: u16 = 87;
-const OP_IMAGE_SAMPLE_EXPLICIT_LOD: u16 = 88;
-const OP_IMAGE_SAMPLE_DREF_IMPLICIT_LOD: u16 = 89;
-const OP_IMAGE_SAMPLE_DREF_EXPLICIT_LOD: u16 = 90;
-const OP_IMAGE_GATHER: u16 = 96;
-const OP_IMAGE_DREF_GATHER: u16 = 97;
-const OP_IMAGE_QUERY_LOD: u16 = 105;
-const OP_IMAGE_QUERY_LEVELS: u16 = 106;
-const OP_LOOP_MERGE: u16 = 246;
+const OP_IMAGE_SAMPLE_IMPLICIT_LOD: u16 = crate::spv::Op::ImageSampleImplicitLod as u16;
+const OP_IMAGE_SAMPLE_EXPLICIT_LOD: u16 = crate::spv::Op::ImageSampleExplicitLod as u16;
+const OP_IMAGE_SAMPLE_DREF_IMPLICIT_LOD: u16 = crate::spv::Op::ImageSampleDrefImplicitLod as u16;
+const OP_IMAGE_SAMPLE_DREF_EXPLICIT_LOD: u16 = crate::spv::Op::ImageSampleDrefExplicitLod as u16;
+const OP_IMAGE_GATHER: u16 = crate::spv::Op::ImageGather as u16;
+const OP_IMAGE_DREF_GATHER: u16 = crate::spv::Op::ImageDrefGather as u16;
+const OP_IMAGE_QUERY_LOD: u16 = crate::spv::Op::ImageQueryLod as u16;
+const OP_IMAGE_QUERY_LEVELS: u16 = crate::spv::Op::ImageQueryLevels as u16;
+const OP_LOOP_MERGE: u16 = crate::spv::Op::LoopMerge as u16;
 const LOD: u32 = 0x2;
 const GRAD: u32 = 0x4;
 const CONST_OFFSET: u32 = 0x8;
 const OFFSET: u32 = 0x10;
-
-fn fixture(name: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{name}.ll")))
-}
-
-/// `text` (a whole module) assembled, through a scratch file removed afterwards.
-fn assemble_text(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
-/// `stem` with the robustness features removed.
-fn unrobust(stem: &str) -> DeviceProfile {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    for f in [VkFeature::RobustImageAccess, VkFeature::RobustImageAccess2] {
-        desc.features.remove(&f);
-    }
-    Device::from_queries(desc)
-        .expect("device")
-        .profile()
-        .clone()
-}
 
 /// Every committed profile, and `moltenvk-m3` and `lavapipe` without robustness.
 fn profiles() -> Vec<(String, DeviceProfile)> {
@@ -107,14 +82,8 @@ fn artifact(
 /// The instructions of a SPIR-V module: opcode and its words.
 fn insts(words: &[u32]) -> Vec<(u16, &[u32])> {
     let mut out = Vec::new();
-    let mut i = 5;
-    while i < words.len() {
-        let n = ((words[i] >> 16) as usize).max(1);
-        out.push((
-            (words[i] & 0xFFFF) as u16,
-            &words[i..(i + n).min(words.len())],
-        ));
-        i += n;
+    for inst in spirv_insts(words) {
+        out.push(((inst[0] & 0xFFFF) as u16, inst));
     }
     out
 }
@@ -136,7 +105,7 @@ fn count(a: &FunctionArtifact, op: u16) -> usize {
 /// Each profile's artifact of `entry`, checked by `check`; returns how many compiled and how many
 /// were refused for a device gap.
 fn each(name: &str, entry: &str, check: impl Fn(&str, &FunctionArtifact)) -> Option<(u32, u32)> {
-    let bc = fixture(name);
+    let bc = engine_fixture(name);
     let (mut compiled, mut gaps) = (0, 0);
     for (stem, p) in profiles() {
         match artifact(&bc, entry, &stem, &p) {
@@ -230,10 +199,6 @@ fn lod_queries_of_arrays_3d_and_cubes() {
     assert!(compiled >= 4, "{compiled}");
 }
 
-fn uses(a: &FunctionArtifact, name: &str) -> u32 {
-    a.strategies.entries.get(name).map_or(0, |u| u.uses)
-}
-
 /// The `GLSL.std.450` instructions numbered `number` (an `OpExtInst`'s word 4).
 fn glsl(a: &FunctionArtifact, number: u32) -> usize {
     insts(&a.module.words)
@@ -301,7 +266,7 @@ fn an_anisotropic_constexpr_sampler_takes_metals_cube_gradient_footprint() {
         &original,
         &format!("[2 x i64] [i64 {}, i64 0]", word | 1 << 20),
     );
-    let (iso, aniso) = (assemble_text(&text), assemble_text(&anisotropic));
+    let (iso, aniso) = (llvm_assemble_text(&text), llvm_assemble_text(&anisotropic));
     let mut compiled = 0;
     for (stem, p) in profiles() {
         let Some(i) = artifact(&iso, "unk_cube_grad_lod", &stem, &p) else {
@@ -351,12 +316,10 @@ fn a_cube_gradient_route_takes_the_devices_reading() {
         &format!("[2 x i64] [i64 {}, i64 0]", word | 1 << 20),
     );
     assert_ne!(anisotropic, text, "the fixture's sampler state");
-    let (iso, aniso) = (assemble_text(&text), assemble_text(&anisotropic));
-    let profile_text = std::fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../metal2vulkan-validation/profiles/moltenvk-m3.json"),
-    )
-    .expect("profile");
+    let (iso, aniso) = (llvm_assemble_text(&text), llvm_assemble_text(&anisotropic));
+    let profile_text =
+        std::fs::read_to_string(metal2vulkan_devtools::profiles_dir().join("moltenvk-m3.json"))
+            .expect("profile");
     let desc = DeviceDescription::from_khronos_json(&profile_text, None).expect("description");
     let unmeasured = Device::from_queries(desc)
         .expect("device")

@@ -1,10 +1,7 @@
 use super::writer::{ArrayElt, DefOp, Enc, Field, Writer, XorShift};
 use super::*;
+use crate::budget::tests::meter;
 use crate::budget::Budget;
-
-fn meter() -> Meter {
-    Meter::new(&Budget::default())
-}
 
 /// A readable trace of every entry (blocks entered, records with ops and blob).
 #[derive(Debug, PartialEq, Eq)]

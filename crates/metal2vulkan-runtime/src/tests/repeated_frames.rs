@@ -45,17 +45,16 @@
 #[cfg(m2v_gpu)]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
-    use crate::tests::draw::on_device::{library, state, Buffers};
+    use crate::tests::draw::on_device::{first_words, library, pass_of, stage, state, Buffers};
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        Buffer, BufferLayout, ColorAttachmentDescriptor, CommandBuffer, CompareFunction,
+        BufferLayout, ColorAttachmentDescriptor, CommandBuffer, CompareFunction,
         ComputePipelineDescriptor, ComputePipelineState, DepthStencilDescriptor, Device,
-        DispatchType, Error, FunctionDescriptor, HeapRange, IndexClass, Library, LoadAction,
-        MemoryClass, PixelFormat, PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor,
-        RenderPipelineState, SamplerDescriptor, SamplerMinMagFilter, SamplerMipFilter, StageSource,
-        StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace, TextureType,
-        TextureUsage,
+        DispatchType, Error, HeapRange, IndexClass, Library, LoadAction, MemoryClass, PixelFormat,
+        PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState,
+        SamplerDescriptor, SamplerMinMagFilter, SamplerMipFilter, StorageMode, StoreAction,
+        Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use ash::vk;
     use metal2vulkan::metal::BlendFactor;
@@ -95,15 +94,9 @@ mod on_device {
         library(&fixtures_dir().join("repeated_frames/repeated_frames.ll"))
     }
 
-    fn function(library: &Library, name: &str) -> StageSource {
-        StageSource::Function(FunctionDescriptor::new(
-            library.function(name).expect("the fixture's function"),
-        ))
-    }
-
     fn kernel(device: &Device, library: &Library, name: &str) -> ComputePipelineState {
         ok(device.new_compute_pipeline_state(
-            &ComputePipelineDescriptor::new(function(library, name)),
+            &ComputePipelineDescriptor::new(stage(library, name)),
             crate::tests::no_constexpr_samplers,
         ))
     }
@@ -115,8 +108,8 @@ mod on_device {
         [vertex, fragment]: [&str; 2],
         change: impl FnOnce(&mut RenderPipelineDescriptor, &mut ColorAttachmentDescriptor),
     ) -> RenderPipelineState {
-        let mut d = RenderPipelineDescriptor::new(function(library, vertex));
-        d.fragment = Some(function(library, fragment));
+        let mut d = RenderPipelineDescriptor::new(stage(library, vertex));
+        d.fragment = Some(stage(library, fragment));
         let mut color = ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm);
         change(&mut d, &mut color);
         d.color_attachments[0] = Some(color);
@@ -194,16 +187,6 @@ mod on_device {
         }
     }
 
-    /// A pass of `color` that loads or clears it and stores it.
-    fn pass(color: &Texture, load: LoadAction) -> RenderPassDescriptor {
-        let mut d = RenderPassDescriptor::default();
-        let c = &mut d.color_attachments[0];
-        c.texture = Some(color.clone());
-        c.load_action = load;
-        c.store_action = StoreAction::Store;
-        d
-    }
-
     /// The scene of `seed`, by `state`, into the pass `d`.
     fn scene(
         command_buffer: &CommandBuffer,
@@ -226,20 +209,13 @@ mod on_device {
         state: &RenderPipelineState,
         textures: &[&Texture],
     ) {
-        let mut encoder = ok(command_buffer.render_command_encoder(&pass(into, load)));
+        let mut encoder = ok(command_buffer.render_command_encoder(&pass_of(into, load)));
         ok(encoder.set_render_pipeline_state(state));
         for (at, texture) in textures.iter().enumerate() {
             ok(encoder.set_fragment_texture(Some(texture), at as u32));
         }
         ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
         encoder.end_encoding();
-    }
-
-    /// The first `count` words of `buffer`, whose work has completed.
-    fn words(buffer: &Buffer, count: usize) -> Vec<u32> {
-        let contents = buffer.contents().expect("a Shared buffer");
-        // SAFETY: the buffer is alive and holds `count` words, which no pending work writes.
-        unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<u32>(), count) }.to_vec()
     }
 
     /// What a failure says of the frames that differ: each one's number and count, and of the first
@@ -331,12 +307,12 @@ mod on_device {
             flight.push_back(command_buffer);
         }
         flight.into_iter().for_each(end);
-        let counts = words(&counts, frames as usize);
-        if let Some(wrong) = differing(&counts, &words(&texels, frames as usize * WORDS)) {
+        let counts = first_words(&counts, frames as usize);
+        if let Some(wrong) = differing(&counts, &first_words(&texels, frames as usize * WORDS)) {
             panic!("{name}: {wrong}");
         }
         // A frame that drew nothing is the same every time too.
-        let held: HashSet<u32> = words(&host, (side * side * 2) as usize)
+        let held: HashSet<u32> = first_words(&host, (side * side * 2) as usize)
             .into_iter()
             .collect();
         assert!(
@@ -384,7 +360,7 @@ mod on_device {
             let depth = textures.target(name, PixelFormat::Depth32Float, count);
             let resolved = textures.target(name, format, 1);
             let target = textures.target(name, PixelFormat::RGBA16Float, 1);
-            let mut d = pass(&samples, LoadAction::Clear);
+            let mut d = pass_of(&samples, LoadAction::Clear);
             d.color_attachments[0].store_action = StoreAction::StoreAndMultisampleResolve;
             d.color_attachments[0].resolve_texture = Some(resolved.clone());
             let z = &mut d.depth_attachment;
@@ -442,7 +418,7 @@ mod on_device {
             compressible(name, narrow);
             let target = textures.target(name, PixelFormat::RGBA8Unorm, 1);
             repeat(name, &library, frames, &mut textures, &target, |on| {
-                scene(on, &pass(wide, LoadAction::Clear), &wide_scene, 1);
+                scene(on, &pass_of(wide, LoadAction::Clear), &wide_scene, 1);
                 full(on, &target, LoadAction::Clear, &plain, &[wide]);
                 let mut encoder = ok(on.compute_command_encoder(DispatchType::Serial));
                 ok(encoder.set_compute_pipeline_state(&stir));
@@ -451,7 +427,12 @@ mod on_device {
                 ok(encoder.dispatch_threads([side, side, 1], [8, 8, 1]));
                 encoder.end_encoding();
                 full(on, &target, LoadAction::Load, &blended, &[stirred]);
-                scene(on, &pass(narrow, LoadAction::Clear), &narrow_scene, 50_000);
+                scene(
+                    on,
+                    &pass_of(narrow, LoadAction::Clear),
+                    &narrow_scene,
+                    50_000,
+                );
                 full(on, &target, LoadAction::Load, &blended, &[narrow]);
             });
         });
@@ -504,7 +485,7 @@ mod on_device {
                 level: 0,
                 origin: [0; 3],
             };
-            let mut d = pass(&target, LoadAction::Clear);
+            let mut d = pass_of(&target, LoadAction::Clear);
             let z = &mut d.depth_attachment;
             z.texture = Some(depth.clone());
             z.load_action = LoadAction::Clear;

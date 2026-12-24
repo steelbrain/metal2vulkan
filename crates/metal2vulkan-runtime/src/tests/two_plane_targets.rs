@@ -49,7 +49,8 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{library, read, run, state, Buffers, SIDE};
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::{library, read, state, Buffers, SIDE};
     use crate::tests::extended_range::on_device::Readers;
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
@@ -151,7 +152,7 @@ mod on_device {
         step(encoder.set_buffer(Some(&at), 0, 1));
         step(encoder.dispatch_threads([texels as u32, 1, 1], [SIDE, 1, 1]));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let contents = out.contents().expect("a Shared buffer");
         // SAFETY: the buffer holds a `float4` for each texel, which the completed dispatch wrote.
         let floats =
@@ -316,7 +317,7 @@ mod on_device {
             let encoder = (command_buffer.render_command_encoder(&pass(&colors, Some(CLEAR))))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             for (at, target) in targets.iter().enumerate() {
                 let words = read(target, 4);
                 let plane = plane_bytes(name, &device, &reads, target);
@@ -377,7 +378,7 @@ mod on_device {
             draw(encoder.set_render_pipeline_state(&state));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             // Colour 1 is `tint.yzwx`, as the function wrote it.
             let tints: Vec<[f32; 4]> = (read(&source, 16).as_chunks::<16>().0.iter())
                 .map(|t| {
@@ -539,7 +540,7 @@ mod on_device {
             assert!(metal, "{name}: rows {} bytes apart: {copied:?}", 4 * w + 1);
             copy(w, 4 * w).unwrap_or_else(|e| panic!("{name}: the words' rows: {e}"));
             blit.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             println!("{name}: a two-plane copy at Metal's 2-byte texel pitch is its gap");
         });
     }
@@ -634,7 +635,7 @@ mod on_device {
             let encoder = (command_buffer.render_command_encoder(&p))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let byte = codes(clear.map(|v| through_half(v as f32))).1;
             let plane = plane_bytes(name, &device, &reads, &target);
             assert!(
@@ -661,7 +662,7 @@ mod on_device {
             ))
             .unwrap_or_else(|e| panic!("{name}: {e}"));
             blit.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let contents = out.contents().expect("a Shared buffer");
             // SAFETY: the buffer holds the bytes, and its command buffer completed.
             let bytes =
@@ -723,7 +724,7 @@ mod on_device {
                     .render_command_encoder(&pass(&[Some(&under)], Some([1.0, 0.0, 1.0, 1.0]))))
                 .unwrap_or_else(|e| panic!("{what}: {e}"));
                 encoder.end_encoding();
-                run(&what, &command_buffer);
+                ran(&what, &command_buffer);
                 let target = (device.new_heap_texture(&d, Some(index), heap, 0))
                     .unwrap_or_else(|e| panic!("{what}: {e}"));
                 let place = (target.object().placement()).expect("a heap texture's placement");
@@ -759,7 +760,7 @@ mod on_device {
                     .render_command_encoder(&pass(&[Some(&target)], Some(clear))))
                 .unwrap_or_else(|e| panic!("{what}: {e}"));
                 encoder.end_encoding();
-                run(&what, &command_buffer);
+                ran(&what, &command_buffer);
                 assert_eq!(moves() - before, 2, "{what}: the moves of its two images");
                 assert!(!place.unmoved(), "{what}: moved at its first use");
                 if usage.contains(TextureUsage::SHADER_READ) {
@@ -833,7 +834,7 @@ mod on_device {
                 .render_command_encoder(&pass(&[Some(&two)], Some(CLEAR))))
             .unwrap_or_else(|e| panic!("{name}: {e}"));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let moves = || device.counters().metrics().home_moves;
             let before = moves();
             let command_buffer = queue.command_buffer().expect("a command buffer");
@@ -844,7 +845,7 @@ mod on_device {
             draw(encoder.set_render_pipeline_state(&state));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let moved = moves() - before;
             println!("two_plane_read_home: {name}: {moved} moves out of home and back");
             let want = match device.core().capabilities.unified_layouts {
@@ -1015,7 +1016,7 @@ mod on_device {
             let encoder = (command_buffer.render_command_encoder(&pass(&colors, Some(CLEAR))))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let (words, bytes) = surface_planes(&buffer, at, rows);
             for (i, &byte) in bytes.iter().enumerate() {
                 let (color, top) = word(&words, i);
@@ -1034,7 +1035,7 @@ mod on_device {
             draw(encoder.set_render_pipeline_state(&state));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             // Colour 1 is `tint.yzwx`, as the function wrote it, and colour 0 `tint`.
             let tints: Vec<[f32; 4]> = (read(&source, 16).as_chunks::<16>().0.iter())
                 .map(|t| {
@@ -1187,7 +1188,7 @@ mod on_device {
                     let encoder = (command.render_command_encoder(&clear))
                         .unwrap_or_else(|e| panic!("{name}: {e}"));
                     encoder.end_encoding();
-                    run(name, &command);
+                    ran(name, &command);
                     let (words, bytes) = surface_planes(&buffer, at, rows);
                     for (i, &byte) in bytes.iter().enumerate() {
                         let (rgb, top) = word(&words, i);
@@ -1367,7 +1368,7 @@ mod on_device {
                     );
                 }
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let (words, bytes) = surface_planes(&buffer, at, rows);
                 for (i, &byte) in bytes.iter().enumerate() {
                     let (x, y) = (i as u32 % SIDE, i as u32 / SIDE);

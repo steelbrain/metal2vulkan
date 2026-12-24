@@ -32,7 +32,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::labels::Label;
     use crate::{
         Block, Buffer, ComputePipelineDescriptor, Device, DispatchType, FunctionDescriptor,
@@ -453,9 +453,7 @@ exit:
                 .dispatch_threads([group * groups, 1, 1], [group, 1, 1])
                 .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             check(name, &floats(&out));
         });
     }
@@ -654,9 +652,7 @@ exit:
                     .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
             }
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let mut wrong = Vec::new();
             for (repeat, (_, c)) in outputs.iter().enumerate() {
                 let found = differences(&floats(c), &want);

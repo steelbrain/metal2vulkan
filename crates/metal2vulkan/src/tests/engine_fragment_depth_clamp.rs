@@ -16,7 +16,7 @@ use crate::library::FunctionArtifact;
 use crate::pipeline::link::{link, LinkInputs};
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::relocate::relocate;
-use crate::pipeline::testing::{compile_with, engine_dir, llvm_assemble};
+use crate::pipeline::testing::{compile_with, engine_dir, llvm_assemble, spirv_insts};
 use crate::spirv::testing::check_words_valid;
 
 /// The bitcode of `engine/rfb_viewports.ll`.
@@ -35,12 +35,8 @@ fn validate(a: &FunctionArtifact, p: &DeviceProfile) -> Vec<u32> {
 /// How many instructions of each opcode `words` (a SPIR-V module) holds.
 fn opcodes(words: &[u32]) -> BTreeMap<u32, usize> {
     let mut counts = BTreeMap::new();
-    let mut i = 5;
-    while i < words.len() {
-        let count = (words[i] >> 16) as usize;
-        assert!(count > 0, "a zero-length instruction at word {i}");
-        *counts.entry(words[i] & 0xffff).or_insert(0) += 1;
-        i += count;
+    for inst in spirv_insts(words) {
+        *counts.entry(inst[0] & 0xffff).or_insert(0) += 1;
     }
     counts
 }

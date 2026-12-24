@@ -68,7 +68,7 @@ fn a_whole_copy_pairs_the_first_level_of_one_texture_with_its_size_in_the_other(
 mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{each_device, finished};
-    use crate::tests::draw::on_device::Buffers;
+    use crate::tests::draw::on_device::{bytes_of, Buffers};
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
@@ -202,12 +202,6 @@ mod on_device {
         }
     }
 
-    fn read(buffer: &Buffer) -> Vec<u8> {
-        let contents = buffer.contents().expect("a Shared buffer");
-        // SAFETY: the buffer is alive, `length` bytes long, and no GPU work uses it.
-        unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
-    }
-
     /// What one encoder records with `body`, in a command buffer of its own, run to its end.
     fn encoded(
         name: &str,
@@ -284,7 +278,7 @@ mod on_device {
                 every_surface(encoder, self.to, &after, false);
             });
             assert_eq!(error, None, "{name}: {case}: the bytes out");
-            let after = read(&after);
+            let after = bytes_of(&after);
             let sources = laid(s);
             for (surface, option, _, at) in laid(d) {
                 let want = match (self.lands)(surface) {

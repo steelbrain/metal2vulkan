@@ -18,16 +18,17 @@
 mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        floats, library, pass, read, readable, run, state, target, texels, Buffers, SIDE,
+        floats, library, pass, put, read, readable, state, target, texels, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         ColorAttachmentDescriptor, Error, FunctionDescriptor, IndexBuffer, IndexClass, IndexType,
-        LoadAction, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
-        RenderPipelineDescriptor, ScissorRect, StageSource, StorageMode, StoreAction, Texture,
-        TextureDescriptor, TextureType, TextureUsage,
+        LoadAction, PixelFormat, PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor,
+        ScissorRect, StageSource, StorageMode, StoreAction, Texture, TextureDescriptor,
+        TextureType, TextureUsage,
     };
     use metal2vulkan::metal::ColorWriteMask;
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
@@ -70,22 +71,9 @@ mod on_device {
     }
 
     /// `texture` filled with `color`.
-    fn filled(name: &str, texture: &Texture, color: [f32; 4]) {
+    fn filled(texture: &Texture, color: [f32; 4]) {
         let bytes = texels(|_, _| color);
-        let row = u64::from(SIDE * 4);
-        let whole = Region {
-            origin: [0; 3],
-            size: [SIDE, SIDE, 1],
-        };
-        (texture.replace_region(
-            whole,
-            0,
-            0,
-            crate::HostBytes::from(&bytes[..]),
-            row,
-            row * u64::from(SIDE),
-        ))
-        .unwrap_or_else(|error| panic!("{name}: {error}"));
+        put(texture, 0, 0, &bytes);
     }
 
     /// The library's function `name` as a stage of a pipeline.
@@ -148,7 +136,7 @@ mod on_device {
             let reading = state(name, &device, &reading);
             let solid = state(name, &device, &solid);
             let color = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
-            filled(name, &color, PRE);
+            filled(&color, PRE);
             let seen = target(
                 &device,
                 PixelFormat::RGBA8Unorm,
@@ -194,7 +182,7 @@ mod on_device {
             draw(encoder.memory_barrier());
             read_over(&mut encoder, second);
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = counters.metrics();
             let grown = |m: fn(&crate::Metrics) -> u64| m(&after) - m(&before);
             let interrupts = grown(|m| m.rendering_interrupts);
@@ -308,7 +296,7 @@ mod on_device {
             draw(encoder.set_render_pipeline_state(&plain));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let written = read(&reference, 4);
             assert!(
                 written.chunks(4).all(|texel| texel == &written[..4]),
@@ -321,7 +309,7 @@ mod on_device {
             );
             // The pass: the plain draw at the texel the vertex function reads, then the read.
             let color = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
-            filled(name, &color, PRE);
+            filled(&color, PRE);
             let mut loaded = pass(&color, None);
             loaded.color_attachments[0].load_action = LoadAction::Load;
             let counters = device.counters();
@@ -344,7 +332,7 @@ mod on_device {
             draw(encoder.set_render_pipeline_state(&reading));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = counters.metrics();
             assert_eq!(
                 read(&color, 4),
@@ -420,7 +408,7 @@ mod on_device {
             }
             let color = (device.new_texture(&d, Some(4096)))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            filled(name, &color, PRE);
+            filled(&color, PRE);
             let form = match (color.attachment_read_cause(), color.looped()) {
                 (Some(cause), _) => format!("refused, {cause:?}"),
                 (None, true) => "through the loop".to_owned(),
@@ -477,7 +465,7 @@ mod on_device {
             };
             draw(encoder.draw_indexed_primitives(PrimitiveType::Triangle, 6, indexed, 1, 0, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = counters.metrics();
             let grown = |m: fn(&crate::Metrics) -> u64| m(&after) - m(&before);
             let loop_reads = grown(|m| m.attachment_loop_reads);
@@ -569,7 +557,7 @@ mod on_device {
                         c.texture = Some(t.clone());
                         c.store_action = StoreAction::Store;
                         if loaded & (1 << (i - 1)) != 0 {
-                            filled(name, t, color);
+                            filled(t, color);
                             c.load_action = LoadAction::Load;
                         } else {
                             let [r, g, b, a] = color.map(f64::from);
@@ -589,7 +577,7 @@ mod on_device {
                     e.draw_primitives(PrimitiveType::Triangle, 0, 6, 1, 0)
                         .unwrap_or_else(|error| panic!("{name}: {error:?}"));
                     e.end_encoding();
-                    run(name, &cb);
+                    ran(name, &cb);
                     let after = counters.metrics();
                     assert_eq!(
                         after.renderings_before_first_draw, before.renderings_before_first_draw,

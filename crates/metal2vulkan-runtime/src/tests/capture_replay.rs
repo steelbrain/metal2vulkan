@@ -196,7 +196,7 @@ pub(crate) mod on_device {
     use crate::memory::{MakerTest, Memory};
     use crate::tests::command::on_device::idle_clock_held;
     use crate::tests::devices_of_the_cfgs_kind;
-    use crate::tests::import::on_device::{free, host_memory, releasing};
+    use crate::tests::import::on_device::HostImport;
     use crate::tests::skips::skipped;
     use crate::{
         BlockCaptureInfo, Buffer, BufferLayout, Device, DeviceOptions, Error, Gauges, IndexClass,
@@ -204,7 +204,6 @@ pub(crate) mod on_device {
         TextureDescriptor, TexturePlace, TextureType, Unreplayable,
     };
     use std::process::{Command, ExitStatus};
-    use std::sync::atomic::Ordering;
     use std::sync::{Arc, Barrier};
     use std::thread;
     use std::time::{Duration, Instant};
@@ -472,18 +471,10 @@ pub(crate) mod on_device {
         for (name, physical) in &devices {
             let device = Device::new(physical, DeviceOptions::default())
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
-                println!("capture_replay: {name}: imports no host memory");
+            let Some(host) = HostImport::sized(name, &device, 64 << 10) else {
                 continue;
             };
-            let len = (64u64 << 10).next_multiple_of(alignment);
-            let (pointer, mapping) = host_memory(len, alignment);
-            let (release, released) = releasing();
-            // SAFETY: the memory is the test's, allocated until it frees it after the import's
-            // release.
-            let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
-                .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
-            let captured = import.capture_info();
+            let captured = host.block.capture_info();
             println!("capture_replay: {name}: an import's capture answered {captured:?}");
             match (device.buffer_device_address_capture_replay(), &captured) {
                 (
@@ -495,11 +486,7 @@ pub(crate) mod on_device {
                 | (false, Err(Error::Limit(Limit::NoCaptureReplay { .. }))) => {}
                 _ => panic!("{name}: an import's capture: {captured:?}"),
             }
-            drop(import);
-            wait_until(name, "the import's release", || {
-                released.load(Ordering::SeqCst)
-            });
-            free(mapping);
+            host.end(&device);
         }
     }
 

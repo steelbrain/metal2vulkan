@@ -32,7 +32,7 @@ fn u64_buffer(b: &mut ModuleBuilder, index: u32) -> GlobalId {
             layout: Some(layout),
         })
         .expect("block");
-    b.resource(slot(index), StorageClass::StorageBuffer, block)
+    b.resource(buffer_slot(index), StorageClass::StorageBuffer, block)
         .expect("resource")
 }
 
@@ -93,7 +93,7 @@ fn physical_resources() -> Resources {
     Resources {
         buffers: vec![
             Buffer {
-                slot: Some(slot(0)),
+                slot: Some(buffer_slot(0)),
                 address: Some(BASE),
                 bytes: [1u32, 2, 3, 4]
                     .iter()
@@ -101,7 +101,7 @@ fn physical_resources() -> Resources {
                     .collect(),
             },
             Buffer {
-                slot: Some(slot(1)),
+                slot: Some(buffer_slot(1)),
                 address: None,
                 bytes: BASE.to_le_bytes().to_vec(),
             },
@@ -115,7 +115,7 @@ fn physical_resources() -> Resources {
 fn physical_pointers_reach_addressed_buffers() {
     let m = physical_kernel(4, 0);
     let out = run_both(&m, Config::default(), &physical_resources());
-    assert_eq!(words(&out.buffers[0]), vec![11, 12, 13, 14]);
+    assert_eq!(le_words(&out.buffers[0]), vec![11, 12, 13, 14]);
 }
 
 #[test]
@@ -259,7 +259,7 @@ fn explicit_layouts_and_push_constants() {
         })
         .expect("block");
     let ubo = b
-        .resource(slot(1), StorageClass::Uniform, block)
+        .resource(buffer_slot(1), StorageClass::Uniform, block)
         .expect("ubo");
     b.push_member(PushField::DispatchRegion, u32_, 0)
         .expect("push");
@@ -300,12 +300,12 @@ fn explicit_layouts_and_push_constants() {
     let res = Resources {
         buffers: vec![
             Buffer {
-                slot: Some(slot(0)),
+                slot: Some(buffer_slot(0)),
                 address: None,
                 bytes: vec![0; 12],
             },
             Buffer {
-                slot: Some(slot(1)),
+                slot: Some(buffer_slot(1)),
                 address: None,
                 bytes: ubo_bytes,
             },
@@ -315,7 +315,7 @@ fn explicit_layouts_and_push_constants() {
     };
     let out = run_both(&m, Config::default(), &res);
     assert_eq!(
-        words(&out.buffers[0]),
+        le_words(&out.buffers[0]),
         vec![5.5f32.to_bits(), (-7.25f32).to_bits(), 0xdead_beef]
     );
 }
@@ -363,5 +363,5 @@ fn every_invocation_starts_its_private_global_at_the_initializer() {
         &buffers(&[16]),
     );
     let expected: Vec<u32> = (0..8).flat_map(|i| [7, 8 + i]).collect();
-    assert_eq!(words(&out.buffers[0]), expected);
+    assert_eq!(le_words(&out.buffers[0]), expected);
 }

@@ -3,7 +3,8 @@
 //! both scheduling orders, and every trap class.
 
 use super::*;
-use crate::pipeline::sym::{Axis, ResourceKind, ResourceSlot, SpecKey, Stage};
+use crate::pipeline::sym::{Axis, ResourceSlot, SpecKey, Stage};
+use crate::pipeline::testing::{buffer_slot, le_words};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopFn, LoopSpec};
 use crate::spirv::builder::ops::arith::RemainderSign;
 use crate::spirv::builder::ops::group::GroupMode;
@@ -40,14 +41,6 @@ fn c32(f: &mut FunctionBuilder<'_>, v: u32) -> Value {
     f.module().const_value(c).expect("value")
 }
 
-fn slot(index: u32) -> ResourceSlot {
-    ResourceSlot {
-        stage: Stage::Kernel,
-        kind: ResourceKind::Buffer,
-        index,
-    }
-}
-
 /// A `Block { u32 data[]; }` storage buffer at buffer slot `index`.
 fn buffer(b: &mut ModuleBuilder, index: u32) -> GlobalId {
     let u32_ = u32_ty(b);
@@ -64,7 +57,7 @@ fn buffer(b: &mut ModuleBuilder, index: u32) -> GlobalId {
             layout: Some(layout),
         })
         .expect("block");
-    b.resource(slot(index), StorageClass::StorageBuffer, block)
+    b.resource(buffer_slot(index), StorageClass::StorageBuffer, block)
         .expect("resource")
 }
 
@@ -169,7 +162,7 @@ fn buffers(words: &[usize]) -> Resources {
             .iter()
             .enumerate()
             .map(|(i, n)| Buffer {
-                slot: Some(slot(i as u32)),
+                slot: Some(buffer_slot(i as u32)),
                 address: None,
                 bytes: vec![0; n * 4],
             })
@@ -177,15 +170,6 @@ fn buffers(words: &[usize]) -> Resources {
         push: Vec::new(),
         spec: Default::default(),
     }
-}
-
-fn words(bytes: &[u8]) -> Vec<u32> {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
 }
 
 fn cfg(groups: u32, subgroup: SubgroupSize, order: Order) -> Config {
@@ -270,7 +254,7 @@ fn dispatch_writes_every_invocation() {
     });
     for sg in [SubgroupSize::W32, SubgroupSize::W64] {
         let out = run_both(&m, cfg(3, sg, Order::Forward), &buffers(&[192]));
-        let w = words(&out.buffers[0]);
+        let w = le_words(&out.buffers[0]);
         assert_eq!(w, (0..192u32).map(|g| g * 3 + 1).collect::<Vec<_>>());
         assert_eq!(out.invocations.len(), 192);
         assert_eq!(out.invocations[100].global_id, [100, 0, 0]);
@@ -306,7 +290,7 @@ fn workgroup_size_composite_sets_the_local_size() {
         cfg(2, SubgroupSize::W32, Order::Forward),
         &buffers(&[32]),
     );
-    assert_eq!(words(&out.buffers[0]), (1..=32u32).collect::<Vec<_>>());
+    assert_eq!(le_words(&out.buffers[0]), (1..=32u32).collect::<Vec<_>>());
     assert_eq!(out.invocations.len(), 32);
 
     // Specialization values replace the defaults (the local size included); a key the module
@@ -319,7 +303,7 @@ fn workgroup_size_composite_sets_the_local_size() {
     for (i, w) in want.iter_mut().take(8).enumerate() {
         *w = i as u32 + 1;
     }
-    assert_eq!(words(&out.buffers[0]), want);
+    assert_eq!(le_words(&out.buffers[0]), want);
     assert_eq!(out.invocations.len(), 8);
     let mut wide = buffers(&[32]);
     wide.spec.insert(SpecKey::LocalSize(Axis::X), 1 << 32);
@@ -354,7 +338,7 @@ fn compute_builtins() {
         cfg(2, SubgroupSize::W32, Order::Forward),
         &buffers(&[128]),
     );
-    let w = words(&out.buffers[0]);
+    let w = le_words(&out.buffers[0]);
     for wg in 0..2usize {
         for li in 0..16usize {
             let at = wg * 64 + li * 4;
@@ -432,7 +416,7 @@ fn integer_float_and_conversion_ops() {
         cfg(1, SubgroupSize::W32, Order::Forward),
         &buffers(&[10]),
     );
-    let w = words(&out.buffers[0]);
+    let w = le_words(&out.buffers[0]);
     assert_eq!(
         w,
         vec![
@@ -537,7 +521,7 @@ fn loops_selections_switches_and_phis() {
         &buffers(&[4]),
     );
     // odd k: 1+3+5+7+9 = 25; even 2k: 0+4+8+12+16 = 40.
-    assert_eq!(words(&out.buffers[0]), vec![165, 265, 265, 365]);
+    assert_eq!(le_words(&out.buffers[0]), vec![165, 265, 265, 365]);
     // The header runs once per iteration and once more to exit.
     let li = m.loops().len();
     assert_eq!(li, 1);
@@ -595,7 +579,7 @@ fn calls_pass_pointers_and_return_values() {
         &buffers(&[3]),
     );
     // v = li + 5; r1 = 2v; v' = v + r1 = 3v; r2 = 6v.
-    assert_eq!(words(&out.buffers[0]), vec![30, 36, 42]);
+    assert_eq!(le_words(&out.buffers[0]), vec![30, 36, 42]);
 }
 
 #[test]
@@ -700,7 +684,7 @@ fn vertex_entries_draw_every_vertex_of_every_instance() {
             want[(i * 4 + v) as usize] = i << 16 | v;
         }
     }
-    assert_eq!(words(&o.buffers[0]), want);
+    assert_eq!(le_words(&o.buffers[0]), want);
     assert_eq!(o.invocations.len(), 6);
 }
 
@@ -739,7 +723,7 @@ fn barrier_orders_workgroup_memory() {
     let m = neighbour_exchange(96);
     for sg in [SubgroupSize::W32, SubgroupSize::W64] {
         let out = run_both(&m, cfg(2, sg, Order::Forward), &buffers(&[96]));
-        let w = words(&out.buffers[0]);
+        let w = le_words(&out.buffers[0]);
         assert_eq!(w, (0..96u32).map(|i| (i + 1) % 96).collect::<Vec<_>>());
         assert!(out.invocations.iter().all(|i| i.barriers == 1));
     }
@@ -779,7 +763,7 @@ fn a_spec_op_length_follows_the_specialization() {
     res.spec.insert(SpecKey::TgLength(0), 256);
     let out = run(&m, &cfg(1, SubgroupSize::W32, Order::Forward), res).expect("run");
     assert_eq!(
-        words(&out.buffers[0]),
+        le_words(&out.buffers[0]),
         (0..64u32).map(|i| i + 64).collect::<Vec<_>>()
     );
     // With the default (16 bytes, 4 words), invocation 4 indexes past the array.
@@ -866,7 +850,7 @@ fn a_spec_op_unsigned_less_than_compares_its_operands() {
         let out = run(&m, &cfg(1, SubgroupSize::W32, Order::Forward), res)
             .unwrap_or_else(|e| panic!("len {len}: {e:?}"));
         let want: Vec<u32> = (0..64u32).map(|t| if t < 8 { t } else { 0 }).collect();
-        assert_eq!(words(&out.buffers[0]), want, "len {len}");
+        assert_eq!(le_words(&out.buffers[0]), want, "len {len}");
     }
 }
 
@@ -901,7 +885,7 @@ fn a_small_specialized_threadgroup_arena_is_floored_at_eight_words() {
             .map(|t| if t < min_words { t } else { 0 })
             .collect();
         assert_eq!(
-            words(&out.buffers[0]),
+            le_words(&out.buffers[0]),
             want,
             "static {static_size}, region {len}"
         );
@@ -1013,7 +997,7 @@ fn early_return_before_a_barrier_is_the_q3_model() {
         cfg(1, SubgroupSize::W32, Order::Forward),
         &buffers(&[64]),
     );
-    let w = words(&out.buffers[0]);
+    let w = le_words(&out.buffers[0]);
     let want: Vec<u32> = (0..64u32)
         .map(|i| if i < 40 { 39 - i } else { 0 })
         .collect();
@@ -1222,8 +1206,8 @@ fn a_race_shows_as_an_order_difference() {
     )
     .expect("reverse");
     assert_ne!(fwd.buffers, rev.buffers);
-    assert_eq!(words(&fwd.buffers[0])[0], 63);
-    assert_eq!(words(&rev.buffers[0])[0], 0);
+    assert_eq!(le_words(&fwd.buffers[0])[0], 63);
+    assert_eq!(le_words(&rev.buffers[0])[0], 0);
 }
 
 // ---- Composites and GLSL ----
@@ -1271,7 +1255,7 @@ fn composites_and_exact_glsl() {
         cfg(1, SubgroupSize::W32, Order::Forward),
         &buffers(&[16]),
     );
-    let w = words(&out.buffers[0]);
+    let w = le_words(&out.buffers[0]);
     let fma = (1.0f32 / 3.0).mul_add(2.0, 5.5).to_bits();
     for li in 0..4usize {
         let picked = [3, 9, 1, li as u32][li];
@@ -1310,7 +1294,7 @@ fn length_is_the_rounded_root_of_the_summed_squares() {
         cfg(1, SubgroupSize::W32, Order::Forward),
         &buffers(&[2]),
     );
-    let w = words(&out.buffers[0]);
+    let w = le_words(&out.buffers[0]);
     assert_eq!(&w[..2], &[14.0f32.sqrt().to_bits(), 2.5f32.to_bits()]);
 }
 
@@ -1502,7 +1486,7 @@ fn a_switch_split_at_its_limit_selects_every_arm_as_one_switch() {
         let mut res = buffers(&[xs.len(), xs.len()]);
         res.buffers[0].bytes = xs.iter().flat_map(|x| x.to_le_bytes()).collect();
         let out = run_both(&m, cfg(groups, SubgroupSize::W32, Order::Forward), &res);
-        let got = words(&out.buffers[1]);
+        let got = le_words(&out.buffers[1]);
         for (i, x) in xs.iter().enumerate() {
             assert_eq!(
                 got[i],
@@ -1579,6 +1563,6 @@ fn a_volatile_texel_read_never_returns_a_discarded_store() {
         let (o, _) =
             run_with_images(&m, &Config::default(), buffers(&[1]), vec![robust]).expect("run");
         let want = if volatile { 0 } else { 7 };
-        assert_eq!(words(&o.buffers[0]), [want], "volatile {volatile}");
+        assert_eq!(le_words(&o.buffers[0]), [want], "volatile {volatile}");
     }
 }

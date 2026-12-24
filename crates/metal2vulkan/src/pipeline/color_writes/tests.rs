@@ -109,6 +109,7 @@ fn float_32_bit_attachments_use_shader_blend_without_native_blend_support() {
         VkFeature as VF,
     };
     use crate::metal::{BlendFactor as F, BlendOperation as O, ColorWriteMask as M};
+    use crate::pipeline::testing::description;
     use crate::vk::{Format as VkF, FormatFeatureFlags2 as FF};
     use PixelFormat::{R32Float as R32, RG32Float as RG32, RGBA32Float as RGBA32};
 
@@ -117,7 +118,7 @@ fn float_32_bit_attachments_use_shader_blend_without_native_blend_support() {
         VF::ShaderTileImageColorReadAccess,
         VF::AttachmentFeedbackLoopLayout,
     );
-    let mut base = crate::pipeline::testing::description("lavapipe").unwrap();
+    let mut base = description("lavapipe").unwrap();
     base.extensions.extend([ERo, ETi]);
     let (v1, v2) = (VkF::R32_SFLOAT, VkF::R32G32_SFLOAT);
     let dev = |native: bool, add: &[VF]| {

@@ -15,34 +15,19 @@
 //! - 200 command buffers, one after another, each a pass that sets a `Counting` mode and draws,
 //!   take one pool again and again: the pools read 1 after the 100th and the 200th, and 0 once
 //!   the device drops.
-//! - What Metal refuses is refused, the encoder's mode unchanged: a mode with no visibility result
-//!   buffer, at an offset off a multiple of 8 or past the buffer, at an offset the encoder took
-//!   before, and at a byte of the buffer's allocation off a multiple of 8.
 //! - A mode's result counts every draw of its segment across memory barriers after draws that
 //!   wrote memory, which end the rendering: `Counting` and `Boolean` across one barrier, across two,
 //!   across two barriers with no draw after the second, after a barrier before its first draw, and
 //!   in an `Accumulate` pass of the same command buffer, added into the word; each barrier while a
 //!   query counted splits it (`Metrics::visibility_queries_split`), and each summed result is a
 //!   record of the sum kernel (`Metrics::visibility_results_summed`).
-//! - A draw that reads its pass's attachment through a texture while a mode's query counts, which
-//!   ends the rendering first (a move to the feedback layout, or a copy into the attachment's
-//!   shadow), splits the query, and its samples count in the mode's word; a read in place ends
-//!   nothing and splits none. After a memory barrier, a read at the fragment's own pixel that a
-//!   by-region barrier inside the rendering orders (through the loop, or in place) splits the
-//!   query around that barrier, so no query spans it, and every draw's samples count: a
-//!   `Counting` mode's, and a `Boolean` mode's whose samples all pass before the barrier.
-//! - Sums past a page of the ring: an `Accumulate` pass of 2,100 modes, and a mode split by 8,200
-//!   memory barriers, each through two pages.
-//! - An `Accumulate` pass adds a `Counting` result into its word's low 32 bits, which wrap there,
-//!   its high 32 bits kept, and ORs a `Boolean` one into it; a mode with no draw, or of a draw that
-//!   passes no sample, keeps its word; a second `Accumulate` pass, in the same command buffer and
-//!   in the next, adds to the first's words, and a `Reset` pass after them writes in place.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device, within};
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, pass, readable, run, state, target, Buffers, BLUE,
+        descriptor, examples, floats, library, pass, readable, state, target, Buffers, BLUE,
     };
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
@@ -173,7 +158,7 @@ mod on_device {
                 [true, true, false, false, true, true],
                 "{name}: which queries are precise, of the modes at offsets 0 to 32 and 56"
             );
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             // `Boolean` writes a nonzero word, read here as 1, where a sample passed.
             let first = [64, 96, 1, 0, 0, UNWRITTEN, UNWRITTEN, 192];
             assert_eq!(
@@ -186,7 +171,7 @@ mod on_device {
             ok(e.set_visibility_result_mode(counting, 48));
             draw(&mut e, TOP, 1);
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let second = [64, 96, 1, 0, 0, UNWRITTEN, 32, 192];
             assert_eq!(
                 with_booleans(&visibility, 8, &[2, 3]),
@@ -236,7 +221,7 @@ mod on_device {
             assert_eq!(pools(), 16, "{name}: the pools kept free");
             let command_buffer = encode(300);
             assert_eq!(pools(), 16, "{name}: 300 queries from two free pools");
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             drop(command_buffer);
             within("the pools' return", || pools() == 16);
             let mut want = vec![0; 300];
@@ -280,7 +265,7 @@ mod on_device {
                 ok(e.set_visibility_result_mode(VisibilityResultMode::Counting, 0));
                 ok(e.draw_primitives(PrimitiveType::Triangle, WHOLE, 3, 1, 0));
                 e.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 if iteration == 100 || iteration == 200 {
                     at.push(counters.gauges().occlusion_pools);
                 }
@@ -335,7 +320,7 @@ mod on_device {
                 "{name}: no buffer"
             );
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             // A buffer whose allocation byte is off a multiple of 8.
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut d = pass(&color, None);
@@ -352,7 +337,7 @@ mod on_device {
                 "{name}: a skewed buffer"
             );
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             // Offsets off 8, past the buffer and taken again.
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut d = pass(&color, None);
@@ -380,7 +365,7 @@ mod on_device {
             ok(e.set_visibility_result_mode(counting, 8));
             ok(e.draw_primitives(PrimitiveType::Triangle, TOP, 3, 1, 0));
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(words(&visibility, 2), [64, 32], "{name}: the words");
             println!("{name}: Metal's refusals of a visibility mode refused");
         });
@@ -474,7 +459,7 @@ mod on_device {
             ok(e.memory_barrier());
             draw(&mut e);
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(
                 with_booleans(&visibility, 6, &[1]),
                 [256, 1, 64, 64, 192, UNWRITTEN],
@@ -571,7 +556,7 @@ mod on_device {
             ok(e.set_visibility_result_mode(boolean, 48));
             draw(&mut e, TOP);
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let first = [196, 5, 7, 56, 0xffff_ffff_0000_0038, 1, 1, 9];
             assert_eq!(
                 with_booleans(&visibility, 8, &[5, 6]),
@@ -587,7 +572,7 @@ mod on_device {
             ok(e.set_visibility_result_mode(counting, 8));
             draw(&mut e, TOP);
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let second = [260, 32, 7, 56, 0xffff_ffff_0000_0038, 1, 1, 9];
             assert_eq!(
                 with_booleans(&visibility, 8, &[5, 6]),
@@ -663,7 +648,7 @@ mod on_device {
             }
             draw(&mut e);
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let want: Vec<u64> = (0..MODES).map(|n| n + 64).collect();
             assert_eq!(
                 words(&modes, MODES as usize),
@@ -741,7 +726,7 @@ mod on_device {
             ok(e.set_visibility_result_mode(counting, 8));
             read(&mut e);
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let splits = counters.metrics().visibility_queries_split - before;
             assert_eq!(splits, 1, "{name}: the queries split");
             assert_eq!(words(&visibility, 2), [128, 64], "{name}: the words");
@@ -810,7 +795,7 @@ mod on_device {
             ok(e.memory_barrier());
             ok(e.draw_primitives(PrimitiveType::Triangle, NONE, 3, 1, 0));
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = counters.metrics();
             let want = match (looped, in_place) {
                 (true, _) => (3, 3),

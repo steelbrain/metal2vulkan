@@ -27,17 +27,18 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device, each_device_and_without, Without};
     use crate::tests::draw::on_device::{
-        descriptor, examples, pass, run, vertices, Buffers, BLUE, CONSTEXPR, GREEN,
+        descriptor, examples, pass, texels_of, vertices, Buffers, BLUE, CONSTEXPR, GREEN,
     };
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         AttachmentReadCause, ColorAttachmentDescriptor, DrawKind, Error, Gap, HeapRange,
-        IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType, Region,
-        RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState, StorageMode,
-        TextureDescriptor, TextureType, TextureUsage,
+        IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType, RenderPassDescriptor,
+        RenderPipelineDescriptor, RenderPipelineState, StorageMode, TextureDescriptor, TextureType,
+        TextureUsage,
     };
     use metal2vulkan::metal::ColorWriteMask;
 
@@ -120,7 +121,7 @@ mod on_device {
             let mut one = pass(&chain, None);
             one.color_attachments[0].level = 1;
             let alone_drawn = draw(&one, &alone);
-            run(name, &cb);
+            ran(name, &cb);
             assert!(
                 (chain.looped() && beside_drawn.is_ok())
                     || matches!(
@@ -136,20 +137,7 @@ mod on_device {
             );
             alone_drawn.unwrap_or_else(|error| panic!("{name}: the draw beside level 1: {error}"));
             let side = WIDTH >> 1;
-            let mut got = vec![0; (side * side * 4) as usize];
-            let region = Region {
-                origin: [0; 3],
-                size: [side, side, 1],
-            };
-            (chain.get_bytes(
-                &mut got,
-                u64::from(side * 4),
-                u64::from(side * side * 4),
-                region,
-                1,
-                0,
-            ))
-            .expect("read level 1");
+            let got = texels_of(&chain, 1, 0, (side * side * 4) as usize);
             assert!(
                 got.as_chunks::<4>()
                     .0
@@ -227,7 +215,7 @@ mod on_device {
                 both.color_attachments[1] = cleared(0, GREEN).color_attachments[0].clone();
                 let shared = draw(&both, &beside);
                 let after = draw(&cleared(2, [0.0; 4]), &alone);
-                run(name, &cb);
+                ran(name, &cb);
                 println!(
                     "{name}: feedback loop {}: the draw beside level 0's attachment {shared:?}",
                     device.core().capabilities.feedback_loop
@@ -235,20 +223,7 @@ mod on_device {
                 before.unwrap_or_else(|error| panic!("{name}: the draw before: {error}"));
                 after.unwrap_or_else(|error| panic!("{name}: the draw after: {error}"));
                 let side = WIDTH >> 2;
-                let mut got = vec![0; (side * side * 4) as usize];
-                let region = Region {
-                    origin: [0; 3],
-                    size: [side, side, 1],
-                };
-                (chain.get_bytes(
-                    &mut got,
-                    u64::from(side * 4),
-                    u64::from(side * side * 4),
-                    region,
-                    2,
-                    0,
-                ))
-                .expect("read level 2");
+                let got = texels_of(&chain, 2, 0, (side * side * 4) as usize);
                 assert!(
                     (got.as_chunks::<4>().0.iter()).all(|&texel| texel == [0, 255, 0, 255]),
                     "{name}: level 0 as the pass before cleared it, sampled into level 2: {got:?}"
@@ -340,7 +315,7 @@ mod on_device {
                 // three others; one that kept the levels is of the level the pass before rendered.
                 let kept = [copies(&level(1), &alone), copies(&level(2), &alone)];
                 let over_it = [copies(&both, &beside), copies(&level(2), &alone)];
-                run(name, &cb);
+                ran(name, &cb);
                 println!(
                     "{name}: copies into the shadow, two passes over the pyramid {kept:?}, the \
                      first rendering over its bytes {over_it:?}"

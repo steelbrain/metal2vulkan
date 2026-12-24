@@ -11,12 +11,11 @@
 //! function constants is refused under the renamed signature exactly as under the
 //! linked-constants signature it wraps.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use crate::device::DeviceProfile;
 use crate::pipeline::testing::{
-    compile, engine_dir, fixtures_dir, link_standalone, llvm_assemble, llvm_assemble_text, meter,
-    profile,
+    compile, link_standalone, llvm_assemble, llvm_assemble_text, meter, opaque_fixtures, profile,
 };
 
 /// `text` with an `!air.signature` appended: the linked-constants signature of one constant
@@ -44,24 +43,6 @@ fn signed(text: &str, name: &str, renamed: bool) -> String {
     out
 }
 
-/// Every public `.ll` fixture (not the typed `.air.ll` companions).
-fn fixtures() -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    for dir in [fixtures_dir(), engine_dir()] {
-        let mut files: Vec<PathBuf> = std::fs::read_dir(&dir)
-            .expect("fixture directory")
-            .map(|e| e.expect("entry").path())
-            .filter(|p| {
-                let name = p.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-                name.ends_with(".ll") && !name.ends_with(".air.ll")
-            })
-            .collect();
-        files.sort();
-        out.extend(files);
-    }
-    out
-}
-
 /// What entry `entry` of `bitcode` compiles to on `p`: its standalone words, or its refusal.
 fn outcome(bitcode: &[u8], entry: &str, p: &DeviceProfile) -> Result<Vec<u32>, String> {
     let a = compile(bitcode, entry, p).map_err(|e| e.to_string())?;
@@ -80,7 +61,7 @@ fn a_renamed_function_compiles_as_its_signature_s_module() {
     let p = profile("moltenvk-m3").expect("profile");
     let (mut signed_fixtures, mut compared, mut compiled, mut refused_alike) = (0, 0, 0, 0);
     let mut plain = 0usize;
-    for path in fixtures() {
+    for path in opaque_fixtures() {
         let name = path.display().to_string();
         let text = std::fs::read_to_string(&path).expect("fixture text");
         if declares(&text, "!air.signature") {

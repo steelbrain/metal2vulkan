@@ -20,10 +20,10 @@
 use std::fmt::Write as _;
 
 use super::engine_word_phases::{device_alignments, identity_profiles};
-use crate::pipeline::testing::{compile_kept, link_and_validate, llvm_assemble_text, meter};
+use crate::pipeline::testing::{
+    compile_kept, link_and_validate, llvm_assemble_text, meter, HEADER,
+};
 use crate::spirv::roll::entry_weight;
-
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
 /// One access shape: its name, the instructions of its `j`th access (`%x{j}` its loaded value,
 /// where it loads, of type `ty`), how the values are combined, and the most instructions one access
@@ -199,11 +199,6 @@ fn module() -> (String, Vec<(String, String)>) {
     (text, names)
 }
 
-/// The module assembled.
-fn assemble(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
 /// Each shape's instructions and device-address accesses for one access, on profile `p`.
 fn measure(
     bc: &[u8],
@@ -232,7 +227,7 @@ fn measure(
 #[test]
 fn a_device_access_of_whole_words_is_one_access() {
     let (text, names) = module();
-    let bc = assemble(&text);
+    let bc = llvm_assemble_text(&text);
     let profiles = identity_profiles();
     assert!(!profiles.is_empty());
     for (k, (stem, p)) in profiles.iter().enumerate() {

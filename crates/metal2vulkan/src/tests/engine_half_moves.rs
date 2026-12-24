@@ -113,11 +113,6 @@ declare void @air.write_texture_2d.i16.v4f16(ptr addrspace(1), <2 x i16>, <4 x h
 !8 = !{i32 5, !"air.thread_index_in_threadgroup", !"air.arg_type_name", !"uint", !"air.arg_name", !"t"}
 "#;
 
-/// Kernel `name`'s text assembled.
-fn assemble(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
 fn slot(kind: ResourceKind, index: u32) -> ResourceSlot {
     ResourceSlot {
         stage: Stage::Kernel,
@@ -295,7 +290,7 @@ fn run_once(c: &Compiled, what: &str) -> Found {
 /// docs).
 #[test]
 fn every_half_pattern_moves_as_its_bits() {
-    let bc = assemble(KERNEL);
+    let bc = llvm_assemble_text(KERNEL);
     // Each profile and the module it compiles to; each distinct module runs once.
     let mut runs: Vec<(String, Arc<[u32]>)> = Vec::new();
     let mut modules: BTreeMap<Arc<[u32]>, Compiled> = BTreeMap::new();
@@ -358,9 +353,6 @@ fn every_half_pattern_moves_as_its_bits() {
     eprintln!("NaN patterns the device's, as noted: {device_nans:#?}");
     assert!(report.is_empty(), "{report:#?}");
 }
-
-/// The datalayout and triple of the kernels of our own moves.
-const MOVE_HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n";
 
 /// The threads per threadgroup of our own moves.
 const MOVE_LOCAL: u32 = 64;
@@ -428,7 +420,7 @@ struct OurMove {
 fn our_moves() -> Vec<OurMove> {
     let kernel = |name: &str, globals: &str, body: &str| {
         format!(
-            "{MOVE_HEADER}\n{globals}\ndefine void @{name}({MOVE_ARGS}) {{\n{body}  ret void\n}}\n\n{}",
+            "{HEADER}\n{globals}\ndefine void @{name}({MOVE_ARGS}) {{\n{body}  ret void\n}}\n\n{}",
             move_metadata(name)
         )
     };
@@ -553,7 +545,7 @@ fn our_own_moves_keep_every_half_patterns_bits() {
     let patterns = all_ones_exponent();
     let mut report = Vec::new();
     for mv in our_moves() {
-        let bc = assemble(&mv.text);
+        let bc = llvm_assemble_text(&mv.text);
         let inputs = LowerInputs::new();
         // Each distinct module, its plan, and the profiles that compile to it.
         let mut modules: BTreeMap<Arc<[u32]>, (Plan, TypedModule, Vec<String>)> = BTreeMap::new();

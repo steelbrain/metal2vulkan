@@ -28,7 +28,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
-    use crate::tests::command::on_device::{each_device, fill, finished, shared_event};
+    use crate::tests::command::on_device::{each_device, fill, finished, ran, shared_event};
     use crate::tests::compute::on_device::{step as adding, words, WORDS};
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, state, vertices, Buffers,
@@ -213,9 +213,7 @@ pub(crate) mod on_device {
         draw(&mut encoder);
         encoder.end_encoding();
         let ordered = command_buffer.orders_memory();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
         let after = own_draws(device);
         let (loads, stores) = (after[0] - before[0], after[1] - before[1]);
         assert!(
@@ -864,9 +862,7 @@ pub(crate) mod on_device {
                 "{name}: the bind failed"
             );
             dispatch();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             assert!(
                 words(&stepped).iter().all(|&word| word == 3),
                 "{name}: two steps of zero, x * 2 + 1 each"
@@ -1367,9 +1363,7 @@ pub(crate) mod on_device {
         (encoder.copy_from_texture_to_buffer(&image, from, [width, height, 1], &buffer, layout))
             .unwrap_or_else(|error| panic!("{name}: the image's copy: {error}"));
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}: the image's copy");
+        ran(&format!("{name}: the image's copy"), &command_buffer);
         let contents = buffer.contents().expect("a Shared buffer's bytes");
         // SAFETY: the buffer is Shared, `len` bytes long, and its copy completed.
         let bytes = unsafe { std::slice::from_raw_parts(contents.as_ptr(), len as usize) };
@@ -1600,9 +1594,7 @@ pub(crate) mod on_device {
                     continue;
                 }
                 result.unwrap_or_else(|error| panic!("{name}: a pass of {usage:?}: {error}"));
-                command_buffer.commit().expect("a commit");
-                finished(name, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}: {usage:?}");
+                ran(&format!("{name}: {usage:?}"), &command_buffer);
             }
         });
     }

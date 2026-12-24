@@ -4,6 +4,7 @@ use super::*;
 use crate::budget::Budget;
 use crate::device::profile::DeviceProfile;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::testing::{le_words, spirv_insts};
 use crate::spirv::builder::constructs::{ArmEnd, ArmFn, LoopSpec};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
@@ -195,15 +196,6 @@ fn kernel_adding(k: u32, cross: bool, add: fn(u32) -> u32) -> TypedModule {
     b.finalize().expect("finalize")
 }
 
-fn words(bytes: &[u8]) -> Vec<u32> {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
-}
-
 fn resources(input: &[u32], out_words: usize) -> Resources {
     Resources {
         buffers: vec![
@@ -254,13 +246,11 @@ fn expected_adding(k: u32, cross: bool, seed: u32, seed2: u32, add: fn(u32) -> u
 /// The loop control of each `OpLoopMerge` (opcode 246) in a module's words.
 fn loop_controls(words: &[u32]) -> Vec<u32> {
     let mut out = Vec::new();
-    let mut at = 5;
-    while at < words.len() {
-        let (count, op) = ((words[at] >> 16) as usize, words[at] & 0xFFFF);
+    for inst in spirv_insts(words) {
+        let op = inst[0] & 0xFFFF;
         if op == 246 {
-            out.push(words[at + 3]);
+            out.push(inst[3]);
         }
-        at += count.max(1);
     }
     out
 }
@@ -318,8 +308,8 @@ fn three_regions_roll_into_one_loop_that_computes_the_same() {
         let a = run(&orig, &Config::default(), resources(&input, 5)).expect("run unrolled");
         let b = run(&m, &Config::default(), resources(&input, 5)).expect("run rolled");
         let want = expected(3, false, seed, seed2);
-        assert_eq!(words(&a.buffers[1]), want, "the unrolled kernel");
-        assert_eq!(words(&b.buffers[1]), want, "the rolled kernel");
+        assert_eq!(le_words(&a.buffers[1]), want, "the unrolled kernel");
+        assert_eq!(le_words(&b.buffers[1]), want, "the rolled kernel");
     }
     // Nothing is left to roll.
     let again = roll(&mut m, 0, 1, &mut mt).expect("roll again");
@@ -355,11 +345,15 @@ fn a_chain_of_regions_rolls_carrying_the_previous_trips_value() {
             let b = run(&m, &Config::default(), resources(&input, words_out)).expect("rolled");
             let want = expected(k, true, seed, seed2);
             assert_eq!(
-                words(&a.buffers[1]),
+                le_words(&a.buffers[1]),
                 want,
                 "{k} regions: the unrolled kernel"
             );
-            assert_eq!(words(&b.buffers[1]), want, "{k} regions: the rolled kernel");
+            assert_eq!(
+                le_words(&b.buffers[1]),
+                want,
+                "{k} regions: the rolled kernel"
+            );
         }
     }
 }
@@ -466,8 +460,8 @@ fn regions_reading_their_own_lanes_roll_through_lifted_reads() {
             let a = run(&orig, &Config::default(), resources(&input, words_out)).expect("unrolled");
             let b = run(&m, &Config::default(), resources(&input, words_out)).expect("rolled");
             let want = lane_expected(k, shuffled, seed, lanes);
-            assert_eq!(words(&a.buffers[1]), want, "{what}: the unrolled kernel");
-            assert_eq!(words(&b.buffers[1]), want, "{what}: the rolled kernel");
+            assert_eq!(le_words(&a.buffers[1]), want, "{what}: the unrolled kernel");
+            assert_eq!(le_words(&b.buffers[1]), want, "{what}: the rolled kernel");
         }
     }
 }
@@ -773,11 +767,15 @@ fn a_chain_inside_two_selections_rolls_with_its_offsets_computed_before_the_loop
             let a = run(&orig, &Config::default(), resources(&input, words_out)).expect("unrolled");
             let b = run(&m, &Config::default(), resources(&input, words_out)).expect("rolled");
             assert_eq!(
-                words(&a.buffers[1]),
+                le_words(&a.buffers[1]),
                 want,
                 "{k} regions: the unrolled kernel"
             );
-            assert_eq!(words(&b.buffers[1]), want, "{k} regions: the rolled kernel");
+            assert_eq!(
+                le_words(&b.buffers[1]),
+                want,
+                "{k} regions: the rolled kernel"
+            );
         }
     }
 }
@@ -802,8 +800,8 @@ fn a_region_whose_extra_add_reads_its_own_value_stays_out_of_the_loop() {
         let want = nested_expected(6, true, &input);
         let a = run(&orig, &Config::default(), resources(&input, 8)).expect("unrolled");
         let b = run(&m, &Config::default(), resources(&input, 8)).expect("rolled");
-        assert_eq!(words(&a.buffers[1]), want, "the unrolled kernel");
-        assert_eq!(words(&b.buffers[1]), want, "the rolled kernel");
+        assert_eq!(le_words(&a.buffers[1]), want, "the unrolled kernel");
+        assert_eq!(le_words(&b.buffers[1]), want, "the rolled kernel");
     }
 }
 
@@ -931,12 +929,12 @@ fn check_switch_run(at_use: bool) {
         let a = run(&orig, &Config::default(), resources(&input, words_out)).expect("unrolled");
         let b = run(&m, &Config::default(), resources(&input, words_out)).expect("rolled");
         assert_eq!(
-            words(&a.buffers[1]),
+            le_words(&a.buffers[1]),
             want,
             "selectors {sels:?}: the unrolled kernel"
         );
         assert_eq!(
-            words(&b.buffers[1]),
+            le_words(&b.buffers[1]),
             want,
             "selectors {sels:?}: the rolled kernel"
         );
@@ -961,7 +959,7 @@ fn constants_that_grow_by_a_stride_come_from_the_trip_index() {
             let words_out = 2 + k as usize;
             let b = run(&m, &Config::default(), resources(&input, words_out)).expect("rolled");
             assert_eq!(
-                words(&b.buffers[1]),
+                le_words(&b.buffers[1]),
                 expected(k, false, seed, seed2),
                 "{k} regions: the rolled kernel"
             );
@@ -990,8 +988,8 @@ fn constants_off_a_stride_keep_their_selects() {
         let a = run(&orig, &Config::default(), resources(&input, 5)).expect("unrolled");
         let b = run(&m, &Config::default(), resources(&input, 5)).expect("rolled");
         let want = expected_adding(3, false, seed, seed2, add);
-        assert_eq!(words(&a.buffers[1]), want, "the unrolled kernel");
-        assert_eq!(words(&b.buffers[1]), want, "the rolled kernel");
+        assert_eq!(le_words(&a.buffers[1]), want, "the unrolled kernel");
+        assert_eq!(le_words(&b.buffers[1]), want, "the rolled kernel");
     }
 }
 
@@ -1283,12 +1281,12 @@ fn regions_fetching_at_their_own_constant_offsets_roll_through_a_switch() {
                 run_with_images(&m, &Config::default(), res(), fetch_images(k)).expect("rolled");
             let want = fetch_expected(k, how, seed, gate);
             assert_eq!(
-                words(&a.buffers[1]),
+                le_words(&a.buffers[1]),
                 want,
                 "{k} regions, seed {seed}: unrolled"
             );
             assert_eq!(
-                words(&b.buffers[1]),
+                le_words(&b.buffers[1]),
                 want,
                 "{k} regions, seed {seed}: rolled"
             );
@@ -1326,8 +1324,8 @@ fn a_coordinate_carried_from_the_previous_region_rolls_and_reads_what_it_read() 
         let (b, _) =
             run_with_images(&m, &Config::default(), res(), fetch_images(1)).expect("rolled");
         let want = fetch_expected(k, Fetches::Carried, seed, gate);
-        assert_eq!(words(&a.buffers[1]), want, "seed {seed}: unrolled");
-        assert_eq!(words(&b.buffers[1]), want, "seed {seed}: rolled");
+        assert_eq!(le_words(&a.buffers[1]), want, "seed {seed}: unrolled");
+        assert_eq!(le_words(&b.buffers[1]), want, "seed {seed}: rolled");
     }
 }
 
@@ -1348,7 +1346,7 @@ fn regions_that_differ_past_a_constant_are_not_rolled() {
         assert_eq!(m.loops().len(), 0);
         let res = fetch_resources(&[5, 1, 0], 6);
         let (a, _) = run_with_images(&m, &Config::default(), res, fetch_images(3)).expect("run");
-        assert_eq!(words(&a.buffers[1]), fetch_expected(3, how, 5, 1));
+        assert_eq!(le_words(&a.buffers[1]), fetch_expected(3, how, 5, 1));
     }
 }
 

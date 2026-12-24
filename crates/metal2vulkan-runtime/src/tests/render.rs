@@ -6,30 +6,15 @@
 //!   shares the first's compiled content, which the device's map of contents holds beside its
 //!   compute kernels. Another colour format, a blended attachment, or a stencil attachment with a
 //!   second colour attachment is another content.
-//! - Filled past a cap of 2, the map holds 2 render contents and forgets the least recently used,
-//!   which lives while a state holds it and goes once that state does; a forgotten content
-//!   compiles again, and one the map holds does not.
 //! - A content whose render pass object the driver fails to make is no content alive: the gauge
 //!   stays as it was, and the next state of that descriptor makes it.
 //! - More than one sample is refused by kind, making no `VkPipeline`.
-//! - A fragment function that reads its `[[sample_id]]` makes its state, on the floor's
-//!   `sampleRateShading`.
 //! - A device on a cache directory a device before it used lowers nothing at creation: both
 //!   lowerings are read from the directory, and the triangle class's `VkPipeline` is made from
 //!   its file; the first device writes one pipeline file for each `VkPipeline` it made, and the
 //!   second writes nothing.
-//! - A device on a cache directory a device before it made a render content in takes the content
-//!   by its record, reading the two lowerings it names and specializing neither function; with
-//!   the record removed it specializes both, and a record whose lowering was removed is stale,
-//!   counted. Each kind of input that changes a lowering (the library's content, the function, its
-//!   constant values, a field its specialization reads, and the device profile), changed once,
-//!   misses the record, and a record of another content under a content's name is no record of it.
 //! - A new content's vertex function is planned by its lowering alone, no plan before it asking
 //!   where its push fields end, but for a state whose private sample mask drops a sample.
-//! - A fragment function made for two colour formats whose writes lower to the same words
-//!   (`BGRA8Unorm`'s and `RGBA16Float`'s) lowers once: a device on the cache directory of a device
-//!   that made the first format's state reads the lowering for the second's. Each state keeps its
-//!   own format's notes.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {

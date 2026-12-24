@@ -2,6 +2,7 @@
 
 use super::{compute, cval, elem_ptr, finish_compute, gid_x, int, link_all, scalar, ssbo};
 use crate::pipeline::sym::{Axis, SpecKey, Symbol};
+use crate::pipeline::testing::spirv_insts;
 use crate::spirv::builder::ModuleBuilder;
 use crate::spirv::ir::{ConstBits, ExecModel, MemAccess, SpecOp, StorageClass, Type, TypedModule};
 use crate::spirv::serialize::{relocate, serialize};
@@ -12,11 +13,8 @@ use crate::spv::{BuiltIn, Decoration, ExecutionMode, Op};
 /// Each instruction of `words` past the header: its opcode and operands.
 fn insts(words: &[u32]) -> Vec<(u32, Vec<u32>)> {
     let mut out = Vec::new();
-    let mut at = 5;
-    while at < words.len() {
-        let count = (words[at] >> 16) as usize;
-        out.push((words[at] & 0xFFFF, words[at + 1..at + count].to_vec()));
-        at += count;
+    for inst in spirv_insts(words) {
+        out.push((inst[0] & 0xFFFF, inst[1..].to_vec()));
     }
     out
 }

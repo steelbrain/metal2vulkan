@@ -4,6 +4,7 @@ use super::families::{tys, Tys};
 use super::{assert_spirv_valid, compute, cval, finish_compute, int, key, slot, vec};
 use crate::device::requirements::SpirvCapability;
 use crate::pipeline::sym::ResourceKind;
+use crate::pipeline::testing::spirv_insts;
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::ids::{GlobalId, TypeId, Value};
 use crate::spirv::ir::{
@@ -571,16 +572,13 @@ fn non_uniform_descriptor_array_elements() {
     }
     let words = assert_spirv_valid(m);
     // `OpDecorate %x NonUniform` (decoration 5300): two access chains and two loads.
-    let mut i = 5;
     let mut decorated = 0;
-    while i < words.len() {
-        let n = (words[i] >> 16) as usize;
-        if words[i] & 0xFFFF == crate::spv::Op::Decorate as u32
-            && words.get(i + 2) == Some(&(crate::spv::Decoration::NonUniform as u32))
+    for inst in spirv_insts(&words) {
+        if inst[0] & 0xFFFF == crate::spv::Op::Decorate as u32
+            && inst.get(2) == Some(&(crate::spv::Decoration::NonUniform as u32))
         {
             decorated += 1;
         }
-        i += n.max(1);
     }
     assert_eq!(decorated, 4);
 }
@@ -684,16 +682,13 @@ fn non_uniform_elements_are_decorated_through_what_carries_them() {
     let want: std::collections::BTreeSet<Value> = carried.into_iter().collect();
     assert_eq!(m.non_uniform, want);
     let words = assert_spirv_valid(m);
-    let mut i = 5;
     let mut decorated = 0;
-    while i < words.len() {
-        let n = (words[i] >> 16) as usize;
-        if words[i] & 0xFFFF == crate::spv::Op::Decorate as u32
-            && words.get(i + 2) == Some(&(crate::spv::Decoration::NonUniform as u32))
+    for inst in spirv_insts(&words) {
+        if inst[0] & 0xFFFF == crate::spv::Op::Decorate as u32
+            && inst.get(2) == Some(&(crate::spv::Decoration::NonUniform as u32))
         {
             decorated += 1;
         }
-        i += n.max(1);
     }
     assert_eq!(decorated, 6);
 
@@ -818,16 +813,13 @@ fn non_uniform_storage_buffer_elements() {
         .features
         .contains(&VkFeature::ShaderStorageBufferArrayNonUniformIndexing));
     let words = assert_spirv_valid(m);
-    let mut i = 5;
     let mut decorated = 0;
-    while i < words.len() {
-        let n = (words[i] >> 16) as usize;
-        if words[i] & 0xFFFF == crate::spv::Op::Decorate as u32
-            && words.get(i + 2) == Some(&(crate::spv::Decoration::NonUniform as u32))
+    for inst in spirv_insts(&words) {
+        if inst[0] & 0xFFFF == crate::spv::Op::Decorate as u32
+            && inst.get(2) == Some(&(crate::spv::Decoration::NonUniform as u32))
         {
             decorated += 1;
         }
-        i += n.max(1);
     }
     assert_eq!(decorated, 2);
 }

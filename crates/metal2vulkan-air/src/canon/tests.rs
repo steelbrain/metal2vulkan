@@ -7,7 +7,7 @@ use crate::abi::{
     AbiInt, Access, AirAbi, ArgTypeInfo, BufferArg, CompileOptions, EntryPoint,
     FunctionConstantDecl, ModuleLimits, ParamBinding, ParamRole, Predicate, Slot, Stage,
 };
-use crate::budget::{Budget, Meter};
+use crate::budget::tests::meter;
 use crate::error::Limit;
 use crate::error::{CanonError, InputErrorKind};
 use crate::intrinsics::{AbsentAccess, AirIntrinsic, Elem, FunctionConstant, NumTy, TexOp};
@@ -47,11 +47,7 @@ mod unobserved;
 mod unrolling;
 mod vector_data;
 
-fn meter() -> Meter {
-    Meter::new(&Budget::default())
-}
-
-fn abi(entries: Vec<EntryPoint>, fcs: Vec<FunctionConstantDecl>) -> AirAbi {
+pub(super) fn abi(entries: Vec<EntryPoint>, fcs: Vec<FunctionConstantDecl>) -> AirAbi {
     AirAbi {
         air_version: None,
         language: None,
@@ -91,7 +87,7 @@ fn buffer(param: u32, index: u32) -> ParamBinding {
     }
 }
 
-fn kernel(func: FuncId, params: Vec<ParamBinding>) -> EntryPoint {
+pub(super) fn kernel(func: FuncId, params: Vec<ParamBinding>) -> EntryPoint {
     EntryPoint {
         func,
         stage: Stage::Kernel {
@@ -138,11 +134,30 @@ pub(super) fn fc_decl(index: u32, global: GlobalId, ty: TypeId) -> FunctionConst
     }
 }
 
-fn call(f: &mut FunctionBuilder<'_>, ty: TypeId, callee: Callee, args: &[Value]) -> Value {
+pub(super) fn call(
+    f: &mut FunctionBuilder<'_>,
+    ty: TypeId,
+    callee: Callee,
+    args: &[Value],
+) -> Value {
     f.push(ty, InstKind::call(callee, args))
 }
 
-fn store(f: &mut FunctionBuilder<'_>, val: Value, ptr: Value) {
+/// A call of the `air.*` intrinsic `name` of type `ret(params)`.
+pub(super) fn air_call(
+    f: &mut FunctionBuilder<'_>,
+    name: &str,
+    ret: TypeId,
+    params: &[TypeId],
+    args: &[Value],
+) -> Value {
+    let ty = f.module().fn_ty(ret, params);
+    let decl = f.module().declare(name, ty);
+    let op = AirIntrinsic::parse(name).unwrap_or_else(|| panic!("{name}"));
+    call(f, ret, Callee::Air { decl, op }, args)
+}
+
+pub(super) fn store(f: &mut FunctionBuilder<'_>, val: Value, ptr: Value) {
     f.push_void(InstKind::store(val, ptr, Align::from_bytes(4)));
 }
 
@@ -150,7 +165,7 @@ fn load(f: &mut FunctionBuilder<'_>, ty: TypeId, ptr: Value) -> Value {
     f.push(ty, InstKind::load(ptr, Align::from_bytes(4)))
 }
 
-fn arg(i: u32) -> Value {
+pub(super) fn arg(i: u32) -> Value {
     Value::Arg(crate::ir::ArgIdx::new(i))
 }
 
@@ -161,7 +176,7 @@ fn int(v: u32) -> ConstValue {
     }
 }
 
-fn request(constants: &[(u32, ConstValue)]) -> SpecRequest {
+pub(super) fn request(constants: &[(u32, ConstValue)]) -> SpecRequest {
     SpecRequest {
         call_stack_depth: 1,
         open_cl_mode: false,
@@ -1484,7 +1499,7 @@ fn a_float_function_constant_gates_a_parameter_where_it_is_supplied_and_non_zero
         );
         assert_eq!(kept(&[(0, float_constant(0.0))]), [0], "zero is off, {at}");
         // By its bits, as Metal reads it (an authored case's gated sample mask on the Apple M3
-        // Max, job 75714): -0.0 keeps the argument.
+        // Max): -0.0 keeps the argument.
         assert_eq!(
             kept(&[(0, float_constant(-0.0))]),
             [0, 1],
@@ -3528,7 +3543,7 @@ fn specialize_call(
     specialize(module, &abi, &request(&[]), &mut meter())
 }
 
-fn refusal(r: Result<Entry, Error>) -> Unsupported {
+pub(super) fn refusal(r: Result<Entry, Error>) -> Unsupported {
     match r {
         Err(Error::Unsupported(u)) => u,
         Err(other) => panic!("{other}"),

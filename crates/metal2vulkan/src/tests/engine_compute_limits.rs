@@ -8,11 +8,12 @@
 //! kernel's own for the other (`MaxThreadsDiffer`, above 1024 too), and the rest are made, the
 //! pipeline answering the least of the maxima within the device. No GPU is used.
 
-use super::engine_mesh::{device, fixture};
+use super::engine_mesh::device;
 use crate::budget::Budget;
 use crate::error::{ComputePipelineProblem as P, DescriptorError, Error};
 use crate::library::Library;
 use crate::pipeline::descriptor::{ComputePipelineDescriptor, FunctionDescriptor, StageSource};
+use crate::pipeline::testing::engine_fixture;
 use crate::spirv::testing::committed_profiles;
 
 /// Each descriptor maximum of each kernel, and Metal's answer: the state's
@@ -71,7 +72,7 @@ const CASES: [(&str, Option<u32>, Result<u32, P>); 11] = [
 /// Metal's rule.
 #[test]
 fn a_compute_descriptors_thread_maximum_is_refused_as_metal_refuses_it() {
-    let bc = fixture("compute_thread_limit");
+    let bc = engine_fixture("compute_thread_limit");
     let lib = Library::from_air(&bc).expect("library");
     for (stem, _) in committed_profiles().expect("committed profiles") {
         let dev = device(&stem);

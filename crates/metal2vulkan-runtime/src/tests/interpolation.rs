@@ -14,8 +14,9 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        descriptor, examples, pass, read, run, target, texels, vertices, Buffers, BLACK, GREEN,
+        descriptor, examples, pass, read, target, texels, vertices, Buffers, BLACK, GREEN,
     };
     use crate::tests::labels::Label;
     use crate::{
@@ -218,7 +219,7 @@ keep:
                 draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
                 draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let want = texels(|_, y| match (function, y) {
                     ("after_discard", _) => BLACK,
                     (_, 0..4) => GREEN,

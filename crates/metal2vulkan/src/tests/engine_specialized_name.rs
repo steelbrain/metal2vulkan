@@ -12,7 +12,7 @@
 //! interpreter; no GPU is used.
 
 use crate::budget::{Budget, SPIRV_WORDS};
-use crate::device::{Device, DeviceDescription};
+use crate::device::Device;
 use crate::error::{DescriptorError, DiagName, Error, LinkProblem, RuntimeInput};
 use crate::library::{Function, FunctionConstantValue, FunctionConstantValues, Library};
 use crate::lower::select::LowerInputs;
@@ -20,7 +20,7 @@ use crate::metal::DataType;
 use crate::pipeline::compile::{compile_bitcode_linked, EntryRef, LinkedSource};
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    engine_dir, link_and_validate, llvm_assemble, meter, profile, typed_module_linked,
+    device, engine_fixture, link_and_validate, meter, profile, typed_module_linked,
 };
 use crate::pipeline::{
     ComputePipelineDescriptor, FunctionDescriptor, LinkedFunction, LinkedFunctions, StageSource,
@@ -31,22 +31,9 @@ use crate::spirv::testing::committed_profiles;
 const CALLER: &str = "linked_specialized_caller";
 const FUNCTIONS: &str = "linked_specialized_functions";
 
-/// The fixture `stem` assembled.
-fn fixture(stem: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
-}
-
 /// Both fixtures' bitcode.
 fn fixtures() -> (Vec<u8>, Vec<u8>) {
-    (fixture(CALLER), fixture(FUNCTIONS))
-}
-
-fn device() -> Device {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
-    let text = std::fs::read_to_string(path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc).expect("device")
+    (engine_fixture(CALLER), engine_fixture(FUNCTIONS))
 }
 
 /// `scale` set to `v`.
@@ -101,7 +88,7 @@ impl Libraries {
 fn a_reference_resolves_to_the_function_of_its_specialized_name() {
     let (caller, functions) = fixtures();
     let libs = Libraries::new(&caller, &functions);
-    let dev = device();
+    let dev = device("moltenvk-m3");
     let base = || LinkedFunction::new(libs.callee("base_fn")).with_constants(scale(3.0));
     let specialized = base().with_specialized_name("custom_fn");
     assert_eq!(specialized.name(), "custom_fn");
@@ -149,7 +136,7 @@ fn a_reference_resolves_to_the_function_of_its_specialized_name() {
 fn the_specialized_name_and_the_specialization_are_part_of_the_key() {
     let (caller, functions) = fixtures();
     let libs = Libraries::new(&caller, &functions);
-    let dev = device();
+    let dev = device("moltenvk-m3");
     let entry = libs.caller.function(CALLER).expect("kernel");
     let key = |f: LinkedFunction| {
         dev.function_compile_key(
@@ -253,7 +240,7 @@ fn linked_functions_compute_with_their_own_constant_values() {
 fn an_unspecialized_function_that_reaches_a_constant_is_refused() {
     let (caller, functions) = fixtures();
     let libs = Libraries::new(&caller, &functions);
-    let dev = device();
+    let dev = device("moltenvk-m3");
     let unresolved = |name: &str| {
         Err(Error::InvalidDescriptor(DescriptorError::LinkedFunction {
             name: DiagName::new(name),

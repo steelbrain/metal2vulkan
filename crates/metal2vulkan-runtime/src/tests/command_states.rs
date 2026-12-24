@@ -114,11 +114,13 @@ mod on_device {
     use metal2vulkan::metal::ColorWriteMask;
     use metal2vulkan_devtools::engine_dir;
 
-    use crate::tests::command::on_device::{finished, shared_event, within};
-    use crate::tests::draw::on_device::{floats, library, pass, read, run, state, target, Buffers};
+    use crate::tests::command::on_device::{finished, ran, shared_event, within};
+    use crate::tests::draw::on_device::{
+        floats, library, pass, read, stage, state, target, Buffers,
+    };
     use crate::tests::indirect::on_device::{
         commands, descriptor, direct, drawn, each_form, encode, encode_on_cpu, first, flagged,
-        function, generates, kernel, marks, ok, quad, want, words, Scene, N,
+        generates, kernel, marks, ok, quad, want, words, Scene, N,
     };
     use crate::tests::labels::Label;
     use crate::{
@@ -143,8 +145,8 @@ mod on_device {
         library: &Library,
         mask: ColorWriteMask,
     ) -> RenderPipelineState {
-        let mut d = RenderPipelineDescriptor::new(function(library, "icb_indexed_vertex"));
-        d.fragment = Some(function(library, "icb_indexed_fragment"));
+        let mut d = RenderPipelineDescriptor::new(stage(library, "icb_indexed_vertex"));
+        d.fragment = Some(stage(library, "icb_indexed_fragment"));
         let mut color = ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint);
         color.write_mask = mask;
         d.color_attachments[0] = Some(color);
@@ -298,7 +300,7 @@ mod on_device {
                 other => panic!("{name}: a draw with no state after an execution: {other:?}"),
             }
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let wanted = drawn(name, &device, &states[1], |e| {
                 each_direct(name, e, &s, &states, &of, 0..N)
             });
@@ -359,7 +361,7 @@ mod on_device {
             ok(name, e.use_resource(written, ResourceUsage::WRITE));
             ok(name, e.dispatch_threadgroups([1, 1, 1], [1, 1, 1]));
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(
                 all(),
                 directly(&[0, 2, 3]),
@@ -371,7 +373,7 @@ mod on_device {
             let mut blit = ok(name, command_buffer.blit_command_encoder());
             ok(name, blit.reset_commands_in_buffer(&commands, 1..3));
             blit.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(
                 all(),
                 directly(&[0, 3]),
@@ -489,8 +491,8 @@ mod on_device {
                 Err(Error::Refused(Refusal::InheritedPipelineState)) => {}
                 other => panic!("{name}: a state on a command that inherits one: {other:?}"),
             }
-            let mut d = RenderPipelineDescriptor::new(function(&indexed, "icb_indexed_vertex"));
-            d.fragment = Some(function(&indexed, "icb_indexed_fragment"));
+            let mut d = RenderPipelineDescriptor::new(stage(&indexed, "icb_indexed_vertex"));
+            d.fragment = Some(stage(&indexed, "icb_indexed_fragment"));
             d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
             let unflagged = state(name, &device, &d);
             refused(
@@ -529,7 +531,7 @@ mod on_device {
                 ok(name, at(2).set_render_pipeline_state(&states[1]));
                 e.end_encoding();
                 match committed {
-                    true => run(name, &command_buffer),
+                    true => ran(name, &command_buffer),
                     false => drop(command_buffer),
                 }
                 ok(name, at(1).set_render_pipeline_state(&states[1]));
@@ -544,7 +546,7 @@ mod on_device {
                 }
             }
             blit.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             // A function's copy: each dispatch looks, the second of one encoder too.
             let copy = kernel(name, &device, &copier, "icb_copies_render");
             let into = ok(
@@ -584,7 +586,7 @@ mod on_device {
             drop(again);
             ok(name, dispatch());
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             println!("{name}: a command's own state is refused by its cause");
         });
     }
@@ -645,8 +647,8 @@ mod on_device {
                 answer => panic!("{name}: a copy over an uncommitted execution: {answer:?}"),
             }
             blit.end_encoding();
-            run(name, &command_buffer);
-            run(name, &other);
+            ran(name, &command_buffer);
+            ran(name, &other);
             for (color, of) in colors.iter().zip([[0, 0, 0, 0], [1, 1, 0, 0]]) {
                 let wanted = drawn(name, &device, &states[0], |e| {
                     each_direct(name, e, &s, &states, &of, 0..N)
@@ -775,7 +777,7 @@ mod on_device {
                 blit.copy_indirect_command_buffer(&commands, 0..N, &copy, 0),
             );
             blit.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(executed(&copy, 0..N), directly(0..N), "{name}: copied");
             // A barrier begins a run, and changes no texel here: no draw wrote memory.
             let last = ok(name, copy.indirect_render_command(3));
@@ -1042,7 +1044,7 @@ mod on_device {
                 ok(name, draw(1, PrimitiveType::Triangle));
                 refused(draw(1, PrimitiveType::Line), written, "lines beside writes");
                 e.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
             }
             ok(name, indirect.no_command_copies());
             encode_band(name, &commands, &s, 1);
@@ -1061,7 +1063,7 @@ mod on_device {
                 ok(name, commands.reset(1..2));
                 ok(name, write(&mut e));
                 e.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
             }
             let color = target(
                 &device,
@@ -1084,7 +1086,7 @@ mod on_device {
                 ok(name, draw(1, PrimitiveType::Triangle));
                 ok(name, draw(2, PrimitiveType::Line));
                 e.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
             }
             ok(name, draw(1, PrimitiveType::Line));
             let command = ok(name, commands.indirect_render_command(0));
@@ -1126,7 +1128,7 @@ mod on_device {
                     blit.copy_indirect_commands_to_buffer(commands, range, &into, 16),
                 );
                 blit.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let contents = into.contents().expect("a Shared buffer");
                 let bytes: Vec<u8> = (16..16 + records.length() as usize)
                     // SAFETY: the byte lies in the buffer, which no GPU work uses any more.

@@ -15,12 +15,10 @@ use crate::metal::format::{storage_image_choice, ExtendedRange};
 use crate::metal::PixelFormat;
 use crate::pipeline::sym::{PushField, ResourceKind, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, compile_kept, compile_with, engine_dir, link_and_validate, llvm_assemble,
+    compile, compile_kept, compile_with, engine_dir, link_and_validate, llvm_assemble, uses,
 };
 use crate::pipeline::LoweringInputs;
 use crate::spirv::testing::committed_profiles;
-
-use super::engine_handles::uses;
 
 fn fixture() -> Vec<u8> {
     llvm_assemble(&engine_dir().join("argument_buffer_or_bound.ll"))

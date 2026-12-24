@@ -5,7 +5,8 @@ use super::*;
 use crate::budget::Budget;
 use crate::device::profile::DeviceProfile;
 use crate::memory::views::{declare_at, read_word, View};
-use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::ResourceSlot;
+use crate::pipeline::testing::buffer_slot;
 use crate::spirv::builder::constructs::{ArmEnd, LoopSpec};
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
@@ -18,14 +19,6 @@ use crate::spirv::testing::{assert_valid, committed_profiles};
 
 fn meter() -> Meter {
     Meter::new(&Budget::default())
-}
-
-fn slot(index: u32) -> ResourceSlot {
-    ResourceSlot {
-        stage: Stage::Kernel,
-        kind: ResourceKind::Buffer,
-        index,
-    }
 }
 
 fn lavapipe() -> DeviceProfile {
@@ -103,9 +96,9 @@ fn uniform_words(mb: &mut ModuleBuilder, sym: ResourceSlot) -> BResult<View> {
 /// `n = in[0]`, `k = in[1]`, then `acc` summed over `n` trips as `shape` says, and `out[0] = acc`.
 fn kernel(shape: Shape) -> TypedModule {
     let mut b = ModuleBuilder::new();
-    let input = declare_at(&mut b, slot(0)).expect("in").global;
-    let p = uniform_words(&mut b, slot(1)).expect("p");
-    let out = declare_at(&mut b, slot(2)).expect("out").global;
+    let input = declare_at(&mut b, buffer_slot(0)).expect("in").global;
+    let p = uniform_words(&mut b, buffer_slot(1)).expect("p");
+    let out = declare_at(&mut b, buffer_slot(2)).expect("out").global;
     let void = b.ty(Type::Void).expect("void");
     let mut f = b.function(void).expect("function");
     let body = |f: &mut FunctionBuilder<'_>| -> BResult<()> {
@@ -247,17 +240,17 @@ fn resources(input: &[u32], p: &[u32]) -> Resources {
     Resources {
         buffers: vec![
             Buffer {
-                slot: Some(slot(0)),
+                slot: Some(buffer_slot(0)),
                 address: None,
                 bytes: bytes(input),
             },
             Buffer {
-                slot: Some(slot(1)),
+                slot: Some(buffer_slot(1)),
                 address: None,
                 bytes: bytes(p),
             },
             Buffer {
-                slot: Some(slot(2)),
+                slot: Some(buffer_slot(2)),
                 address: None,
                 bytes: vec![0; 16 * 4],
             },
@@ -369,7 +362,9 @@ fn only_a_block_is_a_uniform_view() {
             layout: Some(layout),
         })
         .expect("struct");
-    assert!(b.resource(slot(1), StorageClass::Uniform, st).is_err());
+    assert!(b
+        .resource(buffer_slot(1), StorageClass::Uniform, st)
+        .is_err());
     let k = kernel(Shape::Guarded);
     let s = Scratch {
         body: Vec::new(),

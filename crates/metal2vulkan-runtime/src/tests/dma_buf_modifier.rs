@@ -15,8 +15,9 @@
 #[cfg(all(target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{descriptor, examples, floats, run, state, Buffers};
-    use crate::tests::import::on_device::{memfd, releasing, udmabuf, wait_until};
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::{descriptor, examples, floats, state, Buffers};
+    use crate::tests::import::on_device::{import_memfd, memfd, releasing, udmabuf, wait_until};
     use crate::tests::labels::Label;
     use crate::tests::real_size::on_device::{kernel_read, Pack, Readers};
     use crate::tests::skips::skipped;
@@ -259,37 +260,6 @@ mod on_device {
         }
     }
 
-    /// A dma-buf of a memfd of `len` bytes, `bytes` written into the memfd first, imported: the
-    /// block, the memfd and the release's flag. `None`, printed, where the host has no
-    /// `/dev/udmabuf`, the device imports no dma-buf, or its rule takes no type for it.
-    fn imported(
-        name: &str,
-        device: &Device,
-        bytes: &[u8],
-    ) -> Option<(Block, File, Arc<AtomicBool>)> {
-        let len = bytes.len() as u64;
-        if device.core().imports.dma_buf.is_none() {
-            skipped(name, "imports no dma-buf");
-            return None;
-        }
-        let memfd = memfd(len);
-        let Some(fd) = udmabuf(&memfd, 0, len) else {
-            skipped(name, "no /dev/udmabuf here");
-            return None;
-        };
-        let file = File::from(memfd);
-        file.write_all_at(bytes, 0).expect("the CPU's bytes");
-        let (release, released) = releasing();
-        match device.import_dma_buf((fd, len), len, release) {
-            Ok((block, _)) => Some((block, file, released)),
-            Err(Error::Limit(Limit::ImportType { .. } | Limit::ImportCoherence { .. })) => {
-                skipped(name, "no type taken for the dma-buf");
-                None
-            }
-            Err(error) => panic!("{name}: the import: {error}"),
-        }
-    }
-
     /// The byte at `at` of the dma-buf in `round`: the low byte of a mix of the two (SplitMix64's
     /// finalizer), so the bytes repeat at no period, and a texture read at one pitch never matches
     /// its texels at another, as a pattern of period 256 bytes would at a pitch 256 bytes off.
@@ -341,7 +311,7 @@ mod on_device {
         ))
         .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let contents = out.contents().expect("Shared");
         // SAFETY: the buffer's bytes, which no command writes any more.
         unsafe { std::slice::from_raw_parts(contents.as_ptr(), len as usize) }.to_vec()
@@ -412,7 +382,8 @@ mod on_device {
                 .max()
                 .unwrap_or(0);
             let len = (BUFFER_AT + span).next_multiple_of(4096);
-            let Some((block, file, released)) = imported(name, &device, &round_bytes(len, 0))
+            let Some((block, file, released)) =
+                import_memfd(name, &device, &round_bytes(len, 0), len)
             else {
                 return;
             };
@@ -638,15 +609,9 @@ mod on_device {
     /// read.
     #[test]
     fn a_texture_over_a_dma_buf_reads_its_rows_at_its_pitch_in_every_read() {
-        let Some(examples) = examples() else {
-            return;
-        };
-        let Some(kernels) = crate::tests::real_size::on_device::library() else {
-            return;
-        };
-        let Some(overs) = crate::tests::real_size_overs::on_device::library() else {
-            return;
-        };
+        let examples = examples();
+        let kernels = crate::tests::real_size::on_device::library();
+        let overs = crate::tests::real_size_overs::on_device::library();
         let function = |f: &str| {
             StageSource::Function(FunctionDescriptor::new(
                 overs.function(f).expect("the function"),
@@ -673,7 +638,8 @@ mod on_device {
                 .max()
                 .unwrap_or(0);
             let len = (FAR + span).next_multiple_of(4096);
-            let Some((block, file, released)) = imported(name, &device, &round_bytes(len, 0))
+            let Some((block, file, released)) =
+                import_memfd(name, &device, &round_bytes(len, 0), len)
             else {
                 return;
             };
@@ -874,7 +840,7 @@ mod on_device {
             .unwrap_or_else(|error| panic!("{what}: {error}"));
         encode(&mut encoder).unwrap_or_else(|error| panic!("{what}: the draw: {error}"));
         encoder.end_encoding();
-        run(what, &command_buffer);
+        ran(what, &command_buffer);
         read(what, device, queue, &target, shape)
     }
 
@@ -1019,7 +985,8 @@ mod on_device {
                     continue;
                 }
                 refusing(&device, refused);
-                let Some((block, file, released)) = imported(name, &device, &round_bytes(len, 0))
+                let Some((block, file, released)) =
+                    import_memfd(name, &device, &round_bytes(len, 0), len)
                 else {
                     refusing(&device, false);
                     return;
@@ -1194,7 +1161,8 @@ mod on_device {
                 .has_bug(crate::floor::DriverBug::LinearPlanePitch);
             for (refused, arm) in ARMS {
                 refusing(&device, refused);
-                let Some((block, file, released)) = imported(name, &device, &round_bytes(len, 0))
+                let Some((block, file, released)) =
+                    import_memfd(name, &device, &round_bytes(len, 0), len)
                 else {
                     refusing(&device, false);
                     return;
@@ -1330,14 +1298,14 @@ mod on_device {
                 refusing(&device, refused);
                 // A block whose import found no fd to spare, and one that found one.
                 sparing_no_fd(&device, true);
-                let spent = imported(name, &device, &round_bytes(len, 0));
+                let spent = import_memfd(name, &device, &round_bytes(len, 0), len);
                 sparing_no_fd(&device, false);
                 let Some((spent, spent_file, spent_released)) = spent else {
                     refusing(&device, false);
                     return;
                 };
                 let Some((spare, spare_file, spare_released)) =
-                    imported(name, &device, &round_bytes(len, 0))
+                    import_memfd(name, &device, &round_bytes(len, 0), len)
                 else {
                     refusing(&device, false);
                     return;
@@ -1439,7 +1407,8 @@ mod on_device {
                     continue;
                 }
                 refusing(&device, refused);
-                let Some((block, file, released)) = imported(name, &device, &round_bytes(len, 0))
+                let Some((block, file, released)) =
+                    import_memfd(name, &device, &round_bytes(len, 0), len)
                 else {
                     refusing(&device, false);
                     return;

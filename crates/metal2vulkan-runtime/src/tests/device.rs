@@ -415,7 +415,7 @@ fn every_device_is_made_with_one_queue_however_many_its_family_offers() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 #[test]
 fn every_device_gets_one_queue_and_presents_and_submits_on_it() {
-    use crate::tests::command::on_device::{each_device_with, fill, finished, word, Arena};
+    use crate::tests::command::on_device::{each_device_with, fill, ran, word, Arena};
     use crate::tests::labels::Label;
     use crate::tests::layouts::{queues_gotten, submitted_on, Recording};
     let _recording = Recording::start();
@@ -449,9 +449,7 @@ fn every_device_gets_one_queue_and_presents_and_submits_on_it() {
             let command_queue = device.new_command_queue(1).expect("a queue");
             let command_buffer = command_queue.command_buffer().expect("a command buffer");
             fill(&command_buffer, &buffer, 7);
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             assert_eq!(word(&buffer), 7, "{name}: the fill");
             assert_eq!(
                 submitted_on(handle),

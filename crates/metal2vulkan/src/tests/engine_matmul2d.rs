@@ -51,8 +51,8 @@ use crate::pipeline::interface::PushLoc;
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile_kept_specialized, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
-    meter, profile,
+    compile_kept_specialized, engine_dir, engine_fixture, le_words, link_and_validate,
+    llvm_assemble_text, meter, profile,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
@@ -221,10 +221,6 @@ fn fp8_products_are_metals_sequential_fused_sums_on_rtx50() {
     fp8_fused_sums(RTX50);
 }
 
-fn bitcode(name: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{name}.ll")))
-}
-
 fn variant(v: u32) -> FunctionConstantValues {
     FunctionConstantValues::defaults().with_index(
         0,
@@ -336,15 +332,6 @@ fn le_bytes<T: Copy, const N: usize>(xs: &[T], f: impl Fn(T) -> [u8; N]) -> Vec<
     xs.iter().flat_map(|&x| f(x)).collect()
 }
 
-fn words(bytes: &[u8]) -> Vec<u32> {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
-}
-
 /// A descriptor: `(m, n, k, transpose_left, transpose_right, accumulate)`.
 type Desc = (u32, u32, u32, bool, bool, bool);
 
@@ -403,7 +390,7 @@ fn int_reference(
 /// `int8_t` products into `int32_t` are Metal's on `profile` for every form the fixture has, over
 /// whole tiles, partial tiles, tiles that pass the tensors, and an inner extent other than `k`.
 fn integer_products_are_metals((stem, widths): (&str, &[SubgroupSize])) {
-    let bc = bitcode("tns_mm_int");
+    let bc = engine_fixture("tns_mm_int");
     let mut rng = Rng(0x7a5_1e5);
     for (v, &(d, simdgroups)) in INT_VARIANTS.iter().enumerate() {
         let kernels = [(kernel(&bc, "tns_mm_int", v as u32, stem), widths)];
@@ -444,7 +431,7 @@ fn integer_products_are_metals((stem, widths): (&str, &[SubgroupSize])) {
             ];
             for (kernel, widths) in &kernels {
                 let out = kernel.run(widths, 32 * simdgroups, &init);
-                let got: Vec<i32> = words(&out[3]).into_iter().map(|w| w as i32).collect();
+                let got: Vec<i32> = le_words(&out[3]).into_iter().map(|w| w as i32).collect();
                 for (i, (g, w)) in got.iter().zip(&want).enumerate() {
                     assert_eq!(
                         g,
@@ -611,7 +598,7 @@ fn fused_sums_of(
     (stem, widths): (&str, &[SubgroupSize]),
 ) {
     let bc = if mode == FloatMode::Plain {
-        bitcode(fixture)
+        engine_fixture(fixture)
     } else {
         respelled(fixture, mode.respellings())
     };
@@ -657,7 +644,7 @@ fn fused_sums_of(
             assert_eq!(init[0].len(), 512 * format.bytes());
             for (kernel, widths) in &kernels {
                 let out = kernel.run(widths, 32, &init);
-                let got = words(&out[3]);
+                let got = le_words(&out[3]);
                 for (i, (g, w)) in got.iter().zip(&want).enumerate() {
                     assert_eq!(
                         g,
@@ -687,7 +674,7 @@ fn left_variant(v: u32) -> (Format, usize, bool) {
 /// twelve variants of one input format (`left_variant`: float, half, bfloat); every part draws
 /// the inputs of every variant, so each variant's are the same in whichever part runs it.
 fn left_cooperative_fused_sums((stem, widths): (&str, &[SubgroupSize]), part: u32) {
-    let bc = bitcode("tns_mm_left");
+    let bc = engine_fixture("tns_mm_left");
     let mut rng = Rng(0x1ef7);
     for v in 0..36 {
         let (format, m, tr) = left_variant(v);
@@ -724,7 +711,7 @@ fn left_cooperative_fused_sums((stem, widths): (&str, &[SubgroupSize]), part: u3
                 le_bytes(&[0u32, 0, 0, 0], u32::to_le_bytes),
             ];
             let out = kernel.run(widths, 32, &init);
-            let got = words(&out[3]);
+            let got = le_words(&out[3]);
             for (i, (g, w)) in got.iter().zip(&want).enumerate() {
                 assert_eq!(
                     g,
@@ -795,7 +782,7 @@ fn fp8_variant(v: u32) -> (Fp8, bool, bool) {
 /// (`tns_mm_fp8`, one 32 x 32 x 32 tile), by the integer decode on every profile: no module
 /// declares `Float8EXT`, and no sum is a NaN.
 fn fp8_fused_sums((stem, widths): (&str, &[SubgroupSize])) {
-    let bc = bitcode("tns_mm_fp8");
+    let bc = engine_fixture("tns_mm_fp8");
     let float8 = SpirvCapability::of(crate::spv::Capability::Float8EXT);
     let mut rng = Rng(0xf8e4);
     let mut nans = 0;
@@ -838,7 +825,7 @@ fn fp8_fused_sums((stem, widths): (&str, &[SubgroupSize])) {
             le_bytes(&[0u32, 0, 0, 0], u32::to_le_bytes),
         ];
         let out = kernel.run(widths, 32, &init);
-        let got = words(&out[3]);
+        let got = le_words(&out[3]);
         for (i, (g, w)) in got.iter().zip(&want).enumerate() {
             if f32::from_bits(*w).is_nan() {
                 assert!(
@@ -931,14 +918,14 @@ const INIT_VARIANTS: [(u32, u32); 8] = [
 /// body reads zero in every round, the second after the first set each element `i` to `i + 1`, and
 /// reads back what the round set.
 fn construction_zeroes_cooperative_tensors((stem, widths): (&str, &[SubgroupSize])) {
-    let bc = bitcode("tns_init");
+    let bc = engine_fixture("tns_init");
     constructions_zero(&bc, "tns_init", &INIT_VARIANTS, (stem, widths));
 }
 
 /// The same of a cooperative left input, 16 x 32 x 32 and 32 x 32 x 32 in float, half, and bfloat,
 /// as Metal does (`tns_init_left`, the M3 Max).
 fn construction_zeroes_cooperative_left_inputs((stem, widths): (&str, &[SubgroupSize])) {
-    let bc = bitcode("tns_mm_left");
+    let bc = engine_fixture("tns_mm_left");
     let variants: Vec<(u32, u32)> = (0..6).map(|v| (v, 1)).collect();
     constructions_zero(&bc, "tns_init_left", &variants, (stem, widths));
 }
@@ -963,7 +950,7 @@ fn constructions_zero(
             le_bytes(&vec![FILL; rows * (HELD + 1)], u32::to_le_bytes),
             le_bytes(&[ROUNDS], u32::to_le_bytes),
         ];
-        let out = words(&kernel.run(widths, threads, &init)[0]);
+        let out = le_words(&kernel.run(widths, threads, &init)[0]);
         for r in 0..ROUNDS {
             for t in 0..threads {
                 let at = (r * threads + t) as usize;

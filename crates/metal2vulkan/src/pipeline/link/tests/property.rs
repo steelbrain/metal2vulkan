@@ -135,7 +135,7 @@ fn check_linked(l: &Linked, stages: &[&FunctionArtifact], what: &str) {
 
 #[test]
 fn random_pipelines_link_and_relocate_only_their_literals() {
-    let p = profile("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let mut rng = Rng(0x2545_f491_4f6c_dd1d);
     for round in 0..48 {
         let what = format!("round {round}");

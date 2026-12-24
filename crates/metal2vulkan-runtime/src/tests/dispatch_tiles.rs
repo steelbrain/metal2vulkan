@@ -12,12 +12,13 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::pipeline::Form;
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::draw::on_device::{put, texels_of};
     use crate::tests::labels::Label;
     use crate::{
         Buffer, ComputeCommandEncoder, ComputePipelineDescriptor, ComputePipelineState, Device,
-        DispatchType, FunctionDescriptor, HostBytes, IndexClass, Library, MemoryClass, PixelFormat,
-        Region, StageSource, Texture, TextureDescriptor, TextureType, TextureUsage,
+        DispatchType, FunctionDescriptor, IndexClass, Library, MemoryClass, PixelFormat,
+        StageSource, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{fixtures_dir, llvm_assemble};
 
@@ -92,9 +93,7 @@ mod on_device {
         (encoder.dispatch_threadgroups(groups, size))
             .unwrap_or_else(|error| panic!("{name}: {groups:?} of {size:?}: {error}"));
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
     }
 
     /// A Shared RGBA8Unorm texture of `sides` at `index` (3D where it is more than one deep),
@@ -119,20 +118,7 @@ mod on_device {
             .flat_map(|z| (0..sides[1]).flat_map(move |y| (0..sides[0]).map(move |x| (x, y, z))))
             .flat_map(|(x, y, z)| texel(x, y, z))
             .collect();
-        let row = u64::from(sides[0]) * 4;
-        let whole = Region {
-            origin: [0; 3],
-            size: sides,
-        };
-        (texture.replace_region(
-            whole,
-            0,
-            0,
-            HostBytes::from(&bytes[..]),
-            row,
-            row * u64::from(sides[1]),
-        ))
-        .unwrap_or_else(|error| panic!("{d:?}: {error}"));
+        put(&texture, 0, 0, &bytes);
         texture
     }
 
@@ -140,12 +126,7 @@ mod on_device {
     fn bytes_of(texture: &Texture, sides: [u32; 3]) -> Vec<u8> {
         let row = u64::from(sides[0]) * 4;
         let image = row * u64::from(sides[1]);
-        let mut bytes = vec![0; (image * u64::from(sides[2])) as usize];
-        let whole = Region {
-            origin: [0; 3],
-            size: sides,
-        };
-        (texture.get_bytes(&mut bytes, row, image, whole, 0, 0)).expect("the texels");
+        let bytes = texels_of(texture, 0, 0, (image * u64::from(sides[2])) as usize);
         bytes
     }
 
@@ -187,24 +168,11 @@ mod on_device {
             TextureUsage::SHADER_WRITE,
             |_, _, _| kept,
         );
-        let row = u64::from(sides[0]) * 4;
         let all_kept: Vec<u8> = (0..sides[0] * sides[1] * sides[2])
             .flat_map(|_| kept)
             .collect();
-        let whole = Region {
-            origin: [0; 3],
-            size: sides,
-        };
         for &at in dispatches {
-            (destination.replace_region(
-                whole,
-                0,
-                0,
-                HostBytes::from(&all_kept[..]),
-                row,
-                row * u64::from(sides[1]),
-            ))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            put(&destination, 0, 0, &all_kept);
             dispatch(name, device, copy, at, |e| {
                 e.set_texture(Some(&source), 0).expect("the source");
                 e.set_texture(Some(&destination), 1)

@@ -40,7 +40,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error,
@@ -434,9 +434,7 @@ done:
             .dispatch_threadgroups([1, 1, 1], [threads as u32, 1, 1])
             .unwrap_or_else(|error| panic!("{label}: {error}"));
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(label, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{label}");
+        ran(label, &command_buffer);
         let contents = out.contents().expect("a Shared buffer");
         (0..N)
             // SAFETY: the word lies in the buffer, which is alive, and its work completed.

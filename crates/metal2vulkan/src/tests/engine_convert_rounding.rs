@@ -11,8 +11,6 @@
 //! the interpreter, each form answers the words a Radeon Pro 5300M and a UHD Graphics 630 (macOS
 //! 26.7.1) answered alike in OpenCL mode, and the same kernel outside OpenCL mode answers the
 //! conversion its types name.
-//!
-//! `llvm-as` assembles the modules; without it the test skips visibly.
 
 use std::collections::BTreeSet;
 
@@ -24,7 +22,7 @@ use crate::lower::simd::WidestPin;
 use crate::memory::plan::analyze_memory;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, compile_with, link_and_validate, llvm_assemble_text, meter, AssembleError,
+    compile, compile_with, link_and_validate, llvm_assemble_text, meter, profile,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 
@@ -91,36 +89,18 @@ declare {dst} @{name}({src})\n\n\
     )
 }
 
-fn assemble(text: &str) -> Option<Vec<u8>> {
-    match llvm_assemble_text(text) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the module: {why}"),
-    }
-}
-
-/// The committed `stem` profile.
-fn profile(stem: &str) -> DeviceProfile {
-    crate::pipeline::testing::profile(stem).expect(stem)
-}
-
 /// Every rounding of every form, and `.sat` after it to an integer, compiles to the plain
 /// conversion's module and precision notes and passes L3.
 #[test]
 fn a_rounded_or_saturated_convert_compiles_as_the_plain_conversion() {
     let profiles = [
-        ("lavapipe", profile("lavapipe")),
-        ("moltenvk-m3", profile("moltenvk-m3")),
+        ("lavapipe", profile("lavapipe").expect("profile")),
+        ("moltenvk-m3", profile("moltenvk-m3").expect("profile")),
     ];
     let mut compared = 0;
     for f in &FORMS {
         let plain = format!("air.convert.{}.{}", f.dst.0, f.src.0);
-        let Some(plain_bc) = assemble(&kernel(f, &plain)) else {
-            return;
-        };
+        let plain_bc = llvm_assemble_text(&kernel(f, &plain));
         let mut suffixes = vec!["rte", "rtz", "rtp", "rtn"];
         if !f.dst.0.starts_with("f.") {
             suffixes.extend(["rte.sat", "rtz.sat", "rtp.sat", "rtn.sat"]);
@@ -129,7 +109,7 @@ fn a_rounded_or_saturated_convert_compiles_as_the_plain_conversion() {
             .iter()
             .map(|suffix| {
                 let name = format!("{plain}.{suffix}");
-                let bc = assemble(&kernel(f, &name)).expect("llvm-as ran for the plain form");
+                let bc = llvm_assemble_text(&kernel(f, &name));
                 (name, bc)
             })
             .collect();
@@ -156,9 +136,9 @@ fn a_rounded_or_saturated_convert_compiles_as_the_plain_conversion() {
 
 /// One form in OpenCL mode: the conversion's name after `air.convert.`, its destination's and
 /// source's LLVM types, and four operands, each with the word the 5300M and the 630 answered for
-/// it in OpenCL mode and the conversion's answer without the suffix. Probe jobs 15651
-/// (5300M) and job 15652 (630), OpenCL C of our own, one work-item per operand; each operand
-/// here is one the two answered alike, chosen where the suffix changes the answer where it can.
+/// it in OpenCL mode and the conversion's answer without the suffix. The probes are OpenCL C of our
+/// own, one work-item per operand; each operand here is one the two answered alike, chosen where
+/// the suffix changes the answer where it can.
 type Measured = (
     &'static str,
     &'static str,
@@ -339,15 +319,13 @@ fn interpret(
 #[test]
 fn in_opencl_mode_a_suffixed_convert_answers_metal_s_words() {
     let profiles = [
-        ("lavapipe", profile("lavapipe")),
-        ("moltenvk-m3", profile("moltenvk-m3")),
+        ("lavapipe", profile("lavapipe").expect("profile")),
+        ("moltenvk-m3", profile("moltenvk-m3").expect("profile")),
     ];
     let mut honored = 0;
     for (form, dst, src, measured) in &MEASURED {
         let name = format!("air.convert.{form}");
-        let Some(bc) = assemble(&aligned_kernel(dst, src, &name)) else {
-            return;
-        };
+        let bc = llvm_assemble_text(&aligned_kernel(dst, src, &name));
         let operands = measured.map(|(x, _, _)| x);
         for (stem, p) in &profiles {
             let mut inputs = LowerInputs::new();

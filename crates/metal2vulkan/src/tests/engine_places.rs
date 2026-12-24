@@ -23,27 +23,9 @@ use crate::lower::select::LowerInputs;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::testing::{
     atomic_place_scan_steps, atomics_on_places, fixtures_dir, link_and_validate, llvm_assemble,
-    llvm_assemble_text, meter, moltenvk_msl_compile, profile, AssembleError,
+    llvm_assemble_text, meter, moltenvk_msl_compile, profile, skip_missing, spirv_insts, HEADER,
 };
 use crate::spirv::testing::threadgroup_profiles;
-
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
-
-/// Bitcode of `text`.
-fn assemble(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
-fn skip_missing<T>(r: Result<T, AssembleError>, what: &str) -> Option<T> {
-    match r {
-        Ok(x) => Some(x),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("{what}: {why}"),
-    }
-}
 
 fn fixture() -> Vec<u8> {
     llvm_assemble(&fixtures_dir().join("kernel_atomic_xor_and_subtract.ll"))
@@ -90,12 +72,10 @@ fn compiles_as_moltenvk_msl(words: &[u32], what: &str, min: usize) {
 
 /// Whether the module `words` holds an instruction with opcode `op`.
 fn has_opcode(words: &[u32], op: crate::spv::Op) -> bool {
-    let mut at = 5;
-    while let Some(w) = words.get(at) {
-        if w & 0xffff == op as u32 {
+    for inst in spirv_insts(words) {
+        if inst[0] & 0xffff == op as u32 {
             return true;
         }
-        at += ((w >> 16) as usize).max(1);
     }
     false
 }
@@ -164,7 +144,7 @@ declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i1)
 /// not the sub-word store's two word atomics), and the root-table entries.
 #[test]
 fn a_psb_leaf_compiles_as_moltenvk_msl() {
-    let bc = assemble(&format!("{HEADER}{PSB_LEAF}"));
+    let bc = llvm_assemble_text(&format!("{HEADER}{PSB_LEAF}"));
     let p = profile("moltenvk-m3").expect("profile");
     let inputs = LowerInputs::new();
     let words = final_words(&bc, "psb_leaf", &p, &inputs);
@@ -197,7 +177,7 @@ entry:
 /// word atomics through the wide pointer, and the resident-miss count's status words.
 #[test]
 fn a_dynamic_root_compiles_as_moltenvk_msl() {
-    let bc = assemble(&format!("{HEADER}{DYNAMIC_STORE}"));
+    let bc = llvm_assemble_text(&format!("{HEADER}{DYNAMIC_STORE}"));
     let p = profile("moltenvk-m3").expect("profile");
     let words = final_words(&bc, "dynamic_store", &p, &LowerInputs::new());
     // The miss count and bit, and the halfword store's clear and set (of one or two words).

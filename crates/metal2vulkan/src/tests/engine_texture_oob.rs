@@ -17,9 +17,6 @@
 //!
 //! - `robustImageAccess2`, for an image: the device reads Metal's texel and discards the write;
 //!   the interpreter's image models that ([`Image::robust`]).
-//! - `robustImageAccess` alone, for an image: the shader checks its reads (the device's
-//!   out-of-bounds texel is not Metal's; the interpreter's poisons it) and the device discards
-//!   writes.
 //! - no image robustness, and every texel buffer: the shader checks reads and guards writes; the
 //!   interpreter traps any access outside the image.
 //!
@@ -30,7 +27,7 @@ use std::collections::BTreeMap;
 
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
-use crate::device::{Device, DeviceDescription};
+use crate::device::Device;
 use crate::error::{Capability, Cause, Error, Feature, IdentityCause, LowerFamily, Unsupported};
 use crate::lower::select::{LowerInputs, Plan};
 use crate::metal::PixelFormat;
@@ -38,7 +35,8 @@ use crate::pipeline::interface::PushLoc;
 use crate::pipeline::lower_inputs::{StorageImageChoice, StorageImageClass};
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble_text, typed_module, typed_module_with,
+    compile, description, engine_dir, link_and_validate, llvm_assemble_text, typed_module,
+    typed_module_with,
 };
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::TypedModule;
@@ -377,11 +375,7 @@ attributes #9 = { nounwind willreturn memory(argmem: readwrite) }
 "##;
 
 fn assemble() -> Vec<u8> {
-    assemble_text(MODULE)
-}
-
-fn assemble_text(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
+    llvm_assemble_text(MODULE)
 }
 
 /// Three reads whose alpha reaches the output through a lane, compiled as [`MODULE`] is (`xcrun
@@ -1095,11 +1089,7 @@ fn without(stem: &str, drop: &[VkFeature]) -> DeviceProfile {
 
 /// The committed profile `stem` as a device, with the features in `drop` removed.
 fn device(stem: &str, drop: &[VkFeature]) -> Device {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
+    let mut desc = description(stem).expect("description");
     for f in drop {
         desc.features.remove(f);
     }
@@ -1612,7 +1602,7 @@ fn texture_2d_reads_out_of_bounds_are_zero() {
 /// specialization (the insertion, extraction, and shuffle rules of `lower::texture::alpha`).
 #[test]
 fn an_alpha_reaching_the_output_through_a_lane_is_specialized() {
-    let bc = assemble_text(LANES);
+    let bc = llvm_assemble_text(LANES);
     let rows = || {
         vec![
             ([1, 2, 0, 0], Some((0, 0, 0, [1, 2, 0]))),
@@ -1852,7 +1842,7 @@ fn texel_buffer_writes_out_of_bounds_are_dropped() {
 /// rows state Metal's value).
 #[test]
 fn a_read_where_its_thread_wrote_out_of_bounds_is_zero() {
-    let bc = assemble_text(FORWARD);
+    let bc = llvm_assemble_text(FORWARD);
     // (entry, texel buffer, extent, rows: x, y, the value written, and whether it is in bounds)
     type Rows = Vec<([u32; 4], bool)>;
     let kernels: [(&str, bool, [u32; 3], Rows); 2] = [
@@ -1936,7 +1926,7 @@ fn a_read_where_its_thread_wrote_out_of_bounds_is_zero() {
 /// known gap of the runtime.
 #[test]
 fn only_a_slot_left_both_a_store_and_a_load_is_volatile() {
-    let bc = assemble_text(FORWARD);
+    let bc = llvm_assemble_text(FORWARD);
     let mut atomic_inputs = LowerInputs::new();
     atomic_inputs.storage_images.insert(
         TEXTURE,
@@ -2042,9 +2032,9 @@ fn edge_reads_short() -> String {
 /// overload takes.
 #[test]
 fn a_cube_s_or_a_narrow_read_through_a_sampler_is_refused() {
-    let sampled = assemble_text(SAMPLED_READS);
-    let edge = assemble_text(EDGE_READS);
-    let short = assemble_text(&edge_reads_short());
+    let sampled = llvm_assemble_text(SAMPLED_READS);
+    let edge = llvm_assemble_text(EDGE_READS);
+    let short = llvm_assemble_text(&edge_reads_short());
     for (stem, p) in profiles() {
         for (bc, entry) in [(&edge, "edge_cube"), (&short, "edge_2d")] {
             match typed_module(bc, entry, &p) {
@@ -2077,7 +2067,7 @@ fn int(x: i32) -> u32 {
 fn block_reads() -> Vec<u8> {
     let path = engine_dir().join("kernel_block_read.ll");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
-    assemble_text(&text)
+    llvm_assemble_text(&text)
 }
 
 /// How a block reads: its offset, where its second texel is, and whether it goes through the

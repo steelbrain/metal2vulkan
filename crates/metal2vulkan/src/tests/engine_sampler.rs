@@ -5,8 +5,6 @@
 //! the facts, the specialization constants, and the interface the lowering chose. The CPU
 //! interpreter does not model sampling, so no texel value is checked here.
 //!
-//! - Every sampling entry of `engine/sampling` compiles and validates, or is refused with a
-//!   typed error, on every committed profile.
 //! - A combined binding per (texture, sampler, comparison); a constexpr sampler is the linked
 //!   layout's immutable sampler.
 //! - Level of detail per stage: implicit and tangled in a fragment function, the base level
@@ -14,24 +12,20 @@
 //! - Pixel coordinates: scaled always for a constexpr pixel sampler, behind the runtime sampler's
 //!   `SamplerCoordinates` specialization otherwise.
 //! - The operand legality matrix: the refusals of unmodelled and unsupported forms.
-//! - Texel offsets on gathers and implicit-LOD samples: the value Metal applies, its low four bits,
-//!   as the `Offset` operand of a dynamic one, and the device's offset range containing Metal's.
 
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::{VkFeature, VkLimit, VkProperty};
-use crate::device::{Device, DeviceDescription};
+use crate::device::Device;
 use crate::error::{Capability, Error, Feature, LowerFamily, Needs, Unsupported};
 use crate::library::FunctionArtifact;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::facts::RuntimeFact;
 use crate::pipeline::interface::NumberedSampler;
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, profile,
-    profile_without,
+    compile, compiled, description, engine_dir, link_and_validate, llvm_assemble,
+    llvm_assemble_text, moltenvk, profile, profile_without, spirv_insts, uses, DATALAYOUT,
 };
 use crate::spirv::testing::committed_profiles;
-
-const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
 
 /// The entries of `engine/sampling`.
 const ENTRIES: [&str; 9] = [
@@ -57,24 +51,11 @@ fn assemble(body: &str) -> Vec<u8> {
     llvm_assemble_text(&text)
 }
 
-fn m3() -> DeviceProfile {
-    profile("moltenvk-m3").expect("profile")
-}
-
-fn ok(bc: &[u8], entry: &str, p: &DeviceProfile) -> std::sync::Arc<FunctionArtifact> {
-    let a = compile(bc, entry, p).unwrap_or_else(|e| panic!("{entry}: compile: {e}"));
-    link_and_validate(&a, p).unwrap_or_else(|e| panic!("{entry}: L3: {e}"));
-    a
-}
-
 /// The opcodes of a SPIR-V module, in order.
 pub(super) fn opcodes(words: &[u32]) -> Vec<u16> {
     let mut out = Vec::new();
-    let mut i = 5;
-    while i < words.len() {
-        let n = (words[i] >> 16) as usize;
-        out.push((words[i] & 0xFFFF) as u16);
-        i += n.max(1);
+    for inst in spirv_insts(words) {
+        out.push((inst[0] & 0xFFFF) as u16);
     }
     out
 }
@@ -86,18 +67,18 @@ fn count(a: &FunctionArtifact, op: u16) -> usize {
         .count()
 }
 
-const OP_IMAGE_SAMPLE_IMPLICIT_LOD: u16 = 87;
-const OP_IMAGE_SAMPLE_EXPLICIT_LOD: u16 = 88;
-const OP_IMAGE_GATHER: u16 = 96;
-const OP_PHI: u16 = 245;
-const OP_SELECTION_MERGE: u16 = 247;
-const OP_IMAGE_QUERY_LOD: u16 = 105;
+const OP_IMAGE_SAMPLE_IMPLICIT_LOD: u16 = crate::spv::Op::ImageSampleImplicitLod as u16;
+const OP_IMAGE_SAMPLE_EXPLICIT_LOD: u16 = crate::spv::Op::ImageSampleExplicitLod as u16;
+const OP_IMAGE_GATHER: u16 = crate::spv::Op::ImageGather as u16;
+const OP_PHI: u16 = crate::spv::Op::Phi as u16;
+const OP_SELECTION_MERGE: u16 = crate::spv::Op::SelectionMerge as u16;
+const OP_IMAGE_QUERY_LOD: u16 = crate::spv::Op::ImageQueryLod as u16;
 
-const OP_QUANTIZE_TO_F16: u16 = 116;
-const OP_F_ORD_EQUAL: u16 = 180;
-const OP_TYPE_FLOAT: u16 = 22;
-const OP_TYPE_VECTOR: u16 = 23;
-const OP_F_CONVERT: u16 = 115;
+const OP_QUANTIZE_TO_F16: u16 = crate::spv::Op::QuantizeToF16 as u16;
+const OP_F_ORD_EQUAL: u16 = crate::spv::Op::FOrdEqual as u16;
+const OP_TYPE_FLOAT: u16 = crate::spv::Op::TypeFloat as u16;
+const OP_TYPE_VECTOR: u16 = crate::spv::Op::TypeVector as u16;
+const OP_F_CONVERT: u16 = crate::spv::Op::FConvert as u16;
 
 /// `a`'s module rounds a `half` by one of the forms `lower::arith::narrow::round` takes, at least
 /// once: each `OpQuantizeToF16` feeds an `OpFOrdEqual`, the test of the rounding that keeps half
@@ -113,24 +94,21 @@ fn assert_half_rounding(a: &FunctionArtifact) {
     // `OpFConvert`'s (result type, result, operand).
     let mut widths = std::collections::BTreeMap::new();
     let mut converts = Vec::new();
-    let mut i = 5;
-    while i < w.len() {
-        let n = ((w[i] >> 16) as usize).max(1);
-        match (w[i] & 0xFFFF) as u16 {
-            OP_QUANTIZE_TO_F16 => quantized.push(w[i + 2]),
-            OP_F_ORD_EQUAL => compared.extend_from_slice(&w[i + 3..i + n]),
+    for inst in spirv_insts(w) {
+        match (inst[0] & 0xFFFF) as u16 {
+            OP_QUANTIZE_TO_F16 => quantized.push(inst[2]),
+            OP_F_ORD_EQUAL => compared.extend_from_slice(&inst[3..]),
             OP_TYPE_FLOAT => {
-                widths.insert(w[i + 1], w[i + 2]);
+                widths.insert(inst[1], inst[2]);
             }
             OP_TYPE_VECTOR => {
-                if let Some(&width) = widths.get(&w[i + 2]) {
-                    widths.insert(w[i + 1], width);
+                if let Some(&width) = widths.get(&inst[2]) {
+                    widths.insert(inst[1], width);
                 }
             }
-            OP_F_CONVERT => converts.push((w[i + 1], w[i + 2], w[i + 3])),
+            OP_F_CONVERT => converts.push((inst[1], inst[2], inst[3])),
             _ => {}
         }
-        i += n;
     }
     let narrowed: Vec<u32> = converts
         .iter()
@@ -145,10 +123,6 @@ fn assert_half_rounding(a: &FunctionArtifact) {
     for q in quantized {
         assert!(compared.contains(&q), "%{q} rounds a half alone");
     }
-}
-
-fn uses(a: &FunctionArtifact, name: &str) -> u32 {
-    a.strategies.entries.get(name).map_or(0, |u| u.uses)
 }
 
 /// Every sampling entry compiles and passes L3, or is refused with a typed error, on every
@@ -193,7 +167,7 @@ fn every_sampling_entry_compiles_or_refuses_on_every_profile() {
 fn a_runtime_samplers_sample_is_the_device_s() {
     let bc = fixture();
     for (stem, p) in committed_profiles().expect("profiles") {
-        let a = ok(&bc, "sample_level", &p);
+        let a = compiled(&bc, "sample_level", &p);
         assert_eq!(uses(&a, "sampler.sample"), 1, "{stem}");
         assert!(
             a.requirements
@@ -255,7 +229,7 @@ fn a_constexpr_pixel_sampler_with_a_compare_function_is_refused() {
         assemble(&constexpr_compare_kernel(less)),
         assemble(&constexpr_compare_kernel(less | pixel)),
     );
-    ok(&normalized, "k", &m3());
+    compiled(&normalized, "k", &moltenvk());
     for (stem, p) in &committed_profiles().expect("profiles") {
         match compile(&pixels, "k", p) {
             Err(Error::Unsupported(u)) => assert_eq!(
@@ -375,7 +349,7 @@ declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr a
 fn a_runtime_samplers_implicit_sample_is_one_sample() {
     let bc = assemble(SLOT_SAMPLE_FRAGMENT);
     for (stem, p) in committed_profiles().expect("profiles") {
-        let a = ok(&bc, "f", &p);
+        let a = compiled(&bc, "f", &p);
         assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 1, "{stem}");
         assert_eq!(count(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD), 0, "{stem}");
         assert_eq!(count(&a, OP_IMAGE_GATHER), 0, "{stem}");
@@ -400,7 +374,7 @@ fn a_runtime_samplers_implicit_sample_is_one_sample() {
 fn a_float_sample_site_calls_no_srgb_transfer() {
     let bc = assemble(SLOT_SAMPLE_FRAGMENT);
     for (stem, p) in committed_profiles().expect("profiles") {
-        let a = ok(&bc, "f", &p);
+        let a = compiled(&bc, "f", &p);
         assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 1, "{stem}");
         assert_eq!(pow_calls(&a.module.words), (0, 0), "{stem}: (calls, Pows)");
     }
@@ -409,18 +383,14 @@ fn a_float_sample_site_calls_no_srgb_transfer() {
 /// Of the module's `OpFunctionCall`s, those whose callee's body holds a GLSL.std.450 `Pow`, and the
 /// module's `Pow`s in all.
 pub(super) fn pow_calls(words: &[u32]) -> (usize, usize) {
-    const OP_EXT_INST: u32 = 12;
-    const OP_FUNCTION: u32 = 54;
-    const OP_FUNCTION_END: u32 = 56;
-    const OP_FUNCTION_CALL: u32 = 57;
+    const OP_EXT_INST: u32 = crate::spv::Op::ExtInst as u32;
+    const OP_FUNCTION: u32 = crate::spv::Op::Function as u32;
+    const OP_FUNCTION_END: u32 = crate::spv::Op::FunctionEnd as u32;
+    const OP_FUNCTION_CALL: u32 = crate::spv::Op::FunctionCall as u32;
     const POW: u32 = 26;
     let mut insts = Vec::new();
-    let mut i = 5;
-    while i < words.len() {
-        let len = (words[i] >> 16) as usize;
-        assert!(len > 0 && i + len <= words.len(), "malformed module");
-        insts.push(&words[i..i + len]);
-        i += len;
+    for inst in spirv_insts(words) {
+        insts.push(inst);
     }
     let op = |inst: &[u32]| inst[0] & 0xffff;
     let mut with_pow = std::collections::HashSet::new();
@@ -447,18 +417,14 @@ pub(super) fn pow_calls(words: &[u32]) -> (usize, usize) {
 /// whose operand is the product `u · m`, which a device otherwise fuses into it (the RTX 3090,
 /// the RTX 5080 and KosmicKrisp did, so a nearest sample's code was a fraction off).
 fn uncontracted_differences(words: &[u32]) -> (usize, usize) {
-    const OP_DECORATE: u32 = 71;
-    const OP_CONSTANT: u32 = 43;
-    const OP_CONSTANT_COMPOSITE: u32 = 44;
-    const OP_F_SUB: u32 = 131;
+    const OP_DECORATE: u32 = crate::spv::Op::Decorate as u32;
+    const OP_CONSTANT: u32 = crate::spv::Op::Constant as u32;
+    const OP_CONSTANT_COMPOSITE: u32 = crate::spv::Op::ConstantComposite as u32;
+    const OP_F_SUB: u32 = crate::spv::Op::FSub as u32;
     const NO_CONTRACTION: u32 = 42;
     let mut insts = Vec::new();
-    let mut i = 5;
-    while i < words.len() {
-        let len = (words[i] >> 16) as usize;
-        assert!(len > 0 && i + len <= words.len(), "malformed module");
-        insts.push(&words[i..i + len]);
-        i += len;
+    for inst in spirv_insts(words) {
+        insts.push(inst);
     }
     let op = |inst: &[u32]| inst[0] & 0xffff;
     let mut centre: std::collections::HashSet<u32> = insts
@@ -494,7 +460,7 @@ fn uncontracted_differences(words: &[u32]) -> (usize, usize) {
 #[test]
 fn kernel_implicit_samples_read_the_base_level() {
     let bc = fixture();
-    let a = ok(&bc, "sample_base", &m3());
+    let a = compiled(&bc, "sample_base", &moltenvk());
     assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 0);
     assert_eq!(count(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD), 1);
     assert_eq!(uses(&a, "sampler.sample_implicit"), 0);
@@ -504,11 +470,11 @@ fn kernel_implicit_samples_read_the_base_level() {
 #[test]
 fn gathers_gradients_and_pixel_constexpr_samplers() {
     let bc = fixture();
-    let p = m3();
-    let g = ok(&bc, "gather_int", &p);
+    let p = moltenvk();
+    let g = compiled(&bc, "gather_int", &p);
     assert_eq!(count(&g, OP_IMAGE_GATHER), 1);
     assert_eq!(uses(&g, "sampler.gather"), 1);
-    let h = ok(&bc, "sample_grad", &p);
+    let h = compiled(&bc, "sample_grad", &p);
     assert_eq!(uses(&h, "sampler.sample_grad"), 1);
     // The sampled `half` texel is rounded by the module's form: no bare quantize; its NaN is the
     // device's decode.
@@ -517,7 +483,7 @@ fn gathers_gradients_and_pixel_constexpr_samplers() {
     // A linear pixel sample of a 2D texture: the coordinate over the level-0 size to the constexpr
     // sampler's element of the identity sampler arrays, a normalized sampler, its texels the
     // device's arithmetic on the quotient (`PixelSamplerScaling`).
-    let x = ok(&bc, "sample_pixel", &p);
+    let x = compiled(&bc, "sample_pixel", &p);
     assert!(x.precision.contains(&PrecisionNote::PixelSamplerScaling));
 }
 
@@ -526,10 +492,10 @@ fn gathers_gradients_and_pixel_constexpr_samplers() {
 #[test]
 fn half_samples_take_the_device_s_texel_noted() {
     let bc = fixture();
-    let p = m3();
-    let h = ok(&bc, "sample_grad", &p);
+    let p = moltenvk();
+    let h = compiled(&bc, "sample_grad", &p);
     assert!(h.precision.contains(&PrecisionNote::HalfTexelConversion));
-    let f = ok(&bc, "sample_level", &p);
+    let f = compiled(&bc, "sample_level", &p);
     assert!(!f.precision.contains(&PrecisionNote::HalfTexelConversion));
 }
 
@@ -538,7 +504,7 @@ fn half_samples_take_the_device_s_texel_noted() {
 #[test]
 fn fragment_sampling_is_implicit_and_queries_lod() {
     let bc = fixture();
-    let a = ok(&bc, "sample_fragment", &m3());
+    let a = compiled(&bc, "sample_fragment", &moltenvk());
     assert_eq!(uses(&a, "sampler.sample_implicit"), 2);
     assert_eq!(uses(&a, "sampler.query_lod"), 2);
     assert_eq!(count(&a, OP_IMAGE_SAMPLE_IMPLICIT_LOD), 2);
@@ -589,7 +555,7 @@ declare ptr addrspace(2) @air.get_read_sampler()
 /// The feature and needs of the refusal of kernel `text` on `moltenvk-m3` (its location aside).
 fn refusal(name: &str, text: &str) -> Option<(Feature, Needs)> {
     let bc = assemble(text);
-    match compile(&bc, "k", &m3()) {
+    match compile(&bc, "k", &moltenvk()) {
         Err(Error::Unsupported(u)) => Some((u.feature, u.needs)),
         other => panic!("{name}: {:?}", other.map(|_| ())),
     }
@@ -605,18 +571,18 @@ fn unsupported_sampling_forms_are_typed_refusals() {
         sample_kernel("%s", offset, level, value, "", "", "")
     };
     let bc = assemble(&plain("zeroinitializer", true, "0.0"));
-    let p = m3();
-    ok(&bc, "k", &p);
+    let p = moltenvk();
+    compiled(&bc, "k", &p);
     // A nonzero bias outside a fragment function is an explicit level, not a refusal.
     {
         let bc = assemble(&plain("zeroinitializer", false, "1.0"));
-        ok(&bc, "k", &p);
+        compiled(&bc, "k", &p);
     }
     // A constant offset is the value Metal applies, its low four bits: `(64, 0)` is no offset, and
     // `(24, 0)` is `(-8, 0)`, beyond a `minTexelOffset` narrowed to -4.
     {
         let bc = assemble(&plain("<i32 64, i32 0>", true, "0.0"));
-        let a = ok(&bc, "k", &p);
+        let a = compiled(&bc, "k", &p);
         assert_eq!(
             operand_masks(&a, OP_IMAGE_SAMPLE_EXPLICIT_LOD, 5),
             [MASK_LOD]
@@ -624,7 +590,7 @@ fn unsupported_sampling_forms_are_typed_refusals() {
     }
     {
         let bc = assemble(&plain("<i32 24, i32 0>", true, "0.0"));
-        ok(&bc, "k", &p);
+        compiled(&bc, "k", &p);
         let narrow = m3_with(|l| l.min_texel_offset = -4);
         match compile(&bc, "k", &narrow) {
             Err(Error::Unsupported(u)) => assert_eq!(
@@ -747,29 +713,23 @@ declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr a
 fn operand_masks(a: &FunctionArtifact, op: u16, at: usize) -> Vec<u32> {
     let w = &a.module.words;
     let mut out = Vec::new();
-    let mut i = 5;
-    while i < w.len() {
-        let n = (w[i] >> 16) as usize;
-        if (w[i] & 0xFFFF) as u16 == op {
-            out.push(w.get(i + at).copied().unwrap_or(0));
+    for inst in spirv_insts(w) {
+        if (inst[0] & 0xFFFF) as u16 == op {
+            out.push(inst.get(at).copied().unwrap_or(0));
         }
-        i += n.max(1);
     }
     out
 }
 
 /// The number of `OpBitFieldSExtract` instructions.
 fn sign_extracts(a: &FunctionArtifact) -> usize {
-    const OP_BIT_FIELD_S_EXTRACT: u32 = 202;
+    const OP_BIT_FIELD_S_EXTRACT: u32 = crate::spv::Op::BitFieldSExtract as u32;
     let w = &a.module.words;
     let mut n = 0;
-    let mut i = 5;
-    while i < w.len() {
-        let len = (w[i] >> 16) as usize;
-        if w[i] & 0xFFFF == OP_BIT_FIELD_S_EXTRACT {
+    for inst in spirv_insts(w) {
+        if inst[0] & 0xFFFF == OP_BIT_FIELD_S_EXTRACT {
             n += 1;
         }
-        i += len.max(1);
     }
     n
 }
@@ -777,7 +737,7 @@ fn sign_extracts(a: &FunctionArtifact) -> usize {
 const MASK_LOD: u32 = 0x2;
 const MASK_CONST_OFFSET: u32 = 0x8;
 const MASK_OFFSET: u32 = 0x10;
-const OP_SWITCH: u16 = 251;
+const OP_SWITCH: u16 = crate::spv::Op::Switch as u16;
 
 /// A dynamic offset on a gather, and on a fragment's implicit-LOD sample, is the `Offset` operand
 /// of the value Metal applies, its low four bits sign-extended by one `OpBitFieldSExtract`; only
@@ -791,11 +751,11 @@ const OP_SWITCH: u16 = 251;
 fn dynamic_offsets_are_offset_operands_of_their_low_four_bits() {
     let bc = assemble(&dynamic_offset_kernel(true));
     let lavapipe = profile("lavapipe").expect("profile");
-    let a = ok(&bc, "k", &lavapipe);
+    let a = compiled(&bc, "k", &lavapipe);
     assert_eq!(operand_masks(&a, OP_IMAGE_GATHER, 6), [MASK_OFFSET]);
     assert_eq!(sign_extracts(&a), 1);
-    let p = m3();
-    let a = ok(&bc, "k", &p);
+    let p = moltenvk();
+    let a = compiled(&bc, "k", &p);
     assert_eq!(uses(&a, "sampler.gather"), 1);
     assert_eq!(operand_masks(&a, OP_IMAGE_GATHER, 6), [MASK_OFFSET]);
     assert_eq!(sign_extracts(&a), 1);
@@ -806,7 +766,7 @@ fn dynamic_offsets_are_offset_operands_of_their_low_four_bits() {
     assert!(!a.requirements.features.contains(&VkFeature::Maintenance8));
     let floor = profile_without("runtime-floor", &[VkFeature::ShaderImageGatherExtended])
         .expect("below the runtime's floor");
-    let a = ok(&bc, "k", &floor);
+    let a = compiled(&bc, "k", &floor);
     assert_eq!(count(&a, OP_SWITCH), 1);
     assert_eq!(
         operand_masks(&a, OP_IMAGE_GATHER, 6),
@@ -819,7 +779,7 @@ fn dynamic_offsets_are_offset_operands_of_their_low_four_bits() {
         assert!(!a.requirements.features.contains(&f), "{f:?}");
     }
     let bc = assemble(DYNAMIC_OFFSET_FRAGMENT);
-    let a = ok(&bc, "f", &p);
+    let a = compiled(&bc, "f", &p);
     assert_eq!(uses(&a, "sampler.sample_implicit"), 1);
     // The zero bias is dropped: `Offset` is the only operand.
     assert_eq!(
@@ -832,10 +792,7 @@ fn dynamic_offsets_are_offset_operands_of_their_low_four_bits() {
 
 /// `moltenvk-m3` with its texel offset limits changed by `edit`.
 fn m3_with(edit: impl FnOnce(&mut crate::device::profile::Limits)) -> DeviceProfile {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
-    let text = std::fs::read_to_string(path).expect("profile");
-    let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
+    let mut desc = description("moltenvk-m3").expect("description");
     edit(&mut desc.limits);
     Device::from_queries(desc)
         .expect("device")

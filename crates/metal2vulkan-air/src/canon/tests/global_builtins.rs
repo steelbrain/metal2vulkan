@@ -4,21 +4,7 @@
 
 use super::*;
 use crate::abi::{Builtin, Stage};
-use crate::ir::{InstKind, Type, TypeId};
-
-/// A call of the `air.*` intrinsic `name` of type `ret(params)`.
-fn air_call(
-    f: &mut FunctionBuilder<'_>,
-    name: &str,
-    ret: TypeId,
-    params: &[TypeId],
-    args: &[Value],
-) -> Value {
-    let ty = f.module().fn_ty(ret, params);
-    let decl = f.module().declare(name, ty);
-    let op = AirIntrinsic::parse(name).unwrap_or_else(|| panic!("{name}"));
-    call(f, ret, Callee::Air { decl, op }, args)
-}
+use crate::ir::{InstKind, Type};
 
 /// `kernel k(device i32* out [[buffer(0)]])` storing the `i32` sum `body` computes to `out`.
 fn entry(body: impl FnOnce(&mut FunctionBuilder<'_>) -> Value) -> Entry {

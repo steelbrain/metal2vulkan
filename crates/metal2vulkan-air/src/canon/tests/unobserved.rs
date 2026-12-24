@@ -45,20 +45,6 @@ fn entry(body: impl FnOnce(&mut FunctionBuilder<'_>)) -> Entry {
     specialize(module, &abi, &request(&[]), &mut meter()).unwrap()
 }
 
-/// A call of the `air.*` intrinsic `name` of type `ret(params)`.
-fn air_call(
-    f: &mut FunctionBuilder<'_>,
-    name: &str,
-    ret: TypeId,
-    params: &[TypeId],
-    args: &[Value],
-) -> Value {
-    let ty = f.module().fn_ty(ret, params);
-    let decl = f.module().declare(name, ty);
-    let op = AirIntrinsic::parse(name).unwrap_or_else(|| panic!("{name}"));
-    call(f, ret, Callee::Air { decl, op }, args)
-}
-
 /// Arithmetic, an element address, and a plain load whose results nothing observes go, with what
 /// only they read; the store that observes `tid` stays.
 #[test]

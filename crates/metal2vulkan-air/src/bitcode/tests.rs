@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU32, Ordering as AtomicOrdering};
 
 use super::*;
 use crate::bitstream::writer::{DefOp, Enc, Field, Writer, XorShift};
+pub(super) use crate::budget::tests::meter;
 use crate::budget::Budget;
 use crate::container;
 use crate::error::{BitcodeError, InputErrorKind};
@@ -16,10 +17,6 @@ use crate::ir::{
     Const, FuncId, Linkage, Md, MemoryEffects, ModRef, Module, ParamAttrs, Section, Type,
     UnnamedAddr, Visibility,
 };
-
-pub(super) fn meter() -> Meter {
-    Meter::new(&Budget::default())
-}
 
 pub(super) fn chars(s: &str) -> Vec<u64> {
     s.bytes().map(u64::from).collect()

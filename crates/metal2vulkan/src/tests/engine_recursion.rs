@@ -29,10 +29,6 @@
 //!   activation, on the same stack: `apply` folds into `prec`, so `prec` at depth `k`
 //!   makes `k - 1` recursive calls and is refused past 16358, as plain Metal does, linked in
 //!   `functions` or `private_functions` alike.
-//! - A render pipeline's vertex and fragment functions, and a tile pipeline's tile function,
-//!   compile under the pipeline's `maxVertexCallStackDepth`, `maxFragmentCallStackDepth`, and
-//!   `maxCallStackDepth` as a kernel does under its own; a `Compiled` stage serves only a pipeline
-//!   of its depth for that stage.
 
 use crate::bind::FunctionTableWords;
 use crate::budget::{Budget, SPIRV_WORDS};
@@ -44,9 +40,10 @@ use crate::pipeline::compile::{compile_bitcode_linked, EntryRef, LinkedSource};
 use crate::pipeline::descriptor::ColorAttachmentDescriptor;
 use crate::pipeline::descriptor::LinkedList;
 use crate::pipeline::facts::RuntimeFact;
-use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::device;
-use crate::pipeline::testing::{link_and_validate, meter, profile, typed_module_linked_with};
+use crate::pipeline::sym::ResourceSlot;
+use crate::pipeline::testing::{
+    buffer_slot, device, link_and_validate, meter, profile, typed_module_linked_with,
+};
 use crate::pipeline::{
     ComputePipeline, ComputePipelineDescriptor, FunctionDescriptor, FunctionHandle, LinkedFunction,
     LinkedFunctions, RenderPipelineDescriptor, RenderPipelineKeys, StageSource,
@@ -702,15 +699,6 @@ fn pipeline(bitcode: &[u8], entry: &str, k: u32) -> (ComputePipeline, Vec<Functi
     (pipe, handles)
 }
 
-/// Kernel buffer `index`.
-pub(super) fn slot(index: u32) -> ResourceSlot {
-    ResourceSlot {
-        stage: Stage::Kernel,
-        kind: ResourceKind::Buffer,
-        index,
-    }
-}
-
 /// A buffer bound at `slot` holding `bytes`.
 pub(super) fn buffer(slot: ResourceSlot, bytes: Vec<u8>) -> Buffer {
     Buffer {
@@ -731,15 +719,15 @@ fn dispatch(
 ) -> Vec<u32> {
     let n = depths.len();
     let mut buffers = vec![
-        buffer(slot(0), vec![0; n * out_words * 4]),
+        buffer(buffer_slot(0), vec![0; n * out_words * 4]),
         buffer(
-            slot(2),
+            buffer_slot(2),
             depths.iter().flat_map(|d| d.to_le_bytes()).collect(),
         ),
     ];
     if let Some((id, words)) = table {
         buffers.extend([
-            buffer(slot(1), id.to_le_bytes().to_vec()),
+            buffer(buffer_slot(1), id.to_le_bytes().to_vec()),
             Buffer {
                 slot: None,
                 address: Some(T),
@@ -841,9 +829,7 @@ fn recursion_through_an_argument_buffer_s_table_reads_the_words_at_its_id() {
 /// zero. The three functions' frames are 16 bytes each, so a depth holds three activations.
 #[test]
 fn a_table_and_its_entry_passed_as_arguments_are_what_the_caller_holds() {
-    let Some(bitcode) = module() else {
-        return;
-    };
+    let bitcode = module();
     for stem in ["moltenvk-m3", "runtime-floor", "lavapipe"] {
         let p = profile(stem).expect("profile");
         for k in [1, 2, 8] {

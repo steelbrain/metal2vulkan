@@ -18,8 +18,6 @@
 //! What the fold stores is the Apple M3 Max's (the conformance crate's
 //! `probes/viewport_depth_past_unit.m`); the runtime's device test draws it. No GPU is used.
 
-use std::path::Path;
-
 use crate::budget::Budget;
 use crate::cache::VariantKey;
 use crate::device::requirements::VkLimit;
@@ -35,22 +33,8 @@ use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::relocate::relocate;
 use crate::pipeline::stage_io::StageBuiltin;
 use crate::pipeline::sym::PushField;
-use crate::pipeline::testing::{compile_with, engine_dir, llvm_assemble};
+use crate::pipeline::testing::{compile_with, description, engine_fixture};
 use crate::spirv::testing::check_words_valid;
-
-/// The bitcode of the owned fixture `stem` (`engine/<stem>.ll`).
-fn fixture(stem: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
-}
-
-/// The committed profile `stem`'s description.
-fn description(stem: &str) -> DeviceDescription {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    DeviceDescription::from_khronos_json(&text, None).expect("description")
-}
 
 fn profile_of(desc: DeviceDescription) -> DeviceProfile {
     Device::from_queries(desc)
@@ -105,7 +89,10 @@ fn unlocated(e: Error) -> Error {
 /// the function's own, and none of it without; L3 both ways.
 #[test]
 fn a_folded_vertex_function_stores_two_clip_distances_after_its_own_on_every_profile() {
-    let (viewports, fan) = (fixture("rfb_viewports"), fixture("fan_clip_distances"));
+    let (viewports, fan) = (
+        engine_fixture("rfb_viewports"),
+        engine_fixture("fan_clip_distances"),
+    );
     for stem in [
         "amd-780m-radv",
         "lavapipe",
@@ -152,12 +139,12 @@ fn a_folded_vertex_function_stores_two_clip_distances_after_its_own_on_every_pro
 /// function's own plus two, naming the limit, and compiles it without the fold.
 #[test]
 fn a_fold_past_the_clip_distance_limits_is_refused() {
-    let fan = fixture("fan_clip_distances");
+    let fan = engine_fixture("fan_clip_distances");
     for past in [
         VkLimit::MaxClipDistances,
         VkLimit::MaxCombinedClipAndCullDistances,
     ] {
-        let mut desc = description("lavapipe");
+        let mut desc = description("lavapipe").expect("description");
         match past {
             VkLimit::MaxClipDistances => desc.limits.max_clip_distances = 7,
             _ => desc.limits.max_combined_clip_and_cull_distances = 7,
@@ -187,14 +174,14 @@ fn a_fold_past_the_clip_distance_limits_is_refused() {
 /// vertex function into a depth attachment is made, and states the fold.
 #[test]
 fn a_folded_render_pipeline_is_made_under_the_identity_domains() {
-    let viewports = fixture("rfb_viewports");
+    let viewports = engine_fixture("rfb_viewports");
     let vertex = (Library::from_air(&viewports).expect("library"))
         .function("rfb_full")
         .expect("vertex");
     let mut key = VariantKey::new();
     key.depth_range_fold = true;
     for stem in ["moltenvk-m3", "lavapipe"] {
-        let dev = Device::from_queries(description(stem)).expect("device");
+        let dev = Device::from_queries(description(stem).expect("description")).expect("device");
         let mut d = RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
             vertex.clone(),
         )));

@@ -20,14 +20,15 @@ mod on_device {
     use crate::pass::TARGET_WALKS;
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, pass, read, readable, run, state, Buffers, SIDE,
+        descriptor, examples, floats, library, pass, put, read, readable, state, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::{
-        ColorAttachmentDescriptor, FunctionDescriptor, HostBytes, IndexClass, PixelFormat,
-        PrimitiveType, Region, RenderCommandEncoder, RenderPipelineDescriptor, Resource,
-        ResourceUsage, SamplerDescriptor, StageSource,
+        ColorAttachmentDescriptor, FunctionDescriptor, IndexClass, PixelFormat, PrimitiveType,
+        Region, RenderCommandEncoder, RenderPipelineDescriptor, Resource, ResourceUsage,
+        SamplerDescriptor, StageSource,
     };
     use ash::vk;
     use metal2vulkan_devtools::engine_dir;
@@ -82,21 +83,12 @@ mod on_device {
             let color = readable(&device, PixelFormat::RGBA8Unorm, 1, TEXTURE);
             let green = readable(&device, PixelFormat::RGBA8Unorm, 1, TEXTURE + 1);
             let texel = [0u8, 255, 0, 255];
-            let row = u64::from(SIDE) * 4;
             let whole = Region {
                 origin: [0; 3],
                 size: [SIDE, SIDE, 1],
             };
             let bytes = texel.repeat((SIDE * SIDE) as usize);
-            (green.replace_region(
-                whole,
-                0,
-                0,
-                HostBytes::from(&bytes[..]),
-                row,
-                row * u64::from(SIDE),
-            ))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            put(&green, 0, 0, &bytes);
             let sampler = (device.new_sampler_state(&SamplerDescriptor::new(), SAMPLER))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut buffers = Buffers::new(&device);
@@ -122,7 +114,7 @@ mod on_device {
             // The upload that moves the new target to its home layout, in a submission apart.
             let upload = queue.command_buffer().expect("a command buffer");
             (upload.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
-            run(name, &upload);
+            ran(name, &upload);
             let cases = [
                 ("control", &held_green, &green, false),
                 ("after a slot's read", &held_color, &color, true),
@@ -178,7 +170,7 @@ mod on_device {
                 .flatten()
                 .collect();
                 assert_eq!(events, want, "{name} {case}: the loop's enables and draws");
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let after = counters.metrics();
                 let loop_reads = after.attachment_loop_reads - before.attachment_loop_reads;
                 let copies = after.attachment_read_copies - before.attachment_read_copies;
@@ -262,7 +254,7 @@ mod on_device {
             // The upload that moves the new target to its home layout, in a submission apart.
             let upload = queue.command_buffer().expect("a command buffer");
             (upload.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
-            run(name, &upload);
+            ran(name, &upload);
             let counters = device.counters();
             settled(&device);
             let before = counters.metrics();
@@ -294,7 +286,7 @@ mod on_device {
             draw(encoder.set_render_pipeline_state(&held));
             let unbound = after_first(&mut encoder);
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = counters.metrics();
             let unslotted = after.unslotted_attachment_reads - before.unslotted_attachment_reads;
             println!(

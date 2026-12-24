@@ -18,7 +18,8 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::on_each_device;
-    use crate::tests::draw::on_device::{library, run, Buffers, SIDE};
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::{library, Buffers, SIDE};
     use crate::tests::labels::Label;
     use crate::{
         ClearColor, ColorAttachmentDescriptor, Device, Error, FunctionDescriptor, HostBytes,
@@ -243,7 +244,7 @@ mod on_device {
         let instances = pass.layers.len() as u32;
         ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, instances, 0));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         for (slice, &want) in pass.expect.iter().enumerate() {
             let got = words(&texture, slice as u32);
             assert!(
@@ -328,7 +329,7 @@ mod on_device {
         let vertices = 3 * PER_PRIMITIVE.len() as u32;
         ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, vertices, 1, 0));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let [left_1, right_1, right_2] = PER_PRIMITIVE.map(per_primitive_word);
         for slice in 0..slices {
             let got = words(&texture, slice);

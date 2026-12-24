@@ -18,7 +18,8 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{library, run, state, Buffers};
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::{library, state, Buffers};
     use crate::tests::labels::Label;
     use crate::{
         Buffer, DrawKind, Error, FunctionDescriptor, Gap, PrimitiveType, Refusal,
@@ -78,7 +79,7 @@ mod on_device {
                     draw(encoder.set_fragment_buffer(Some(&marks), 0, 0));
                     draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                     encoder.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                     let [pixels @ .., count] = words(&marks);
                     assert_eq!(
                         pixels, [every; 4],
@@ -137,7 +138,7 @@ mod on_device {
                 Err(other) => panic!("{name}: past maxFramebufferWidth: {other:?}"),
                 Ok(_) => panic!("{name}: past maxFramebufferWidth was not refused"),
             }
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             println!(
                 "{name}: (fragment, samples, runs) {runs:?}; every pixel's every sample marked; \
                  another state's count, no area, 0 samples and past the device's width refused"

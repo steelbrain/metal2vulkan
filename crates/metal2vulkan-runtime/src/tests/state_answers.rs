@@ -14,7 +14,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished, Arena};
+    use crate::tests::command::on_device::{each_device, ran, Arena};
     use crate::tests::compute::on_device::words;
     use crate::tests::draw::on_device::{descriptor, examples, library, state};
     use crate::tests::extended_range::on_device::coded;
@@ -117,9 +117,7 @@ mod on_device {
             (e.dispatch_threads([4, 1, 1], [4, 1, 1]))
                 .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
             e.end_encoding();
-            commands.commit().expect("a commit");
-            finished(name, &commands);
-            assert_eq!(commands.error(), None, "{name}");
+            ran(name, &commands);
             let want = [0f32, 1.0, 2.0, 3.0, 0.0].map(f32::to_bits);
             assert_eq!(words(&out)[..5], want, "{name}: its index in each float");
             println!("{name}: a state made for indirect command buffers dispatched");

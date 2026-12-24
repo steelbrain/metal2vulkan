@@ -82,7 +82,7 @@ fn a_float_min_or_max_of_nan_values_alone_is_poison() {
             one[7] = 3.0f32.to_bits();
             let out = run_both(&m, c, &resources(&one, n as usize));
             assert!(
-                words(&out.buffers[1])
+                le_words(&out.buffers[1])
                     .iter()
                     .all(|w| *w == 3.0f32.to_bits()),
                 "{op:?} at {n}: one number"
@@ -120,7 +120,7 @@ fn a_clustered_float_min_is_poison_only_in_its_all_nan_cluster() {
         cfg(1, SubgroupSize::W64, Order::Forward),
         &resources(&input, 64),
     );
-    let w = words(&out.buffers[1]);
+    let w = le_words(&out.buffers[1]);
     for (li, got) in w.iter().enumerate() {
         let want = if li < 32 { 5.0f32 } else { 6.0 };
         assert_eq!(*got, want.to_bits(), "lane {li}");
@@ -153,7 +153,7 @@ fn a_vector_float_min_is_poison_per_component() {
         cfg(1, SubgroupSize::W32, Order::Forward),
         &resources(&input, 32),
     );
-    assert!(words(&out.buffers[1])
+    assert!(le_words(&out.buffers[1])
         .iter()
         .all(|w| *w == 1.0f32.to_bits()));
     let (kind, _) = trap(
@@ -216,7 +216,7 @@ fn poison_moves_through_phis_composites_and_an_unselected_select() {
         cfg(1, SubgroupSize::W32, Order::Forward),
         &resources(&input, 128),
     );
-    let w = words(&out.buffers[1]);
+    let w = le_words(&out.buffers[1]);
     for li in 0..32usize {
         let row = &w[li * 4..li * 4 + 4];
         assert_eq!(

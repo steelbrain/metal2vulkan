@@ -13,35 +13,24 @@
 //! a read-write 2D texture's width and level count. `llvm-as` assembles it.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use crate::device::{Device, DeviceDescription};
 use crate::library::Library;
 use crate::metal::PixelFormat;
 use crate::pipeline::descriptor::{ColorAttachmentDescriptor, MeshPipelineDescriptor};
 use crate::pipeline::interface::{SlotInterface, TextureAccess};
 use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
-use crate::pipeline::testing::llvm_assemble;
+use crate::pipeline::testing::{device, llvm_assemble};
 use crate::pipeline::{FunctionDescriptor, LoweringInputs, RenderPipelineDescriptor, StageSource};
 use crate::Budget;
 
 fn fixture() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/fixtures/public/examples/size_queries.ll")
+    metal2vulkan_devtools::fixtures_dir().join("examples/size_queries.ll")
 }
 
 /// The fixture's library.
 fn library() -> Library {
     Library::from_air(&llvm_assemble(&fixture())).expect("the fixture decodes")
-}
-
-fn device(stem: &str) -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let description = DeviceDescription::from_khronos_json(&text, None).expect(stem);
-    Device::from_queries(description).expect(stem)
 }
 
 /// Profiles with and without device addresses and mesh shading, and the floor.

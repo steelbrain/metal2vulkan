@@ -56,17 +56,17 @@
 //!   holds four of the largest committed module's to the object's byte bound, so a bound that
 //!   could not hold a library's one decode would fail here.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::air::container;
 use crate::budget::{Budget, Meter};
-use crate::device::{Device, DeviceDescription};
+use crate::device::Device;
 use crate::library::{Library, LibraryType};
 use crate::lower::select::LowerInputs;
 use crate::pipeline::compile::{
     compile_stage, compile_stage_from, kernel_observes_partition, InputsFrom, StageEntries,
 };
-use crate::pipeline::testing::{fixtures_dir, llvm_assemble, AssembleError};
+use crate::pipeline::testing::{device, fixtures_dir, llvm_assemble};
 use crate::pipeline::{FunctionDescriptor, LinkedFunctions};
 
 /// The multi-entry fixture: one module of six kernels, which is the shape a library of several
@@ -76,24 +76,9 @@ const MANY: &str = "reflection/encoder_types";
 /// A second fixture, of other bytes: what must not take the first's decode.
 const OTHER: &str = "reflection/textures";
 
-fn device() -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
-    let text = std::fs::read_to_string(path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc).expect("device")
-}
-
-fn fixture(name: &str) -> Option<Vec<u8>> {
+fn fixture(name: &str) -> Vec<u8> {
     let path: PathBuf = fixtures_dir().join(format!("{name}.ll"));
-    match llvm_assemble(&path) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}.ll: {why}"),
-    }
+    llvm_assemble(&path)
 }
 
 /// Every stage of `library`, in table order: a library's entries as a consumer asks for them one
@@ -173,8 +158,8 @@ fn from_entries(
 /// to its own unshared compile word for word and byte for byte, so the sharing changes no output.
 #[test]
 fn the_entries_of_one_library_decode_its_module_once() {
-    let Some(bitcode) = fixture(MANY) else { return };
-    let device = device();
+    let bitcode = fixture(MANY);
+    let device = device("moltenvk-m3");
     let library = Library::from_air(&bitcode).expect("library");
     let stages = stages(&library);
     let n = u64::try_from(stages.len()).expect("the entries");
@@ -253,7 +238,7 @@ fn the_entries_of_one_library_decode_its_module_once() {
     // The same for the largest module the committed fixtures hold, which is what the bound has to
     // hold four of for a library of its size.
     for name in ["engine/hfb_filter_bank", "engine/tns_mm_flags"] {
-        let Some(bitcode) = fixture(name) else { return };
+        let bitcode = fixture(name);
         let mut meter = Meter::new(&Budget::standard());
         let before = meter.ledger();
         let decoded = crate::air::decode(&bitcode, &mut meter).expect("the module decodes");
@@ -276,13 +261,11 @@ fn the_entries_of_one_library_decode_its_module_once() {
 /// own unshared one, word for word, byte for byte and work unit for work unit.
 #[test]
 fn a_linked_function_s_module_is_decoded_once_for_the_kernels_that_link_it() {
-    let (Some(callers), Some(functions)) = (
+    let (callers, functions) = (
         fixture("engine/linked_visible_caller"),
         fixture("engine/linked_visible_functions"),
-    ) else {
-        return;
-    };
-    let device = device();
+    );
+    let device = device("moltenvk-m3");
     let callers = Library::from_air(&callers).expect("library");
     let functions = Library::from_air(&functions).expect("library");
     let mut linked = LinkedFunctions::new();
@@ -317,14 +300,12 @@ fn a_linked_function_s_module_is_decoded_once_for_the_kernels_that_link_it() {
 /// What it keeps of them still answers: the same bytes loaded again specialize nothing.
 #[test]
 fn an_object_keeps_no_bitcode_of_a_function_that_is_gone() {
-    let (Some(vertex), Some(callers), Some(functions)) = (
+    let (vertex, callers, functions) = (
         fixture("examples/runtime_examples"),
         fixture("engine/linked_visible_caller"),
         fixture("engine/linked_visible_functions"),
-    ) else {
-        return;
-    };
-    let device = device();
+    );
+    let device = device("moltenvk-m3");
     let entries = StageEntries::new();
     let load = || {
         let [vertex, callers, functions] =
@@ -374,10 +355,8 @@ fn an_object_keeps_no_bitcode_of_a_function_that_is_gone() {
 /// would fail here.
 #[test]
 fn two_libraries_decode_their_modules_apart() {
-    let (Some(many), Some(other)) = (fixture(MANY), fixture(OTHER)) else {
-        return;
-    };
-    let device = device();
+    let (many, other) = (fixture(MANY), fixture(OTHER));
+    let device = device("moltenvk-m3");
     let first = Library::from_air(&many).expect("library");
     let second = Library::from_air(&other).expect("library");
     let one = stages(&first).swap_remove(0);
@@ -427,8 +406,8 @@ fn two_libraries_decode_their_modules_apart() {
 /// it once, and the question specializes nothing.
 #[test]
 fn whether_a_stage_returns_a_value_and_its_entry_decode_the_module_once() {
-    let Some(bitcode) = fixture(MANY) else { return };
-    let device = device();
+    let bitcode = fixture(MANY);
+    let device = device("moltenvk-m3");
     let library = Library::from_air(&bitcode).expect("library");
     let fd = stages(&library).swap_remove(0);
     let expected = alone(&fd, &device);
@@ -463,8 +442,8 @@ fn whether_a_stage_returns_a_value_and_its_entry_decode_the_module_once() {
 #[test]
 fn a_partition_check_and_the_kernels_compile_order_its_entry_once() {
     use crate::library::FunctionStage::Kernel;
-    let Some(bitcode) = fixture(MANY) else { return };
-    let device = device();
+    let bitcode = fixture(MANY);
+    let device = device("moltenvk-m3");
     let library = Library::from_air(&bitcode).expect("library");
     let kernels: Vec<FunctionDescriptor> = stages(&library)
         .into_iter()
@@ -519,7 +498,7 @@ fn a_librarys_stated_air_hash_is_the_hash_of_the_bitcode_a_compile_reads() {
         "reflection/encoder_arrays",
         "reflection/argument_buffers",
     ] {
-        let Some(bitcode) = fixture(name) else { return };
+        let bitcode = fixture(name);
         let library = Library::from_air(&bitcode).expect("library");
         let whole = container::sha256(&bitcode);
         assert!(!library.is_empty(), "{name} declares no function");
@@ -542,9 +521,7 @@ fn a_librarys_stated_air_hash_is_the_hash_of_the_bitcode_a_compile_reads() {
 #[test]
 fn a_metallib_whose_stated_hash_is_not_its_bitcodes_is_refused() {
     use metal2vulkan_devtools::metallib::{metallib, wrap, MtlbFunction};
-    let Some(bitcode) = fixture(OTHER) else {
-        return;
-    };
+    let bitcode = fixture(OTHER);
     let wrapped = wrap(&bitcode);
     let bytes = metallib(&[MtlbFunction {
         name: "reflection_textures",
@@ -587,8 +564,8 @@ fn a_metallib_whose_stated_hash_is_not_its_bitcodes_is_refused() {
 #[test]
 fn an_object_filled_past_its_bounds_keeps_only_the_most_recent() {
     use crate::pipeline::compile::{KEPT_DECODE_BYTES, KEPT_ENTRIES, KEPT_ENTRY_BYTES};
-    let Some(bitcode) = fixture(MANY) else { return };
-    let device = device();
+    let bitcode = fixture(MANY);
+    let device = device("moltenvk-m3");
     let library = Library::from_air(&bitcode).expect("library");
     let fd = stages(&library).into_iter().next().expect("an entry");
     let entries = StageEntries::new();
@@ -654,14 +631,7 @@ fn an_object_asked_past_its_decode_bound_keeps_only_the_most_recent() {
     let mut libraries = Vec::new();
     for n in 0..LIBRARIES {
         let renamed = text.replace(named, &format!("source_filename = \"library-{n}\""));
-        let bitcode = match llvm_assemble_text(&renamed) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected library {n}: {why}"),
-        };
+        let bitcode = llvm_assemble_text(&renamed);
         libraries.push(Library::from_air(&bitcode).expect("library"));
     }
     let stages: Vec<Vec<FunctionDescriptor>> = libraries.iter().map(stages).collect();

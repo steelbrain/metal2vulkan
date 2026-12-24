@@ -11,12 +11,11 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished, Arena};
+    use crate::tests::command::on_device::{each_device, ran, Arena};
     use crate::tests::labels::Label;
     use crate::{
-        ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error,
-        FunctionDescriptor, Gap, IndexClass, Library, PixelFormat, Region, StageSource,
-        StorageMode, Texture, TextureDescriptor, TextureSwizzle, TextureSwizzleChannels,
+        ComputePipelineState, Device, DispatchType, Error, Gap, IndexClass, Library, PixelFormat,
+        Region, StorageMode, Texture, TextureDescriptor, TextureSwizzle, TextureSwizzleChannels,
         TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{engine_dir, llvm_assemble};
@@ -30,16 +29,6 @@ mod on_device {
             &engine_dir().join("rrp_swizzled_storage.ll"),
         ))
         .expect("the library")
-    }
-
-    /// The kernel `name`'s state, each sampler it numbers served by sampler 0.
-    fn state(device: &Device, library: &Library, name: &str) -> ComputePipelineState {
-        let function = library.function(name).expect("the kernel");
-        let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
-            FunctionDescriptor::new(function),
-        ));
-        (device.new_compute_pipeline_state(&descriptor, |samplers| Ok(vec![0; samplers.len()])))
-            .unwrap_or_else(|error| panic!("{name}: {error}"))
     }
 
     /// One dispatch of `state` over a 2 by 2 grid with `texture` at slot 0 and `buffer` at slots 0
@@ -65,9 +54,7 @@ mod on_device {
         }
         let dispatched = encoder.dispatch_threadgroups([1, 1, 1], [2, 2, 1]);
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished("swizzled kernels", &command_buffer);
-        assert_eq!(command_buffer.error(), None);
+        ran("swizzled kernels", &command_buffer);
         dispatched
     }
 
@@ -106,6 +93,7 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"))
             };
             fill(&texture);
+            use crate::tests::draw::on_device::kernel_state;
             use TextureSwizzle::{Blue, Green, One, Red};
             let swizzle = TextureSwizzleChannels {
                 red: Blue,
@@ -125,7 +113,7 @@ mod on_device {
             let mut arena = Arena::new(&device);
             let out = arena.buffer();
 
-            let read = state(&device, &library, "rrp_sw_read_f");
+            let read = kernel_state(&device, &library, "rrp_sw_read_f");
             (dispatch(&device, &read, &view, &out)).unwrap_or_else(|e| panic!("{name}: {e}"));
             assert_eq!(
                 texel_of(&out),
@@ -133,7 +121,7 @@ mod on_device {
                 "{name}: a read through the swizzle"
             );
 
-            let read_write = state(&device, &library, "rrp_sw_rwread_f");
+            let read_write = kernel_state(&device, &library, "rrp_sw_rwread_f");
             match dispatch(&device, &read_write, &view, &out) {
                 Err(Error::Unsupported(Gap::SwizzledReadWrite { slot: 0 })) => {}
                 other => panic!("{name}: a read_write slot bound to the view: {other:?}"),
@@ -154,7 +142,7 @@ mod on_device {
             let contents = out.contents().expect("a Shared buffer");
             // SAFETY: the buffer holds 256 bytes, more than the 16 written, and no work is pending.
             unsafe { (value.as_ptr()).copy_to_nonoverlapping(contents.as_ptr(), value.len()) };
-            let write = state(&device, &library, "rrp_sw_write_f");
+            let write = kernel_state(&device, &library, "rrp_sw_write_f");
             (dispatch(&device, &write, &view, &out)).unwrap_or_else(|e| panic!("{name}: {e}"));
             let mut bytes = [0u8; 16];
             (texture.get_bytes(&mut bytes, 8, 16, whole, 0, 0))

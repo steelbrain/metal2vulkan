@@ -22,9 +22,6 @@
 //!   number at level 0 and Metal's `max(1, e >> l)` at level `l`. That is the image's answer for
 //!   the same read on every profile (`tests::engine_texture_oob`). With the constant false, or a
 //!   pitch of 0, the access is the image's.
-//!
-//! `llvm-as` assembles the fixtures (`xcrun metal-as` is not needed); without it the tests skip
-//! visibly.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -41,8 +38,8 @@ use crate::pipeline::sym::{
     HandleClass, PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, SpecKey, Stage,
 };
 use crate::pipeline::testing::{
-    compile_with, fixtures_dir, link_and_validate, link_standalone, llvm_assemble,
-    typed_module_with, AssembleError,
+    compile_with, fixtures_dir, link_and_validate, link_standalone, llvm_assemble, texture_ref,
+    typed_module_with,
 };
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::{Dim, ImageUsage, TypedModule};
@@ -50,16 +47,9 @@ use crate::spirv::testing::committed_profiles;
 use crate::tests::identity_harness;
 
 /// The fixture's bitcode: `rows/<name>.ll`.
-fn bitcode(name: &str) -> Option<Vec<u8>> {
+fn bitcode(name: &str) -> Vec<u8> {
     let path = fixtures_dir().join("rows").join(format!("{name}.ll"));
-    match llvm_assemble(&path) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(e) => panic!("{}: {e:?}", path.display()),
-    }
+    llvm_assemble(&path)
 }
 
 /// The lowering inputs with `texture_rows` as given.
@@ -82,15 +72,6 @@ fn compiled(
         Ok(a) => Some(a),
         Err(Error::Unsupported(_) | Error::NeedsInput(_)) => None,
         Err(e) => panic!("{entry}: {e}"),
-    }
-}
-
-/// Texture slot `index` of a kernel.
-fn texture(index: u32) -> SlotRef {
-    SlotRef {
-        stage: Stage::Kernel,
-        class: SlotClass::Texture,
-        index,
     }
 }
 
@@ -149,9 +130,7 @@ const NEVER: &[&str] = &[
 /// its arrays, and on no other; the answer is the same under the input.
 #[test]
 fn plain_2d_reads_writes_and_sizes_may_be_rows() {
-    let Some(bc) = bitcode("rows") else {
-        return;
-    };
+    let bc = bitcode("rows");
     for &(entry, slots) in ROWS {
         let mut compiled_on = 0;
         for (stem, p) in committed_profiles().expect("profiles") {
@@ -180,14 +159,10 @@ fn plain_2d_reads_writes_and_sizes_may_be_rows() {
 /// depth shape keeps its image on every committed profile, under the input too.
 #[test]
 fn the_never_list_keeps_its_slots_images() {
-    let Some(bc) = bitcode("rows") else {
-        return;
-    };
+    let bc = bitcode("rows");
     let through = bitcode("rows_through");
     let mut entries: Vec<(&[u8], &str)> = NEVER.iter().map(|e| (bc.as_slice(), *e)).collect();
-    if let Some(t) = &through {
-        entries.push((t.as_slice(), "rows_never_through"));
-    }
+    entries.push((through.as_slice(), "rows_never_through"));
     for (bc, entry) in entries {
         let mut compiled_on = 0;
         for (stem, p) in committed_profiles().expect("profiles") {
@@ -236,9 +211,7 @@ fn has_rows(a: &FunctionArtifact) -> bool {
 /// accesses may be rows compiles to the same words as without it, on every committed profile.
 #[test]
 fn without_rows_the_module_is_the_plain_one() {
-    let Some(bc) = bitcode("rows") else {
-        return;
-    };
+    let bc = bitcode("rows");
     let all = (ROWS.iter().map(|(e, _)| *e)).chain(NEVER.iter().copied());
     let mut same = 0;
     for entry in all {
@@ -268,9 +241,7 @@ fn without_rows_the_module_is_the_plain_one() {
 /// constant, false by default.
 #[test]
 fn rows_lower_and_pass_l3_on_every_profile() {
-    let Some(bc) = bitcode("rows") else {
-        return;
-    };
+    let bc = bitcode("rows");
     let entries = ROWS.iter().map(|(e, _)| *e);
     let mut lowered = 0;
     for entry in entries {
@@ -281,7 +252,7 @@ fn rows_lower_and_pass_l3_on_every_profile() {
             link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{stem}: {entry}: L3: {e}"));
             for (index, rows) in rows_slots(&a) {
                 assert_eq!(
-                    pushes(&a, PushField::TextureRows(texture(index))),
+                    pushes(&a, PushField::TextureRows(texture_ref(index))),
                     rows,
                     "{stem}: {entry}: slot {index}"
                 );
@@ -478,9 +449,7 @@ fn element(k: usize) -> [u32; 4] {
 /// texel with the format's alpha; under the constant false, or a pitch of 0, it reads the image.
 #[test]
 fn rows_reads_answer_their_elements_and_metals_texel_outside() {
-    let Some(bc) = bitcode("rows") else {
-        return;
-    };
+    let bc = bitcode("rows");
     const MAX: u32 = u32::MAX;
     // (x, y, level), and the element read inside, `None` outside.
     let rows: [([u32; 4], Option<usize>); 8] = [
@@ -556,9 +525,7 @@ fn rows_reads_answer_their_elements_and_metals_texel_outside() {
 /// element lies in the view, leaves every element as it was.
 #[test]
 fn rows_writes_outside_are_dropped() {
-    let Some(bc) = bitcode("rows") else {
-        return;
-    };
+    let bc = bitcode("rows");
     let written = [1.0f32, 2.0, 3.0, 4.0].map(f32::to_bits);
     let coords = [
         [1, 1, 0, 0],
@@ -592,9 +559,7 @@ fn rows_writes_outside_are_dropped() {
 /// `l`, as Metal's query of the image does.
 #[test]
 fn rows_sizes_answer_the_pushed_extent() {
-    let Some(bc) = bitcode("rows") else {
-        return;
-    };
+    let bc = bitcode("rows");
     // A 300 by 70 texture: levels 0, 1, 2, 7 and 9.
     let numbers = [512, 300 | 70 << 16];
     let levels = [0, 1, 2, 7, 9];
@@ -632,14 +597,7 @@ fn rows_sizes_answer_the_pushed_extent() {
 fn a_slot_an_imageblock_slice_writes_keeps_its_image() {
     let text =
         super::engine_imageblock::shared_slice_kernel("", super::engine_imageblock::ORIGIN_GUARD);
-    let bc = match crate::pipeline::testing::llvm_assemble_text(&text) {
-        Ok(bc) => bc,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(e) => panic!("{e:?}"),
-    };
+    let bc = crate::pipeline::testing::llvm_assemble_text(&text);
     let mut checked = 0;
     for (stem, p) in committed_profiles().expect("profiles") {
         for rows in [false, true] {

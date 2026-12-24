@@ -5,6 +5,7 @@ use super::keys::{Key, BUFFER_ACCESS, TEXTURE_ACCESS};
 use super::md::Site;
 use super::*;
 use crate::bitcode::PointeeTable;
+use crate::budget::tests::meter;
 use crate::budget::{Budget, Meter};
 use crate::container::{ContainerConstant, FunctionPublicMetadata, FunctionStage, LibraryFunction};
 use crate::error::{AbiError, DiagName, InputErrorKind, Location};
@@ -15,10 +16,6 @@ use crate::ir::{
     TypeId, TypeLayouts,
 };
 use crate::metal::DataType;
-
-fn meter() -> Meter {
-    Meter::new(&Budget::default())
-}
 
 // ---- A small metadata builder ----
 

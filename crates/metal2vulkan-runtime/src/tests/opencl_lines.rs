@@ -15,13 +15,14 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::draw::on_device::{put, texels_of};
     use crate::tests::labels::Label;
     use crate::tests::opencl_mode::{
         floats, floats_buffer, kernel_list, library, state, words_buffer,
     };
     use crate::{
-        ComputePipelineState, Device, DispatchType, Error, Gap, IndexClass, PixelFormat, Region,
+        ComputePipelineState, Device, DispatchType, Error, Gap, IndexClass, PixelFormat,
         StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
 
@@ -105,25 +106,9 @@ declare void @air.write_texture_1d.v4f32(ptr addrspace(1), i32, <4 x float>, i32
                 false => (0..W).flat_map(|x| texel(layer, x)).collect(),
             };
             let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
-            (texture.replace_region(
-                row(),
-                0,
-                layer,
-                crate::HostBytes::from(&bytes[..]),
-                u64::from(W * 16),
-                u64::from(W * 16),
-            ))
-            .unwrap_or_else(|error| panic!("{name}: {texture_type:?}: {error}"));
+            put(&texture, 0, layer, &bytes);
         }
         texture
-    }
-
-    /// Row 0 of an image `W` wide.
-    fn row() -> Region {
-        Region {
-            origin: [0; 3],
-            size: [W, 1, 1],
-        }
     }
 
     /// `state` dispatched on `device` over `W` threads, its hidden buffers bound as Apple's OpenCL
@@ -167,9 +152,7 @@ declare void @air.write_texture_1d.v4f32(ptr addrspace(1), i32, <4 x float>, i32
         }
         let answer = encoder.dispatch_threads([W, 1, 1], [W, 1, 1]);
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
         answer
     }
 
@@ -191,16 +174,7 @@ declare void @air.write_texture_1d.v4f32(ptr addrspace(1), i32, <4 x float>, i32
                 .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
             let want: Vec<f32> = (0..W).flat_map(|x| texel(1, x)).collect();
             assert_eq!(floats(&out), want, "{name}: o, b's layer 1");
-            let mut bytes = vec![0u8; (W * 16) as usize];
-            (w.get_bytes(
-                &mut bytes,
-                u64::from(W * 16),
-                u64::from(W * 16),
-                row(),
-                0,
-                0,
-            ))
-            .unwrap_or_else(|error| panic!("{name}: w: {error}"));
+            let bytes = texels_of(&w, 0, 0, (W * 16) as usize);
             let written: Vec<f32> = (bytes.as_chunks::<4>().0.iter())
                 .map(|c| f32::from_le_bytes(*c))
                 .collect();

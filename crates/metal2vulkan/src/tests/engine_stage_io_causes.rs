@@ -13,18 +13,8 @@
 use crate::error::{Attachment, Cause, Error, StageIoCause};
 use crate::pipeline::lower_inputs::{ColorForm, FactorLane, LoweringInputs};
 use crate::pipeline::testing::{
-    compile, compile_with, engine_dir, llvm_assemble, llvm_assemble_text, profile,
+    compile, compile_with, engine_fixture, llvm_assemble_text, profile,
 };
-
-/// The bitcode of the owned fixture `stem` (`engine/<stem>.ll`).
-fn fixture(stem: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
-}
-
-/// The bitcode of `text`.
-fn assemble(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
 
 /// `r` is the stage interface's refusal of `cause`, tied to colour attachment `color` where one is
 /// named.
@@ -47,7 +37,7 @@ fn assert_cause<T>(what: &str, r: Result<T, Error>, cause: StageIoCause, color: 
 /// the output's own lanes compile.
 #[test]
 fn a_rotated_factor_past_the_output_is_rotated_factor_lane() {
-    let bc = fixture("stage_io");
+    let bc = engine_fixture("stage_io");
     let p = profile("lavapipe").expect("profile");
     let inputs = |first: u8| {
         let mut inputs = LoweringInputs::new();
@@ -85,7 +75,7 @@ fn a_bool_attribute_is_interface_type() {
          !2 = !{!\"air.position\", !\"air.arg_type_name\", !\"float4\", !\"air.arg_name\", !\"position\"}\n\
          !3 = !{!4}\n\
          !4 = !{i32 0, !\"air.vertex_input\", !\"air.location_index\", i32 0, i32 1, !\"air.arg_type_name\", !\"bool\", !\"air.arg_name\", !\"a\"}\n";
-    let bc = assemble(text);
+    let bc = llvm_assemble_text(text);
     let p = profile("lavapipe").expect("profile");
     assert_cause(
         "vs",
@@ -113,7 +103,7 @@ fn a_kernel_builtin_read_in_a_vertex_function_is_foreign_builtin() {
          !1 = !{!2}\n\
          !2 = !{!\"air.position\", !\"air.arg_type_name\", !\"float4\", !\"air.arg_name\", !\"position\"}\n\
          !3 = !{}\n";
-    let bc = assemble(text);
+    let bc = llvm_assemble_text(text);
     let p = profile("lavapipe").expect("profile");
     assert_cause(
         "vs",
@@ -141,7 +131,10 @@ fn a_centroid_position_is_builtin_interpolation() {
              !4 = !{{i32 0, !\"air.position\", !\"air.{sampling}\", !\"air.no_perspective\", !\"air.arg_type_name\", !\"float4\", !\"air.arg_name\", !\"position\"}}\n"
         )
     };
-    let (center, centroid) = (assemble(&text("center")), assemble(&text("centroid")));
+    let (center, centroid) = (
+        llvm_assemble_text(&text("center")),
+        llvm_assemble_text(&text("centroid")),
+    );
     let p = profile("lavapipe").expect("profile");
     compile(&center, "fs", &p).expect("the center's position");
     assert_cause(

@@ -10,8 +10,6 @@
 //!
 //! The `surface!` table below is hand-maintained. Two checks pin it:
 //!
-//! - At compile time, every public entry is named at its path, and every public type is
-//!   `Send + Sync`.
 //! - At run time, the module roots are read from source: the set of public items, hidden items,
 //!   and public submodules must equal the table, and every public struct and enum must have the
 //!   construction class the table states. A new or removed public item, or a type that gains or
@@ -160,6 +158,7 @@ macro_rules! surface {
     (@check [$($p:ident)::+]; $kind:tt $n:ident; $($rest:tt)*) => {
         {
             #[allow(unused_imports)]
+            use $($p)::+::$n as _;
         }
         surface!(@check [$($p)::+]; $($rest)*);
     };
@@ -727,9 +726,7 @@ const UNORM8: [Option<metal2vulkan::pipeline::ChannelWrite>; 4] =
 /// Owned fixture `stem` as bitcode. Assembling is test infrastructure; everything after it uses the
 /// public surface.
 fn fixture(stem: &str) -> Vec<u8> {
-    let ll = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/fixtures/public/engine")
-        .join(format!("{stem}.ll"));
+    let ll = metal2vulkan_devtools::engine_dir().join(format!("{stem}.ll"));
     let text =
         std::fs::read_to_string(&ll).unwrap_or_else(|e| panic!("read {}: {e}", ll.display()));
     common::llvm_as(&text)
@@ -742,9 +739,7 @@ fn device(stem: &str) -> Device {
 
 /// Committed profile `stem`'s description through `Device::from_queries` ([`device`]).
 fn device_under(stem: &str) -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
+    let path = metal2vulkan_devtools::profiles_dir().join(format!("{stem}.json"));
     let text = std::fs::read_to_string(&path).expect("profile");
     let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
     Device::from_queries(desc).expect("device")
@@ -1152,7 +1147,9 @@ fn one_entry_of_a_bare_module_translates_through_the_public_api() {
 // ---- The source scan ----
 
 fn src_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
+    metal2vulkan_devtools::workspace_dir()
+        .join("crates/metal2vulkan")
+        .join("src")
 }
 
 /// The AIR front end's crate, whose modules the product re-exports from: a module path that starts
@@ -1164,7 +1161,8 @@ const FRONT_END: &str = "metal2vulkan_air";
 fn module_file(path: &[String]) -> (PathBuf, PathBuf) {
     let (mut dir, path) = match path.split_first() {
         Some((first, rest)) if first == FRONT_END => (
-            Path::new(env!("CARGO_MANIFEST_DIR"))
+            metal2vulkan_devtools::workspace_dir()
+                .join("crates/metal2vulkan")
                 .join("../metal2vulkan-air")
                 .join("src"),
             rest,

@@ -203,15 +203,14 @@ fn the_counters_name_each_copied_kind_once_up_to_their_bound() {
 mod on_device {
     use super::moved;
     use crate::counters::{OverCause, OverCopyKind};
-    use crate::tests::command::on_device::{each_device, finished};
-    use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
+    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::import::on_device::HostImport;
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, BufferLayout, CommandQueue, Device, IndexClass, MemoryClass, PixelFormat, Texture,
         TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
-    use std::sync::atomic::Ordering;
 
     const WIDTH: u32 = 16;
     const ROW: u64 = WIDTH as u64 * 4;
@@ -274,9 +273,7 @@ mod on_device {
         ))
         .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}: {what}");
+        ran(&format!("{name}: {what}"), &command_buffer);
         let after = counters.metrics();
         let (copies, copy_bytes) = match cause {
             Some(_) => (1, bytes),
@@ -445,20 +442,12 @@ mod on_device {
             found.push(("render reach", cause));
 
             // Over host memory's import, where the device imports it.
-            if let Some((_, alignment)) = device.core().imports.host.as_ref() {
-                let height = 4;
-                let len = (u64::from(height) * pitch).next_multiple_of(*alignment);
-                let (pointer, mapping) = host_memory(len, *alignment);
-                let (release, released) = releasing();
-                // SAFETY: the memory is the test's, allocated until it frees it after the
-                // import's release.
-                let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
-                    .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
-                let imported = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
+            let height = 4;
+            if let Some(host) = HostImport::sized(name, &device, u64::from(height) * pitch) {
                 let usage = TextureUsage::SHADER_READ;
                 let counters = device.counters();
                 let before = counters.metrics();
-                let texture = over(name, &imported, (height, usage), first + 3, (0, pitch));
+                let texture = over(name, &host.buffer, (height, usage), first + 3, (0, pitch));
                 let after = counters.metrics();
                 // In place, its make runs its move home's save and write-back, so that the read
                 // counts none.
@@ -485,9 +474,8 @@ mod on_device {
                     assert_eq!(cause, None, "{name}: host memory, in place");
                 }
                 found.push(("host memory", cause));
-                drop((texture, imported, import));
-                wait_until(&device, "the release", || released.load(Ordering::SeqCst));
-                free(mapping);
+                drop(texture);
+                host.end(&device);
             }
             println!("over causes: {name}: {found:?}");
         });

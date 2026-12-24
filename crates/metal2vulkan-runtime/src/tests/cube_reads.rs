@@ -19,13 +19,13 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
-    use crate::tests::draw::on_device::Buffers;
+    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::draw::on_device::{put, Buffers};
     use crate::tests::labels::Label;
     use crate::{
         CommandQueue, ComputePipelineDescriptor, Device, DispatchType, FunctionDescriptor,
-        IndexClass, Library, PixelFormat, Region, StageSource, StorageMode, Texture,
-        TextureDescriptor, TextureType, TextureUsage,
+        IndexClass, Library, PixelFormat, StageSource, StorageMode, Texture, TextureDescriptor,
+        TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::llvm_assemble_text;
 
@@ -375,20 +375,7 @@ declare { float, i8 } @air.read_depth_cube_array.f32(ptr addrspace(1), ptr addrs
                 let bytes: Vec<u8> = (0..w)
                     .flat_map(|y| (0..w).flat_map(move |x| (texels.bytes)(slice, level, x, y)))
                     .collect();
-                let row = u64::from(w * texels.size);
-                let region = Region {
-                    origin: [0; 3],
-                    size: [w, w, 1],
-                };
-                (texture.replace_region(
-                    region,
-                    level,
-                    slice,
-                    crate::HostBytes::from(&bytes[..]),
-                    row,
-                    row * u64::from(w),
-                ))
-                .unwrap_or_else(|error| panic!("{name}: slice {slice}, level {level}: {error}"));
+                put(&texture, level, slice, &bytes);
             }
         }
         texture
@@ -427,9 +414,7 @@ declare { float, i8 } @air.read_depth_cube_array.f32(ptr addrspace(1), ptr addrs
         (encoder.dispatch_threadgroups([groups, 1, 1], [GROUP, 1, 1]))
             .unwrap_or_else(|error| panic!("{name}: {entry}: {error}"));
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}: {entry}");
+        ran(&format!("{name}: {entry}"), &command_buffer);
         let contents = out.contents().expect("a Shared buffer");
         // SAFETY: the dispatch that wrote the buffer completed, and its writes reach the host.
         let bytes = unsafe { std::slice::from_raw_parts(contents.as_ptr(), 16 * at.len() + 16) };

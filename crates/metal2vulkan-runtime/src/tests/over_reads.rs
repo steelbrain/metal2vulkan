@@ -15,11 +15,14 @@
 mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{descriptor, examples, floats, run, state, Buffers, BLUE};
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::{
+        bytes_of, descriptor, examples, floats, state, Buffers, BLUE,
+    };
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        Buffer, Error, IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType,
+        Error, IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType,
         RenderPassDescriptor, StorageMode, StoreAction, TextureDescriptor, TextureType,
         TextureUsage,
     };
@@ -34,13 +37,6 @@ mod on_device {
     const SENTINEL: u8 = 0xC3;
     /// Every texel at the pass's end: blue read through the texture, plus green.
     const READ_PLUS_GREEN: [u8; 4] = [0, 255, 255, 255];
-
-    /// The buffer's bytes.
-    fn held(buffer: &Buffer) -> Vec<u8> {
-        let contents = buffer.contents().expect("Shared");
-        // SAFETY: the buffer's bytes, which no command writes while the test reads them.
-        unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
-    }
 
     /// For a shader-read render target over a Shared buffer, of a width whose rows are a whole
     /// number of the device's linear alignment answer (8 texels at least), `HEIGHT` rows at that
@@ -111,7 +107,7 @@ mod on_device {
                 // The upload that moves the new target to its home layout, in a submission apart.
                 let upload = queue.command_buffer().expect("a command buffer");
                 (upload.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
-                run(name, &upload);
+                ran(name, &upload);
                 let counters = device.counters();
                 settled(&device);
                 let before = counters.metrics();
@@ -139,7 +135,7 @@ mod on_device {
                 draw(encoder.set_render_pipeline_state(&reading));
                 draw(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let after = counters.metrics();
                 let loop_reads = after.attachment_loop_reads - before.attachment_loop_reads;
                 let copies = after.attachment_read_copies - before.attachment_read_copies;
@@ -172,7 +168,7 @@ mod on_device {
                     let (texels, _) = want[at..at + width as usize * 4].as_chunks_mut::<4>();
                     texels.fill(READ_PLUS_GREEN);
                 }
-                let bytes = held(&buffer);
+                let bytes = bytes_of(&buffer);
                 let wrong = (bytes.iter().zip(&want)).filter(|(a, b)| a != b).count();
                 assert!(
                     wrong == 0,

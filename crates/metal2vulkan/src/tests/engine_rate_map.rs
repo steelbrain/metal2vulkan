@@ -21,11 +21,10 @@
 
 use crate::air::canon::rate_map_data as format;
 use crate::bind::{RasterizationRateMap, RateMapAxis, RateMapDescriptor, RateMapLayerDescriptor};
-use crate::device::DeviceProfile;
-use crate::lower::select::Plan;
-use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text, typed_module};
+use crate::pipeline::testing::{
+    compile, link_and_validate, llvm_assemble_text, profile, push_bytes, typed_module,
+};
 use crate::pipeline::PrecisionNote;
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 
@@ -75,15 +74,6 @@ attributes #2 = { nounwind willreturn memory(argmem: read) }
 !23 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
 
-fn assemble(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
-/// Committed profile `stem`, as `Device::from_queries` derives it.
-fn profile_with(stem: &str) -> DeviceProfile {
-    crate::pipeline::testing::profile(stem).expect("committed profile")
-}
-
 /// A shader's map of `c` over parameter data `words` in layer `layer`, to physical coordinates
 /// if `to_physical`, as the translated decoder computes it on a device that keeps `float`
 /// denormals: `rate_map_data`'s shader decoder (the granule of `c` plus half a pixel, separate
@@ -132,18 +122,6 @@ fn bound(index: u32, data: &[u8]) -> Buffer {
         address: None,
         bytes,
     }
-}
-
-/// Push bytes of zeros: every slot's bind residual and the dispatch region's origin are 0.
-fn push_bytes(plan: &Plan) -> Vec<u8> {
-    for f in &plan.push.fields {
-        assert!(
-            matches!(f.loc, PushLoc::Push { .. }),
-            "{:?} in the argument table",
-            f.field
-        );
-    }
-    vec![0u8; 128]
 }
 
 fn floats(c: &[[f32; 2]]) -> Vec<u8> {
@@ -234,11 +212,11 @@ fn maps() -> Vec<(&'static str, RasterizationRateMap)> {
 /// some of them denormal, answers otherwise at some points.
 #[test]
 fn the_decoder_answers_as_the_map() {
-    let bc = assemble(KERNEL);
+    let bc = llvm_assemble_text(KERNEL);
     let (mut metals, mut apart) = (0, 0);
     for stem in PROFILES {
         let what = stem;
-        let p = profile_with(stem);
+        let p = profile(stem).expect("profile");
         let a = compile(&bc, "rate_map", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
         assert!(
             a.precision.contains(&PrecisionNote::DeviceDenormals),
@@ -321,7 +299,7 @@ fn the_decoder_answers_as_the_map() {
 /// without a fault: the in-shader check contains every read past the buffer.
 #[test]
 fn stray_words_decode_without_a_fault() {
-    let bc = assemble(KERNEL);
+    let bc = llvm_assemble_text(KERNEL);
     let mut seed = 0x9e37_79b9u32;
     let garbage: Vec<u8> = (0..64)
         .flat_map(|_| {
@@ -331,7 +309,7 @@ fn stray_words_decode_without_a_fault() {
         .collect();
     for stem in PROFILES {
         let what = stem;
-        let p = profile_with(stem);
+        let p = profile(stem).expect("profile");
         let (plan, m) = typed_module(&bc, "rate_map", &p).expect("module");
         let pts = points([64, 64]);
         for words in [vec![0u8; 16], garbage.clone()] {
@@ -396,10 +374,10 @@ attributes #1 = { nounwind willreturn memory(argmem: read) }
 !22 = !{i32 2, i32 8, i32 0}
 !23 = !{!"Metal", i32 4, i32 0, i32 0}
 "#;
-    let bc = assemble(text);
+    let bc = llvm_assemble_text(text);
     for stem in PROFILES {
         let what = stem;
-        let p = profile_with(stem);
+        let p = profile(stem).expect("profile");
         let a = compile(&bc, "unwarp", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
         link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
     }

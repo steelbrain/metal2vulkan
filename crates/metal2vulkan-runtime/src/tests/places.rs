@@ -94,7 +94,9 @@ fn ranges_under_load_never_overlap_and_end_whole() {
 mod on_device {
     use crate::counters::Site;
     use crate::memory::{GateAt, IDLE_AGE_NANOS, IDLE_EVENTS};
-    use crate::tests::command::on_device::{idle_clock_held, pass_events, stocked, PATIENCE};
+    use crate::tests::command::on_device::{
+        idle_clock_held, pass_events, stocked, within, PATIENCE,
+    };
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::texture::TextureObject;
     use crate::{
@@ -104,14 +106,6 @@ mod on_device {
     use std::sync::mpsc;
     use std::thread;
     use std::time::{Duration, Instant};
-
-    fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(120);
-        while !done() {
-            assert!(Instant::now() < deadline, "timed out waiting for {what}");
-            thread::sleep(Duration::from_millis(1));
-        }
-    }
 
     #[test]
     fn every_device_places_textures_in_blocks() {
@@ -155,7 +149,7 @@ mod on_device {
                 "{name}: the first block held {in_first} textures of 1 MiB"
             );
             // Each block an allocation whole, after which the block-maker thread made the next.
-            wait_until("the pool's next two allocations", || {
+            within("the pool's next two allocations", || {
                 counters.metrics().blocks_made == made + 2
             });
             assert_eq!(counters.gauges().blocks, base + 2, "{name}: two blocks");
@@ -163,7 +157,7 @@ mod on_device {
             // Released: both blocks back to the pool, free ranges of their allocations at once,
             // kept idle while the idle clock is held.
             drop(textures);
-            wait_until("the textures freed", || {
+            within("the textures freed", || {
                 counters.gauges().textures == 0 && core.places.blocks() == 0
             });
 
@@ -177,7 +171,7 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: round {round}: {error}"));
                 drop(texture);
             }
-            wait_until("the small textures freed", || {
+            within("the small textures freed", || {
                 counters.gauges().textures == 0 && core.places.blocks() == 0
             });
             assert_eq!(
@@ -188,13 +182,13 @@ mod on_device {
             // Passed over, the idle allocations past the class's reserve go.
             clock.advance(IDLE_AGE_NANOS);
             pass_events(&device, IDLE_EVENTS);
-            wait_until("the released blocks' allocations freed", || {
+            within("the released blocks' allocations freed", || {
                 counters.gauges().blocks == base
             });
             drop(clock);
 
             drop(device);
-            wait_until("the teardown", || counters.gauges() == Gauges::default());
+            within("the teardown", || counters.gauges() == Gauges::default());
             println!(
                 "places: {name}: {in_first} textures of 1 MiB in the first block; metrics {:?}",
                 counters.metrics()
@@ -230,7 +224,7 @@ mod on_device {
                     "{name}: a small {class:?} block of {} bytes",
                     small.len
                 );
-                wait_until("the class's next unit", || {
+                within("the class's next unit", || {
                     counters.metrics().blocks_made == made + 1 && core.pool.stocked(class)
                 });
                 let long = (device.take_block(class, 16 * MIB + 1))
@@ -263,7 +257,7 @@ mod on_device {
                 "{name}: a texture of 32 MiB in a texture block"
             );
             drop(texture);
-            wait_until("the texture freed", || counters.gauges().textures == 0);
+            within("the texture freed", || counters.gauges().textures == 0);
         }
     }
 
@@ -384,7 +378,7 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: a release: {error}"));
 
             drop((first, second));
-            wait_until("the textures freed", || counters.gauges().textures == 0);
+            within("the textures freed", || counters.gauges().textures == 0);
             let gauges = counters.gauges();
             assert_eq!(
                 (texture_blocks(&gauges), units(&gauges)),
@@ -395,7 +389,7 @@ mod on_device {
                 (device.release_block(block))
                     .unwrap_or_else(|error| panic!("{name}: a release: {error}"));
             }
-            wait_until("the takes given back", || {
+            within("the takes given back", || {
                 takes(&counters.gauges()) == [0; 4]
             });
             assert_eq!(
@@ -404,7 +398,7 @@ mod on_device {
                 "{name}: no unit holds a block"
             );
             drop(device);
-            wait_until("the teardown", || counters.gauges() == Gauges::default());
+            within("the teardown", || counters.gauges() == Gauges::default());
         }
     }
 
@@ -449,7 +443,7 @@ mod on_device {
                     break;
                 }
                 drop(long);
-                wait_until("the shape's texture freed", || {
+                within("the shape's texture freed", || {
                     counters.gauges().textures == 0
                 });
             }
@@ -460,7 +454,7 @@ mod on_device {
             // The shapes' long blocks freed once passed over.
             clock.advance(IDLE_AGE_NANOS);
             pass_events(&device, IDLE_EVENTS);
-            wait_until("the shapes' blocks freed", || {
+            within("the shapes' blocks freed", || {
                 let gauges = counters.gauges();
                 gauges.private_idle_bytes == gauges.private_reserve_bytes
             });
@@ -486,7 +480,7 @@ mod on_device {
                 "{name}: the long block, and the small texture's block of the block length"
             );
             // The small texture took the reserve: its next unit, so the allocations settle.
-            wait_until("the next unit", || core.pool.stocked(MemoryClass::Private));
+            within("the next unit", || core.pool.stocked(MemoryClass::Private));
             let allocated = counters.gauges().private_allocation_bytes;
             let frees = core.pool.frees().len();
             drop(long);
@@ -494,7 +488,7 @@ mod on_device {
             // release has given the emptied block back to the pool (`crate::reaper::free`), so the
             // count is waited for: past it the block is back, its idle time started, and every
             // gauge read below has moved for the long texture.
-            wait_until("the long texture freed", || counters.gauges().textures == 1);
+            within("the long texture freed", || counters.gauges().textures == 1);
             assert_eq!(
                 counters.gauges().texture_block_held_bytes,
                 unit,
@@ -502,11 +496,11 @@ mod on_device {
             );
             clock.advance(IDLE_AGE_NANOS);
             pass_events(&device, IDLE_EVENTS);
-            wait_until("the long block's allocation freed", || {
+            within("the long block's allocation freed", || {
                 counters.gauges().private_allocation_bytes == allocated - held
             });
             // The free lowers the gauge before it pushes its record, so the record is waited for too.
-            wait_until("the long block's free recorded", || {
+            within("the long block's free recorded", || {
                 core.pool.frees().len() > frees
             });
             let freed = core.pool.frees();
@@ -526,12 +520,12 @@ mod on_device {
                 "{name}: the small texture still live in its block"
             );
             drop(small);
-            wait_until("the small texture freed", || {
+            within("the small texture freed", || {
                 counters.gauges().textures == 0
             });
             drop(clock);
             drop(device);
-            wait_until("the teardown", || counters.gauges() == Gauges::default());
+            within("the teardown", || counters.gauges() == Gauges::default());
         }
     }
 
@@ -735,7 +729,7 @@ mod on_device {
                 "{name}: nothing placed"
             );
             drop(device);
-            wait_until("the teardown", || counters.gauges() == Gauges::default());
+            within("the teardown", || counters.gauges() == Gauges::default());
         }
     }
 }

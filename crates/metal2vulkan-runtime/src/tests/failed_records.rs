@@ -13,8 +13,6 @@
 //!   begin: nothing is recorded in it before the copies); the move of a heap texture from
 //!   undefined that a command buffer withdrawn from a submission that failed twice for memory
 //!   made in place.
-//! - A site's begin failing once while the block-maker thread is late past any wait for it: the
-//!   submit thread frees the idle allocation itself before it records again.
 //! - Each of those calls failing twice: the device is lost, and its loss names the call.
 //! - Two recordings are not made again, so one failed call loses the device, naming the call (the
 //!   runtime's known gaps): an upload's end, whose commands earlier calls recorded; and the move a
@@ -27,14 +25,15 @@
 
 use crate::tests::allocation_retries::{beside_a_late_maker, holds, idle};
 use crate::tests::command::on_device::{each_device, fill, finished, stocked, Arena, PATIENCE};
+use crate::tests::draw::on_device::put;
 use crate::tests::labels::Label;
 use crate::tests::skips::skipped;
+use crate::tests::surface::on_device::exports;
 use crate::texture::TextureObject;
 use crate::{
     Block, Buffer, BufferLayout, CommandBuffer, CommandBufferError, CommandQueue, Device, Error,
-    ExportHandle, HeapRange, HostBytes, IndexClass, MemoryClass, Metrics, PixelFormat, PlaneSpec,
-    Region, StorageMode, SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace,
-    TextureType, TextureUsage,
+    ExportHandle, HeapRange, IndexClass, MemoryClass, Metrics, PixelFormat, PlaneSpec, StorageMode,
+    SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
 };
 use ash::vk;
 use std::sync::atomic::AtomicU32;
@@ -174,11 +173,7 @@ fn owe_nothing(name: &str, device: &Device) {
 
 /// The first handle the device exports. None where it exports none, said visibly.
 pub(crate) fn exported(name: &str, device: &Device) -> Option<ExportHandle> {
-    let core = device.core();
-    let offered = |handle: ExportHandle| {
-        core.exports.offers(handle) && (!handle.foreign() || core.exports.foreign)
-    };
-    let handle = ExportHandle::ALL.into_iter().find(|&h| offered(h));
+    let handle = (ExportHandle::ALL.into_iter()).find(|&handle| exports(device, handle));
     if handle.is_none() {
         skipped(name, "exports no handle, so makes no hand-over");
     }
@@ -670,13 +665,8 @@ fn an_upload_whose_end_failed_once_loses_the_device() {
         let d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
         let texture =
             (device.new_texture(&d, Some(FIRST))).unwrap_or_else(|error| panic!("{name}: {error}"));
-        let whole = Region {
-            origin: [0; 3],
-            size: [4, 4, 1],
-        };
         let written = [0x5a_u8; 64];
-        (texture.replace_region(whole, 0, 0, HostBytes::from(&written[..]), 16, 0))
-            .unwrap_or_else(|error| panic!("{name}: a host write: {error}"));
+        put(&texture, 0, 0, &written);
         assert!(device.core().work.pending().0 > 0, "{name}: an upload owed");
         let command_buffer = queue.command_buffer().expect("a command buffer");
         fill(&command_buffer, &target, 7);

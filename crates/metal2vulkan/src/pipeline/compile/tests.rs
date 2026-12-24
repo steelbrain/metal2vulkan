@@ -2,10 +2,8 @@
 //! pipelines from `Function` and `Compiled` stage sources, the work a `Compiled` stage does not do,
 //! panics surfacing as `Internal`, and concurrent compiles of one function.
 //!
-//! `llvm-as` assembles the owned fixtures; a missing tool skips a test visibly. SPIR-V is checked
-//! with L3 (`spirv-val` under the profile, requirements ⊆ profile) when `spirv-val` is present.
-
-use std::path::Path;
+//! SPIR-V is checked with L3 (`spirv-val` under the profile, requirements ⊆ profile) when
+//! `spirv-val` is present.
 
 use crate::air::container::sha256;
 use crate::air::error::{AbiError, ContainerError, InputErrorKind};
@@ -20,8 +18,10 @@ use crate::pipeline::descriptor::{
     VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
 };
 use crate::pipeline::lower_inputs::{LoweringInputs, VertexFetchProjection};
-use crate::pipeline::testing::{engine_dir, llvm_assemble, AssembleError};
-use crate::spirv::testing::{check_words_l3, L3Failure};
+use crate::pipeline::testing::{
+    device, engine_dir, engine_fixture, llvm_assemble, llvm_assemble_text,
+};
+use crate::spirv::testing::check_words_valid;
 use crate::vk;
 use metal2vulkan_devtools::metallib::{metallib, wrap, MtlbFunction};
 
@@ -49,39 +49,16 @@ pub(crate) mod inject {
     }
 }
 
-/// Owned fixture `stem` as opaque bitcode, or `None` (skipped visibly) without `llvm-as`.
-fn fixture(stem: &str) -> Option<Vec<u8>> {
-    match llvm_assemble(&engine_dir().join(format!("{stem}.ll"))) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}.ll: {why}"),
-    }
-}
-
-/// Committed profile `stem` as a device.
-fn device(stem: &str) -> Device {
-    Device::from_queries(description(stem)).expect("device")
-}
-
 /// Committed profile `stem` as the Khronos reader describes it.
 fn description(stem: &str) -> DeviceDescription {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
+    let path = metal2vulkan_devtools::profiles_dir().join(format!("{stem}.json"));
     let text = std::fs::read_to_string(&path).expect("profile");
     DeviceDescription::from_khronos_json(&text, None).expect("description")
 }
 
-/// L3 of one stage's final words; a missing `spirv-val` skips visibly.
+/// L3 of one stage's final words.
 fn l3(words: &[u32], requirements: &crate::device::requirements::Requirements, dev: &Device) {
-    match check_words_l3(words, requirements, dev.profile()) {
-        Ok(()) => {}
-        Err(L3Failure::Tooling(why)) => eprintln!("SKIPPED spirv-val: {why}"),
-        Err(e) => panic!("L3: {e}"),
-    }
+    check_words_valid(words, requirements, dev.profile()).unwrap_or_else(|e| panic!("L3: {e}"));
 }
 
 fn kernel(f: crate::library::Function) -> ComputePipelineDescriptor {
@@ -109,9 +86,7 @@ fn public_types_are_send_and_sync() {
 /// constants; lookup by name and index is typed.
 #[test]
 fn from_air_enumerates_every_entry() {
-    let Some(bc) = fixture("stage_io") else {
-        return;
-    };
+    let bc = engine_fixture("stage_io");
     let lib = Library::from_air(&bc).expect("library");
     assert_eq!(lib, Library::parse(&bc).expect("parse"));
     assert_eq!(lib.content_hash(), &sha256(&bc));
@@ -143,9 +118,7 @@ fn from_air_enumerates_every_entry() {
         ))
     ));
 
-    let Some(gated) = fixture("stage_io_gated") else {
-        return;
-    };
+    let gated = engine_fixture("stage_io_gated");
     let lib = Library::from_air(&gated).expect("library");
     let gated_fn = lib.function("stage_io_vertex_gated").expect("gated");
     let info = gated_fn.info();
@@ -160,9 +133,7 @@ fn from_air_enumerates_every_entry() {
 /// `HASH` is the air hash, `from_air` refuses a metallib, and `from_metallib` refuses bare AIR.
 #[test]
 fn a_metallib_parses_from_its_tags_alone() {
-    let Some(bc) = fixture("store_const") else {
-        return;
-    };
+    let bc = engine_fixture("store_const");
     let wrapped = wrap(&bc);
     // The second function's bitcode is not bitcode: parsing never decodes it.
     let garbage = wrap(&[0x42, 0x43, 0xC0, 0xDE, 1, 2, 3, 4]);
@@ -218,9 +189,7 @@ fn a_metallib_parses_from_its_tags_alone() {
 /// the declared constants, so a wrong `MTLDataType` refuses the function.
 #[test]
 fn a_metallib_function_compiles_after_its_container_check() {
-    let Some(bc) = fixture("store_const") else {
-        return;
-    };
+    let bc = engine_fixture("store_const");
     let dev = device("runtime-floor");
     let bytes = metallib(&[MtlbFunction {
         name: "store_const",
@@ -258,9 +227,7 @@ fn a_metallib_function_compiles_after_its_container_check() {
         "{err:?}"
     );
 
-    let Some(gated) = fixture("stage_io_gated") else {
-        return;
-    };
+    let gated = engine_fixture("stage_io_gated");
     for (ty, ok) in [(0x35u8, true), (3u8, false)] {
         let bytes = metallib(&[MtlbFunction {
             name: "stage_io_vertex_gated",
@@ -282,9 +249,7 @@ fn a_metallib_function_compiles_after_its_container_check() {
 /// no-decode key, and its Metal info answers the compute queries.
 #[test]
 fn a_compute_pipeline_compiles_from_a_function() {
-    let Some(bc) = fixture("store_const") else {
-        return;
-    };
+    let bc = engine_fixture("store_const");
     let lib = Library::from_air(&bc).expect("library");
     let f = lib.function("store_const").expect("function");
     for stem in ["moltenvk-m3", "runtime-floor"] {
@@ -328,9 +293,7 @@ fn a_compute_pipeline_compiles_from_a_function() {
 /// so the artifact a consumer stored loads under the key it asked for.
 #[test]
 fn a_function_compile_key_is_its_compile_s_in_every_stage() {
-    let (Some(mesh), Some(kernel)) = (fixture("mesh_order"), fixture("store_const")) else {
-        return;
-    };
+    let (mesh, kernel) = (engine_fixture("mesh_order"), engine_fixture("store_const"));
     let mut open_cl = LoweringInputs::new();
     open_cl.open_cl_mode = true;
     for (stem, bc, entry) in [
@@ -358,9 +321,7 @@ fn a_function_compile_key_is_its_compile_s_in_every_stage() {
 /// lowering), and the result equals the `Function` path's.
 #[test]
 fn a_compiled_stage_links_without_decoding() {
-    let Some(bc) = fixture("store_const") else {
-        return;
-    };
+    let bc = engine_fixture("store_const");
     let dev = device("moltenvk-m3");
     let f = Library::from_air(&bc)
         .expect("library")
@@ -409,9 +370,7 @@ fn a_compiled_stage_links_without_decoding() {
 /// refused.
 #[test]
 fn values_for_undeclared_constants_are_ignored() {
-    let Some(bc) = fixture("stage_io_gated") else {
-        return;
-    };
+    let bc = engine_fixture("stage_io_gated");
     let f = Library::from_air(&bc)
         .expect("library")
         .function("stage_io_vertex_gated")
@@ -453,9 +412,7 @@ fn values_for_undeclared_constants_are_ignored() {
 /// the conformance cases `function-constant-setters-index-then-name` and `-name-then-index`.
 #[test]
 fn a_constant_s_value_by_index_wins_over_its_value_by_name() {
-    let Some(bc) = fixture("stage_io_gated") else {
-        return;
-    };
+    let bc = engine_fixture("stage_io_gated");
     let f = Library::from_air(&bc)
         .expect("library")
         .function("stage_io_vertex_gated")
@@ -482,9 +439,7 @@ fn a_constant_s_value_by_index_wins_over_its_value_by_name() {
 /// last 4 say nothing; any other length is refused.
 #[test]
 fn a_three_lane_constant_takes_the_room_of_four() {
-    let Some(bc) = fixture("function_constant_setters") else {
-        return;
-    };
+    let bc = engine_fixture("function_constant_setters");
     let f = Library::from_air(&bc)
         .expect("library")
         .function("function_constant_setters")
@@ -518,9 +473,10 @@ fn a_three_lane_constant_takes_the_room_of_four() {
 #[test]
 fn a_stage_s_key_covers_what_specializes_it() {
     use super::StageAsk;
-    let (Some(gated), Some(other)) = (fixture("stage_io_gated"), fixture("simd_divergent")) else {
-        return;
-    };
+    let (gated, other) = (
+        engine_fixture("stage_io_gated"),
+        engine_fixture("simd_divergent"),
+    );
     let stage = |air: &[u8], name: &str| {
         let library = Library::from_air(air).expect("library");
         FunctionDescriptor::new(library.function(name).expect("function"))
@@ -558,9 +514,7 @@ fn a_stage_s_key_covers_what_specializes_it() {
 /// empty vertex-fetch projection is the canonical "none".
 #[test]
 fn function_keys_cover_their_inputs() {
-    let Some(bc) = fixture("stage_io_gated") else {
-        return;
-    };
+    let bc = engine_fixture("stage_io_gated");
     let f = Library::from_air(&bc)
         .expect("library")
         .function("stage_io_vertex_gated")
@@ -608,9 +562,7 @@ fn function_keys_cover_their_inputs() {
     let mut cl = LoweringInputs::new();
     cl.open_cl_mode = true;
     assert_eq!(with_true, a.function_compile_key(&fd, &cl));
-    let Some(bc) = fixture("store_const") else {
-        return;
-    };
+    let bc = engine_fixture("store_const");
     let kernel = FunctionDescriptor::new(
         Library::from_air(&bc)
             .expect("library")
@@ -741,9 +693,7 @@ fn function_keys_cover_their_inputs() {
 /// A panic in the lowering path is `Internal(Panic)`, never an unwind into the caller.
 #[test]
 fn a_lowering_panic_surfaces_as_internal() {
-    let Some(bc) = fixture("store_const") else {
-        return;
-    };
+    let bc = engine_fixture("store_const");
     let dev = device("moltenvk-m3");
     let f = Library::from_air(&bc)
         .expect("library")
@@ -771,9 +721,7 @@ fn a_lowering_panic_surfaces_as_internal() {
 /// artifact.
 #[test]
 fn concurrent_compiles_of_one_function_agree() {
-    let Some(bc) = fixture("store_const") else {
-        return;
-    };
+    let bc = engine_fixture("store_const");
     let dev = device("runtime-floor");
     let f = Library::from_air(&bc)
         .expect("library")
@@ -809,9 +757,7 @@ fn a_lowering_reads_the_ordered_entry_its_object_holds() {
         analyze_one, kernel_observes_partition, with_request_shared, InputsFrom, Shared, StageAsk,
         StageEntries,
     };
-    let Some(bc) = fixture("store_const") else {
-        return;
-    };
+    let bc = engine_fixture("store_const");
     let fd = FunctionDescriptor::new(
         Library::from_air(&bc)
             .expect("library")
@@ -861,9 +807,7 @@ fn a_lowering_reads_the_ordered_entry_its_object_holds() {
 fn a_kernels_lowerings_read_one_memory_analysis() {
     use super::{analyze_one, with_request_shared, InputsFrom, Shared, StageAsk, StageEntries};
     use crate::memory::plan::ANALYSES;
-    let Some(bc) = fixture("store_const") else {
-        return;
-    };
+    let bc = engine_fixture("store_const");
     let lib = Library::from_air(&bc).expect("library");
     let fd = FunctionDescriptor::new(lib.function("store_const").expect("function"));
     let dev = device("runtime-floor");
@@ -900,9 +844,7 @@ fn a_kernels_lowerings_read_one_memory_analysis() {
 #[test]
 fn a_compile_records_its_modules_requirements_once_after_its_passes() {
     use crate::spirv::requirements::DERIVED;
-    let Some(bc) = examples() else {
-        return;
-    };
+    let bc = examples();
     let lib = Library::from_air(&bc).expect("library");
     let fragment = FunctionDescriptor::new(lib.function("sampled_fragment").expect("fragment"));
     let dev = device("lavapipe");
@@ -916,17 +858,10 @@ fn a_compile_records_its_modules_requirements_once_after_its_passes() {
     assert_eq!(DERIVED.get() - before, 3);
 }
 
-/// The bitcode of the owned `runtime_examples` fixture; `None` where `llvm-as` is missing.
-fn examples() -> Option<Vec<u8>> {
+/// The bitcode of the owned `runtime_examples` fixture.
+fn examples() -> Vec<u8> {
     let path = metal2vulkan_devtools::fixtures_dir().join("examples/runtime_examples.ll");
-    match llvm_assemble(&path) {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected runtime_examples: {why}"),
-    }
+    llvm_assemble(&path)
 }
 
 /// A creation finds the varyings its vertex function writes alike at every vertex of a primitive
@@ -936,9 +871,7 @@ fn examples() -> Option<Vec<u8>> {
 fn a_creation_finds_its_vertex_functions_uniform_varyings_once() {
     use crate::lower::simd::uniform::PRIMITIVES;
     use crate::pipeline::compile::StageEntries;
-    let Some(bc) = examples() else {
-        return;
-    };
+    let bc = examples();
     let lib = Library::from_air(&bc).expect("library");
     let vertex = FunctionDescriptor::new(lib.function("colored_vertex").expect("vertex"));
     let fragment = FunctionDescriptor::new(lib.function("sampled_fragment").expect("fragment"));
@@ -960,10 +893,9 @@ fn a_creation_finds_its_vertex_functions_uniform_varyings_once() {
 
 /// The stage words of the owned `runtime_examples` fixture's `colored_vertex` and
 /// `sampled_fragment` (a `half` sample: a texel format class constant) to an RGBA8 and a BGRA8
-/// target on two profiles, each compiled on a fresh device, labelled by profile, format and
-/// stage; `None` where `llvm-as` is missing.
-fn determinism_stage_words() -> Option<Vec<(String, Vec<u32>)>> {
-    let lib = Library::from_air(&examples()?).expect("library");
+/// target on two profiles, each compiled on a fresh device, labelled by profile, format and stage.
+fn determinism_stage_words() -> Vec<(String, Vec<u32>)> {
+    let lib = Library::from_air(&examples()).expect("library");
     let vertex = lib.function("colored_vertex").expect("vertex");
     let fragment = lib.function("sampled_fragment").expect("fragment");
     let mut out = Vec::new();
@@ -989,7 +921,7 @@ fn determinism_stage_words() -> Option<Vec<(String, Vec<u32>)>> {
             }
         }
     }
-    Some(out)
+    out
 }
 
 /// Each of [`determinism_stage_words`]' labels with the SHA-256 of its words, in hex.
@@ -1009,9 +941,7 @@ fn determinism_hashes(words: &[(String, Vec<u32>)]) -> Vec<String> {
 /// to the same MSL text, which Metal's own shader cache finds.
 #[test]
 fn a_render_pipeline_s_stage_words_are_the_same_in_every_compile() {
-    let Some(first) = determinism_stage_words() else {
-        return;
-    };
+    let first = determinism_stage_words();
     let others: Vec<_> = std::thread::scope(|s| {
         let handles: Vec<_> = (0..3).map(|_| s.spawn(determinism_stage_words)).collect();
         handles
@@ -1020,7 +950,7 @@ fn a_render_pipeline_s_stage_words_are_the_same_in_every_compile() {
             .collect()
     });
     for other in others {
-        assert!(other == Some(first.clone()), "the stage words differ");
+        assert!(other == first, "the stage words differ");
     }
 }
 
@@ -1028,10 +958,9 @@ fn a_render_pipeline_s_stage_words_are_the_same_in_every_compile() {
 #[test]
 #[ignore = "run in a child process by a_render_pipeline_s_stage_words_are_the_same_in_other_processes"]
 fn print_the_determinism_hashes() {
-    if let Some(words) = determinism_stage_words() {
-        for line in determinism_hashes(&words) {
-            println!("WORDS {line}");
-        }
+    let words = determinism_stage_words();
+    for line in determinism_hashes(&words) {
+        println!("WORDS {line}");
     }
 }
 
@@ -1042,9 +971,7 @@ fn print_the_determinism_hashes() {
 /// converts the same MSL.
 #[test]
 fn a_render_pipeline_s_stage_words_are_the_same_in_other_processes() {
-    let Some(words) = determinism_stage_words() else {
-        return;
-    };
+    let words = determinism_stage_words();
     let mine = determinism_hashes(&words);
     let exe = std::env::current_exe().expect("the test binary");
     for run in 0..2 {
@@ -1075,9 +1002,7 @@ fn a_render_pipeline_s_stage_words_are_the_same_in_other_processes() {
 /// pipeline's vertex slot is a stage mismatch.
 #[test]
 fn a_stage_input_descriptor_and_a_mismatched_stage_are_checked() {
-    let Some(bc) = fixture("store_const") else {
-        return;
-    };
+    let bc = engine_fixture("store_const");
     let dev = device("moltenvk-m3");
     let f = Library::from_air(&bc)
         .expect("library")
@@ -1109,9 +1034,7 @@ fn a_stage_input_descriptor_and_a_mismatched_stage_are_checked() {
 /// and the descriptor's tessellation state is part of the pipeline key.
 #[test]
 fn a_render_pipeline_of_a_post_tessellation_function_is_tessellated() {
-    let Some(bc) = fixture("tessellation") else {
-        return;
-    };
+    let bc = engine_fixture("tessellation");
     let dev = device("moltenvk-m3");
     let lib = Library::from_air(&bc).expect("library");
     for entry in ["tess_quad_buffer", "tess_triangle_points"] {
@@ -1179,9 +1102,7 @@ fn vertex_descriptor(attributes: &[(u32, metal::VertexFormat)]) -> VertexDescrip
 /// gives the same pipeline without work.
 #[test]
 fn a_render_pipeline_compiles_from_functions() {
-    let Some(bc) = fixture("stage_io") else {
-        return;
-    };
+    let bc = engine_fixture("stage_io");
     let lib = Library::from_air(&bc).expect("library");
     let vertex = lib.function("stage_io_vertex_position").expect("vertex");
     for stem in ["moltenvk-m3", "runtime-floor"] {
@@ -1259,9 +1180,7 @@ fn a_render_pipeline_compiles_from_functions() {
 #[test]
 fn a_compile_from_a_creations_entries_is_the_plain_compile() {
     use crate::pipeline::compile::StageEntries;
-    let Some(bc) = fixture("stage_io") else {
-        return;
-    };
+    let bc = engine_fixture("stage_io");
     let lib = Library::from_air(&bc).expect("library");
     let vertex = FunctionDescriptor::new(lib.function("stage_io_vertex_position").expect("vertex"));
     let fragment = FunctionDescriptor::new(
@@ -1319,9 +1238,7 @@ fn a_compile_from_a_creations_entries_is_the_plain_compile() {
 #[test]
 fn one_entry_set_specializes_a_sweeps_stages_once() {
     use crate::pipeline::compile::StageEntries;
-    let Some(bc) = fixture("stage_io") else {
-        return;
-    };
+    let bc = engine_fixture("stage_io");
     let lib = Library::from_air(&bc).expect("library");
     let vertex = FunctionDescriptor::new(lib.function("stage_io_vertex_position").expect("vertex"));
     let fragment = FunctionDescriptor::new(
@@ -1389,9 +1306,7 @@ fn one_entry_set_specializes_a_sweeps_stages_once() {
 #[test]
 fn a_render_pipelines_stage_inputs_are_its_keys_without_a_plan_of_the_vertex_function() {
     use crate::pipeline::compile::StageEntries;
-    let Some(bc) = fixture("stage_io") else {
-        return;
-    };
+    let bc = engine_fixture("stage_io");
     let lib = Library::from_air(&bc).expect("library");
     let function = |name| FunctionDescriptor::new(lib.function(name).expect("the function"));
     let mut plain =
@@ -1469,9 +1384,7 @@ fn a_render_pipelines_stage_inputs_are_its_keys_without_a_plan_of_the_vertex_fun
 /// mutability, the rounding mode, each private field group, and the profile.
 #[test]
 fn a_queried_render_descriptor_key_covers_each_field_group() {
-    let Some(bc) = fixture("stage_io") else {
-        return;
-    };
+    let bc = engine_fixture("stage_io");
     let lib = Library::from_air(&bc).expect("library");
     let vertex = lib.function("stage_io_vertex_position").expect("vertex");
     let fragment = lib
@@ -1723,9 +1636,7 @@ fn a_render_pipeline_requires_extended_dynamic_state_exactly_when_it_makes_one_d
         D::STENCIL_WRITE_MASK,
         D::STENCIL_REFERENCE,
     ];
-    let Some(bc) = fixture("stage_io") else {
-        return;
-    };
+    let bc = engine_fixture("stage_io");
     let lib = Library::from_air(&bc).expect("library");
     let vertex = lib.function("stage_io_vertex_position").expect("vertex");
     let mut d = RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
@@ -1821,9 +1732,7 @@ fn a_vertex_pipeline_makes_its_input_assembly_dynamic_exactly_with_both_extended
     use crate::device::requirements::{VkExtension, VkFeature};
     use crate::error::Capability;
     use crate::vk::DynamicState as D;
-    let Some(bc) = fixture("stage_io") else {
-        return;
-    };
+    let bc = engine_fixture("stage_io");
     let lib = Library::from_air(&bc).expect("library");
     let vertex = lib.function("stage_io_vertex_position").expect("vertex");
     let mut d = RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
@@ -1916,9 +1825,7 @@ fn a_framebuffer_fetch_pipeline_is_ordered_between_draws_on_every_device() {
     use crate::pipeline::{PrecisionNote, RenderPipeline};
     const ORDERED: VkFeature = VkFeature::RasterizationOrderColorAttachmentAccess;
     const INTERLOCK: VkFeature = VkFeature::FragmentShaderPixelInterlock;
-    let (Some(io), Some(fetch)) = (fixture("stage_io"), fixture("fragment_fetch")) else {
-        return;
-    };
+    let (io, fetch) = (engine_fixture("stage_io"), engine_fixture("fragment_fetch"));
     let vertex = Library::from_air(&io)
         .expect("library")
         .function("stage_io_vertex_position")
@@ -1991,13 +1898,11 @@ fn an_identity_fetch_reads_its_attachments_pushed_texture_in_the_attachments_cla
     use crate::error::MetalAnswer;
     use crate::pipeline::sym::{PushField, SampledType, Stage};
     use crate::pipeline::{PrecisionNote, RenderPipeline};
-    let (Some(io), Some(fetch), Some(count)) = (
-        fixture("stage_io"),
-        fixture("fragment_fetch"),
-        fixture("exf_fetch_count"),
-    ) else {
-        return;
-    };
+    let (io, fetch, count) = (
+        engine_fixture("stage_io"),
+        engine_fixture("fragment_fetch"),
+        engine_fixture("exf_fetch_count"),
+    );
     let function = |bytes: &[u8], name: &str| {
         StageSource::Function(FunctionDescriptor::new(
             (Library::from_air(bytes).expect("library").function(name)).expect(name),
@@ -2094,9 +1999,7 @@ fn an_identity_fetch_reads_its_attachments_pushed_texture_in_the_attachments_cla
 fn an_identity_fetch_of_an_alpha_held_in_red_reads_through_the_view() {
     use crate::device::requirements::VkFeature;
     use crate::pipeline::sym::{PushField, SampledType, Stage};
-    let (Some(io), Some(fetch)) = (fixture("stage_io"), fixture("fragment_fetch")) else {
-        return;
-    };
+    let (io, fetch) = (engine_fixture("stage_io"), engine_fixture("fragment_fetch"));
     let function = |bytes: &[u8], name: &str| {
         StageSource::Function(FunctionDescriptor::new(
             (Library::from_air(bytes).expect("library").function(name)).expect(name),
@@ -2143,8 +2046,8 @@ fn an_identity_fetch_of_an_alpha_held_in_red_reads_through_the_view() {
 /// The SPIR-V `OpTypeImage`s of `words` as `(dim, arrayed, ms)` operand triples, and whether a
 /// variable is decorated `BuiltIn SampleId`.
 fn images_and_sample_id(words: &[u32]) -> (Vec<(u32, u32, u32)>, bool) {
-    const TYPE_IMAGE: u32 = 25;
-    const DECORATE: u32 = 71;
+    const TYPE_IMAGE: u32 = crate::spv::Op::TypeImage as u32;
+    const DECORATE: u32 = crate::spv::Op::Decorate as u32;
     const BUILT_IN: u32 = 11;
     const SAMPLE_ID: u32 = 18;
     let mut images = Vec::new();
@@ -2175,13 +2078,11 @@ fn a_multisampled_framebuffer_fetch_reads_each_samples_own_color() {
     use crate::error::Capability;
     use crate::pipeline::{PrecisionNote, RenderPipeline};
     const DIM_2D: u32 = 1;
-    let (Some(io), Some(blend), Some(ms)) = (
-        fixture("stage_io"),
-        fixture("exf_fetch_blend"),
-        fixture("msf_fetch_ms"),
-    ) else {
-        return;
-    };
+    let (io, blend, ms) = (
+        engine_fixture("stage_io"),
+        engine_fixture("exf_fetch_blend"),
+        engine_fixture("msf_fetch_ms"),
+    );
     let vertex = Library::from_air(&io)
         .expect("library")
         .function("stage_io_vertex_position")
@@ -2286,9 +2187,7 @@ fn a_render_pipeline_requires_the_blend_features_its_attachments_need() {
     use crate::error::{Capability, Unsupported};
     use crate::pipeline::RenderPipeline;
     const INDEPENDENT: VkFeature = VkFeature::IndependentBlend;
-    let (Some(io), Some(skip)) = (fixture("stage_io"), fixture("exf2_skip_one")) else {
-        return;
-    };
+    let (io, skip) = (engine_fixture("stage_io"), engine_fixture("exf2_skip_one"));
     let io = Library::from_air(&io).expect("library");
     let vertex = io.function("stage_io_vertex_position").expect("vertex");
     let fragment = Library::from_air(&skip)
@@ -2428,9 +2327,7 @@ fn a_render_pipeline_requires_the_blend_features_its_attachments_need() {
 /// invalid descriptor.
 #[test]
 fn a_vertex_key_projects_the_attributes_it_reads() {
-    let Some(bc) = fixture("stage_io") else {
-        return;
-    };
+    let bc = engine_fixture("stage_io");
     let dev = device("moltenvk-m3");
     let vertex = Library::from_air(&bc)
         .expect("library")
@@ -2559,29 +2456,6 @@ entry:
 !9 = !{i32 0, !"air.position", !"air.center", !"air.no_perspective", !"air.arg_type_name", !"float4", !"air.arg_name", !"position"}
 "#;
 
-/// `text` assembled by `llvm-as`, or `None` (skipped visibly) without it. The scratch directory
-/// is removed before returning.
-fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
-    let dir = std::env::temp_dir().join(format!(
-        "m2v-compile-tests-{}-{name}-{:?}",
-        std::process::id(),
-        std::thread::current().id()
-    ));
-    std::fs::create_dir_all(&dir).expect("scratch");
-    let ll = dir.join(format!("{name}.ll"));
-    std::fs::write(&ll, text).expect("write");
-    let r = llvm_assemble(&ll);
-    let _ = std::fs::remove_dir_all(&dir);
-    match r {
-        Ok(b) => Some(b),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {name}: {why}"),
-    }
-}
-
 /// A render pipeline whose vertex and fragment stages both carry constant data compiles, each
 /// stage's module holding its own blob, and the pipeline round-trips through its cache encoding.
 #[test]
@@ -2589,9 +2463,7 @@ fn each_stage_carries_its_own_constant_blob() {
     use crate::cache::PipelineArtifact;
     use crate::pipeline::artifact::RenderPipeline;
 
-    let Some(bc) = assemble_text("stage_blobs", STAGE_BLOBS) else {
-        return;
-    };
+    let bc = llvm_assemble_text(STAGE_BLOBS);
     let lib = Library::from_air(&bc).expect("library");
     let vertex = lib.function("blob_vertex").expect("vertex");
     let fragment = lib.function("blob_fragment").expect("fragment");
@@ -2625,12 +2497,10 @@ fn each_stage_carries_its_own_constant_blob() {
 #[test]
 fn linked_functions_decode_once_per_module_and_defer_their_errors() {
     use super::{linked_modules, LinkedSource, Shared};
-    let (Some(caller), Some(functions)) = (
-        fixture("linked_visible_caller"),
-        fixture("linked_visible_functions"),
-    ) else {
-        return;
-    };
+    let (caller, functions) = (
+        engine_fixture("linked_visible_caller"),
+        engine_fixture("linked_visible_functions"),
+    );
     let m = &mut Meter::new(&Budget::default());
     let abi = crate::air::decode(&caller, m).expect("decode").abi;
     let none = FunctionConstantValues::defaults();
@@ -2679,15 +2549,13 @@ fn linked_functions_decode_once_per_module_and_defer_their_errors() {
 /// The Khronos reader takes them from MoltenVK's capture (which withholds `samplerMipLodBias`);
 /// a device without the subset neither lists nor needs them. Where the subset withholds one, the
 /// requirements never name it (the blend under an empty mask is dropped, a per-bind stride left
-/// to the binder), so they stay within the profile, and a static stride's attribute past its
+/// to the consumer), so they stay within the profile, and a static stride's attribute past its
 /// stride is pulled. The pipelines compile under the identity domains, the
 /// runtime's, the only ones where an attribute is fetched in fixed function.
 #[test]
 fn a_render_pipeline_requires_the_portability_features_it_uses() {
     use crate::device::requirements::{VkExtension, VkFeature};
-    let Some(io) = fixture("stage_io") else {
-        return;
-    };
+    let io = engine_fixture("stage_io");
     let io = Library::from_air(&io).expect("library");
     let alpha = VkFeature::ConstantAlphaColorBlendFactors;
     let beyond = VkFeature::VertexAttributeAccessBeyondStride;
@@ -2759,7 +2627,7 @@ fn a_render_pipeline_requires_the_portability_features_it_uses() {
     assert!(!features.contains(&beyond) && !fixed(&vi));
 
     // A per-bind stride is the bind's: the pipeline relies on the feature where the device has
-    // it, and where the subset withholds it the binder pulls a stride below the attribute's end,
+    // it, and where the subset withholds it the consumer pulls a stride below the attribute's end,
     // so the requirements do not name it.
     let mut per_bind = d.clone();
     if let Some(vd) = per_bind.vertex_descriptor.as_mut() {
@@ -2779,9 +2647,7 @@ fn a_render_pipeline_requires_the_portability_features_it_uses() {
 #[test]
 fn a_render_pipeline_requires_its_framebuffer_sample_counts() {
     use crate::device::requirements::VkProperty;
-    let Some(io) = fixture("stage_io") else {
-        return;
-    };
+    let io = engine_fixture("stage_io");
     let io = Library::from_air(&io).expect("library");
     let vertex = io.function("stage_io_vertex_position").expect("vertex");
     let mut d =
@@ -2841,19 +2707,12 @@ fn a_render_pipeline_requires_its_framebuffer_sample_counts() {
 #[test]
 fn the_interface_states_the_textures_read_at_the_fragments_own_pixel() {
     use crate::device::requirements::VkFeature;
-    let Some(bc) = fixture("tob_renders") else {
-        return;
-    };
+    let bc = engine_fixture("tob_renders");
     let owned = |stem: &str| {
         let ll = format!("own_pixel_tail/{stem}.ll");
-        match llvm_assemble(&crate::pipeline::testing::fixtures_dir().join(ll)) {
-            Ok(b) => Some(b),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}.ll: {why}"),
-        }
+        Some(llvm_assemble(
+            &crate::pipeline::testing::fixtures_dir().join(ll),
+        ))
     };
     let (Some(tail), Some(short)) = (owned("own_pixel_tail"), owned("own_pixel_short")) else {
         return;
@@ -2920,16 +2779,12 @@ fn the_interface_states_whether_the_function_writes_memory() {
         ("stage_io", "stage_io_fragment_point", false),
         ("sampling", "sample_fragment", false),
     ] {
-        let Some(bc) = fixture(stem) else {
-            return;
-        };
+        let bc = engine_fixture(stem);
         let a = crate::pipeline::testing::compile(&bc, entry, &p)
             .unwrap_or_else(|e| panic!("{entry}: {e}"));
         assert_eq!(a.interface.writes_memory, writes, "{entry}");
     }
-    let Some(bc) = assemble_text("wide_read", WIDE_READ) else {
-        return;
-    };
+    let bc = llvm_assemble_text(WIDE_READ);
     let a = crate::pipeline::testing::compile(&bc, "wide_read_fragment", &p)
         .unwrap_or_else(|e| panic!("wide_read_fragment: {e}"));
     assert!(!a.interface.writes_memory);
@@ -2989,9 +2844,7 @@ fn a_compute_pipeline_states_whether_its_kernel_writes_memory() {
             true,
         ),
     ] {
-        let Some(bc) = assemble_text(name, &effects_kernel(name, body, extra)) else {
-            return;
-        };
+        let bc = llvm_assemble_text(&effects_kernel(name, body, extra));
         let a = crate::pipeline::testing::compile(&bc, name, &p)
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(a.interface.writes_memory, writes, "{name}");
@@ -3029,14 +2882,7 @@ fn the_interface_states_whether_the_function_takes_a_command_buffer() {
             false,
         ),
     ] {
-        let bc = match llvm_assemble(&dir.join(format!("{stem}.ll"))) {
-            Ok(b) => b,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {stem}.ll: {why}"),
-        };
+        let bc = llvm_assemble(&dir.join(format!("{stem}.ll")));
         let a = crate::pipeline::testing::compile(&bc, entry, &p)
             .unwrap_or_else(|e| panic!("{entry}: {e}"));
         assert_eq!(a.interface.reaches_command_buffers, reaches, "{entry}");
@@ -3070,9 +2916,7 @@ fn the_interface_states_whether_the_function_writes_textures() {
         ("handles", "argument_buffer_read", false),
         ("sampling", "sample_fragment", false),
     ] {
-        let Some(bc) = fixture(stem) else {
-            return;
-        };
+        let bc = engine_fixture(stem);
         let a = crate::pipeline::testing::compile(&bc, entry, &p)
             .unwrap_or_else(|e| panic!("{entry}: {e}"));
         assert_eq!(a.interface.writes_textures, writes, "{entry}");
@@ -3161,9 +3005,7 @@ fn the_interface_states_what_the_function_reaches_beyond_its_bound_slots() {
             (true, false, false, true),
         ),
     ] {
-        let Some(bc) = fixture(stem) else {
-            return;
-        };
+        let bc = engine_fixture(stem);
         let a = crate::pipeline::testing::compile(&bc, entry, &p)
             .unwrap_or_else(|e| panic!("{entry}: {e}"));
         let facts = (
@@ -3203,9 +3045,7 @@ fn the_interface_states_what_the_function_reaches_beyond_its_bound_slots() {
 #[test]
 fn an_operation_through_a_handle_from_memory_reaches_beyond_the_bound_slots() {
     let p = crate::pipeline::testing::profile("lavapipe").expect("profile");
-    let Some(bc) = fixture("unbound_handles") else {
-        return;
-    };
+    let bc = engine_fixture("unbound_handles");
     let none = FunctionConstantValues::defaults();
     for entry in [
         "uh_sampler",
@@ -3233,9 +3073,7 @@ fn an_operation_through_a_handle_from_memory_reaches_beyond_the_bound_slots() {
 #[test]
 fn a_sample_rate_point_coordinate_is_noted_under_multisampling() {
     use crate::pipeline::artifact::PrecisionNote;
-    let Some(bc) = fixture("stage_io") else {
-        return;
-    };
+    let bc = engine_fixture("stage_io");
     let lib = Library::from_air(&bc).expect("library");
     let mut d = RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
         lib.function("stage_io_vertex_position").expect("vertex"),
@@ -3331,9 +3169,7 @@ entry:
 /// runs (`PrecisionNote::DeviceFragmentRuns`) and compiles on moltenvk-m3 as on lavapipe.
 #[test]
 fn a_fragment_reading_through_a_loaded_pointer_writes_no_memory() {
-    let Some(bc) = assemble_text("wide_read", WIDE_READ) else {
-        return;
-    };
+    let bc = llvm_assemble_text(WIDE_READ);
     let lib = Library::from_air(&bc).expect("library");
     let mut d = RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
         lib.function("wide_read_vertex").expect("vertex"),
@@ -3366,9 +3202,7 @@ fn a_fragment_reading_through_a_loaded_pointer_writes_no_memory() {
 #[test]
 fn a_pipeline_for_indirect_command_buffers_pulls_its_stage_in() {
     use crate::pipeline::VertexStride;
-    let Some(bc) = fixture("icb_render_stride_template") else {
-        return;
-    };
+    let bc = engine_fixture("icb_render_stride_template");
     let vertex = Library::from_air(&bc)
         .expect("library")
         .function("icb_render_stride_template")
@@ -3416,9 +3250,7 @@ fn a_pipeline_for_indirect_command_buffers_pulls_its_stage_in() {
 fn a_vertex_function_lowered_to_pull_its_stage_in_links_so() {
     use crate::pipeline::compile::StageEntries;
     use crate::pipeline::VertexStride;
-    let Some(bc) = fixture("icb_render_stride_template") else {
-        return;
-    };
+    let bc = engine_fixture("icb_render_stride_template");
     let vertex = Library::from_air(&bc)
         .expect("library")
         .function("icb_render_stride_template")
@@ -3487,9 +3319,10 @@ fn a_fragment_reads_the_viewport_index_its_vertex_function_wrote() {
     use crate::error::RuntimeInput;
     use crate::pipeline::stage_io::{IoRole, StageBuiltin};
     use crate::pipeline::sym::{PushField, VaryingKey};
-    let (Some(bc), Some(other)) = (fixture("rt6_viewports"), fixture("rt6_render_state")) else {
-        return;
-    };
+    let (bc, other) = (
+        engine_fixture("rt6_viewports"),
+        engine_fixture("rt6_render_state"),
+    );
     let lib = Library::from_air(&bc).expect("library");
     let other = Library::from_air(&other).expect("library");
     let function = |lib: &Library, name: &str| {
@@ -3600,9 +3433,7 @@ fn a_filter_of_decoded_texels_passes_no_stage_bound() {
     use super::{compile_bounded, EntryRef, Request, StageBounds, SPIRV_WORDS};
     use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
     use crate::pipeline::PrecisionNote;
-    let Some(bc) = fixture("fpv_swizzled_reads") else {
-        return;
-    };
+    let bc = engine_fixture("fpv_swizzled_reads");
     let mut inputs = LoweringInputs::new();
     inputs.xr_srgb_slots.insert(SlotRef {
         stage: Stage::Kernel,

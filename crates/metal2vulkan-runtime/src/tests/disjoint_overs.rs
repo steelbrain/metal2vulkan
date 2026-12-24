@@ -16,9 +16,10 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::blit::on_device::settled;
+    use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device_and_without, each_device_with, Without};
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, run, state, Buffers, BLUE,
+        descriptor, examples, floats, library, state, Buffers, BLUE,
     };
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
@@ -260,7 +261,7 @@ mod on_device {
                 ok(encoder.set_fragment_texture(Some(source), 0));
                 let drawn = encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0);
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let shared = matches!(
                     drawn,
                     Err(Error::Unsupported(Gap::Draw {
@@ -437,7 +438,7 @@ mod on_device {
                         ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                     }
                     encoder.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                     settled(&device);
                     let after = device.counters().metrics();
                     Some([

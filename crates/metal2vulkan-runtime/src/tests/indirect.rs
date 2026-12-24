@@ -381,21 +381,20 @@ pub(crate) mod on_device {
     use crate::tests::allocation_retries::{holds, idle};
     use crate::tests::command::on_device::{
         each_device, each_device_and_without, each_device_with, finished, open_each_device,
-        pass_events, push_window_128, stocked, within, Options, Without,
+        pass_events, push_window_128, ran, stocked, within, Options, Without,
     };
     use crate::tests::compute::on_device::{step, WORDS};
-    use crate::tests::draw::on_device::{library, pass, read, run, state, target, Buffers};
+    use crate::tests::draw::on_device::{library, pass, read, stage, state, target, Buffers};
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::{
         Buffer, ColorAttachmentDescriptor, ComputePipelineDescriptor, ComputePipelineState,
-        CullMode, Device, DeviceOptions, DispatchType, DrawKind, Error, FunctionDescriptor, Gap,
-        HostBytes, IndexBuffer, IndexClass, IndexType, IndirectCommandBuffer,
-        IndirectCommandBufferDescriptor, IndirectCommandType, IndirectCommandsKind, Instance,
-        Library, MemoryClass, PatchIndexBuffers, PixelFormat, PrimitiveType, Refusal, Region,
-        RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineState, Resource,
-        ResourceUsage, StageSource, TextureDescriptor, TextureType, TextureUsage, TriangleFillMode,
-        VisibilityResultMode,
+        CullMode, Device, DeviceOptions, DispatchType, DrawKind, Error, Gap, HostBytes,
+        IndexBuffer, IndexClass, IndexType, IndirectCommandBuffer, IndirectCommandBufferDescriptor,
+        IndirectCommandType, IndirectCommandsKind, Instance, Library, MemoryClass,
+        PatchIndexBuffers, PixelFormat, PrimitiveType, Refusal, Region, RenderCommandEncoder,
+        RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, TextureDescriptor,
+        TextureType, TextureUsage, TriangleFillMode, VisibilityResultMode,
     };
     use ash::vk;
     use metal2vulkan::metal::{
@@ -507,12 +506,6 @@ pub(crate) mod on_device {
         });
     }
 
-    pub(crate) fn function(library: &Library, name: &str) -> StageSource {
-        StageSource::Function(FunctionDescriptor::new(
-            library.function(name).expect("the function"),
-        ))
-    }
-
     /// A state of `vertex` and `fragment` of `library` into an `RGBA32Uint` target, made for
     /// indirect command buffers.
     pub(crate) fn flagged(
@@ -521,8 +514,8 @@ pub(crate) mod on_device {
         library: &Library,
         (vertex, fragment): (&str, &str),
     ) -> RenderPipelineState {
-        let mut d = RenderPipelineDescriptor::new(function(library, vertex));
-        d.fragment = Some(function(library, fragment));
+        let mut d = RenderPipelineDescriptor::new(stage(library, vertex));
+        d.fragment = Some(stage(library, fragment));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
         d.support_indirect_command_buffers = true;
         let made = state(name, device, &d);
@@ -536,7 +529,7 @@ pub(crate) mod on_device {
         library: &Library,
         entry: &str,
     ) -> ComputePipelineState {
-        let d = ComputePipelineDescriptor::new(function(library, entry));
+        let d = ComputePipelineDescriptor::new(stage(library, entry));
         ok(
             name,
             device.new_compute_pipeline_state(&d, |samplers| Ok(vec![0; samplers.len()])),
@@ -657,7 +650,7 @@ pub(crate) mod on_device {
             e.dispatch_threads([threads, 1, 1], [threads.min(64), 1, 1]),
         );
         e.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
     }
 
     /// Command `i` drawn direct, its positions those of `xy` at `xy_offset` from base vertex
@@ -714,7 +707,7 @@ pub(crate) mod on_device {
             command_buffer.orders_memory() || executed() == before,
             "{name}: an execution, which writes its preprocess buffer"
         );
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         read(&color, 16)
     }
 
@@ -992,8 +985,8 @@ pub(crate) mod on_device {
             let Some(commands) = commands(name, &device, &d, N) else {
                 return;
             };
-            let mut p = RenderPipelineDescriptor::new(function(&inherited, "icb_inherited_vertex"));
-            p.fragment = Some(function(&inherited, "icb_inherited_fragment"));
+            let mut p = RenderPipelineDescriptor::new(stage(&inherited, "icb_inherited_vertex"));
+            p.fragment = Some(stage(&inherited, "icb_inherited_fragment"));
             p.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
             p.support_indirect_command_buffers = true;
             let mut positions = VertexDescriptor::new();
@@ -1169,7 +1162,7 @@ pub(crate) mod on_device {
                 "a fourth vertex buffer",
             );
             drop((command, commands));
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(
                 read(&color, 16),
                 direct_of(&[0, 1, 2, 3]),
@@ -1198,7 +1191,7 @@ pub(crate) mod on_device {
             let queue = device.new_command_queue(4).expect("a queue");
             let none = || queue.command_buffer().expect("a command buffer");
             // What making the buffer and the scene uploads goes first.
-            run(name, &none());
+            ran(name, &none());
             let color = target(
                 &device,
                 PixelFormat::RGBA32Uint,
@@ -1314,14 +1307,14 @@ pub(crate) mod on_device {
                     other => panic!("{name}: {what}: the commit: {other:?}"),
                 }
                 assert_eq!(left.load(Ordering::Relaxed), 0, "{name}: {what}");
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
             };
             let fail = |device: &Device| {
                 (device.core().stands.fail_record_begins).store(1, Ordering::Relaxed);
             };
 
             // What the buffers' making uploads goes first, so the commit begins an upload.
-            run(name, &none());
+            ran(name, &none());
             for i in 0..N {
                 encode_on_cpu(name, &commands, &s, i, true);
             }
@@ -1336,7 +1329,7 @@ pub(crate) mod on_device {
 
             // Commands 0 and 1 bound, encoded and taken by the commit; meanwhile 0's draw alone is
             // set again, 1 is reset, and 2 is bound and encoded.
-            run(name, &none());
+            ran(name, &none());
             ok(name, commands.reset(0..N));
             encode_on_cpu(name, &commands, &s, 0, true);
             encode_on_cpu(name, &commands, &s, 1, true);
@@ -1360,7 +1353,7 @@ pub(crate) mod on_device {
 
             // Every command encoded and taken; meanwhile another buffer is made in their place, its
             // reset submitted.
-            run(name, &none());
+            ran(name, &none());
             for i in 0..N {
                 encode_on_cpu(name, &commands, &s, i, true);
             }
@@ -1591,7 +1584,7 @@ pub(crate) mod on_device {
             );
             ok(name, e.dispatch_threads([N, 1, 1], [N, 1, 1]));
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let direct_of = |range: std::ops::Range<u32>| {
                 drawn(name, &device, &state, |e| {
                     for i in range {
@@ -1661,7 +1654,7 @@ pub(crate) mod on_device {
         );
         ok(name, e.dispatch_threads([threads, 1, 1], [threads, 1, 1]));
         e.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
     }
 
     /// The pixel corners of command `i`'s quad in the order scene: rows `2 * i` to `2 * i + 3`,
@@ -1959,7 +1952,7 @@ pub(crate) mod on_device {
                     }))
                     .expect("a count");
                     e.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                     counted / u64::from(CALLS)
                 };
                 let one = IndirectCommandType::DRAW_INDEXED;
@@ -1975,8 +1968,8 @@ pub(crate) mod on_device {
                 }
                 let other = {
                     let mut d =
-                        RenderPipelineDescriptor::new(function(&indexed, "icb_indexed_vertex"));
-                    d.fragment = Some(function(&indexed, "icb_indexed_fragment"));
+                        RenderPipelineDescriptor::new(stage(&indexed, "icb_indexed_vertex"));
+                    d.fragment = Some(stage(&indexed, "icb_indexed_fragment"));
                     d.color_attachments[0] =
                         Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
                     d.support_indirect_command_buffers = true;
@@ -2082,7 +2075,7 @@ pub(crate) mod on_device {
                 }))
                 .expect("a count");
                 e.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let deadline = Instant::now() + Duration::from_secs(5);
                 while device.counters().gauges().preprocess_used_bytes > 0 {
                     assert!(Instant::now() < deadline, "{name}: regions back");
@@ -2234,9 +2227,9 @@ pub(crate) mod on_device {
     /// buffer 2, stepped per patch control point at 8 bytes, under the `UInt16` control-point
     /// index type.
     fn indexed_patch_state(name: &str, device: &Device, library: &Library) -> RenderPipelineState {
-        let vertex = function(library, "icb_merged_ipatch_vertex");
+        let vertex = stage(library, "icb_merged_ipatch_vertex");
         let mut d = RenderPipelineDescriptor::new(vertex);
-        d.fragment = Some(function(library, "icb_merged_ipatch_fragment"));
+        d.fragment = Some(stage(library, "icb_merged_ipatch_fragment"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
         d.support_indirect_command_buffers = true;
         let mut v = VertexDescriptor::new();
@@ -2341,7 +2334,7 @@ pub(crate) mod on_device {
             );
             ok(name, e.dispatch_threads([N, 1, 1], [N, 1, 1]));
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let direct_of = |range: std::ops::Range<u32>| {
                 drawn(name, &device, &state, |e| {
                     for i in range {
@@ -2440,7 +2433,7 @@ pub(crate) mod on_device {
                 e.execute_commands_in_buffer_with_range(&commands, &range, 0),
             );
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let submitted = submitted(device.core().device.handle());
             let drawn = marks(name, &read(&color, 16));
             let order = submitted.last().expect("the command buffer's commands");
@@ -2665,7 +2658,7 @@ pub(crate) mod on_device {
             );
             assert_eq!(copies() - before, 1, "{name}: the texture's copy back");
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(
                 marks(name, &read(&color, 16)),
                 want(&[0, 1, 2, 3]),
@@ -2790,7 +2783,7 @@ pub(crate) mod on_device {
                 object.upgrade().is_some(),
                 "{name}: the command buffer keeps the range its count kernel reads"
             );
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(marks(name, &read(&color, 16)), want(&[]), "{name}");
             println!("{name}: an execution refused at its draw keeps the buffer of its range");
         });
@@ -2993,7 +2986,7 @@ pub(crate) mod on_device {
             );
             direct(name, &mut e, at, 1, 4);
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let splits = counters.metrics().visibility_queries_split - before;
             assert_eq!(splits, 1, "{name}: the query split");
             let contents = visibility.contents().expect("a Shared buffer");
@@ -3121,7 +3114,7 @@ pub(crate) mod on_device {
                 c.dispatch_threads([width, height, 1], [width, height, 1]),
             );
             c.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(
                 marks(name, &read(&color, 16)),
                 want(&[0, 1, 2, 3]),
@@ -3203,7 +3196,7 @@ pub(crate) mod on_device {
             }
             blit.end_encoding();
             let behind = executed();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let [before, behind] = [before, behind].map(|color| marks(name, &read(&color, 16)));
             assert_eq!(before, want(&[0, 1, 2, 3]), "{name}: before the resets");
             assert_eq!(behind, want(&[0, 2]), "{name}: behind the resets");
@@ -3287,7 +3280,7 @@ pub(crate) mod on_device {
                 other => panic!("{name}: a copy between buffers of two layouts: {other:?}"),
             }
             blit.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             for (range, drawing) in [(1..N, vec![0, 1, 2]), (0..1, vec![2]), (1..2, vec![0])] {
                 let copied = drawn(name, &device, &state, |e| {
                     ok(name, e.execute_commands_in_buffer(&into, range.clone()))
@@ -3313,7 +3306,7 @@ pub(crate) mod on_device {
                 blit.copy_indirect_command_buffer(&into, 1..3, &into, 2),
             );
             blit.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             for (at, i) in [(1, 0), (2, 0), (3, 1)] {
                 let copied = drawn(name, &device, &state, |e| {
                     ok(name, e.execute_commands_in_buffer(&into, at..at + 1))
@@ -3364,10 +3357,8 @@ pub(crate) mod on_device {
                 let used = [(&from, ResourceUsage::READ), (&into, ResourceUsage::WRITE)];
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 if by_vertex {
-                    let mut d = RenderPipelineDescriptor::new(function(
-                        &copier,
-                        "icb_copies_render_vertex",
-                    ));
+                    let mut d =
+                        RenderPipelineDescriptor::new(stage(&copier, "icb_copies_render_vertex"));
                     d.rasterization_enabled = false;
                     d.color_attachments[0] =
                         Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
@@ -3413,7 +3404,7 @@ pub(crate) mod on_device {
                     ok(name, e.dispatch_threads([count, 1, 1], [count, 1, 1]));
                     e.end_encoding();
                 }
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 for (at, i) in [2, 3, 1, 0].into_iter().enumerate() {
                     let at = at as u32;
                     let copied = drawn(name, &device, &state, |e| {
@@ -3472,7 +3463,7 @@ pub(crate) mod on_device {
             }
             ok(name, e.dispatch_threads([1, 1, 1], [1, 1, 1]));
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(bytes(&read, 8), words(&[1, 1000]), "{name}: the sizes");
             println!("{name}: a kernel read the sizes of two command buffers");
         });
@@ -3510,7 +3501,7 @@ pub(crate) mod on_device {
             let mut blit = ok(name, command_buffer.blit_command_encoder());
             ok(name, blit.fill_buffer(&sentinel, 0..16, 0x5A));
             blit.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(
                 bytes(&sentinel, 16),
                 [0x5A; 16],
@@ -3598,7 +3589,7 @@ pub(crate) mod on_device {
                     blit.reset_commands_in_buffer(&commands, empties.clone()),
                 );
                 blit.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
             }
             let texels = drawn(name, &device, &state, |e| {
                 ok(
@@ -3837,7 +3828,7 @@ pub(crate) mod on_device {
         let fetched = library(&engine_dir().join("icb_render_stride_template.ll"));
         let descriptor = |stride| {
             let mut d =
-                RenderPipelineDescriptor::new(function(&fetched, "icb_render_stride_template"));
+                RenderPipelineDescriptor::new(stage(&fetched, "icb_render_stride_template"));
             d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
             d.rasterization_enabled = false;
             d.support_indirect_command_buffers = true;
@@ -3899,7 +3890,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_fetches_a_command_s_attributes_at_its_own_stride() {
         let fetched = library(&engine_dir().join("icb_render_stride_template.ll"));
-        let mut d = RenderPipelineDescriptor::new(function(&fetched, "icb_render_stride_template"));
+        let mut d = RenderPipelineDescriptor::new(stage(&fetched, "icb_render_stride_template"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
         d.rasterization_enabled = false;
         d.support_indirect_command_buffers = true;
@@ -4001,7 +3992,7 @@ pub(crate) mod on_device {
             ok(name, e.set_buffer(Some(&encoder), 0, 0));
             ok(name, e.dispatch_threads([N, 1, 1], [N, 1, 1]));
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let mut want = entries.clone();
             for t in 0..N as usize {
                 want[2 * t] = entries[2 * t + 1] + 7;
@@ -4049,7 +4040,7 @@ pub(crate) mod on_device {
                 .collect();
             let tail_bytes: Vec<u8> = addresses.iter().flat_map(|a| a.to_le_bytes()).collect();
             let encoder = buffers.of(&device, &encoder_tail(&commands, [2, 0], &tail_bytes));
-            let mut d = RenderPipelineDescriptor::new(function(&tail, "tail_bind"));
+            let mut d = RenderPipelineDescriptor::new(stage(&tail, "tail_bind"));
             d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
             d.rasterization_enabled = false;
             let producer = state(name, &device, &d);
@@ -4088,7 +4079,7 @@ pub(crate) mod on_device {
             e.set_cull_mode(CullMode::None);
             ok(name, e.execute_commands_in_buffer(&commands, 0..N));
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let executed = read(&color, 16);
             let direct = drawn(name, &device, &drawing, |e| {
                 for i in 0..N {
@@ -4147,7 +4138,7 @@ pub(crate) mod on_device {
             encode(name, &device, &kernel, &commands, (&s, &s.xy, 0), N);
             let nil = vec![0u8; 16 * N as usize];
             let encoder = buffers.of(&device, &encoder_tail(&commands, [2, 0], &nil));
-            let mut d = RenderPipelineDescriptor::new(function(&tail, "tail_bind"));
+            let mut d = RenderPipelineDescriptor::new(stage(&tail, "tail_bind"));
             d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
             d.rasterization_enabled = false;
             let producer = state(name, &device, &d);
@@ -4186,7 +4177,7 @@ pub(crate) mod on_device {
             e.set_cull_mode(CullMode::None);
             ok(name, e.execute_commands_in_buffer(&commands, 0..N));
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let executed = read(&color, 16);
             let direct = drawn(name, &device, &drawing, |e| {
                 for i in 0..N {

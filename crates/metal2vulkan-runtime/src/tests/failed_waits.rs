@@ -12,7 +12,7 @@
 use crate::tests::command::on_device::{
     each_device, fill, finished, within, Arena, Busy, PATIENCE,
 };
-use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
+use crate::tests::import::on_device::HostImport;
 use crate::tests::labels::Label;
 use crate::tests::skips::skipped;
 use crate::texture::TextureObject;
@@ -20,7 +20,7 @@ use crate::{
     CommandBuffer, CommandBufferStatus, CommandQueue, Device, IndexClass, Metrics, OverCause,
     PixelFormat, TextureDescriptor, TextureType, TextureUsage,
 };
-use std::sync::atomic::Ordering::{Relaxed, SeqCst};
+use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
@@ -134,22 +134,14 @@ fn a_failed_device_idle_wait_is_made_again() {
 #[test]
 fn a_failed_restore_wait_is_made_again() {
     each_device(Label::FailedRestoreWait, |name, _, device| {
-        let Some(alignment) = (device.core().imports.host.as_ref()).map(|(_, at)| *at) else {
-            skipped(name, "imports no host memory");
-            return;
-        };
         let (width, height) = (16, 4);
         let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let pitch = (u64::from(width) * 4).next_multiple_of(answer);
-        let len = (pitch * u64::from(height)).next_multiple_of(alignment);
-        let (pointer, mapping) = host_memory(len, alignment);
-        let (release, released) = releasing();
-        // SAFETY: the memory is the test's, allocated until it frees it after the import's
-        // release.
-        let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
-            .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
-        let buffer = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
+        let Some(host) = HostImport::sized(name, &device, pitch * u64::from(height)) else {
+            return;
+        };
+        let (buffer, pointer, len) = (&host.buffer, host.pointer, host.len);
         let first = IndexClass::Texture.range().start;
         (device.grant_indices(IndexClass::Texture, first, 2)).expect("a grant");
         let mut d =
@@ -159,9 +151,7 @@ fn a_failed_restore_wait_is_made_again() {
             Ok(texture) => drop(texture),
             Err(error) => {
                 skipped(name, format_args!("no texture in place ({error})"));
-                drop((buffer, import));
-                wait_until(&device, "the release", || released.load(SeqCst));
-                free(mapping);
+                host.end(&device);
                 return;
             }
         }
@@ -208,10 +198,9 @@ fn a_failed_restore_wait_is_made_again() {
             let byte = unsafe { pointer.add(at).read_volatile() };
             assert_eq!(byte, (at * 7) as u8, "{name}: byte {at} after the restore");
         }
-        drop((texture, busy, buffer, import));
-        wait_until(&device, "the release", || released.load(SeqCst));
+        drop((texture, busy));
+        host.end(&device);
         drop(device);
-        free(mapping);
         println!(
             "failed restore wait: {name}: the make waited through its failed first call for the \
              gate, then returned the texture in place, the host's bytes kept"

@@ -29,10 +29,11 @@
 use crate::memory::GateAt;
 use crate::reaper::Free;
 use crate::tests::allocation_retries::{holds, idle, Nudge};
-use crate::tests::argument_tier::on_device::{library, read_texture_through, read_through, state};
+use crate::tests::argument_tier::on_device::{read_texture_through, read_through, state};
 use crate::tests::command::on_device::{
-    each_device, finished, shared_event, stocked, within, Busy, PATIENCE,
+    each_device, finished, ran, shared_event, stocked, within, Busy, PATIENCE,
 };
+use crate::tests::draw::on_device::fixture;
 use crate::tests::labels::Label;
 use crate::texture::TextureObject;
 use crate::{
@@ -134,7 +135,7 @@ fn kept_until_retired(
 /// is still in the pool at the next ask's answer, and is freed once that command buffer retired.
 #[test]
 fn every_device_keeps_an_allocation_whose_two_blocks_came_back_at_once_under_reaching_work() {
-    let library = library("ab_pointers");
+    let library = fixture("ab_pointers");
     each_device(Label::FreeWindowGiveBacks, |name, _, device| {
         let read = state(name, &device, &library, "ab_address");
         let pool = &device.core().pool;
@@ -204,7 +205,7 @@ fn every_device_keeps_an_allocation_whose_two_blocks_came_back_at_once_under_rea
 /// handed on, and the command buffer completes once the event is set.
 #[test]
 fn every_device_keeps_an_image_whose_views_mark_crossed_a_commit_under_reaching_work() {
-    let library = library("ab_tier2");
+    let library = fixture("ab_tier2");
     each_device(Label::FreeWindowMark, |name, _, device| {
         let read = state(name, &device, &library, "ab_read");
         let pool = &device.core().pool;
@@ -266,7 +267,7 @@ fn every_device_returns_a_late_image_before_a_later_commit_finishes() {
     use crate::{SamplerDescriptor, StorageMode};
     use std::sync::Arc;
 
-    let library = library("ab_pointers");
+    let library = fixture("ab_pointers");
     each_device(Label::FreeWindowLateImage, |name, _, device| {
         let read = state(name, &device, &library, "ab_address");
         let pool = &device.core().pool;
@@ -289,9 +290,7 @@ fn every_device_returns_a_late_image_before_a_later_commit_finishes() {
         let image = texture.held_image();
         let queue = device.new_command_queue(1).expect("a queue");
         let carry = queue.command_buffer().expect("a command buffer");
-        carry.commit().expect("a commit");
-        finished(name, &carry);
-        assert_eq!(carry.error(), None, "{name}: the texture's creation");
+        ran(&format!("{name}: the texture's creation"), &carry);
         drop(carry);
         drop(texture);
         // Its index is back, and the image's own release waits for its last holder, the test.
@@ -333,7 +332,7 @@ fn every_device_returns_a_late_image_before_a_later_commit_finishes() {
 /// before the view's image views reach the pool. They must still go through the queue.
 #[test]
 fn every_device_releases_views_after_the_index_taken_from_the_queue() {
-    let library = library("ab_tier2");
+    let library = fixture("ab_tier2");
     each_device(Label::FreeWindowViews, |name, _, device| {
         let read = state(name, &device, &library, "ab_read");
         let pool = &device.core().pool;
@@ -394,7 +393,7 @@ fn every_device_releases_views_after_the_index_taken_from_the_queue() {
 /// (`GateAt::Window`), a free that can take long in the driver: no release still waits there.
 #[test]
 fn every_device_hands_on_every_ready_release_before_it_frees_idle_memory() {
-    let library = library("ab_pointers");
+    let library = fixture("ab_pointers");
     each_device(Label::FreeWindowReady, |name, _, device| {
         let read = state(name, &device, &library, "ab_address");
         let pool = &device.core().pool;
@@ -412,9 +411,7 @@ fn every_device_hands_on_every_ready_release_before_it_frees_idle_memory() {
         let queue = device.new_command_queue(1).expect("a queue");
         // Carries and retires what the textures' making left in flight.
         let carry = queue.command_buffer().expect("a command buffer");
-        carry.commit().expect("a commit");
-        finished(name, &carry);
-        assert_eq!(carry.error(), None, "{name}: the textures' making");
+        ran(&format!("{name}: the textures' making"), &carry);
         drop(carry);
         let class = MemoryClass::Private;
         let block = (device.take_block(class, class.block_len()))
@@ -545,7 +542,7 @@ fn kept_past_an_early_end(
     ends: impl Fn(&Device, &CommandQueue),
     ended: impl Fn(&CommandBufferError) -> bool,
 ) {
-    let library = library("ab_pointers");
+    let library = fixture("ab_pointers");
     each_device(label, |name, _, device| {
         let read = state(name, &device, &library, "ab_address");
         let core = device.core();

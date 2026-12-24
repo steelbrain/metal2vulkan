@@ -322,7 +322,7 @@ fn multisampled_descriptor(
 
 /// Every committed profile as a device under the default policy, by stem.
 fn devices() -> Vec<(String, Device)> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../metal2vulkan-validation/profiles");
+    let dir = metal2vulkan_devtools::profiles_dir();
     let mut out = Vec::new();
     for entry in std::fs::read_dir(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
         let path = entry.expect("profile directory entry").path();
@@ -694,7 +694,9 @@ impl Table {
 }
 
 fn table_path() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(TABLE)
+    metal2vulkan_devtools::workspace_dir()
+        .join("crates/metal2vulkan")
+        .join(TABLE)
 }
 
 /// The committed table; `None` before the first bless.

@@ -12,24 +12,21 @@
 //! null or empty table); an entry holding a function of another type yields zero Metal's undefined
 //! call. No GPU is used.
 
-use std::path::Path;
-
 use crate::bind::FunctionTableWords;
 use crate::budget::{Budget, SPIRV_WORDS};
-use crate::device::{Device, DeviceDescription};
 use crate::error::Error;
 use crate::library::{FunctionConstantValues, Library};
 use crate::lower::select::LowerInputs;
 use crate::pipeline::compile::{compile_bitcode_linked, EntryRef, LinkedSource};
-use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    engine_dir, link_and_validate, llvm_assemble, meter, profile, typed_module_linked,
+    device, engine_fixture, interp_buffer, le_words, link_and_validate, meter, profile,
+    typed_module_linked,
 };
 use crate::pipeline::{
     BufferKind, ComputePipelineDescriptor, FunctionDescriptor, FunctionHandle, LinkedFunction,
     LinkedFunctions, SlotInterface, StageSource,
 };
-use crate::spirv::interp::{run, Buffer, Config, Resources};
+use crate::spirv::interp::{run, Config, Resources};
 use crate::spirv::testing::committed_profiles;
 
 const CALLER: &str = "visible_table_caller";
@@ -39,22 +36,8 @@ const FUNCTIONS: &str = "visible_table_functions";
 /// The table's type's functions, then one of another type, in the order the tests link them.
 const LINKED: [&str; 4] = ["table_add", "table_mul", "table_sub", "table_half"];
 
-/// The fixture `stem` assembled.
-fn fixture(stem: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
-}
-
 fn fixtures() -> (Vec<u8>, Vec<u8>) {
-    (fixture(CALLER), fixture(FUNCTIONS))
-}
-
-fn device(stem: &str) -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc).expect("device")
+    (engine_fixture(CALLER), engine_fixture(FUNCTIONS))
 }
 
 /// The four functions of the functions module, in `functions` in [`LINKED`] order.
@@ -88,32 +71,15 @@ fn word(n: u32) -> u32 {
     n + 2
 }
 
-fn words(b: &[u8]) -> Vec<u32> {
-    b.as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
-}
-
-fn buffer(index: u32, bytes: Vec<u8>) -> Buffer {
-    Buffer {
-        slot: Some(ResourceSlot {
-            stage: Stage::Kernel,
-            kind: ResourceKind::Buffer,
-            index,
-        }),
-        address: None,
-        bytes,
-    }
-}
-
 /// Run `module` over `n` threads with `table` bound at buffer 1 (none: an unbound slot, which
 /// the consumer fills with a zero-filled neutral): the words it writes.
 fn dispatch(module: &crate::spirv::ir::TypedModule, n: u32, table: Option<&[u8]>) -> Vec<u32> {
     let table = table.map_or_else(|| vec![0u8; 16], <[u8]>::to_vec);
     let res = Resources {
-        buffers: vec![buffer(0, vec![0; n as usize * 4]), buffer(1, table)],
+        buffers: vec![
+            interp_buffer(0, vec![0; n as usize * 4]),
+            interp_buffer(1, table),
+        ],
         push: vec![0; 128],
         spec: Default::default(),
     };
@@ -123,7 +89,7 @@ fn dispatch(module: &crate::spirv::ir::TypedModule, n: u32, table: Option<&[u8]>
         ..Config::default()
     };
     let out = run(module, &cfg, res).unwrap_or_else(|e| panic!("{e:?}"));
-    words(&out.buffers[0])
+    le_words(&out.buffers[0])
 }
 
 /// A table call that no linked function can answer compiles: a handle exists only for a linked
@@ -255,7 +221,7 @@ fn a_table_call_calls_the_entry_the_table_holds() {
 #[test]
 fn a_table_holds_a_binary_function_of_another_s_name() {
     let (caller, functions) = fixtures();
-    let other = fixture("linked_other_functions");
+    let other = engine_fixture("linked_other_functions");
     let lib = Library::from_air(&functions).expect("library");
     let other_lib = Library::from_air(&other).expect("library");
     let none = FunctionConstantValues::defaults();
@@ -327,7 +293,7 @@ fn a_function_pointer_argument_calls_its_function() {
     let (_, m) = typed_module_linked(&caller, POINTER, &p, &linked).expect("module");
     const N: u32 = 32;
     let res = Resources {
-        buffers: vec![buffer(0, vec![0; N as usize * 4])],
+        buffers: vec![interp_buffer(0, vec![0; N as usize * 4])],
         push: vec![0; 128],
         spec: Default::default(),
     };
@@ -338,7 +304,7 @@ fn a_function_pointer_argument_calls_its_function() {
     };
     let out = run(&m, &cfg, res).unwrap_or_else(|e| panic!("{e:?}"));
     let expect = (0..N).map(|tid| (tid + 5) + tid * 2).collect::<Vec<_>>();
-    assert_eq!(words(&out.buffers[0]), expect);
+    assert_eq!(le_words(&out.buffers[0]), expect);
 }
 
 /// Through the public API: `functions` and `binary_functions` hold what a table can call, a

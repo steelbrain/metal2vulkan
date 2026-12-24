@@ -1436,7 +1436,6 @@ labels! {
     SurfaceModifierRefused = "surface_modifier_refused",
     SurfaceModifierUnheld = "surface_modifier_unheld",
     SurfaceModifierViews = "surface_modifier_views",
-    SurfaceNextPicture = "surface_next_picture",
     SurfaceNoModifier = "surface_no_modifier",
     SurfaceNoType = "surface_no_type",
     SurfaceReadyOrder = "surface_ready_order",

@@ -179,10 +179,11 @@ fn a_depth_or_stencil_copy_out_is_one_region() {
 mod on_device {
     use crate::copy_out::{row_power, SPLIT};
     use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::draw::on_device::put;
     use crate::tests::labels::Label;
     use crate::{
-        BufferLayout, Device, IndexClass, MemoryClass, PixelFormat, Region, StorageMode,
-        TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        BufferLayout, Device, IndexClass, MemoryClass, PixelFormat, StorageMode, TextureDescriptor,
+        TexturePlace, TextureType, TextureUsage,
     };
     use std::sync::atomic::Ordering;
 
@@ -248,20 +249,8 @@ mod on_device {
         let contents = buffer.contents().expect("contents");
         // SAFETY: the buffer is mapped, `at` bytes long at least, and no work uses it yet.
         unsafe { std::ptr::write_bytes(contents.as_ptr(), 0xcd, at as usize) };
-        let region = Region {
-            origin: [0; 3],
-            size: [w, w, 1],
-        };
         for &(s, _) in &places {
-            (texture.replace_region(
-                region,
-                0,
-                s,
-                tight(s).as_slice().into(),
-                bx * block,
-                bx * block * bx,
-            ))
-            .expect("replace_region");
+            put(&texture, 0, s, tight(s).as_slice());
         }
         let queue = device.new_command_queue(4).expect("a queue");
         let command_buffer = queue.command_buffer().expect("a command buffer");

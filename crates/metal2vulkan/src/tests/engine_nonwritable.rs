@@ -33,7 +33,7 @@
 //! once on each of its four profiles, and holds each module to the rules its profile is there for.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use crate::device::requirements::VkFeature;
 use crate::device::{Device, DeviceDescription};
@@ -52,41 +52,41 @@ use crate::Budget;
 
 // ---- The independent walk ----
 
-const OP_ENTRY_POINT: u32 = 15;
-const OP_TYPE_IMAGE: u32 = 25;
-const OP_TYPE_SAMPLED_IMAGE: u32 = 27;
-const OP_TYPE_ARRAY: u32 = 28;
-const OP_TYPE_RUNTIME_ARRAY: u32 = 29;
-const OP_TYPE_POINTER: u32 = 32;
-const OP_FUNCTION: u32 = 54;
-const OP_FUNCTION_PARAMETER: u32 = 55;
-const OP_UNDEF: u32 = 1;
-const OP_FUNCTION_CALL: u32 = 57;
-const OP_VARIABLE: u32 = 59;
-const OP_IMAGE_TEXEL_POINTER: u32 = 60;
-const OP_LOAD: u32 = 61;
+const OP_ENTRY_POINT: u32 = crate::spv::Op::EntryPoint as u32;
+const OP_TYPE_IMAGE: u32 = crate::spv::Op::TypeImage as u32;
+const OP_TYPE_SAMPLED_IMAGE: u32 = crate::spv::Op::TypeSampledImage as u32;
+const OP_TYPE_ARRAY: u32 = crate::spv::Op::TypeArray as u32;
+const OP_TYPE_RUNTIME_ARRAY: u32 = crate::spv::Op::TypeRuntimeArray as u32;
+const OP_TYPE_POINTER: u32 = crate::spv::Op::TypePointer as u32;
+const OP_FUNCTION: u32 = crate::spv::Op::Function as u32;
+const OP_FUNCTION_PARAMETER: u32 = crate::spv::Op::FunctionParameter as u32;
+const OP_UNDEF: u32 = crate::spv::Op::Undef as u32;
+const OP_FUNCTION_CALL: u32 = crate::spv::Op::FunctionCall as u32;
+const OP_VARIABLE: u32 = crate::spv::Op::Variable as u32;
+const OP_IMAGE_TEXEL_POINTER: u32 = crate::spv::Op::ImageTexelPointer as u32;
+const OP_LOAD: u32 = crate::spv::Op::Load as u32;
 /// `OpAtomicLoad`: reads its pointer (operand 2).
-const OP_ATOMIC_LOAD: u32 = 227;
-const OP_STORE: u32 = 62;
-const OP_COPY_MEMORY: u32 = 63;
-const OP_COPY_MEMORY_SIZED: u32 = 64;
-const OP_ACCESS_CHAIN: u32 = 65;
-const OP_IN_BOUNDS_ACCESS_CHAIN: u32 = 66;
-const OP_PTR_ACCESS_CHAIN: u32 = 67;
-const OP_IN_BOUNDS_PTR_ACCESS_CHAIN: u32 = 70;
-const OP_DECORATE: u32 = 71;
-const OP_COPY_OBJECT: u32 = 83;
-const OP_SAMPLED_IMAGE: u32 = 86;
-const OP_IMAGE_WRITE: u32 = 99;
-const OP_IMAGE: u32 = 100;
-const OP_CONVERT_U_TO_PTR: u32 = 120;
-const OP_BITCAST: u32 = 124;
-const OP_SELECT: u32 = 169;
-const OP_ATOMIC_STORE: u32 = 228;
-const OP_PHI: u32 = 245;
-const OP_ATOMIC_FLAG_TEST_AND_SET: u32 = 318;
-const OP_ATOMIC_FLAG_CLEAR: u32 = 319;
-const OP_COPY_LOGICAL: u32 = 400;
+const OP_ATOMIC_LOAD: u32 = crate::spv::Op::AtomicLoad as u32;
+const OP_STORE: u32 = crate::spv::Op::Store as u32;
+const OP_COPY_MEMORY: u32 = crate::spv::Op::CopyMemory as u32;
+const OP_COPY_MEMORY_SIZED: u32 = crate::spv::Op::CopyMemorySized as u32;
+const OP_ACCESS_CHAIN: u32 = crate::spv::Op::AccessChain as u32;
+const OP_IN_BOUNDS_ACCESS_CHAIN: u32 = crate::spv::Op::InBoundsAccessChain as u32;
+const OP_PTR_ACCESS_CHAIN: u32 = crate::spv::Op::PtrAccessChain as u32;
+const OP_IN_BOUNDS_PTR_ACCESS_CHAIN: u32 = crate::spv::Op::InBoundsPtrAccessChain as u32;
+const OP_DECORATE: u32 = crate::spv::Op::Decorate as u32;
+const OP_COPY_OBJECT: u32 = crate::spv::Op::CopyObject as u32;
+const OP_SAMPLED_IMAGE: u32 = crate::spv::Op::SampledImage as u32;
+const OP_IMAGE_WRITE: u32 = crate::spv::Op::ImageWrite as u32;
+const OP_IMAGE: u32 = crate::spv::Op::Image as u32;
+const OP_CONVERT_U_TO_PTR: u32 = crate::spv::Op::ConvertUToPtr as u32;
+const OP_BITCAST: u32 = crate::spv::Op::Bitcast as u32;
+const OP_SELECT: u32 = crate::spv::Op::Select as u32;
+const OP_ATOMIC_STORE: u32 = crate::spv::Op::AtomicStore as u32;
+const OP_PHI: u32 = crate::spv::Op::Phi as u32;
+const OP_ATOMIC_FLAG_TEST_AND_SET: u32 = crate::spv::Op::AtomicFlagTestAndSet as u32;
+const OP_ATOMIC_FLAG_CLEAR: u32 = crate::spv::Op::AtomicFlagClear as u32;
+const OP_COPY_LOGICAL: u32 = crate::spv::Op::CopyLogical as u32;
 /// `OpAtomicExchange` through `OpAtomicXor`: each reads and writes its pointer (operand 2).
 const OP_ATOMIC_READ_MODIFY_WRITE: std::ops::RangeInclusive<u32> = 229..=242;
 /// `OpAtomicFMinEXT`, `OpAtomicFMaxEXT`, `OpAtomicFAddEXT`: the same layout.
@@ -440,12 +440,7 @@ const PROFILES: [(&str, bool); 3] = [
 /// Committed profile `stem`'s description, or [`BARE`]'s ([`BINDS`]'s without its features).
 fn description(stem: &str) -> DeviceDescription {
     let file = if stem == BARE { BINDS } else { stem };
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{file}.json"));
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let mut desc =
-        DeviceDescription::from_khronos_json(&text, None).unwrap_or_else(|e| panic!("{stem}: {e}"));
+    let mut desc = crate::pipeline::testing::description(file).expect("description");
     if stem == BARE {
         for f in [
             VkFeature::FragmentStoresAndAtomics,
@@ -462,6 +457,7 @@ fn description(stem: &str) -> DeviceDescription {
     desc
 }
 
+/// The device of [`description`].
 fn device(stem: &str) -> Device {
     Device::from_queries(description(stem)).unwrap_or_else(|e| panic!("{stem}: {e}"))
 }
@@ -476,11 +472,6 @@ fn bare_with_16_bit() -> Device {
     desc.features
         .extend([VkFeature::ShaderInt16, VkFeature::StorageBuffer16BitAccess]);
     Device::from_queries(desc).unwrap_or_else(|e| panic!("{BARE_WITH_16_BIT}: {e}"))
-}
-
-/// `llvm-as` of `text`.
-fn assemble(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
 }
 
 /// Each entry point of `library` that compiles on `device`, by name and stage. Refusals are skipped:
@@ -560,7 +551,7 @@ attributes #2 = { nounwind willreturn memory(argmem: read) }
 /// binding)` of each of its resources. Each fragment texture slot in `storage` is a storage texture
 /// of `R32Float`, under the choice `storage_image_choice` makes on the profile.
 fn authored_module(label: &str, body: &str, stem: &str, storage: &[u32]) -> (Vec<u32>, Bindings) {
-    let bitcode = assemble((&authored(body)));
+    let bitcode = llvm_assemble_text(&authored(body));
     let library = Library::from_air(&bitcode).unwrap_or_else(|e| panic!("{label}: {e}"));
     let device = device(stem);
     let function = FunctionDescriptor::new(library.function_at(0).expect("the entry point"));
@@ -747,7 +738,7 @@ fn decorated_with(words: &[u32], decoration: u32) -> BTreeSet<u32> {
 /// the `uint` slot does on both.
 #[test]
 fn a_store_merged_into_its_word_reports_a_read_of_its_slot() {
-    let bitcode = assemble((&authored(MERGED_STORES)));
+    let bitcode = llvm_assemble_text(&authored(MERGED_STORES));
     let library = Library::from_air(&bitcode).expect("the kernel decodes");
     // (Metal index, name, whether its store is narrower than a word)
     let buffers = [
@@ -873,7 +864,7 @@ attributes #0 = { nounwind }
 /// walk's coverage check does not reach them.
 #[test]
 fn an_escaped_slot_reports_what_loaded_pointers_may_do_to_it() {
-    let bitcode = assemble((&authored(ESCAPED_SLOTS)));
+    let bitcode = llvm_assemble_text(&authored(ESCAPED_SLOTS));
     let library = Library::from_air(&bitcode).expect("the kernels decode");
     let slot = |index| SlotRef {
         stage: Stage::Kernel,

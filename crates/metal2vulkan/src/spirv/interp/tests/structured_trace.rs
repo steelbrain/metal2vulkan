@@ -975,7 +975,7 @@ fn check_batch(graphs: &[TestCfg], scheme: Scheme) -> Checked {
         for (k, cfg) in configs.iter().enumerate() {
             let out = run(m, cfg, buffers(&[words_n]))
                 .unwrap_or_else(|e| panic!("{when} {:?}: {e}", cfg.order));
-            let w = words(&out.buffers[0]);
+            let w = le_words(&out.buffers[0]);
             for (j, gi) in ran.iter().enumerate() {
                 if cut[j] {
                     continue;

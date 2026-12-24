@@ -18,26 +18,19 @@
 
 use std::collections::BTreeMap;
 
-use crate::device::profile::DeviceProfile;
 use crate::lower::access::local::{LocalStrategy, TypedAccess};
 use crate::lower::access::AccessStrategy;
 use crate::lower::select::Plan;
 use crate::lower::strategy::Strategy;
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, llvm_assemble_text, profile, typed_module,
+    buffer_slot, check_l3, llvm_assemble, llvm_assemble_text, profile, typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
 
 const PROFILES: [&str; 3] = ["moltenvk-m3", "runtime-floor", "lavapipe"];
-
-const DATALAYOUT: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
-
-fn p(stem: &str) -> DeviceProfile {
-    profile(stem).expect("profile")
-}
 
 fn assemble(body: &str) -> Vec<u8> {
     let text = format!(
@@ -65,14 +58,6 @@ fn kernel_md(name: &str) -> String {
 !91 = !{{!"Metal", i32 4, i32 0, i32 0}}
 "#
     )
-}
-
-fn slot(index: u32) -> ResourceSlot {
-    ResourceSlot {
-        stage: Stage::Kernel,
-        kind: ResourceKind::Buffer,
-        index,
-    }
 }
 
 /// `threads` threads along x (`local` the workgroup's shape), and buffer `i` holding `bufs[i]`.
@@ -104,7 +89,7 @@ fn resources(plan: &Plan, local: (u64, u64), bufs: &[Vec<u32>]) -> Resources {
                 .iter()
                 .enumerate()
                 .map(|(i, b)| Buffer {
-                    slot: Some(slot(i as u32)),
+                    slot: Some(buffer_slot(i as u32)),
                     address: None,
                     bytes: b.iter().flat_map(|w| w.to_le_bytes()).collect(),
                 })
@@ -137,11 +122,6 @@ fn run_both(m: &TypedModule, res: &Resources, index: usize) -> Vec<u32> {
     }
     assert_eq!(outs[0], outs[1], "scheduling orders disagree");
     outs.swap_remove(0)
-}
-
-fn l3(bc: &[u8], entry: &str, prof: &DeviceProfile, what: &str) {
-    let a = compile(bc, entry, prof).unwrap_or_else(|e| panic!("{what}: compile: {e}"));
-    link_and_validate(&a, prof).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
 }
 
 /// The plan's typed loads and stores.
@@ -239,9 +219,9 @@ fn every_in_range_element_moves_as_its_bits_however_the_pointer_is_formed() {
     for (name, read) in reads {
         let bc = assemble(&transposed(name, read));
         for stem in PROFILES {
-            let prof = p(stem);
+            let prof = profile(stem).expect("profile");
             let what = format!("{name} on {stem}");
-            l3(&bc, name, &prof, &what);
+            check_l3(&bc, name, &prof, &what);
             let (plan, m) = typed_module(&bc, name, &prof).expect("module");
             let local = &plan.families.access.local;
             assert_eq!(local.tg, None, "{what}: no arena");
@@ -277,9 +257,9 @@ fn every_in_range_element_moves_as_its_bits_however_the_pointer_is_formed() {
 /// second (`inp[0]` the store's index, `inp[1]` the load's).
 fn contained_answers(stem: &str, name: &str, text: &str, objects: usize, writes: bool) -> Vec<u32> {
     let bc = assemble(text);
-    let prof = p(stem);
+    let prof = profile(stem).expect("profile");
     let what = format!("{name} on {stem}");
-    l3(&bc, name, &prof, &what);
+    check_l3(&bc, name, &prof, &what);
     let (plan, m) = typed_module(&bc, name, &prof).expect("module");
     let local = &plan.families.access.local;
     assert_eq!(local.typed.len(), objects, "{what}: typed objects");
@@ -417,8 +397,7 @@ entry:
 /// past the array changes, and each thread's last word is `0xF0000000 | t`.
 #[test]
 fn a_store_past_a_thread_local_array_changes_none_of_its_words() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/fixtures/public/engine/ob2_sized_array.ll");
+    let path = metal2vulkan_devtools::engine_dir().join("ob2_sized_array.ll");
     let bc = llvm_assemble(&path);
     let loads: [i32; 8] = [0, 1, 2, 3, 4, 11, -1, -4];
     let stores: [i32; 8] = [2, 3, 4, 11, -1, -4, 7, 0];
@@ -436,8 +415,8 @@ fn a_store_past_a_thread_local_array_changes_none_of_its_words() {
         want.extend([0, 0, 0xF000_0000 | t]);
     }
     for stem in ["amd-780m-radv", "lavapipe", "moltenvk-m3", "runtime-floor"] {
-        let prof = p(stem);
-        l3(&bc, "ob2_sized_array", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "ob2_sized_array", &prof, stem);
         let (plan, m) = typed_module(&bc, "ob2_sized_array", &prof).expect("module");
         assert!(
             typed_accesses(&plan)
@@ -557,8 +536,8 @@ fn a_tiled_matrix_product_through_typed_tiles_is_exact() {
     }
     let bits = |v: &[f32]| v.iter().map(|f| f.to_bits()).collect::<Vec<u32>>();
     for stem in PROFILES {
-        let prof = p(stem);
-        l3(&bc, "mm", &prof, stem);
+        let prof = profile(stem).expect("profile");
+        check_l3(&bc, "mm", &prof, stem);
         let (plan, m) = typed_module(&bc, "mm", &prof).expect("module");
         let local = &plan.families.access.local;
         assert_eq!(local.tg, None, "{stem}: no arena");

@@ -19,7 +19,9 @@ use crate::lower::select::{select, LowerInputs};
 use crate::lower::simd::WidestPin;
 use crate::memory::plan::analyze_memory;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{compile, link_and_validate, llvm_assemble_text, meter, profile};
+use crate::pipeline::testing::{
+    compile, link_and_validate, llvm_assemble_text, meter, profile, spirv_insts,
+};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spv::Op;
 
@@ -179,16 +181,13 @@ fn assemble() -> Vec<u8> {
 fn masks(words: &[u32], width: u32) -> usize {
     let mut consts = std::collections::HashMap::new();
     let mut ins = Vec::new();
-    let mut i = 5;
-    while i < words.len() {
-        let (len, op) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
-        assert!(len > 0 && i + len <= words.len(), "malformed module");
-        let a = &words[i + 1..i + len];
+    for inst in spirv_insts(words) {
+        let op = inst[0] & 0xFFFF;
+        let a = &inst[1..];
         if op == Op::Constant as u32 && a.len() == 3 {
             consts.insert(a[1], a[2]);
         }
         ins.push((op, a));
-        i += len;
     }
     let ones = (1u32 << width) - 1;
     let is = |id: u32, v: u32| consts.get(&id) == Some(&v);

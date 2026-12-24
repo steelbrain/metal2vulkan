@@ -16,7 +16,7 @@
 
 use std::collections::BTreeMap;
 
-use super::engine_access::{assemble_file, check_l3, eight_threads, kslot, views_of};
+use super::engine_access::{eight_threads, views_of};
 use super::engine_store_quad_exchange::exchanges;
 use super::engine_word_phases::{
     bound_identity_profiles, bounds_word, identity_profiles, slot_word, ZERO_UNMAPPED,
@@ -29,7 +29,9 @@ use crate::lower::dispatch::region_bytes;
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::PushField;
-use crate::pipeline::testing::{meter, specialized_entry, typed_module};
+use crate::pipeline::testing::{
+    buffer_slot, check_l3, engine_fixture, meter, specialized_entry, typed_module,
+};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::ir::{Inst, StorageClass, Type, TypedModule};
 
@@ -165,7 +167,7 @@ fn run_out(plan: &Plan, m: &TypedModule, w: u32, bind: u32) -> Result<Vec<u32>, 
         buffers: (0..3u32)
             .zip(contents)
             .map(|(i, bytes)| Buffer {
-                slot: Some(kslot(i)),
+                slot: Some(buffer_slot(i)),
                 address: Some(ADDRESSES[i as usize]),
                 bytes,
             })
@@ -217,7 +219,7 @@ fn identity_forms() -> Vec<(String, DeviceProfile)> {
 /// address), and on the interpreter every word of `out` is the kernel's.
 #[test]
 fn four_word_stores_of_one_block_are_one_sixteen_byte_store_where_aligned() {
-    let bc = assemble_file(FIXTURE);
+    let bc = engine_fixture(FIXTURE);
     let forms = identity_forms();
     assert!(
         forms.iter().any(|(s, _)| s.ends_with(" bound")),

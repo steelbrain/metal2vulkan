@@ -13,28 +13,21 @@
 //! - Slot forms: a `constant` allocation shorter than the window is contained in shader; the
 //!   views of a bound slot are decorated `Aliased` where it has two or its argument is not declared
 //!   unaliased, and a pointer selected between two slots is dispatched by root. A device-address window longer than 2³² is refused.
-//! - Constant GEP indices whose products exceed 128 bits wrap to the offset's low word.
-//! - A 16-byte leaf is one element of its slot's `uvec4` view only at an offset proven a multiple
-//!   of 16, and an 8-byte leaf one element of its `uvec2` view only at an offset proven a multiple
-//!   of 8; a `float4` whose offset is a multiple of 4 and not of 16 is read and written at that
-//!   offset, as Metal does, whatever the `align 16` its AIR states.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
 use crate::budget::SPIRV_WORDS;
 use crate::device::profile::DeviceProfile;
 use crate::device::requirements::VkFeature;
-use crate::device::{Device, DeviceDescription};
 use crate::error::{Error, Feature, LowerFamily, Needs};
 use crate::library::FunctionConstantValues;
 use crate::lower::select::{LowerInputs, Plan};
 use crate::pipeline::compile::{compile_bitcode, plan_bitcode, EntryRef};
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Stage, Symbol};
+use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SpecKey, Symbol};
 use crate::pipeline::testing::{
-    compile, device_nan_bits, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text,
-    meter, typed_module,
+    buffer_slot, check_l3, compile, device_nan_bits, engine_fixture, link_and_validate,
+    llvm_assemble_text, meter, profile_without, spirv_insts, typed_module, HEADER,
 };
 use crate::spirv::interp::{run, Buffer, Config, InterpError, Resources};
 use crate::spirv::ir::{GlobalKind, TypedModule};
@@ -44,23 +37,7 @@ const PROFILES: [&str; 3] = ["moltenvk-m3", "runtime-floor", "lavapipe"];
 
 /// Committed profile `stem`.
 fn profile_with(stem: &str) -> DeviceProfile {
-    profile_without(stem, &[])
-}
-
-pub(super) fn assemble_file(name: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{name}.ll")))
-}
-
-fn assemble_text(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
-pub(super) fn kslot(index: u32) -> ResourceSlot {
-    ResourceSlot {
-        stage: Stage::Kernel,
-        kind: ResourceKind::Buffer,
-        index,
-    }
+    profile_without(stem, &[]).expect("profile")
 }
 
 /// The push bytes with each slot's `SlotBindOffset` residual set.
@@ -88,15 +65,10 @@ fn bound(index: u32, r: u32, data: &[u8], pad: u8) -> Buffer {
         bytes.push(pad);
     }
     Buffer {
-        slot: Some(kslot(index)),
+        slot: Some(buffer_slot(index)),
         address: None,
         bytes,
     }
-}
-
-pub(super) fn check_l3(bitcode: &[u8], entry: &str, p: &DeviceProfile, what: &str) {
-    let a = compile(bitcode, entry, p).unwrap_or_else(|e| panic!("{what}: compile: {e}"));
-    link_and_validate(&a, p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
 }
 
 /// Every tested profile.
@@ -110,7 +82,7 @@ pub(super) fn profiles() -> Vec<(String, DeviceProfile)> {
 /// The last byte of a 6-byte `device` buffer through the word view, with residuals 0 and 8.
 #[test]
 fn the_last_byte_of_a_six_byte_buffer_loads_exactly() {
-    let bc = assemble_file("buffer_end_byte_load");
+    let bc = engine_fixture("buffer_end_byte_load");
     let data = [1u8, 2, 3, 4, 5, 0x9C];
     for (what, p) in profiles() {
         check_l3(&bc, "buffer_end_byte_load", &p, &what);
@@ -133,7 +105,7 @@ fn the_last_byte_of_a_six_byte_buffer_loads_exactly() {
 /// The last half (bytes 8..9) of a 10-byte buffer.
 #[test]
 fn the_last_half_of_a_ten_byte_buffer_loads_exactly() {
-    let bc = assemble_file("buffer_end_half_load");
+    let bc = engine_fixture("buffer_end_half_load");
     let data = [0u8, 1, 2, 3, 4, 5, 6, 7, 0x34, 0x92];
     for (what, p) in profiles() {
         check_l3(&bc, "buffer_end_half_load", &p, &what);
@@ -157,7 +129,7 @@ fn the_last_half_of_a_ten_byte_buffer_loads_exactly() {
 /// padding are preserved.
 #[test]
 fn a_byte_store_at_the_end_preserves_its_neighbours() {
-    let bc = assemble_file("buffer_end_byte_store");
+    let bc = engine_fixture("buffer_end_byte_store");
     let data = [0x10u8, 0x11, 0x12, 0x13, 0x14, 0x15];
     for (what, p) in profiles() {
         check_l3(&bc, "buffer_end_byte_store", &p, &what);
@@ -184,7 +156,7 @@ fn a_byte_store_at_the_end_preserves_its_neighbours() {
 /// byte exactly at bind offsets 256 and 4096 as at 0.
 #[test]
 fn a_constant_slot_reads_exactly_far_above_its_descriptor_base() {
-    let bc = assemble_file("buffer_end_byte_load_constant");
+    let bc = engine_fixture("buffer_end_byte_load_constant");
     let data = [1u8, 2, 3, 4, 5, 0x9C];
     for (what, p) in profiles() {
         check_l3(&bc, "buffer_end_byte_load_constant", &p, &what);
@@ -204,8 +176,6 @@ fn a_constant_slot_reads_exactly_far_above_its_descriptor_base() {
         }
     }
 }
-
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
 /// The metadata of a kernel `name` with buffers `data` (0, read-write), `out` (1), and `params`
 /// (2, read) — all `device`, element size 1.
@@ -533,7 +503,7 @@ fn every_leaf_path_is_exact_in_bounds_and_contained_out_of_bounds() {
         let p = profile_with(stem);
         for k in leaf_kernels() {
             let what = format!("{stem} {}", k.name);
-            let bc = assemble_text(&leaf_kernel(&k));
+            let bc = llvm_assemble_text(&leaf_kernel(&k));
             check_l3(&bc, k.name, &p, &what);
             let native_halves = k.ty.contains("half")
                 && device_nan_bits(
@@ -644,7 +614,7 @@ fn a_pointer_selected_between_two_slots_dispatches_by_root() {
         "!\"air.read\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4",
         "!\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4",
     );
-    let bc = assemble_text(&text);
+    let bc = llvm_assemble_text(&text);
     for (what, p) in profiles() {
         let a = compile(&bc, "select_two", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
         assert!(
@@ -666,13 +636,11 @@ fn a_pointer_selected_between_two_slots_dispatches_by_root() {
             0
         };
         let mut aliased = 0;
-        let mut i = 5;
-        while i < words.len() {
-            let (op, len) = (words[i] & 0xFFFF, (words[i] >> 16) as usize);
-            if op == 71 && words.get(i + 2) == Some(&20) {
+        for inst in spirv_insts(&words) {
+            let op = inst[0] & 0xFFFF;
+            if op == 71 && inst.get(2) == Some(&20) {
                 aliased += 1;
             }
-            i += len.max(1);
         }
         assert_eq!(aliased, views, "{what}");
         let (plan, m) = typed_module(&bc, "select_two", &p).expect("module");
@@ -722,7 +690,7 @@ entry:\n\
 }}\n\n{}",
         meta("wide_window")
     );
-    let bc = assemble_text(&text);
+    let bc = llvm_assemble_text(&text);
     let p = profile_with("moltenvk-m3");
     let inputs = LowerInputs::new();
     let r = plan_bitcode(
@@ -761,7 +729,7 @@ entry:\n\
 }}\n\n{}",
         meta("huge_gep")
     );
-    let bc = assemble_text(&text);
+    let bc = llvm_assemble_text(&text);
     for (what, p) in profiles() {
         let (plan, m) = match typed_module(&bc, "huge_gep", &p) {
             Ok(x) => x,
@@ -784,10 +752,8 @@ entry:\n\
 /// The opcodes of a SPIR-V module's instructions, in order.
 fn opcodes(words: &[u32]) -> Vec<u16> {
     let mut out = Vec::new();
-    let mut i = 5;
-    while let Some(w) = words.get(i) {
-        out.push((w & 0xFFFF) as u16);
-        i += ((w >> 16) as usize).max(1);
+    for inst in spirv_insts(words) {
+        out.push((inst[0] & 0xFFFF) as u16);
     }
     out
 }
@@ -812,12 +778,12 @@ fn summing_kernel(name: &str, n: u32) -> String {
 /// further aligned word load of the slot adds exactly its one `OpLoad`; the sum is exact.
 #[test]
 fn a_block_loads_each_push_field_once() {
-    const LOAD: u16 = 61;
+    const LOAD: u16 = crate::spv::Op::Load as u16;
     for (what, p) in profiles() {
         let mut loads = Vec::new();
         for n in [1u32, 3] {
             let name = if n == 1 { "sum_one" } else { "sum_three" };
-            let bc = assemble_text(&summing_kernel(name, n));
+            let bc = llvm_assemble_text(&summing_kernel(name, n));
             check_l3(&bc, name, &p, &what);
             let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
             let words = &a.module.words;
@@ -866,11 +832,11 @@ fn guarded_store(name: &str, crossing: bool) -> String {
 /// extraction of its offset).
 #[test]
 fn a_constant_crossing_value_is_used_as_the_constant() {
-    const FUNCTION: u16 = 54;
+    const FUNCTION: u16 = crate::spv::Op::Function as u16;
     for (what, p) in profiles() {
         let mut bodies = Vec::new();
         for (name, crossing) in [("store_late", false), ("store_crossing", true)] {
-            let bc = assemble_text(&guarded_store(name, crossing));
+            let bc = llvm_assemble_text(&guarded_store(name, crossing));
             check_l3(&bc, name, &p, &what);
             let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
             let ops = opcodes(&a.module.words);
@@ -899,11 +865,11 @@ fn two_block_kernel(name: &str, second: bool) -> String {
 /// further word load of the slot adds exactly its one `OpLoad`.
 #[test]
 fn a_push_field_the_entry_block_loaded_is_not_reloaded() {
-    const LOAD: u16 = 61;
+    const LOAD: u16 = crate::spv::Op::Load as u16;
     for (what, p) in profiles() {
         let mut loads = Vec::new();
         for (name, second) in [("entry_only", false), ("entry_and_later", true)] {
-            let bc = assemble_text(&two_block_kernel(name, second));
+            let bc = llvm_assemble_text(&two_block_kernel(name, second));
             check_l3(&bc, name, &p, &what);
             let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
             loads.push(
@@ -921,7 +887,7 @@ fn a_push_field_the_entry_block_loaded_is_not_reloaded() {
 /// a cap equal to its emitted words and is refused with `SpirvWords` one word below.
 #[test]
 fn the_word_cap_holds_on_the_emitted_words() {
-    let bc = assemble_file("storage_texture_write");
+    let bc = engine_fixture("storage_texture_write");
     let p = profile_with("moltenvk-m3");
     let entry = EntryRef::Name("storage_texture_write");
     let consts = FunctionConstantValues::defaults();
@@ -937,22 +903,6 @@ fn the_word_cap_holds_on_the_emitted_words() {
         compile_bitcode(&bc, entry, &consts, &p, &inputs, &mut meter(), words - 1).unwrap_err(),
         Error::LimitExceeded(crate::error::Limit::SpirvWords)
     );
-}
-
-/// Profile `stem` without `features`.
-fn profile_without(stem: &str, features: &[VkFeature]) -> DeviceProfile {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    for f in features {
-        desc.features.remove(f);
-    }
-    Device::from_queries(desc)
-        .expect("device")
-        .profile()
-        .clone()
 }
 
 /// With typed narrow views (`u16[]` on `moltenvk-m3` without 8-bit storage access, `u8[]` on the
@@ -973,10 +923,10 @@ fn narrow_units_are_exact_at_every_bind_residual() {
         ("runtime-floor", &[]),
     ];
     for (stem, removed) in profiles {
-        let p = profile_without(stem, removed);
+        let p = profile_without(stem, removed).expect("profile");
         for k in leaf_kernels() {
             let what = format!("{stem} -{removed:?} {}", k.name);
-            let bc = assemble_text(&leaf_kernel(&k));
+            let bc = llvm_assemble_text(&leaf_kernel(&k));
             check_l3(&bc, k.name, &p, &what);
             let native_halves = k.ty.contains("half")
                 && device_nan_bits(
@@ -1079,7 +1029,7 @@ fn same_halves(got: &[u8], want: &[u8]) -> bool {
 pub(super) fn views_of(m: &TypedModule, index: u32) -> usize {
     m.globals()
         .iter()
-        .filter(|g| g.kind == GlobalKind::Resource(kslot(index)))
+        .filter(|g| g.kind == GlobalKind::Resource(buffer_slot(index)))
         .count()
 }
 
@@ -1099,8 +1049,8 @@ type NarrowCase = (
 /// type; a store through one is a plain store, without the sub-word store's atomics.
 #[test]
 fn narrow_views_are_declared_where_the_profile_accesses_the_unit() {
-    const ATOMIC_AND: u16 = 240;
-    const ATOMIC_OR: u16 = 241;
+    const ATOMIC_AND: u16 = crate::spv::Op::AtomicAnd as u16;
+    const ATOMIC_OR: u16 = crate::spv::Op::AtomicOr as u16;
     const NO16: &[VkFeature] = &[VkFeature::StorageBuffer16BitAccess];
     const NO8: &[VkFeature] = &[VkFeature::StorageBuffer8BitAccess];
     const NO_NARROW: &[VkFeature] = &[
@@ -1131,8 +1081,8 @@ fn narrow_views_are_declared_where_the_profile_accesses_the_unit() {
     for (stem, removed, name, data_views, out_views, atomics) in cases {
         let what = format!("{stem} -{removed:?} {name}");
         let k = kernels.iter().find(|k| k.name == name).expect("kernel");
-        let p = profile_without(stem, removed);
-        let bc = assemble_text(&leaf_kernel(k));
+        let p = profile_without(stem, removed).expect("profile");
+        let bc = llvm_assemble_text(&leaf_kernel(k));
         check_l3(&bc, name, &p, &what);
         let (_, m) = typed_module(&bc, name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
         // A slot reached at its device address has no view; its units are the address's own.
@@ -1159,7 +1109,7 @@ fn buffer_views(
     relocs: &[(Symbol, u32)],
     decoration: u32,
 ) -> (Vec<(u32, ResourceSlot)>, Vec<u32>) {
-    const DECORATE: u32 = 71;
+    const DECORATE: u32 = crate::spv::Op::Decorate as u32;
     let views = relocs
         .iter()
         .filter_map(|(s, at)| match s {
@@ -1170,14 +1120,10 @@ fn buffer_views(
         })
         .collect();
     let mut decorated = Vec::new();
-    let mut i = 5;
-    while let Some(w) = words.get(i) {
-        let len = ((w >> 16) as usize).max(1);
-        let inst = &words[i..(i + len).min(words.len())];
-        if w & 0xFFFF == DECORATE && inst.get(2) == Some(&decoration) {
+    for inst in spirv_insts(words) {
+        if inst[0] & 0xFFFF == DECORATE && inst.get(2) == Some(&decoration) {
             decorated.push(inst[1]);
         }
-        i += len;
     }
     (views, decorated)
 }
@@ -1244,7 +1190,7 @@ fn an_unaliased_unwritten_buffer_is_non_writable() {
             *case == "unaliased" || *text != base,
             "{case}: the case changes the kernel"
         );
-        let bc = assemble_text(text);
+        let bc = llvm_assemble_text(text);
         for (what, p) in profiles() {
             let what = format!("{what} {case}");
             let a = compile(&bc, "unwritten", &p).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -1279,7 +1225,7 @@ fn an_unaliased_buffer_with_one_view_is_not_aliased() {
         ("bytes", &bytes),
         ("undeclared", &declared),
     ] {
-        let bc = assemble_text(text);
+        let bc = llvm_assemble_text(text);
         let bound: Vec<_> = (super::engine_word_phases::bound_identity_profiles().into_iter())
             .filter(|(_, p)| p.binds_kernel_buffers())
             .collect();
@@ -1473,7 +1419,7 @@ fn no_wide_integer_lane_crosses_a_bitcast_into_32_bit_lanes() {
     }
     for (what, p) in profiles() {
         for (name, text) in &texts {
-            let bc = assemble_text(text);
+            let bc = llvm_assemble_text(text);
             let a = compile(&bc, name, &p).unwrap_or_else(|e| panic!("{what} {name}: {e}"));
             assert_eq!(
                 wide_lane_bitcasts(&a.module.words),
@@ -1488,7 +1434,7 @@ fn no_wide_integer_lane_crosses_a_bitcast_into_32_bit_lanes() {
 /// [`eight_byte_leaves_move_as_one_uvec2`] over `kernels`, all `unit` bytes (8 or 16), at
 /// `residuals`.
 fn leaves_move_as_one_vector(kernels: &[LeafKernel], unit: u32, residuals: &[u32]) {
-    const OP_STORE: u16 = 62;
+    const OP_STORE: u16 = crate::spv::Op::Store as u16;
     let words = (unit / 4) as usize;
     for (what, p) in profiles() {
         for k in kernels {
@@ -1499,7 +1445,7 @@ fn leaves_move_as_one_vector(kernels: &[LeafKernel], unit: u32, residuals: &[u32
                 } else {
                     leaf_kernel(k)
                 };
-                let bc = assemble_text(&text);
+                let bc = llvm_assemble_text(&text);
                 check_l3(&bc, k.name, &p, &what);
                 let (plan, m) =
                     typed_module(&bc, k.name, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
@@ -1549,7 +1495,7 @@ fn leaves_move_as_one_vector(kernels: &[LeafKernel], unit: u32, residuals: &[u32
                         let res = Resources {
                             buffers: vec![
                                 Buffer {
-                                    slot: Some(kslot(0)),
+                                    slot: Some(buffer_slot(0)),
                                     address: None,
                                     bytes: data.clone(),
                                 },
@@ -1707,8 +1653,8 @@ pub(super) fn eight_threads() -> BTreeMap<SpecKey, u64> {
 #[test]
 fn a_float4_aligned_only_to_its_lanes_is_placed_at_its_address() {
     let (rows, grid) = (
-        assemble_text(&format!("{HEADER}{FLOAT4_ROWS}")),
-        assemble_text(&format!("{HEADER}{FLOAT4_GRID}")),
+        llvm_assemble_text(&format!("{HEADER}{FLOAT4_ROWS}")),
+        llvm_assemble_text(&format!("{HEADER}{FLOAT4_GRID}")),
     );
     let metal: Vec<f32> = (0..8u32)
         .flat_map(|p| {

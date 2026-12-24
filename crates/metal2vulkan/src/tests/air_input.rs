@@ -23,7 +23,7 @@ use crate::air::ir::print::print;
 use crate::air::ir::{Callee, CastOp, Const, ConstExpr, ConstId, FuncId, InstKind, Type, TypeId};
 use crate::budget::{Budget, Meter};
 use crate::pipeline::testing::{
-    llvm_assemble, llvm_assemble_text, try_llvm_assemble, AssembleError, Scratch,
+    have_metal_as, llvm_assemble, llvm_assemble_text, try_llvm_assemble, AssembleError, Scratch,
 };
 
 use super::golden_hashes::hex16;
@@ -82,14 +82,6 @@ fn llvm_as_of_major(major: &str) -> Option<PathBuf> {
         .find(|tool| llvm_major(tool).as_deref() == Some(major))
 }
 
-fn have_metal_as() -> bool {
-    cfg!(target_os = "macos")
-        && Command::new("xcrun")
-            .args(["-f", "metal-as"])
-            .output()
-            .is_ok_and(|o| o.status.success())
-}
-
 fn assemble(tool: &Path, args: &[&std::ffi::OsStr], out: &Path) -> Option<Vec<u8>> {
     let status = Command::new(tool)
         .args(args)
@@ -126,7 +118,7 @@ fn metal_assemble(air_ll: &Path, scratch: &Scratch) -> Vec<u8> {
 }
 
 fn fixtures_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../metal2vulkan-validation/fixtures/public")
+    metal2vulkan_devtools::fixtures_dir()
 }
 
 fn engine_dir() -> PathBuf {
@@ -423,7 +415,9 @@ const PRINTOUTS_TITLE: &str = "\
 const PRINTED: usize = 4;
 
 fn printouts_path() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join(PRINTOUTS)
+    metal2vulkan_devtools::workspace_dir()
+        .join("crates/metal2vulkan")
+        .join(PRINTOUTS)
 }
 
 fn file_name(ll: &Path) -> String {
@@ -910,12 +904,7 @@ fn a_declaration_mismatch_names_the_declaration_and_its_function() {
          \x20 %v = extractvalue { <4 x float>, i8 } %c, 0\n\
          \x20 store <4 x float> %v, ptr addrspace(1) %o\n\
          \x20 ret void\n}\n";
-    let Some(got) = decode_text(text) else {
-        eprintln!(
-            "SKIP a_declaration_mismatch_names_the_declaration_and_its_function: llvm-as not found"
-        );
-        return;
-    };
+    let got = decode_text(text);
     let Err(Error::InvalidInput(e)) = got else {
         panic!("{got:?}");
     };
@@ -970,10 +959,7 @@ fn intrinsic_call_errors_are_typed() {
         ),
     ];
     for (text, want) in cases {
-        let Some(got) = decode_text(text) else {
-            eprintln!("SKIP intrinsic_call_errors_are_typed: llvm-as not found");
-            return;
-        };
+        let got = decode_text(text);
         match (got, want) {
             (Err(Error::InvalidInput(e)), Want::Refused(want)) => {
                 assert_eq!(e.kind, InputErrorKind::Intrinsic(want), "{text}")

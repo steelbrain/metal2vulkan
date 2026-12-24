@@ -33,12 +33,12 @@
 use std::sync::Arc;
 
 use crate::budget::Budget;
-use crate::device::{Device, DeviceDescription};
+use crate::device::Device;
 use crate::library::{CompiledFunction, Library};
 use crate::metal::{BlendFactor, BlendOperation, PixelFormat};
 use crate::pipeline::relocate::{relocate, relocated, relocations_done};
 use crate::pipeline::sym::Symbol;
-use crate::pipeline::testing::{engine_dir, llvm_assemble};
+use crate::pipeline::testing::{description, engine_dir, llvm_assemble};
 use crate::pipeline::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageEntries,
     StageSource,
@@ -67,10 +67,7 @@ const FACTORS: [BlendFactor; 8] = [
 
 /// A device of the committed `moltenvk-m3` profile.
 fn device() -> Device {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
-    let text = std::fs::read_to_string(&path).expect("committed profile");
-    let description = DeviceDescription::from_khronos_json(&text, None).expect("description");
+    let description = description("moltenvk-m3").expect("description");
     Device::from_queries(description).expect("device")
 }
 

@@ -24,7 +24,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::chroma_pairs::on_device::{buffer_of, byte, GROUP};
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::draw::on_device::library;
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
@@ -139,9 +139,7 @@ mod on_device {
                 encoder.set_buffer(Some(out), 0, 1).expect("the output");
                 (encoder.dispatch_threads([n, 1, 1], [GROUP, 1, 1])).expect("the dispatch");
                 encoder.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished(name, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}");
+                ran(name, &command_buffer);
                 (command_buffer.gpu_end_time()).saturating_sub(command_buffer.gpu_start_time())
             };
             // Each kernel's median over each texture, the four taking turns.
@@ -221,9 +219,7 @@ mod on_device {
                     (blit.copy_from_buffer_to_buffer(out, 0, &staged, 0, len))
                         .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
                     blit.end_encoding();
-                    command_buffer.commit().expect("a commit");
-                    finished(name, &command_buffer);
-                    assert_eq!(command_buffer.error(), None, "{name}: the read");
+                    ran(&format!("{name}: the read"), &command_buffer);
                     let contents = staged.contents().expect("a Shared buffer");
                     // SAFETY: the copy that wrote the buffer finished, and its writes reach the
                     // host; the buffer holds `4 n` floats.

@@ -88,6 +88,11 @@ pub fn validation_dir() -> PathBuf {
     workspace_dir().join(VALIDATION)
 }
 
+/// The committed device profiles under [`validation_dir`] (read-only).
+pub fn profiles_dir() -> PathBuf {
+    validation_dir().join("profiles")
+}
+
 /// The validation crate's `fixtures/public` under [`validation_dir`] (read-only).
 pub fn fixtures_dir() -> PathBuf {
     validation_dir().join(FIXTURES)

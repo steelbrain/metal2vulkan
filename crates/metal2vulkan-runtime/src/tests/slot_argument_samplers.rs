@@ -12,13 +12,14 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, pass, read, run, state, target, Buffers, SIDE,
+        descriptor, examples, floats, library, pass, put, read, state, target, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::{
-        Device, Error, FunctionDescriptor, HostBytes, IndexClass, PixelFormat, PrimitiveType,
-        Region, SamplerDescriptor, SamplerMinMagFilter, SamplerMipFilter, StageSource, StorageMode,
+        Device, Error, FunctionDescriptor, IndexClass, PixelFormat, PrimitiveType,
+        SamplerDescriptor, SamplerMinMagFilter, SamplerMipFilter, StageSource, StorageMode,
         Texture, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::engine_dir;
@@ -47,20 +48,7 @@ mod on_device {
                     [(RED * level) as u8, green as u8, (255 * n) as u8, 255]
                 })
                 .collect();
-            let whole = Region {
-                origin: [0; 3],
-                size: [side, side, 1],
-            };
-            let row = u64::from(side) * 4;
-            (texture.replace_region(
-                whole,
-                level,
-                0,
-                HostBytes::from(&bytes[..]),
-                row,
-                row * u64::from(side),
-            ))
-            .unwrap_or_else(|error| panic!("{name}: level {level}: {error}"));
+            put(&texture, level, 0, &bytes);
         }
         texture
     }
@@ -121,7 +109,7 @@ mod on_device {
                 }
                 ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 read(&color, 4)
             };
             let slot = drawn("sas_fragment_slot");

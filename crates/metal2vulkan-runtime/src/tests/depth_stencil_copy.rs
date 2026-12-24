@@ -20,8 +20,8 @@
 //!   `GENERAL` within one; the overlapping copy is more than one command, in slabs. Each run
 //!   prints the formats, aspects and layouts recorded.
 
-use crate::tests::command::on_device::{each_device, finished};
-use crate::tests::draw::on_device::Buffers;
+use crate::tests::command::on_device::{each_device, ran};
+use crate::tests::draw::on_device::{bytes_of, Buffers};
 use crate::tests::labels::Label;
 use crate::tests::layouts::{image_copies, Recording};
 use crate::tests::skips::skipped;
@@ -115,13 +115,6 @@ fn depths(count: usize) -> Vec<f32> {
 /// The stencil bytes a buffer writes.
 fn stencils(count: usize) -> Vec<u8> {
     (0..count).map(|i| (i * 37 + 11) as u8).collect()
-}
-
-/// A Shared buffer's bytes, as the host reads them.
-fn read(buffer: &Buffer) -> Vec<u8> {
-    let contents = buffer.contents().expect("a Shared buffer");
-    // SAFETY: the buffer is alive, `length` bytes long, and no GPU work uses it.
-    unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
 }
 
 /// The 32-bit words of `bytes`.
@@ -339,16 +332,14 @@ fn copied(
             texels as u32,
         );
     }
-    command_buffer.commit().expect("a commit");
-    finished(name, &command_buffer);
-    assert_eq!(command_buffer.error(), None, "{name}");
+    ran(name, &command_buffer);
 
     // The model: the clears, as the kernel read them where it reads, then the buffers' writes.
     let w = width as usize;
     let cleared = |n: usize| {
         let (depth, stencil) = CLEARS[n];
         let depth = match kernel {
-            Some(_) => words(&read(&depth_outs[n])),
+            Some(_) => words(&bytes_of(&depth_outs[n])),
             None => vec![(depth as f32).to_bits(); texels],
         };
         Planes {
@@ -378,8 +369,8 @@ fn copied(
     for (n, what) in ["the source", "the destination"].into_iter().enumerate() {
         let got = Planes {
             width: w,
-            depth: words(&read(&depth_outs[2 + n])),
-            stencil: read(&stencil_outs[n]),
+            depth: words(&bytes_of(&depth_outs[2 + n])),
+            stencil: bytes_of(&stencil_outs[n]),
         };
         exact(
             name,

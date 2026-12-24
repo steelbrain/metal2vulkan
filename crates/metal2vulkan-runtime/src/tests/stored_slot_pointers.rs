@@ -8,7 +8,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::labels::Label;
     use crate::{
         Buffer, ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
@@ -139,9 +139,7 @@ define void @sp_open_cell(ptr addrspace(1) noundef %out, ptr addrspace(1) nounde
             (encoder.dispatch_threads([THREADS as u32, 1, 1], [THREADS as u32, 1, 1]))
                 .expect("a dispatch");
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let element = |k: u64| buf.gpu_address() + BIND + 4 * k;
             let spare = u64::from_le_bytes([FILL; 8]);
             let mut want: Vec<u64> = (0..THREADS).map(element).collect();

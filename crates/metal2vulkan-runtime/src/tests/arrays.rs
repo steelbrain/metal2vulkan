@@ -14,10 +14,6 @@
 //!   of it at every other index, and objects dropped one at a time give their index to the next,
 //!   more than 4,000 sampler states and 65,536 textures in all, the descriptor-slot gauge
 //!   counting each index once and back to zero after them.
-//! - On every device of the cfg's kind, a texture's or a texture buffer's placement and its
-//!   vacating each write their elements in one `vkUpdateDescriptorSets` call: a plain texture, a
-//!   texture that displaces it, a texture buffer that displaces that, a colour render target, and
-//!   the render target's and the texture buffer's vacating.
 //! - No such call leaves a view the last write of an image array, on every device of the cfg's
 //!   kind, and one function makes every such call once the sets are made.
 //! - On every device of the cfg's kind whose limits hold the second-plane array, the device

@@ -87,7 +87,7 @@ fn run_words(m: &TypedModule, local: u32) -> Vec<u32> {
             cfg(1, sg, Order::Forward),
             &buffers(&[local as usize * ALL.len()]),
         );
-        let w = words(&o.buffers[0]);
+        let w = le_words(&o.buffers[0]);
         if let Some(prev) = &out {
             assert_eq!(prev, &w, "the widths disagree");
         }
@@ -169,7 +169,7 @@ fn fine_derivatives_read_their_own_row_and_column() {
         });
         for sg in WIDTHS {
             let o = run_both(&m, cfg(1, sg, Order::Forward), &buffers(&[16]));
-            let w = words(&o.buffers[0]);
+            let w = le_words(&o.buffers[0]);
             for (li, &got) in w.iter().enumerate().take(16) {
                 let q: [f32; 4] = std::array::from_fn(|j| (((li & !3) + j) as f32).powi(2));
                 let i = li & 3;
@@ -216,7 +216,7 @@ fn vector_operands_are_per_component() {
         cfg(1, SubgroupSize::W32, Order::Forward),
         &buffers(&[32]),
     );
-    let w = words(&o.buffers[0]);
+    let w = le_words(&o.buffers[0]);
     for li in 0..16 {
         assert_eq!(
             (f32::from_bits(w[li * 2]), f32::from_bits(w[li * 2 + 1])),

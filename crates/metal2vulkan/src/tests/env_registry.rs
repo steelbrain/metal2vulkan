@@ -6,7 +6,9 @@
 use std::path::{Path, PathBuf};
 
 fn src_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("src")
+    metal2vulkan_devtools::workspace_dir()
+        .join("crates/metal2vulkan")
+        .join("src")
 }
 
 fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -27,8 +29,8 @@ fn all_knob_reads_are_centralized_in_env_vars() {
     // The AIR front end's crate (`crates/metal2vulkan-air/`) reads no knob: its behaviour takes no
     // setting, so a read there is an offender too.
     rs_files(
-        &Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../metal2vulkan-air")
+        &metal2vulkan_devtools::workspace_dir()
+            .join("crates/metal2vulkan-air")
             .join("src"),
         &mut files,
     );

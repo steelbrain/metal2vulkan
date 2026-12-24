@@ -13,13 +13,13 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
-    use crate::tests::draw::on_device::{floats, Buffers};
+    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::draw::on_device::{bytes_of, floats, Buffers};
     use crate::tests::labels::Label;
     use crate::{
-        Buffer, BufferLayout, CompareFunction, ComputePipelineDescriptor, DispatchType,
-        FunctionDescriptor, HostBytes, IndexClass, Library, PixelFormat, Region, SamplerDescriptor,
-        StageSource, StorageMode, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        BufferLayout, CompareFunction, ComputePipelineDescriptor, DispatchType, FunctionDescriptor,
+        HostBytes, IndexClass, Library, PixelFormat, Region, SamplerDescriptor, StageSource,
+        StorageMode, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
@@ -52,13 +52,6 @@ mod on_device {
             }
         }
         out
-    }
-
-    /// A Shared buffer's bytes, as the host reads them.
-    fn read(buffer: &Buffer) -> Vec<u8> {
-        let contents = buffer.contents().expect("a Shared buffer");
-        // SAFETY: the buffer is alive, `length` bytes long, and no GPU work uses it.
-        unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
     }
 
     #[test]
@@ -166,16 +159,14 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
             }
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished("float depth upload", &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(&format!("{name}"), &command_buffer);
 
             for (way, (back, out)) in ["blit", "replace_region"]
                 .iter()
                 .zip(backs.iter().zip(&outs))
             {
-                assert_eq!(read(back), bytes, "{name}: {way}: the depths read back");
-                let words = read(out);
+                assert_eq!(bytes_of(back), bytes, "{name}: {way}: the depths read back");
+                let words = bytes_of(out);
                 let compared = |lane: usize| {
                     let at = 16 * PER_LANE * lane;
                     f32::from_le_bytes(words[at..at + 4].try_into().expect("a word"))

@@ -14,17 +14,17 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, pass, read, run, state, target, Buffers, SIDE,
+        descriptor, examples, floats, library, pass, put, read, state, target, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, ComputePipelineDescriptor, ComputePipelineState, Device,
-        DispatchType, FunctionDescriptor, HostBytes, IndexClass, Library, PixelFormat,
-        PrimitiveType, Region, RenderPipelineDescriptor, SamplerAddressMode, SamplerDescriptor,
-        SamplerMinMagFilter, SamplerMipFilter, SamplerState, ScissorRect, StageSource, StorageMode,
-        Texture, TextureDescriptor, TextureType, TextureUsage,
+        DispatchType, FunctionDescriptor, IndexClass, Library, PixelFormat, PrimitiveType,
+        RenderPipelineDescriptor, SamplerAddressMode, SamplerDescriptor, SamplerMinMagFilter,
+        SamplerMipFilter, SamplerState, ScissorRect, StageSource, StorageMode, Texture,
+        TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::metal::format::ExtendedRange;
     use metal2vulkan_devtools::engine_dir;
@@ -189,20 +189,7 @@ mod on_device {
             for (l, level) in levels.iter().enumerate() {
                 let bytes = level.bytes();
                 let [w, h, d] = level.size.map(|n| n as u32);
-                let region = Region {
-                    origin: [0; 3],
-                    size: [w, h, d],
-                };
-                let (row, image) = (4 * u64::from(w), 4 * u64::from(w * h));
-                (texture.replace_region(
-                    region,
-                    l as u32,
-                    s as u32,
-                    HostBytes::from(&bytes[..]),
-                    row,
-                    image,
-                ))
-                .unwrap_or_else(|error| panic!("{name}: {ty:?}: level {l}: {error}"));
+                put(&texture, l as u32, s as u32, &bytes);
             }
         }
         texture
@@ -241,9 +228,7 @@ mod on_device {
         step(encoder.set_buffer(Some(&out), 0, 1));
         step(encoder.dispatch_threads([LANES as u32, 1, 1], [LANES as u32, 1, 1]));
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
         let contents = out.contents().expect("a Shared buffer");
         // SAFETY: the dispatch that wrote the buffer finished and its writes reach the host; the
         // buffer holds `each` float4s a lane.
@@ -629,7 +614,7 @@ mod on_device {
                 step(encoder.set_fragment_sampler_state(Some(&sampler), 0));
                 step(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                 encoder.end_encoding();
-                run(&what, &command_buffer);
+                ran(&what, &command_buffer);
                 let texels = read(&color, 16);
                 let level = &slices[0][read_level];
                 for (i, texel) in texels.chunks(16).enumerate() {
@@ -723,7 +708,7 @@ mod on_device {
             encoder.end_encoding();
             let made = device.counters().metrics().translations_at_encode - before;
             assert_eq!(made, CHANGING.len() as u64, "{name}: contents translated");
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let texels = read(&color, 16);
             for (i, texel) in texels.chunks(16).enumerate().take(rows * SIDE as usize) {
                 let (px, py) = (i % SIDE as usize, i / SIDE as usize);
@@ -799,9 +784,7 @@ mod on_device {
             encoder.end_encoding();
             let made = device.counters().metrics().translations_at_encode - before;
             assert_eq!(made, CHANGING.len() as u64, "{name}: contents translated");
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let contents = out.contents().expect("a Shared buffer");
             // SAFETY: the dispatches that wrote the buffer finished and their writes reach the
             // host; the buffer holds `rounds` runs of two float4s a lane.

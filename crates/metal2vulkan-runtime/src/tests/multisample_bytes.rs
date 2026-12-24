@@ -56,15 +56,16 @@
 //! stencil drawn by bits) and none on one with it; the test prints the form each device took.
 
 use crate::tests::command::on_device::each_device;
+use crate::tests::command::on_device::ran;
 use crate::tests::draw::on_device::{
-    descriptor, examples, pass, read as texels_of, run, state, target, texels, vertices, Buffers,
-    BLACK, GREEN,
+    bytes_of, descriptor, examples, pass, read as texels_of, state, target, texels, vertices,
+    Buffers, BLACK, GREEN,
 };
 use crate::tests::labels::Label;
 use crate::tests::skips::skipped;
 use crate::tests::texture_contents::refused_by_the_row;
 use crate::{
-    BlitOption, Buffer, BufferLayout, ComputePipelineDescriptor, ComputePipelineState, Device,
+    BlitOption, BufferLayout, ComputePipelineDescriptor, ComputePipelineState, Device,
     DispatchType, FunctionDescriptor, IndexClass, Library, LoadAction, PixelFormat, PrimitiveType,
     RenderPassDescriptor, StageSource, StorageMode, StoreAction, TextureDescriptor, TexturePlace,
     TextureType, TextureUsage,
@@ -256,13 +257,6 @@ fn kernel(name: &str, device: &Device, library: &Library, kernel: &str) -> Compu
         .unwrap_or_else(|error| panic!("{name}: {kernel}: {error}"))
 }
 
-/// A Shared buffer's bytes, as the host reads them.
-fn read(buffer: &Buffer) -> Vec<u8> {
-    let contents = buffer.contents().expect("a Shared buffer");
-    // SAFETY: the buffer is alive, `length` bytes long, and no GPU work uses it.
-    unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
-}
-
 /// Whether the word a kernel read of a sample is the unit `value`: a stencil's value, or a 16-bit
 /// depth's code as the float the depth reads as.
 fn holds(stencil: bool, word: u32, value: u32) -> bool {
@@ -377,10 +371,10 @@ fn copy_row(name: &str, device: &Device, library: &Library, row: &Row, index: u3
         .unwrap_or_else(|error| panic!("{what}: the copy out: {error}"));
         blit.end_encoding();
     }
-    run(&what, &command_buffer);
+    ran(&what, &command_buffer);
     let after = device.counters().metrics();
 
-    let back = copies.map(|(_, back)| read(&back)).unwrap_or_default();
+    let back = copies.map(|(_, back)| bytes_of(&back)).unwrap_or_default();
     let moved: Vec<usize> = (0..row.units())
         .filter(|&i| back[i * row.unit()..][..row.unit()] != input[i * row.unit()..][..row.unit()])
         .collect();
@@ -410,7 +404,7 @@ fn copy_row(name: &str, device: &Device, library: &Library, row: &Row, index: u3
     if row.copied && row.stencil() {
         println!("M2V-FORM {what}: the stencil copied in with {bits} draws by bits (stencil export {exports})");
     }
-    let words: Vec<u32> = (read(&words).as_chunks::<4>().0.iter())
+    let words: Vec<u32> = (bytes_of(&words).as_chunks::<4>().0.iter())
         .map(|word| u32::from_le_bytes(*word))
         .collect();
     // The codes the clear may leave: a stencil's value, a 16-bit depth's either code nearest
@@ -567,7 +561,7 @@ fn every_device_draws_through_its_state_after_a_sample_copy_in_its_command_buffe
         );
         blit.end_encoding();
         drawn(&targets[1]);
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let after = device.counters().metrics();
         assert_eq!(
             after.sample_copies - before.sample_copies,
@@ -660,16 +654,16 @@ fn every_device_copies_the_stencil_beside_a_depth_into_and_out_of_every_sample()
             .unwrap_or_else(|error| panic!("{name}: {option:?} out: {error}"));
         }
         blit.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let copies = device.counters().metrics().sample_copies - before.sample_copies;
         assert_eq!(copies, 3, "{name}: the copies' count");
         let differ = |what: &str, got: &[u8], want: &[u8]| {
             let wrong = got.iter().zip(want).filter(|(got, want)| got != want);
             assert_eq!(wrong.count(), 0, "{name}: the {what}'s bytes that differ");
         };
-        differ("stencil", &read(&stencils), &input);
+        differ("stencil", &bytes_of(&stencils), &input);
         let clear = (CLEAR_DEPTH as f32).to_le_bytes().repeat(units);
-        differ("depth", &read(&depths), &clear);
+        differ("depth", &bytes_of(&depths), &clear);
     });
 }
 
@@ -737,9 +731,9 @@ fn every_device_copies_each_slice_s_depth_and_stencil_out_of_its_own_samples() {
         let part = [2, 1, 4, 3];
         let parts = [DEPTH, STENCIL].map(|aspect| (copy(&view, 1, part, 16, aspect), aspect.1));
         blit.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         for (piece, into) in wholes.iter().enumerate() {
-            assert_eq!(read(into), pieces[piece], "{name}: copy {piece}, whole");
+            assert_eq!(bytes_of(into), pieces[piece], "{name}: copy {piece}, whole");
         }
         for (piece, ((into, stride), unit)) in (2..).zip(&parts) {
             let ([x, y, w, h], unit) = (part.map(|n| n as usize), *unit as usize);
@@ -750,7 +744,7 @@ fn every_device_copies_each_slice_s_depth_and_stencil_out_of_its_own_samples() {
                 want[row * stride..][..len].copy_from_slice(&pieces[piece][from..][..len]);
             }
             assert_eq!(
-                read(into),
+                bytes_of(into),
                 want,
                 "{name}: copy {piece}, of the view's region"
             );

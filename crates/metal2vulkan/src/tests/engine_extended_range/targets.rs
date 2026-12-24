@@ -35,7 +35,10 @@ use crate::pipeline::link::{link, LinkInputs, RenderLinkInputs};
 use crate::pipeline::lower_inputs::ExtendedRangeColor;
 use crate::pipeline::relocate::relocate;
 use crate::pipeline::stage_io::{IoNumeric, IoRole};
-use crate::pipeline::testing::{compile, compile_with, engine_dir, fragment_inputs};
+use crate::pipeline::sym::PushField;
+use crate::pipeline::testing::{
+    compile, compile_with, description, engine_dir, fragment_inputs, llvm_assemble, spirv_insts,
+};
 use crate::spirv::testing::{check_words_valid, spirv_dis};
 use crate::vk;
 
@@ -203,7 +206,6 @@ fn fragment_outputs_to_extended_range_targets_write_raw_texels() {
 fn xr_srgb_blends_only_read_written_channels_and_used_factors() {
     use crate::device::requirements::VkFeature;
     use crate::metal::{BlendFactor as F, BlendOperation as O, ColorWriteMask as M};
-    use crate::pipeline::sym::PushField;
     use crate::pipeline::PrecisionNote;
     let bc = fixture();
     let mut p = venue("moltenvk-m3");
@@ -270,7 +272,6 @@ fn xr_srgb_blends_only_read_written_channels_and_used_factors() {
 #[test]
 fn xr_srgb_alpha_to_one_affects_only_the_first_attachment() {
     use crate::metal::BlendFactor as F;
-    use crate::pipeline::sym::PushField;
     let bc = fixture();
     let p = venue("moltenvk-m3");
     let v = compile(&bc, "rt6_fill_vertex", &p).expect("vertex");
@@ -324,7 +325,7 @@ fn alpha_to_one_is_the_functions_where_the_image_does_not_hold_metal_s_alpha() {
     use PixelFormat as P;
     let bc = fixture();
     for feature in [true, false] {
-        let mut desc = crate::pipeline::testing::description("lavapipe").unwrap();
+        let mut desc = description("lavapipe").unwrap();
         if !feature {
             assert!(desc.features.remove(&VkFeature::AlphaToOne));
         }
@@ -408,7 +409,6 @@ fn alpha_to_one_is_the_functions_where_the_image_does_not_hold_metal_s_alpha() {
 #[test]
 fn xr_srgb_distinguishes_source_only_blends_and_unsupported_factors() {
     use crate::metal::BlendFactor as F;
-    use crate::pipeline::sym::PushField;
     use crate::pipeline::PrecisionNote;
     let bc = fixture();
     let p = venue("lavapipe");
@@ -467,13 +467,11 @@ fn xr_srgb_blends_clamp_source_and_destination_in_linear_light() {
     let bc = fixture();
     // Whether `words` hold a one-word `OpConstant` (43) of the bits of `value`.
     let holds = |words: &[u32], value: f32| {
-        let mut at = 5;
-        while at < words.len() {
-            let (count, op) = ((words[at] >> 16) as usize, words[at] & 0xFFFF);
-            if op == 43 && count == 4 && words.get(at + 3) == Some(&value.to_bits()) {
+        for inst in spirv_insts(words) {
+            let op = inst[0] & 0xFFFF;
+            if op == 43 && inst.len() == 4 && inst.get(3) == Some(&value.to_bits()) {
                 return true;
             }
-            at += count.max(1);
         }
         false
     };
@@ -1573,7 +1571,7 @@ fn r32_description(
     feedback: bool,
 ) -> crate::device::DeviceDescription {
     use crate::device::VkFeature;
-    let mut desc = crate::pipeline::testing::description("lavapipe").unwrap();
+    let mut desc = description("lavapipe").unwrap();
     if !feedback {
         desc.features
             .remove(&VkFeature::AttachmentFeedbackLoopLayout);
@@ -1773,7 +1771,7 @@ fn float_32_bit_targets_compile_and_link_shader_blend_without_native_blend() {
         (P::R32Float, v_r, f16_, sa, omsa, O::Add),
         (P::RGBA32Float, v_rgba, f32_, sa, da, O::Subtract),
     ];
-    let mut base = crate::pipeline::testing::description("lavapipe").unwrap();
+    let mut base = description("lavapipe").unwrap();
     base.features.remove(&VF::AttachmentFeedbackLoopLayout);
     base.features.insert(VF::AlphaToOne);
     base.extensions.extend([ERo, ETi]);
@@ -2164,7 +2162,7 @@ fn a_float_blend_keeps_infinities_and_nans() {
 /// rasterization-order colour reads each kept or removed.
 fn xr_device(dual: bool, feedback: bool, ordered: bool) -> crate::device::Device {
     use crate::device::VkFeature;
-    let mut desc = crate::pipeline::testing::description("lavapipe").unwrap();
+    let mut desc = description("lavapipe").unwrap();
     for (kept, feature) in [
         (dual, VkFeature::DualSrcBlend),
         (feedback, VkFeature::AttachmentFeedbackLoopLayout),

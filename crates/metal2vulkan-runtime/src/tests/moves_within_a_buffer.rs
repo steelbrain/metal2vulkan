@@ -14,7 +14,7 @@
 //! `maxStorageBufferRange` raised to `u32::MAX`, so that a device whose own range alone keeps it
 //! from binding a kernel's buffers (lavapipe's 128 MiB) binds them.
 
-use crate::tests::command::on_device::{each_device_with, finished};
+use crate::tests::command::on_device::{each_device_with, ran};
 use crate::tests::labels::Label;
 use crate::tests::no_constexpr_samplers;
 use crate::tests::skips::skipped;
@@ -153,9 +153,7 @@ fn moved(
     (encoder.dispatch_threads([1, 1, 1], [1, 1, 1]))
         .unwrap_or_else(|error| panic!("{name}: {error}"));
     encoder.end_encoding();
-    command_buffer.commit().expect("a commit");
-    finished(name, &command_buffer);
-    assert_eq!(command_buffer.error(), None, "{name}");
+    ran(name, &command_buffer);
     let contents = (buffer.contents()).expect("a Shared buffer").cast::<u8>();
     (0..before.len())
         // SAFETY: the buffer is alive and holds the byte, and its work completed.

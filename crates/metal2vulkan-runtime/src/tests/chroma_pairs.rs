@@ -30,14 +30,15 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::draw::on_device::kernel_state;
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        Buffer, ChromaPairsGap, ChromaPairsRule, ComputePipelineDescriptor, ComputePipelineState,
-        Device, DispatchType, Error, FunctionDescriptor, Gap, IndexClass, Library, MemoryClass,
-        PixelFormat, Refusal, SamplerDescriptor, SamplerMinMagFilter, SamplerState, StageSource,
-        Texture, TextureDescriptor, TextureSwizzle, TextureType, TextureUsage,
+        Buffer, ChromaPairsGap, ChromaPairsRule, ComputePipelineState, Device, DispatchType, Error,
+        Gap, IndexClass, Library, MemoryClass, PixelFormat, Refusal, SamplerDescriptor,
+        SamplerMinMagFilter, SamplerState, Texture, TextureDescriptor, TextureSwizzle, TextureType,
+        TextureUsage,
     };
     use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
@@ -59,16 +60,6 @@ pub(crate) mod on_device {
     pub(crate) fn library_of(stem: &str) -> Library {
         let path = engine_dir().join(format!("{stem}.ll"));
         Library::from_air(&llvm_assemble(&path)).expect("the library")
-    }
-
-    /// The kernel `name`'s state.
-    pub(crate) fn state(device: &Device, library: &Library, name: &str) -> ComputePipelineState {
-        let function = library.function(name).expect("the kernel");
-        let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
-            FunctionDescriptor::new(function),
-        ));
-        (device.new_compute_pipeline_state(&descriptor, |samplers| Ok(vec![0; samplers.len()])))
-            .unwrap_or_else(|error| panic!("{name}: {error}"))
     }
 
     /// Byte `k` of a texture's rows, counted along the rows without their padding: a hash of `k`.
@@ -150,9 +141,7 @@ pub(crate) mod on_device {
         (blit.copy_from_buffer_to_buffer(&staged, 0, &private, 0, len))
             .unwrap_or_else(|error| panic!("{name}: the fill: {error}"));
         blit.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}: the fill");
+        ran(&format!("{name}: the fill"), &command_buffer);
         private
     }
 
@@ -186,9 +175,7 @@ pub(crate) mod on_device {
         encoder.set_buffer(Some(&at), 0, 1).expect("the positions");
         (encoder.dispatch_threads([n, 1, 1], [GROUP.min(n), 1, 1])).expect("the dispatch");
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
         let contents = out.contents().expect("a Shared buffer");
         // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host; the
         // buffer holds `16 n` bytes.
@@ -227,7 +214,7 @@ pub(crate) mod on_device {
         (width, height): (u32, u32),
     ) -> Option<Vec<[f32; 4]>> {
         let library = library_of("oor_texture_reads");
-        let state = state(device, &library, "oor_texture_reads");
+        let state = kernel_state(device, &library, "oor_texture_reads");
         let at = outside(width, height);
         let bytes: Vec<u8> = (at.iter().flatten())
             .flat_map(|word| word.to_le_bytes())
@@ -246,9 +233,7 @@ pub(crate) mod on_device {
         encoder.set_buffer(Some(&out), 0, 1).expect("the output");
         (encoder.dispatch_threads([1, 1, 1], [1, 1, 1])).expect("the dispatch");
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
         let contents = out.contents().expect("a Shared buffer");
         // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host; the
         // buffer holds eleven `float4`s.
@@ -386,10 +371,10 @@ pub(crate) mod on_device {
                 d.mag_filter = SamplerMinMagFilter::Linear;
                 let linear = (device.new_sampler_state(&d, 2))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
-                let read = state(&device, &library, "fpv_swz_read");
-                let sample = state(&device, &library, "fpv_swz_sample");
+                let read = kernel_state(&device, &library, "fpv_swz_read");
+                let sample = kernel_state(&device, &library, "fpv_swz_sample");
                 let gathers = ["x", "y", "z", "w"]
-                    .map(|c| state(&device, &library, &format!("fpv_swz_gather_{c}")));
+                    .map(|c| kernel_state(&device, &library, &format!("fpv_swz_gather_{c}")));
                 let before = device.counters().metrics();
                 for (format, fourcc) in FORMATS {
                     for case in &CASES {

@@ -134,8 +134,8 @@ fn loop_exits_read_the_values_their_own_trips_defined_on_the_device() {
         }),
     ];
     for (name, body, answer) in kernels {
-        let bitcode = super::gpu_fuzz::device::assemble(name, &loop_kernels::module(name, body))
-            .expect("assemble");
+        let bitcode =
+            super::gpu_fuzz::device::assemble(&loop_kernels::module(name, body)).expect("assemble");
         let mut ran = 0;
         for n in [32, 64] {
             for limits in BOUNDS {
@@ -158,7 +158,7 @@ fn loop_exits_read_the_values_their_own_trips_defined_on_the_device() {
 #[test]
 fn a_thread_that_leaves_a_vote_loop_early_keeps_its_value_on_the_device() {
     let name = "loop_leaver_k";
-    let bitcode = super::gpu_fuzz::device::assemble(name, &loop_kernels::module(name, LOOP_LEAVER))
+    let bitcode = super::gpu_fuzz::device::assemble(&loop_kernels::module(name, LOOP_LEAVER))
         .expect("assemble");
     for n in [8, 32, 40, 64, 96, 128] {
         let (out, stores) = run(name, &bitcode, n, [0, 0]);

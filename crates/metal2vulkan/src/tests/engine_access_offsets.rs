@@ -48,11 +48,6 @@ entry:\n\
     )
 }
 
-/// `text` assembled.
-fn assemble_text(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
 /// The 64-bit `OpShiftLeftLogical`s and `OpIMul`s of serialized module `words` that reach the
 /// integer operand of an `OpConvertUToPtr` through 64-bit integer results, and the number of
 /// `OpConvertUToPtr`s.
@@ -104,7 +99,7 @@ fn wide_scales(words: &[u32]) -> (usize, usize) {
 fn no_access_address_is_scaled_in_64_bits() {
     let mut kernels: Vec<(String, Vec<u8>, &str)> = Vec::new();
     for align in [1, 2] {
-        let bc = assemble_text(&word_kernel(align));
+        let bc = llvm_assemble_text(&word_kernel(align));
         kernels.push((format!("words_below at {align}"), bc, "words_below"));
     }
     for (fixture, entry) in [
@@ -189,7 +184,7 @@ fn a_word_bound_slot_is_held_to_what_its_accesses_need() {
         (false, &bound, [(0, 8), (1, 4)]),
         (true, &bound, [(0, 8), (1, 8)]),
     ] {
-        let bc = assemble_text(&held_kernel(wide));
+        let bc = llvm_assemble_text(&held_kernel(wide));
         let bound = !inputs.word_bound_buffers.is_empty();
         let mut compiled = 0;
         for (stem, p) in &identity_profiles() {

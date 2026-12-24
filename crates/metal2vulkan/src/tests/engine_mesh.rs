@@ -21,13 +21,11 @@ use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::{FunctionArtifact, FunctionConstantValues};
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::lower_inputs::LoweringInputs;
-use crate::pipeline::testing::{engine_dir, llvm_assemble, meter};
+use crate::pipeline::testing::{
+    description, engine_dir, engine_fixture, llvm_assemble, meter, spirv_insts,
+};
 use crate::spirv::testing::threadgroup_profiles;
 use std::sync::Arc;
-
-pub(super) fn fixture(stem: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
-}
 
 pub(super) fn compile(
     bc: &[u8],
@@ -56,8 +54,7 @@ fn compile_with(
 
 /// Whether committed profile `stem`'s device lists `VK_EXT_mesh_shader`.
 fn lists_mesh_shader(stem: &str) -> bool {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles");
+    let dir = metal2vulkan_devtools::profiles_dir();
     std::fs::read_to_string(dir.join(format!("{stem}.json")))
         .is_ok_and(|t| t.contains("\"VK_EXT_mesh_shader\""))
 }
@@ -82,7 +79,7 @@ fn refusing_profiles() -> Vec<(String, DeviceProfile)> {
 /// `VK_EXT_mesh_shader` and each of [`MESH_FEATURES`] the profile lacks.
 #[test]
 fn without_the_extension_mesh_and_object_functions_are_refused() {
-    let (order, outputs) = (fixture("mesh_order"), fixture("mesh_outputs"));
+    let (order, outputs) = (engine_fixture("mesh_order"), engine_fixture("mesh_outputs"));
     for (stem, p) in refusing_profiles() {
         let mut missing = vec![Capability::Extension(VkExtension::ExtMeshShader)];
         for feature in MESH_FEATURES {
@@ -112,11 +109,8 @@ fn without_the_extension_mesh_and_object_functions_are_refused() {
 
 /// A device of committed profile `stem`.
 pub(super) fn device(stem: &str) -> crate::device::Device {
-    use crate::device::{Device, DeviceDescription};
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join(format!("../metal2vulkan-validation/profiles/{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
+    use crate::device::Device;
+    let desc = description(stem).expect("description");
     Device::from_queries(desc).expect("device")
 }
 
@@ -127,7 +121,7 @@ fn without_the_extension_a_mesh_pipeline_is_refused() {
     use crate::budget::Budget;
     use crate::library::Library;
     use crate::pipeline::descriptor::{FunctionDescriptor, MeshPipelineDescriptor, StageSource};
-    let draws = fixture("mesh_draws");
+    let draws = engine_fixture("mesh_draws");
     let draws = Library::from_air(&draws).expect("library");
     let stage = |name: &str| {
         StageSource::Function(FunctionDescriptor::new(
@@ -164,7 +158,7 @@ const MESH_FEATURES: [VkFeature; 3] = [
 
 /// The device of committed profile `stem` without `feature`.
 fn device_without(stem: &str, feature: VkFeature) -> crate::device::Device {
-    let mut desc = crate::pipeline::testing::description(stem).unwrap_or_else(|e| panic!("{e}"));
+    let mut desc = description(stem).unwrap_or_else(|e| panic!("{e}"));
     assert!(
         desc.features.remove(&feature),
         "{stem} lists no {feature:?}"
@@ -182,9 +176,9 @@ fn without_any_one_mesh_feature_mesh_stages_are_refused_naming_it() {
     use crate::library::Library;
     use crate::pipeline::descriptor::{FunctionDescriptor, MeshPipelineDescriptor, StageSource};
     let (order, outputs, draws) = (
-        fixture("mesh_order"),
-        fixture("mesh_outputs"),
-        fixture("mesh_draws"),
+        engine_fixture("mesh_order"),
+        engine_fixture("mesh_outputs"),
+        engine_fixture("mesh_draws"),
     );
     let library = Library::from_air(&draws).expect("library");
     let stage = |name: &str| {
@@ -254,9 +248,9 @@ fn a_device_without_draw_indirect_count_takes_mesh_stages() {
     use crate::library::Library;
     use crate::pipeline::descriptor::{FunctionDescriptor, MeshPipelineDescriptor, StageSource};
     let (order, outputs, draws) = (
-        fixture("mesh_order"),
-        fixture("mesh_outputs"),
-        fixture("mesh_draws"),
+        engine_fixture("mesh_order"),
+        engine_fixture("mesh_outputs"),
+        engine_fixture("mesh_draws"),
     );
     let library = Library::from_air(&draws).expect("library");
     let stage = |name: &str| {
@@ -319,7 +313,7 @@ fn mesh_draws_pipelines() -> Option<
     use crate::pipeline::descriptor::{
         ColorAttachmentDescriptor, FunctionDescriptor, MeshPipelineDescriptor, StageSource,
     };
-    let draws = fixture("mesh_draws");
+    let draws = engine_fixture("mesh_draws");
     let library = Library::from_air(&draws).expect("library");
     let stage = |name: &str| {
         StageSource::Function(FunctionDescriptor::new(
@@ -416,7 +410,7 @@ fn an_object_function_reads_its_group_counts_at_an_address() {
 /// cause, `OtherForm`, on every committed profile with the mesh stages.
 #[test]
 fn an_object_function_refuses_partial_threadgroups() {
-    let bc = fixture("mesh_draws");
+    let bc = engine_fixture("mesh_draws");
     let mut inputs = LoweringInputs::new();
     inputs.partial_threadgroups = true;
     for (stem, p) in threadgroup_profiles().expect("committed profiles") {
@@ -488,7 +482,10 @@ fn a_mesh_pipeline_states_its_thread_maxima_by_metal_s_rule() {
     use crate::budget::Budget;
     use crate::library::Library;
     use crate::pipeline::descriptor::{FunctionDescriptor, MeshPipelineDescriptor, StageSource};
-    let (limits, outputs) = (fixture("mesh_pipeline_limits"), fixture("mesh_outputs"));
+    let (limits, outputs) = (
+        engine_fixture("mesh_pipeline_limits"),
+        engine_fixture("mesh_outputs"),
+    );
     let stem = (threadgroup_profiles()
         .expect("committed profiles")
         .into_iter())
@@ -612,8 +609,7 @@ fn a_mesh_functions_outputs_are_held_to_the_devices_output_memory() {
         ColorAttachmentDescriptor, FunctionDescriptor, MeshPipelineDescriptor, StageSource,
     };
     use crate::spirv::testing::check_words_valid;
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/fixtures/public/mesh_memory/mesh_memory.ll");
+    let path = metal2vulkan_devtools::fixtures_dir().join("mesh_memory/mesh_memory.ll");
     let air = llvm_assemble(&path);
     let library = Library::from_air(&air).expect("library");
     let descriptor =
@@ -695,7 +691,7 @@ fn a_mesh_pipeline_states_what_its_mesh_function_emits() {
     use crate::library::Library;
     use crate::pipeline::descriptor::{FunctionDescriptor, MeshPipelineDescriptor, StageSource};
     use crate::vk::PrimitiveTopology as T;
-    let (lines, outputs) = (fixture("mesh_lines"), fixture("mesh_outputs"));
+    let (lines, outputs) = (engine_fixture("mesh_lines"), engine_fixture("mesh_outputs"));
     let stem = (threadgroup_profiles()
         .expect("committed profiles")
         .into_iter())
@@ -723,10 +719,8 @@ fn a_mesh_pipeline_states_what_its_mesh_function_emits() {
 /// The opcodes of module `words`, after its header.
 fn opcodes(words: &[u32]) -> Vec<u32> {
     let mut ops = Vec::new();
-    let mut at = 5;
-    while let Some(&first) = words.get(at) {
-        ops.push(first & 0xffff);
-        at += ((first >> 16) as usize).max(1);
+    for inst in spirv_insts(words) {
+        ops.push(inst[0] & 0xffff);
     }
     ops
 }
@@ -745,9 +739,9 @@ fn opcodes(words: &[u32]) -> Vec<u32> {
 fn object_and_mesh_simdgroups_run_on_their_stages_subgroups() {
     use crate::device::requirements::{VkLimit, VkProperty};
     use crate::pipeline::sym::Stage;
-    use crate::pipeline::testing::link_and_validate;
+    use crate::pipeline::testing::{engine_fixture, link_and_validate};
     use crate::pipeline::RuntimeFact;
-    let bc = fixture("mesh_simd");
+    let bc = engine_fixture("mesh_simd");
     let quads = [
         crate::spv::Op::GroupNonUniformQuadBroadcast as u32,
         crate::spv::Op::GroupNonUniformQuadSwap as u32,
@@ -826,11 +820,11 @@ fn object_and_mesh_simdgroups_run_on_their_stages_subgroups() {
 /// primitive's.
 #[test]
 fn every_store_into_the_primitive_indices_is_a_whole_element() {
-    use crate::pipeline::testing::link_and_validate;
+    use crate::pipeline::testing::{engine_fixture, link_and_validate};
     let (draws, order, outputs) = (
-        fixture("mesh_draws"),
-        fixture("mesh_order"),
-        fixture("mesh_outputs"),
+        engine_fixture("mesh_draws"),
+        engine_fixture("mesh_order"),
+        engine_fixture("mesh_outputs"),
     );
     let mut checked = 0;
     for (stem, p) in threadgroup_profiles().expect("committed profiles") {

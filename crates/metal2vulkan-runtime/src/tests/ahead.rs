@@ -19,10 +19,11 @@ mod on_device {
     };
     use crate::tests::compute::on_device::{add, WORDS};
     use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::draw::on_device::put;
     use crate::tests::labels::Label;
     use crate::{
-        Device, DeviceOptions, DispatchType, Gauges, HostBytes, MemoryClass, Metrics, PixelFormat,
-        Region, SiteAllocations, StorageMode, TextureDescriptor, TextureType, TextureUsage,
+        Device, DeviceOptions, DispatchType, Gauges, MemoryClass, Metrics, PixelFormat,
+        SiteAllocations, StorageMode, TextureDescriptor, TextureType, TextureUsage,
     };
     use std::sync::atomic::Ordering;
     use std::sync::{Arc, Barrier};
@@ -63,12 +64,7 @@ mod on_device {
             "a copy of a texture's bytes",
             Box::new(move || {
                 let bytes = vec![0x5au8; 64 * 64 * 4];
-                let whole = Region {
-                    origin: [0; 3],
-                    size: [64, 64, 1],
-                };
-                (texture.replace_region(whole, 0, 0, HostBytes::from(&bytes[..]), 256, 0))
-                    .expect("a replace");
+                put(&texture, 0, 0, &bytes);
             }),
         )
     }

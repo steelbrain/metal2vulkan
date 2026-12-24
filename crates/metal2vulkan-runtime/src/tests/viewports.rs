@@ -16,8 +16,10 @@
 mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{floats, library, pass, read, run, state, target, SIDE};
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::{floats, library, pass, read, state, target, SIDE};
     use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::{
         ColorAttachmentDescriptor, DrawKind, Error, FunctionDescriptor, Gap, PixelFormat,
         PrimitiveType, RenderPipelineDescriptor, ScissorRect, StageSource, TextureUsage, Viewport,
@@ -38,9 +40,7 @@ mod on_device {
 
     #[test]
     fn every_device_selects_a_viewport_and_its_scissor_per_primitive() {
-        let Some(library) = library(&engine_dir().join("rt6_viewports.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("rt6_viewports.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 library.function(name).expect("the function"),
@@ -60,7 +60,7 @@ mod on_device {
             // The upload that moves the new target to its home layout, in a submission apart.
             let first = queue.command_buffer().expect("a command buffer");
             (first.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
-            run(name, &first);
+            ran(name, &first);
             let counters = device.counters();
             settled(&device);
             let before = counters.metrics();
@@ -97,7 +97,7 @@ mod on_device {
             draw(encoder.set_scissor_rects(&[whole, top]));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 3, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = counters.metrics();
             assert_eq!(
                 after.pipelines_created - before.pipelines_created,
@@ -129,9 +129,7 @@ mod on_device {
     /// twin: an error of the host's state is not the content's for its life.
     #[test]
     fn every_device_draws_a_function_that_selects_its_viewport_through_one_depth_range_alone() {
-        let Some(library) = library(&engine_dir().join("rt6_viewports.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("rt6_viewports.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 library.function(name).expect("the function"),
@@ -190,7 +188,7 @@ mod on_device {
             }
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 3, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = counters.metrics();
             assert_eq!(
                 after.depth_range_twins - before.depth_range_twins,
@@ -272,7 +270,7 @@ mod on_device {
     /// and lowers nothing.
     #[test]
     fn every_device_keeps_a_twins_refusal_for_the_states_later_draws() {
-        use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+        use metal2vulkan_devtools::llvm_assemble_text;
 
         let path = engine_dir().join("fan_clip_distances.ll");
         let six = std::fs::read_to_string(&path).expect("the vertex function");
@@ -282,17 +280,9 @@ mod on_device {
                 "clip_distance_array_size\", i32 6",
                 "clip_distance_array_size\", i32 7",
             );
-        let clips = match llvm_assemble_text(&seven) {
-            Ok(bitcode) => metal2vulkan::library::Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("seven clip distances: {error:?}"),
-        };
-        let Some(maps) = library(&engine_dir().join("rfb_viewports.ll")) else {
-            return;
-        };
+        let clips = metal2vulkan::library::Library::from_air(&llvm_assemble_text(&seven))
+            .expect("the library");
+        let maps = library(&engine_dir().join("rfb_viewports.ll"));
         let function = |library: &metal2vulkan::library::Library, name| {
             StageSource::Function(FunctionDescriptor::new(
                 library.function(name).expect("the function"),
@@ -304,9 +294,9 @@ mod on_device {
         each_device(Label::ViewportClipsRefused, |name, _, device| {
             let limits = device.core().translator.profile().limits();
             if limits.max_clip_distances > 8 {
-                println!(
-                    "{name}: SKIPPED: {} clip distances",
-                    limits.max_clip_distances
+                skipped(
+                    name,
+                    format_args!("{} clip distances", limits.max_clip_distances),
                 );
                 return;
             }
@@ -356,12 +346,10 @@ mod on_device {
     /// (`DrawKind::Viewport`) where they need different maps, and drawn where both are mirrored.
     #[test]
     fn every_device_draws_through_viewports_vulkan_takes_no_form_of() {
-        let (Some(maps), Some(selects)) = (
+        let (maps, selects) = (
             library(&engine_dir().join("rfb_viewports.ll")),
             library(&engine_dir().join("rt6_viewports.ll")),
-        ) else {
-            return;
-        };
+        );
         let descriptor = |library: &metal2vulkan::library::Library, vertex, fragment, format| {
             let function = |name| {
                 StageSource::Function(FunctionDescriptor::new(
@@ -451,7 +439,7 @@ mod on_device {
             draw(encoder.set_viewports(&[mirror(left), mirror(right)]));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 2, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = counters.metrics();
             assert_eq!(
                 (

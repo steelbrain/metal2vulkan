@@ -74,17 +74,19 @@
 //! the diff; `--print` prints the derived records.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 /// The repository root.
 fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    metal2vulkan_devtools::workspace_dir()
 }
 
 /// The table's own path.
 fn table_path() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/api_signatures.tsv")
+    metal2vulkan_devtools::workspace_dir()
+        .join("crates/metal2vulkan")
+        .join("tests/api_signatures.tsv")
 }
 
 /// The derivation run with `verb`, as its own words and its exit status.

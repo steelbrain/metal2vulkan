@@ -8,11 +8,10 @@
 
 use crate::lower::select::LowerInputs;
 use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
-use crate::pipeline::testing::{compile_with, engine_dir, link_and_validate};
+use crate::pipeline::testing::{compile_with, engine_dir, engine_fixture, link_and_validate};
 use crate::pipeline::PrecisionNote;
 use crate::spirv::testing::committed_profiles;
 
-use super::engine_mesh::fixture;
 use super::engine_sampler::{opcodes, pow_calls};
 use crate::spv::Op;
 
@@ -32,7 +31,7 @@ const SLOT: SlotRef = SlotRef {
 /// transfer and the filter, and neither `DeviceSampleLevel` (the kernel takes no derivative).
 #[test]
 fn a_slot_bound_to_a_bgr10_xr_srgb_texture_decodes_its_transfer() {
-    let bc = fixture("fpv_swizzled_reads");
+    let bc = engine_fixture("fpv_swizzled_reads");
     let mut named = LowerInputs::new();
     named.xr_srgb_slots.insert(SLOT);
     let mut elsewhere = LowerInputs::new();
@@ -98,7 +97,7 @@ fn rounded_gathers(words: &[u32]) -> usize {
 #[test]
 fn a_function_holds_the_filter_its_bound_state_asks() {
     use crate::pipeline::{XrSrgbSamplers, XrSrgbState};
-    let bc = fixture("fpv_swizzled_reads");
+    let bc = engine_fixture("fpv_swizzled_reads");
     for (stem, p) in committed_profiles().expect("profiles") {
         for (channels, samplers, want) in [
             (true, XrSrgbSamplers::Unfiltered, (0, 0)),
@@ -284,7 +283,10 @@ fn a_function_past_the_cap_keeps_the_devices_filter_at_every_sample() {
 /// lowers to without it, word for word.
 #[test]
 fn xr_srgb_handles_decode_only_a_function_that_reaches_textures_through_handles() {
-    let (heap, slots) = (fixture("a4_heap_sample"), fixture("fpv_swizzled_reads"));
+    let (heap, slots) = (
+        engine_fixture("a4_heap_sample"),
+        engine_fixture("fpv_swizzled_reads"),
+    );
     let mut ran = [0; 4];
     for (stem, p) in committed_profiles().expect("profiles") {
         for (bits, ran) in ran.iter_mut().enumerate() {
@@ -331,7 +333,10 @@ fn xr_srgb_handles_decode_only_a_function_that_reaches_textures_through_handles(
 fn no_extended_textures_drops_the_map_at_unnamed_slots_and_handles_alone() {
     /// The literal word of the map's first product, `extended_unorm`'s `KH`.
     const STEP: u32 = 0x3b00_8000;
-    let (bc, heap) = (fixture("fpv_swizzled_reads"), fixture("a4_heap_sample"));
+    let (bc, heap) = (
+        engine_fixture("fpv_swizzled_reads"),
+        engine_fixture("a4_heap_sample"),
+    );
     let with = |inputs: &LowerInputs| {
         let mut uncoded = inputs.clone();
         uncoded.no_extended_slots = true;

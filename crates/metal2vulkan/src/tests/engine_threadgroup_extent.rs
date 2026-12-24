@@ -33,16 +33,16 @@ struct Held {
 fn held(words: &[u32]) -> Held {
     const TRUE: u32 = 41;
     const FALSE: u32 = 42;
-    const CONSTANT: u32 = 43;
-    const VARIABLE: u32 = 59;
-    const LOAD: u32 = 61;
+    const CONSTANT: u32 = crate::spv::Op::Constant as u32;
+    const VARIABLE: u32 = crate::spv::Op::Variable as u32;
+    const LOAD: u32 = crate::spv::Op::Load as u32;
     const CHAINS: [u32; 2] = [65, 66];
-    const BITCAST: u32 = 124;
-    const IADD: u32 = 128;
-    const LOGICAL_OR: u32 = 166;
-    const SELECT: u32 = 169;
+    const BITCAST: u32 = crate::spv::Op::Bitcast as u32;
+    const IADD: u32 = crate::spv::Op::IAdd as u32;
+    const LOGICAL_OR: u32 = crate::spv::Op::LogicalOr as u32;
+    const SELECT: u32 = crate::spv::Op::Select as u32;
     const SHIFT: u32 = 194;
-    const EXT_INST: u32 = 12;
+    const EXT_INST: u32 = crate::spv::Op::ExtInst as u32;
     const UMIN: u32 = 38;
     let mut defs: BTreeMap<u32, (u32, Vec<u32>)> = BTreeMap::new();
     let mut at = 5;
@@ -349,9 +349,7 @@ done:
 #[test]
 fn a_64_bit_counter_that_counts_down_keeps_its_clamp() {
     let kernel = one_region("tg_down", "float", DOWN, "");
-    let Some(bc) = assemble("tg_down", &kernel) else {
-        return;
-    };
+    let bc = assemble(&kernel);
     for stem in PROFILES {
         let got = at_lengths(&bc, "tg_down", stem, &[(SpecKey::TgLength(0), 1024)], 0);
         let want = Held {

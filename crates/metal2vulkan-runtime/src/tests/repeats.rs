@@ -19,7 +19,7 @@
 mod on_device {
     use crate::hazard::Access;
     use crate::pipeline::{Field, FieldValue, Place};
-    use crate::tests::command::on_device::{each_device, finished, Arena};
+    use crate::tests::command::on_device::{each_device, ran, Arena};
     use crate::tests::compute::on_device::{interface, slots_kernel, sources};
     use crate::tests::copy_over::on_device::copied;
     use crate::tests::kernels;
@@ -205,9 +205,7 @@ mod on_device {
             }
         }
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}, seed {seed}");
+        ran(&format!("{name}, seed {seed}"), &command_buffer);
         let after = device.counters().metrics();
         let words = (objects.buffers.iter())
             .map(|buffer| {

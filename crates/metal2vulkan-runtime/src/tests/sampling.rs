@@ -25,8 +25,9 @@
 mod on_device {
     use crate::device::lock;
     use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, finished, shared_event, PATIENCE,
+        each_device, each_device_in_both_forms, finished, ran, shared_event, PATIENCE,
     };
+    use crate::tests::draw::on_device::{half_bits, put, texels_of};
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
@@ -48,17 +49,6 @@ mod on_device {
     fn library() -> Library {
         Library::from_air(&llvm_assemble(&fixtures_dir().join("harness/workloads.ll")))
             .expect("the library")
-    }
-
-    /// `x`'s `half` bits, for a value a `half` holds exactly: zero, or a normal one.
-    fn half(x: f32) -> u16 {
-        if x == 0.0 {
-            return 0;
-        }
-        let bits = x.to_bits();
-        let exponent = ((bits >> 23) & 0xff) as i32 - 127 + 15;
-        assert!((1..31).contains(&exponent) && bits & 0x1fff == 0, "{x}");
-        ((bits >> 16) & 0x8000) as u16 | ((exponent as u16) << 10) | ((bits >> 13) & 0x3ff) as u16
     }
 
     /// The `float` of `half` bits `h` of a zero or a normal value.
@@ -85,21 +75,7 @@ mod on_device {
 
     /// The texels of `texture`, `side` a side, as `float`s, four a texel.
     fn texels(texture: &Texture, side: u32) -> Vec<f32> {
-        let mut bytes = vec![0u8; (side * side * 8) as usize];
-        let whole = Region {
-            origin: [0; 3],
-            size: [side, side, 1],
-        };
-        texture
-            .get_bytes(
-                &mut bytes,
-                u64::from(side * 8),
-                u64::from(side * side * 8),
-                whole,
-                0,
-                0,
-            )
-            .expect("the texels");
+        let bytes = texels_of(texture, 0, 0, (side * side * 8) as usize);
         bytes
             .as_chunks::<2>()
             .0
@@ -136,23 +112,17 @@ mod on_device {
     }
 
     /// Writes every texel of `source`, `SIDE` a side, [`texel`].
-    fn fill(name: &str, source: &Texture) {
-        fill_with(name, source, texel);
+    fn fill(source: &Texture) {
+        fill_with(source, texel);
     }
 
     /// Writes every texel `(x, y)` of `source`, `SIDE` a side, `texel(x, y)`.
-    fn fill_with(name: &str, source: &Texture, texel: fn(u32, u32) -> [f32; 4]) {
+    fn fill_with(source: &Texture, texel: fn(u32, u32) -> [f32; 4]) {
         let bytes: Vec<u8> = (0..SIDE)
             .flat_map(|y| (0..SIDE).flat_map(move |x| texel(x, y)))
-            .flat_map(|v| half(v).to_le_bytes())
+            .flat_map(|v| half_bits(v).to_le_bytes())
             .collect();
-        let whole = Region {
-            origin: [0; 3],
-            size: [SIDE, SIDE, 1],
-        };
-        let (row, image) = (u64::from(SIDE * 8), u64::from(SIDE * SIDE * 8));
-        (source.replace_region(whole, 0, 0, crate::HostBytes::from(&bytes[..]), row, image))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        put(source, 0, 0, &bytes);
     }
 
     /// What `sample_down` writes of the source: each texel of a texture half its side the mean of
@@ -195,9 +165,7 @@ mod on_device {
     ) {
         let command_buffer = queue.command_buffer().expect("a command buffer");
         encode_down(name, &command_buffer, pass, textures);
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert!(command_buffer.error().is_none(), "{name}");
+        ran(name, &command_buffer);
     }
 
     /// Encodes one dispatch of `sample_down` (`down`) into `command_buffer`, sampling `source`,
@@ -267,9 +235,7 @@ mod on_device {
             .dispatch_threads([SIDE, SIDE, 1], [4, 4, 1])
             .unwrap_or_else(|error| panic!("{name}: sample_up: {error}"));
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert!(command_buffer.error().is_none(), "{name}");
+        ran(name, &command_buffer);
         texels(output, SIDE)
     }
 
@@ -323,7 +289,7 @@ mod on_device {
             let source = texture(&device, SIDE, read, 4096);
             let middle = texture(&device, SIDE / 2, read | TextureUsage::SHADER_WRITE, 1);
             let output = texture(&device, SIDE, read | TextureUsage::SHADER_WRITE, 2);
-            fill(name, &source);
+            fill(&source);
             let mut linear = SamplerDescriptor::new();
             linear.min_filter = SamplerMinMagFilter::Linear;
             linear.mag_filter = SamplerMinMagFilter::Linear;
@@ -400,9 +366,7 @@ mod on_device {
                 .dispatch_threads([SIDE, SIDE, 1], [4, 4, 1])
                 .unwrap_or_else(|error| panic!("{name}: sample_up: {error}"));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert!(command_buffer.error().is_none(), "{name}");
+            ran(name, &command_buffer);
 
             let mean = means();
             let got = texels(&middle, half_side);
@@ -448,7 +412,7 @@ mod on_device {
                 [2, 5000],
                 "{name}"
             );
-            fill(name, &source);
+            fill(&source);
             let sampler = linear(name, &device, 1);
             let down = down_state(name, &device, &library);
             let queue = device.new_command_queue(4).expect("a queue");
@@ -515,7 +479,7 @@ mod on_device {
                 [0, 0, 4096, 4097, 4098, 1, 2],
                 "{name}: the indices"
             );
-            fill(name, &source);
+            fill(&source);
             let sampler = linear(name, &device, 1);
             let down = down_state(name, &device, &library);
             let queue = device.new_command_queue(4).expect("a queue");
@@ -525,13 +489,7 @@ mod on_device {
             assert!(near(&got, &want), "{name}: 4096 into 1: {got:?} {want:?}");
             let half_side = SIDE / 2;
             let zeros = vec![0u8; (half_side * half_side * 8) as usize];
-            let whole = Region {
-                origin: [0; 3],
-                size: [half_side, half_side, 1],
-            };
-            let (row, image) = (u64::from(half_side * 8), zeros.len() as u64);
-            (target.replace_region(whole, 0, 0, crate::HostBytes::from(&zeros[..]), row, image))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            put(&target, 0, 0, &zeros);
             let got = texels(&target, half_side);
             assert!(got.iter().all(|&v| v == 0.0), "{name}: zeroed {got:?}");
             sample_down(name, &queue, (&down, &sampler), [&of_twin, &written_twin]);
@@ -718,7 +676,7 @@ mod on_device {
                     "images of their own"
                 }
             };
-            fill(name, &source);
+            fill(&source);
             let written: Vec<f32> = (0..SIDE)
                 .flat_map(|y| (0..SIDE).flat_map(move |x| texel(x, y)))
                 .collect();
@@ -760,7 +718,7 @@ mod on_device {
                 for x in 0..SIDE {
                     for (c, value) in texel(x, y as u32).into_iter().enumerate() {
                         let at = (x as usize * 4 + c) * 2;
-                        row[at..at + 2].copy_from_slice(&half(value).to_le_bytes());
+                        row[at..at + 2].copy_from_slice(&half_bits(value).to_le_bytes());
                     }
                 }
             }
@@ -835,7 +793,7 @@ mod on_device {
             let down = down_state(name, &device, &library);
             // What the kernel wrote of the target: the first half of each side.
             let sampled = |source: &Texture| -> Vec<f32> {
-                fill_with(name, &target, |_, _| [2.0; 4]);
+                fill_with(&target, |_, _| [2.0; 4]);
                 sample_down(name, &queue, (&down, &sampler), [source, &target]);
                 let (row, half) = (SIDE as usize * 4, SIDE as usize / 2);
                 (texels(&target, SIDE).chunks(row).take(half))
@@ -885,7 +843,7 @@ mod on_device {
             let read = TextureUsage::SHADER_READ;
             let write = read | TextureUsage::SHADER_WRITE;
             let source = texture(&device, SIDE, read, 5000);
-            fill(name, &source);
+            fill(&source);
             let target = texture(&device, SIDE / 2, write, range.end - 1);
             let sampler = linear(name, &device, 1);
             let down = down_state(name, &device, &library);
@@ -897,7 +855,7 @@ mod on_device {
                 .collect();
 
             let d = texture(&device, SIDE, write, AT);
-            fill(name, &d);
+            fill(&d);
             let a = texture(&device, SIDE, read, AT);
             assert_eq!(counters.gauges().descriptor_slots, slots + 4, "{name}");
             pass([&source, &d]);
@@ -913,7 +871,7 @@ mod on_device {
                 [0.25, 0.5, 0.75, 1.0]
             }
             let b = texture(&device, SIDE, write, AT);
-            fill_with(name, &b, flat);
+            fill_with(&b, flat);
             drop(a);
             assert_eq!(counters.gauges().descriptor_slots, slots + 4, "{name}");
             pass([&b, &target]);
@@ -973,7 +931,7 @@ mod on_device {
                 let source = texture(&device, SIDE, read, 1);
                 let middle = texture(&device, SIDE / 2, write, 2);
                 let output = texture(&device, SIDE, write, 3);
-                fill(name, &source);
+                fill(&source);
                 let sampler = linear(name, &device, 1);
                 let down = down_state(name, &device, &library);
                 let queue = device.new_command_queue(4).expect("a queue");
@@ -1050,7 +1008,7 @@ mod on_device {
                 [0.5, 0.25, 0.75, 1.0]
             }
             let a = texture(&device, SIDE, read, AT);
-            fill_with(name, &a, flat);
+            fill_with(&a, flat);
             let [first, second] = [5, 6].map(|index| texture(&device, SIDE / 2, write, index));
             let sa = linear(name, &device, 1);
             let down = down_state(name, &device, &library);
@@ -1071,7 +1029,7 @@ mod on_device {
             );
             drop((a, sa));
             let b = texture(&device, SIDE, read, AT);
-            fill(name, &b);
+            fill(&b);
             let sb = linear(name, &device, 1);
             assert_eq!(counters.gauges().descriptor_slots, slots, "{name}");
             sample_down(name, &other, (&down, &sb), [&b, &second]);
@@ -1127,7 +1085,7 @@ mod on_device {
                 });
             let read = TextureUsage::SHADER_READ;
             let a = texture(&device, SIDE, read, AT);
-            fill(name, &a);
+            fill(&a);
             let target = texture(&device, SIDE / 2, read | TextureUsage::SHADER_WRITE, 5);
             let sa = linear(name, &device, 1);
             let down = down_state(name, &device, &library);
@@ -1247,22 +1205,9 @@ mod on_device {
             let fill = |texture: &Texture, side: u32, value: [f32; 4]| {
                 let bytes: Vec<u8> = (0..side * side)
                     .flat_map(|_| value)
-                    .flat_map(|v| half(v).to_le_bytes())
+                    .flat_map(|v| half_bits(v).to_le_bytes())
                     .collect();
-                let whole = Region {
-                    origin: [0; 3],
-                    size: [side, side, 1],
-                };
-                texture
-                    .replace_region(
-                        whole,
-                        0,
-                        0,
-                        crate::HostBytes::from(&bytes[..]),
-                        u64::from(side * 8),
-                        u64::from(side * side * 8),
-                    )
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
+                put(texture, 0, 0, &bytes);
             };
             fill(&source, SIDE, texel);
             fill(&output, OUT, [0.0; 4]);
@@ -1322,9 +1267,7 @@ mod on_device {
                     .dispatch_threads([grid[0], grid[1], depth], [4, 4, 1])
                     .unwrap_or_else(|error| panic!("{name}: {depth} deep: {error}"));
                 encoder.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished(name, &command_buffer);
-                assert!(command_buffer.error().is_none(), "{name}: {depth} deep");
+                ran(&format!("{name}: {depth} deep"), &command_buffer);
                 let after = counters.metrics();
                 assert_eq!(
                     after.first_use_waits - before.first_use_waits,

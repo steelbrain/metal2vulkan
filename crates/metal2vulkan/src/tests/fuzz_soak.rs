@@ -146,10 +146,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Args, String> {
 
 /// A new executor for `args`.
 fn executor(args: &Args) -> Result<CpuInterp, String> {
-    match CpuInterp::new(&args.profile)? {
-        Some(executor) => executor.with_threads(args.threads),
-        None => Err("llvm-as is not installed".to_owned()),
-    }
+    CpuInterp::new(&args.profile)?.with_threads(args.threads)
 }
 
 /// The slowest program one worker ran: assembly, compile, L3, and every interpreter run.

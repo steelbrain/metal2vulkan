@@ -9,22 +9,14 @@
 //! a compute pipeline made from one fails ("Function tint was not found in the module"), as one
 //! made from a name the library lacks does. No GPU is used.
 
+use crate::pipeline::testing::device;
 use metal2vulkan_devtools::metallib::{core_image_metallib, wrap, MtlbFunction};
 
 use crate::budget::Budget;
-use crate::device::{Device, DeviceDescription};
 use crate::error::{DescriptorError, DiagName, Error};
 use crate::library::{FunctionStage, Library, LibraryType};
 use crate::metal::FunctionType;
 use crate::pipeline::{ComputePipelineDescriptor, FunctionDescriptor, StageSource};
-
-fn device() -> Device {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
-    let text = std::fs::read_to_string(path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc).expect("device")
-}
 
 /// A library of the extern functions `tint` and `shift`, over one module.
 fn core_image_library() -> Vec<u8> {
@@ -63,7 +55,7 @@ fn a_core_image_library_holds_extern_functions() {
         assert_eq!(properties.function_type(), FunctionType::Extern, "{name}");
         let d = ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(f)));
         assert_eq!(
-            device()
+            device("moltenvk-m3")
                 .compile_compute_pipeline(&d, &Budget::standard())
                 .map(|_| ()),
             Err(Error::InvalidDescriptor(DescriptorError::EntryNotFound {

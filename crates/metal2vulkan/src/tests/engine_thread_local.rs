@@ -9,11 +9,9 @@
 use std::collections::BTreeMap;
 
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{llvm_assemble_text, typed_module};
+use crate::pipeline::testing::{llvm_assemble_text, typed_module, HEADER};
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::testing::committed_profiles;
-
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
 /// The threads of the one threadgroup the tests dispatch.
 const THREADS: u32 = 64;
@@ -56,11 +54,6 @@ fn kernel(init: u32) -> String {
          !13 = !{{i32 1, !\"air.thread_index_in_threadgroup\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"tid\"}}\n\
          !17 = !{{i32 2, i32 8, i32 0}}\n!18 = !{{!\"Metal\", i32 4, i32 0, i32 0}}\n"
     )
-}
-
-/// `text` assembled.
-fn assemble(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
 }
 
 /// The words the kernel leaves in its buffer, from one threadgroup of [`THREADS`] threads on
@@ -112,7 +105,7 @@ fn dispatch(bc: &[u8], profile: &crate::device::DeviceProfile) -> Vec<u32> {
 #[test]
 fn a_thread_local_global_is_each_thread_s_own_from_its_initializer() {
     for init in [0u32, 7] {
-        let bc = assemble(&kernel(init));
+        let bc = llvm_assemble_text(&kernel(init));
         let want: Vec<u32> = (0..THREADS).flat_map(|t| [init, 3 * t + 1]).collect();
         for (name, profile) in committed_profiles().expect("profiles") {
             for dispatch_number in 1..=2 {

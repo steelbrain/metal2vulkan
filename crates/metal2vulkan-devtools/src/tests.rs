@@ -2,11 +2,19 @@
 
 use std::path::{Path, PathBuf};
 
-/// The trees, relative to the workspace, whose tests run from nextest archives carried to other
-/// machines (`cargo nextest run --archive-file ... --workspace-remap <checkout>`): all of the
-/// validation crate (its lib test binary and the library code it calls; its integration tests and
-/// binaries ride a full archive).
-const CARRIED: [&str; 2] = [
+/// The trees whose tests a nextest archive carries from the machine that built it to one that runs
+/// them: every crate's sources and integration tests but this one's, whose own library holds the
+/// reader.
+const CARRIED: [&str; 11] = [
+    "crates/metal2vulkan/src",
+    "crates/metal2vulkan/tests",
+    "crates/metal2vulkan-air/src",
+    "crates/metal2vulkan-air/tests",
+    "crates/metal2vulkan-conformance/src",
+    "crates/metal2vulkan-conformance/tests",
+    "crates/metal2vulkan-harness/src",
+    "crates/metal2vulkan-harness/tests",
+    "crates/metal2vulkan-runtime/src",
     "crates/metal2vulkan-validation/src",
     "crates/metal2vulkan-validation/tests",
 ];

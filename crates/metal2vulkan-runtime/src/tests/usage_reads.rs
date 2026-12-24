@@ -42,8 +42,9 @@ mod on_device {
     use crate::counters::Gauge;
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, pass, read, run, state, Buffers, SIDE,
+        descriptor, examples, floats, library, pass, read, state, Buffers, SIDE,
     };
     use crate::tests::extended_range::on_device::Readers;
     use crate::tests::labels::Label;
@@ -293,12 +294,12 @@ mod on_device {
             let blank = tools.made(&device, FORMAT, READ, true);
             let command_buffer = ok(queue.command_buffer());
             cleared(&command_buffer, &source, 1);
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let before = counts();
             let command_buffer = ok(queue.command_buffer());
             cleared(&command_buffer, &source, 1);
             cleared(&command_buffer, &source, 0);
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(counts(), before, "{name}: a target nothing samples");
 
             let command_buffer = ok(queue.command_buffer());
@@ -351,7 +352,7 @@ mod on_device {
             let mut encoder = ok(command_buffer.render_command_encoder(&clears(&again, 0)));
             tools.draw(&mut encoder, &source, true);
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             // Before the host's reads, which move images of their own.
             let after = counts();
 
@@ -458,7 +459,7 @@ mod on_device {
                 let mut encoder = ok(command_buffer.render_command_encoder(&clears(&saved, 1)));
                 tools.draw(&mut encoder, layer, false);
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let command_buffer = ok(queue.command_buffer());
                 let mut load = clears(layer, 1);
                 load.color_attachments[0].load_action = LoadAction::Load;
@@ -474,7 +475,7 @@ mod on_device {
                 let mut encoder = ok(command_buffer.render_command_encoder(&clears(&after, 1)));
                 tools.draw(&mut encoder, layer, true);
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 holds(&format!("{name}: {what}"), &saved, 0);
                 let mut want = CLEARS[0].1.repeat((SIDE * SIDE) as usize);
                 want[..4].copy_from_slice(&[0; 4]);
@@ -591,7 +592,7 @@ mod on_device {
                         panic!("{name}: {format:?}: no function reads it");
                     }
                     tools.dispatch(&command_buffer, texture, out);
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                 };
                 let index = || {
                     // Two of each shape's live at once, of four shapes.
@@ -659,7 +660,7 @@ mod on_device {
             let command_buffer = ok(queue.command_buffer());
             cleared(&command_buffer, &target, 0);
             tools.dispatch(&command_buffer, &blank, &outs[1]);
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let moves = target.sampled_away().is_some();
             let before = device.counters().metrics().home_moves;
             let command_buffer = ok(queue.command_buffer());
@@ -682,7 +683,7 @@ mod on_device {
             ok(encoder.set_texture(Some(&blank), 0));
             ok(dispatch(&mut encoder));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = device.counters().metrics().home_moves;
             assert_eq!(
                 after - before,
@@ -704,7 +705,7 @@ mod on_device {
             // The target's first moves go in the first command buffer's upload.
             let command_buffer = ok(queue.command_buffer());
             cleared(&command_buffer, &target, 1);
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let before = device.counters().metrics();
             let command_buffer = ok(queue.command_buffer());
             let mut encoder = ok(command_buffer.render_command_encoder(&clears(&target, 0)));
@@ -714,7 +715,7 @@ mod on_device {
                 ok(encoder.memory_barrier());
             }
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             // Before the host's read, which moves the image of its own.
             let after = device.counters().metrics();
             holds("its own pixels", &target, 0);
@@ -736,7 +737,7 @@ mod on_device {
             let queue = ok(device.new_command_queue(4));
             let command_buffer = ok(queue.command_buffer());
             cleared(&command_buffer, &target, 0);
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let bytes = (SIDE * SIDE * 16) as usize;
             let outs = [0, 1].map(|_| tools.zeros(&device, bytes));
             let drawn = tools.made(&device, FORMAT, READ, true);
@@ -751,7 +752,7 @@ mod on_device {
             tools.draw(&mut encoder, &target, false);
             encoder.end_encoding();
             ok(first.commit());
-            run(name, &last);
+            ran(name, &last);
             floats_hold("the first commit's kernel", &outs[0], 0);
             holds("the first commit's draw", &drawn, 0);
             floats_hold("the last commit's kernel", &outs[1], 1);

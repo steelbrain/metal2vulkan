@@ -14,13 +14,7 @@ use crate::air::ir::{
 use crate::error::{AccessCause, Cause, DiagName, LowerFamily};
 use crate::graph::{Cfg, DomTree};
 use crate::memory::provenance::{Class, PrivForm, Repr, Root};
-use crate::pipeline::testing::{meter, profile};
-
-const AIR_DL: &str = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32";
-
-fn addressed() -> DeviceProfile {
-    profile("moltenvk-m3").expect("moltenvk-m3")
-}
+use crate::pipeline::testing::{meter, moltenvk, DATALAYOUT};
 
 fn slot(index: u32) -> Slot {
     Slot {
@@ -61,7 +55,7 @@ struct Kernel {
 impl Kernel {
     fn new() -> Kernel {
         let mut mb = AirBuilder::new();
-        mb.set_data_layout(DataLayout::parse(AIR_DL).expect("datalayout"));
+        mb.set_data_layout(DataLayout::parse(DATALAYOUT).expect("datalayout"));
         Kernel {
             mb,
             params: Vec::new(),
@@ -188,7 +182,7 @@ fn plan(e: &Entry, p: &DeviceProfile) -> Result<MemoryPlan, Error> {
 }
 
 fn ok(e: &Entry) -> MemoryPlan {
-    plan(e, &addressed()).expect("analyze")
+    plan(e, &moltenvk()).expect("analyze")
 }
 
 fn window_of(p: &MemoryPlan, param: u32) -> Option<Window> {
@@ -737,7 +731,7 @@ fn a_function_without_an_alloca_is_not_walked_for_pointer_cells() {
             fb.ret(None);
         });
         let mut m = meter();
-        analyze_memory(&e, &addressed(), &mut m).expect("analyze");
+        analyze_memory(&e, &moltenvk(), &mut m).expect("analyze");
         m.work()
     };
     let (with, without) = (work(true), work(false));
@@ -753,7 +747,7 @@ fn a_function_without_an_alloca_is_not_walked_for_pointer_cells() {
 #[test]
 fn an_array_of_structs_holding_thread_pointers_is_a_pool() {
     let e = pooled_cells("pooled_closures");
-    let p = addressed();
+    let p = moltenvk();
     let plan = plan(&e, &p).expect("pooled_closures");
     assert_eq!(plan.cells.pooled.len(), 1, "{:?}", plan.cells);
     let loads = pointer_loads(&e, AddrSpace::Thread);
@@ -796,7 +790,7 @@ fn a_pointer_copied_into_a_pool_as_data_is_among_its_loads() {
         let [vals] = vals[..] else {
             panic!("{stem}: one float[4] alloca, found {vals:?}");
         };
-        let p = addressed();
+        let p = moltenvk();
         let plan = plan(&e, &p).expect(stem);
         assert!(!plan.cells.pooled.is_empty(), "{stem}");
         let loads = pointer_loads(&e, AddrSpace::Thread);
@@ -816,7 +810,7 @@ fn a_pointer_copied_into_a_pool_as_data_is_among_its_loads() {
 #[test]
 fn a_pool_leaves_a_context_s_argument_buffer_pointer_resolved() {
     let e = pooled_cells("pooled_context");
-    let plan = plan(&e, &addressed()).expect("pooled_context");
+    let plan = plan(&e, &moltenvk()).expect("pooled_context");
     assert!(!plan.cells.pooled.is_empty());
     assert_eq!(pointer_loads(&e, AddrSpace::Constant), []);
 }
@@ -1025,7 +1019,7 @@ fn a_typed_shape_and_its_initializer_are_built_once_per_type() {
     use crate::memory::alloca;
     let (e, ty, c) = struct_dag(40);
     let mut m = meter();
-    let shape = alloca::typed_ty(&e, &addressed(), ty, false, &mut m)
+    let shape = alloca::typed_ty(&e, &moltenvk(), ty, false, &mut m)
         .expect("no budget stop")
         .expect("a typed shape");
     assert_eq!(shape.nodes().len(), 41);
@@ -1056,7 +1050,7 @@ fn a_typed_shape_and_its_initializer_are_built_once_per_type() {
     assert_eq!(mb.consts().len(), 41);
 
     let mut m = meter();
-    let shape = alloca::typed_ty(&e, &addressed(), ty, false, &mut m)
+    let shape = alloca::typed_ty(&e, &moltenvk(), ty, false, &mut m)
         .expect("no budget stop")
         .expect("a typed shape");
     shape.release(&mut m);
@@ -1087,7 +1081,7 @@ fn the_typed_depth_bound_is_unchanged_by_building_each_type_once() {
         }
         let top = k.mb.struct_ty(&[x, w]);
         let e = k.build(|fb| fb.ret(None));
-        alloca::typed_ty(&e, &addressed(), top, false, &mut meter()).expect("no budget stop")
+        alloca::typed_ty(&e, &moltenvk(), top, false, &mut meter()).expect("no budget stop")
     };
     assert!(shaped(4).is_ok(), "{:?}", shaped(4));
     assert_eq!(shaped(5).err(), Some(not_lowered(AccessCause::PrivateType)));
@@ -1122,7 +1116,7 @@ fn a_typed_constant_s_vector_lanes_are_charged() {
     let e = k.build(|fb| fb.ret(None));
     let init_bytes = |ty, c| {
         let mut m = meter();
-        let shape = alloca::typed_ty(&e, &addressed(), ty, false, &mut m)
+        let shape = alloca::typed_ty(&e, &moltenvk(), ty, false, &mut m)
             .expect("no budget stop")
             .expect("a typed shape");
         let held = m.ledger();
@@ -1202,7 +1196,7 @@ fn a_private_arena_past_u64_is_past_its_bound() {
             fb.ret(None);
         });
         assert_eq!(
-            plan(&e, &addressed()).err(),
+            plan(&e, &moltenvk()).err(),
             Some(Error::LimitExceeded(Limit::PrivateArenaBytes)),
             "{allocas} allocas of {count}"
         );
@@ -1252,7 +1246,7 @@ fn a_handle_used_as_bytes_or_merged_with_bytes_is_refused() {
         fb.ret(None);
     });
     assert_eq!(
-        refused_feature(plan(&e, &addressed())),
+        refused_feature(plan(&e, &moltenvk())),
         Feature::HandleAsPointer
     );
 
@@ -1267,7 +1261,7 @@ fn a_handle_used_as_bytes_or_merged_with_bytes_is_refused() {
         fb.ret(None);
     });
     assert_eq!(
-        refused_feature(plan(&e, &addressed())),
+        refused_feature(plan(&e, &moltenvk())),
         Feature::HandleAsPointer
     );
 }
@@ -1382,7 +1376,7 @@ fn a_constexpr_sampler_address_is_a_sampler_handle() {
 fn the_ledger_holds_the_plan_after_success_and_nothing_after_a_refusal() {
     let (e, _) = loaded_pointer_kernel();
     let mut m = meter();
-    let plan = analyze_memory(&e, &addressed(), &mut m).expect("analyze");
+    let plan = analyze_memory(&e, &moltenvk(), &mut m).expect("analyze");
     assert_eq!(m.ledger(), plan.retained_bytes() as u64);
     assert!(m.ledger_peak() >= m.ledger());
 
@@ -1395,7 +1389,7 @@ fn the_ledger_holds_the_plan_after_success_and_nothing_after_a_refusal() {
     }
     let mut m = meter();
     assert_eq!(
-        analyze_memory(&arrayed, &addressed(), &mut m).err(),
+        analyze_memory(&arrayed, &moltenvk(), &mut m).err(),
         Some(not_lowered(AccessCause::BufferArray))
     );
     assert_eq!(m.ledger(), 0);
@@ -1489,7 +1483,7 @@ fn a_tight_ledger_refuses_with_ledger_bytes() {
     let (e, _) = loaded_pointer_kernel();
     let mut m = Meter::with_caps(&crate::budget::Budget::default(), u64::MAX, 64);
     assert_eq!(
-        analyze_memory(&e, &addressed(), &mut m).err(),
+        analyze_memory(&e, &moltenvk(), &mut m).err(),
         Some(Error::LimitExceeded(crate::error::Limit::LedgerBytes))
     );
 }
@@ -1512,8 +1506,10 @@ fn class_join_is_a_lattice() {
 /// analyzed without an internal error or a panic; refusals are typed.
 #[test]
 fn every_public_fixture_analyzes_without_an_internal_error() {
-    use crate::pipeline::testing::{engine_dir, fixtures_dir, try_llvm_assemble, AssembleError};
-    let p = addressed();
+    use crate::pipeline::testing::{
+        engine_dir, fixtures_dir, moltenvk, try_llvm_assemble, AssembleError,
+    };
+    let p = moltenvk();
     let mut files: Vec<std::path::PathBuf> = Vec::new();
     for dir in [fixtures_dir(), engine_dir()] {
         let mut here: Vec<_> = std::fs::read_dir(&dir)
@@ -1583,7 +1579,7 @@ fn every_public_fixture_analyzes_without_an_internal_error() {
 /// parameter is a texture handle.
 #[test]
 fn hand_checked_fixtures() {
-    use crate::pipeline::testing::{engine_dir, llvm_assemble};
+    use crate::pipeline::testing::{engine_dir, llvm_assemble, moltenvk};
     let spec = |stem: &str| -> Entry {
         let bitcode = llvm_assemble(&engine_dir().join(format!("{stem}.ll")));
         let d = crate::air::decode(&bitcode, &mut meter()).expect("decode");
@@ -1596,7 +1592,7 @@ fn hand_checked_fixtures() {
         crate::air::specialize(d, &req, &mut meter()).expect("specialize")
     };
     let tg = spec("threadgroup_32k");
-    let p = addressed();
+    let p = moltenvk();
     let plan = plan(&tg, &p).expect("threadgroup_32k");
     assert_eq!(plan.tg_arena.static_size, 32768);
 
@@ -1832,7 +1828,7 @@ fn the_ledger_peak_covers_every_input_scaled_table() {
     let bytes = |t: &[(&str, usize)]| t.iter().map(|(_, b)| b).sum::<usize>();
     let sum = bytes(&held) + bytes(&classes).max(bytes(&planned));
     let mut m = meter();
-    let plan = analyze_memory(&e, &addressed(), &mut m).expect("analyze");
+    let plan = analyze_memory(&e, &moltenvk(), &mut m).expect("analyze");
     assert_eq!(plan.slots.len(), 1);
     assert!(
         m.ledger_peak() >= sum as u64,
@@ -1861,7 +1857,7 @@ fn analysis_at_the_largest_row_size() {
         .map_or(0, |b| b.insts.len());
     let mut m = meter();
     let start = std::time::Instant::now();
-    let plan = analyze_memory(&e, &addressed(), &mut m).expect("analyze");
+    let plan = analyze_memory(&e, &moltenvk(), &mut m).expect("analyze");
     let wall = start.elapsed();
     eprintln!(
         "{insts} instructions, analyze {} ms, work {} units, ledger peak {} bytes, retained {} bytes",

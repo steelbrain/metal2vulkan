@@ -14,8 +14,9 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device_and_without, Without};
-    use crate::tests::draw::on_device::{floats, library, run, state};
+    use crate::tests::draw::on_device::{floats, library, state};
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::{
@@ -178,7 +179,7 @@ mod on_device {
                     ok(encoder.set_fragment_bytes(&floats(&solid_color), 0));
                     ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                     encoder.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                     if at == 0 {
                         continue;
                     }
@@ -296,7 +297,7 @@ mod on_device {
                     }
                 }
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let after = device.counters().metrics();
                 [
                     after.in_pass_barriers - before.in_pass_barriers,

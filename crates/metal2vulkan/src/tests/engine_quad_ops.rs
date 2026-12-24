@@ -32,7 +32,9 @@ use crate::device::DeviceProfile;
 use crate::lower::arith::legal::f64_to_f16;
 use crate::lower::select::Plan;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
-use crate::pipeline::testing::{engine_dir, llvm_assemble, profile, typed_module_with};
+use crate::pipeline::testing::{
+    engine_dir, le_bytes, llvm_assemble, profile, typed_module_with, wave64,
+};
 use crate::pipeline::{LoweringInputs, PrecisionNote};
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
 use crate::spirv::ir::TypedModule;
@@ -118,10 +120,6 @@ fn f32s(v: &[f64]) -> Vec<u8> {
     v.iter().flat_map(|&x| (x as f32).to_le_bytes()).collect()
 }
 
-fn u32s(v: &[u32]) -> Vec<u8> {
-    v.iter().flat_map(|w| w.to_le_bytes()).collect()
-}
-
 /// Whether thread `t` takes `quad_ops_divergent`'s arm: quad `k` runs the lanes of mask `k mod 16`.
 fn masked(t: u32) -> bool {
     (((t / 4) % 16) >> (t & 3)) & 1 == 1
@@ -158,7 +156,7 @@ fn expected(entry: &str, local: u32, dm: &[u32; 8]) -> Vec<u8> {
             "quad_typed_fills" => {
                 let half = |v: f64| u32::from(f64_to_f16(v));
                 let ix = |u: u32| xi(u) as i32;
-                out.extend(u32s(&[
+                out.extend(le_bytes(&[
                     fill(t, true, dm[0], dm[1], ix, |u| ix(u) + 1000) as u32,
                     fill(t, false, 1, 4, |u| ix(u) as i16, |_| 7) as i32 as u32,
                     half(fill(t, true, 2, 4, |u| f64::from(ix(u)), |_| -1.0))
@@ -166,7 +164,7 @@ fn expected(entry: &str, local: u32, dm: &[u32; 8]) -> Vec<u8> {
                     u32::from(fill(t, false, 1, 2, |u| xi(u) as u8, |_| 9)),
                 ]));
             }
-            "quad_bitwise" => out.extend(u32s(&[
+            "quad_bitwise" => out.extend(le_bytes(&[
                 g.clone().fold(!0, |a, u| a & xi(u)),
                 g.clone().fold(0, |a, u| a | xi(u)),
                 g.clone().fold(0, |a, u| a ^ xi(u)),
@@ -196,7 +194,7 @@ fn expected(entry: &str, local: u32, dm: &[u32; 8]) -> Vec<u8> {
                     out.extend(f64_to_f16(v).to_le_bytes());
                 }
             }
-            "quad_int_scans" => out.extend(u32s(&[
+            "quad_int_scans" => out.extend(le_bytes(&[
                 iprod(g.clone(), xi),
                 isum(b..t + 1, xi),
                 isum(b..t, xi),
@@ -215,7 +213,7 @@ fn expected(entry: &str, local: u32, dm: &[u32; 8]) -> Vec<u8> {
                         fsum((b..t).filter(|&u| masked(u)), xf),
                         fprod((b..t + 1).filter(|&u| masked(u)), xf),
                     ]));
-                    out.extend(u32s(&[
+                    out.extend(le_bytes(&[
                         on().fold(0, |a, u| a | (u << 8)) | 0x4000_0000,
                         on().fold(0, |a, u| a ^ u) | 0x4000_0000,
                     ]));
@@ -225,7 +223,7 @@ fn expected(entry: &str, local: u32, dm: &[u32; 8]) -> Vec<u8> {
             }
             "quad_first_in_a_speculated_arm" => {
                 let on = |u: &u32| !u.is_multiple_of(3);
-                out.extend(u32s(&[if on(&t) {
+                out.extend(le_bytes(&[if on(&t) {
                     g.clone().next().expect("the calling lane's quad") * 10 + 1
                 } else {
                     7777
@@ -264,7 +262,7 @@ fn run_entry(
     let bytes = [
         input(entry, local),
         vec![0xAB; expected(entry, local, dm).len()],
-        u32s(dm),
+        le_bytes(dm),
     ];
     run_buffers(entry, plan, m, local, lanes, bytes)
 }
@@ -413,7 +411,7 @@ fn reductions_in_metal_s_order(
     for &lanes in widths {
         for local in [64, 42] {
             let input = (0..local).flat_map(|t| ordered(t).to_le_bytes()).collect();
-            let bytes = [input, vec![0xAB; 32 * local as usize], u32s(&DM_A)];
+            let bytes = [input, vec![0xAB; 32 * local as usize], le_bytes(&DM_A)];
             let got = run_buffers(entry, &plan, &m, local, lanes, bytes);
             for t in 0..local {
                 let xs = std::array::from_fn(|j| {
@@ -452,7 +450,7 @@ fn quad_operations_run_direct_at_32_lanes() {
 #[test]
 fn quad_operations_run_cluster32_at_64_lanes() {
     run_kernels(
-        &super::engine_simd::wave64(),
+        &wave64(),
         &LoweringInputs::new(),
         Tier::Cluster32,
         &[SubgroupSize::W64],

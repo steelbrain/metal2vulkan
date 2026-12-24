@@ -18,7 +18,7 @@
 mod on_device {
     use crate::device::Core;
     use crate::tests::command::on_device::each_device;
-    use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
+    use crate::tests::import::on_device::HostImport;
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
@@ -27,7 +27,6 @@ mod on_device {
         TextureDescriptor, TextureType, TextureUsage,
     };
     use ash::vk;
-    use std::sync::atomic::Ordering;
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
@@ -88,10 +87,6 @@ mod on_device {
     /// with the restore hold a new buffer's zero fill in an export, on a device that exports a
     /// handle.
     fn beside_a_held_group(test: &str, name: &str, device: &Device, shared: bool) {
-        let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
-            skipped(name, "imports no host memory");
-            return;
-        };
         if !device.has_unified_memory() {
             skipped(name, "not unified memory, so no restore");
             return;
@@ -115,14 +110,10 @@ mod on_device {
         let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let pitch = (u64::from(WIDTH) * 4).next_multiple_of(answer);
-        let len = (pitch * u64::from(HEIGHT)).next_multiple_of(alignment);
-        let (pointer, mapping) = host_memory(len, alignment);
-        let (release, released) = releasing();
-        // SAFETY: the memory is the test's, allocated until it frees it after the import's
-        // release.
-        let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
-            .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
-        let buffer = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
+        let Some(host) = HostImport::sized(name, device, pitch * u64::from(HEIGHT)) else {
+            return;
+        };
+        let buffer = &host.buffer;
         let mut d =
             TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
         d.usage = TextureUsage::SHADER_READ;
@@ -133,9 +124,8 @@ mod on_device {
             .unwrap_or_else(|error| panic!("{name}: a make: {error}"));
         if probe.copied_over().is_some() {
             skipped(name, "the texture is the counted copy");
-            drop((probe, buffer, import, export));
-            wait_until(device, "the release", || released.load(Ordering::SeqCst));
-            free(mapping);
+            drop((probe, export));
+            host.end(device);
             return;
         }
         drop(probe);
@@ -166,7 +156,7 @@ mod on_device {
         });
         let (sent, made) = mpsc::channel();
         let status = std::thread::scope(|scope| {
-            let (buffer, d) = (&buffer, &d);
+            let d = &d;
             // Whether the texture is in place, so the make restored.
             scope.spawn(move || {
                 let made = buffer.new_texture(d, Some(first + 1), 0, pitch);
@@ -218,8 +208,7 @@ mod on_device {
         drop(held);
         // SAFETY: the one wait on the semaphore, the fill's, completed with its command buffer.
         unsafe { core.device.destroy_semaphore(semaphore, None) };
-        drop((queue, filled, block, buffer, import, zeroed, export));
-        wait_until(device, "the release", || released.load(Ordering::SeqCst));
-        free(mapping);
+        drop((queue, filled, block, zeroed, export));
+        host.end(device);
     }
 }

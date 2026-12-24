@@ -23,8 +23,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::engine_word_phases::{identity_profiles, slot_word};
 use crate::lower::dispatch::region_bytes;
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, SlotClass, SlotRef, Stage};
-use crate::pipeline::testing::{compile_kept, link_and_validate, llvm_assemble_text};
+use crate::pipeline::sym::PushField;
+use crate::pipeline::testing::{buffer_ref, compile_kept, link_and_validate, llvm_assemble_text};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 
 /// Threads of the dispatch, one threadgroup.
@@ -75,14 +75,6 @@ fn assemble() -> Vec<u8> {
     llvm_assemble_text(&contain_kernel())
 }
 
-fn slot(index: u32) -> SlotRef {
-    SlotRef {
-        stage: Stage::Kernel,
-        class: SlotClass::Buffer,
-        index,
-    }
-}
-
 /// The instructions of serialized module `words`: each opcode with its words.
 pub(super) fn insts(words: &[u32]) -> impl Iterator<Item = (u32, &[u32])> {
     let mut at = 5;
@@ -99,16 +91,16 @@ pub(super) fn insts(words: &[u32]) -> impl Iterator<Item = (u32, &[u32])> {
 /// `OpSelect` makes and through one it does not, and the stores and atomics in the true arm of
 /// an `OpBranchConditional` and elsewhere.
 pub(super) fn accesses(words: &[u32]) -> ([usize; 2], [usize; 2]) {
-    const TYPE_POINTER: u32 = 32;
+    const TYPE_POINTER: u32 = crate::spv::Op::TypePointer as u32;
     const PHYSICAL_STORAGE_BUFFER: u32 = 5349;
-    const CONVERT_U_TO_PTR: u32 = 120;
-    const ACCESS_CHAIN: u32 = 65;
-    const SELECT: u32 = 169;
-    const LOAD: u32 = 61;
-    const STORE: u32 = 62;
-    const ATOMIC_IADD: u32 = 234;
-    const LABEL: u32 = 248;
-    const BRANCH_CONDITIONAL: u32 = 250;
+    const CONVERT_U_TO_PTR: u32 = crate::spv::Op::ConvertUToPtr as u32;
+    const ACCESS_CHAIN: u32 = crate::spv::Op::AccessChain as u32;
+    const SELECT: u32 = crate::spv::Op::Select as u32;
+    const LOAD: u32 = crate::spv::Op::Load as u32;
+    const STORE: u32 = crate::spv::Op::Store as u32;
+    const ATOMIC_IADD: u32 = crate::spv::Op::AtomicIAdd as u32;
+    const LABEL: u32 = crate::spv::Op::Label as u32;
+    const BRANCH_CONDITIONAL: u32 = crate::spv::Op::BranchConditional as u32;
     let insts = || insts(words);
     let pointers: BTreeSet<u32> = insts()
         .filter(|(op, i)| *op == TYPE_POINTER && i.get(2) == Some(&PHYSICAL_STORAGE_BUFFER))
@@ -171,12 +163,12 @@ fn every_run_time_offset_access_of_a_slot_carries_the_check() {
         let fields: BTreeSet<PushField> = plan.push.fields.iter().map(|f| f.field).collect();
         for s in [0, 1] {
             assert!(
-                fields.contains(&PushField::SlotBounds(slot(s))),
+                fields.contains(&PushField::SlotBounds(buffer_ref(s))),
                 "{stem}: slot {s} reads no length"
             );
         }
         assert!(
-            !fields.contains(&PushField::SlotBounds(slot(2))),
+            !fields.contains(&PushField::SlotBounds(buffer_ref(2))),
             "{stem}: the constant-offset slot reads a length"
         );
         assert!(
@@ -193,11 +185,11 @@ fn every_run_time_offset_access_of_a_slot_carries_the_check() {
 /// `OpISub` of a length less its `GLSL.std.450 UMin` with a constant), and the `OpULessThan`
 /// compares under them. A limit made in another block counts as none.
 fn first_block_limits(words: &[u32]) -> (usize, usize) {
-    const EXT_INST: u32 = 12;
-    const FUNCTION: u32 = 54;
-    const ISUB: u32 = 130;
-    const ULESS_THAN: u32 = 176;
-    const LABEL: u32 = 248;
+    const EXT_INST: u32 = crate::spv::Op::ExtInst as u32;
+    const FUNCTION: u32 = crate::spv::Op::Function as u32;
+    const ISUB: u32 = crate::spv::Op::ISub as u32;
+    const ULESS_THAN: u32 = crate::spv::Op::ULessThan as u32;
+    const LABEL: u32 = crate::spv::Op::Label as u32;
     const UMIN: u32 = 38;
     let mut labels = 0;
     let (mut mins, mut limits, mut compares) = (BTreeSet::new(), BTreeSet::new(), 0);
@@ -313,10 +305,10 @@ fn a_function_that_only_stores_a_pointer_is_pushed_no_zero_range() {
 /// a function's first block, and each low word the module's carries add to, with whether a
 /// function's first block makes it.
 fn carries(words: &[u32]) -> (usize, Vec<(u32, bool)>) {
-    const FUNCTION: u32 = 54;
-    const COMPOSITE_EXTRACT: u32 = 81;
-    const IADD_CARRY: u32 = 149;
-    const LABEL: u32 = 248;
+    const FUNCTION: u32 = crate::spv::Op::Function as u32;
+    const COMPOSITE_EXTRACT: u32 = crate::spv::Op::CompositeExtract as u32;
+    const IADD_CARRY: u32 = crate::spv::Op::IAddCarry as u32;
+    const LABEL: u32 = crate::spv::Op::Label as u32;
     let mut labels = 0;
     let (mut first, mut lows, mut elsewhere) = (BTreeSet::new(), BTreeSet::new(), 0);
     for (op, i) in insts(words) {

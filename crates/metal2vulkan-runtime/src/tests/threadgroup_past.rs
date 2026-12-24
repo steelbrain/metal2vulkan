@@ -21,7 +21,8 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{run, Buffers};
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::Buffers;
     use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, DispatchType, Error, FunctionDescriptor, Library, StageSource,
@@ -218,7 +219,7 @@ declare void @air.wg.barrier(i32, i32)
                 ok(encoder.set_bytes(&past.to_le_bytes(), 1));
                 ok(encoder.dispatch_threads([threads, 1, 1], [WORDS, 1, 1]));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let answers = contents.cast::<[u32; 4]>();
                 for g in 0..threads {
                     // SAFETY: the buffer holds 16 bytes a thread, and its work completed.

@@ -19,8 +19,9 @@
 
 use crate::device::lock;
 use crate::tests::command::on_device::{
-    each_device, fill, finished, shared_event, within, Arena, Busy, PATIENCE,
+    each_device, fill, finished, ran, shared_event, within, Arena, Busy, PATIENCE,
 };
+use crate::tests::draw::on_device::put;
 use crate::tests::failed_records::exported;
 use crate::tests::labels::Label;
 use crate::tests::skips::skipped;
@@ -408,9 +409,7 @@ fn an_export_after_a_reported_loss_answers_the_loss() {
         (command_buffer.render_command_encoder(&pass))
             .unwrap_or_else(|error| panic!("{name}: a pass: {error}"))
             .end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}: the clear");
+        ran(&format!("{name}: the clear"), &command_buffer);
         let info = match texture.contents_info() {
             Ok(info) => info.unwrap_or_else(|| panic!("{name}: nothing to save")),
             Err(Error::Limit(Limit::TextureContentsSamples { .. })) => {
@@ -453,12 +452,7 @@ fn a_wait_for_an_upload_a_stop_dropped_answers_the_stop() {
         let d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
         let texture =
             (device.new_texture_for_views(&d)).unwrap_or_else(|error| panic!("{name}: {error}"));
-        let whole = Region {
-            origin: [0; 3],
-            size: [4, 4, 1],
-        };
-        (texture.replace_region(whole, 0, 0, (&[0x5a_u8; 64][..]).into(), 16, 0))
-            .unwrap_or_else(|error| panic!("{name}: a host write: {error}"));
+        put(&texture, 0, 0, &[0x5a_u8; 64][..]);
         let core = device.core();
         assert!(core.work.pending().0 > 0, "{name}: an upload owed");
         assert!(device.quiesce(PATIENCE), "{name}: the GPU is idle");

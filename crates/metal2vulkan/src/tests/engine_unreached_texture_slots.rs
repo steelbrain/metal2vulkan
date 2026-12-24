@@ -18,21 +18,15 @@
 //! access at all, as a size query reads no texel.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
-use crate::device::{Device, DeviceDescription};
 use crate::library::Library;
 use crate::metal::PixelFormat;
 use crate::pipeline::descriptor::ColorAttachmentDescriptor;
 use crate::pipeline::interface::{SlotInterface, TextureAccess};
 use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
-use crate::pipeline::testing::llvm_assemble_text;
+use crate::pipeline::testing::{device, llvm_assemble_text, HEADER};
 use crate::pipeline::{FunctionDescriptor, LoweringInputs, RenderPipelineDescriptor, StageSource};
 use crate::Budget;
-
-const HEADER: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
-target triple = "air64_v28-apple-macosx26.0.0"
-"#;
 
 const TRAILER: &str = r#"!air.version = !{!93}
 !air.language_version = !{!94}
@@ -118,20 +112,6 @@ entry:
 !27 = !{i32 4, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read_write", !"air.address_space", i32 1, !"air.arg_type_size", i32 16, !"air.arg_type_align_size", i32 16, !"air.arg_type_name", !"float4", !"air.arg_name", !"out"}
 "#;
 
-/// `llvm-as` of `text`.
-fn assemble(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
-fn device(stem: &str) -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let description = DeviceDescription::from_khronos_json(&text, None).expect(stem);
-    Device::from_queries(description).expect(stem)
-}
-
 /// Profiles with and without device addresses, and the floor.
 const PROFILES: [&str; 3] = ["nvidia-rtx5080-laptop", "moltenvk-m3", "runtime-floor"];
 
@@ -160,7 +140,7 @@ fn listed() -> Vec<(u32, TextureAccess)> {
 
 #[test]
 fn a_vertex_and_a_fragment_function_list_only_the_texture_slots_their_code_reaches() {
-    let bitcode = assemble(&format!("{HEADER}\n{SHADERS}\n{TRAILER}"));
+    let bitcode = llvm_assemble_text(&format!("{HEADER}\n{SHADERS}\n{TRAILER}"));
     let library = Library::from_air(&bitcode).expect("the shaders decode");
     let function = |name| {
         StageSource::Function(FunctionDescriptor::new(
@@ -186,7 +166,7 @@ fn a_vertex_and_a_fragment_function_list_only_the_texture_slots_their_code_reach
 
 #[test]
 fn a_kernel_lists_only_the_texture_slots_its_code_reaches() {
-    let bitcode = assemble(&format!("{HEADER}\n{SHADERS}\n{TRAILER}"));
+    let bitcode = llvm_assemble_text(&format!("{HEADER}\n{SHADERS}\n{TRAILER}"));
     let library = Library::from_air(&bitcode).expect("the shaders decode");
     let descriptor = FunctionDescriptor::new(library.function("kern").expect("the kernel"));
     for stem in PROFILES {

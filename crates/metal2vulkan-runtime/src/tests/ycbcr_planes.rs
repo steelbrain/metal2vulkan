@@ -25,7 +25,8 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::chroma_pairs::on_device::byte;
-    use crate::tests::command::on_device::{each_device, each_device_in_both_forms, finished};
+    use crate::tests::command::on_device::{each_device, each_device_in_both_forms, ran};
+    use crate::tests::draw::on_device::{kernel_state, put, texels_of};
     use crate::tests::labels::Label;
     use crate::tests::skips::{other_form, skipped};
     use crate::texture::TextureObject;
@@ -215,16 +216,8 @@ mod on_device {
         (encoder.dispatch_threads([width, height, 1], [4, 4, 1]))
             .unwrap_or_else(|error| panic!("{name}: sample_up: {error}"));
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert!(command_buffer.error().is_none(), "{name}");
-        let mut bytes = vec![0u8; (width * height * 16) as usize];
-        let whole = Region {
-            origin: [0; 3],
-            size: [width, height, 1],
-        };
-        let rows = (u64::from(width * 16), u64::from(width * height * 16));
-        (out.get_bytes(&mut bytes, rows.0, rows.1, whole, 0, 0)).expect("the texels");
+        ran(name, &command_buffer);
+        let bytes = texels_of(out, 0, 0, (width * height * 16) as usize);
         bytes
             .as_chunks::<4>()
             .0
@@ -673,7 +666,7 @@ mod on_device {
     #[test]
     fn every_device_keeps_both_planes_of_a_texture_over_a_managed_buffer() {
         use crate::tests::chroma_pairs::on_device::{
-            bits, buffer_of, library as swizzled, run, state, texel_at,
+            bits, buffer_of, library as swizzled, run, texel_at,
         };
         use crate::{BlitCommandEncoder, StoreAction};
         use crate::{ClearColor, LoadAction, RenderPassDescriptor, Resource, SamplerDescriptor};
@@ -694,7 +687,7 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let nearest = (device.new_sampler_state(&SamplerDescriptor::new(), 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let read = state(&device, &library, "fpv_swz_read");
+            let read = kernel_state(&device, &library, "fpv_swz_read");
             let align =
                 |format| (device.minimum_linear_texture_alignment(format)).expect("an alignment");
             let (r8, rg8) = (align(PixelFormat::R8Unorm), align(PixelFormat::RG8Unorm));
@@ -727,9 +720,7 @@ mod on_device {
                 let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
                 record(&mut encoder);
                 encoder.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished(name, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}");
+                ran(name, &command_buffer);
             };
             put(&bytes);
             (buffer.did_modify_range(0, len)).unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -792,9 +783,7 @@ mod on_device {
             (command_buffer.render_command_encoder(&pass))
                 .unwrap_or_else(|error| panic!("{name}: {error}"))
                 .end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}: the pass");
+            ran(&format!("{name}: the pass"), &command_buffer);
             check("after a pass", &|_, _| [0x50, 0x70, 0x30]);
             blit(&|encoder| {
                 (encoder.synchronize_resource(Resource::Texture(&texture))).expect("a synchronize");
@@ -827,7 +816,7 @@ mod on_device {
     fn every_device_reads_ten_bit_codes_from_both_planes_without_converting_them() {
         use crate::error::{Error, Gap, YCbCrPlanesGap};
         use crate::tests::chroma_pairs::on_device::{
-            bits, buffer_of, library as swizzled, point, run, state, texel_at,
+            bits, buffer_of, library as swizzled, point, run, texel_at,
         };
         use crate::{RenderPassDescriptor, SamplerDescriptor, SamplerMinMagFilter};
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
@@ -850,10 +839,10 @@ mod on_device {
             linear.min_filter = SamplerMinMagFilter::Linear;
             linear.mag_filter = SamplerMinMagFilter::Linear;
             let linear = device.new_sampler_state(&linear, 2).expect("linear");
-            let read = state(&device, &library, "fpv_swz_read");
-            let sample = state(&device, &library, "fpv_swz_sample");
+            let read = kernel_state(&device, &library, "fpv_swz_read");
+            let sample = kernel_state(&device, &library, "fpv_swz_sample");
             let gathers = [(0, "fpv_swz_gather_x"), (2, "fpv_swz_gather_z")]
-                .map(|(lane, entry)| (lane, state(&device, &library, entry)));
+                .map(|(lane, entry)| (lane, kernel_state(&device, &library, entry)));
             let luma = |x: u32, y: u32| y * 64 + x;
             let pair = |x: u32, y: u32| {
                 let i = 2 * x;
@@ -970,7 +959,7 @@ mod on_device {
     #[test]
     fn every_device_converts_the_green_of_integer_ycbcr_reads_samples_and_gathers() {
         use crate::tests::chroma_pairs::on_device::{
-            bits, buffer_of, library as swizzled, point, run, state, texel_at,
+            bits, buffer_of, library as swizzled, point, run, texel_at,
         };
         use crate::SamplerDescriptor;
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
@@ -1010,7 +999,7 @@ mod on_device {
             let positions = |w, h| (0..h).flat_map(move |y| (0..w).map(move |x| (x, y)));
             let at = |x, y| point(x / width as f32, y / height as f32);
             let dispatch = |entry: &str, points: Vec<[u8; 8]>| {
-                let pipeline = state(&device, &library, entry);
+                let pipeline = kernel_state(&device, &library, entry);
                 run(name, &device, (&pipeline, &texture, &nearest), &points)
             };
             let all = positions(width, height);
@@ -1064,7 +1053,7 @@ mod on_device {
     #[test]
     fn every_device_reads_and_samples_byte_two_plane_texels_as_metal_reads_them() {
         use crate::tests::chroma_pairs::on_device::{
-            bits, buffer_of, library as swizzled, point, run, state, texel_at,
+            bits, buffer_of, library as swizzled, point, run, texel_at,
         };
         use crate::{SamplerDescriptor, SamplerMinMagFilter};
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
@@ -1085,10 +1074,10 @@ mod on_device {
             d.mag_filter = SamplerMinMagFilter::Linear;
             let linear =
                 (device.new_sampler_state(&d, 2)).unwrap_or_else(|error| panic!("{name}: {error}"));
-            let read = state(&device, &library, "fpv_swz_read");
-            let sample = state(&device, &library, "fpv_swz_sample");
+            let read = kernel_state(&device, &library, "fpv_swz_read");
+            let sample = kernel_state(&device, &library, "fpv_swz_sample");
             let gathers = [(0, "fpv_swz_gather_x"), (2, "fpv_swz_gather_z")]
-                .map(|(lane, entry)| (lane, state(&device, &library, entry)));
+                .map(|(lane, entry)| (lane, kernel_state(&device, &library, entry)));
             let surface = |size, pitch, chroma, chroma_pitch, halved| Bytes {
                 size,
                 pitch,
@@ -1324,9 +1313,7 @@ mod on_device {
         (encoder.dispatch_threads([n as u32, 1, 1], [n as u32, 1, 1]))
             .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
         assert_eq!(
             launches() - before,
             1,
@@ -1351,7 +1338,6 @@ mod on_device {
     fn every_device_reads_ten_bit_codes_whose_words_low_bits_are_set() {
         use crate::tests::chroma_pairs::on_device::{
             bits, buffer_of, library as swizzled, library_of, not_zero, point, reads_outside, run,
-            state,
         };
         use crate::{SamplerDescriptor, SamplerMinMagFilter};
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
@@ -1370,8 +1356,8 @@ mod on_device {
             linear.min_filter = SamplerMinMagFilter::Linear;
             linear.mag_filter = SamplerMinMagFilter::Linear;
             let linear = (device.new_sampler_state(&linear, 1)).expect("the sampler");
-            let [sample, gather] =
-                ["fpv_swz_sample", "fpv_swz_gather_x"].map(|entry| state(&device, &slots, entry));
+            let [sample, gather] = ["fpv_swz_sample", "fpv_swz_gather_x"]
+                .map(|entry| kernel_state(&device, &slots, entry));
             let texture = |index: u32, [y, cb, cr]: [u16; 3]| {
                 let word = |code: u16| (code << 6 | 0x3f).to_le_bytes();
                 let luma = word(y).repeat((ROW * u64::from(H) / 2) as usize);
@@ -1468,19 +1454,7 @@ mod on_device {
             d.usage = TextureUsage::SHADER_READ;
             let texture =
                 (device.new_texture(&d, Some(2))).unwrap_or_else(|error| panic!("{name}: {error}"));
-            let whole = Region {
-                origin: [0; 3],
-                size: [W, H, 1],
-            };
-            (texture.replace_region(
-                whole,
-                0,
-                0,
-                crate::HostBytes::from(&bytes[..]),
-                4 * u64::from(W),
-                4 * u64::from(W * H),
-            ))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            put(&texture, 0, 0, &bytes);
             let mut linear = SamplerDescriptor::new();
             linear.min_filter = SamplerMinMagFilter::Linear;
             linear.mag_filter = SamplerMinMagFilter::Linear;
@@ -1532,7 +1506,7 @@ mod on_device {
     #[test]
     fn every_device_samples_a_ten_bit_four_two_zero_texture_past_a_border_edge_as_metal_does() {
         use crate::tests::chroma_pairs::on_device::{
-            bits, buffer_of, library as swizzled, point, run, state, texel_at,
+            bits, buffer_of, library as swizzled, point, run, texel_at,
         };
         use crate::{
             SamplerAddressMode, SamplerBorderColor, SamplerDescriptor, SamplerMinMagFilter,
@@ -1550,8 +1524,8 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let nearest = (device.new_sampler_state(&SamplerDescriptor::new(), 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let read = state(&device, &library, "fpv_swz_read");
-            let sample = state(&device, &library, "fpv_swz_sample");
+            let read = kernel_state(&device, &library, "fpv_swz_read");
+            let sample = kernel_state(&device, &library, "fpv_swz_sample");
             let (pitch, chroma) = (256u64, 4096u64);
             let mut bytes = vec![0u8; (chroma + pitch * 2) as usize];
             let mut put = |at: u64, code: u16| {

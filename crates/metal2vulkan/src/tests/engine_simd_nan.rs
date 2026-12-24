@@ -29,7 +29,8 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, compile_kept, link_and_validate, llvm_assemble_text, profile, typed_module,
+    compile, compile_kept, le_bytes, le_words, link_and_validate, llvm_assemble_text, profile,
+    typed_module, wave64,
 };
 use crate::spirv::ids::{ConstId, Value};
 use crate::spirv::interp::{
@@ -203,7 +204,7 @@ done:
     );
     let text = loop_kernels::module(name, &body)
         .replace("declare i32 @air.simd_sum.u.i32(i32) #1", &ty.decl(call));
-    assemble(&text)
+    llvm_assemble_text(&text)
 }
 
 /// The module of vertex function `name`: vertex `vid` stores `<call>` of `b0[vid]`, a `float`,
@@ -238,24 +239,7 @@ fn vertex(name: &str, call: &str) -> Vec<u8> {
         b0 = buffer(0),
         b1 = buffer(1),
     );
-    assemble(&text)
-}
-
-/// `text` assembled by `llvm-as`.
-fn assemble(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
-fn bytes(w: &[u32]) -> Vec<u8> {
-    w.iter().flat_map(|x| x.to_le_bytes()).collect()
-}
-
-fn words(b: &[u8]) -> Vec<u32> {
-    b.as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
+    llvm_assemble_text(&text)
 }
 
 /// The output words after one workgroup of [`N`] threads ran `m` (planned as `plan`) over `table`
@@ -292,12 +276,12 @@ fn run_case(
             Buffer {
                 slot: slot(0),
                 address: None,
-                bytes: bytes(table),
+                bytes: le_bytes(table),
             },
             Buffer {
                 slot: slot(1),
                 address: None,
-                bytes: bytes(&[UNSET; N]),
+                bytes: le_bytes(&[UNSET; N]),
             },
         ],
         push,
@@ -316,7 +300,7 @@ fn run_case(
         outs.push(run(m, &cfg, res.clone())?.buffers);
     }
     assert_eq!(outs[0], outs[1], "order independent");
-    Ok(words(&outs[0][1]))
+    Ok(le_words(&outs[0][1]))
 }
 
 /// The words of case `c` for format `ty`: the gates, then the values.
@@ -355,7 +339,7 @@ fn venues() -> Vec<Venue> {
         venue("nvidia-rtx50-linux", Tier::Direct, W32),
         Venue {
             stem: "wave64",
-            p: super::engine_simd::wave64(),
+            p: wave64(),
             tier: Tier::Cluster32,
             widths: W64,
         },
@@ -501,7 +485,7 @@ fn a_float_simd_min_or_max_hands_its_group_instruction_no_nan() {
         *seen.entry(format!("{tier:?}")).or_insert(0) += 1;
     };
     let mut profiles = committed_profiles().expect("profiles");
-    profiles.push(("wave64".to_owned(), super::engine_simd::wave64()));
+    profiles.push(("wave64".to_owned(), wave64()));
     for ty in [Ty::F32, Ty::F16] {
         for call in ["simd_min", "simd_max"] {
             for (flags, nnan) in [("", false), ("nnan ", true)] {

@@ -18,7 +18,6 @@
 
 use std::collections::BTreeMap;
 
-use crate::device::profile::DeviceProfile;
 use crate::error::{Error, Feature, Needs, Unsupported};
 use crate::lower::select::{LowerInputs, Plan};
 use crate::metal::bicubic::{texels, BicubicTexels};
@@ -26,28 +25,17 @@ use crate::metal::PixelFormat;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, SlotClass, SlotRef, Stage};
 use crate::pipeline::testing::{
-    compile, compile_with, count_op, engine_dir, link_and_validate, llvm_assemble_text, profile,
-    typed_module,
+    compile, compile_with, count_op, engine_dir, link_and_validate, llvm_assemble_text, moltenvk,
+    profile, typed_module,
 };
 use crate::pipeline::PrecisionNote;
 use crate::spirv::interp::{run_with_images, Buffer, Config, Image, Order, Resources};
 use crate::spirv::ir::{Inst, TypedModule};
 use crate::tests::identity_harness;
 
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
-
 /// Bitcode of the module `body` (after the AIR header).
 fn assemble(body: &str) -> Vec<u8> {
-    assemble_module(&format!("{HEADER}{body}"))
-}
-
-/// Bitcode of the whole module `text`.
-fn assemble_module(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
-fn m3() -> DeviceProfile {
-    profile("moltenvk-m3").expect("profile")
+    llvm_assemble_text(&format!("{HEADER}{body}"))
 }
 
 /// The words of `constexpr sampler(filter::bicubic, ...)` with every axis addressed by `address`
@@ -694,7 +682,7 @@ fn bicubic_samples_match_the_reference_filter() {
     ];
     let (w, h) = (12i64, 10i64);
     let points = coordinates(w, h);
-    let p = m3();
+    let p = moltenvk();
     for (name, words, address) in samplers {
         let bc = assemble(&kernel(words, Form::Plain { offset: (0, 0) }));
         let a = compile(&bc, "k", &p).expect("compile");
@@ -794,7 +782,7 @@ fn mirrored_axes() {
         ("mirror s", with_axis(edge, 0, 3), [true, false]),
         ("mirror t", with_axis(edge, 1, 3), [false, true]),
     ];
-    let p = m3();
+    let p = moltenvk();
     for (name, words, pinned) in mirrors {
         let bc = assemble(&kernel(words, Form::Plain { offset: (0, 0) }));
         let a = compile(&bc, "k", &p).expect("compile");
@@ -1038,7 +1026,7 @@ fn a_heap_texture_through_a_bicubic_sampler_is_refused() {
         ("sample", &text, &bicubic_sample),
         ("gather", &gather, &bicubic_gather),
     ] {
-        let (plain, bc) = (assemble_module(plain), assemble_module(bicubic));
+        let (plain, bc) = (llvm_assemble_text(plain), llvm_assemble_text(bicubic));
         let mut refused_on = 0;
         for (stem, p) in &profiles {
             if compile(&plain, "argument_buffer_sample", p).is_err() {

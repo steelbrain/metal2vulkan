@@ -29,48 +29,13 @@
 //!   runtime recorded. A presenting command buffer is one submission. The swapchain goes as the
 //!   guide says: its command buffers complete, its texture dropped, then the image destroyed,
 //!   before the texture's views go.
-//! - Encoders recorded before the drawable is acquired: two frames, each a pass that draws into a
-//!   drawable not yet acquired, with an unrelated command buffer committed after the acquire in the
-//!   first and before it in the second, whose pass is open across the acquire and loads the first's
-//!   texels. The stand-in reads both frames' texels.
-//! - A drawable over images with the input attachment usage, a consumer's swapchain's choice, is
-//!   viewed as an attachment with that usage only on a device without the attachment feedback
-//!   loop; one frame into it presents its clear.
-//! - Where the device presents to a headless surface: twice as many frames as a real swapchain
-//!   has images, each image's drawable acquired after a fenced acquire, cleared at the image's
-//!   first acquire and loaded at a later one, its texels copied out and held to that clear, and
-//!   presented with `vkQueuePresentKHR`, from the test's thread or the scheduled handler. The
-//!   driver picks which image each acquire returns; more frames than images acquire some image
-//!   twice whatever it picks. The swapchain is destroyed as the guide says, on a panic too, and a
-//!   second is made on the surface.
-//! - The presenting queue is the runtime's, under its lock: a command buffer committed while a
-//!   stand-in present holds the queue is submitted only once the present lets the queue go, and
-//!   the present's own wait, for a signal already submitted, ends meanwhile.
-//! - One command buffer presents two drawables, each signalling a semaphore of its own; the same
-//!   semaphore for both, and the same drawable twice, are refused.
-//! - Two drawables are presented while a blit, a compute or a render encoder of the command buffer
-//!   is open, as Metal takes `presentDrawable:` there; one dropped uncommitted leaves its drawable
-//!   acquired.
-//! - What a drawable's texture is not is refused: another descriptor, format or usage than the
-//!   swapchain's images, an acquire or a present of a texture that is not a drawable's, a present
-//!   of a drawable not acquired, a second acquire, and a second present; a command buffer dropped
-//!   uncommitted leaves its drawable acquired, and the swapchain goes once a command buffer with
-//!   commands committed after the acquire has completed.
-//! - GPU-waited acquires (`CommandBuffer::acquire_drawable`): waits on a binary semaphore on the
-//!   GPU without an upload, refuses invalid calls and rolls back uncommitted acquires, keeps the
-//!   wait on an `OutOfMemory` withdrawal retry so the semaphore is unsignalled, and reports
-//!   per-semaphore `binary_wait_submitted` across pre-acquire abandonment, two-acquire
-//!   split-segment abandonment, injected pre-submit OOM device loss and post-loss commits.
-//! - A commit that presents a drawable holds no handle of the device once another thread can
-//!   complete the command buffer: a completed handler that drops the last handles while the commit
-//!   is still in its call leaves the teardown to the reaper.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::buffer::BufferObject;
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{
-        each_device, fill, finished, on_each_device, within, word, Arena, PATIENCE,
+        each_device, fill, finished, on_each_device, ran, within, word, Arena, PATIENCE,
     };
     use crate::tests::draw::on_device as draws;
     use crate::tests::labels::Label;
@@ -1998,9 +1963,7 @@ mod on_device {
                     let _ = gone.send(());
                 })
                 .expect("a completed handler");
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             assert_eq!(
                 handles.load(Ordering::SeqCst),
                 1,

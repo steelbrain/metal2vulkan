@@ -1,18 +1,8 @@
 //! Pointer values end to end.
 //!
-//! - Compares of device pointers are compares of Metal addresses: two pointers into one slot by
-//!   their offsets, any other pair by `SlotGuestBase` plus displacement (a `u64`), so two
-//!   parameters bound to one buffer compare equal, an unbound
-//!   (`nil`) parameter compares equal to null, and a loaded pointer compares with a parameter by
-//!   address.
-//! - `null`, `undef`, and `poison` pointers are the null root: as a `select` side, a phi's
-//!   incoming value, a GEP base, or an access's pointer, narrow or wide.
-//! - Pointers into one constant global compare by their offsets.
 //! - A pointer that is either a program-scope table or a parameter, chosen in branches, and one
 //!   that is either a table or a pointer loaded from memory, chosen in branches or by a `select`,
 //!   read the one chosen; the second gives the table an address, the pipeline's data's.
-//! - A static pointer converts to, and is stored as, its Metal address; stored volatile, its words
-//!   are volatile stores.
 //! - A pointer at a run-time displacement lies on either side of its slot's address, and one proven
 //!   not to lie before it, by its extensions, masks, shifts and loop steps, at or after it.
 //!
@@ -30,9 +20,10 @@ use crate::lower::select::{LowerInputs, Plan};
 use crate::lower::strategy::Strategy;
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::interface::{BufferForm, PushLoc};
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble_text, meter, typed_module_with,
+    buffer_slot, compile, kernel_meta, le_bytes, le_words, link_and_validate, llvm_assemble_text,
+    meter, profile, typed_module_with, HEADER,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
 use crate::spirv::ir::{Inst, StorageClass, Type, TypedModule};
@@ -40,51 +31,20 @@ use crate::spirv::ir::{Inst, StorageClass, Type, TypedModule};
 use super::engine_word_phases::{bounds_word, slot_word};
 use super::identity_harness::with_constants;
 
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
-
 const fn slot_guest(i: u64) -> u64 {
     0x0000_0001_0000_0000 + i * 0x1_0000
-}
-
-/// Committed profile `stem`.
-fn profile(stem: &str) -> DeviceProfile {
-    crate::pipeline::testing::profile(stem).expect(stem)
 }
 
 /// A device that reaches a kernel's buffers at their addresses, and one that binds them.
 fn profiles() -> Vec<(String, DeviceProfile)> {
     ["moltenvk-m3", "amd-780m-hawkpoint-radv"]
         .into_iter()
-        .map(|stem| (stem.to_owned(), profile(stem)))
+        .map(|stem| (stem.to_owned(), profile(stem).expect("profile")))
         .collect()
 }
 
 fn assemble(text: &str) -> Vec<u8> {
     llvm_assemble_text(&format!("{HEADER}{text}"))
-}
-
-/// Kernel metadata for `name`: `buffers` read-write `device` buffers of element type `uint`,
-/// then the thread's index in its threadgroup.
-fn meta(name: &str, buffers: u32) -> String {
-    let mut s = format!(
-        "!air.kernel = !{{!0}}\n!air.version = !{{!90}}\n!air.language_version = !{{!91}}\n\
-         !0 = !{{ptr @{name}, !1, !2}}\n!1 = !{{}}\n!2 = !{{"
-    );
-    let args: Vec<String> = (0..=buffers).map(|i| format!("!{}", 10 + i)).collect();
-    s.push_str(&args.join(", "));
-    s.push_str("}\n");
-    for i in 0..buffers {
-        s.push_str(&format!(
-            "!{} = !{{i32 {i}, !\"air.buffer\", !\"air.location_index\", i32 {i}, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"b{i}\"}}\n",
-            10 + i
-        ));
-    }
-    s.push_str(&format!(
-        "!{} = !{{i32 {buffers}, !\"air.thread_index_in_threadgroup\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"t\"}}\n\
-         !90 = !{{i32 2, i32 8, i32 0}}\n!91 = !{{!\"Metal\", i32 4, i32 0, i32 0}}\n",
-        10 + buffers
-    ));
-    s
 }
 
 /// A kernel `name(b0, .., b{buffers-1}, t)` whose entry block is `body` (which may open more
@@ -96,29 +56,8 @@ fn kernel(name: &str, buffers: u32, body: &str, globals: &str) -> String {
     format!(
         "{globals}\ndefine void @{name}({}, i32 %t) {{\nentry:\n{body}  ret void\n}}\n\n{}",
         params.join(", "),
-        meta(name, buffers)
+        kernel_meta(name, buffers)
     )
-}
-
-fn kslot(index: u32) -> ResourceSlot {
-    ResourceSlot {
-        stage: Stage::Kernel,
-        kind: ResourceKind::Buffer,
-        index,
-    }
-}
-
-fn words(bytes: &[u8]) -> Vec<u32> {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
-}
-
-fn le_words(words: &[u32]) -> Vec<u8> {
-    words.iter().flat_map(|w| w.to_le_bytes()).collect()
 }
 
 /// The zero range's address: 16 bytes of zeros that a checked load outside its slot reads.
@@ -166,7 +105,7 @@ fn resources(
                 held.push((start, end));
             }
             Buffer {
-                slot: Some(kslot(i as u32)),
+                slot: Some(buffer_slot(i as u32)),
                 address: free.then_some(start),
                 bytes: b.clone(),
             }
@@ -316,7 +255,7 @@ fn static_pointer_compares_are_metal_address_compares() {
             let res = resources(&plan, &slots, N, &guest);
             let (a, b) = (g1 + 4, g2 + 4);
             for out in run_orders(&m, &res, &format!("{what} {case}")) {
-                let w = words(&out[0]);
+                let w = le_words(&out[0]);
                 for t in 0..N as usize {
                     let want = [
                         u32::from(t % 2 == 0),
@@ -377,7 +316,7 @@ fn an_unbounded_pointer_lies_on_either_side_of_its_slots_address() {
             (1 << 29) - 1,
         ] {
             let b1: Vec<u32> = (0..32).map(|i| 100 + i).collect();
-            let slots = vec![le_words(&[x, 0, 0, 0]), le_words(&b1), vec![0; 16]];
+            let slots = vec![le_bytes(&[x, 0, 0, 0]), le_bytes(&b1), vec![0; 16]];
             let res = resources(&plan, &slots, 1, &|i| slot_guest(i as u64));
             for out in run_orders(&m, &res, &format!("{what} x={x}")) {
                 let want = [
@@ -386,7 +325,7 @@ fn an_unbounded_pointer_lies_on_either_side_of_its_slots_address() {
                     u32::from(i64::from(x as i32) * 4 >= gap as i64),
                     116,
                 ];
-                assert_eq!(words(&out[0]), want, "{what}: x = {x}");
+                assert_eq!(le_words(&out[0]), want, "{what}: x = {x}");
             }
         }
     }
@@ -441,18 +380,22 @@ fn a_pointer_before_its_slots_address_keeps_its_metal_address() {
             (i32::MAX, farthest),
         ] {
             let slots = vec![
-                le_words(&[d as u32, e as u32, 0, 0, 0, 0, 0, 0]),
+                le_bytes(&[d as u32, e as u32, 0, 0, 0, 0, 0, 0]),
                 vec![0; 16],
                 vec![0; 16],
             ];
             let res = resources(&plan, &slots, 1, &guest);
             let at = |x: i32| G1.strict_add_signed(i64::from(x));
-            let mut want = le_words(&[d as u32, e as u32]);
+            let mut want = le_bytes(&[d as u32, e as u32]);
             want.extend_from_slice(&at(d).to_le_bytes());
             want.extend_from_slice(&at(e).to_le_bytes());
-            want.extend(le_words(&[u32::from(d < e), u32::from(at(d) < G1 - 16)]));
+            want.extend(le_bytes(&[u32::from(d < e), u32::from(at(d) < G1 - 16)]));
             for out in run_orders(&m, &res, &format!("{what} d={d} e={e}")) {
-                assert_eq!(words(&out[0]), words(&want), "{what}: d = {d}, e = {e}");
+                assert_eq!(
+                    le_words(&out[0]),
+                    le_words(&want),
+                    "{what}: d = {d}, e = {e}"
+                );
             }
         }
     }
@@ -618,10 +561,10 @@ fn null_constants_are_the_null_root() {
         let (plan, m) = checked(&bc, "nulls", &p, &what);
         assert_eq!(uses(&plan, "access.pointer.compare_addresses"), 2, "{what}");
         let b1: Vec<u32> = (0..32).map(|i| 100 + i).collect();
-        let slots = vec![vec![0xEE; 32 * N as usize], le_words(&b1), vec![0; 128]];
+        let slots = vec![vec![0xEE; 32 * N as usize], le_bytes(&b1), vec![0; 128]];
         let res = resources(&plan, &slots, N, &|i| slot_guest(i as u64));
         for out in run_orders(&m, &res, &what) {
-            let w = words(&out[0]);
+            let w = le_words(&out[0]);
             for t in 0..N {
                 let lo = t < 4;
                 let odd = t % 2 == 1;
@@ -636,8 +579,8 @@ fn null_constants_are_the_null_root() {
                 let at = 8 * t as usize;
                 assert_eq!(&w[at..at + 6], &want, "{what}: thread {t}");
             }
-            assert_eq!(out[1], le_words(&b1), "{what}: b1");
-            let got = words(&out[2]);
+            assert_eq!(out[1], le_bytes(&b1), "{what}: b1");
+            let got = le_words(&out[2]);
             for (i, x) in got.iter().enumerate() {
                 let i = i as u32;
                 let want = match i {
@@ -709,11 +652,11 @@ p_done:
         let slots = vec![
             slot_guest(2).to_le_bytes().to_vec(),
             vec![0xEE; 16 * N as usize],
-            le_words(&b2),
+            le_bytes(&b2),
         ];
         let res = resources(&plan, &slots, N, &|i| slot_guest(i as u64));
         for out in run_orders(&m, &res, &what) {
-            let w = words(&out[1]);
+            let w = le_words(&out[1]);
             for t in 0..N {
                 let want = [
                     if t < 4 { 200 + t } else { 0 },
@@ -746,7 +689,7 @@ fn le_floats(values: &[f32]) -> Vec<u8> {
 
 /// The floats of `bytes`.
 fn floats(bytes: &[u8]) -> Vec<f32> {
-    words(bytes).into_iter().map(f32::from_bits).collect()
+    le_words(bytes).into_iter().map(f32::from_bits).collect()
 }
 
 /// Thread `t` takes the `constant` parameter `b1` where it is odd and the table where it is even,
@@ -961,7 +904,7 @@ exit:
         let slots = vec![vec![0xEE; 8 * N as usize]];
         let res = resources(&plan, &slots, N, &|i| slot_guest(i as u64));
         for out in run_orders(&m, &res, &what) {
-            let w = words(&out[0]);
+            let w = le_words(&out[0]);
             for t in 0..N as usize {
                 let sum: u32 = tab[t & 3..].iter().sum();
                 assert_eq!(&w[2 * t..2 * t + 2], &[sum, 1], "{what}: thread {t}");
@@ -1036,7 +979,7 @@ fn check_convert(bc: &[u8], form: &str, want_volatile: &(ByClass, ByClass)) {
         );
         assert_eq!(volatiles(&m), want_volatile, "{what}");
         let b1: Vec<u32> = (0..8).map(|i| 50 + i).collect();
-        let slots = vec![vec![0xEE; 40], le_words(&b1)];
+        let slots = vec![vec![0xEE; 40], le_bytes(&b1)];
         let guest = |i: usize| if i == 1 { g1 } else { slot_guest(i as u64) };
         let res = resources(&plan, &slots, 1, &guest);
         let a = guest(1) + 12;
@@ -1130,7 +1073,7 @@ fn a_null_threadgroup_or_private_select_side_is_no_internal_error() {
     for (name, globals, body) in bodies {
         let bc = assemble(&kernel(name, 1, body, globals));
         for stem in ["moltenvk-m3", "lavapipe"] {
-            match compile(&bc, name, &profile(stem)) {
+            match compile(&bc, name, &profile(stem).expect("profile")) {
                 Ok(_) | Err(Error::Unsupported(_)) => {}
                 Err(e) => panic!("{name} on {stem}: {e:?}"),
             }

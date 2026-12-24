@@ -13,7 +13,8 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, stocked};
+    use crate::tests::command::on_device::{each_device, stocked, within};
+    use crate::tests::draw::on_device::{put, texels_of};
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
@@ -21,19 +22,9 @@ mod on_device {
         StorageMode, TextureDescriptor, TextureType, TextureUsage,
     };
     use std::sync::Arc;
-    use std::thread;
-    use std::time::{Duration, Instant};
 
     const SIDE: u32 = 256;
     const MIB: u64 = 1 << 20;
-
-    fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(120);
-        while !done() {
-            assert!(Instant::now() < deadline, "timed out waiting for {what}");
-            thread::sleep(Duration::from_millis(1));
-        }
-    }
 
     #[test]
     fn every_device_places_heap_textures_at_the_consumer_s_offsets() {
@@ -86,27 +77,12 @@ mod on_device {
             );
 
             // Each keeps its own bytes.
-            let whole = Region {
-                origin: [0; 3],
-                size: [SIDE, SIDE, 1],
-            };
             let len = (SIDE * SIDE * 4) as usize;
-            let row = u64::from(SIDE * 4);
             for (at, texture) in textures.iter().enumerate() {
-                (texture.replace_region(
-                    whole,
-                    0,
-                    0,
-                    crate::HostBytes::from(&vec![at as u8 + 1; len][..]),
-                    row,
-                    0,
-                ))
-                .unwrap_or_else(|error| panic!("{name}: texture {at}: {error}"));
+                put(&texture, 0, 0, &vec![at as u8 + 1; len][..]);
             }
             for (at, texture) in textures.iter().enumerate() {
-                let mut read = vec![0; len];
-                (texture.get_bytes(&mut read, row, len as u64, whole, 0, 0))
-                    .unwrap_or_else(|error| panic!("{name}: texture {at}: {error}"));
+                let read = texels_of(&texture, 0, 0, len);
                 assert!(
                     read.iter().all(|&byte| byte == at as u8 + 1),
                     "{name}: texture {at} kept its bytes"
@@ -220,18 +196,14 @@ mod on_device {
             let len = (SIDE * SIDE * 4) as usize;
             let row = u64::from(SIDE * 4);
             let written: Vec<u8> = (0..len).map(|at| (at % 251) as u8).collect();
-            (view.replace_region(whole, 0, 0, crate::HostBytes::from(&written[..]), row, 0))
-                .unwrap_or_else(|error| panic!("{name}: a write through the view: {error}"));
-            let mut read = vec![0; len];
-            (texture.get_bytes(&mut read, row, len as u64, whole, 0, 0))
-                .unwrap_or_else(|error| panic!("{name}: a read of the texture: {error}"));
+            put(&view, 0, 0, &written);
+            let read = texels_of(&texture, 0, 0, len);
             assert!(
                 read == written,
                 "{name}: the texture reads the view's write"
             );
             let again: Vec<u8> = written.iter().map(|byte| byte ^ 0xa5).collect();
-            (texture.replace_region(whole, 0, 0, crate::HostBytes::from(&again[..]), row, 0))
-                .unwrap_or_else(|error| panic!("{name}: a write of the texture: {error}"));
+            put(&texture, 0, 0, &again);
             (view.get_bytes(&mut read, row, len as u64, whole, 0, 0))
                 .unwrap_or_else(|error| panic!("{name}: a read through the view: {error}"));
             assert!(read == again, "{name}: the view reads the texture's write");
@@ -296,7 +268,7 @@ mod on_device {
             command_buffer
                 .wait_until_completed()
                 .expect("a wait outside a scheduled handler");
-            wait_until("the command buffer to retire", || {
+            within("the command buffer to retire", || {
                 memory.strong_count() == 0
             });
             assert_eq!(command_buffer.error(), None, "{name}");

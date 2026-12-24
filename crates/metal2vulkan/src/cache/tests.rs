@@ -3,7 +3,7 @@
 //! including bodies that pass the checksum but fail decoding or the sanity scan.
 
 use crate::budget::Budget;
-use crate::device::{Device, DeviceDescription};
+use crate::device::Device;
 use crate::library::{CompiledFunction, FunctionStage, Library};
 use crate::metal;
 use crate::pipeline::artifact::{ComputePipeline, RenderPipeline};
@@ -13,9 +13,8 @@ use crate::pipeline::descriptor::{
 };
 use crate::pipeline::lower_inputs::LoweringInputs;
 use crate::pipeline::sym::{SlotClass, SlotRef, Stage};
-use crate::pipeline::testing::{engine_dir, llvm_assemble};
+use crate::pipeline::testing::{device, engine_dir, engine_fixture};
 use std::ffi::CStr;
-use std::path::Path;
 
 use super::codec::{decode, encode, encode_chunked, Codec, Malformed, CHUNK};
 use super::envelope::{seal, seal_to, Kind};
@@ -24,24 +23,9 @@ use super::{
     ArtifactError, PipelineArtifact, PipelineKey, ARTIFACT_FORMAT_VERSION, SEMANTICS_VERSION,
 };
 
-/// Owned fixture `stem` as bitcode.
-fn fixture(stem: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
-}
-
-/// Committed profile `stem` as a device.
-fn device(stem: &str) -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(&path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc).expect("device")
-}
-
 /// `store_const` compiled on `dev`, with its compute pipeline.
 fn store_const(dev: &Device) -> (CompiledFunction, ComputePipeline) {
-    let bc = fixture("store_const");
+    let bc = engine_fixture("store_const");
     let f = Library::from_air(&bc)
         .expect("library")
         .function("store_const")
@@ -95,12 +79,12 @@ fn every_compiled_fixture_round_trips() {
     let mut functions = 0usize;
     let mut pipelines = 0usize;
     let mut two_stage = 0usize;
-    let fragment_vertex = Library::from_air(&fixture("stage_io"))
+    let fragment_vertex = Library::from_air(&engine_fixture("stage_io"))
         .expect("library")
         .function("stage_io_vertex_position")
         .expect("vertex");
     for stem in &stems {
-        let bc = fixture(stem);
+        let bc = engine_fixture(stem);
         let lib = Library::from_air(&bc).expect("library");
         for info in lib.functions().collect::<Vec<_>>() {
             let f = lib.function(info.name).expect("function");
@@ -562,7 +546,7 @@ fn the_merged_members_round_trip_in_one_render_pipeline() {
         PrecisionNote::SrgbTexelDecode,
     ];
     let dev = device("moltenvk-m3");
-    let bc = fixture("stage_io");
+    let bc = engine_fixture("stage_io");
     let f = Library::from_air(&bc)
         .expect("library")
         .function("stage_io_vertex_position")
@@ -843,7 +827,7 @@ fn a_content_digest_is_the_content_not_the_key() {
         .push(PrecisionNote::ReductionOrder);
     assert_ne!(edited.content_digest(), digest);
 
-    let bc = fixture("stage_io");
+    let bc = engine_fixture("stage_io");
     let f = Library::from_air(&bc)
         .expect("library")
         .function("stage_io_vertex_position")

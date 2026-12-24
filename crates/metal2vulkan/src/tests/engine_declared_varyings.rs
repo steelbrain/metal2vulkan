@@ -10,19 +10,12 @@
 //! varying undefined, and a fragment function that reads it, link into a render pipeline, and the
 //! vertex module's output locations are the fragment module's input locations.
 
-use std::path::Path;
-
-use crate::device::{Device, DeviceDescription};
 use crate::library::Library;
 use crate::metal::PixelFormat;
 use crate::pipeline::descriptor::ColorAttachmentDescriptor;
-use crate::pipeline::testing::llvm_assemble_text;
+use crate::pipeline::testing::{device, llvm_assemble_text, HEADER};
 use crate::pipeline::{FunctionDescriptor, RenderPipelineDescriptor, StageSource};
 use crate::Budget;
-
-const HEADER: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
-target triple = "air64_v28-apple-macosx26.0.0"
-"#;
 
 const TRAILER: &str = r#"!air.version = !{!93}
 !air.language_version = !{!94}
@@ -71,26 +64,12 @@ entry:
 !16 = !{i32 2, !"air.fragment_input", !"generated(9unwrittenDv2_f)", !"air.center", !"air.perspective", !"air.arg_type_name", !"float2", !"air.arg_name", !"unwritten"}
 "#;
 
-/// `llvm-as` of `text`.
-fn assemble(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
-fn device(stem: &str) -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let description = DeviceDescription::from_khronos_json(&text, None).expect(stem);
-    Device::from_queries(description).expect(stem)
-}
-
 /// The `Location` of every user variable of storage class `class` in `words` (built-ins carry no
 /// `Location`), sorted.
 fn locations(words: &[u32], class: u32) -> Vec<u32> {
     const HEADER_WORDS: usize = 5;
-    const OP_VARIABLE: u32 = 59;
-    const OP_DECORATE: u32 = 71;
+    const OP_VARIABLE: u32 = crate::spv::Op::Variable as u32;
+    const OP_DECORATE: u32 = crate::spv::Op::Decorate as u32;
     const LOCATION: u32 = 30;
     let mut variables = Vec::new();
     let mut decorated = Vec::new();
@@ -123,7 +102,7 @@ const PROFILES: [&str; 3] = ["nvidia-rtx5080-laptop", "moltenvk-m3", "runtime-fl
 fn an_unwritten_varying_has_a_producer_for_the_fragment_that_reads_it() {
     const INPUT: u32 = 1;
     const OUTPUT: u32 = 3;
-    let bitcode = assemble(&format!("{HEADER}\n{SHADERS}\n{TRAILER}"));
+    let bitcode = llvm_assemble_text(&format!("{HEADER}\n{SHADERS}\n{TRAILER}"));
     for stem in PROFILES {
         let device = device(stem);
         let library = Library::from_air(&bitcode).expect("the shaders decode");

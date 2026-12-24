@@ -15,24 +15,23 @@
 //!
 //! Each of these kernels may reach a texture (`Interface::reaches_textures`), so its dispatches look
 //! for the content a plane asks of it, whatever the encoder bound.
-//!
-//! `llvm-as` assembles the kernels; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{floats, library, pass, read, run, target, Buffers, SIDE};
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::{floats, library, pass, put, read, target, Buffers, SIDE};
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
+    use crate::tests::surface::on_device::exports;
     use crate::texture::live_padded_plane;
     use crate::{
         BufferLayout, ColorAttachmentDescriptor, ComputePipelineDescriptor, ComputePipelineState,
-        Device, DispatchType, ExportHandle, FunctionDescriptor, HeapRange, HostBytes, IndexClass,
-        Library, MemoryClass, PixelFormat, PlaneSpec, PrimitiveType, Region,
-        RenderPipelineDescriptor, Resource, ResourceUsage, SamplerAddressMode, SamplerBorderColor,
-        SamplerDescriptor, SamplerMinMagFilter as Filter, SamplerState, StageSource, StorageMode,
-        SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace, TextureType,
-        TextureUsage,
+        Device, DispatchType, ExportHandle, FunctionDescriptor, HeapRange, IndexClass, Library,
+        MemoryClass, PixelFormat, PlaneSpec, PrimitiveType, Region, RenderPipelineDescriptor,
+        Resource, ResourceUsage, SamplerAddressMode, SamplerBorderColor, SamplerDescriptor,
+        SamplerMinMagFilter as Filter, SamplerState, StageSource, StorageMode, SurfaceForm,
+        SurfaceSpec, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::engine_dir;
 
@@ -251,7 +250,7 @@ mod on_device {
             (encoder.dispatch_threads([threads, 1, 1], [threads, 1, 1]))
                 .unwrap_or_else(|error| panic!("{name}: {named:?}: {error}"));
             encoder.end_encoding();
-            run(name, &command);
+            ran(name, &command);
             let contents = out.contents().expect("a Shared buffer");
             (0..POINTS.len())
                 // SAFETY: the buffer holds one such array a point, and its dispatch finished.
@@ -281,20 +280,7 @@ mod on_device {
         d.storage_mode = StorageMode::Shared;
         let plane = device.new_texture(&d, Some(index)).expect("a plane");
         let data = bytes(channels(format));
-        let region = Region {
-            origin: [0; 3],
-            size: [N, N, 1],
-        };
-        let size = data.len() as u64;
-        (plane.replace_region(
-            region,
-            0,
-            0,
-            HostBytes::from(&data[..]),
-            size / u64::from(N),
-            size,
-        ))
-        .expect("the plane's bytes");
+        put(&plane, 0, 0, &data);
         plane
     }
 
@@ -315,9 +301,7 @@ mod on_device {
 
     #[test]
     fn every_access_of_a_padded_plane_by_handle_answers_its_values() {
-        let Some(library) = library(&engine_dir().join("pph_accesses.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("pph_accesses.ll"));
         each_device(Label::PaddedPhotoHandles, |name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 2).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 8).unwrap();
@@ -353,7 +337,7 @@ mod on_device {
                 blit.copy_from_buffer(&source, layout, [N, N, 1], &placed, TexturePlace::default())
                     .unwrap();
                 blit.end_encoding();
-                run(name, &command);
+                ran(name, &command);
 
                 use SamplerAddressMode::{ClampToBorderColor, ClampToEdge, Repeat};
                 for (filters, edge) in [
@@ -430,7 +414,7 @@ mod on_device {
                 (encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0))
                     .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
                 encoder.end_encoding();
-                run(name, &command);
+                ran(name, &command);
                 let texels = read(&color, 16);
                 for (i, texel) in texels.as_chunks::<16>().0.iter().enumerate() {
                     let got: [f32; 4] = std::array::from_fn(|c| {
@@ -455,9 +439,7 @@ mod on_device {
     /// before, and once. A device with none makes none.
     #[test]
     fn a_plane_made_between_two_like_dispatches_changes_the_content() {
-        let Some(library) = library(&engine_dir().join("pph_accesses.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("pph_accesses.ll"));
         each_device(Label::PaddedPhotoBetween, |name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 3).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 8).unwrap();
@@ -508,7 +490,7 @@ mod on_device {
             drop(view);
             assert_eq!(dispatch(None), 0, "{name}: none again");
             encoder.end_encoding();
-            run(name, &command);
+            ran(name, &command);
         });
     }
 
@@ -521,10 +503,9 @@ mod on_device {
         each_device(Label::PaddedPhotoSurface, |name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
             let live = || live_padded_plane(&device.core().counters);
-            let exports = &device.core().exports;
             let (mut in_place, mut wrong) = (0, Vec::new());
             for handle in ExportHandle::ALL {
-                if !exports.offers(handle) || (handle.foreign() && !exports.foreign) {
+                if !exports(&device, handle) {
                     continue;
                 }
                 for format in [PixelFormat::R10UnormX6, PixelFormat::RG10UnormX12] {
@@ -574,7 +555,7 @@ mod on_device {
     #[test]
     fn an_integer_writer_makes_no_content_for_a_padded_plane() {
         use crate::tests::storage_element::on_device::ARGUMENT_KERNELS;
-        use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+        use metal2vulkan_devtools::llvm_assemble_text;
         let integers = ARGUMENT_KERNELS
             .replace("write_texture_2d.v4f32", "write_texture_2d.u.v4i32")
             .replace("texture2d<float, write>", "texture2d<uint, write>")
@@ -585,14 +566,7 @@ mod on_device {
             .replace("<4 x float>, i32, i32)", "<4 x i32>, i32, i32)");
         let mut libraries = Vec::new();
         for text in [ARGUMENT_KERNELS, &integers] {
-            match llvm_assemble_text(text) {
-                Ok(bitcode) => libraries.push(Library::from_air(&bitcode).expect("the writer")),
-                Err(AssembleError::Missing(why)) => {
-                    eprintln!("SKIPPED: {why}");
-                    return;
-                }
-                Err(error) => panic!("the writer: {error:?}"),
-            }
+            libraries.push(Library::from_air(&llvm_assemble_text(text)).expect("the writer"))
         }
         each_device(Label::PaddedPhotoIntegers, |name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 3).unwrap();
@@ -625,7 +599,7 @@ mod on_device {
                     .unwrap();
                 encoder.dispatch_threadgroups([1; 3], [2, 2, 1]).unwrap();
                 encoder.end_encoding();
-                run(name, &command);
+                ran(name, &command);
                 let made = device.counters().metrics().translations_at_encode - before;
                 assert_eq!(made, content, "{name}: {format:?}");
                 let mut texel = [0; 4];
@@ -670,7 +644,7 @@ mod on_device {
         let (size, to) = ([width, height, 1], TexturePlace::default());
         (blit.copy_from_buffer(&source, layout, size, &texture, to)).expect("a copy");
         blit.end_encoding();
-        run(name, &command);
+        ran(name, &command);
         texture
     }
 
@@ -683,9 +657,7 @@ mod on_device {
     fn time_a_handle_sample_with_a_padded_plane_alive() {
         const SIZE: [u32; 2] = [1920, 1080];
         const RUNS: usize = 9;
-        let Some(library) = library(&engine_dir().join("pph_accesses.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("pph_accesses.ll"));
         each_device(Label::PaddedPhotoTime, |name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 2).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 8).unwrap();
@@ -724,7 +696,7 @@ mod on_device {
                             .dispatch_threads([SIZE[0], SIZE[1], 1], [8, 8, 1])
                             .unwrap();
                         encoder.end_encoding();
-                        run(name, &command);
+                        ran(name, &command);
                         (command.gpu_end_time()).saturating_sub(command.gpu_start_time())
                     })
                     .collect();

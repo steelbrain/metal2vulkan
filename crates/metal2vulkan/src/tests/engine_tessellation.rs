@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use crate::budget::{Budget, SPIRV_WORDS};
 use crate::device::requirements::{VkFeature, VkProperty};
-use crate::device::{Device, DeviceDescription, DeviceProfile};
+use crate::device::{Device, DeviceProfile};
 use crate::error::{
     Capability, Cause, DescriptorError, Error, Feature, Needs, RuntimeInput, TessellationCause,
 };
@@ -35,22 +35,14 @@ use crate::pipeline::lower_inputs::{LoweringInputs, VertexFetch, VertexFetchProj
 use crate::pipeline::stage_io::IoNumeric;
 use crate::pipeline::sym::{PushField, Stage};
 use crate::pipeline::testing::{
-    engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, meter, profile,
+    description, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, meter, profile,
+    spirv_insts,
 };
 use crate::spirv::testing::{check_words_valid, committed_profiles};
 use crate::vk;
 
 fn fixture() -> Vec<u8> {
     llvm_assemble(&engine_dir().join("tessellation.ll"))
-}
-
-/// Bitcode of AIR text `text`, assembled in a scratch directory the call removes.
-fn assemble_text(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
-fn prof(stem: &str) -> DeviceProfile {
-    profile(stem).expect("committed profile")
 }
 
 fn compile(
@@ -127,16 +119,10 @@ const NO_TESSELLATION: &str = "runtime-floor without tessellationShader";
 /// The operands of every instruction of opcode `op` in `words` (after the header).
 fn instructions(words: &[u32], op: crate::spv::Op) -> Vec<Vec<u32>> {
     let mut out = Vec::new();
-    let mut at = 5;
-    while at < words.len() {
-        let count = (words[at] >> 16) as usize;
-        if count == 0 {
-            break;
+    for inst in spirv_insts(words) {
+        if inst[0] & 0xffff == op as u32 {
+            out.push(inst[1..].to_vec());
         }
-        if words[at] & 0xffff == op as u32 {
-            out.push(words[at + 1..at + count].to_vec());
-        }
-        at += count;
     }
     out
 }
@@ -224,7 +210,7 @@ fn a_quad_patch_is_an_evaluation_shader_on_every_profile_with_tessellation() {
 #[test]
 fn patch_attributes_need_the_vertex_descriptor() {
     let bc = fixture();
-    let p = prof("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     for entry in ["tess_triangle_points", "tess_dynamic_point"] {
         match compile(&bc, entry, &p, None) {
             Err(Error::NeedsInput(RuntimeInput::VertexDescriptor { attribute: 5 }))
@@ -335,7 +321,7 @@ fn a_patch_input_of_a_narrow_integer_format_converts_into_a_float() {
         assert_eq!(of(attribute, VertexFormat::UInt), refused, "UInt");
     }
     // Through a linked pipeline, whose vertex input state projects the descriptor again.
-    let fragments = assemble_text(FRAGMENTS);
+    let fragments = llvm_assemble_text(FRAGMENTS);
     let mut d = tessellation_pipeline(
         &bc,
         &fragments,
@@ -575,7 +561,7 @@ fn a_control_point_used_whole_fetches_its_used_fields() {
 fn a_control_point_fetch_reaches_only_its_stage_in_buffers() {
     let tessellation = fixture();
     let ob3 = llvm_assemble(&engine_dir().join("ob3_control_point.ll"));
-    let p = prof("lavapipe");
+    let p = profile("lavapipe").expect("profile");
     for (bc, entry, proj) in [
         (&tessellation, "tess_triangle_points", projection()),
         (&tessellation, "tess_dynamic_point", projection()),
@@ -661,14 +647,14 @@ fn a_control_point_fetch_beside_a_loaded_address_stays_wide() {
          %sum = add i32 %7, %read\n  \
          store i32 %sum, ptr addrspace(1) %10, align 4\n"
     );
-    let p = prof("lavapipe");
+    let p = profile("lavapipe").expect("profile");
     for (name, shape, want) in [
         ("stored", stored, (false, true, false, true)),
         ("read", read, (true, false, false, true)),
     ] {
         let text =
             (text.replace(store, &shape)).replace(param, "ptr addrspace(1) noundef captures(none)");
-        let bc = assemble_text(&text);
+        let bc = llvm_assemble_text(&text);
         let facts = unbound_facts(&bc, "ob3_control_point", &p, ob3_projection());
         assert_eq!(facts, want, "{name}");
     }
@@ -688,7 +674,7 @@ fn an_unused_field_of_a_control_point_used_whole_is_unfetched() {
         "  %cnd = icmp eq i32 %3, 7\n  %sel = select i1 %cnd, {ty} %9, {ty} %14\n  \
          %19 = extractvalue {ty} %sel, 1\n"
     );
-    let bc = assemble_text(&text.replace(&read, &whole));
+    let bc = llvm_assemble_text(&text.replace(&read, &whole));
     let mut d = descriptor();
     d.attributes.remove(&2);
     let classes = BTreeMap::from([
@@ -728,7 +714,7 @@ fn a_gated_off_control_point_field_reads_zero_unfetched() {
         let global =
             format!("@has_uv = internal addrspace(2) global i8 {gate}, align 1\n\n{first}");
         let edited = text.replacen(first, &global, 1).replace(node, gated);
-        let bc = assemble_text(&edited);
+        let bc = llvm_assemble_text(&edited);
         let mut d = descriptor();
         let mut classes = BTreeMap::from([
             (0, IoNumeric::Float),
@@ -954,11 +940,7 @@ attributes #1 = { mustprogress nofree nosync nounwind willreturn memory(none) }
 fn device(stem: &str) -> Device {
     let below = stem == NO_TESSELLATION;
     let file = if below { "runtime-floor" } else { stem };
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{file}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
+    let mut desc = description(file).expect("description");
     if below {
         for f in [
             VkFeature::TessellationShader,
@@ -1011,7 +993,7 @@ fn modes(words: &[u32]) -> Vec<Vec<u32>> {
 #[test]
 fn a_tessellation_pipeline_links_four_stages_on_every_profile_with_tessellation() {
     let bc = fixture();
-    let fragments = assemble_text(FRAGMENTS);
+    let fragments = llvm_assemble_text(FRAGMENTS);
     let (with, without) = profiles();
     let quad = TessellationDescriptor::default();
     let triangle = TessellationDescriptor {
@@ -1174,7 +1156,7 @@ fn a_tessellation_pipeline_links_four_stages_on_every_profile_with_tessellation(
 #[test]
 fn what_the_control_stage_cannot_do_is_refused_typed() {
     let bc = fixture();
-    let fragments = assemble_text(FRAGMENTS);
+    let fragments = llvm_assemble_text(FRAGMENTS);
     let dev = device("moltenvk-m3");
     let budget = Budget::standard();
     let compile = |d: &RenderPipelineDescriptor| dev.compile_render_pipeline(d, &budget);
@@ -1232,7 +1214,7 @@ fn what_the_control_stage_cannot_do_is_refused_typed() {
 #[test]
 fn a_fragment_primitive_id_behind_tessellation_is_the_patch_position_varying() {
     let bc = fixture();
-    let fragments = assemble_text(FRAGMENTS);
+    let fragments = llvm_assemble_text(FRAGMENTS);
     let budget = Budget::standard();
     let d = tessellation_pipeline(
         &bc,
@@ -1290,7 +1272,7 @@ fn a_fragment_primitive_id_behind_tessellation_is_the_patch_position_varying() {
 #[test]
 fn the_tessellation_state_keys_no_vertex_function() {
     let bc = fixture();
-    let fragments = assemble_text(FRAGMENTS);
+    let fragments = llvm_assemble_text(FRAGMENTS);
     let other = TessellationDescriptor {
         partition_mode: TessellationPartitionMode::FractionalOdd,
         max_tessellation_factor: 32,
@@ -1331,7 +1313,7 @@ fn under_the_identity_domains_the_control_stage_reads_the_factors_by_address() {
     use crate::pipeline::interface::PushLoc;
     use crate::pipeline::sym::{SlotClass, SlotRef};
     let bc = fixture();
-    let fragments = assemble_text(FRAGMENTS);
+    let fragments = llvm_assemble_text(FRAGMENTS);
     let streamed = TessellationDescriptor {
         partition_mode: TessellationPartitionMode::FractionalOdd,
         max_tessellation_factor: 64,
@@ -1356,7 +1338,7 @@ fn under_the_identity_domains_the_control_stage_reads_the_factors_by_address() {
         {
             continue;
         }
-        let desc = crate::pipeline::testing::description(&stem).unwrap_or_else(|e| panic!("{e}"));
+        let desc = description(&stem).unwrap_or_else(|e| panic!("{e}"));
         let dev = Device::from_queries(desc).unwrap_or_else(|e| panic!("{stem}: {e}"));
         tried += 1;
         for t in [streamed, TessellationDescriptor::default(), indexed, wide] {
@@ -1472,7 +1454,7 @@ fn under_the_identity_domains_the_control_stage_reads_the_factors_by_address() {
 /// vertex stage, so the two vertex stages differ.
 #[test]
 fn post_tessellation_simdgroup_functions_are_not_implemented_whatever_the_stages_subgroups() {
-    let patches = assemble_text(SIMD_PATCHES);
+    let patches = llvm_assemble_text(SIMD_PATCHES);
     let vertex = llvm_assemble(&engine_dir().join("rvc_simd_vertex.ll"));
     let vertex_subgroups = without_subgroups_in(vk::ShaderStageFlags::TESSELLATION_EVALUATION);
     let evaluation_subgroups = without_subgroups_in(vk::ShaderStageFlags::VERTEX);
@@ -1516,8 +1498,7 @@ fn post_tessellation_simdgroup_functions_are_not_implemented_whatever_the_stages
 /// The Iris Xe (RPL-P) description, whose subgroups are in every graphics and compute stage, with
 /// `stage` taken out of `subgroupSupportedStages`.
 fn without_subgroups_in(stage: vk::ShaderStageFlags) -> DeviceProfile {
-    let mut desc =
-        crate::pipeline::testing::description("intel-irisxe-rplp-anv").expect("description");
+    let mut desc = description("intel-irisxe-rplp-anv").expect("description");
     let all = desc.subgroup.supported_stages;
     assert!(
         all.contains(vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::TESSELLATION_EVALUATION)

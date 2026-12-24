@@ -7,7 +7,7 @@
 //! The device reads its texel at the normalized coordinate `s` as `floor(s N)`, in its own
 //! arithmetic: the reference takes the product exactly in `f64` and rounded to `f32`.
 
-use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::testing::buffer_slot;
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{GlobalId, TypeId, Value};
@@ -25,14 +25,6 @@ const OUT: u32 = 2;
 /// Metal's largest 2D texture or cube face, 16,384 texels on a side.
 const LARGEST: u32 = 16_384;
 
-fn slot(index: u32) -> ResourceSlot {
-    ResourceSlot {
-        stage: Stage::Kernel,
-        kind: ResourceKind::Buffer,
-        index,
-    }
-}
-
 fn storage_buffer(b: &mut ModuleBuilder, index: u32, elem: TypeId) -> BResult<GlobalId> {
     let rta = b.ty(Type::RuntimeArray {
         elem,
@@ -43,7 +35,7 @@ fn storage_buffer(b: &mut ModuleBuilder, index: u32, elem: TypeId) -> BResult<Gl
         members: [rta].into(),
         layout: Some(layout),
     })?;
-    b.resource(slot(index), StorageClass::StorageBuffer, block)
+    b.resource(buffer_slot(index), StorageClass::StorageBuffer, block)
 }
 
 /// Word `k` of invocation `i`'s record of `per` words in `buf`.
@@ -119,12 +111,12 @@ fn run(lanes: &[(f32, u32, bool)]) -> Vec<(f32, f32)> {
         let res = Resources {
             buffers: vec![
                 Buffer {
-                    slot: Some(slot(0)),
+                    slot: Some(buffer_slot(0)),
                     address: None,
                     bytes,
                 },
                 Buffer {
-                    slot: Some(slot(1)),
+                    slot: Some(buffer_slot(1)),
                     address: None,
                     bytes: vec![0xAB; chunk.len() * 4 * OUT as usize],
                 },

@@ -2,35 +2,22 @@
 //! with emulated simdgroups and over an imageblock slice write every invocation shares. No GPU is
 //! used.
 
-use std::path::Path;
-
 use crate::budget::Budget;
 use crate::device::{Device, DeviceDescription};
 use crate::error::{Error, Feature, Unsupported};
 use crate::library::Library;
-use crate::pipeline::testing::{llvm_assemble_text, typed_module_with};
+use crate::pipeline::testing::{description, llvm_assemble_text, typed_module_with};
 use crate::pipeline::{
     ComputePipeline, ComputePipelineDescriptor, FunctionDescriptor, LoweringInputs, StageSource,
 };
 use crate::spirv::ir::TypedModule;
 
-/// `text` assembled by `llvm-as`.
-fn assemble_text(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
 /// The device of the committed profile `stem`, its description changed by `tweak`.
 fn device(stem: &str, tweak: impl FnOnce(&mut DeviceDescription)) -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
+    let mut desc = description(stem).expect("description");
     tweak(&mut desc);
     Device::from_queries(desc).expect("device")
 }
-
-const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
 
 /// `neighbour`: `a[t] = 3t + 1; threadgroup barrier; out[pos] = n << 24 | a[(t + 1) mod n] << 12 |
 /// simd_sum(t)`, `t` the thread's `thread_index_in_threadgroup` and `n` its threadgroup's
@@ -173,7 +160,7 @@ fn a_partial_threadgroup_s_shared_slice_holds_zero_past_its_threads() {
     use std::collections::BTreeMap;
     const L: u32 = 4;
     const GRID: [u32; 2] = [6, 7];
-    let bc = assemble_text(&shared_slice_kernel("", ORIGIN_GUARD));
+    let bc = llvm_assemble_text(&shared_slice_kernel("", ORIGIN_GUARD));
     let groups = GRID.map(|g| g.div_ceil(L));
     let extent = groups.map(|g| g * L);
     let region = nonuniform_region_bytes([0; 3], [GRID[0], GRID[1], 1], [L, L, 1]).expect("packs");
@@ -303,7 +290,7 @@ fn a_vote_word_past_the_shared_memory_limit_refuses_the_variant_naming_the_limit
     let dev = device("moltenvk-m3", |_| {});
     let mut inputs = LoweringInputs::new();
     inputs.partial_threadgroups = true;
-    let full = assemble_text(&scan(8192));
+    let full = llvm_assemble_text(&scan(8192));
     match pipeline(&dev, &full, "scan", &inputs) {
         Err(Error::Unsupported(u)) => {
             assert_eq!(u.feature, Feature::PartialThreadgroups);
@@ -317,7 +304,7 @@ fn a_vote_word_past_the_shared_memory_limit_refuses_the_variant_naming_the_limit
         }
         other => panic!("32,768 bytes: {:?}", other.map(|_| ())),
     }
-    let less = assemble_text(&scan(8188));
+    let less = llvm_assemble_text(&scan(8188));
     if let Err(error) = pipeline(&dev, &less, "scan", &inputs) {
         panic!("32,752 bytes: {error:?}");
     }

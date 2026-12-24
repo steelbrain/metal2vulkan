@@ -10,9 +10,9 @@
 //!   encoder's draw records all of them again.
 
 use crate::tests::command::on_device::each_device;
+use crate::tests::command::on_device::ran;
 use crate::tests::draw::on_device::{
-    descriptor, examples, floats, pass, read, run, state, target, texels, Buffers, BLACK, GREEN,
-    SIDE,
+    descriptor, examples, floats, pass, read, state, target, texels, Buffers, BLACK, GREEN, SIDE,
 };
 use crate::tests::labels::Label;
 use crate::tests::skips::skipped;
@@ -158,7 +158,7 @@ impl Rig {
                 assert_eq!(left, held, "{name}: held after {what}");
             }
         }
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         // The states' draw covers rows 1 to 5 of every column but the last, whose triangles the
         // cull mode drops; the defaults' covers every pixel with a blend colour of zeros.
         let drawn = |x, y| x < SIDE - 1 && (1..6).contains(&y);

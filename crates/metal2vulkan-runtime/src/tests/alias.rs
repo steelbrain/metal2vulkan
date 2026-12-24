@@ -3,66 +3,25 @@
 //! command buffer holds before its commit. P and Q are textures at offset 0 of one heap, P placed
 //! first, so Q is stale from its making; each is written through its view (`rows_write`).
 //!
-//! - Commit order against encode order: A writes P and B writes Q, encoded A then B and committed
-//!   B then A. Each holds one check; the submit thread resolves them in the order the queue runs
-//!   them, so Q's move goes first and leaves P stale for A's.
-//! - A read of an alias, then a write of a texture nothing earlier in the command buffer wrote:
-//!   the segment ends between them, and the check sits at the head of the second. An indirect
-//!   dispatch's arguments in a heap buffer are such a read.
 //! - The same behind a draw that reads the heap memory as its index buffer, its indirect arguments
 //!   or a vertex stream of its vertex descriptor.
 //! - Writes of P, Q and P in one command buffer: the second and third move in place.
-//! - A buffer over T's bytes filled, T written, and both again: T moves in place after each fill,
-//!   and after a last fill in the next command buffer; and so where a kernel writes the buffer
-//!   through a texture buffer over it.
-//! - A pass's visibility results written into a buffer over T's bytes: T moves in place at its next
-//!   write in the same command buffer, and at the head of the next one's.
-//! - T written, then U placed over its bytes, written and released, which leaves T no link: T's
-//!   next write, of half its rows, still moves it.
-//! - A draw whose fragment writes P after a dispatch wrote Q: P moves through the pass's
-//!   interruption.
-//! - A heap whose two textures' bytes do not meet: no links, no check and no move.
-//! - Buffers whose bytes meet only buffers' take no part and hold no link, and no command looks at
-//!   them; a texture placed over their bytes makes them take part, and its release makes them take
-//!   none again.
-//! - A new heap buffer looks at the heap's live textures alone, as many with 10,000 live buffers as
-//!   with 100; a new heap texture at the heap's live placements at most.
-//! - A buffer read before a texture is placed over its bytes, in one command buffer: the segment
-//!   ends before the texture's check all the same.
 //! - So where an encoder declared the buffer (`useResource:`) and the texture is placed with the
 //!   encoder open, whatever its commands so far found of the declarations.
 //! - So where the last placements that met were released before the read; and a pair placed in a
 //!   command buffer under way ends at most one segment of it.
-//! - So behind a render pass that follows an event signal: its attachment keeps the number of the
-//!   segment that runs the pass, not of the one the signal ended.
 //! - A `useHeap:` that follows an event signal: its checks lead the segment behind the signal.
-//! - A `useHeap:` of a heap whose texture was never used, released before the commit or behind an
-//!   event wait: the command buffer keeps the texture's image, which its check moves, until it
-//!   retires.
-//! - A `useHeap:` of a heap whose texture lies over a buffer written since: no texture moves.
-//! - T written, then a buffer over its bytes: the buffer's write asks for one barrier that reaches
-//!   every write of memory, however the two are encoded, and the buffer holds what was written.
-//! - Two draws of one pass, the first writing P and the second a buffer over its bytes: that
-//!   barrier interrupts the rendering.
-//! - P written before and after an event wait another queue's write of Q runs behind, and Q before
-//!   it and P after it where that queue wrote P: the write after the wait finds what the queue ran.
-//! - One encoder that binds memory another API shares and whose second dispatch's check ends the
-//!   segment: both segments hand that memory over.
-//! - A host write of a texture a buffer's fill left stale: the host write moves it, its next GPU
-//!   write (its mipmaps, a blit into another region, a pass that loads it) moves nothing, and the
-//!   region the host wrote holds the host's texels.
-//!
-//! `llvm-as` assembles the kernels' libraries; without it the tests are skipped, visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::buffer::BufferObject;
     use crate::tests::command::on_device::within;
-    use crate::tests::command::on_device::{each_device, finished, Arena};
+    use crate::tests::command::on_device::{each_device, finished, ran, Arena};
     use crate::tests::compute::on_device::{add, WORDS};
     use crate::tests::draw::on_device::{
         descriptor, examples, library, pass, read as texels, state, target,
     };
+    use crate::tests::failed_records::exported;
     use crate::tests::heap_alias::on_device::{
         floats, input, kernels, libraries, place, place_at, read, write, write_rows, Buffers,
         Kernels, Placed,
@@ -73,12 +32,12 @@ mod on_device {
     use crate::texture::TextureObject;
     use crate::{
         Block, Buffer, BufferLayout, ColorAttachmentDescriptor, CommandBuffer, CommandQueue,
-        ComputeCommandEncoder, CullMode, Device, DispatchType, Error, ExportHandle,
-        FunctionDescriptor, Gap, HeapRange, HostBytes, IndexBuffer, IndexClass, IndexType,
-        LoadAction, MemoryClass, PixelFormat, PrimitiveType, Region, RenderCommandEncoder,
-        RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState, Resource,
-        ResourceUsage, StageSource, StorageMode, StoreAction, Texture, TextureDescriptor,
-        TexturePlace, TextureType, TextureUsage, VisibilityResultMode,
+        ComputeCommandEncoder, CullMode, Device, DispatchType, Error, FunctionDescriptor, Gap,
+        HeapRange, HostBytes, IndexBuffer, IndexClass, IndexType, LoadAction, MemoryClass,
+        PixelFormat, PrimitiveType, Region, RenderCommandEncoder, RenderPassDescriptor,
+        RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, StageSource,
+        StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace, TextureType,
+        TextureUsage, VisibilityResultMode,
     };
     use metal2vulkan::library::{FunctionConstantValue, FunctionConstantValues, Library};
     use metal2vulkan::metal::{DataType, VertexFormat};
@@ -150,9 +109,7 @@ mod on_device {
     }
 
     fn run(name: &str, cb: &CommandBuffer) {
-        cb.commit().expect("a commit");
-        finished(name, cb);
-        assert_eq!(cb.error(), None, "{name}");
+        ran(name, cb);
     }
 
     /// Commit order against encode order: A writes P and B writes Q, encoded A then B, committed
@@ -161,9 +118,7 @@ mod on_device {
     /// check finds a move owed, as the queue runs them.
     #[test]
     fn every_device_resolves_heap_checks_in_the_order_the_queue_runs_them() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::AliasOrder, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
@@ -206,9 +161,7 @@ mod on_device {
     /// What A did before the wait says neither.
     #[test]
     fn every_device_resolves_a_heap_texture_s_move_after_an_event_wait_as_the_queue_ran() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::AliasEvents, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
@@ -292,9 +245,7 @@ mod on_device {
     /// read. A command buffer with no such read holds the check in its one segment.
     #[test]
     fn every_device_ends_a_segment_before_a_heap_check_behind_an_alias_s_read() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::AliasSplit, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
@@ -331,16 +282,9 @@ mod on_device {
     /// segments use the buffer, so both hand it over, though it was bound in the first alone.
     #[test]
     fn every_device_hands_shared_memory_over_on_both_sides_of_a_heap_check() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::AliasHandedOver, |name, _, device| {
-            let foreign = (device.extensions().iter())
-                .any(|n| n.as_c_str() == ash::ext::queue_family_foreign::NAME);
-            let Some(handle) = ExportHandle::ALL.into_iter().find(|handle| {
-                device.core().exports.offers(*handle) && (foreign || !handle.foreign())
-            }) else {
-                skipped(name, "exports no memory");
+            let Some(handle) = exported(name, &device) else {
                 return;
             };
             let kernels = kernels(name, &device, &libraries);
@@ -395,9 +339,7 @@ mod on_device {
     /// after the read. The dispatch runs the four threadgroups B asks.
     #[test]
     fn every_device_ends_a_segment_before_a_heap_check_behind_an_indirect_dispatch() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::AliasIndirect, |name, _, device| {
             let done = |result: Result<(), Error>| {
                 result.unwrap_or_else(|error| panic!("{name}: {error}"))
@@ -463,9 +405,7 @@ mod on_device {
     /// check, whose move from undefined then runs after the read.
     #[test]
     fn every_device_ends_a_segment_before_a_heap_check_behind_a_read_made_before_the_placement() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::AliasPlacedLater, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 2))
@@ -515,9 +455,7 @@ mod on_device {
     /// so what tells the pass's use is the number the attachment kept.
     #[test]
     fn every_device_ends_a_segment_before_a_heap_check_behind_a_pass_after_a_signal() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::AliasAfterSignal, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 7))
@@ -567,9 +505,7 @@ mod on_device {
     /// may then reach the texture goes there.
     #[test]
     fn every_device_checks_a_heap_declared_after_a_signal_behind_the_signal() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::AliasHeapAfterSignal, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
@@ -609,9 +545,7 @@ mod on_device {
     /// more segment where a command is behind the placement, and none where none is.
     #[test]
     fn every_device_ends_a_segment_before_a_heap_check_behind_a_read_between_two_looks() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::AliasBetweenLooks, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 6))
@@ -722,9 +656,7 @@ mod on_device {
     /// the write is in an earlier command buffer or in this one. The texture's own write moves it.
     #[test]
     fn every_device_moves_no_heap_texture_over_bytes_written_since_for_a_use_heap() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::AliasHeapOver, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 2))
@@ -782,9 +714,7 @@ mod on_device {
     /// write.
     #[test]
     fn every_device_moves_heap_textures_in_place_after_their_alias_s_write() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::AliasInPlace, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
@@ -813,9 +743,7 @@ mod on_device {
     /// T in place twice, and the last fill of a command buffer leaves T a move for the next one.
     #[test]
     fn every_device_moves_a_heap_texture_after_each_write_of_a_buffer_over_its_bytes() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::AliasBufferAgain, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 2))
@@ -865,14 +793,10 @@ mod on_device {
     /// wrote.
     #[test]
     fn every_device_moves_a_heap_texture_after_a_write_through_a_texture_over_a_heap_buffer() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         let fixture = "ob1_texel_buffer";
         let path = engine_dir().join(format!("{fixture}.ll"));
-        let Some(texel) = texels::library(fixture, llvm_assemble(&path)) else {
-            return;
-        };
+        let texel = texels::library(fixture, llvm_assemble(&path));
         each_device(Label::AliasTexels, |name, _, device| {
             let done = |result: Result<(), Error>| {
                 result.unwrap_or_else(|error| panic!("{name}: {error}"))
@@ -964,9 +888,7 @@ mod on_device {
     /// of rows, moves it from undefined first, one move, and T's read holds those rows.
     #[test]
     fn every_device_moves_a_heap_texture_written_over_by_an_alias_since_released() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::AliasReleased, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
@@ -1047,12 +969,8 @@ mod on_device {
     /// declared texture, written, keeps (an unoptimised build asserts it).
     #[test]
     fn every_device_finds_a_declared_heap_resource_s_uses_as_a_texture_is_placed_over_it() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
-        let Some(writes) = library(&fixtures_dir().join("examples/lost_writes.ll")) else {
-            return;
-        };
+        let libraries = libraries();
+        let writes = library(&fixtures_dir().join("examples/lost_writes.ll"));
         each_device(Label::AliasDeclared, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 11))
@@ -1149,12 +1067,8 @@ mod on_device {
     /// and the fragment runs.
     #[test]
     fn every_device_moves_a_draw_s_written_heap_texture_through_the_pass() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
-        let Some(writes) = library(&fixtures_dir().join("examples/lost_writes.ll")) else {
-            return;
-        };
+        let libraries = libraries();
+        let writes = library(&fixtures_dir().join("examples/lost_writes.ll"));
         each_device(Label::AliasDraw, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
@@ -1248,13 +1162,11 @@ mod on_device {
     /// then B) runs after the read. The draw covers its target.
     #[test]
     fn every_device_ends_a_segment_before_a_heap_check_behind_what_a_draw_reads() {
-        let (Some(libraries), Some(drawn), Some(streamed)) = (
+        let (libraries, drawn, streamed) = (
             libraries(),
             examples(),
             library(&engine_dir().join("fca_vertex_unread_attribute.ll")),
-        ) else {
-            return;
-        };
+        );
         each_device(Label::AliasDrawReads, |name, _, device| {
             let done = |result: Result<(), Error>| {
                 result.unwrap_or_else(|error| panic!("{name}: {error}"))
@@ -1363,9 +1275,7 @@ mod on_device {
     /// what that write wrote.
     #[test]
     fn every_device_moves_a_heap_texture_after_visibility_results_over_its_bytes() {
-        let (Some(libraries), Some(drawn)) = (libraries(), examples()) else {
-            return;
-        };
+        let (libraries, drawn) = (libraries(), examples());
         each_device(Label::AliasVisibility, |name, _, device| {
             let done = |result: Result<(), Error>| {
                 result.unwrap_or_else(|error| panic!("{name}: {error}"))
@@ -1452,9 +1362,7 @@ mod on_device {
     /// move and one segment, in one command buffer and across two.
     #[test]
     fn every_device_takes_no_check_or_move_on_a_heap_of_apart_placements() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::AliasApart, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
@@ -1742,9 +1650,7 @@ mod on_device {
     /// Each command buffer's uploads record no barrier.
     #[test]
     fn every_device_moves_a_texture_placed_over_another_s_bytes_at_its_first_use_alone() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::AliasFirstUse, |name, _, device| {
             let done = |result: Result<(), Error>| {
                 result.unwrap_or_else(|error| panic!("{name}: {error}"))
@@ -1841,9 +1747,7 @@ mod on_device {
     /// buffer never runs, as its move would name a destroyed image.
     #[test]
     fn every_device_keeps_the_image_of_a_texture_released_after_its_heap_s_declaration() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         each_device(Label::AliasHeapReleased, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 5))
@@ -1978,9 +1882,7 @@ mod on_device {
     /// move from undefined is in the barrier between them, and T's read holds its own texels.
     #[test]
     fn every_device_keeps_what_a_shader_writes_into_a_buffer_over_a_texture_s_bytes() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
+        let libraries = libraries();
         const RUNS: usize = 4;
         each_device(Label::AliasTakeover, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
@@ -2170,12 +2072,8 @@ mod on_device {
     /// for; nor by a dispatch that writes the buffer behind the pass, whose end is one too.
     #[test]
     fn every_device_orders_a_draw_s_write_of_a_buffer_over_a_texture_s_bytes() {
-        let Some(libraries) = libraries() else {
-            return;
-        };
-        let Some(writes) = library(&fixtures_dir().join("examples/lost_writes.ll")) else {
-            return;
-        };
+        let libraries = libraries();
+        let writes = library(&fixtures_dir().join("examples/lost_writes.ll"));
         each_device(Label::AliasTakeoverDraws, |name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 6))

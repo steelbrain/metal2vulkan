@@ -11,8 +11,6 @@
 //!   stores the builtin from a vertex function, whatever its structure shows of it: Metal and
 //!   Vulkan both ask the same value at every vertex of a primitive. Without `shaderOutputLayer`
 //!   (`shaderOutputViewportIndex`) it is refused needing that feature alone.
-//! - Without `multiViewport` a draw has one viewport, so the vertex function stores no viewport
-//!   index at all.
 //! - An index declared and never written, which Metal gives no value, is stored as 0.
 //! - A fragment function that reads an index no stage writes, on a device that cannot declare its
 //!   builtin, reads 0 (`StageIo::zero_indices`).
@@ -20,11 +18,9 @@
 //! Every module that compiles passes L3 (`spirv-val` and requirements within the profile). No GPU
 //! is used.
 
-use std::path::Path;
-
 use crate::budget::Budget;
 use crate::device::requirements::VkFeature as F;
-use crate::device::{Device, DeviceDescription};
+use crate::device::Device;
 use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::Library;
 use crate::metal::PixelFormat;
@@ -32,9 +28,8 @@ use crate::pipeline::descriptor::{
     ColorAttachmentDescriptor, FunctionDescriptor, RenderPipelineDescriptor, StageSource,
 };
 use crate::pipeline::stage_io::{IoRole, StageBuiltin};
-use crate::pipeline::testing::{compile, engine_dir, llvm_assemble};
+use crate::pipeline::testing::{check_stages, compile, description, engine_dir, llvm_assemble};
 use crate::pipeline::RenderPipeline;
-use crate::spirv::testing::check_words_valid;
 use crate::spv::{BuiltIn, Capability as Cap};
 
 fn assemble(name: &str) -> Vec<u8> {
@@ -44,11 +39,7 @@ fn assemble(name: &str) -> Vec<u8> {
 
 /// Committed profile `stem`'s description without `withheld`.
 fn device(stem: &str, withheld: &[F]) -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles")
-        .join(format!("{stem}.json"));
-    let text = std::fs::read_to_string(path).expect("profile");
-    let mut desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
+    let mut desc = description(stem).expect("description");
     for f in withheld {
         desc.features.remove(f);
     }
@@ -72,14 +63,6 @@ fn render(
     d.fragment = Some(stage(fragment));
     d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(format));
     d
-}
-
-/// Every stage of `p` valid on `dev`.
-fn validate(p: &RenderPipeline, dev: &Device, what: &str) {
-    for m in &p.stages {
-        check_words_valid(&m.spirv, &p.requirements, dev.profile())
-            .unwrap_or_else(|e| panic!("{what} {:?}: L3: {e}", m.stage));
-    }
 }
 
 /// The roles of the vertex outputs `entry` of `bc` declares on `dev`, and its builtins.
@@ -130,7 +113,7 @@ fn a_uniform_slice_takes_the_output_and_nothing_else() {
     let p = native
         .compile_render_pipeline(&d, &budget)
         .expect("pipeline");
-    validate(&p, &native, "native");
+    check_stages(&p, &native, "native");
     assert!(p.graphics.declares_layer);
     assert!(p.requirements.features.contains(&F::ShaderOutputLayer));
     for (stem, without) in [
@@ -173,7 +156,7 @@ fn a_uniform_viewport_takes_the_output_or_goes_nowhere() {
     let p = native
         .compile_render_pipeline(&d, &budget)
         .expect("pipeline");
-    validate(&p, &native, "native");
+    check_stages(&p, &native, "native");
     assert!(p.graphics.writes_viewport_index);
     let index = crate::device::SpirvCapability::from_raw(Cap::ShaderViewportIndex as u32);
     assert!(p.requirements.spirv_capabilities.contains(&index));
@@ -197,7 +180,7 @@ fn a_uniform_viewport_takes_the_output_or_goes_nowhere() {
         assert_eq!(outputs, [IoRole::ViewportIndex], "{builtins:?}");
         assert!(!builtins.contains(&StageBuiltin::ViewportIndex));
         let p = dev.compile_render_pipeline(&d, &budget).expect("pipeline");
-        validate(&p, &dev, "one viewport");
+        check_stages(&p, &dev, "one viewport");
         // The function still writes the index: the runtime refuses its draw while the encoder
         // holds more than one viewport.
         assert!(p.graphics.writes_viewport_index);
@@ -255,7 +238,7 @@ fn indices_are_stored_as_the_vertex_function_writes_them() {
             }
             let p = (dev.compile_render_pipeline(d, &budget))
                 .unwrap_or_else(|e| panic!("{stem} {entries:?}: {e}"));
-            validate(&p, &dev, stem);
+            check_stages(&p, &dev, stem);
             let stages: Vec<_> = p.stages.iter().map(|m| m.stage).collect();
             assert_eq!(
                 stages,
@@ -304,7 +287,7 @@ fn indices_a_vertex_function_never_writes_are_stored_as_zero() {
         let p = dev
             .compile_render_pipeline(&d, &Budget::standard())
             .unwrap_or_else(|e| panic!("{stem}: {e}"));
-        validate(&p, &dev, stem);
+        check_stages(&p, &dev, stem);
         let vertex = (p.stages.iter())
             .find(|m| m.stage == crate::vk::ShaderStage::VERTEX)
             .expect("vertex stage");

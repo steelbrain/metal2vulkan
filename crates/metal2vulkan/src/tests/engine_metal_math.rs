@@ -36,7 +36,7 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
     compile, engine_dir, link_and_validate, llvm_assemble, llvm_assemble_text, meter, profile,
-    typed_module,
+    spirv_insts, typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::ir::StorageClass;
@@ -157,15 +157,12 @@ fn assemble() -> Vec<u8> {
 /// `OpFDiv` occurs.
 fn ext_insts(words: &[u32]) -> (Vec<u32>, bool) {
     let (mut ext, mut div) = (Vec::new(), false);
-    let mut i = 5;
-    while i < words.len() {
-        let (len, op) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
-        assert!(len > 0 && i + len <= words.len(), "malformed module");
+    for inst in spirv_insts(words) {
+        let op = inst[0] & 0xFFFF;
         if op == crate::spv::Op::ExtInst as u32 {
-            ext.push(words[i + 4]);
+            ext.push(inst[4]);
         }
         div |= op == crate::spv::Op::FDiv as u32;
-        i += len;
     }
     (ext, div)
 }

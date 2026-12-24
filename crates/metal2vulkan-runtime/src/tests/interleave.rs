@@ -8,7 +8,6 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::draw::on_device::{library, Buffers};
-    use crate::tests::labels::Label;
     use crate::{ComputePipelineDescriptor, DispatchType, FunctionDescriptor, StageSource};
     use metal2vulkan_devtools::engine_dir;
 
@@ -73,15 +72,13 @@ mod on_device {
     /// Each pair joined and taken apart at each width is what the shading language says.
     #[test]
     fn every_device_interleaves_the_first_word_at_the_even_bits() {
-        let Some(library) = library(&engine_dir().join("interleave_bits.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("interleave_bits.ll"));
         let pairs = pairs();
         let threads = pairs.len();
         let bytes: Vec<u8> = (pairs.iter().flatten())
             .flat_map(|word| word.to_le_bytes())
             .collect();
-        each_device(Label::Interleave, |name, _, device| {
+        each_device(|name, _, device| {
             let function = library.function("interleave_bits").expect("the kernel");
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
                 FunctionDescriptor::new(function),

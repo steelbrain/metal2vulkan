@@ -13,14 +13,13 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::floor::MAINTENANCE8;
-    use crate::tests::command::on_device::{
-        each_device, each_device_with, finished, within, Arena,
-    };
+    use crate::tests::command::on_device::{each_device, each_device_with, ran, within, Arena};
     use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::draw::on_device::put;
     use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, Device, DeviceOptions, DispatchType, FunctionDescriptor, Gauges,
-        IndexClass, Library, NumberedSampler, PixelFormat, Region, StageSource, TextureDescriptor,
+        IndexClass, Library, NumberedSampler, PixelFormat, StageSource, TextureDescriptor,
         TextureType, TextureUsage,
     };
     use metal2vulkan::device::{DeviceDescription, VkFeature};
@@ -144,13 +143,7 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
         let texels: Vec<u8> = (0..SIDE)
             .flat_map(|y| (0..SIDE).flat_map(move |x| [red(x, y), 0, 0, 255]))
             .collect();
-        let whole = Region {
-            origin: [0; 3],
-            size: [SIDE, SIDE, 1],
-        };
-        let (row, image) = (u64::from(SIDE * 4), u64::from(SIDE * SIDE * 4));
-        (texture.replace_region(whole, 0, 0, crate::HostBytes::from(&texels[..]), row, image))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        put(&texture, 0, 0, &texels);
         let mut arena = Arena::new(device);
         let (offs, out) = (arena.buffer(), arena.buffer());
         let end = 2i32.to_le_bytes();
@@ -174,9 +167,7 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
         (encoder.dispatch_threads([SIDE * SIDE, 1, 1], [SIDE, 1, 1]))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
         let contents = out.contents().expect("a Shared buffer");
         // SAFETY: the dispatch that wrote the buffer completed, and its writes reach the host.
         let words = unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<u32>(), 64) };

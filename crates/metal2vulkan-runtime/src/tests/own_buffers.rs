@@ -19,7 +19,6 @@ use crate::tests::command::on_device::{
 };
 use crate::tests::compute::on_device::{add, WORDS};
 use crate::tests::devices_of_the_cfgs_kind;
-use crate::tests::labels::Label;
 use crate::{
     AllocationId, AllocationInfo, BlockMappings, Device, DeviceOptions, DispatchType, HostBytes,
     MemoryClass, PixelFormat, Region, StorageMode, Texture, TextureDescriptor, TextureType,
@@ -68,7 +67,7 @@ fn retried(name: &str, device: &Device, kind: OwnKind, what: &str, call: impl Fn
 /// block of its own: each dispatch adds the bytes it was given.
 #[test]
 fn a_ring_block_out_of_memory_frees_idle_memory_and_goes_on_its_retry() {
-    each_device_with(Label::OwnBufferRing, unmade, |name, _, device| {
+    each_device_with(unmade, |name, _, device| {
         let mut arena = Arena::new(&device);
         let (a, o) = (arena.buffer(), arena.buffer());
         let state = add(&device);
@@ -122,7 +121,7 @@ fn whole() -> (Region, u64, usize) {
 /// back are the bytes written.
 #[test]
 fn a_staging_region_out_of_memory_frees_idle_memory_and_goes_on_its_retry() {
-    each_device_with(Label::OwnBufferStaging, unmade, |name, _, device| {
+    each_device_with(unmade, |name, _, device| {
         let texture = texture(name, &device);
         let (region, row, len) = whole();
         let bytes: Vec<u8> = (0..len).map(|at| (at % 251) as u8).collect();
@@ -141,7 +140,7 @@ fn a_staging_region_out_of_memory_frees_idle_memory_and_goes_on_its_retry() {
 /// The device's first fill beside whole words makes the zero source, which holds the fill's bytes.
 #[test]
 fn a_zero_source_out_of_memory_frees_idle_memory_and_goes_on_its_retry() {
-    each_device_with(Label::OwnBufferZeroSource, unmade, |name, _, device| {
+    each_device_with(unmade, |name, _, device| {
         let mut arena = Arena::new(&device);
         let buffer = arena.buffer();
         let queue = device.new_command_queue(1).expect("a queue");

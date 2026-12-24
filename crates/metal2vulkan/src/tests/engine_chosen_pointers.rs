@@ -30,9 +30,10 @@ use crate::library::FunctionConstantValues;
 use crate::lower::select::LowerInputs;
 use crate::pipeline::compile::{compile_bitcode_linked, EntryRef, LinkedSource};
 use crate::pipeline::interface::PushLoc;
-use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::sym::PushField;
 use crate::pipeline::testing::{
-    engine_dir, link_and_validate, llvm_assemble, meter, profile, typed_module_linked_with,
+    buffer_slot, engine_fixture, le_words, link_and_validate, meter, profile,
+    typed_module_linked_with,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::testing::committed_profiles;
@@ -52,12 +53,8 @@ const LINKED: [&str; 5] = [
 /// Threads of each dispatch, all in one threadgroup.
 const N: u32 = 40;
 
-fn fixture(stem: &str) -> Vec<u8> {
-    llvm_assemble(&engine_dir().join(format!("{stem}.ll")))
-}
-
 fn fixtures() -> (Vec<u8>, Vec<u8>) {
-    (fixture(CALLER), fixture(FUNCTIONS))
+    (engine_fixture(CALLER), engine_fixture(FUNCTIONS))
 }
 
 /// The functions `kernel`'s pipeline links.
@@ -107,22 +104,6 @@ fn compile(
     )
 }
 
-fn slot(index: u32) -> ResourceSlot {
-    ResourceSlot {
-        stage: Stage::Kernel,
-        kind: ResourceKind::Buffer,
-        index,
-    }
-}
-
-fn words(b: &[u8]) -> Vec<u32> {
-    b.as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
-}
-
 /// Run `kernel` at depth `k` on `p` over [`N`] threads in one threadgroup, buffer `i` of
 /// `buffers` at its index: every buffer's bytes after the run.
 fn dispatch(
@@ -150,7 +131,7 @@ fn dispatch(
         buffers: buffers
             .iter()
             .map(|(i, bytes)| Buffer {
-                slot: Some(slot(*i)),
+                slot: Some(buffer_slot(*i)),
                 address: None,
                 bytes: bytes.clone(),
             })
@@ -271,10 +252,10 @@ fn pointers_chosen_at_run_time_call_the_functions_they_hold() {
     for (kernel, want) in SHAPES {
         let out = dispatch(&fx, kernel, 1, &p, &[(0, zeros()), (1, zeros())]);
         let all: Vec<u32> = (0..N).map(want).collect();
-        assert_eq!(words(&out[0])[..N as usize], all, "{kernel}");
+        assert_eq!(le_words(&out[0])[..N as usize], all, "{kernel}");
         if kernel == "fpc_phi" {
             let sides: Vec<u32> = (0..N).map(|t| 10 + t % 3).collect();
-            assert_eq!(words(&out[1])[..N as usize], sides, "{kernel} side");
+            assert_eq!(le_words(&out[1])[..N as usize], sides, "{kernel} side");
         }
     }
 }
@@ -293,7 +274,7 @@ fn a_pointer_through_an_integer_is_its_word() {
     let all: Vec<u32> = (0..N)
         .map(|t| if t & 1 != 0 { dbl(t) } else { inc(t) })
         .collect();
-    assert_eq!(words(&out[0])[..N as usize], all);
+    assert_eq!(le_words(&out[0])[..N as usize], all);
     let bits: Vec<u64> = out[1]
         .as_chunks::<8>()
         .0
@@ -337,7 +318,7 @@ fn table_entries_and_addresses_call_and_compare_alike() {
                 }
             })
             .collect();
-        assert_eq!(words(&out[0])[..N as usize], all, "{kernel}");
+        assert_eq!(le_words(&out[0])[..N as usize], all, "{kernel}");
     }
 }
 
@@ -354,7 +335,7 @@ fn recursion_through_chosen_pointers_reaches_metal_s_depth() {
         let (calls, reach) = (2 * k, 2 * k - 1);
         let depths: Vec<u8> = (0..N).flat_map(|t| (t / 2).to_le_bytes()).collect();
         let out = dispatch(&fx, "fpc_recurse", k, &p, &[(0, zeros()), (2, depths)]);
-        let got = &words(&out[0])[..N as usize];
+        let got = &le_words(&out[0])[..N as usize];
         let all: Vec<u32> = (0..N).map(|t| recursed(t & 1 != 0, t / 2, calls)).collect();
         assert_eq!(got, all, "k {k}");
         // Within the reach, the full recursion's answer.

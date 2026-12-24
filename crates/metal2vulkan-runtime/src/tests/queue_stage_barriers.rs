@@ -6,7 +6,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::blit::on_device::settled;
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::compute::on_device::{step, words, WORDS};
     use crate::tests::draw::on_device::pass;
     use crate::tests::labels::Label;
@@ -109,9 +109,7 @@ mod on_device {
                 ))
                 .expect("a copy");
                 blit.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished(name, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}");
+                ran(name, &command_buffer);
                 let filled = u32::from_le_bytes([byte; 4]);
                 let stepped = filled.wrapping_mul(2).wrapping_add(1);
                 assert!(

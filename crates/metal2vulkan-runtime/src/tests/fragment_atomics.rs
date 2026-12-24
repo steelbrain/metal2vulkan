@@ -11,8 +11,9 @@
 #![cfg(any(m2v_gpu, m2v_cpu_icd))]
 
 use crate::tests::command::on_device::each_device;
-use crate::tests::draw::on_device::{floats, library, run, state, Buffers};
-use crate::tests::indirect::on_device::function;
+use crate::tests::command::on_device::ran;
+use crate::tests::draw::on_device::{floats, library, stage, state, Buffers};
+
 use crate::tests::labels::Label;
 use crate::{
     ClearColor, ColorAttachmentDescriptor, LoadAction, PixelFormat, PrimitiveType, Region,
@@ -35,8 +36,8 @@ fn every_device_ends_a_fragment_function_s_float_atomics() {
     each_device(Label::FragmentFloatAtomics, |name, _, device| {
         let queue = device.new_command_queue(1).expect("a queue");
         for (fragment, discards) in [("ffa_both", false), ("ffa_after_discard", true)] {
-            let mut d = RenderPipelineDescriptor::new(function(&library, "ffa_cells"));
-            d.fragment = Some(function(&library, fragment));
+            let mut d = RenderPipelineDescriptor::new(stage(&library, "ffa_cells"));
+            d.fragment = Some(stage(&library, fragment));
             d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
             let state = state(name, &device, &d);
             let mut t =
@@ -62,7 +63,7 @@ fn every_device_ends_a_fragment_function_s_float_atomics() {
             (e.draw_primitives(PrimitiveType::Triangle, 0, 3 * TRIANGLES, 1, 0))
                 .unwrap_or_else(|error| panic!("{name}: {fragment}: {error}"));
             e.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let row = 16 * u64::from(SIDE);
             let mut texels = vec![0; (row * u64::from(SIDE)) as usize];
             let whole = Region {

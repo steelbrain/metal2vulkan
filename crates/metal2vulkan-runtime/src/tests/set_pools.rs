@@ -23,8 +23,9 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::bound::{FREE_POOLS, POOL_SETS, RUN_SETS};
+    use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device, within, Arena};
-    use crate::tests::draw::on_device::{examples, run};
+    use crate::tests::draw::on_device::examples;
     use crate::tests::labels::Label;
     use crate::tests::real_size::on_device::kernel;
     use crate::{Buffer, CommandBuffer, CommandQueue, ComputePipelineState, Device, DispatchType};
@@ -168,7 +169,7 @@ mod on_device {
                 },
                 "{name}: {past} dispatches in one command buffer: sets written and pools"
             );
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             drop(command_buffer);
             let kept = if bound { FREE_POOLS as u64 + 1 } else { 0 };
             within("the pools' return", || pools() == kept);
@@ -181,7 +182,7 @@ mod on_device {
                 kept,
                 "{name}: {again} dispatches from the kept pools"
             );
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             drop(command_buffer);
             within("the pools' second return", || pools() == kept);
             work.check(&format!("{name}: {again} dispatches"), again);
@@ -241,7 +242,7 @@ mod on_device {
                 false => assert_eq!((sets, pools), (0, 0), "{name}: sets and pools"),
             }
             for (at, command_buffer) in command_buffers.iter().enumerate() {
-                run(&format!("{name}: thread {at}"), command_buffer);
+                ran(&format!("{name}: thread {at}"), command_buffer);
             }
             for (at, work) in works.iter().enumerate() {
                 work.check(&format!("{name}: thread {at}"), DISPATCHES);
@@ -271,7 +272,7 @@ mod on_device {
             let mut read = Vec::new();
             for iteration in 1..=200 {
                 let command_buffer = work.encode(name, &queue, &state, dispatches);
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 drop(command_buffer);
                 within("the command buffer's retirement", || {
                     counters.gauges().command_buffers == 0

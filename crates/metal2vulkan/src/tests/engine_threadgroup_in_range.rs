@@ -5,11 +5,11 @@
 //!   `short` and add atomically past a `[[threadgroup(0)]]` region at a run-time index. Each runs
 //!   in the interpreter at 32 lanes without a trap and keeps every word of the region; what it
 //!   loads past the end is unspecified.
-//! - **Metal's words.** The five-argument kernel of the oracle recording (job 95599, Apple
+//! - **Metal's words.** The five-argument kernel of a recording on Metal (an Apple
 //!   M3 Max, macOS 27.0.1, build 26A434) reads back the words Metal wrote there: the arguments in
 //!   order in one arena, a write past argument 2 landing in arguments 3 and 4 and in the arena's
 //!   end rounded up to 64 bytes. Past it Metal reads zeros and the translation any value.
-//! - **Kernel-local arrays.** The typed-object oracle's kernel (job 95658): three local
+//! - **Kernel-local arrays.** The typed-object oracle's kernel: three local
 //!   arrays, each a flat typed object, keep the M3's words where its stores stay inside one array
 //!   (a store past an inner level lands in the next row), and a store past an array's end is
 //!   dropped, every other array and every leaf in range intact; a load past an end completes, its
@@ -25,8 +25,6 @@
 //!   program's threadgroup memory) indexes with a constant or with an index taken from a `UMin`
 //!   through constant shifts and additions ([`unbounded_chains`]), but for one the IR bounds
 //!   (`engine_threadgroup_extent`).
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -170,29 +168,29 @@ pub(super) fn run_checked(
 
 /// The SPIR-V opcodes [`unbounded_chains`] and [`flat_accesses`] read.
 mod op {
-    pub const EXT_INST_IMPORT: u32 = 11;
-    pub const EXT_INST: u32 = 12;
-    pub const CONSTANT: u32 = 43;
-    pub const CONSTANT_NULL: u32 = 46;
+    pub const EXT_INST_IMPORT: u32 = crate::spv::Op::ExtInstImport as u32;
+    pub const EXT_INST: u32 = crate::spv::Op::ExtInst as u32;
+    pub const CONSTANT: u32 = crate::spv::Op::Constant as u32;
+    pub const CONSTANT_NULL: u32 = crate::spv::Op::ConstantNull as u32;
     pub const SPEC_CONSTANT_OP: u32 = 52;
-    pub const VARIABLE: u32 = 59;
-    pub const LOAD: u32 = 61;
-    pub const U_CONVERT: u32 = 113;
-    pub const S_CONVERT: u32 = 114;
-    pub const BITCAST: u32 = 124;
-    pub const IMUL: u32 = 132;
-    pub const SHIFT_RIGHT_ARITHMETIC: u32 = 195;
-    pub const SHIFT_LEFT_LOGICAL: u32 = 196;
-    pub const ACCESS_CHAIN: u32 = 65;
-    pub const IN_BOUNDS_ACCESS_CHAIN: u32 = 66;
-    pub const PTR_ACCESS_CHAIN: u32 = 67;
-    pub const IADD: u32 = 128;
-    pub const SHIFT_RIGHT_LOGICAL: u32 = 194;
-    pub const TYPE_FLOAT: u32 = 22;
-    pub const TYPE_ARRAY: u32 = 28;
-    pub const TYPE_POINTER: u32 = 32;
+    pub const VARIABLE: u32 = crate::spv::Op::Variable as u32;
+    pub const LOAD: u32 = crate::spv::Op::Load as u32;
+    pub const U_CONVERT: u32 = crate::spv::Op::UConvert as u32;
+    pub const S_CONVERT: u32 = crate::spv::Op::SConvert as u32;
+    pub const BITCAST: u32 = crate::spv::Op::Bitcast as u32;
+    pub const IMUL: u32 = crate::spv::Op::IMul as u32;
+    pub const SHIFT_RIGHT_ARITHMETIC: u32 = crate::spv::Op::ShiftRightArithmetic as u32;
+    pub const SHIFT_LEFT_LOGICAL: u32 = crate::spv::Op::ShiftLeftLogical as u32;
+    pub const ACCESS_CHAIN: u32 = crate::spv::Op::AccessChain as u32;
+    pub const IN_BOUNDS_ACCESS_CHAIN: u32 = crate::spv::Op::InBoundsAccessChain as u32;
+    pub const PTR_ACCESS_CHAIN: u32 = crate::spv::Op::PtrAccessChain as u32;
+    pub const IADD: u32 = crate::spv::Op::IAdd as u32;
+    pub const SHIFT_RIGHT_LOGICAL: u32 = crate::spv::Op::ShiftRightLogical as u32;
+    pub const TYPE_FLOAT: u32 = crate::spv::Op::TypeFloat as u32;
+    pub const TYPE_ARRAY: u32 = crate::spv::Op::TypeArray as u32;
+    pub const TYPE_POINTER: u32 = crate::spv::Op::TypePointer as u32;
     pub const DIVISIONS: [u32; 5] = [134, 135, 137, 138, 139];
-    pub const SELECT: u32 = 169;
+    pub const SELECT: u32 = crate::spv::Op::Select as u32;
     /// `OpIEqual` to `OpSLessThanEqual`, the integer compares.
     pub const COMPARES: std::ops::RangeInclusive<u32> = 170..=179;
     pub const WORKGROUP: u32 = 4;
@@ -339,9 +337,7 @@ fn past_kernels() -> Vec<(&'static str, String, Vec<Option<u32>>)> {
 fn accesses_past_a_threadgroup_region_stay_in_its_memory() {
     let length = [(SpecKey::TgLength(0), 256)];
     for (entry, kernel, want) in past_kernels() {
-        let Some(bc) = assemble(entry, &kernel) else {
-            return;
-        };
+        let bc = assemble(&kernel);
         for stem in PROFILES {
             let what = format!("{entry} on {stem}");
             let prof = queried(stem);
@@ -362,9 +358,7 @@ fn accesses_past_a_threadgroup_region_stay_in_its_memory() {
 #[test]
 fn no_threadgroup_chain_takes_an_unbounded_index() {
     for (entry, kernel, _) in past_kernels() {
-        let Some(bc) = assemble(entry, &kernel) else {
-            return;
-        };
+        let bc = assemble(&kernel);
         for stem in PROFILES {
             let words = words_of(&bc, entry, stem);
             let open = unbounded_chains(&words);
@@ -479,7 +473,7 @@ done:
 }
 "#;
 
-/// The words Metal answered for [`FIVE`]'s output on the M3 Max (job 95599, macOS 27.0.1,
+/// The words Metal answered for [`FIVE`]'s output on the M3 Max (macOS 27.0.1,
 /// build 26A434; the MSL probe's mode 0 at 64 threads, the same in 3 runs of each of 3
 /// processes): `a2`'s own 64 words, its next 16 (arguments 3 and 4, then the arena's end rounded
 /// up from 544 to 576 bytes) read back as written, `a1`'s marks, and argument 0 (length 0) at
@@ -515,9 +509,7 @@ fn the_five_argument_kernel_reads_back_metals_words() {
         OUT_MD.replace("IX", "5"),
         TID_MD.replace("IX", "6"),
     );
-    let Some(bc) = assemble("tg_five", &kernel) else {
-        return;
-    };
+    let bc = assemble(&kernel);
     let lengths = [
         (SpecKey::TgLength(0), 0),
         (SpecKey::TgLength(1), 256),
@@ -605,9 +597,7 @@ fn an_arena_at_the_limit_keeps_its_words_but_the_last_sink_wide_ones() {
         .replace("LAST4", &(WORDS - 4).to_string())
         .replace("WORDS", &WORDS.to_string());
     let kernel = one_region("tg_limit", "float", &body, "");
-    let Some(bc) = assemble("tg_limit", &kernel) else {
-        return;
-    };
+    let bc = assemble(&kernel);
     let length = [(SpecKey::TgLength(0), u64::from(4 * WORDS))];
     for (stem, room) in [("lavapipe", false), ("nvidia-rtx50-linux", true)] {
         let what = format!("tg_limit on {stem}");
@@ -643,14 +633,13 @@ fn an_arena_at_the_limit_keeps_its_words_but_the_last_sink_wide_ones() {
     }
 }
 
-/// The oracle's `typed` kernel (job 95658) as AIR: three kernel-local arrays, `float a[64]`,
-/// `float b[64]` and `float m[4][16]`, typed `Workgroup` objects. 64 threads: thread `t` stores
-/// `1000000 + t` at `a[t]`, `2000000 + t` at `b[t]` and `3000000 + t` at `m[t / 16][t % 16]`;
-/// after a barrier thread 0 stores `5000001` at `a[I0]`, `5000002` at `m[I1][I2]` and `5000003` at
-/// `a[I3]`, each index `I` the word `out[255]` (0, which the translation cannot know) plus a
-/// constant; after another, thread 63 reads the three back into `out[192]` to `out[194]`, and
-/// every thread copies `a[t]`, `b[t]` and `m[t / 16][t % 16]` to `out[t]`, `out[64 + t]` and
-/// `out[128 + t]`.
+/// The oracle's `typed` kernel as AIR: three kernel-local arrays, `float a[64]`, `float b[64]` and
+/// `float m[4][16]`, typed `Workgroup` objects. 64 threads: thread `t` stores `1000000 + t` at
+/// `a[t]`, `2000000 + t` at `b[t]` and `3000000 + t` at `m[t / 16][t % 16]`; after a barrier thread
+/// 0 stores `5000001` at `a[I0]`, `5000002` at `m[I1][I2]` and `5000003` at `a[I3]`, each index `I`
+/// the word `out[255]` (0, which the translation cannot know) plus a constant; after another,
+/// thread 63 reads the three back into `out[192]` to `out[194]`, and every thread copies `a[t]`,
+/// `b[t]` and `m[t / 16][t % 16]` to `out[t]`, `out[64 + t]` and `out[128 + t]`.
 const LOCALS: &str = r#"@a = internal addrspace(3) global [64 x float] undef, align 4
 @b = internal addrspace(3) global [64 x float] undef, align 4
 @m = internal addrspace(3) global [4 x [16 x float]] undef, align 4
@@ -744,12 +733,11 @@ pub(super) fn locals_kernel(ix: [u32; 4]) -> String {
     )
 }
 
-/// What [`LOCALS`] at `ix` reads back on the M3 (job 95658) where its stores stay inside
-/// one array, and what it reads here where one passes an array's end: the arrays' own words, the
-/// marker `5000002` at `m`'s flat leaf `16 ix[1] + ix[2]` where that lies inside `m` (Metal's flat
-/// memory: `m[0][19]` is `m[1][3]`), and the three loads: the marker at `m` where its leaf is
-/// inside, and `None`, any value, for a load past an array's end (the sink leaf's, which MSL
-/// leaves unspecified).
+/// What [`LOCALS`] at `ix` reads back on the M3 where its stores stay inside one array, and what it
+/// reads here where one passes an array's end: the arrays' own words, the marker `5000002` at `m`'s
+/// flat leaf `16 ix[1] + ix[2]` where that lies inside `m` (Metal's flat memory: `m[0][19]` is
+/// `m[1][3]`), and the three loads: the marker at `m` where its leaf is inside, and `None`, any
+/// value, for a load past an array's end (the sink leaf's, which MSL leaves unspecified).
 fn locals_words(ix: [u32; 4]) -> Vec<Option<u32>> {
     let f = |v: f32| v.to_bits();
     let mut w: Vec<u32> = (0..64).map(|t| f(1e6 + t as f32)).collect();
@@ -771,17 +759,17 @@ pub(super) fn holds(got: &[u32], want: &[Option<u32>]) -> bool {
     got.len() == want.len() && got.iter().zip(want).all(|(g, w)| w.is_none_or(|w| w == *g))
 }
 
-/// Kernel-local threadgroup arrays indexed past their levels (the typed-object oracle, job
-/// 95658, Apple M3 Max, macOS 27.0.1, build 26A434): each array is a flat typed object,
-/// its leaves and a sink leaf, and runs in the interpreter at 32 lanes without a trap. Where the
-/// M3's stores stay inside one array, the words are the M3's: a store past `m`'s inner level lands
-/// in its next row (`m[0][16]` in `m[1][0]`, `m[0][19]` in `m[1][3]`, `m[1][20]` in `m[2][4]`), and
-/// its load reads the store back; a store past `a`'s end, which the M3 drops too (`a` ends its
-/// 768 bytes), changes nothing. A store past `m`'s end, which the M3 lands in `b[0]`, is dropped
-/// here, every word of `b` intact (docs/API.md, "Threadgroup memory"). A load past an array's end
-/// completes, its value unspecified. Each array is one flat `Workgroup` array of its 64 leaves
-/// and the sink leaf, each access one index under exactly one `UMin`, with no compare, select or
-/// division ([`flat_accesses`]).
+/// Kernel-local threadgroup arrays indexed past their levels (the typed-object oracle, Apple M3
+/// Max, macOS 27.0.1, build 26A434): each array is a flat typed object, its leaves and a sink leaf,
+/// and runs in the interpreter at 32 lanes without a trap. Where the M3's stores stay inside one
+/// array, the words are the M3's: a store past `m`'s inner level lands in its next row (`m[0][16]`
+/// in `m[1][0]`, `m[0][19]` in `m[1][3]`, `m[1][20]` in `m[2][4]`), and its load reads the store
+/// back; a store past `a`'s end, which the M3 drops too (`a` ends its 768 bytes), changes nothing.
+/// A store past `m`'s end, which the M3 lands in `b[0]`, is dropped here, every word of `b` intact
+/// (docs/API.md, "Threadgroup memory"). A load past an array's end completes, its value
+/// unspecified. Each array is one flat `Workgroup` array of its 64 leaves and the sink leaf, each
+/// access one index under exactly one `UMin`, with no compare, select or division
+/// ([`flat_accesses`]).
 #[test]
 fn kernel_local_arrays_keep_metals_flat_rows_and_drop_what_passes_their_ends() {
     for ix in [
@@ -791,9 +779,7 @@ fn kernel_local_arrays_keep_metals_flat_rows_and_drop_what_passes_their_ends() {
         [128, 3, 16, 191],
     ] {
         let kernel = locals_kernel(ix);
-        let Some(bc) = assemble("tg_locals", &kernel) else {
-            return;
-        };
+        let bc = assemble(&kernel);
         for stem in PROFILES {
             let what = format!("tg_locals at {ix:?} on {stem}");
             let prof = queried(stem);
@@ -1066,8 +1052,8 @@ fn flat_accesses(words: &[u32]) -> FlatAccesses {
 /// 1,056 leaves and the sink leaf, `[1057 x float]`, on every profile: each access chain into it
 /// takes one index under exactly one `UMin`, with no compare, select, division or remainder
 /// ([`flat_accesses`]), and the interpreter run at 32 lanes holds Metal's flat rows inside the
-/// tile (`tile[0][38]` is `tile[1][5]`, oracle job 95658's rule for `m[0][19]`) and drops a
-/// store past it, every leaf intact; the load past it completes, its value unspecified.
+/// tile (`tile[0][38]` is `tile[1][5]`, as the M3 Max's `m[0][19]` is `m[1][3]`) and drops a store
+/// past it, every leaf intact; the load past it completes, its value unspecified.
 #[test]
 fn a_two_level_tile_is_one_flat_array_each_access_one_bounded_index() {
     let kernel = format!(
@@ -1076,9 +1062,7 @@ fn a_two_level_tile_is_one_flat_array_each_access_one_bounded_index() {
         OUT_MD.replace("IX", "0"),
         TID_MD.replace("IX", "1"),
     );
-    let Some(bc) = assemble("tg_tile", &kernel) else {
-        return;
-    };
+    let bc = assemble(&kernel);
     let mut want: Vec<Option<u32>> = (0..64).map(|t| Some((1e6 + t as f32).to_bits())).collect();
     want[37] = Some(5_000_001f32.to_bits());
     want.resize(256, Some(0));

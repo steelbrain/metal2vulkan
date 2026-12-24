@@ -19,19 +19,13 @@
 //! The old file's third test (a `bitcast` does not stand in for `addrspacecast`, `ptrtoint` or
 //! `inttoptr`) is the IR verifier's rule in the engine, tested in `air::ir::verify`'s tests.
 
-use std::path::Path;
-
-use crate::device::{Device, DeviceDescription};
+use crate::device::Device;
 use crate::error::Error;
 use crate::library::{FunctionConstantValue, FunctionConstantValues, Library};
 use crate::metal::DataType;
-use crate::pipeline::testing::{link_standalone, llvm_assemble_text};
+use crate::pipeline::testing::{description, link_standalone, llvm_assemble_text, HEADER};
 use crate::pipeline::{FunctionDescriptor, LoweringInputs};
 use crate::Budget;
-
-const HEADER: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
-target triple = "air64_v28-apple-macosx26.0.0"
-"#;
 
 const TRAILER: &str = r#"!air.version = !{!93}
 !air.language_version = !{!94}
@@ -105,17 +99,8 @@ fn source(lanes: u32, body: &str, helper: &str) -> String {
     format!("{HEADER}\n{text}\n{TRAILER}")
 }
 
-/// `llvm-as` of `text`.
-fn assemble(text: &str) -> Vec<u8> {
-    llvm_assemble_text(text)
-}
-
 fn device() -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/nvidia-rtx5080-laptop.json");
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let description =
-        DeviceDescription::from_khronos_json(&text, None).expect("nvidia-rtx5080-laptop");
+    let description = description("nvidia-rtx5080-laptop").expect("description");
     Device::from_queries(description).expect("nvidia-rtx5080-laptop")
 }
 
@@ -151,7 +136,7 @@ fn compile(bitcode: &[u8], device: &Device, values: Option<&[u32]>) -> Result<Ou
 fn every_pointer_path_compiles_the_omitted_constant_and_reads_the_supplied_one() {
     let device = device();
     for (label, body, helper) in PATHS {
-        let bitcode = assemble(&source(2, body, helper));
+        let bitcode = llvm_assemble_text(&source(2, body, helper));
         if let Err(e) = compile(&bitcode, &device, None) {
             panic!("{label}: an omitted constant is undefined, not refused: {e:?}");
         }
@@ -176,7 +161,7 @@ fn a_byte_lane_address_is_the_typed_lane_address() {
         let values = &[11u32, 29, 47, 61][..lanes as usize];
         for lane in 0..lanes {
             let compiled = |path: &str, body: String| {
-                let bitcode = assemble(&source(lanes, &body, ""));
+                let bitcode = llvm_assemble_text(&source(lanes, &body, ""));
                 Some(
                     compile(&bitcode, &device, Some(values))
                         .unwrap_or_else(|e| panic!("uint{lanes} lane {lane}, {path}: {e:?}")),

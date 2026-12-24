@@ -7,6 +7,7 @@
 use super::*;
 use crate::float16::{f16_bits_to_f32, f32_to_f16_bits};
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::testing::{le_bytes, le_words};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::ir::{natural_layout, LayoutRule, StorageClass};
 
@@ -98,19 +99,6 @@ fn kernel(
     mb.finalize().expect("finalize")
 }
 
-fn le_words(words: &[u32]) -> Vec<u8> {
-    words.iter().flat_map(|w| w.to_le_bytes()).collect()
-}
-
-fn words_of(bytes: &[u8]) -> Vec<u32> {
-    bytes
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
-}
-
 /// Every finite non-negative `half` decodes to its exact `float` (subnormals included), and the
 /// bits of an infinity or a NaN, which the control stage never decodes, still decode to a finite
 /// `float`.
@@ -159,7 +147,7 @@ fn every_finite_positive_half_decodes_exactly() {
             Buffer {
                 slot: Some(in_slot()),
                 address: None,
-                bytes: le_words(&input),
+                bytes: le_bytes(&input),
             },
             Buffer {
                 slot: Some(out_slot()),
@@ -175,7 +163,7 @@ fn every_finite_positive_half_decodes_exactly() {
         ..Config::default()
     };
     let o = run(&m, &cfg, res).expect("run");
-    for (h, got) in words_of(&o.buffers[1]).into_iter().enumerate() {
+    for (h, got) in le_words(&o.buffers[1]).into_iter().enumerate() {
         let want = f16_bits_to_f32(h as u16);
         if want.is_finite() {
             assert_eq!(got, want.to_bits(), "half {h:#06x}");
@@ -245,7 +233,7 @@ fn pack(domain: PatchDomain, offset: u32, patches: &[Vec<u16>]) -> Vec<u32> {
         }
     }
     bytes.resize(bytes.len().next_multiple_of(4), 0);
-    words_of(&bytes)
+    le_words(&bytes)
 }
 
 /// The levels [`levels`] computes for patches `0..patches` of instances `0..instances` with
@@ -293,7 +281,7 @@ fn run_levels(
             Buffer {
                 slot: None,
                 address: Some(FACTORS),
-                bytes: le_words(factors),
+                bytes: le_bytes(factors),
             },
             Buffer {
                 slot: Some(out_slot()),
@@ -310,7 +298,7 @@ fn run_levels(
         ..Config::default()
     };
     let o = run(&m, &cfg, res).expect("run");
-    words_of(&o.buffers[1])
+    le_words(&o.buffers[1])
         .chunks(per as usize)
         .map(|w| w.iter().map(|b| f32::from_bits(*b)).collect())
         .collect()
@@ -541,7 +529,7 @@ fn each_step_function_addresses_its_factors() {
         }
     }
     bytes.resize(bytes.len().next_multiple_of(4), 0);
-    let factors = words_of(&bytes);
+    let factors = le_words(&bytes);
     for step in [
         Step::Constant,
         Step::PerPatch,
@@ -580,7 +568,7 @@ fn factors_at_an_even_byte_are_read_from_it() {
     let bytes: Vec<u8> = (0..48u16)
         .flat_map(|j| h(1.0 + f32::from(j)).to_le_bytes())
         .collect();
-    let factors = words_of(&bytes);
+    let factors = le_words(&bytes);
     for domain in [PatchDomain::Triangle, PatchDomain::Quad] {
         let size = Control::factor_bytes(domain);
         let (edges, insides) = control(domain, Partition::Integer, 64).counts();
@@ -727,7 +715,7 @@ fn run_addressed_patch_index(indices: &[u32], address: u64, positions: u32) -> V
             Buffer {
                 slot: None,
                 address: Some(PATCH_INDICES),
-                bytes: le_words(indices),
+                bytes: le_bytes(indices),
             },
         ],
         push,
@@ -739,12 +727,12 @@ fn run_addressed_patch_index(indices: &[u32], address: u64, positions: u32) -> V
         ..Config::default()
     };
     let o = run(&m, &cfg, res).expect("run");
-    words_of(&o.buffers[0])
+    le_words(&o.buffers[0])
 }
 
 /// The patch index is the patch's position where the pushed address is 0 (no patch index buffer),
-/// and the word at the address plus `4 · position` where it is not, as Metal reads it (an Apple
-/// M3 Max, job 80366).
+/// and the word at the address plus `4 · position` where it is not, as Metal reads it (an Apple M3
+/// Max).
 #[test]
 fn the_address_form_s_patch_index_is_the_word_at_the_position() {
     let indices = [7, 7, 1, 3, 0, 2];
@@ -819,7 +807,7 @@ fn run_addressed_elements(
         ..Config::default()
     };
     let o = run(&m, &cfg, res).expect("run");
-    words_of(&o.buffers[0])
+    le_words(&o.buffers[0])
         .chunks(n as usize)
         .map(<[u32]>::to_vec)
         .collect()
@@ -827,8 +815,7 @@ fn run_addressed_elements(
 
 /// Control point `k` of patch `p` is element `p · N + k` without a control-point index type, and
 /// with one the index through the pushed address plus the element times the index size: a `uint`,
-/// or a `ushort` in either half of the word that holds it (Metal's, an Apple M3 Max, job
-/// 80366).
+/// or a `ushort` in either half of the word that holds it (Metal's, an Apple M3 Max).
 #[test]
 fn the_address_form_s_control_points_are_the_indices_at_the_address() {
     assert_eq!(
@@ -836,7 +823,7 @@ fn the_address_form_s_control_points_are_the_indices_at_the_address() {
         [[0, 1, 2], [3, 4, 5], [6, 7, 8]]
     );
     let words: Vec<u32> = (0..8).rev().collect();
-    let bytes = le_words(&words);
+    let bytes = le_bytes(&words);
     assert_eq!(
         run_addressed_elements(IndexType::UInt32, 3, &bytes, 4, 2),
         [[6, 5, 4], [3, 2, 1]]
@@ -895,7 +882,7 @@ fn every_factor_class_follows_metals_rules() {
 /// Vulkan's default float controls, under which a device may assume neither, cannot change a
 /// level: every `float` it computes is a constant, an integer converted (`ConvertUToF`), an
 /// `Ldexp` or a `Ceil` of one, a product, a select, or the pushed scale (a positive normal
-/// `half`, which the binder checks). None is a bitcast of a factor's bits or loaded from the
+/// `half`, which the consumer checks). None is a bitcast of a factor's bits or loaded from the
 /// factor buffer, and no float comparison is unordered.
 #[test]
 fn no_float_instruction_of_the_control_stage_can_see_a_nan_or_an_infinity() {

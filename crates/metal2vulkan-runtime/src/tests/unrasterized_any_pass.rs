@@ -18,8 +18,9 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        examples, library, read, run, state, target, vertices, Buffers, SIDE,
+        examples, library, read, state, target, vertices, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::{
@@ -176,7 +177,7 @@ mod on_device {
                     );
                 }
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let after = counters.metrics();
                 made.push((
                     after.translations_at_encode - before.translations_at_encode,

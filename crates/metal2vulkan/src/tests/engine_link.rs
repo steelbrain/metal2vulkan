@@ -41,10 +41,6 @@ fn assemble(name: &str) -> Vec<u8> {
     llvm_assemble(&engine_dir().join(name))
 }
 
-fn prof(stem: &str) -> DeviceProfile {
-    profile(stem).expect("committed profile")
-}
-
 /// The vertex descriptor of `stage_io_vertex`'s `Attributes`: one interleaved per-vertex buffer.
 fn vertex_descriptor() -> VertexDescriptor {
     let mut d = VertexDescriptor::new();
@@ -146,7 +142,7 @@ fn validate_all(l: &Linked, stages: &[&FunctionArtifact], p: &DeviceProfile) -> 
 fn a_vertex_fragment_pipeline_links_end_to_end() {
     let bc = assemble("stage_io.ll");
     for stem in PROFILES {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         assert!(
             p.supports_format(vk::Format::R32G32B32_SFLOAT, FormatUsage::VertexBuffer),
             "{stem} lists vertex formats"
@@ -209,7 +205,7 @@ fn a_vertex_fragment_pipeline_links_end_to_end() {
 #[test]
 fn pipeline_mismatches_are_typed_refusals() {
     let bc = assemble("stage_io.ll");
-    let p = prof("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let v = vertex_under(&bc, &vertex_descriptor(), &p).expect("vertex");
     // The fragment compiled for the attachments' color writes, which every change below keeps.
     let targets = render_inputs(vertex_descriptor());
@@ -265,7 +261,7 @@ fn a_color_without_an_attachment_is_written_nowhere() {
     let bc = assemble("stage_io.ll");
     let uint_output = "OpTypePointer Output %v4uint";
     for stem in PROFILES {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let v = vertex_under(&bc, &vertex_descriptor(), &p).expect("vertex");
         let attached = render_inputs(vertex_descriptor());
         let mut r = attached.clone();
@@ -356,7 +352,7 @@ fn color_class(a: &FunctionArtifact, attachment: u32) -> Option<IoNumeric> {
 fn a_signed_integer_attachment_takes_an_int_output() {
     let bc = assemble("signed_color.ll");
     for stem in PROFILES {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         for format in [
             vk::Format::R32G32B32A32_SINT,
             vk::Format::R32G32_UINT,
@@ -440,7 +436,7 @@ fn a_signed_integer_attachment_takes_an_int_output() {
 #[test]
 fn dual_source_blending_needs_the_second_output() {
     let bc = assemble("stage_io.ll");
-    let p = prof("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let v = compile(&bc, "stage_io_vertex_position", &p).expect("vertex");
     let mut r = RenderLinkInputs::new();
     let mut blend = ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm);
@@ -471,7 +467,7 @@ fn dual_source_blending_needs_the_second_output() {
 #[test]
 fn the_projection_of_the_fixture_is_fixed_function() {
     let bc = assemble("stage_io.ll");
-    let p = prof("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let v = vertex_under(&bc, &vertex_descriptor(), &p).expect("vertex");
     let attrs = v.interface.io.attributes();
     assert_eq!(attrs.len(), 4);
@@ -500,7 +496,7 @@ fn half_float_writes_note_the_nan_encoding_where_the_device_rewrites_it() {
         ("nvidia-rtx5080-laptop", true, true),
         ("moltenvk-m3", true, true),
     ] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let v = compile(&bc, "rt6_fill_vertex", &p).expect("vertex");
         for (entry, noted) in [
             ("rt6_fill_rgba32float", float_note),
@@ -535,7 +531,7 @@ fn constant_colors_without_a_nan_record_no_nan_encoding() {
     let bc = assemble("ncw_constant_colors.ll");
     let note = PrecisionNote::DeviceNanEncoding;
     for stem in ["lavapipe", "moltenvk-m3"] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let v = compile(&bc, "ncw_vertex", &p).expect("vertex");
         for (entry, color, noted) in [
             ("ncw_constant_half", 0, false),
@@ -579,7 +575,7 @@ fn half_attachments_round_to_nearest_even_under_mode_two() {
         "amd-780m-radv",
         "nvidia-rtx5080-laptop",
     ] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let v = compile(&bc, "rt6_fill_vertex", &p).expect("vertex");
         let mut r = RenderLinkInputs::new();
         r.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA16Float));
@@ -665,7 +661,7 @@ fn ycbcr_attachments_round_to_nearest_even_at_either_mode() {
         "amd-780m-radv",
         "nvidia-rtx5080-laptop",
     ] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         if crate::metal::format::vk_format(pf, &usages, &p).is_err() {
             println!("{stem}: no {pf:?} attachment");
             continue;
@@ -739,7 +735,7 @@ fn mode_two_fragment_texture_writes_round_as_metal_or_the_device() {
     // Whether the write records the mode, and whether it records the note at the default mode
     // and at mode 2 (`None`: not held, a formatless slot's note being its clauses').
     for stem in ["lavapipe", "amd-780m-radv"] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let v = compile(&bc, "tob_rect", &p).expect("vertex");
         let mut r = RenderLinkInputs::new();
         r.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
@@ -799,7 +795,7 @@ fn integers_past_a_channel_s_range_are_noted_as_the_device_s() {
     use crate::pipeline::artifact::PrecisionNote::DeviceColorConversion;
     let bc = assemble("integer_channel_writes.ll");
     for stem in ["amd-780m-radv", "nvidia-rtx5080-laptop", "lavapipe"] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         for (entry, noted) in [
             ("icw_uint", false),
             ("icw_int", false),
@@ -857,7 +853,7 @@ fn color_conversions_are_left_to_the_device() {
         "nvidia-rtx5080-laptop",
         "lavapipe",
     ] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let v = compile(&bc, "rt6_fill_vertex", &p).expect("vertex");
         for (entry, float) in [
             ("rt6_fill_rgba32float", true),
@@ -919,7 +915,7 @@ fn the_graphics_state_states_what_the_vertex_function_writes() {
         assemble("rt6_render_state.ll"),
     );
     for stem in ["lavapipe", "moltenvk-m3"] {
-        let p = prof(stem);
+        let p = profile(stem).expect("profile");
         let mut r = RenderLinkInputs::new();
         r.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         let white = compile_with(&rt6, "rt6_white", &p, &fragment_inputs(&r, &p))

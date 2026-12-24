@@ -4,6 +4,7 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use super::*;
+use crate::budget::tests::meter;
 use crate::budget::{Budget, Meter, IRREDUCIBLE_DEPTH};
 use crate::error::{BudgetExceeded, Limit};
 
@@ -34,10 +35,6 @@ impl Graph for VecGraph {
     fn successors(&self, node: u32) -> impl Iterator<Item = u32> + '_ {
         self.succ[node as usize].iter().copied()
     }
-}
-
-fn meter() -> Meter {
-    Meter::new(&Budget::default())
 }
 
 struct Analyses {

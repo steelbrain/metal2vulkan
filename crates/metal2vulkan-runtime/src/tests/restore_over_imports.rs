@@ -20,10 +20,11 @@
 
 #[cfg(all(target_os = "linux", any(m2v_gpu, m2v_cpu_icd)))]
 mod on_device {
-    use crate::tests::argument_tier::on_device::{library, state};
+    use crate::tests::argument_tier::on_device::state;
     use crate::tests::capture_replay::on_device::child;
+    use crate::tests::command::on_device::ran;
     use crate::tests::devices_of_the_cfgs_kind;
-    use crate::tests::draw::on_device::run;
+    use crate::tests::draw::on_device::fixture;
     use crate::tests::import::on_device::{memfd, udmabuf};
     use crate::tests::skips::skipped;
     use crate::{
@@ -225,7 +226,7 @@ mod on_device {
                 (blit.copy_from_buffer(&self.kept, rows(), size(), texture, start()))
                     .unwrap_or_else(|error| panic!("{name}: {}: {error}", NAMES[index]));
                 blit.end_encoding();
-                run(name, &commands);
+                ran(name, &commands);
             }
         }
 
@@ -239,7 +240,7 @@ mod on_device {
                 (blit.copy_from_texture_to_buffer(texture, start(), size(), &self.kept, rows()))
                     .unwrap_or_else(|error| panic!("{name}: {}: {error}", NAMES[index]));
                 blit.end_encoding();
-                run(name, &commands);
+                ran(name, &commands);
                 let got = get(&self.kept, ROWS, TEXELS);
                 assert!(
                     got == texels(index, round),
@@ -261,7 +262,7 @@ mod on_device {
             }
             done(encoder.dispatch_threads([3, 1, 1], [1, 1, 1]));
             encoder.end_encoding();
-            run(name, &commands);
+            ran(name, &commands);
             let got: Vec<u8> = (get(&self.kept, OUT, 48).as_chunks::<4>().0.iter())
                 .map(|&word| (f32::from_le_bytes(word) * 255.0).round() as u8)
                 .collect();
@@ -559,7 +560,7 @@ mod on_device {
         form: &str,
         mut restore: impl FnMut(usize, &str, &PhysicalDevice, &Library, &[Place; 2], &Saved) -> String,
     ) {
-        let library = library("ab_tier2");
+        let library = fixture("ab_tier2");
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
@@ -606,7 +607,7 @@ mod on_device {
         };
         let (place, path) = text.split_once(',').expect("a place and a path");
         let (places, saved) = Saved::from_bytes(&std::fs::read(path).expect("the state"));
-        let library = library("ab_tier2");
+        let library = fixture("ab_tier2");
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         let (name, physical) = &devices[place.parse::<usize>().expect("a place")];

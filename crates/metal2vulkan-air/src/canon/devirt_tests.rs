@@ -4,14 +4,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use super::tests::{abi, arg, call, kernel, refusal, request, store};
 use super::*;
 use crate::abi::{
-    AbiInt, Access, AirAbi, ArgTypeInfo, BufferArg, CompileOptions, EntryPoint, IndirectArg,
-    Member, MemberKind, ModuleLimits, ObjectArg, ParamBinding, ParamRole, Slot, Stage, StructInfo,
-    StructRef, UserKey, VisibleFunction,
+    AbiInt, Access, AirAbi, ArgTypeInfo, BufferArg, IndirectArg, Member, MemberKind, ObjectArg,
+    ParamBinding, ParamRole, Slot, StructInfo, StructRef, UserKey, VisibleFunction,
 };
 use crate::bitcode::Decoded;
-use crate::budget::{Budget, Meter};
+use crate::budget::tests::meter;
 use crate::canon::ConstValue;
 use crate::error::RequestError;
 use crate::intrinsics::{AirIntrinsic, FunctionTable};
@@ -20,29 +20,6 @@ use crate::ir::print::print;
 use crate::ir::{AddrSpace, Align, BinOp, CastOp, Const, FastMath, IntPredicate};
 use crate::ir::{BlockId, InstId, Value};
 use crate::metal::DataType;
-
-fn meter() -> Meter {
-    Meter::new(&Budget::default())
-}
-
-fn abi() -> AirAbi {
-    AirAbi {
-        air_version: None,
-        language: None,
-        compile: CompileOptions::default(),
-        limits: ModuleLimits::default(),
-        entries: Vec::new(),
-        function_constants: Vec::new(),
-        static_samplers: Vec::new(),
-        global_bindings: Vec::new(),
-        visible_function_refs: Vec::new(),
-        visible_functions: Vec::new(),
-        core_image_kernels: Vec::new(),
-        linkage_signature: None,
-        structs: Vec::new(),
-        producer: None,
-    }
-}
 
 fn slot(index: u32) -> Slot {
     Slot {
@@ -88,42 +65,6 @@ fn table_at(param: u32, index: u32) -> ParamBinding {
             access: Some(Access::Read),
         }),
     )
-}
-
-fn kernel(func: FuncId, params: Vec<ParamBinding>) -> EntryPoint {
-    EntryPoint {
-        func,
-        stage: Stage::Kernel {
-            max_total_threads: None,
-            work_group_size: None,
-        },
-        params,
-        outputs: Vec::new(),
-        name: DiagName::new("k"),
-        user_annotation: None,
-        mismatched_component_counts: false,
-    }
-}
-
-fn call(f: &mut FunctionBuilder<'_>, ty: TypeId, callee: Callee, args: &[Value]) -> Value {
-    f.push(ty, InstKind::call(callee, args))
-}
-
-fn store(f: &mut FunctionBuilder<'_>, val: Value, ptr: Value) {
-    f.push_void(InstKind::store(val, ptr, Align::from_bytes(4)));
-}
-
-fn arg(i: u32) -> Value {
-    Value::Arg(crate::ir::ArgIdx::new(i))
-}
-
-fn request() -> SpecRequest {
-    SpecRequest {
-        call_stack_depth: 1,
-        open_cl_mode: false,
-        entry: "k".into(),
-        constants: BTreeMap::new(),
-    }
 }
 
 /// `air.get_function_pointer_visible_function_table` declared in `m`.
@@ -179,7 +120,7 @@ fn table_kernel(dead: bool) -> (Module, AirAbi) {
     k.ret(None);
     let k = k.finish();
     let module = m.finish().unwrap();
-    let mut abi = abi();
+    let mut abi = abi(Vec::new(), Vec::new());
     abi.entries = vec![kernel(k, vec![out(0), table(1)])];
     (module, abi)
 }
@@ -206,7 +147,7 @@ fn candidates() -> LinkedModule {
     f.ret(Some(arg(0)));
     let neg = f.finish();
     let module = m.finish().unwrap();
-    let mut abi = abi();
+    let mut abi = abi(Vec::new(), Vec::new());
     abi.visible_functions = [(inc, "inc"), (dbl, "dbl"), (neg, "neg")]
         .into_iter()
         .map(|(func, name)| VisibleFunction {
@@ -313,20 +254,12 @@ fn a_devirtualized_body_is_charged_exactly_its_footprint() {
     assert_eq!(ledger.ledger(), pass.body.footprint() as u64);
 }
 
-fn refusal(r: Result<Entry, Error>) -> Unsupported {
-    match r {
-        Err(Error::Unsupported(u)) => u,
-        Err(other) => panic!("{other}"),
-        Ok(_) => panic!("specialized"),
-    }
-}
-
 /// A call through a table is a switch over the candidates of its type, each inlined, with a
 /// default; the table is read as a buffer of words.
 #[test]
 fn a_table_call_is_a_switch_over_the_candidates_of_its_type() {
     let (module, abi) = table_kernel(false);
-    let e = specialize_linked(module, &abi, &request(), &[candidates()], &mut meter())
+    let e = specialize_linked(module, &abi, &request(&[]), &[candidates()], &mut meter())
         .unwrap_or_else(|e| panic!("{e}"));
     let text = print(&e.module);
     let switch = text
@@ -362,7 +295,7 @@ fn a_table_call_is_a_switch_over_the_candidates_of_its_type() {
 #[test]
 fn a_table_call_without_candidates_is_the_empty_switch() {
     let (module, abi) = table_kernel(false);
-    let e = specialize_linked(module, &abi, &request(), &[], &mut meter())
+    let e = specialize_linked(module, &abi, &request(&[]), &[], &mut meter())
         .unwrap_or_else(|e| panic!("{e}"));
     let text = print(&e.module);
     let switch = text
@@ -375,7 +308,7 @@ fn a_table_call_without_candidates_is_the_empty_switch() {
         "the default answers: {text}"
     );
     let (module, abi) = table_kernel(true);
-    assert!(specialize_linked(module, &abi, &request(), &[], &mut meter()).is_ok());
+    assert!(specialize_linked(module, &abi, &request(&[]), &[], &mut meter()).is_ok());
 }
 
 /// A candidate whose module cannot be imported is refused with its reason at a surviving call
@@ -397,14 +330,14 @@ fn an_unimportable_candidate_is_refused_at_a_surviving_call() {
     let u = refusal(specialize_linked(
         module,
         &abi,
-        &request(),
+        &request(&[]),
         &[broken()],
         &mut meter(),
     ));
     assert_eq!(u.feature, Feature::Linking);
     assert!(u.location.is_some());
     let (module, abi) = table_kernel(true);
-    assert!(specialize_linked(module, &abi, &request(), &[broken()], &mut meter()).is_ok());
+    assert!(specialize_linked(module, &abi, &request(&[]), &[broken()], &mut meter()).is_ok());
 }
 
 /// A candidate that is not imported but whose module decoded is a case only of calls of its
@@ -425,7 +358,7 @@ fn an_unimportable_candidate_of_another_type_is_no_case() {
             }
         }
         let (module, abi) = table_kernel(false);
-        specialize_linked(module, &abi, &request(), &[linked], &mut meter())
+        specialize_linked(module, &abi, &request(&[]), &[linked], &mut meter())
     };
     let e = with_refused("neg").unwrap_or_else(|e| panic!("{e}"));
     let text = print(&e.module);
@@ -467,7 +400,7 @@ fn a_candidate_calling_through_its_table_recurses_on_a_call_stack() {
     f.ret(Some(r));
     let rec = f.finish();
     let lmodule = m.finish().unwrap();
-    let mut labi = abi();
+    let mut labi = abi(Vec::new(), Vec::new());
     labi.visible_functions = vec![VisibleFunction {
         func: rec,
         params: Vec::new(),
@@ -509,9 +442,9 @@ fn a_candidate_calling_through_its_table_recurses_on_a_call_stack() {
     k.ret(None);
     let kf = k.finish();
     let module = m.finish().unwrap();
-    let mut abi = abi();
+    let mut abi = abi(Vec::new(), Vec::new());
     abi.entries = vec![kernel(kf, vec![out(0), table(1)])];
-    let e = specialize_linked(module, &abi, &request(), &[linked], &mut meter())
+    let e = specialize_linked(module, &abi, &request(&[]), &[linked], &mut meter())
         .unwrap_or_else(|e| panic!("{e}"));
     let text = print(&e.module);
     assert_eq!(e.module.parts().funcs.len(), 1, "{text}");
@@ -544,7 +477,7 @@ fn store_kernel(dead: bool) -> (Module, AirAbi) {
     k.ret(None);
     let kf = k.finish();
     let module = m.finish().unwrap();
-    let mut abi = abi();
+    let mut abi = abi(Vec::new(), Vec::new());
     abi.entries = vec![kernel(kf, vec![out(0), table(1)])];
     (module, abi)
 }
@@ -558,7 +491,7 @@ fn a_stored_function_pointer_is_a_dynamic_call_only_if_it_survives() {
     let u = refusal(specialize_linked(
         module,
         &abi,
-        &request(),
+        &request(&[]),
         &[candidates()],
         &mut meter(),
     ));
@@ -568,7 +501,7 @@ fn a_stored_function_pointer_is_a_dynamic_call_only_if_it_survives() {
         Some(Location::function(DiagName::new("k"), Some(0), Some(4)))
     );
     let (module, abi) = store_kernel(true);
-    let e = specialize_linked(module, &abi, &request(), &[candidates()], &mut meter())
+    let e = specialize_linked(module, &abi, &request(&[]), &[candidates()], &mut meter())
         .unwrap_or_else(|e| panic!("{e}"));
     let text = print(&e.module);
     assert!(!text.contains("store"), "{text}");
@@ -629,7 +562,7 @@ fn phi_kernel(dead: bool) -> (Module, AirAbi) {
     k.ret(None);
     let kf = k.finish();
     let module = m.finish().unwrap();
-    let mut abi = abi();
+    let mut abi = abi(Vec::new(), Vec::new());
     abi.entries = vec![kernel(kf, vec![out(0), table(1)])];
     (module, abi)
 }
@@ -643,13 +576,13 @@ fn a_phi_of_a_word_and_a_loaded_pointer_is_a_dynamic_call_only_if_it_survives() 
     let u = refusal(specialize_linked(
         module,
         &abi,
-        &request(),
+        &request(&[]),
         &[candidates()],
         &mut meter(),
     ));
     assert_eq!(u.feature, Feature::DynamicCall);
     let (module, abi) = phi_kernel(true);
-    assert!(specialize_linked(module, &abi, &request(), &[candidates()], &mut meter()).is_ok());
+    assert!(specialize_linked(module, &abi, &request(&[]), &[candidates()], &mut meter()).is_ok());
 }
 
 /// The kernel `k(device i32* out, table a, table b, i32 tid)`: `*out = f(g, tid)` for
@@ -682,7 +615,7 @@ fn argument_kernel(swapped: bool) -> (Module, AirAbi) {
     k.ret(None);
     let kf = k.finish();
     let module = m.finish().unwrap();
-    let mut abi = abi();
+    let mut abi = abi(Vec::new(), Vec::new());
     abi.entries = vec![kernel(kf, vec![out(0), table_at(1, 1), table_at(2, 2)])];
     (module, abi)
 }
@@ -719,7 +652,7 @@ fn pointer_candidates() -> LinkedModule {
 
 /// `module`'s two visible `functions`, linked as words 2 and 3.
 fn linked_pair(module: Module, functions: [(FuncId, &'static str); 2]) -> LinkedModule {
-    let mut abi = abi();
+    let mut abi = abi(Vec::new(), Vec::new());
     abi.visible_functions = functions
         .into_iter()
         .map(|(func, name)| VisibleFunction {
@@ -755,7 +688,7 @@ fn a_function_pointer_argument_is_its_word_in_either_order() {
     for swapped in [false, true] {
         let (module, abi) = argument_kernel(swapped);
         let linked = [pointer_candidates()];
-        let e = specialize_linked(module, &abi, &request(), &linked, &mut meter())
+        let e = specialize_linked(module, &abi, &request(&[]), &linked, &mut meter())
             .unwrap_or_else(|e| panic!("{swapped}: {e}"));
         let text = print(&e.module);
         let compared: Vec<&str> = text.lines().filter(|l| l.contains("icmp ")).collect();
@@ -819,9 +752,9 @@ fn table_queries_read_words() {
     k.ret(None);
     let kf = k.finish();
     let module = m.finish().unwrap();
-    let mut abi = abi();
+    let mut abi = abi(Vec::new(), Vec::new());
     abi.entries = vec![kernel(kf, vec![out(0), table(1)])];
-    let e = specialize_linked(module, &abi, &request(), &[], &mut meter())
+    let e = specialize_linked(module, &abi, &request(&[]), &[], &mut meter())
         .unwrap_or_else(|e| panic!("{e}"));
     let text = print(&e.module);
     assert!(!text.contains("visible_function_table"), "{text}");
@@ -883,7 +816,7 @@ fn pointer_kernel(recurse: bool) -> (Module, AirAbi) {
     k.ret(None);
     let kf = k.finish();
     let module = m.finish().unwrap();
-    let mut abi = abi();
+    let mut abi = abi(Vec::new(), Vec::new());
     abi.entries = vec![kernel(kf, vec![out(0)])];
     (module, abi)
 }
@@ -898,12 +831,12 @@ fn pointer_kernel(recurse: bool) -> (Module, AirAbi) {
 #[test]
 fn a_call_through_a_constant_address_is_direct() {
     let (module, abi) = pointer_kernel(false);
-    let e = specialize(module, &abi, &request(), &mut meter()).unwrap_or_else(|e| panic!("{e}"));
+    let e = specialize(module, &abi, &request(&[]), &mut meter()).unwrap_or_else(|e| panic!("{e}"));
     let text = print(&e.module);
     assert!(!text.contains("call "), "{text}");
     assert!(text.contains("add i32"), "{text}");
     let (module, abi) = pointer_kernel(true);
-    let e = specialize(module, &abi, &request(), &mut meter()).unwrap_or_else(|e| panic!("{e}"));
+    let e = specialize(module, &abi, &request(&[]), &mut meter()).unwrap_or_else(|e| panic!("{e}"));
     let text = print(&e.module);
     assert_eq!(e.module.parts().funcs.len(), 1, "{text}");
     assert!(!text.contains("call "), "{text}");
@@ -968,7 +901,7 @@ fn chosen_kernel(
     k.ret(None);
     let kf = k.finish();
     let module = m.finish().unwrap();
-    let mut abi = abi();
+    let mut abi = abi(Vec::new(), Vec::new());
     abi.entries = vec![kernel(kf, vec![out(0)])];
     (module, abi)
 }
@@ -1000,7 +933,7 @@ fn a_pointer_chosen_at_run_time_calls_the_function_it_holds() {
         let fp = select(k, c, a, b);
         call_through(k, fp, arg(1))
     });
-    let e = specialize(module, &abi, &request(), &mut meter()).unwrap_or_else(|e| panic!("{e}"));
+    let e = specialize(module, &abi, &request(&[]), &mut meter()).unwrap_or_else(|e| panic!("{e}"));
     let text = print(&e.module);
     assert!(!text.contains("call "), "{text}");
     assert!(text.contains("add i32"), "{text}");
@@ -1053,7 +986,7 @@ fn a_function_pointer_kept_in_a_thread_s_memory_is_its_word() {
         let fp = k.push(thread, InstKind::load(slot, Align::from_bytes(8)));
         call_through(k, fp, arg(1))
     });
-    let e = specialize(module, &abi, &request(), &mut meter()).unwrap_or_else(|e| panic!("{e}"));
+    let e = specialize(module, &abi, &request(&[]), &mut meter()).unwrap_or_else(|e| panic!("{e}"));
     let text = print(&e.module);
     assert!(!text.contains("call "), "{text}");
     assert!(text.contains("store i64"), "{text}");
@@ -1089,7 +1022,7 @@ fn function_pointers_compare_as_their_words() {
             },
         )
     });
-    let e = specialize(module, &abi, &request(), &mut meter()).unwrap_or_else(|e| panic!("{e}"));
+    let e = specialize(module, &abi, &request(&[]), &mut meter()).unwrap_or_else(|e| panic!("{e}"));
     let text = print(&e.module);
     assert!(!text.contains("icmp eq ptr"), "{text}");
     assert!(!text.contains("call "), "{text}");
@@ -1133,13 +1066,13 @@ fn an_unresolved_reference_s_address_needs_its_linked_function() {
     k.ret(None);
     let kf = k.finish();
     let module = m.finish().unwrap();
-    let mut abi = abi();
+    let mut abi = abi(Vec::new(), Vec::new());
     abi.entries = vec![kernel(kf, vec![out(0)])];
     abi.visible_function_refs = vec![crate::abi::VisibleFunctionRef {
         target: crate::abi::VisibleTarget::Function(stub),
         symbol: crate::abi::VisibleSymbol(b"f".as_slice().into()),
     }];
-    match specialize(module, &abi, &request(), &mut meter()) {
+    match specialize(module, &abi, &request(&[]), &mut meter()) {
         Err(Error::NeedsInput(MissingInput::LinkedFunction { symbol })) => {
             assert_eq!(symbol, DiagName::new("f"));
         }
@@ -1170,7 +1103,7 @@ fn a_loaded_pointer_no_function_can_answer_is_a_dynamic_call() {
         let fp = k.push(thread, InstKind::load(slot, Align::from_bytes(8)));
         call_through(k, fp, arg(1))
     });
-    let u = refusal(specialize(module, &abi, &request(), &mut meter()));
+    let u = refusal(specialize(module, &abi, &request(&[]), &mut meter()));
     assert_eq!(u.feature, Feature::DynamicCall);
 }
 
@@ -1211,7 +1144,7 @@ fn constant_chosen_kernel() -> (Module, AirAbi, GlobalId) {
     k.ret(None);
     let kf = k.finish();
     let module = m.finish().unwrap();
-    let mut abi = abi();
+    let mut abi = abi(Vec::new(), Vec::new());
     abi.entries = vec![kernel(kf, vec![out(0)])];
     abi.function_constants = vec![super::tests::fc_decl(3, mode, i32t)];
     (module, abi, mode)
@@ -1307,7 +1240,7 @@ fn a_pointer_function_constants_choose_is_decided_before_its_switch() {
     // Through the whole specialization: unsupplied, the call is `b`'s (`x << 1`), and `a`'s
     // `x + 1` is not inlined; supplied as 1, the call is `a`'s.
     let (module, abi, _) = constant_chosen_kernel();
-    let e = specialize(module, &abi, &request(), &mut meter()).unwrap_or_else(|e| panic!("{e}"));
+    let e = specialize(module, &abi, &request(&[]), &mut meter()).unwrap_or_else(|e| panic!("{e}"));
     let text = print(&e.module);
     assert!(text.contains("shl i32"), "{text}");
     assert!(
@@ -1315,7 +1248,7 @@ fn a_pointer_function_constants_choose_is_decided_before_its_switch() {
         "{text}"
     );
     let (module, abi, _) = constant_chosen_kernel();
-    let mut req = request();
+    let mut req = request(&[]);
     req.constants.insert(
         3,
         ConstValue {
@@ -1349,7 +1282,7 @@ fn inlining_candidates_at_every_table_call_is_capped() {
     f.ret(Some(v));
     let big = f.finish();
     let lmodule = m.finish().unwrap();
-    let mut labi = abi();
+    let mut labi = abi(Vec::new(), Vec::new());
     labi.visible_functions = vec![VisibleFunction {
         func: big,
         params: Vec::new(),
@@ -1389,10 +1322,10 @@ fn inlining_candidates_at_every_table_call_is_capped() {
     k.ret(None);
     let kf = k.finish();
     let module = m.finish().unwrap();
-    let mut abi = abi();
+    let mut abi = abi(Vec::new(), Vec::new());
     abi.entries = vec![kernel(kf, vec![out(0), table(1)])];
     assert_eq!(
-        specialize_linked(module, &abi, &request(), &[linked], &mut meter()).map(|_| ()),
+        specialize_linked(module, &abi, &request(&[]), &[linked], &mut meter()).map(|_| ()),
         Err(Error::LimitExceeded(
             crate::error::Limit::InlinedInstructions
         ))
@@ -1529,7 +1462,7 @@ fn argument_buffer_kernel(how: TableUse) -> (Module, AirAbi) {
     k.ret(None);
     let kf = k.finish();
     let module = m.finish().unwrap();
-    let mut abi = abi();
+    let mut abi = abi(Vec::new(), Vec::new());
     let member = |offset: u32, id: u32| Member {
         offset,
         size: 8,
@@ -1583,7 +1516,7 @@ fn word_reads(text: &str) -> usize {
 fn a_table_loaded_from_memory_reads_its_words_by_its_id() {
     let (module, abi) = argument_buffer_kernel(TableUse::Calls);
     assert!(abi.reaches_function_tables(&abi.entries[0]));
-    let e = specialize_linked(module, &abi, &request(), &[candidates()], &mut meter())
+    let e = specialize_linked(module, &abi, &request(&[]), &[candidates()], &mut meter())
         .unwrap_or_else(|e| panic!("{e}"));
     let text = print(&e.module);
     assert!(text.contains("load i64"), "{text}");
@@ -1661,7 +1594,7 @@ fn a_loaded_table_passed_as_an_argument_is_its_id() {
     let run = |recurse, varying| {
         let (module, abi) = argument_buffer_kernel(TableUse::Passed);
         let linked = [passing_candidates(recurse, varying)];
-        specialize_linked(module, &abi, &request(), &linked, &mut meter())
+        specialize_linked(module, &abi, &request(&[]), &linked, &mut meter())
     };
     let e = run(false, false).unwrap_or_else(|e| panic!("{e}"));
     let text = print(&e.module);
@@ -1691,7 +1624,7 @@ fn a_loaded_table_passed_as_an_argument_is_its_id() {
 fn a_select_of_loaded_tables_selects_their_ids() {
     for null in [false, true] {
         let (module, abi) = argument_buffer_kernel(TableUse::Select { null });
-        let e = specialize_linked(module, &abi, &request(), &[candidates()], &mut meter())
+        let e = specialize_linked(module, &abi, &request(&[]), &[candidates()], &mut meter())
             .unwrap_or_else(|e| panic!("{null}: {e}"));
         let text = print(&e.module);
         assert!(
@@ -1708,7 +1641,7 @@ fn a_select_of_loaded_tables_selects_their_ids() {
 #[test]
 fn a_loaded_table_call_without_candidates_is_the_empty_switch() {
     let (module, abi) = argument_buffer_kernel(TableUse::Calls);
-    let e = specialize_linked(module, &abi, &request(), &[], &mut meter())
+    let e = specialize_linked(module, &abi, &request(&[]), &[], &mut meter())
         .unwrap_or_else(|e| panic!("{e}"));
     let text = print(&e.module);
     let switch = text
@@ -1727,7 +1660,7 @@ fn a_loaded_table_call_without_candidates_is_the_empty_switch() {
 #[test]
 fn a_stored_table_stores_its_id() {
     let (module, abi) = argument_buffer_kernel(TableUse::Stored);
-    let e = specialize_linked(module, &abi, &request(), &[candidates()], &mut meter())
+    let e = specialize_linked(module, &abi, &request(&[]), &[candidates()], &mut meter())
         .unwrap_or_else(|e| panic!("{e}"));
     let text = print(&e.module);
     assert_eq!(word_reads(&text), 1, "{text}");
@@ -1751,13 +1684,13 @@ fn an_escaped_table_is_a_dynamic_call_only_if_it_survives() {
     let u = refusal(specialize_linked(
         module,
         &abi,
-        &request(),
+        &request(&[]),
         &[candidates()],
         &mut meter(),
     ));
     assert_eq!(u.feature, Feature::DynamicCall);
     let (module, abi) = argument_buffer_kernel(TableUse::Escaped { dead: true });
-    assert!(specialize_linked(module, &abi, &request(), &[candidates()], &mut meter()).is_ok());
+    assert!(specialize_linked(module, &abi, &request(&[]), &[candidates()], &mut meter()).is_ok());
 }
 
 /// The struct `{ { ptr }, i32 }` a helper returns, its pointer of type `ptr`.
@@ -1833,9 +1766,9 @@ fn a_function_pointer_returned_inside_a_struct_calls_the_function_it_holds() {
     k.ret(None);
     let kf = k.finish();
     let module = m.finish().unwrap();
-    let mut abi = abi();
+    let mut abi = abi(Vec::new(), Vec::new());
     abi.entries = vec![kernel(kf, vec![out(0)])];
-    let e = specialize(module, &abi, &request(), &mut meter()).unwrap_or_else(|e| panic!("{e}"));
+    let e = specialize(module, &abi, &request(&[]), &mut meter()).unwrap_or_else(|e| panic!("{e}"));
     let text = print(&e.module);
     assert!(!text.contains("call "), "{text}");
     for op in ["add i32", "shl i32", "mul i32", "xor i32"] {
@@ -1852,7 +1785,7 @@ fn a_function_pointer_returned_inside_a_struct_calls_the_function_it_holds() {
 fn a_table_returned_inside_a_struct_reads_its_words_by_its_id() {
     for looped in [false, true] {
         let (module, abi) = returned_table_kernel(looped);
-        let e = specialize_linked(module, &abi, &request(), &[candidates()], &mut meter())
+        let e = specialize_linked(module, &abi, &request(&[]), &[candidates()], &mut meter())
             .unwrap_or_else(|e| panic!("{looped}: {e}"));
         let text = print(&e.module);
         assert_eq!(word_reads(&text), 2, "{looped}: {text}");
@@ -1999,9 +1932,9 @@ fn a_bound_table_returned_inside_a_struct_is_its_parameter() {
     k.ret(None);
     let kf = k.finish();
     let module = m.finish().unwrap();
-    let mut abi = abi();
+    let mut abi = abi(Vec::new(), Vec::new());
     abi.entries = vec![kernel(kf, vec![out(0), table(1)])];
-    let e = specialize_linked(module, &abi, &request(), &[candidates()], &mut meter())
+    let e = specialize_linked(module, &abi, &request(&[]), &[candidates()], &mut meter())
         .unwrap_or_else(|e| panic!("{e}"));
     let text = print(&e.module);
     assert!(!text.contains("call "), "{text}");
@@ -2040,10 +1973,10 @@ fn a_body_whose_structs_hold_data_pointers_is_not_made_again() {
         k.ret(None);
         let kf = k.finish();
         let module = m.finish().unwrap();
-        let mut abi = abi();
+        let mut abi = abi(Vec::new(), Vec::new());
         abi.entries = vec![kernel(kf, vec![out(0), table(1)])];
         let before = rebuilds();
-        let e = specialize_linked(module, &abi, &request(), &[candidates()], &mut meter())
+        let e = specialize_linked(module, &abi, &request(&[]), &[candidates()], &mut meter())
             .unwrap_or_else(|e| panic!("{entry}: {e}"));
         assert_eq!(rebuilds() - before, usize::from(entry), "{entry}");
         let text = print(&e.module);
@@ -2091,7 +2024,7 @@ fn a_default_constructed_table_is_the_null_table() {
     let kf = k.finish();
     let module = m.finish().unwrap();
     abi.entries[0].func = kf;
-    let e = specialize_linked(module, &abi, &request(), &[candidates()], &mut meter())
+    let e = specialize_linked(module, &abi, &request(&[]), &[candidates()], &mut meter())
         .unwrap_or_else(|e| panic!("{e}"));
     let text = print(&e.module);
     assert!(

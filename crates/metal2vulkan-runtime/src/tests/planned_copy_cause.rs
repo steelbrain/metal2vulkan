@@ -18,7 +18,7 @@
 mod on_device {
     use crate::counters::OverCause;
     use crate::tests::command::on_device::each_device_in_both_forms;
-    use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
+    use crate::tests::import::on_device::{free, host_memory, HostImport};
     use crate::tests::labels::Label;
     use crate::{
         BlockId, Device, Error, PixelFormat, PlannedBuffer, PlannedMemory, Refusal,
@@ -174,21 +174,10 @@ mod on_device {
     }
 
     /// Imports `len` bytes of host memory, runs `body` over the import and gives it back.
-    fn with_import(
-        name: &str,
-        device: &Device,
-        (len, alignment): (u64, u64),
-        body: impl FnOnce(BlockId),
-    ) {
-        let (pointer, mapping) = host_memory(len, alignment);
-        let (release, released) = releasing();
-        // SAFETY: the memory is the test's, allocated until it frees it after the import's release.
-        let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
-            .unwrap_or_else(|error| panic!("{name}: an import of {len} bytes: {error}"));
-        body(import.id);
-        drop(import);
-        wait_until(device, "the release", || released.load(Ordering::SeqCst));
-        free(mapping);
+    fn with_import(name: &str, device: &Device, len: u64, body: impl FnOnce(BlockId)) {
+        let host = HostImport::sized(name, device, len).expect("an import");
+        body(host.block.id);
+        host.end(device);
     }
 
     /// The answers of one shape at its places depend on what the call's doc comment says.
@@ -243,7 +232,7 @@ mod on_device {
             assert_eq!(ask(len, 0, 1024), format!("{refused:?}"), "{name}: {len}");
         }
         free(mapping);
-        with_import(name, device, (alignment, alignment), |block| {
+        with_import(name, device, alignment, |block| {
             for (offset, length) in [(0, 0), (0, alignment + 1), (alignment, 4), (u64::MAX, 4)] {
                 let refused = (device.new_buffer(block, offset, length, None)).map(|_| ());
                 let refused = refused.expect_err("a refusal");
@@ -361,7 +350,7 @@ mod on_device {
             );
             // Each over a real import of its length.
             for (len, rows) in by_len {
-                with_import(name, &device, (len, alignment), |block| {
+                with_import(name, &device, len, |block| {
                     for (shape, place, answer) in rows {
                         let [asked, made] = over_import(&device, block, &shape, &place);
                         assert_eq!(

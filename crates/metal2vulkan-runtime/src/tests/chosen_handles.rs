@@ -13,7 +13,8 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::draw::on_device::{library, run, Buffers};
+    use crate::tests::command::on_device::ran;
+    use crate::tests::draw::on_device::{library, put, Buffers};
     use crate::tests::labels::Label;
     use crate::{
         Buffer, ComputePipelineDescriptor, Device, DispatchType, Error, FunctionDescriptor, Gap,
@@ -90,8 +91,7 @@ mod on_device {
                     let bytes: Vec<u8> = (0..2)
                         .flat_map(|x| [red(n as usize, x) as u8, 0, 0, 255])
                         .collect();
-                    (t.replace_region(whole(2), 0, 0, HostBytes::from(&bytes[..]), 8, 8))
-                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    put(&t, 0, 0, &bytes);
                     t
                 })
                 .collect();
@@ -180,7 +180,7 @@ mod on_device {
                 encoder.dispatch_threads([THREADS as u32, 1, 1], [THREADS as u32, 1, 1]);
             encoder.end_encoding();
             dispatched?;
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let out = inputs.last().expect("the answers");
             let contents = out.contents().expect("a Shared buffer");
             // SAFETY: the buffer holds `THREADS` answers, is alive, and its work has completed.

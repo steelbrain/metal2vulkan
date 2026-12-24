@@ -24,8 +24,8 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
-    use crate::tests::draw::on_device::{pass, run, state, target, Buffers};
+    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::draw::on_device::{pass, state, target, Buffers};
     use crate::tests::labels::Label;
     use crate::tests::spirv_instructions;
     use crate::{
@@ -231,9 +231,7 @@ entry:
                 .dispatch_threads([THREADS, 1, 1], [64, 1, 1])
                 .expect("a dispatch");
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let contents = output.contents().expect("a Shared buffer");
             let mut wrong = 0;
             let mut first = None;
@@ -351,7 +349,7 @@ entry:
             draw(encoder.set_vertex_buffer(Some(&attributes), 0, 1));
             draw(encoder.draw_primitives(PrimitiveType::Point, 0, VERTICES, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let contents = out.contents().expect("a Shared buffer");
             // SAFETY: the buffer holds four words per vertex, which the finished draw wrote and
             // whose writes reach the host.
@@ -453,9 +451,7 @@ entry:
                 .dispatch_threads([threads, 1, 1], [threads, 1, 1])
                 .expect("a dispatch");
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let contents = output.contents().expect("a Shared buffer");
             // SAFETY: the buffer holds two words per value, which the finished dispatch wrote.
             let words = unsafe {
@@ -691,9 +687,7 @@ entry:
                 .dispatch_threads([THREADS, 1, 1], [64, 1, 1])
                 .expect("a dispatch");
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let contents = output.contents().expect("a Shared buffer");
             // SAFETY: the buffer holds twelve words per thread, which the finished dispatch wrote.
             let words =

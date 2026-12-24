@@ -16,7 +16,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
@@ -65,9 +65,7 @@ mod on_device {
                 .dispatch_threads([1, 1, DEPTH], [1, 1, DEPTH])
                 .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let contents = output.contents().expect("a Shared buffer");
             let mut wrong = Vec::new();
             for t in 0..DEPTH {
@@ -161,9 +159,7 @@ entry:
                     .dispatch_threads(grid, threadgroup)
                     .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
                 encoder.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished(name, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}");
+                ran(name, &command_buffer);
                 let wrong: Vec<u32> = (0..words)
                     .filter(|&i| {
                         // SAFETY: the word lies in the buffer, which is alive, and its work

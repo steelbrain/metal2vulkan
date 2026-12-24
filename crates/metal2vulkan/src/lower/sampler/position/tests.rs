@@ -8,7 +8,7 @@
 
 use super::{offset_dropped, position};
 use crate::lower::sampler::bicubic::TapAddress;
-use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
+use crate::pipeline::testing::buffer_slot;
 use crate::spirv::builder::{FunctionBuilder, ModuleBuilder};
 use crate::spirv::error::BResult;
 use crate::spirv::ids::{GlobalId, TypeId, Value};
@@ -17,14 +17,6 @@ use crate::spirv::ir::{
     natural_layout, ConvOp, ExecMode, ExecModel, IoDir, LayoutRule, MemAccess, StorageClass, Type,
     TypedModule,
 };
-
-fn slot(index: u32) -> ResourceSlot {
-    ResourceSlot {
-        stage: Stage::Kernel,
-        kind: ResourceKind::Buffer,
-        index,
-    }
-}
 
 fn storage_buffer(b: &mut ModuleBuilder, index: u32, elem: TypeId) -> BResult<GlobalId> {
     let rta = b.ty(Type::RuntimeArray {
@@ -36,7 +28,7 @@ fn storage_buffer(b: &mut ModuleBuilder, index: u32, elem: TypeId) -> BResult<Gl
         members: [rta].into(),
         layout: Some(layout),
     })?;
-    b.resource(slot(index), StorageClass::StorageBuffer, block)
+    b.resource(buffer_slot(index), StorageClass::StorageBuffer, block)
 }
 
 fn u32_const(f: &mut FunctionBuilder<'_>, x: u32) -> BResult<Value> {
@@ -103,12 +95,12 @@ fn run(address: TapAddress, lanes: &[(f32, u32)]) -> Vec<u32> {
     let res = Resources {
         buffers: vec![
             Buffer {
-                slot: Some(slot(0)),
+                slot: Some(buffer_slot(0)),
                 address: None,
                 bytes,
             },
             Buffer {
-                slot: Some(slot(1)),
+                slot: Some(buffer_slot(1)),
                 address: None,
                 bytes: vec![0xAB; lanes.len() * 4],
             },
@@ -490,12 +482,12 @@ fn run_rule(lanes: &[(u32, u32)]) -> Vec<[u32; 2]> {
     let res = Resources {
         buffers: vec![
             Buffer {
-                slot: Some(slot(0)),
+                slot: Some(buffer_slot(0)),
                 address: None,
                 bytes,
             },
             Buffer {
-                slot: Some(slot(1)),
+                slot: Some(buffer_slot(1)),
                 address: None,
                 bytes: vec![0xAB; lanes.len() * 8],
             },

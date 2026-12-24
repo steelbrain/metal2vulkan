@@ -45,11 +45,7 @@ use crate::spirv::testing::committed_profiles;
 const STEM: &str = "gmm_gated_members_merged";
 
 fn assemble() -> Vec<u8> {
-    assemble_path(&engine_dir().join(format!("{STEM}.ll")))
-}
-
-fn assemble_path(ll: &std::path::Path) -> Vec<u8> {
-    llvm_assemble(ll)
+    llvm_assemble(&engine_dir().join(format!("{STEM}.ll")))
 }
 
 /// `gmm_sampler_merges`, a kernel of `gmm_samplers`' arguments: `scene`'s and `fallback`'s
@@ -112,7 +108,7 @@ fn assemble_with_sampler_merges() -> Vec<u8> {
     let scratch = Scratch::new("m2v-gated-members-merged");
     let ll = scratch.path().join("m.ll");
     std::fs::write(&ll, text).expect("write");
-    assemble_path(&ll)
+    llvm_assemble(&ll)
 }
 
 /// A sampler loaded through the null `scene` meets `fallback`'s sampler, held as its resource

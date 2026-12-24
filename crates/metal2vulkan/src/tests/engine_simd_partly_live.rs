@@ -39,14 +39,15 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::device::subgroup::{OpBits, SimdClass, Tier};
-use crate::device::{Device, DeviceDescription, DeviceProfile};
+use crate::device::{Device, DeviceProfile};
 use crate::lower::arith::legal::{f16_to_f64, f64_to_f16};
 use crate::lower::select::Plan;
 use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile_kept, engine_dir, link_and_validate, llvm_assemble, profile, typed_module_with,
+    compile_kept, description, engine_fixture, le_words, link_and_validate, llvm_assemble, profile,
+    spirv_insts, typed_module_with, wave64,
 };
 use crate::pipeline::LoweringInputs;
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources, SubgroupSize};
@@ -61,14 +62,6 @@ const POISON: u32 = 0xABAB_ABAB;
 
 const WIDTHS: [SubgroupSize; 3] = [SubgroupSize::W8, SubgroupSize::W16, SubgroupSize::W32];
 
-fn assemble_path(path: &std::path::Path) -> Vec<u8> {
-    llvm_assemble(path)
-}
-
-fn fixture(stem: &str) -> Vec<u8> {
-    assemble_path(&engine_dir().join(format!("{stem}.ll")))
-}
-
 fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let dir = std::env::temp_dir().join(format!(
@@ -79,7 +72,7 @@ fn assemble_text(name: &str, text: &str) -> Option<Vec<u8>> {
     std::fs::create_dir_all(&dir).expect("scratch");
     let ll = dir.join("k.ll");
     std::fs::write(&ll, text).expect("write");
-    let r = assemble_path(&ll);
+    let r = llvm_assemble(&ll);
     let _ = std::fs::remove_dir_all(&dir);
     r
 }
@@ -235,25 +228,13 @@ fn f16s(v: impl IntoIterator<Item = f64>) -> Vec<u8> {
         .collect()
 }
 
-fn words(b: &[u8]) -> Vec<u32> {
-    b.as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
-}
-
-fn emulating(stem: &str) -> DeviceProfile {
-    profile(stem).expect("profile")
-}
-
 /// `runtime-floor` with 4-lane subgroups in the vertex, fragment and compute stages and the basic,
 /// vote, arithmetic, ballot, shuffle, relative shuffle and quad operations (the shape of a
 /// software rasterizer's subgroups): its vertex and fragment functions take the
 /// `PartialFragment` tier, its kernels emulate their simdgroups.
 pub(super) fn narrow_graphics() -> DeviceProfile {
     use crate::vk::{ShaderStageFlags as S, SubgroupFeatureFlags as O};
-    let mut desc = crate::pipeline::testing::description("runtime-floor").expect("description");
+    let mut desc = description("runtime-floor").expect("description");
     desc.subgroup.size = 4;
     desc.subgroup.supported_stages = S::VERTEX | S::FRAGMENT | S::COMPUTE;
     desc.subgroup.supported_operations =
@@ -343,7 +324,7 @@ fn emulated(bc: &[u8], kernel: &str, p: &DeviceProfile) -> (Plan, TypedModule) {
 
 /// The float and half cells of thread `g` in `out` (a grid of `n` threads), as words.
 fn cells(out: &[u8], n: u32, g: u32) -> [u32; 4] {
-    let w = words(out);
+    let w = le_words(out);
     let (g, n) = (g as usize, n as usize);
     [
         w[2 * g],
@@ -371,26 +352,11 @@ type Dispatch<'a> = (&'a str, u32, Input, Option<[u32; 3]>, Lanes<'a>);
 /// Run each dispatch on each emulating profile and check every thread ([`check_on`]).
 fn check(dispatches: &[Dispatch<'_>]) {
     for stem in PROFILES {
-        let p = emulating(stem);
+        let p = profile(stem).expect("profile");
         check_on(stem, dispatches, &WIDTHS, &|bc, entry| {
             Some(emulated(bc, entry, &p))
         });
     }
-}
-
-/// A wave64-only compute device: the committed RDNA3 description with its subgroup size range
-/// narrowed to 64, whose kernels' simdgroups are 32-lane clusters (`Cluster32`).
-fn wave64() -> DeviceProfile {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/amd-780m-radv.json");
-    let text = std::fs::read_to_string(&path).expect("read the RDNA3 description");
-    let narrowed = text.replace("\"minSubgroupSize\": 32", "\"minSubgroupSize\": 64");
-    assert_ne!(narrowed, text, "the description names minSubgroupSize");
-    let desc = DeviceDescription::from_khronos_json(&narrowed, None).expect("description");
-    Device::from_queries(desc)
-        .expect("device")
-        .profile()
-        .clone()
 }
 
 /// The subgroup tiers: `moltenvk-m3`'s `Direct` at 32 lanes, and a wave64 device's `Cluster32`
@@ -399,7 +365,7 @@ fn subgroup_tiers() -> [(&'static str, DeviceProfile, Tier, SubgroupSize); 2] {
     [
         (
             "moltenvk-m3",
-            emulating("moltenvk-m3"),
+            profile("moltenvk-m3").expect("profile"),
             Tier::Direct,
             SubgroupSize::W32,
         ),
@@ -456,7 +422,7 @@ fn check_on(
     compiled: Compiled<'_>,
 ) {
     for &(entry, n, which, sel, runs) in dispatches {
-        let bc = fixture(entry);
+        let bc = engine_fixture(entry);
         let Some((plan, m)) = compiled(&bc, entry) else {
             return;
         };
@@ -681,13 +647,11 @@ fn a_multiply_add_under_a_branch_on_a_collective_is_divergent() {
 }
 
 fn opcodes(words: &[u32], op: crate::spv::Op) -> usize {
-    let mut at = 5;
     let mut n = 0;
-    while let Some(w) = words.get(at) {
-        if w & 0xffff == op as u32 {
+    for inst in spirv_insts(words) {
+        if inst[0] & 0xffff == op as u32 {
             n += 1;
         }
-        at += ((w >> 16) as usize).max(1);
     }
     n
 }
@@ -699,7 +663,10 @@ fn opcodes(words: &[u32], op: crate::spv::Op) -> usize {
 /// shuffles.
 #[test]
 fn only_divergent_multiply_adds_ballot_their_lanes() {
-    let (divergent, uniform) = (fixture("dsm_half_live_loaded"), fixture("dsm_uniform"));
+    let (divergent, uniform) = (
+        engine_fixture("dsm_half_live_loaded"),
+        engine_fixture("dsm_uniform"),
+    );
     let ballot = |c: &SimdClass| matches!(c, SimdClass::CrossLane(o) if o.contains(OpBits::BALLOT));
     for (stem, p, tier, _) in subgroup_tiers() {
         let (plan, _, words) = on_tier(&divergent, "dsm_half_live_loaded", &p, tier);
@@ -731,7 +698,7 @@ fn only_divergent_multiply_adds_ballot_their_lanes() {
 /// flow: a whole simdgroup is exact, and a partial or partly live one runs and writes its cells.
 #[test]
 fn the_emulated_variant_runs_partial_simdgroups() {
-    let p = emulating("moltenvk-m3");
+    let p = profile("moltenvk-m3").expect("profile");
     let mut inputs = LoweringInputs::new();
     inputs.emulated_simdgroups = true;
     let variant = |bc: &[u8], entry: &str| {
@@ -769,8 +736,6 @@ fn the_emulated_variant_runs_partial_simdgroups() {
     );
 }
 
-const AGX_HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
-
 /// A hand-written AIR kernel: thread `t` loads its two cells of `a`, `b`, `c` from buffers 0-2
 /// (`2t`, `2t + 1`) and, when `%go` (which the instructions `cond` define from `%t`) holds,
 /// writes `llvm.agx2.f32matmad<dim>x<dim>` of them to buffer 3.
@@ -793,7 +758,7 @@ fn agx_kernel(name: &str, cond: &str, dim: u32) -> String {
     md.push_str("!24 = !{i32 4, !\"air.thread_index_in_threadgroup\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"t\"}\n");
     list.push("!24".to_string());
     format!(
-        "{AGX_HEADER}define void @{name}({params}) {{\nentry:\n  \
+        "{HEADER}define void @{name}({params}) {{\nentry:\n  \
          %o32 = shl i32 %t, 1\n  %o = zext i32 %o32 to i64\n  \
          %pa = getelementptr inbounds float, ptr addrspace(1) %b0, i64 %o\n  %a = load <2 x float>, ptr addrspace(1) %pa, align 8\n  \
          %pb = getelementptr inbounds float, ptr addrspace(1) %b1, i64 %o\n  %b = load <2 x float>, ptr addrspace(1) %pb, align 8\n  \
@@ -865,7 +830,7 @@ fn check_agx(
             vec![0xAB; 8 * n as usize],
         ];
         let out = run_all(&plan, &m, n, lanes, &bufs);
-        let got = words(&out[3]);
+        let got = le_words(&out[3]);
         for t in 0..n {
             let cell = [got[2 * t as usize], got[2 * t as usize + 1]];
             let at = format!("{what} {stem} {lanes:?} thread {t}");
@@ -893,7 +858,7 @@ fn check_agx(
 #[test]
 fn the_agx_multiply_adds_follow_the_matrix_one() {
     for stem in PROFILES {
-        let p = emulating(stem);
+        let p = profile(stem).expect("profile");
         for dim in [8, 4] {
             for k in agx_kernels(16) {
                 check_agx(stem, k, dim, &WIDTHS, &|bc, name| emulated(bc, name, &p));
@@ -924,18 +889,14 @@ fn the_subgroup_tiers_agx_multiply_adds_follow_the_matrix_one() {
 
 /// Whether `words` declares `OpExecutionMode <entry> SignedZeroInfNanPreserve <width>`.
 fn declares_signed_zero_inf_nan(words: &[u32], width: u32) -> bool {
-    let mut i = 5;
-    while let Some(w) = words.get(i) {
-        let len = (w >> 16) as usize;
-        assert!(len > 0 && i + len <= words.len(), "malformed module");
-        if w & 0xFFFF == crate::spv::Op::ExecutionMode as u32
-            && len == 4
-            && words[i + 2] == crate::spv::ExecutionMode::SignedZeroInfNanPreserve as u32
-            && words[i + 3] == width
+    for inst in spirv_insts(words) {
+        if inst[0] & 0xFFFF == crate::spv::Op::ExecutionMode as u32
+            && inst.len() == 4
+            && inst[2] == crate::spv::ExecutionMode::SignedZeroInfNanPreserve as u32
+            && inst[3] == width
         {
             return true;
         }
-        i += len;
     }
     false
 }
@@ -956,7 +917,7 @@ fn multiply_adds_without_fast_flags_keep_their_signed_zeros() {
         ("dsm_uniform", false),
         ("dsm_half_live_loaded", false),
     ] {
-        let bc = fixture(stem);
+        let bc = engine_fixture(stem);
         kernels.push((stem.to_string(), bc, needs));
     }
     for dim in [8, 4] {
@@ -985,7 +946,7 @@ fn multiply_adds_without_fast_flags_keep_their_signed_zeros() {
     }
     let (mut declared, mut noted) = (0, 0);
     for stem in ["lavapipe", "runtime-floor", "moltenvk-m3", "amd-780m-radv"] {
-        let p = emulating(stem);
+        let p = profile(stem).expect("profile");
         let supported = p.fields().float_controls.f32.signed_zero_inf_nan_preserve;
         for (name, bc, needs) in &kernels {
             let kernel = name.split(' ').next().expect("a kernel name");
@@ -1029,7 +990,7 @@ fn agx_vertex(name: &str, dim: u32) -> String {
     md.push_str("!24 = !{i32 4, !\"air.vertex_id\", !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"vid\"}\n");
     list.push("!24".to_string());
     format!(
-        "{AGX_HEADER}define <{{ <4 x float> }}> @{name}({params}) {{\nentry:\n  \
+        "{HEADER}define <{{ <4 x float> }}> @{name}({params}) {{\nentry:\n  \
          %o32 = shl i32 %vid, 1\n  %o = zext i32 %o32 to i64\n  \
          %pa = getelementptr inbounds float, ptr addrspace(1) %b0, i64 %o\n  %a = load <2 x float>, ptr addrspace(1) %pa, align 8\n  \
          %pb = getelementptr inbounds float, ptr addrspace(1) %b1, i64 %o\n  %b = load <2 x float>, ptr addrspace(1) %pb, align 8\n  \
@@ -1108,7 +1069,7 @@ fn a_narrow_subgroups_permanently_inactive_lanes_are_named_by_no_instruction() {
                 let out = run(&m, &cfg, res.clone())
                     .unwrap_or_else(|e| panic!("{name} {lanes:?}: {e}"))
                     .buffers;
-                let got = words(&out[3]);
+                let got = le_words(&out[3]);
                 for v in 0..n as usize {
                     assert!(
                         [got[2 * v], got[2 * v + 1]].iter().all(|&w| w != POISON),

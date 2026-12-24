@@ -37,7 +37,9 @@ const HEADER: &str = "\
 ";
 
 fn path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/resource_words.tsv")
+    metal2vulkan_devtools::workspace_dir()
+        .join("crates/metal2vulkan")
+        .join("tests/resource_words.tsv")
 }
 
 fn swizzle(channels: TextureSwizzleChannels) -> [TextureSwizzle; 4] {

@@ -5,16 +5,6 @@
 //! buffer whose rows lie one alignment past the device's own pitch, which no linear image takes
 //! (`OverCause::Pitch`).
 //!
-//! - A draw whose vertex buffer is the target's buffer takes the copy back before it; a later
-//!   draw covers the target in white: the buffer's rows hold white, after a pass that loads the
-//!   target and after one that clears it.
-//! - A visibility result mode whose result buffer is the target's buffer takes the copy back as
-//!   it is set, before the pass's draw, which covers the target in white: the buffer's rows hold
-//!   white, and the draw's result is not 0.
-//! - That copy back, taken as a visibility result mode is set in a pass that clears the target,
-//!   leaves it owing its copy back again only once a draw writes it: with no draw after, the
-//!   clear's colour reaches the buffer by that one copy back (`Metrics::over_copies` 1); with a
-//!   draw after, the draw's white reaches it by the copy back at the command buffer's end (2).
 //! - A target that shaders read too, on a device without unified image layouts, whose pass holds
 //!   it out of its home layout: the copy back names the layout the pass holds it in, the
 //!   attachment's or, once a draw read it, the feedback loop's. The validation layer compares the
@@ -23,12 +13,6 @@
 //!   pass that clears the target: Metal orders no read of the buffer after what the pass renders
 //!   without a memory barrier between, and none takes the target back; it goes back once, at the
 //!   command buffer's end (`Metrics::over_copies` 1, `Metrics::rendering_interrupts` 0).
-//! - After a memory barrier the first such draw takes the target back, once, and reads at the
-//!   buffer's address the texels an earlier draw of the pass wrote; so does one in a later pass
-//!   onto another target, with no barrier.
-//! - The copy back a draw takes while a `Counting` visibility result counts, where the parameter
-//!   ring has no memory for the count's split: the draw answers the error, the copy is made, and
-//!   the same draw after it reads the copied bytes.
 //!
 //! `examples/runtime_examples`' `colored_fragment` writes the vertices' colour, and
 //! `own_pixel_fragment` adds its texture's texel at the fragment's own pixel to it.
@@ -39,19 +23,20 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::blit::on_device::settled;
+    use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device, each_device_with};
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, run, state, vertices, Buffers,
+        bytes_of, descriptor, examples, floats, library, pass_of, state, texels_of, vertices,
+        Buffers,
     };
     use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, ClearColor, ColorAttachmentDescriptor, Device, DeviceOptions, Error,
         FunctionDescriptor, HostBytes, IndexClass, LoadAction, MemoryClass, PixelFormat,
-        PrimitiveType, Region, RenderCommandEncoder, RenderPassDescriptor,
-        RenderPipelineDescriptor, Resource, ResourceUsage, SamplerDescriptor, SamplerState,
-        StageSource, StorageMode, StoreAction, Texture, TextureDescriptor, TextureType,
-        TextureUsage, VisibilityResultMode,
+        PrimitiveType, Region, RenderCommandEncoder, RenderPipelineDescriptor, Resource,
+        ResourceUsage, SamplerDescriptor, SamplerState, StageSource, StorageMode, Texture,
+        TextureDescriptor, TextureType, TextureUsage, VisibilityResultMode,
     };
     use metal2vulkan_devtools::engine_dir;
     use std::sync::atomic::Ordering::Relaxed;
@@ -115,29 +100,12 @@ mod on_device {
         unsafe { std::ptr::write_bytes(contents.as_ptr(), 0, buffer.length() as usize) };
     }
 
-    /// The buffer's bytes, as the host reads them.
-    fn held(buffer: &Buffer) -> Vec<u8> {
-        let contents = buffer.contents().expect("a Shared buffer");
-        // SAFETY: the buffer is alive, `length` bytes long, and no pending command reaches it.
-        unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
-    }
-
     /// Whether each of the rows of a target of `size` in `bytes`, `pitch` apart, is white.
     fn white(bytes: &[u8], pitch: u64, [width, height]: [u32; 2]) -> bool {
         (0..u64::from(height)).all(|y| {
             let at = (y * pitch) as usize;
             bytes[at..at + width as usize * 4].iter().all(|&b| b == 255)
         })
-    }
-
-    /// A pass of `color` that loads it by `load` and stores it.
-    fn pass_of(color: &Texture, load: LoadAction) -> RenderPassDescriptor {
-        let mut d = RenderPassDescriptor::default();
-        let c = &mut d.color_attachments[0];
-        c.texture = Some(color.clone());
-        c.load_action = load;
-        c.store_action = StoreAction::Store;
-        d
     }
 
     /// A draw whose vertex colours are the target's buffer takes the target's copy back before
@@ -169,12 +137,12 @@ mod on_device {
                     ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
                     ok(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
                     encoder.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                     assert!(
-                        white(&held(buffer), pitch, RENDERED.1),
+                        white(&bytes_of(buffer), pitch, RENDERED.1),
                         "{name}: the {what} target's rows in its buffer after a draw took its copy \
                          back and a later draw covered it in white: {:?}",
-                        &held(buffer)[..16]
+                        &bytes_of(buffer)[..16]
                     );
                 }
             });
@@ -208,8 +176,8 @@ mod on_device {
                 ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
                 ok(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
                 encoder.end_encoding();
-                run(name, &command_buffer);
-                let bytes = held(buffer);
+                ran(name, &command_buffer);
+                let bytes = bytes_of(buffer);
                 assert!(
                     white(&bytes, pitch, RENDERED.1),
                     "{name}: the target's rows in its buffer after a visibility mode took its copy \
@@ -264,7 +232,7 @@ mod on_device {
                         ok(encoder.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0));
                     }
                     encoder.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                     let after = counters.metrics();
                     assert_eq!(
                         after.over_copies - before.over_copies,
@@ -272,7 +240,7 @@ mod on_device {
                         "{name}: a cleared target's copies after a visibility mode took its copy \
                          back, with {what} after it"
                     );
-                    let bytes = held(buffer);
+                    let bytes = bytes_of(buffer);
                     for y in 0..ROWS {
                         let at = (u64::from(y) * pitch) as usize;
                         let row = &bytes[at..at + WIDE as usize * 4];
@@ -371,7 +339,7 @@ mod on_device {
                     ok(encoder.set_vertex_buffer(Some(buffer), 0, 1));
                     ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                     encoder.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                     let after = device.counters().metrics();
                     let counted = [
                         after.over_copies - before.over_copies,
@@ -383,10 +351,10 @@ mod on_device {
                     );
                     assert_eq!(counted[0], 2, "{name}: {taken:?}: the copies back");
                     assert!(
-                        white(&held(buffer), pitch, READ.1),
+                        white(&bytes_of(buffer), pitch, READ.1),
                         "{name}: {taken:?}: the target's rows in its buffer after a draw took its \
                          colours from what the copy back wrote there: {:?}",
-                        &held(buffer)[..16]
+                        &bytes_of(buffer)[..16]
                     );
                 }
             });
@@ -442,7 +410,7 @@ mod on_device {
                 );
                 ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let after = counters.metrics();
                 let counted = [
                     after.over_copies - before.over_copies,
@@ -453,10 +421,10 @@ mod on_device {
                      memory: copies and interrupts {counted:?}"
                 );
                 assert!(
-                    white(&held(buffer), pitch, RENDERED.1),
+                    white(&bytes_of(buffer), pitch, RENDERED.1),
                     "{name}: the target's rows in its buffer after a draw took its colours from \
                      what the copy back wrote there: {:?}",
-                    &held(buffer)[..16]
+                    &bytes_of(buffer)[..16]
                 );
                 assert_eq!(counted, [2, 1], "{name}: the copies and the interrupts");
                 let contents = visibility.contents().expect("a Shared buffer");
@@ -551,13 +519,7 @@ mod on_device {
     /// The texels of `texture`, `WIDE` by `WIDE`, its rows tight.
     fn texels(texture: &Texture) -> Vec<u8> {
         let row = u64::from(WIDE) * 4;
-        let mut bytes = vec![0; (row * u64::from(WIDE)) as usize];
-        let whole = Region {
-            origin: [0; 3],
-            size: [WIDE, WIDE, 1],
-        };
-        (texture.get_bytes(&mut bytes, row, row * u64::from(WIDE), whole, 0, 0))
-            .expect("get_bytes");
+        let bytes = texels_of(texture, 0, 0, (row * u64::from(WIDE)) as usize);
         bytes
     }
 
@@ -604,7 +566,7 @@ mod on_device {
                     ok(draw_entry(&mut encoder, entry));
                 }
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let after = counters.metrics();
                 let counted = [
                     after.over_copies - before.over_copies,
@@ -614,7 +576,7 @@ mod on_device {
                     "over_attachment_backs: {name}: {DRAWS} draws that read outside their slots: \
                      copies and interrupts {counted:?}"
                 );
-                let bytes = held(buffer);
+                let bytes = bytes_of(buffer);
                 for at in 0..DRAWS {
                     assert_eq!(
                         texel(&bytes, pitch, at * 7 + 3),
@@ -695,7 +657,7 @@ mod on_device {
                     entry_draw(&mut encoder);
                     entry_draw(&mut encoder);
                     encoder.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                     let after = counters.metrics();
                     let counted = [
                         after.over_copies - before.over_copies,
@@ -707,7 +669,7 @@ mod on_device {
                     );
                     let got = match later {
                         true => texels(&other),
-                        false => held(buffer),
+                        false => bytes_of(buffer),
                     };
                     let row = if later { u64::from(WIDE) * 4 } else { pitch };
                     assert_eq!(

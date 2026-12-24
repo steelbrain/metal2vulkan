@@ -120,7 +120,7 @@ fn a_dynamic_element_index_reaches_every_element_and_stays_static() {
         store(fb, v, q);
         fb.ret(None);
     });
-    let p = addressed();
+    let p = moltenvk();
     let plan = plan(&e, &p).expect("analyze");
     let want: Vec<Root> = (0..3)
         .map(|element| Root::BufferElement { param: 0, element })
@@ -176,7 +176,7 @@ fn other_uses_of_a_table_are_not_implemented() {
             body(fb);
             fb.ret(None);
         });
-        match plan(&e, &addressed()) {
+        match plan(&e, &moltenvk()) {
             Err(Error::Unsupported(u)) => (u.feature, u.cause),
             other => panic!("expected a refusal, got {other:?}"),
         }
@@ -331,7 +331,7 @@ fn a_threadgroup_table_is_not_implemented() {
         fb.ret(None);
     });
     assert_eq!(
-        refused_feature(plan(&e, &addressed())),
+        refused_feature(plan(&e, &moltenvk())),
         Feature::Lowering(LowerFamily::Access)
     );
 }
@@ -418,7 +418,7 @@ fn extracts_of_one_chain_share_one_visit() {
     let work = |n: u32| {
         let (e, qs) = chain_entry(n);
         let mut m = meter();
-        let plan = analyze_memory(&e, &addressed(), &mut m).expect("analyze");
+        let plan = analyze_memory(&e, &moltenvk(), &mut m).expect("analyze");
         for (i, q) in qs.iter().enumerate() {
             assert_eq!(repr_roots(&plan, *q), vec![Root::Param(i as u32)]);
         }

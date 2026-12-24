@@ -15,12 +15,14 @@
 //!   activations, so the deepest correct depth is `k - 1`, Metal's, and a pair's holds at least
 //!   Metal's. Past the stack a call is not made and yields zero, which the expected values model.
 
-use super::engine_recursion::{buffer, compile_linked, depth, slot};
+use super::engine_recursion::{buffer, compile_linked, depth};
 use crate::device::VkLimit;
 use crate::error::{Capability, Error, Feature, Limit, Unsupported};
 use crate::library::FunctionConstantValues;
 use crate::pipeline::compile::LinkedSource;
-use crate::pipeline::testing::{engine_dir, llvm_assemble, profile, typed_module_linked_with};
+use crate::pipeline::testing::{
+    buffer_slot, engine_dir, llvm_assemble, profile, typed_module_linked_with,
+};
 use crate::spirv::interp::{run, Config, Resources};
 use crate::spirv::ir::TypedModule;
 
@@ -291,12 +293,12 @@ fn dispatch(m: &TypedModule, depths: &[u32], mode: u32) -> Vec<u32> {
     let n = depths.len();
     let res = Resources {
         buffers: vec![
-            buffer(slot(0), vec![0; n * 4]),
+            buffer(buffer_slot(0), vec![0; n * 4]),
             buffer(
-                slot(2),
+                buffer_slot(2),
                 depths.iter().flat_map(|d| d.to_le_bytes()).collect(),
             ),
-            buffer(slot(3), mode.to_le_bytes().to_vec()),
+            buffer(buffer_slot(3), mode.to_le_bytes().to_vec()),
         ],
         push: vec![0; 128],
         spec: Default::default(),

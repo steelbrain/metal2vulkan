@@ -19,9 +19,7 @@
 //!   16, every word of `out` is the kernel's in the exchange's module and in the word stores'.
 
 use std::collections::BTreeMap;
-use std::path::Path;
 
-use super::engine_access::{check_l3, kslot};
 use super::engine_store_quad::stores;
 use super::engine_word_phases::{bound_identity_profiles, bounds_word, slot_word, ZERO_UNMAPPED};
 use crate::device::profile::DeviceProfile;
@@ -32,7 +30,7 @@ use crate::lower::dispatch::region_bytes;
 use crate::lower::select::Plan;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{PushField, Stage};
-use crate::pipeline::testing::{compile, description, typed_module};
+use crate::pipeline::testing::{buffer_slot, check_l3, compile, description, typed_module};
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::ir::{Inst, TypedModule};
 use crate::spv::Capability;
@@ -405,8 +403,7 @@ fn the_exchange_requires_ballots_and_shuffles_in_the_compute_stage() {
 /// printed (`QXT <stem> binds <bool> exchanges <bool> group <n>`).
 #[test]
 fn the_harness_row_tail_kernel_exchanges_on_every_exchanging_profile() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/fixtures/public/harness/workloads.ll");
+    let path = metal2vulkan_devtools::fixtures_dir().join("harness/workloads.ll");
     let bc = metal2vulkan_devtools::llvm_assemble(&path);
     let exchanging: Vec<String> = exchange_profiles().into_iter().map(|(s, _)| s).collect();
     for (stem, p) in bound_identity_profiles() {
@@ -515,7 +512,7 @@ fn run_out(
         buffers: (0..4u32)
             .zip(contents)
             .map(|(i, bytes)| Buffer {
-                slot: Some(kslot(i)),
+                slot: Some(buffer_slot(i)),
                 address: Some(ADDRESSES[i as usize]),
                 bytes,
             })

@@ -20,10 +20,11 @@ mod on_device {
         each_device, each_device_with, finished, idle_clock_held, pass_events, shared_event,
         stocked, within, Stocked, PATIENCE,
     };
+    use crate::tests::draw::on_device::put;
     use crate::tests::labels::Label;
     use crate::{
-        Block, BlockId, Device, Gauges, HostBytes, MemoryClass, Metrics, PixelFormat, Region,
-        StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage,
+        Block, BlockId, Device, Gauges, MemoryClass, Metrics, PixelFormat, Region, StorageMode,
+        Texture, TextureDescriptor, TextureType, TextureUsage,
     };
     use std::sync::atomic::Ordering;
     use std::sync::mpsc;
@@ -368,12 +369,7 @@ mod on_device {
                 TextureUsage::RENDER_TARGET,
             );
             let bytes = vec![0x5au8; 64 * 64 * 4];
-            let whole = Region {
-                origin: [0; 3],
-                size: [64, 64, 1],
-            };
-            (copied.replace_region(whole, 0, 0, HostBytes::from(&bytes[..]), 64 * 4, 0))
-                .unwrap_or_else(|error| panic!("{name}: a replace: {error}"));
+            put(&copied, 0, 0, &bytes);
             let blocks = [MemoryClass::Shared, MemoryClass::Private].map(|class| {
                 (device.take_block(class, MIB))
                     .unwrap_or_else(|error| panic!("{name}: a {class:?} block: {error}"))
@@ -803,15 +799,10 @@ mod on_device {
                 TextureUsage::RENDER_TARGET,
             );
             let bytes = vec![0x5au8; 64 * 64 * 4];
-            let whole = Region {
-                origin: [0; 3],
-                size: [64, 64, 1],
-            };
             // A copy, its upload submitted and seen complete, so its span is free: an empty
             // command buffer submits no upload.
             let copy = || {
-                (copied.replace_region(whole, 0, 0, HostBytes::from(&bytes[..]), 64 * 4, 0))
-                    .unwrap_or_else(|error| panic!("{name}: a replace: {error}"));
+                put(&copied, 0, 0, &bytes);
                 let value = core.work.flush();
                 (core.done.wait(core, value))
                     .unwrap_or_else(|error| panic!("{name}: a wait: {error}"));

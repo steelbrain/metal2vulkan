@@ -2200,7 +2200,7 @@ mod tests {
     /// misses none it has.
     #[test]
     fn every_committed_public_module_is_a_row_per_entry_the_product_decodes() {
-        use metal2vulkan_devtools::{llvm_assemble, AssembleError};
+        use metal2vulkan_devtools::{try_llvm_assemble, AssembleError};
         let meter = || metal2vulkan_air::budget::Meter::new(&metal2vulkan::Budget::default());
         let root = metal2vulkan_devtools::fixtures_dir();
         let sources = public_source_set().unwrap();
@@ -2215,7 +2215,7 @@ mod tests {
                 let label = public_label(&root, &path).unwrap();
                 // The product's typed decode is the reference for a module's entries, not the
                 // text scanner the enumeration uses.
-                let entries = match llvm_assemble(&path) {
+                let entries = match try_llvm_assemble(&path).map_err(AssembleError::rejection) {
                     Ok(bitcode) => metal2vulkan_air::decode(&bitcode, &mut meter())
                         .map(|decoded| {
                             let mut names = decoded
@@ -2228,8 +2228,7 @@ mod tests {
                             names
                         })
                         .map_err(|error| error.to_string()),
-                    Err(AssembleError::Rejected(why)) => Err(why),
-                    Err(AssembleError::Missing(why)) => panic!("llvm-as: {why}"),
+                    Err(why) => Err(why),
                 };
                 let Ok(entries) = entries else {
                     undecoded.push(label);

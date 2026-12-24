@@ -30,7 +30,8 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::draw::on_device::{bytes_of, write};
     use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
@@ -85,31 +86,11 @@ mod on_device {
         Pipelines { draw, invert }
     }
 
-    /// The bytes of `buffer`, read by the host.
-    fn held(buffer: &Buffer) -> Vec<u8> {
-        let contents = buffer.contents().expect("Shared");
-        // SAFETY: the buffer's bytes, which no command writes while the test reads them.
-        unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
-    }
-
-    /// Writes `bytes` over `buffer`'s from its start.
-    fn write(buffer: &Buffer, bytes: &[u8]) {
-        let contents = buffer.contents().expect("Shared");
-        // SAFETY: the buffer holds `bytes.len()` bytes, and no command reads them meanwhile.
-        unsafe {
-            contents
-                .as_ptr()
-                .copy_from_nonoverlapping(bytes.as_ptr(), bytes.len())
-        };
-    }
-
     /// `record`'s commands in a command buffer of `queue`, committed and complete with no error.
     fn run(name: &str, queue: &CommandQueue, record: impl FnOnce(&CommandBuffer)) {
         let command_buffer = queue.command_buffer().expect("a command buffer");
         record(&command_buffer);
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
     }
 
     fn whole() -> Region {
@@ -154,7 +135,7 @@ mod on_device {
 
         /// The span holds what it should after `what`: every sentinel, and the texels.
         fn check(&self, name: &str, what: &str, span: &Buffer) {
-            let now = held(span);
+            let now = bytes_of(span);
             if let Some(i) = (0..now.len()).find(|&i| now[i] != self.bytes[i]) {
                 let differ = (0..now.len()).filter(|&i| now[i] != self.bytes[i]);
                 let sentinels = differ.clone().filter(|&i| !self.is_texel(i)).count();
@@ -524,7 +505,7 @@ mod on_device {
                 "{name}: the window is copied"
             );
             let mut expected = Expected {
-                bytes: held(&span),
+                bytes: bytes_of(&span),
                 at: place.at,
                 pitch: 2 * pitch as usize,
             };

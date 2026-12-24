@@ -5,12 +5,9 @@ use super::llvm::BASES;
 use super::math::{Domain, TABLE};
 use super::ty::token;
 use super::*;
-use crate::budget::{Budget, Meter};
+pub(super) use crate::budget::tests::meter;
+use crate::budget::Meter;
 use crate::ir::{AddrSpace, Const, Constant, Type};
-
-pub(super) fn meter() -> Meter {
-    Meter::new(&Budget::default())
-}
 
 /// The IR type of one operand shape.
 pub(super) fn operand_ty(t: &mut TypeTable, op: Operand, m: &mut Meter) -> TypeId {

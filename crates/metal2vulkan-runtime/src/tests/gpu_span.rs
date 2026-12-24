@@ -31,7 +31,7 @@ fn a_start_before_the_earlier_end_fails_the_ordering() {
 pub(crate) mod on_device {
     use crate::device::lock;
     use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, finished, Arena,
+        each_device, each_device_in_both_forms, finished, ran, Arena,
     };
     use crate::tests::compute::on_device::step;
     use crate::tests::labels::Label;
@@ -146,9 +146,7 @@ pub(crate) mod on_device {
             finished(name, &warm);
             (managed.did_modify_range(0, NAMED)).unwrap_or_else(|error| panic!("{name}: {error}"));
             let short = long(&queue, &state, &managed, 1, 64);
-            short.commit().expect("a commit");
-            finished(name, &short);
-            assert_eq!(short.error(), None, "{name}");
+            ran(name, &short);
             let after = (short.gpu_start_time()).saturating_sub(short.kernel_end_time());
             println!(
                 "copy-in outside the span: {name}: command buffer {} us, its start {} us after \

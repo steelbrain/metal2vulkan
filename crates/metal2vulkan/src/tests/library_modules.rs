@@ -3,8 +3,6 @@
 //! allocation, which every function over that module shares, and not its library, so it keeps no
 //! other module once the library is released and compiles as it did.
 
-use std::path::Path;
-
 use metal2vulkan_devtools::metallib::{
     core_image_metallib, metallib, metallib_linked, universal, wrap, MtlbFunction, MtlbLinkage,
     UniversalHeader,
@@ -12,25 +10,16 @@ use metal2vulkan_devtools::metallib::{
 
 use crate::air::container;
 use crate::budget::{Budget, Meter};
-use crate::device::{Device, DeviceDescription};
 use crate::library::{Function, FunctionConstantValues, Library, LibraryType};
 use crate::lower::select::LowerInputs;
 use crate::pipeline::compile::{compile_stage, InputsFrom};
-use crate::pipeline::testing::{fixtures_dir, llvm_assemble};
+use crate::pipeline::testing::{device, fixtures_dir, llvm_assemble};
 use crate::pipeline::{
     ComputePipelineDescriptor, DynamicLibraries, FunctionDescriptor, LinkedFunctions, StageSource,
 };
 
 /// The CPU type of a universal file's AIR slice.
 const AIR_SLICE: u32 = 0x0100_0017;
-
-fn device() -> Device {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/profiles/moltenvk-m3.json");
-    let text = std::fs::read_to_string(path).expect("profile");
-    let desc = DeviceDescription::from_khronos_json(&text, None).expect("description");
-    Device::from_queries(desc).expect("device")
-}
 
 /// The example `name`'s bitcode.
 fn module(name: &str) -> Vec<u8> {
@@ -106,7 +95,7 @@ fn bytes_equal_the_loaded_input_for_every_form() {
 #[test]
 fn a_function_holds_its_own_module_and_not_its_library() {
     let (reach, sample) = modules();
-    let device = device();
+    let device = device("moltenvk-m3");
     let plain = metallib(&[
         entry("pool_reach", 2, &reach),
         entry("hs_sample", 2, &sample),

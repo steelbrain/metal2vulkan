@@ -69,9 +69,7 @@ fn threads() -> Vec<Thread> {
 
 /// Fixture `entry` assembled.
 fn assemble(entry: &str) -> Vec<u8> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/fixtures/public/engine")
-        .join(format!("{entry}.ll"));
+    let path = metal2vulkan_devtools::engine_dir().join(format!("{entry}.ll"));
     llvm_assemble(&path)
 }
 

@@ -26,15 +26,13 @@
 mod on_device {
     use crate::counters::OverCause;
     use crate::tests::command::on_device::each_device_in_both_forms;
-    use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
+    use crate::tests::import::on_device::HostImport;
     use crate::tests::labels::Label;
-    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, Device, Error, IndexClass, MemoryClass, PixelFormat, Refusal, Texture,
         TextureDescriptor, TextureType, TextureUsage,
     };
-    use std::sync::atomic::Ordering;
 
     /// The buffers' offset in their blocks: a multiple of every linear image's memory alignment.
     const AT: u64 = 65_536;
@@ -272,18 +270,10 @@ mod on_device {
             index += 2;
 
             // Over host memory's import, where the device imports it.
-            let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
-                skipped(name, "imports no host memory");
+            let Some(host) = HostImport::sized(name, &device, 4 * pitch) else {
                 return;
             };
-            let len = (4 * pitch).next_multiple_of(alignment);
-            let (pointer, mapping) = host_memory(len, alignment);
-            let (release, released) = releasing();
-            // SAFETY: the memory is the test's, allocated until it frees it after the import's
-            // release.
-            let (import, _) = unsafe { device.import_host_memory(pointer, len, release) }
-                .unwrap_or_else(|error| panic!("{name}: an import: {error}"));
-            let imported = (device.new_buffer(import.id, 0, len, None)).expect("a buffer");
+            let imported = &host.buffer;
             for (what, format, size, bytes_per_row) in [
                 ("over host memory at its pitch", format, (16, 4), pitch),
                 (
@@ -301,7 +291,7 @@ mod on_device {
                     offset: 0,
                     bytes_per_row,
                 };
-                let (answer, textures) = asked_then_made(name, &device, &imported, &case, index);
+                let (answer, textures) = asked_then_made(name, &device, imported, &case, index);
                 kept.extend(textures);
                 index += 2;
                 if !unified {
@@ -310,9 +300,8 @@ mod on_device {
                     assert_eq!(answer, None, "{name}: {what}");
                 }
             }
-            drop((kept, imported, import));
-            wait_until(&device, "the release", || released.load(Ordering::SeqCst));
-            free(mapping);
+            drop(kept);
+            host.end(&device);
         });
     }
 }

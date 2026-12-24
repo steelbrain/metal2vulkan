@@ -11,12 +11,11 @@
 
 use std::collections::BTreeMap;
 
-use crate::device::DeviceProfile;
 use crate::lower::select::Plan;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, engine_dir, link_and_validate, llvm_assemble, metal_assemble, profile, typed_module,
-    AssembleError,
+    compile, engine_dir, link_and_validate, metal_assemble, moltenvk, try_llvm_assemble,
+    typed_module, AssembleError,
 };
 use crate::spirv::interp::{run, Buffer, Config, Order, Resources};
 use crate::spirv::ir::TypedModule;
@@ -26,11 +25,6 @@ const STEM: &str = "kernel_integer_median3";
 const ENTRY: &str = "median3_ops";
 const THREADS: usize = 64;
 const WORDS: usize = 32;
-
-/// The committed `moltenvk-m3` profile: 64-bit operands in 64-bit containers.
-fn m3() -> DeviceProfile {
-    profile("moltenvk-m3").expect("profile")
-}
 
 /// splitmix64's output for `x`.
 fn splitmix(x: u64) -> u64 {
@@ -185,7 +179,7 @@ fn spellings() -> Vec<(&'static str, Vec<u8>)> {
     for (what, assembled) in [
         (
             "llvm-as",
-            llvm_assemble(&engine_dir().join(format!("{STEM}.ll"))),
+            try_llvm_assemble(&engine_dir().join(format!("{STEM}.ll"))),
         ),
         (
             "metal-as",
@@ -227,7 +221,7 @@ fn the_integer_median3_fixture_answers_the_middle_one() {
         .flat_map(|t| median3_words(triple(t)))
         .collect();
     for (what, bc) in spellings() {
-        let (stem, p) = ("moltenvk-m3", m3());
+        let (stem, p) = ("moltenvk-m3", moltenvk());
         let (plan, m) =
             typed_module(&bc, ENTRY, &p).unwrap_or_else(|e| panic!("{what} {stem}: {e:?}"));
         let out = run_kernel(

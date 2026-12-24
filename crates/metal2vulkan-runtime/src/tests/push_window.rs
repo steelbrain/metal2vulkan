@@ -29,7 +29,7 @@
 mod on_device {
     use crate::pipeline::{FieldValue, Place};
     use crate::tests::command::on_device::{
-        each_device, each_device_with, finished, push_window_128, Options,
+        each_device, each_device_with, finished, push_window_128, ran, Options,
     };
     use crate::tests::labels::Label;
     use crate::{
@@ -320,9 +320,7 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
                 }
             }
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             assert!(
                 wrong.is_empty(),
                 "{name}: what the encoder keeps past a setter, and what it is to keep: {wrong:?}"

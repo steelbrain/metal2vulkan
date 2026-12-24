@@ -6,7 +6,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::compute::on_device::words;
     use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
@@ -65,9 +65,7 @@ entry:
             encoder.set_buffer(Some(&out), 0, 0).expect("the output");
             (encoder.dispatch_threads([THREADS, 1, 1], [THREADS, 1, 1])).expect("a dispatch");
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             assert_eq!(words(&out), [32; THREADS as usize], "{name}: the width");
         });
     }

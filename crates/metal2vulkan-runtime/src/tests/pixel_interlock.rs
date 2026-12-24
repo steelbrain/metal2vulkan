@@ -11,8 +11,9 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, pass, read, run, target, Buffers, SIDE,
+        descriptor, examples, floats, library, pass, read, target, Buffers, SIDE,
     };
     use crate::tests::labels::Label;
     use crate::{Error, FunctionDescriptor, PixelFormat, PrimitiveType, StageSource, TextureUsage};
@@ -84,7 +85,7 @@ mod on_device {
             ok(encoder.set_fragment_buffer(Some(&width), 0, 1));
             ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3 * LAYERS as u32, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let layers = LAYERS as f32;
             let contents = sums.contents().expect("a Shared buffer");
             // SAFETY: the buffer holds `pixels` floats, is alive, and the GPU work is done.

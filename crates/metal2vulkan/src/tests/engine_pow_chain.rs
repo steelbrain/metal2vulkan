@@ -15,7 +15,7 @@ use crate::pipeline::artifact::PrecisionNote;
 use crate::pipeline::interface::PushLoc;
 use crate::pipeline::sym::{ResourceKind, ResourceSlot, Stage};
 use crate::pipeline::testing::{
-    compile, link_and_validate, llvm_assemble, llvm_assemble_text, typed_module,
+    compile, link_and_validate, llvm_assemble, llvm_assemble_text, spirv_insts, typed_module,
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::testing::committed_profiles;
@@ -110,9 +110,7 @@ fn oracle() -> Oracle {
 
 /// The fixture assembled.
 fn assemble() -> Vec<u8> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../metal2vulkan-validation/fixtures/public/engine")
-        .join(format!("{ENTRY}.ll"));
+    let path = metal2vulkan_devtools::engine_dir().join(format!("{ENTRY}.ll"));
     llvm_assemble(&path)
 }
 
@@ -383,16 +381,14 @@ fn took_chain(a: &crate::library::FunctionArtifact, ty: &str, words: &[u32]) -> 
 /// The `GLSL.std.450` instructions of `words` among `Pow`, `Exp2` and `Log2`: the call's own
 /// lowering, which the chain replaces.
 fn transcendentals(words: &[u32]) -> usize {
-    const OP_EXT_INST: u32 = 12;
+    const OP_EXT_INST: u32 = crate::spv::Op::ExtInst as u32;
     const POW_EXP2_LOG2: [u32; 3] = [26, 29, 30];
     let mut n = 0;
-    let mut i = 5;
-    while i < words.len() {
-        let (len, code) = ((words[i] >> 16) as usize, words[i] & 0xFFFF);
-        if code == OP_EXT_INST && words.get(i + 4).is_some_and(|g| POW_EXP2_LOG2.contains(g)) {
+    for inst in spirv_insts(words) {
+        let code = inst[0] & 0xFFFF;
+        if code == OP_EXT_INST && inst.get(4).is_some_and(|g| POW_EXP2_LOG2.contains(g)) {
             n += 1;
         }
-        i += len.max(1);
     }
     n
 }

@@ -22,9 +22,10 @@
 use crate::pipeline::address_word;
 use crate::ring::SPARE;
 use crate::tests::capture_replay::on_device::{capture_of, child, numbers_of};
+use crate::tests::command::on_device::ran;
 use crate::tests::command::on_device::stocked;
 use crate::tests::devices_of_the_cfgs_kind;
-use crate::tests::draw::on_device::{library, pass, read, run, target, Buffers};
+use crate::tests::draw::on_device::{library, pass, read, target, Buffers};
 use crate::tests::indirect::on_device::{
     descriptor, direct, drawn, each_form, encode, encode_on_cpu, first, flagged, kernel, marks, ok,
     want, words, Scene, N,
@@ -66,7 +67,7 @@ fn copy(name: &str, device: &Device, from: &Buffer, to: &Buffer) {
         e.copy_from_buffer_to_buffer(from, 0, to, 0, from.length()),
     );
     e.end_encoding();
-    run(name, &command_buffer);
+    ran(name, &command_buffer);
 }
 
 /// `bytes` copied into `to`.
@@ -91,7 +92,7 @@ fn dirtied(name: &str, device: &Device, capture: Option<(&BlockCaptureInfo, &[u8
     let mut e = ok(name, command_buffer.blit_command_encoder());
     ok(name, e.fill_buffer(&ones, 0..len, 0xff));
     e.end_encoding();
-    run(name, &command_buffer);
+    ran(name, &command_buffer);
 }
 
 /// The texels an execution of all of `commands` draws in a command buffer that first copies
@@ -121,7 +122,7 @@ fn put_back(
     e.set_cull_mode(CullMode::None);
     ok(name, e.execute_commands_in_buffer(commands, 0..N));
     e.end_encoding();
-    run(name, &command_buffer);
+    ran(name, &command_buffer);
     read(&color, 16)
 }
 
@@ -365,7 +366,7 @@ fn every_device_draws_the_commands_of_a_buffer_dropped_before_the_commit() {
         let mut buffers = Buffers::new(&device);
         let s = Scene::new(&device, &mut buffers, &dropped);
         let queue = ok(name, device.new_command_queue(4));
-        let nothing = || run(name, &ok(name, queue.command_buffer()));
+        let nothing = || ran(name, &ok(name, queue.command_buffer()));
         // What making the buffers and the scene uploads goes first.
         nothing();
         let drawing = |commands: &IndirectCommandBuffer, copied: Option<&IndirectCommandBuffer>| {
@@ -404,7 +405,7 @@ fn every_device_draws_the_commands_of_a_buffer_dropped_before_the_commit() {
             }
         });
         for (what, (command_buffer, color)) in [("executed", executes), ("copied", copies)] {
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert!(read(&color, 16) == direct, "{name}: {what}");
         }
         println!("{name}: a dropped buffer's commands draw what was set of them");
