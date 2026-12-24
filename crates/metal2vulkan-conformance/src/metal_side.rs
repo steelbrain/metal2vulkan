@@ -2856,10 +2856,10 @@ impl Side for MetalSide {
             let inside_the_handler =
                 (entering.recv_timeout(COMPLETION)).map_or(Status::NeverSettled, Status::read);
             let (answered, answer) = mpsc::channel();
-            let waited = Waited(earlier.clone());
+            let ahead = Waited(earlier.clone());
             // On a thread of its own, since Metal's wait takes no bound.
             std::thread::spawn(move || {
-                waited.wait_until_completed();
+                ahead.wait_until_completed();
                 let _ = answered.send(());
             });
             let earlier_wait = answer.recv_timeout(BOUND).is_ok();
