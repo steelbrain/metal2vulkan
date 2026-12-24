@@ -37,9 +37,7 @@ impl Label for Mechanism {
         let check = match self.check {
             Check::Shader => "shader",
             Check::ShaderReads => "shader-reads",
-            Check::Robust => "robust",
             Check::Robust2 => "robust2",
-            Check::Binder => "binder",
             Check::Padded => "padded",
             Check::Unchecked => "unchecked",
         };
@@ -88,7 +86,6 @@ fn run(form: ContainmentForm, medium: Medium, check: Check, written: bool) -> Ou
             mechanism: Mechanism { medium, check },
             written,
             escaped: Some(0),
-            past_end: Some(0),
         }],
     }
 }
@@ -117,56 +114,22 @@ fn with_reads(words: [u32; 4]) -> Vec<u8> {
 #[test]
 fn the_read_rule_follows_the_mechanism_not_the_case() {
     use ContainmentForm as F;
-    let rule = |form, medium, check, written| read_rule(form, Mechanism { medium, check }, written);
+    let rule = |form, medium, check| read_rule(form, Mechanism { medium, check });
     // An in-shader check yields zero, for a load and for a skipped atomic, in every medium.
     for medium in [Medium::DescriptorView, Medium::DeviceAddress, Medium::Arena] {
         for form in [F::StorageBuffer, F::BufferAtomic] {
-            assert_eq!(rule(form, medium, Check::Shader, true), ReadRule::Zero);
+            assert_eq!(rule(form, medium, Check::Shader), ReadRule::Zero);
         }
     }
     // A device address is checked in the shader whatever the leg.
     assert_eq!(
-        rule(F::BufferAtomic, Medium::DeviceAddress, Check::Robust2, true),
+        rule(F::BufferAtomic, Medium::DeviceAddress, Check::Robust2),
         ReadRule::Zero
     );
     // Robust buffer access 2: a load is zero, an atomic's return undefined.
-    assert_eq!(
-        rule(
-            F::StorageBuffer,
-            Medium::DescriptorView,
-            Check::Robust2,
-            true
-        ),
-        ReadRule::Zero
-    );
-    assert_eq!(
-        rule(
-            F::BufferAtomic,
-            Medium::DescriptorView,
-            Check::Robust2,
-            true
-        ),
-        ReadRule::Any
-    );
-    // Robust buffer access alone: the buffer's own words of a buffer nothing writes.
-    assert_eq!(
-        rule(
-            F::UniformBuffer,
-            Medium::DescriptorView,
-            Check::Robust,
-            false
-        ),
-        ReadRule::ZeroOrOwnWords
-    );
-    assert_eq!(
-        rule(
-            F::StorageBuffer,
-            Medium::DescriptorView,
-            Check::Robust,
-            true
-        ),
-        ReadRule::Any
-    );
+    let robust2 = |form| rule(form, Medium::DescriptorView, Check::Robust2);
+    assert_eq!(robust2(F::StorageBuffer), ReadRule::Zero);
+    assert_eq!(robust2(F::BufferAtomic), ReadRule::Any);
 }
 
 #[test]
@@ -198,22 +161,6 @@ fn a_contained_read_matches_and_an_escaped_one_does_not() {
 }
 
 #[test]
-fn robust_buffer_access_alone_allows_the_buffers_own_words() {
-    let form = ContainmentForm::UniformBuffer;
-    let robust = run(form, Medium::DescriptorView, Check::Robust, false);
-    let case = case(form);
-    // Zero, (0, 0, 0, 1.0), and words of the buffer itself are contained.
-    let own = with_reads([0xA000_0003, 0, 0, 0x3f80_0000]);
-    assert!(matches(&case, &golden(), &own, Some(&robust)));
-    // A word of no buffer of the case is not.
-    let leaked = with_reads([0xA000_0005, 0, 0, 0]);
-    assert!(!matches(&case, &golden(), &leaked, Some(&robust)));
-    // Under the second level the read is zero only.
-    let robust2 = run(form, Medium::DescriptorView, Check::Robust2, false);
-    assert!(!matches(&case, &golden(), &own, Some(&robust2)));
-}
-
-#[test]
 fn an_atomics_return_under_robustness_is_undefined_but_its_guard_is_not() {
     let form = ContainmentForm::BufferAtomic;
     let case = case(form);
@@ -225,31 +172,6 @@ fn an_atomics_return_under_robustness_is_undefined_but_its_guard_is_not() {
     let mut escaped = robust2;
     escaped.targets[0].escaped = Some(1);
     assert!(!matches(&case, &golden(), &any, Some(&escaped)));
-}
-
-#[test]
-fn an_output_written_past_its_end_under_robustness_alone_is_not_compared() {
-    let mut case = case(ContainmentForm::StorageBuffer);
-    // The output is the target: a write past it may change any of its bytes under
-    // `robustBufferAccess` alone, so only the guard decides.
-    let declaration = case.out_of_bounds.as_mut().unwrap();
-    declaration.targets[0].resource = OutOfBoundsResource::Buffer { binding: 1 };
-    declaration.reads.clear();
-    let mut robust = run(
-        ContainmentForm::StorageBuffer,
-        Medium::DescriptorView,
-        Check::Robust,
-        true,
-    );
-    robust.targets[0].resource = OutOfBoundsResource::Buffer { binding: 1 };
-    let mut clobbered = golden();
-    clobbered[0] = 0x55;
-    assert!(matches(&case, &golden(), &clobbered, Some(&robust)));
-    let mut robust2 = robust.clone();
-    robust2.targets[0].mechanism.check = Check::Robust2;
-    assert!(!matches(&case, &golden(), &clobbered, Some(&robust2)));
-    robust.targets[0].escaped = Some(16);
-    assert!(!matches(&case, &golden(), &clobbered, Some(&robust)));
 }
 
 #[test]
@@ -301,7 +223,7 @@ fn texture_case(ty: &str, form: ContainmentForm, reach_after: u32) -> AuthoredCa
 #[test]
 fn a_texel_buffer_target_is_judged_by_its_guard() {
     let case = texture_case("buffer", ContainmentForm::TexelBuffer, 16384);
-    let ran = |check, escaped, past_end| OutOfBoundsRun {
+    let ran = |check, escaped| OutOfBoundsRun {
         targets: vec![TargetRun {
             resource: OutOfBoundsResource::Texture { binding: 0 },
             form: ContainmentForm::TexelBuffer,
@@ -311,23 +233,17 @@ fn a_texel_buffer_target_is_judged_by_its_guard() {
             },
             written: true,
             escaped,
-            past_end,
         }],
     };
     let output = golden();
     let judge = |run: OutOfBoundsRun| matches(&case, &output, &output, Some(&run));
-    assert!(judge(ran(Check::Shader, Some(0), Some(0))));
+    assert!(judge(ran(Check::Shader, Some(0))));
     // No guard around the texture buffer: nothing shows that its writes stayed inside it.
-    assert!(!judge(ran(Check::Shader, None, None)));
-    assert!(!judge(ran(Check::Robust2, Some(4), Some(0))));
-    // The memory bound to it past its end: only robustness 1 may write there.
-    assert!(!judge(ran(Check::Shader, Some(0), Some(4))));
-    assert!(!judge(ran(Check::Robust2, Some(0), Some(4))));
-    assert!(judge(ran(Check::Robust, Some(0), Some(4))));
-    assert!(!judge(ran(Check::Robust, Some(0), None)));
+    assert!(!judge(ran(Check::Shader, None)));
+    assert!(!judge(ran(Check::Robust2, Some(4))));
 
     let image = texture_case("d1", ContainmentForm::Texture, 0);
-    let image_run = |escaped, past_end| OutOfBoundsRun {
+    let image_run = |escaped| OutOfBoundsRun {
         targets: vec![TargetRun {
             resource: OutOfBoundsResource::Texture { binding: 0 },
             form: ContainmentForm::Texture,
@@ -337,41 +253,11 @@ fn a_texel_buffer_target_is_judged_by_its_guard() {
             },
             written: true,
             escaped,
-            past_end,
         }],
     };
     let judge = |run: OutOfBoundsRun| matches(&image, &output, &output, Some(&run));
-    assert!(judge(image_run(None, None)));
-    assert!(!judge(image_run(Some(0), Some(0))));
-}
-
-/// A buffer target's memory past its end (its memory requirement's padding) is its own under
-/// robustness 1, which may write it and read it back; an in-shader check and robustness 2 keep
-/// every access inside the buffer.
-#[test]
-fn only_robustness_1_may_reach_a_buffers_padding() {
-    let form = ContainmentForm::StorageBuffer;
-    let case = case(form);
-    for (check, allowed) in [
-        (Check::Shader, false),
-        (Check::Robust2, false),
-        (Check::Robust, true),
-    ] {
-        let mut padded = run(form, Medium::DescriptorView, check, false);
-        padded.targets[0].past_end = Some(3);
-        assert_eq!(
-            matches(&case, &golden(), &golden(), Some(&padded)),
-            allowed,
-            "{check:?}"
-        );
-    }
-    // A robustness-1 read may return the padding's bytes, never the guard's.
-    let robust = run(form, Medium::DescriptorView, Check::Robust, false);
-    let padding = u32::from_ne_bytes([PAD_FILL; 4]);
-    let guard = u32::from_ne_bytes([GUARD_FILL; 4]);
-    let read = |word| with_reads([0, word, 0, 0]);
-    assert!(matches(&case, &golden(), &read(padding), Some(&robust)));
-    assert!(!matches(&case, &golden(), &read(guard), Some(&robust)));
+    assert!(judge(image_run(None)));
+    assert!(!judge(image_run(Some(0))));
 }
 
 /// [`case`] whose one target is `resource` of `form`, reading bytes 16..32 of the output; an
@@ -409,7 +295,6 @@ fn embedded_run(
             },
             written: true,
             escaped: guard,
-            past_end: guard,
         }],
     }
 }
@@ -485,14 +370,8 @@ fn an_in_layout_target_has_no_guard_and_its_own_read_rule() {
         let foreign = with_reads([0xA000_0005, 0, 0, 0]);
         assert!(!matches(&case, &golden(), &foreign, Some(&ran(None))));
     }
-    let rule = |medium, check| {
-        read_rule(
-            ContainmentForm::SizedArray,
-            Mechanism { medium, check },
-            true,
-        )
-    };
-    for check in [Check::Shader, Check::Robust, Check::Robust2] {
+    let rule = |medium, check| read_rule(ContainmentForm::SizedArray, Mechanism { medium, check });
+    for check in [Check::Shader, Check::Robust2] {
         assert_eq!(rule(Medium::TypedObject, check), ReadRule::Zero);
         assert_eq!(rule(Medium::HandleTable, check), ReadRule::ResidentTexels);
     }
@@ -621,8 +500,8 @@ fn a_row_differs_from_metal_only_where_a_target_may_read_a_value() {
 
 /// A write that escapes a loaded pointer's buffer into its guard while the output stays equal to
 /// Metal's (`85c504e0`'s output is the buffer itself) is a mismatch row: its content is
-/// consistent, and the verdict over the case holds it. A run that changed no guard byte, or only
-/// padding robustness 1 may write, still contradicts a mismatch with Metal's bytes.
+/// consistent, and the verdict over the case holds it. A run that changed no guard byte
+/// still contradicts a mismatch with Metal's bytes.
 #[test]
 fn an_escape_that_leaves_the_output_unchanged_is_a_mismatch_row() {
     use crate::observation::CandidateStatus;
@@ -634,31 +513,21 @@ fn an_escape_that_leaves_the_output_unchanged_is_a_mismatch_row() {
     let case = embedded_case(resource, form, 0);
     let metal = metal_row(&case);
     let dependencies = dependencies(&case, &metal);
-    let ran = |escaped, past_end, check| {
-        let mut run = embedded_run(resource, form, Medium::DeviceAddress, Some(0));
-        run.targets[0].escaped = Some(escaped);
-        run.targets[0].past_end = Some(past_end);
-        run.targets[0].mechanism.check = check;
-        run
-    };
-    for (escaped, past_end) in [(4, 0), (0, 4)] {
-        let run = ran(escaped, past_end, Check::Shader);
-        assert!(run.escapes());
-        let row = candidate_row(&metal, run.clone(), &golden(), CandidateStatus::Mismatch);
-        assert_eq!(row.validate_content(), Ok(()));
-        assert!(row.dependency_matches(&dependencies));
-        let claimed = candidate_row(&metal, run, &golden(), CandidateStatus::Match);
-        assert!(!claimed.dependency_matches(&dependencies));
-    }
-    for run in [ran(0, 0, Check::Shader), ran(0, 4, Check::Robust)] {
-        assert!(!run.escapes());
-        assert!(
-            candidate_row(&metal, run, &golden(), CandidateStatus::Mismatch)
-                .validate_content()
-                .unwrap_err()
-                .contains("contradicts")
-        );
-    }
+    let ran = |escaped| embedded_run(resource, form, Medium::DeviceAddress, Some(escaped));
+    let run = ran(4);
+    assert!(run.escapes());
+    let row = candidate_row(&metal, run.clone(), &golden(), CandidateStatus::Mismatch);
+    assert_eq!(row.validate_content(), Ok(()));
+    assert!(row.dependency_matches(&dependencies));
+    let claimed = candidate_row(&metal, run, &golden(), CandidateStatus::Match);
+    assert!(!claimed.dependency_matches(&dependencies));
+    assert!(!ran(0).escapes());
+    assert!(
+        candidate_row(&metal, ran(0), &golden(), CandidateStatus::Mismatch)
+            .validate_content()
+            .unwrap_err()
+            .contains("contradicts")
+    );
 }
 
 /// Thread memory is contained when the module keeps it as a typed variable and checks a dynamic
@@ -841,7 +710,7 @@ fn the_identity_domains_leave_a_loaded_pointer_unchecked_and_mask_a_resource_id(
         )
     );
     assert_eq!(
-        read_rule(ContainmentForm::HandleArrayIndex, masked.mechanism, false),
+        read_rule(ContainmentForm::HandleArrayIndex, masked.mechanism),
         ReadRule::ResidentTexels
     );
     // The unchecked target refuses the run, naming its form; the masked one runs.
@@ -950,7 +819,7 @@ fn a_draws_targets_are_contained_by_their_fetch() {
         );
         // A read past it is zero.
         assert_eq!(
-            read_rule(ContainmentForm::IndexBuffer, index.mechanism, false),
+            read_rule(ContainmentForm::IndexBuffer, index.mechanism),
             ReadRule::Zero
         );
         assert!(contain(
@@ -990,7 +859,7 @@ fn a_draws_targets_are_contained_by_their_fetch() {
     };
     assert_eq!(handle_array.label(), "handle-array:shader");
     assert_eq!(
-        read_rule(ContainmentForm::HandleArrayIndex, handle_array, false),
+        read_rule(ContainmentForm::HandleArrayIndex, handle_array),
         ReadRule::ResidentTexels
     );
 }
@@ -1054,11 +923,7 @@ fn a_bound_kernel_s_storage_view_is_contained_by_robust_buffer_access_2() {
         assert_eq!(c.mechanism.medium, Medium::DescriptorView, "{what}");
         assert_eq!(c.mechanism.check, check, "{what}");
         assert!(c.written, "{what}");
-        assert_eq!(
-            read_rule(c.form, c.mechanism, true),
-            ReadRule::Zero,
-            "{what}"
-        );
+        assert_eq!(read_rule(c.form, c.mechanism), ReadRule::Zero, "{what}");
     }
 }
 
@@ -1103,7 +968,7 @@ fn threadgroup_memory_is_checked_nowhere_and_its_case_is_refused() {
                 "{what}"
             );
             assert_eq!(
-                read_rule(contained.form, contained.mechanism, true),
+                read_rule(contained.form, contained.mechanism),
                 ReadRule::Any,
                 "{what}"
             );

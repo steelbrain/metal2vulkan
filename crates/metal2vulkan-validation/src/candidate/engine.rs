@@ -968,8 +968,7 @@ pub fn is_engine_slot(environment_id: &str) -> bool {
 
 /// How a compiled module contains each of `targets` (`out_of_bounds::containment`: its slot's
 /// form and `profile`'s encodings), or `None` for a case without targets: the run's
-/// out-of-bounds facts, before what its guards count (`TargetRun::escaped`,
-/// `TargetRun::past_end`). A target whose accesses the module checks nowhere
+/// out-of-bounds facts, before what its guards count (`TargetRun::escaped`). A target whose accesses the module checks nowhere
 /// (`out_of_bounds::Check::Unchecked`) refuses the run, so it is decided before anything is
 /// submitted, before the executor's context executes.
 pub(crate) fn out_of_bounds_run(
@@ -991,7 +990,6 @@ pub(crate) fn out_of_bounds_run(
                 mechanism: contained.mechanism,
                 written: contained.written,
                 escaped: None,
-                past_end: None,
             })
         })
         .collect::<Result<Vec<_>, ExecutorError>>()?;

@@ -8,16 +8,6 @@ use crate::case::out_of_bounds::{OutOfBoundsResource, OutOfBoundsTarget};
 use crate::executor_contract::out_of_bounds::{self, OutOfBoundsRun};
 use std::collections::BTreeMap;
 
-/// What a run changed around a guarded target.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GuardCount {
-    /// Guard bytes that no longer hold `GUARD_FILL`.
-    pub escaped: u64,
-    /// Bytes past the target's end that the memory bound to it holds (filled with `PAD_FILL`)
-    /// and that no longer hold it.
-    pub past_end: u64,
-}
-
 /// A guard's reach on each side of a guarded target, in bytes: the target's declared reach
 /// (`case::out_of_bounds::OutOfBoundsTarget`), at least [`MIN_GUARD`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,24 +76,20 @@ pub fn embedded_guard_reach(
     )
 }
 
-/// `run` with the guard and padding bytes the run changed around each target it guarded (a
+/// `run` with the guard bytes the run changed around each target it guarded (a
 /// buffer, an argument buffer's included, an attribute buffer, an index buffer, or a texture
 /// buffer), as it counted them by target, each target in an allocation of its own.
 pub fn with_escaped(
     run: OutOfBoundsRun,
-    escaped: &BTreeMap<OutOfBoundsResource, GuardCount>,
+    escaped: &BTreeMap<OutOfBoundsResource, u64>,
 ) -> OutOfBoundsRun {
     OutOfBoundsRun {
         targets: run
             .targets
             .into_iter()
-            .map(|target| {
-                let count = escaped.get(&target.resource);
-                out_of_bounds::TargetRun {
-                    escaped: count.map(|count| count.escaped),
-                    past_end: count.map(|count| count.past_end),
-                    ..target
-                }
+            .map(|target| out_of_bounds::TargetRun {
+                escaped: escaped.get(&target.resource).copied(),
+                ..target
             })
             .collect(),
     }

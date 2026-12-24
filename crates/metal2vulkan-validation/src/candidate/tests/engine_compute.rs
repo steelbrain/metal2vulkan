@@ -385,7 +385,7 @@ fn a_device_buffer_accessed_past_its_end_is_contained_through_the_runtime() {
             ),
             "{ran:?}"
         );
-        assert_eq!((ran.escaped, ran.past_end), (Some(0), Some(0)), "{ran:?}");
+        assert_eq!(ran.escaped, Some(0), "{ran:?}");
     }
 }
 
@@ -694,7 +694,7 @@ fn a_texture_buffer_accessed_past_its_end_is_contained_through_the_runtime() {
             (ContainmentForm::TexelBuffer, Medium::TexelBuffer),
             "{ran:?}"
         );
-        assert_eq!((ran.escaped, ran.past_end), (Some(0), Some(0)), "{ran:?}");
+        assert_eq!(ran.escaped, Some(0), "{ran:?}");
     }
 }
 

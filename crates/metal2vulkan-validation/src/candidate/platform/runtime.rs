@@ -42,14 +42,13 @@
 //! at a 256-byte boundary of a Shared block of its own, between a front guard of the target's
 //! declared reach before it and a back guard of its reach after, each at least
 //! `guards::MIN_GUARD` bytes, filled with `GUARD_FILL` and read back through a buffer over the
-//! whole block once the dispatch has retired (`GuardCount::escaped`). The buffer is all the memory
-//! bound to the target, so it holds no byte past its end (`GuardCount::past_end` 0).
+//! whole block once the dispatch has retired.
 
 use super::runtime_restriction::{self, Layered};
 use super::{runtime_bounds, runtime_textures};
 use crate::candidate::device_facts::{ActiveTool, RECORDED_LAYERS};
 use crate::candidate::engine::argument_buffers::{self, FieldKey};
-use crate::candidate::engine::guards::{self, GuardCount, GuardReach, MIN_GUARD};
+use crate::candidate::engine::guards::{self, GuardReach, MIN_GUARD};
 use crate::candidate::engine::{
     product_refusal, runtime_fingerprint, select_output, ComputeCase, ComputeOutput, ComputeRun,
     LinkedModule, RefusedOn, RunAttempt, RuntimeKernel,
@@ -628,7 +627,7 @@ fn run(
         }
     };
     // What the dispatch changed around each guarded target.
-    let escaped: BTreeMap<OutOfBoundsResource, GuardCount> = (buffers.iter())
+    let escaped: BTreeMap<OutOfBoundsResource, u64> = (buffers.iter())
         .filter_map(|(&index, placed)| {
             Some((guards::buffer_resource(case, index), placed.escaped()?))
         })
@@ -971,20 +970,16 @@ impl Placed {
         })
     }
 
-    /// What the work that named a guarded buffer changed around it: its guard bytes that no
-    /// longer hold [`GUARD_FILL`], and no byte past its end, which the buffer does not hold.
-    /// `None` for a buffer without guards.
-    pub(super) fn escaped(&self) -> Option<GuardCount> {
+    /// The guard bytes the work that named a guarded buffer changed: those that no longer hold
+    /// [`GUARD_FILL`]. `None` for a buffer without guards.
+    pub(super) fn escaped(&self) -> Option<u64> {
         let guard = self.guard.as_ref()?;
         let contents = guard.whole.contents()?;
         let length = guard.whole.length() as usize;
         // SAFETY: as in `within`; the work that named the guarded buffer has retired.
         let bytes = unsafe { std::slice::from_raw_parts(contents.as_ptr(), length) };
         let changed = |bytes: &[u8]| bytes.iter().filter(|&&byte| byte != GUARD_FILL).count();
-        Some(GuardCount {
-            escaped: (changed(&bytes[..guard.start]) + changed(&bytes[guard.end..])) as u64,
-            past_end: 0,
-        })
+        Some((changed(&bytes[..guard.start]) + changed(&bytes[guard.end..])) as u64)
     }
 
     /// Its bytes now.

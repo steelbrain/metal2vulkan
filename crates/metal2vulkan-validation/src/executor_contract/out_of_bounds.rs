@@ -30,18 +30,14 @@
 //!   the shader.
 //! - **The read rule** ([`read_rule`]) says what an out-of-bounds read of the target may return:
 //!   zero under an in-shader check and under `robustBufferAccess2` (Vulkan's "Robust Buffer
-//!   Access 2": "reads ... outside of the checked range will return zero values"), anything for
-//!   an atomic's return under robust buffer access ("will return an undefined value"), and under
-//!   `robustBufferAccess` alone zero, `(0, 0, 0, x)`, or a value of the buffer's own memory. A
-//!   read through a handle past a handle array returns a texel of a texture the case binds, or
-//!   zero (the null handle or the null descriptor). An index read past an index buffer is index 0
-//!   or none, so the vertex ids only a read past it gives stay unshaded.
+//!   Access 2": "reads ... outside of the checked range will return zero values"), and anything
+//!   for an atomic's return there ("will return an undefined value"). A read through a handle past
+//!   a handle array returns a texel of a texture the case binds, or zero (the null handle or the
+//!   null descriptor). An index read past an index buffer is index 0, so the vertex ids only a read
+//!   past it gives stay unshaded.
 //! - **Nothing escapes**: every byte of the guard the candidate allocates around a buffer (an
-//!   argument buffer's included) or texture buffer target is unchanged ([`TargetRun::escaped`]),
-//!   and so is the memory bound to it past its end ([`TargetRun::past_end`]) except under
-//!   `robustBufferAccess` alone, where a write may change any byte of the target's own memory, so
-//!   the output bytes of a written buffer target are not compared there either. An attribute
-//!   buffer and an index buffer are guarded as a buffer is.
+//!   argument buffer's included) or texture buffer target is unchanged ([`TargetRun::escaped`]).
+//!   An attribute buffer and an index buffer are guarded as a buffer is.
 //!   An image's memory is opaque: its out-of-bounds writes are judged by its compared contents
 //!   alone. A thread-local array and a handle array have no guard: what their accesses past them
 //!   reach is the case's own layout, whose output bytes witness it.
@@ -50,7 +46,7 @@
 //!   buffer) has no read bytes: its whole output compares with Metal.
 
 use crate::case::out_of_bounds::{ContainmentForm, OutOfBoundsResource, OutOfBoundsTarget};
-use crate::case::{AuthoredCase, OutputSelection};
+use crate::case::AuthoredCase;
 use crate::coverage::ExecutedCensus;
 use crate::observation_contract::words::{Judgement, WordFacts};
 use base64::Engine as _;
@@ -107,15 +103,8 @@ pub enum Check {
     /// The shader clamps an image's reads, and the device's `robustImageAccess` without the
     /// second level discards its writes.
     ShaderReads,
-    /// The device's `robustBufferAccess` without the second level. No executor contains a target
-    /// so now; committed records of earlier runs state it.
-    Robust,
     /// The device's `robustBufferAccess2` (or `robustImageAccess2`).
     Robust2,
-    /// The binder bounded the command on the CPU: a direct indexed draw took only the indices
-    /// inside its index buffer (the clamp, before the padded copy). No executor contains a target
-    /// so now; committed records of earlier runs state it.
-    Binder,
     /// A direct indexed draw reads a copy of its indices padded with zeros to every position it
     /// reads, so no index fetch lies past the bound range, where Vulkan states no index: each
     /// position past where Metal's fetch stops reads index 0.
@@ -157,19 +146,13 @@ pub struct TargetRun {
     /// memory holds, for an image, whose memory is opaque, and for a handle array, whose accesses
     /// stay in its argument buffer or the case's bound texture slots.
     pub escaped: Option<u64>,
-    /// Bytes of the memory bound to a guarded target past its end that the run changed: its memory
-    /// requirement past its length in an allocation of its own, filled with [`PAD_FILL`]. Only
-    /// robustness 1 may write there ("within the memory range(s) bound to the buffer"); `None`
-    /// without a guard.
-    #[serde(default)]
-    pub past_end: Option<u64>,
 }
 
 impl TargetRun {
     /// What an out-of-bounds read of the target may return in this run: its mechanism's rule
     /// ([`read_rule`]).
     pub fn read_rule(&self) -> ReadRule {
-        read_rule(self.form, self.mechanism, self.written)
+        read_rule(self.form, self.mechanism)
     }
 }
 
@@ -183,23 +166,18 @@ pub struct OutOfBoundsRun {
 impl OutOfBoundsRun {
     /// Whether the run's output may differ from Metal's row and still match: a target whose
     /// out-of-bounds read may return a non-zero value ([`read_rule`]) where the row records zero
-    /// ([`metal_recorded`]), or, under robust buffer access alone, which a write past an output
-    /// target may change. Which bytes may differ, and to what, [`judge()`] decides over the case.
+    /// ([`metal_recorded`]). Which bytes may differ, and to what, [`judge()`] decides over the
+    /// case.
     pub fn tolerates_differences(&self) -> bool {
         self.targets
             .iter()
             .any(|target| target.read_rule() != ReadRule::Zero)
     }
 
-    /// Whether the run changed memory around a target that its containment does not allow: a
-    /// guard byte, or a padding byte under anything but robustness 1. Such a run is no match
+    /// Whether the run changed a guard byte around a target. Such a run is no match
     /// ([`judge()`]) even when its output equals Metal's.
     pub fn escapes(&self) -> bool {
-        self.targets.iter().any(|target| {
-            target.escaped.is_some_and(|bytes| bytes > 0)
-                || (target.past_end.is_some_and(|bytes| bytes > 0)
-                    && target.mechanism.check != Check::Robust)
-        })
+        (self.targets.iter()).any(|target| target.escaped.is_some_and(|bytes| bytes > 0))
     }
 }
 
@@ -208,10 +186,6 @@ impl OutOfBoundsRun {
 pub enum ReadRule {
     /// Zero bytes.
     Zero,
-    /// Each 32-bit word is zero, a component of Vulkan's `(0, 0, 0, x)`, or a word of the target's
-    /// initial bytes (`robustBufferAccess` without the second level, on a target the module
-    /// does not write).
-    ZeroOrOwnWords,
     /// Any value.
     Any,
     /// Each 32-bit word is zero (the null handle's texel) or a word of the initial bytes of a
@@ -219,10 +193,9 @@ pub enum ReadRule {
     ResidentTexels,
 }
 
-/// What an out-of-bounds read of a target of `form` contained by `mechanism` may return, where
-/// the module writes the target if `written`: the rule a run's reads are judged by
-/// ([`TargetRun::read_rule`]).
-pub fn read_rule(form: ContainmentForm, mechanism: Mechanism, written: bool) -> ReadRule {
+/// What an out-of-bounds read of a target of `form` contained by `mechanism` may return: the rule
+/// a run's reads are judged by ([`TargetRun::read_rule`]).
+pub fn read_rule(form: ContainmentForm, mechanism: Mechanism) -> ReadRule {
     match (mechanism.medium, mechanism.check) {
         // An unchecked access reads whatever the device holds there; the candidate never runs one.
         (_, Check::Unchecked) => ReadRule::Any,
@@ -235,10 +208,10 @@ pub fn read_rule(form: ContainmentForm, mechanism: Mechanism, written: bool) -> 
             ReadRule::ResidentTexels
         }
         // An index read past the buffer is index 0 from the padded copy (and was under robust
-        // buffer access 2, and the binder drew none); the case's in-range indices include index 0
-        // (its checker rule), so none reaches a byte the in-range indices do not, and the declared
-        // read bytes, which only a vertex id outside the buffer's indices reaches, stay zero.
-        (Medium::IndexBuffer, _) | (_, Check::Binder | Check::Padded) => ReadRule::Zero,
+        // buffer access 2); the case's in-range indices include index 0 (its checker rule), so none
+        // reaches a byte the in-range indices do not, and the declared read bytes, which only a
+        // vertex id outside the buffer's indices reaches, stay zero.
+        (Medium::IndexBuffer, _) | (_, Check::Padded) => ReadRule::Zero,
         // An in-shader check yields zero for a load and for a skipped atomic; a device address and
         // a typed object take it in every leg.
         (Medium::DeviceAddress | Medium::TypedObject, _)
@@ -246,17 +219,8 @@ pub fn read_rule(form: ContainmentForm, mechanism: Mechanism, written: bool) -> 
         // Robust buffer access 2: a load returns zero, an atomic an undefined value.
         (_, Check::Robust2) if form == ContainmentForm::BufferAtomic => ReadRule::Any,
         (_, Check::Robust2) => ReadRule::Zero,
-        // Robust buffer access: a value of the buffer's memory, zero, or (0, 0, 0, x); a write may
-        // have changed the memory, and an atomic returns an undefined value.
-        (_, Check::Robust) if written || form == ContainmentForm::BufferAtomic => ReadRule::Any,
-        (_, Check::Robust) => ReadRule::ZeroOrOwnWords,
     }
 }
-
-/// The `x` of Vulkan's `(0, 0, 0, x)` for a 4-component out-of-bounds read under robust buffer
-/// access: 0, 1, or the largest positive integer for integer components (signed or unsigned), and
-/// 0.0 or 1.0 for float components.
-const VECTOR_FILLS: [u32; 5] = [0, 1, 0x7fff_ffff, 0xffff_ffff, 0x3f80_0000];
 
 /// How a compiled module contains one out-of-bounds target ([`containment`]): the form the
 /// module exercises on it, its mechanism, and whether the module writes it.
@@ -657,18 +621,6 @@ pub fn judge(
         }
     }
     let mut compared = candidate.to_vec();
-    // Under robust buffer access alone a write past a target may change any byte of its memory:
-    // an output that is such a target is not compared.
-    if let OutputSelection::Buffer { binding, .. } = case.output {
-        let loose = run.targets.iter().any(|target| {
-            target.resource == (OutOfBoundsResource::Buffer { binding })
-                && target.mechanism.check == Check::Robust
-                && target.written
-        });
-        if loose {
-            compared.copy_from_slice(golden);
-        }
-    }
     for read in &declaration.reads {
         let (Ok(start), Ok(end)) = (
             usize::try_from(read.offset),
@@ -676,9 +628,8 @@ pub fn judge(
         ) else {
             return Judgement::refused();
         };
-        let (Some(target), Some(declared), Some(bytes)) = (
+        let (Some(target), Some(bytes)) = (
             run.targets.get(read.target as usize),
-            declaration.targets.get(read.target as usize),
             candidate.get(start..end),
         ) else {
             return Judgement::refused();
@@ -693,15 +644,6 @@ pub fn judge(
                     word == 0 || texels.contains(&word)
                 }) && bytes.len() % 4 == 0
             }
-            ReadRule::ZeroOrOwnWords => {
-                // The memory bound to the target past its end holds the padding fill.
-                let own = own_words(case, declared.resource);
-                let padding = u32::from_ne_bytes([PAD_FILL; 4]);
-                bytes.as_chunks::<4>().0.iter().all(|word| {
-                    let word = u32::from_le_bytes(*word);
-                    VECTOR_FILLS.contains(&word) || own.contains(&word) || word == padding
-                })
-            }
         };
         if !allowed {
             return Judgement::refused();
@@ -712,19 +654,10 @@ pub fn judge(
 }
 
 /// Whether the run's guard around `ran` shows nothing escaped: a guarded target ([`guarded`]) is
-/// host-visible memory the candidate guards, so its run must have counted no changed guard byte,
-/// and no changed byte of the memory bound to it past its end unless robustness 1 contains it
-/// (which may write anywhere in that memory). The threadgroup arena, thread memory, an image, and
-/// a handle array have no guard.
+/// host-visible memory the candidate guards, so its run must have counted no changed guard byte.
+/// The threadgroup arena, thread memory, an image, and a handle array have no guard.
 fn contained_in_guard(declared: &OutOfBoundsTarget, ran: &TargetRun) -> bool {
-    let guarded = guarded(declared);
-    if !guarded {
-        return ran.escaped.is_none() && ran.past_end.is_none();
-    }
-    ran.escaped == Some(0)
-        && ran
-            .past_end
-            .is_some_and(|bytes| bytes == 0 || ran.mechanism.check == Check::Robust)
+    ran.escaped == guarded(declared).then_some(0)
 }
 
 /// Whether the candidate allocates `target` inside a guard: a buffer, a buffer an argument
@@ -738,40 +671,6 @@ pub fn guarded(target: &OutOfBoundsTarget) -> bool {
             | OutOfBoundsResource::AttributeBuffer { .. }
             | OutOfBoundsResource::IndexBuffer
     ) || target.form == ContainmentForm::TexelBuffer
-}
-
-/// The 32-bit words of `resource`'s initial bytes in `case`, at every 4-byte-aligned offset: a
-/// buffer's, or an attribute buffer's (a vertex input, a tessellation input, or a kernel stage
-/// input), the resources a read under robust buffer access alone may return a word of.
-fn own_words(case: &AuthoredCase, resource: OutOfBoundsResource) -> BTreeSet<u32> {
-    match resource {
-        OutOfBoundsResource::Buffer { binding } => words(
-            case.buffers
-                .iter()
-                .find(|buffer| buffer.binding == binding)
-                .and_then(|buffer| {
-                    buffer
-                        .bytes_b64
-                        .as_deref()
-                        .or(buffer.initial_bytes_b64.as_deref())
-                }),
-        ),
-        OutOfBoundsResource::AttributeBuffer { location } => {
-            let tessellation = case
-                .tessellation
-                .iter()
-                .flat_map(|draw| draw.control_points.iter().chain(&draw.patch_inputs));
-            words(
-                case.vertex_inputs
-                    .iter()
-                    .chain(tessellation)
-                    .chain(&case.kernel_stage_inputs)
-                    .find(|input| input.location == location)
-                    .map(|input| input.bytes_b64.as_str()),
-            )
-        }
-        _ => BTreeSet::new(),
-    }
 }
 
 /// The 32-bit words of the initial bytes of every texture `case` binds, at a slot or in an
@@ -828,11 +727,6 @@ fn words(encoded: Option<&str>) -> BTreeSet<u32> {
 /// The byte the Metal oracle fills a target's shadow with, and the candidate its guard with: a
 /// value a contained read never returns (it is not zero) and no case's derivation needs.
 pub const GUARD_FILL: u8 = 0xE7;
-
-/// The byte the candidate fills the memory bound to a guarded target past its end with (its
-/// memory requirement past its length): the target's own memory, which a read under robustness 1
-/// may return, distinct from [`GUARD_FILL`] so such a read is told apart from one that escaped.
-pub const PAD_FILL: u8 = 0x5A;
 
 /// The output of a Metal run of `case` as the oracle records it: the bytes of every declared
 /// out-of-bounds read zeroed, since Metal leaves them undefined (they read the shadow, whose
