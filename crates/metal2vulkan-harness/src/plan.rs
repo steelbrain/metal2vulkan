@@ -1,15 +1,10 @@
-//! A workload as data: what a [`Session`](crate::run::Session) makes, the calls of one run, what
-//! the first run must leave in the buffers, and which buffers runtimes compare.
+//! A workload as data: what the [`Harness`](crate::run::Harness) makes, the calls of one run, and
+//! what the first run must leave in the buffers and textures.
 
 use crate::{Result, Size, Storage};
-use metal2vulkan::bind::SamplerDescriptor;
 use metal2vulkan::library::{FunctionConstantValue, FunctionConstantValues};
-use metal2vulkan::metal::{
-    DataType, PixelFormat, SamplerAddressMode, SamplerMinMagFilter, TextureType, TextureUsage,
-};
-use metal2vulkan::pipeline::{FunctionDescriptor, LinkedFunction, LinkedFunctions};
+use metal2vulkan::metal::{DataType, PixelFormat, TextureType, TextureUsage};
 use std::ops::Range;
-use std::path::PathBuf;
 
 /// One workload.
 #[derive(Clone, Debug)]
@@ -18,7 +13,7 @@ pub struct Plan {
     pub name: String,
     /// The library its kernels are in.
     pub library: Source,
-    /// The buffers it makes, in order; dispatches, expectations and outputs name them by index.
+    /// The buffers it makes, in order; dispatches and expectations name them by index.
     pub buffers: Vec<BufferPlan>,
     /// The textures it makes, in order; dispatches and expectations name them by index.
     pub textures: Vec<TexturePlan>,
@@ -53,18 +48,15 @@ pub struct Plan {
     /// [`run::matrix_time`]: crate::run::matrix_time
     pub frames: bool,
     /// Where set, the device decides the plan's size: this plan is the workload at its base size,
-    /// which the harness times first on the first runtime that runs it, then runs on every
-    /// runtime at the size [`Scaled`] chooses from that time ([`run::run_each`]).
+    /// which the harness times first, then runs at the size [`Scaled`] chooses from that time
+    /// ([`run::run_sized`]).
     ///
-    /// [`run::run_each`]: crate::run::run_each
+    /// [`run::run_sized`]: crate::run::run_sized
     pub scaled: Option<Scaled>,
     /// What the first run must leave in its buffers: a CPU reference.
     pub expect: Vec<Expect>,
     /// What the first run must leave in its textures: a CPU reference.
     pub expect_textures: Vec<TextureExpect>,
-    /// The buffers whose contents after the first run each runtime's must match the first
-    /// runtime's, for a workload with no CPU reference.
-    pub outputs: Vec<Output>,
 }
 
 /// A workload whose size follows the device: `build(size)` is the workload at `size` (a count of
@@ -99,15 +91,13 @@ impl Scaled {
 }
 
 /// Where a plan's kernels are.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     /// The authored workloads' library (`crate::authored`).
     Authored,
     /// The render library (`crate::authored::render_library_air`): `colored_vertex` and
     /// `colored_fragment`.
     Render,
-    /// A metallib file.
-    Metallib(PathBuf),
 }
 
 /// One buffer of a plan.
@@ -144,26 +134,11 @@ impl BufferPlan {
     }
 }
 
-/// `function` with `private` linked as its private functions
-/// (`linkedFunctions.privateFunctions`), each with its constants and specialized as it was made.
-pub(crate) fn with_private(
-    function: FunctionDescriptor,
-    private: &[FunctionDescriptor],
-) -> FunctionDescriptor {
-    let linked = private.iter().fold(LinkedFunctions::new(), |linked, made| {
-        let mut function = LinkedFunction::new(made.function.clone());
-        function.constants = made.constants.clone();
-        function.specialized = made.specialized;
-        linked.with_private_function(function)
-    });
-    function.with_linked(linked)
-}
-
 /// One texture of a plan: its `MTLTextureDescriptor` (one level, the default swizzle and CPU
 /// cache mode), what makes it, and what it starts with.
 #[derive(Clone, Debug)]
 pub struct TexturePlan {
-    /// `textureType`: 2D, or a 2D array.
+    /// `textureType`: 2D, 2D multisample, or a texture buffer.
     pub texture_type: TextureType,
     /// `pixelFormat`: one of those whose element size the harness knows ([`element_bytes`]).
     pub pixel_format: PixelFormat,
@@ -171,8 +146,6 @@ pub struct TexturePlan {
     pub width: u32,
     /// Its height in texels.
     pub height: u32,
-    /// `arrayLength`: 1 for a 2D texture.
-    pub array_length: u32,
     /// `sampleCount`: 1, or more for a `Type2DMultisample` texture, which only a draw renders
     /// into and only its pass's resolve reads ([`Grid::Draw`]).
     pub sample_count: u32,
@@ -184,13 +157,9 @@ pub struct TexturePlan {
     pub source: TextureSource,
     /// The texels it starts with, row by row, four `float`s each, written in by the harness's own
     /// kernel (`texels_in`) from a `Shared` buffer: a texture of the authored shape alone
-    /// ([`TexturePlan::rgba16_float`]).
+    /// ([`TexturePlan::rgba16_float`]). `None`: it is as made, and Metal leaves a new texture's
+    /// contents undefined.
     pub texels: Option<Vec<f32>>,
-    /// The bytes it starts with, slice by slice, rows tightly packed, written by
-    /// `replaceRegion:mipmapLevel:slice:withBytes:bytesPerRow:bytesPerImage:`: a `Shared` or
-    /// `Managed` texture's alone, as the CPU writes no `Private` one. With neither `texels` nor
-    /// `bytes`, it is as made: Metal leaves a new texture's contents undefined.
-    pub bytes: Option<Vec<u8>>,
 }
 
 impl TexturePlan {
@@ -203,13 +172,11 @@ impl TexturePlan {
             pixel_format: PixelFormat::RGBA16Float,
             width,
             height,
-            array_length: 1,
             sample_count: 1,
             usage: TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE,
             storage: Storage::Private,
             source: TextureSource::Plain,
             texels,
-            bytes: None,
         }
     }
 
@@ -219,75 +186,46 @@ impl TexturePlan {
         element_bytes(self.pixel_format).map(|element| u64::from(element) * u64::from(self.width))
     }
 
-    /// The bytes of all its texels, slice by slice, rows tightly packed: `bytes`' length.
-    pub fn byte_length(&self) -> Option<u64> {
-        self.row_bytes()
-            .map(|row| row * u64::from(self.height) * u64::from(self.array_length))
-    }
-
     /// What is wrong with it, if anything; `texels_move` where the harness's texel kernels move
     /// its texels in or out (its `texels`, or an expectation of the plan's).
     pub fn problem(&self, texels_move: bool) -> Option<String> {
-        let (width, height, slices) = (self.width, self.height, self.array_length);
-        if width == 0 || height == 0 || slices == 0 {
-            return Some(format!("its size {width}x{height}x{slices} is empty"));
+        let (width, height) = (self.width, self.height);
+        if width == 0 || height == 0 {
+            return Some(format!("its size {width}x{height} is empty"));
         }
         let over_buffer = matches!(self.source, TextureSource::Buffer { .. });
         if over_buffer || self.texture_type == TextureType::TextureBuffer {
-            let moved = texels_move || self.texels.is_some() || self.bytes.is_some();
-            let one_row = (height, slices, self.sample_count) == (1, 1, 1);
+            let moved = texels_move || self.texels.is_some();
+            let one_row = (height, self.sample_count) == (1, 1);
             if !(over_buffer && self.texture_type == TextureType::TextureBuffer && one_row)
                 || moved
                 || self.row_bytes().is_none()
             {
                 return Some(
                     "a texture buffer is a view of a plan buffer's bytes of a format whose \
-                     element size the harness knows, one row of one slice and sample, whose \
-                     texels the buffer's contents hold"
+                     element size the harness knows, one row of one sample, whose texels the \
+                     buffer's contents hold"
                         .to_owned(),
                 );
             }
             return None;
         }
-        match (self.texture_type, slices, self.sample_count) {
-            (TextureType::Type2D, 1, 1) | (TextureType::Type2DArray, _, 1) => {}
-            (TextureType::Type2DMultisample, 1, 2..) => {
-                if texels_move || self.texels.is_some() || self.bytes.is_some() {
+        match (self.texture_type, self.sample_count) {
+            (TextureType::Type2D, 1) => {}
+            (TextureType::Type2DMultisample, 2..) => {
+                if texels_move || self.texels.is_some() {
                     return Some(
-                        "a multisample texture's texels are a draw's alone: no kernel or CPU \
-                         write moves them"
+                        "a multisample texture's texels are a draw's alone: no kernel moves them"
                             .to_owned(),
                     );
                 }
                 return None;
             }
-            (kind, _, samples) => {
+            (kind, samples) => {
                 return Some(format!(
-                    "a {kind:?} texture of {slices} slices and {samples} samples: the harness \
-                     makes 2D textures and 2D arrays of one sample, and 2D multisample textures \
-                     of more"
+                    "a {kind:?} texture of {samples} samples: the harness makes 2D textures of \
+                     one sample, and 2D multisample textures of more"
                 ))
-            }
-        }
-        if self.source == TextureSource::OverBuffer && self.texture_type != TextureType::Type2D {
-            return Some("a texture over a buffer is 2D, as Metal requires".to_owned());
-        }
-        let Some(length) = self.byte_length() else {
-            return Some(format!(
-                "format {:?} is not one the harness knows the size of",
-                self.pixel_format
-            ));
-        };
-        if let Some(bytes) = &self.bytes {
-            if self.storage == Storage::Private || self.texels.is_some() {
-                return Some(
-                    "its bytes are written by the CPU, which writes no private texture and none \
-                     the texel kernel writes"
-                        .to_owned(),
-                );
-            }
-            if bytes.len() as u64 != length {
-                return Some(format!("it has {} bytes, not {length}", bytes.len()));
             }
         }
         if !(texels_move || self.texels.is_some()) {
@@ -299,18 +237,10 @@ impl TexturePlan {
             ));
         }
         let authored = TexturePlan::rgba16_float(width, height, None);
-        if (self.texture_type, self.pixel_format, slices, self.source)
-            != (
-                authored.texture_type,
-                authored.pixel_format,
-                1,
-                authored.source,
-            )
-            || !self.usage.contains(authored.usage)
-        {
+        if self.pixel_format != authored.pixel_format || !self.usage.contains(authored.usage) {
             return Some(
                 "its texels move through the harness's texel kernels, which take a 2D \
-                 RGBA16Float texture of ShaderRead and ShaderWrite usage that the device made"
+                 RGBA16Float texture of ShaderRead and ShaderWrite usage"
                     .to_owned(),
             );
         }
@@ -331,12 +261,6 @@ impl TexturePlan {
 pub enum TextureSource {
     /// `newTextureWithDescriptor:` of the device.
     Plain,
-    /// `newTextureWithDescriptor:` of an automatic heap of its own, of its storage mode, as large
-    /// as `heapTextureSizeAndAlignWithDescriptor:` says.
-    Heap,
-    /// `newTextureWithDescriptor:offset:bytesPerRow:` of a buffer of its own, of its storage
-    /// mode, at offset 0, its rows `minimumLinearTextureAlignmentForPixelFormat:` apart: 2D.
-    OverBuffer,
     /// `newTextureWithDescriptor:offset:bytesPerRow:` of the plan's buffer `buffer`, by index, at
     /// offset 0, its row its width's bytes: a texture buffer (`MTLTextureTypeTextureBuffer`), a
     /// view of the buffer's bytes, of the buffer's storage.
@@ -344,79 +268,19 @@ pub enum TextureSource {
         /// The buffer, by index.
         buffer: usize,
     },
-    /// `newTextureViewWithPixelFormat:textureType:levels:slices:` of an earlier texture of the
-    /// plan, `parent` by index: its format, its one level, and its slices from `slice`, as many
-    /// as the view's array length. The view's format, extent, usage and storage are its parent's.
-    View {
-        /// The parent, by index.
-        parent: usize,
-        /// The view's first slice in the parent.
-        slice: u32,
-    },
 }
 
-/// The bytes of one element of `pixel_format`, for the formats a description takes, Metal's
-/// sizes: the uncompressed color formats recorded workloads bind.
+/// The bytes of one element of `pixel_format`, Metal's sizes, for the formats the workloads'
+/// texture buffers are of.
 pub fn element_bytes(pixel_format: PixelFormat) -> Option<u32> {
     use PixelFormat as F;
     Some(match pixel_format {
         F::R8Unorm => 1,
         F::R16Unorm | F::B5G6R5Unorm => 2,
-        F::R32Uint | F::RG16Unorm | F::RGBA8Unorm | F::RGBA8UnormSRGB | F::RGBA8Uint => 4,
         F::BGRA8Unorm => 4,
-        F::RGBA16Float | F::RGBA16Unorm => 8,
-        F::RGBA32Float => 16,
+        F::RGBA16Unorm => 8,
         _ => return None,
     })
-}
-
-/// A sampler state's filter: its `minFilter` and `magFilter`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Filter {
-    /// `MTLSamplerMinMagFilterNearest`.
-    Nearest,
-    /// `MTLSamplerMinMagFilterLinear`.
-    Linear,
-}
-
-/// A sampler state's descriptor: its `minFilter` and `magFilter`, one address mode on every axis,
-/// and whether its coordinates are normalized; the rest Metal's defaults.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SamplerPlan {
-    /// Its min and mag filter.
-    pub filter: Filter,
-    /// `sAddressMode`, `tAddressMode` and `rAddressMode`.
-    pub address: SamplerAddressMode,
-    /// `normalizedCoordinates`.
-    pub normalized: bool,
-}
-
-impl SamplerPlan {
-    /// The authored workloads' sampler state: `filter`, normalized coordinates, each address
-    /// mode clamped to the edge.
-    pub fn clamped(filter: Filter) -> SamplerPlan {
-        SamplerPlan {
-            filter,
-            address: SamplerAddressMode::ClampToEdge,
-            normalized: true,
-        }
-    }
-
-    /// Its descriptor, as the runtime takes it.
-    pub(crate) fn descriptor(self) -> SamplerDescriptor {
-        let filter = match self.filter {
-            Filter::Nearest => SamplerMinMagFilter::Nearest,
-            Filter::Linear => SamplerMinMagFilter::Linear,
-        };
-        let mut descriptor = SamplerDescriptor::new();
-        descriptor.min_filter = filter;
-        descriptor.mag_filter = filter;
-        descriptor.s_address_mode = self.address;
-        descriptor.t_address_mode = self.address;
-        descriptor.r_address_mode = self.address;
-        descriptor.normalized_coordinates = self.normalized;
-        descriptor
-    }
 }
 
 /// One dispatch: the calls an encoder makes for it. The pipeline state is set where it differs
@@ -427,224 +291,10 @@ pub struct Dispatch {
     pub function: String,
     /// The values of the kernel's function constants, by index; none where it declares none.
     pub constants: Vec<Constant>,
-    /// The functions its pipeline links as private functions (`linkedFunctions.privateFunctions`),
-    /// by name in the plan's library, each made with `constants` as the kernel is.
-    pub linked: Vec<String>,
-    /// The blit commands before the dispatch and its bindings, in order, in a blit encoder of
-    /// their own: the compute encoder before them ends there, so no binding before them reaches
-    /// the dispatch.
-    pub blits: Vec<Blit>,
     /// The binding calls before the dispatch, in order.
     pub bindings: Vec<Binding>,
     /// The dispatch call.
     pub grid: Grid,
-}
-
-/// A blit command before a dispatch.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Blit {
-    /// `copyFromTexture:...toTexture:...`.
-    Texture(TextureCopy),
-    /// `copyFromBuffer:...toTexture:...`.
-    FromBuffer(BufferCopy),
-    /// `copyFromTexture:...toBuffer:...`.
-    ToBuffer(BufferCopy),
-    /// `fillBuffer:range:value:`.
-    Fill(Fill),
-    /// `synchronizeResource:` of one of the plan's buffers, by index.
-    Synchronize(usize),
-}
-
-impl Blit {
-    /// Why the command is not one Metal takes among `buffers` and `textures`, if it is not.
-    pub fn problem(&self, buffers: &[BufferPlan], textures: &[TexturePlan]) -> Option<String> {
-        match self {
-            Blit::Texture(copy) => copy.problem(textures),
-            Blit::FromBuffer(copy) | Blit::ToBuffer(copy) => copy.problem(buffers, textures),
-            Blit::Fill(fill) => fill.problem(buffers),
-            &Blit::Synchronize(buffer) => match buffers.get(buffer) {
-                None => Some(format!("buffer {buffer} is not made before it")),
-                Some(made) if made.storage != Storage::Managed => Some(format!(
-                    "buffer {buffer} is not managed, and Metal's validation stops a synchronize \
-                     of it"
-                )),
-                Some(_) => None,
-            },
-        }
-    }
-}
-
-/// Why `size` texels at `origin` of `slice` of `texture` are not inside it, if they are not: a
-/// texture the plan lacks, a slice past its array, or a region outside it.
-fn region_problem(
-    textures: &[TexturePlan],
-    texture: usize,
-    slice: u32,
-    origin: [u32; 2],
-    size: [u32; 2],
-) -> Option<String> {
-    let Some(made) = textures.get(texture) else {
-        return Some(format!("texture {texture} is not made before it"));
-    };
-    if slice >= made.array_length {
-        return Some(format!(
-            "texture {texture} has {} slices, not slice {slice}",
-            made.array_length
-        ));
-    }
-    let fits =
-        |at: u32, size: u32, extent: u32| at.checked_add(size).is_some_and(|end| end <= extent);
-    (!(fits(origin[0], size[0], made.width) && fits(origin[1], size[1], made.height)))
-        .then(|| format!("the region at {origin:?} of {size:?} is outside texture {texture}"))
-}
-
-/// `copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:`
-/// `destinationSlice:destinationLevel:destinationOrigin:` or `copyFromTexture:sourceSlice:`
-/// `sourceLevel:sourceOrigin:sourceSize:toBuffer:destinationOffset:destinationBytesPerRow:`
-/// `destinationBytesPerImage:` between one of the plan's buffers and level 0 of one of its
-/// textures, a region one texel deep.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BufferCopy {
-    /// The buffer, by index.
-    pub buffer: usize,
-    /// The region's first byte in it.
-    pub offset: u64,
-    /// From one row's first byte to the next's.
-    pub bytes_per_row: u64,
-    /// From one image's first byte to the next's, as the call passes it.
-    pub bytes_per_image: u64,
-    /// The texture, by index.
-    pub texture: usize,
-    /// Its slice.
-    pub slice: u32,
-    /// The region's origin in it, x and y.
-    pub origin: [u32; 2],
-    /// The region's width and height.
-    pub size: [u32; 2],
-}
-
-impl BufferCopy {
-    /// Why the copy is not one Metal takes between `buffers` and `textures`, if it is not: a
-    /// buffer or texture the plan lacks, a slice or region outside the texture, an empty region,
-    /// an offset or a row stride of no whole texels, rows closer than the region's, or a region
-    /// past the buffer's end, as Metal's validation stops them.
-    pub fn problem(&self, buffers: &[BufferPlan], textures: &[TexturePlan]) -> Option<String> {
-        if let Some(problem) =
-            region_problem(textures, self.texture, self.slice, self.origin, self.size)
-        {
-            return Some(problem);
-        }
-        let Some(buffer) = buffers.get(self.buffer) else {
-            return Some(format!("buffer {} is not made before it", self.buffer));
-        };
-        if self.size.contains(&0) {
-            return Some("the region is empty".to_owned());
-        }
-        let format = textures[self.texture].pixel_format;
-        let Some(element) = element_bytes(format) else {
-            return Some(format!("the harness knows no element size of {format:?}"));
-        };
-        let element = u64::from(element);
-        let row = u64::from(self.size[0]) * element;
-        let rows = u64::from(self.size[1]);
-        if !self.offset.is_multiple_of(element)
-            || (rows > 1
-                && (!self.bytes_per_row.is_multiple_of(element) || self.bytes_per_row < row))
-        {
-            return Some(format!(
-                "an offset of {} and rows {} bytes apart are not whole rows of {row} bytes of \
-                 {format:?} texels",
-                self.offset, self.bytes_per_row
-            ));
-        }
-        let end = self.offset + (rows - 1) * self.bytes_per_row + row;
-        (end > buffer.length).then(|| {
-            format!(
-                "the region's bytes end at {end}, past buffer {}'s {}",
-                self.buffer, buffer.length
-            )
-        })
-    }
-}
-
-/// `fillBuffer:range:value:` of one of the plan's buffers.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Fill {
-    /// The buffer, by index.
-    pub buffer: usize,
-    /// The bytes filled.
-    pub range: Range<u64>,
-    /// The byte.
-    pub value: u8,
-}
-
-impl Fill {
-    /// Why the fill is not one Metal takes in `buffers`, if it is not: a buffer the plan lacks,
-    /// an empty range, or one past the buffer's end.
-    pub fn problem(&self, buffers: &[BufferPlan]) -> Option<String> {
-        let Some(buffer) = buffers.get(self.buffer) else {
-            return Some(format!("buffer {} is not made before it", self.buffer));
-        };
-        let Range { start, end } = self.range;
-        (start >= end || end > buffer.length).then(|| {
-            format!(
-                "a fill of {start}..{end} is empty or past buffer {}'s {} bytes",
-                self.buffer, buffer.length
-            )
-        })
-    }
-}
-
-/// `copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:`
-/// `destinationSlice:destinationLevel:destinationOrigin:` between level 0 of two of the plan's
-/// textures (each has one level), a region one texel deep.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TextureCopy {
-    /// The source texture, by index.
-    pub source: usize,
-    /// Its slice.
-    pub source_slice: u32,
-    /// The region's origin in it, x and y.
-    pub source_origin: [u32; 2],
-    /// The region's width and height.
-    pub size: [u32; 2],
-    /// The destination texture, by index.
-    pub destination: usize,
-    /// Its slice.
-    pub destination_slice: u32,
-    /// Where the region lands in it, x and y.
-    pub destination_origin: [u32; 2],
-}
-
-impl TextureCopy {
-    /// Why the copy is not one Metal takes between `textures`, if it is not: a texture the plan
-    /// lacks, two pixel formats (Metal's validation requires one), or a slice or region outside
-    /// either texture.
-    pub fn problem(&self, textures: &[TexturePlan]) -> Option<String> {
-        let sides = [
-            (self.source, self.source_slice, self.source_origin),
-            (
-                self.destination,
-                self.destination_slice,
-                self.destination_origin,
-            ),
-        ];
-        for (texture, slice, origin) in sides {
-            if let Some(problem) = region_problem(textures, texture, slice, origin, self.size) {
-                return Some(problem);
-            }
-        }
-        let formats = (
-            textures[self.source].pixel_format,
-            textures[self.destination].pixel_format,
-        );
-        (formats.0 != formats.1).then(|| {
-            format!(
-                "a copy from {:?} to {:?}: Metal copies between textures of one pixel format",
-                formats.0, formats.1
-            )
-        })
-    }
 }
 
 /// A function constant's value, as `setConstantValue:type:atIndex:` takes it.
@@ -707,19 +357,11 @@ pub enum Binding {
         /// The plan's buffer whose heap is declared.
         heap: Option<usize>,
     },
-    /// `setSamplerState:atIndex:` of a sampler state of `sampler`, made once per plan.
+    /// `setSamplerState:atIndex:` of the workloads' one sampler state: linear filtering, the rest
+    /// Metal's defaults (normalized coordinates, each clamped to the edge).
     Sampler {
         /// The sampler table index.
         index: u32,
-        /// Its descriptor.
-        sampler: SamplerPlan,
-    },
-    /// `setThreadgroupMemoryLength:atIndex:`.
-    ThreadgroupMemory {
-        /// The threadgroup memory index.
-        index: u32,
-        /// Its length in bytes: a multiple of 16, as Metal requires.
-        length: u32,
     },
 }
 
@@ -791,52 +433,13 @@ pub struct TextureExpect {
     pub values: Values,
 }
 
-/// A buffer whose contents after the first run runtimes compare.
-#[derive(Clone, Copy, Debug)]
-pub struct Output {
-    /// The plan's buffer.
-    pub buffer: usize,
-    /// How its contents compare.
-    pub comparison: Comparison,
-}
-
-/// How two runtimes' contents of a buffer compare.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Comparison {
-    /// Each 32-bit word exactly.
-    Exact,
-    /// Each 32-bit word as a `float`, within `tolerance`; NaN matches NaN.
-    Floats {
-        /// The largest difference allowed.
-        tolerance: f32,
-    },
-}
-
-impl Comparison {
-    /// The values `bytes` (little-endian) hold, as this comparison reads them.
-    pub fn values(self, bytes: &[u8]) -> Values {
-        let words = bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|w| u32::from_le_bytes(*w));
-        match self {
-            Comparison::Exact => Values::Words(words.collect()),
-            Comparison::Floats { tolerance } => Values::Floats {
-                values: words.map(f32::from_bits).collect(),
-                tolerance,
-            },
-        }
-    }
-}
-
 /// Expected contents.
 #[derive(Clone, Debug)]
 pub enum Values {
     /// 32-bit words, each exactly.
     Words(Vec<u32>),
     /// `float`s, each within `tolerance` of its value, a NaN matching a NaN: the device's own
-    /// arithmetic may differ from the CPU's, or another runtime's code, in its last bits.
+    /// arithmetic may differ from the CPU's in its last bits.
     Floats {
         /// The values.
         values: Vec<f32>,
@@ -991,17 +594,12 @@ impl Plan {
                 let drawn = (dispatch.bindings.iter()).all(|binding| {
                     matches!(binding, Binding::Buffer { .. } | Binding::Texture { .. })
                 });
-                if !dispatch.blits.is_empty() || !drawn {
+                if !drawn {
                     return Err(format!(
                         "{name}: dispatch {i} is a draw, which binds vertex buffers and fragment \
-                         textures alone and takes no blit"
+                         textures alone"
                     )
                     .into());
-                }
-            }
-            for blit in &dispatch.blits {
-                if let Some(problem) = blit.problem(&self.buffers, &self.textures) {
-                    return Err(format!("{name}: dispatch {i}'s blit: {problem}").into());
                 }
             }
             for binding in &dispatch.bindings {
@@ -1013,16 +611,7 @@ impl Plan {
                     Binding::Texture { texture, .. } | Binding::TextureHandle { texture, .. } => {
                         ("texture", *texture, self.textures.len())
                     }
-                    Binding::ThreadgroupMemory { length, .. } if length % 16 != 0 => {
-                        return Err(format!(
-                            "{name}: dispatch {i} sets a threadgroup memory length of {length}, \
-                             not a multiple of 16"
-                        )
-                        .into());
-                    }
-                    Binding::Bytes { .. }
-                    | Binding::Sampler { .. }
-                    | Binding::ThreadgroupMemory { .. } => continue,
+                    Binding::Bytes { .. } | Binding::Sampler { .. } => continue,
                 };
                 if at >= count {
                     return Err(format!(
@@ -1063,22 +652,6 @@ impl Plan {
                 )
                 .into());
             }
-        }
-        for output in &self.outputs {
-            if !known(output.buffer) {
-                return Err(format!(
-                    "{name}: an output names buffer {}, which the plan lacks",
-                    output.buffer
-                )
-                .into());
-            }
-        }
-        if self.scaled.is_some() && !self.outputs.is_empty() {
-            return Err(format!(
-                "{name}: a scaled plan checks by its expectations alone: its runtimes can run it at \
-                 two sizes"
-            )
-            .into());
         }
         if self.dispatches.is_empty()
             || self.per_command_buffer == Some(0)

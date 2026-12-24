@@ -6,11 +6,11 @@
 //! once the device is dropped.
 #![cfg(any(m2v_gpu, m2v_cpu_icd))]
 
-use metal2vulkan_harness::run::{Harness, Runs, Session};
+use metal2vulkan_harness::run::{Harness, Runs};
 use metal2vulkan_harness::{authored, rt, Refused};
 
-/// Each authored and creation workload on `session`, with one timed run each.
-fn every_workload(session: &mut dyn Session) {
+/// Each authored and creation workload on `harness`, with one timed run each.
+fn every_workload(harness: &mut Harness<rt::Device>) {
     let runs = Runs {
         warmup: 0,
         settle: false,
@@ -19,7 +19,7 @@ fn every_workload(session: &mut dyn Session) {
     for workload in authored::WORKLOADS {
         let name = workload.name;
         let plan = (workload.plan)();
-        match session.run(&plan, runs) {
+        match harness.run(&plan, runs) {
             Ok(report) => {
                 assert_eq!(report.gpu_us.len(), 1, "{name}");
                 let handlers = if plan.commit_to_complete {
@@ -41,9 +41,9 @@ fn every_workload(session: &mut dyn Session) {
     }
     for create in authored::CREATES {
         let name = create.name;
-        let made = session.pipelines_created();
+        let made = harness.pipelines_created();
         let report =
-            (session.create(create.makes, runs)).unwrap_or_else(|why| panic!("{name}: {why}"));
+            (harness.create(create.makes, runs)).unwrap_or_else(|why| panic!("{name}: {why}"));
         assert!(report.device_first_us.is_some(), "{name}: no warm-up");
         match create.makes {
             authored::Makes::Buffers { .. } | authored::Makes::PrivateBuffers { .. } => {
@@ -67,7 +67,7 @@ fn every_workload(session: &mut dyn Session) {
                 // in the creation, or at its one dispatch. (The warm-up's kernel is one the
                 // authored workloads made already here.)
                 assert!(
-                    session.pipelines_created() > made,
+                    harness.pipelines_created() > made,
                     "{name}: the first state made no VkPipeline"
                 );
             }
@@ -76,12 +76,12 @@ fn every_workload(session: &mut dyn Session) {
 }
 
 #[test]
-fn every_authored_workload_matches_its_reference_on_the_new_runtime() {
+fn every_authored_workload_matches_its_reference() {
     let air = authored::library_air().unwrap();
-    let mut session = Harness::new(rt::system_default(None).unwrap(), &air).unwrap();
-    every_workload(&mut session);
-    let waits = session.first_use_waits().unwrap();
+    let mut harness = Harness::new(rt::system_default(None).unwrap(), &air).unwrap();
+    every_workload(&mut harness);
+    let waits = harness.first_use_waits();
     assert!(waits.count > 0 && waits.nanos > 0, "{waits:?}");
-    let gauges = Box::new(session).finish().unwrap();
+    let gauges = harness.finish();
     assert!(gauges.iter().all(|(_, value)| *value == 0), "{gauges:?}");
 }

@@ -26,9 +26,6 @@
 //! the next sampler index, round each class's range, and a constexpr sampler the index the first
 //! state that numbered its state words took, as Metal gives an equal one the same ID; a sampler
 //! state passes over a constexpr sampler's index. A texture read's or write's numbered sampler takes nothing at its index: 0.
-//!
-//! The harness makes no heap and no texture over a buffer on the runtime: a plan with such a
-//! texture is refused ([`Refused`]).
 
 mod churn;
 mod own;
@@ -39,9 +36,9 @@ pub(crate) use own::{
 };
 
 use crate::authored::OwnRow;
-use crate::plan::{self, Constant, TextureSource};
+use crate::plan::{self, Constant};
 use crate::run::OwnReport;
-use crate::{Code, Refused, Result, Size, Storage, Waits};
+use crate::{Refused, Result, Size, Storage, Waits};
 use ash::vk;
 use metal2vulkan_runtime as rt;
 use std::cell::RefCell;
@@ -439,9 +436,9 @@ impl crate::Device for Device {
     }
 
     /// The same gauges through the device's counters, which stay readable once it is torn down.
-    fn gauges_after_drop(&self) -> Option<crate::GaugeReader> {
+    fn gauges_after_drop(&self) -> crate::GaugeReader {
         let counters = self.device.counters();
-        Some(Box::new(move || named(counters.gauges())))
+        Box::new(move || named(counters.gauges()))
     }
 
     /// `Metrics::stamps_not_available`: command buffers whose GPU times read none though their
@@ -482,33 +479,33 @@ impl crate::Device for Device {
     }
 
     /// `Metrics::submit_infos`.
-    fn submit_infos(&self) -> Option<u64> {
-        Some(self.device.counters().metrics().submit_infos)
+    fn submit_infos(&self) -> u64 {
+        self.device.counters().metrics().submit_infos
     }
 
     /// `Metrics::consumer_allocations`, with their time and the longest.
-    fn allocations(&self) -> Option<Waits> {
+    fn allocations(&self) -> Waits {
         let metrics = self.device.counters().metrics();
-        Some(Waits {
+        Waits {
             count: metrics.consumer_allocations,
             nanos: metrics.consumer_allocation_nanos,
             longest_nanos: metrics.consumer_allocation_max_nanos,
-        })
+        }
     }
 
     /// `Metrics::first_use_waits`, with their time and the longest.
-    fn first_use_waits(&self) -> Option<Waits> {
+    fn first_use_waits(&self) -> Waits {
         let metrics = self.device.counters().metrics();
-        Some(Waits {
+        Waits {
             count: metrics.first_use_waits,
             nanos: metrics.first_use_wait_nanos,
             longest_nanos: metrics.first_use_wait_max_nanos,
-        })
+        }
     }
 
     /// Each row of the runtime's own, on a device of its own (this module's `own`).
-    fn own_row(&self, row: OwnRow) -> Option<Result<OwnReport>> {
-        Some(own::run(&self.physical, row))
+    fn own_row(&self, row: OwnRow) -> Result<OwnReport> {
+        own::run(&self.physical, row)
     }
 }
 
@@ -521,26 +518,21 @@ impl crate::ComputeDevice for Device {
     type CommandQueue = rt::CommandQueue;
     type CommandBuffer = rt::CommandBuffer;
     type ComputeCommandEncoder = rt::ComputeCommandEncoder;
-    type BlitCommandEncoder = rt::BlitCommandEncoder;
     type Texture = rt::Texture;
     type SamplerState = rt::SamplerState;
     type RenderPipelineState = rt::RenderPipelineState;
     type RenderCommandEncoder = rt::RenderCommandEncoder;
 
-    fn new_library(&self, code: Code<'_>) -> Result<rt::Library> {
-        Ok(match code {
-            Code::Metallib(bytes) => rt::Library::from_metallib(bytes)?,
-            Code::Air(bytes) => rt::Library::from_air(bytes)?,
-        })
+    fn new_library(&self, air: &[u8]) -> Result<rt::Library> {
+        Ok(rt::Library::from_air(air)?)
     }
 
     fn new_compute_pipeline_state(
         &self,
         function: &rt::FunctionDescriptor,
-        private: &[rt::FunctionDescriptor],
     ) -> Result<rt::ComputePipelineState> {
-        let function = plan::with_private(function.clone(), private);
-        let descriptor = rt::ComputePipelineDescriptor::new(rt::StageSource::Function(function));
+        let function = rt::StageSource::Function(function.clone());
+        let descriptor = rt::ComputePipelineDescriptor::new(function);
         let state = (self.device)
             .new_compute_pipeline_state(&descriptor, |samplers| self.sampler_ids(samplers))
             .map_err(error)?;
@@ -576,30 +568,12 @@ impl crate::ComputeDevice for Device {
     }
 
     fn new_texture(&self, texture: &plan::TexturePlan) -> Result<rt::Texture> {
-        let refused = match texture.source {
-            TextureSource::Plain => None,
-            TextureSource::Heap => Some(
-                "newTextureWithDescriptor: of a heap: the harness makes no heap on the runtime",
-            ),
-            TextureSource::OverBuffer => Some(
-                "newTextureWithDescriptor:offset:bytesPerRow: of a buffer: the harness makes no \
-                 texture over a buffer on the runtime",
-            ),
-            TextureSource::View { .. } => return Err("a view is made from its parent".into()),
-            TextureSource::Buffer { .. } => {
-                return Err("a texture buffer is made from its buffer".into());
-            }
-        };
-        if let Some(refused) = refused {
-            return Err(Box::new(Refused(refused.to_owned())));
-        }
         let mut descriptor = rt::TextureDescriptor::new(
             texture.texture_type,
             texture.pixel_format,
             texture.width,
             texture.height,
         );
-        descriptor.array_length = texture.array_length;
         descriptor.sample_count = texture.sample_count;
         descriptor.usage = texture.usage;
         descriptor.storage_mode = match texture.storage {
@@ -643,25 +617,10 @@ impl crate::ComputeDevice for Device {
         }
     }
 
-    /// At an index as [`new_texture`](crate::ComputeDevice::new_texture) places a texture.
-    fn new_texture_view(
-        &self,
-        parent: &rt::Texture,
-        texture: &plan::TexturePlan,
-        slices: Range<u32>,
-    ) -> Result<rt::Texture> {
-        let (pixel_format, texture_type) = (texture.pixel_format, texture.texture_type);
-        let view = |index| {
-            parent.new_texture_view(pixel_format, texture_type, 0..1, slices.clone(), index)
-        };
-        match class(pixel_format, texture.usage) {
-            Some(class) => self.place(class, |index| view(Some(index))),
-            None => view(None).map_err(error),
-        }
-    }
-
-    fn new_sampler_state(&self, sampler: plan::SamplerPlan) -> Result<rt::SamplerState> {
-        let descriptor = sampler.descriptor();
+    fn new_sampler_state(&self) -> Result<rt::SamplerState> {
+        let mut descriptor = rt::SamplerDescriptor::new();
+        descriptor.min_filter = rt::SamplerMinMagFilter::Linear;
+        descriptor.mag_filter = rt::SamplerMinMagFilter::Linear;
         self.place(rt::IndexClass::Sampler, |index| {
             self.device.new_sampler_state(&descriptor, index)
         })
@@ -686,23 +645,6 @@ fn class(pf: rt::PixelFormat, usage: rt::TextureUsage) -> Option<rt::IndexClass>
         .then_some(rt::IndexClass::Texture)
 }
 
-impl crate::Texture for rt::Texture {
-    fn replace_region(
-        &self,
-        slice: u32,
-        [width, height]: [u32; 2],
-        bytes: &[u8],
-        bytes_per_row: u64,
-    ) -> Result<()> {
-        let region = rt::Region {
-            origin: [0, 0, 0],
-            size: [width, height, 1],
-        };
-        rt::Texture::replace_region(self, region, 0, slice, bytes.into(), bytes_per_row, 0)
-            .map_err(error)
-    }
-}
-
 impl crate::Library<Device> for rt::Library {
     fn new_function(&self, name: &str, constants: &[Constant]) -> Result<rt::FunctionDescriptor> {
         let mut descriptor = rt::FunctionDescriptor::new(self.function(name)?);
@@ -724,10 +666,6 @@ impl crate::CommandQueue<Device> for rt::CommandQueue {
 impl crate::CommandBuffer<Device> for rt::CommandBuffer {
     fn compute_command_encoder(&self) -> Result<rt::ComputeCommandEncoder> {
         rt::CommandBuffer::compute_command_encoder(self, rt::DispatchType::Serial).map_err(error)
-    }
-
-    fn blit_command_encoder(&self) -> Result<rt::BlitCommandEncoder> {
-        rt::CommandBuffer::blit_command_encoder(self).map_err(error)
     }
 
     fn render_command_encoder(
@@ -780,96 +718,6 @@ impl crate::CommandBuffer<Device> for rt::CommandBuffer {
 
     fn add_scheduled_handler(&self, handler: Box<dyn FnOnce() + Send>) -> Result<()> {
         rt::CommandBuffer::add_scheduled_handler(self, move |_| handler()).map_err(error)
-    }
-}
-
-/// A copy between a buffer and a texture as the runtime takes it: the buffer's layout, the
-/// size and the texture's place.
-fn buffer_copy(copy: &plan::BufferCopy) -> (rt::BufferLayout, [u32; 3], rt::TexturePlace) {
-    let [width, height] = copy.size;
-    let [x, y] = copy.origin;
-    (
-        rt::BufferLayout {
-            offset: copy.offset,
-            bytes_per_row: copy.bytes_per_row,
-            bytes_per_image: copy.bytes_per_image,
-        },
-        [width, height, 1],
-        rt::TexturePlace {
-            slice: copy.slice,
-            level: 0,
-            origin: [x, y, 0],
-        },
-    )
-}
-
-impl crate::BlitCommandEncoder<Device> for rt::BlitCommandEncoder {
-    fn copy_from_texture(
-        &mut self,
-        copy: &plan::TextureCopy,
-        source: &rt::Texture,
-        destination: &rt::Texture,
-    ) -> Result<()> {
-        let place = |slice, [x, y]: [u32; 2]| rt::TexturePlace {
-            slice,
-            level: 0,
-            origin: [x, y, 0],
-        };
-        let [width, height] = copy.size;
-        rt::BlitCommandEncoder::copy_from_texture(
-            self,
-            source,
-            place(copy.source_slice, copy.source_origin),
-            [width, height, 1],
-            destination,
-            place(copy.destination_slice, copy.destination_origin),
-        )
-        .map_err(error)
-    }
-
-    fn copy_from_buffer(
-        &mut self,
-        copy: &plan::BufferCopy,
-        buffer: &Buffer,
-        texture: &rt::Texture,
-    ) -> Result<()> {
-        let (layout, size, place) = buffer_copy(copy);
-        rt::BlitCommandEncoder::copy_from_buffer(self, &buffer.buffer, layout, size, texture, place)
-            .map_err(error)
-    }
-
-    fn copy_from_texture_to_buffer(
-        &mut self,
-        copy: &plan::BufferCopy,
-        texture: &rt::Texture,
-        buffer: &Buffer,
-    ) -> Result<()> {
-        let (layout, size, place) = buffer_copy(copy);
-        rt::BlitCommandEncoder::copy_from_texture_to_buffer(
-            self,
-            texture,
-            place,
-            size,
-            &buffer.buffer,
-            layout,
-        )
-        .map_err(error)
-    }
-
-    fn fill_buffer(&mut self, buffer: &Buffer, range: Range<u64>, value: u8) -> Result<()> {
-        rt::BlitCommandEncoder::fill_buffer(self, &buffer.buffer, range, value).map_err(error)
-    }
-
-    /// `synchronize_resource`: of a `Managed` buffer with a device copy, the copy into its CPU
-    /// bytes; of any other buffer, nothing.
-    fn synchronize_resource(&mut self, buffer: &Buffer) -> Result<()> {
-        let resource = rt::Resource::Buffer(&buffer.buffer);
-        rt::BlitCommandEncoder::synchronize_resource(self, resource).map_err(error)
-    }
-
-    fn end_encoding(self) -> Result<()> {
-        rt::BlitCommandEncoder::end_encoding(self);
-        Ok(())
     }
 }
 
@@ -935,10 +783,6 @@ impl crate::ComputeCommandEncoder<Device> for rt::ComputeCommandEncoder {
 
     fn set_sampler_state(&mut self, sampler: &rt::SamplerState, index: u32) -> Result<()> {
         rt::ComputeCommandEncoder::set_sampler_state(self, Some(sampler), index).map_err(error)
-    }
-
-    fn set_threadgroup_memory_length(&mut self, length: u32, index: u32) -> Result<()> {
-        rt::ComputeCommandEncoder::set_threadgroup_memory_length(self, length, index).map_err(error)
     }
 
     fn dispatch_threadgroups(&mut self, groups: Size, threads: Size) -> Result<()> {

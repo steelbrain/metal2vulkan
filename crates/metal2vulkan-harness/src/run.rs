@@ -3,19 +3,13 @@
 use crate::authored::{
     Makes, OwnRow, FIRST_THREADGROUP, STATE_CREATIONS, WARM_FRAGMENT, WARM_KERNEL,
 };
-use crate::plan::{
-    Binding, Blit, BufferPlan, Constant, Grid, Plan, SamplerPlan, Scaled, Source, TexturePlan,
-    TextureSource,
-};
+use crate::plan::{Binding, BufferPlan, Constant, Grid, Plan, Source, TexturePlan, TextureSource};
 use crate::{
-    clocks, BlitCommandEncoder, Buffer, Code, CommandBuffer, CommandQueue, ComputeCommandEncoder,
-    ComputeDevice, Device, Failed, Library, Refused, RenderCommandEncoder, Result, Storage,
-    Texture, Waits,
+    clocks, Buffer, CommandBuffer, CommandQueue, ComputeCommandEncoder, ComputeDevice, Device,
+    Library, RenderCommandEncoder, Result, Storage, Waits,
 };
 use metal2vulkan_devtools::instructions::{this_thread, ProcessInstructions, ThreadInstructions};
-use std::collections::HashMap;
 use std::ops::Range;
-use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -210,9 +204,8 @@ pub struct Report {
     /// The runtime's submissions over the timed runs, two in flight, per run: how many its
     /// grouping made of them.
     pub timed_submissions: f64,
-    /// The submit infos those submissions passed, per run ([`Device::submit_infos`]); `None`
-    /// where the runtime does not count them.
-    pub timed_submit_infos: Option<f64>,
+    /// The submit infos those submissions passed, per run ([`Device::submit_infos`]).
+    pub timed_submit_infos: f64,
     /// Each run's encoding thread's wall time from the command buffer's creation through
     /// `commit`'s return, in nanoseconds.
     pub encode_ns: Vec<f64>,
@@ -226,7 +219,7 @@ pub struct Report {
     pub instructions: Vec<u64>,
     /// Each run's user-space instructions over the same span on the harness's own thread and the
     /// threads the runtime started ([`Device::threads`]), the runtime's own work; empty where the
-    /// runtime names no thread or the kernel refused the counter. The rest of
+    /// kernel refused the counter. The rest of
     /// [`instructions`](Self::instructions) is the threads a driver started for itself.
     pub own_instructions: Vec<u64>,
     /// What counted [`own_instructions`](Self::own_instructions): its events, threads and units
@@ -252,14 +245,12 @@ pub struct Report {
     /// first `commit` until its last completed handler ran, in microseconds: a frame's latency
     /// from an idle device. Empty for another plan.
     pub from_idle_us: Vec<f64>,
-    /// Where the plan is [`Scaled`], the size it ran at and the time that size came from
-    /// ([`run_each`]).
+    /// Where the plan is [`Scaled`](crate::plan::Scaled), the size it ran at and the time that
+    /// size came from ([`run_sized`]).
     pub scaled_to: Option<ScaledTo>,
     /// The device's gauges after the 100th and the 200th timed run, where there were that many,
     /// read once the work committed by then completed: what the runs left behind.
     pub gauges: Vec<(u32, Vec<(&'static str, u64)>)>,
-    /// The contents of the plan's outputs after the first run, in its order.
-    pub outputs: Vec<Vec<u8>>,
     /// The untimed runs.
     pub warmup: Warmup,
 }
@@ -396,126 +387,44 @@ impl Completions {
     }
 }
 
-/// `Ok` where `other`'s outputs of `plan` match `reference`'s, each by its comparison.
-pub fn compare_outputs(plan: &Plan, reference: &Report, other: &Report) -> Result<()> {
-    let pairs = reference.outputs.iter().zip(&other.outputs);
-    for (output, (want, got)) in plan.outputs.iter().zip(pairs) {
-        let buffer = output.buffer;
-        (output.comparison.values(want).compare(got))
-            .map_err(|why| format!("{}: buffer {buffer}: {why}", plan.name))?;
-    }
-    Ok(())
-}
-
-/// A runtime's device with the harness on it, without its types, so that runtimes of different
-/// types run each workload in turn.
-pub trait Session {
-    /// The device's `name`.
-    fn device_name(&self) -> String;
-
-    /// `plan`'s first run, checked against its expectations and its outputs kept, then `runs`.
-    fn run(&mut self, plan: &Plan, runs: Runs) -> Result<Report>;
-
-    /// The objects `makes` says, made and released in turn. `Shared` buffers of a length, so each
-    /// takes the range the last one left: one checked whole, then `runs`, each checked to start
-    /// zero (every 4 KiB), then written all over before its release. Compute pipeline states of
-    /// one content: the first, of a content the device has not seen, timed apart, then `runs`'
-    /// warm-up and [`crate::authored::STATE_CREATIONS`] timed ones. Each kind's first sample
-    /// follows a warm-up of its kind ([`CreateReport::device_first_us`]).
-    fn create(&mut self, makes: Makes, runs: Runs) -> Result<CreateReport>;
-
-    /// The device's [`Device::own_row`] of `row`.
-    fn own_row(&mut self, row: OwnRow) -> Option<Result<OwnReport>>;
-
-    /// Drops the session, its device last; the device's gauges after that, where the runtime's
-    /// gauges outlive the device.
-    fn finish(self: Box<Self>) -> Option<Vec<(&'static str, u64)>>;
-
-    /// The device's [`Device::totals`].
-    fn totals(&self) -> Vec<(&'static str, u64)>;
-
-    /// The device's [`Device::pipelines_created`].
-    fn pipelines_created(&self) -> u64;
-
-    /// The device's [`Device::first_use_waits`].
-    fn first_use_waits(&self) -> Option<Waits>;
-}
-
-/// The size a [`Scaled`] workload ran at, and the time it was sized from.
+/// The size a [`Scaled`](crate::plan::Scaled) workload ran at, and the time it was sized from.
 #[derive(Clone, Copy, Debug)]
 pub struct ScaledTo {
     /// The size timed first.
     pub base: u32,
-    /// The GPU time of a command buffer at `base` on the first runtime that ran it, in
-    /// microseconds: the median run's over its command buffers, its dispatches timed in one
-    /// command buffer. `None` where the caller gave the size ([`run_each`]).
+    /// The GPU time of a command buffer at `base`, in microseconds: the median run's over its
+    /// command buffers, its dispatches timed in one command buffer. `None` where the caller gave
+    /// the size ([`run_sized`]).
     pub base_us: Option<f64>,
-    /// The size it ran at ([`Scaled::size`]).
+    /// The size it ran at ([`Scaled::size`](crate::plan::Scaled::size)).
     pub size: u32,
 }
 
-/// `plan` on each session in turn: its report, or its runtime's typed refusal. An error where a
-/// session failed ([`Failed`], naming its runtime), or where the outputs of the sessions that ran
-/// it differ. A [`Scaled`] plan runs at `size` where it is given, so that a runtime timed in
-/// another process times the same work as the one that sized it there; else it is timed at its
-/// base size on the first session that runs it, and every session runs it at the size that time
-/// gives ([`Report::scaled_to`]), so the runtimes time the same work. An error where `size` is
-/// given for a plan that is not [`Scaled`].
-pub fn run_each(
+/// `plan` run by `run` ([`Harness::run`]). A [`Scaled`](crate::plan::Scaled) plan runs at `size`
+/// where it is given, so that a second process times the same work as the one that sized it; else
+/// it is timed at its base size first and runs at the size that time gives
+/// ([`Report::scaled_to`]). An error where `size` is given for another plan.
+///
+/// The base's time is a command buffer's GPU time: the median of three runs over its command
+/// buffers, after a warm-up that goes on until the time settles, as [`warm_up`] does for the timed
+/// workloads, since a clock still rising reads the base long. The base is timed with all its
+/// dispatches in one command buffer: a run of several command buffers is timed from the first's
+/// `GPUStartTime` to the last's `GPUEndTime`, which can count less than their work where they
+/// complete together, while one command buffer's times bound its work alone.
+pub fn run_sized(
     plan: &Plan,
-    sessions: &mut [(&str, Box<dyn Session>)],
     runs: Runs,
     size: Option<u32>,
-) -> Result<Vec<std::result::Result<Report, Box<Refused>>>> {
-    let mut sized = match (plan.scaled, size) {
-        (_, None) => None,
-        (Some(scaled), Some(size)) => Some(ScaledTo {
-            base: scaled.base,
-            base_us: None,
-            size,
-        }),
-        (None, Some(_)) => return Err("a size is given for a workload of one size".into()),
-    };
-    let mut each = Vec::with_capacity(sessions.len());
-    for (runtime, session) in sessions.iter_mut() {
-        let ran = match plan.scaled {
-            None => session.run(plan, runs),
-            Some(scaled) => run_scaled(&mut **session, plan, scaled, &mut sized, runs),
-        };
-        each.push(match ran {
-            Ok(report) => Ok(report),
-            Err(why) => Err(why.downcast::<Refused>().map_err(|why| Failed {
-                runtime: runtime.to_string(),
-                why,
-            })?),
-        });
-    }
-    let mut ran = each.iter().filter_map(|run| run.as_ref().ok());
-    if let Some(first) = ran.next() {
-        for report in ran {
-            compare_outputs(plan, first, report)?;
-        }
-    }
-    Ok(each)
-}
-
-/// `plan`, a [`Scaled`] workload at its base size, on `session` at the size `sized` holds. Where
-/// no session sized it yet, this one times it at the base first and sizes it by a command
-/// buffer's GPU time there: the median of three runs over its command buffers, after a warm-up
-/// that goes on until the time settles, as [`warm_up`] does for the timed workloads, since a
-/// clock still rising reads the base long. The base is timed with all its dispatches in one
-/// command buffer: a run of several command buffers is timed from the first's `GPUStartTime` to
-/// the last's `GPUEndTime`, which can count less than their work where they complete together,
-/// while one command buffer's times bound its work alone.
-fn run_scaled(
-    session: &mut dyn Session,
-    plan: &Plan,
-    scaled: Scaled,
-    sized: &mut Option<ScaledTo>,
-    runs: Runs,
+    mut run: impl FnMut(&Plan, Runs) -> Result<Report>,
 ) -> Result<Report> {
-    let to = match *sized {
-        Some(to) => to,
+    let Some(scaled) = plan.scaled else {
+        return match size {
+            None => run(plan, runs),
+            Some(_) => Err("a size is given for a workload of one size".into()),
+        };
+    };
+    let base_us = match size {
+        Some(_) => None,
         None => {
             let timing = Runs {
                 warmup: 2,
@@ -528,22 +437,21 @@ fn run_scaled(
                 frames: false,
                 ..plan.clone()
             };
-            let at_base = session.run(&as_one, timing)?;
-            let base_us =
-                percentile(&at_base.gpu_us, 50).unwrap_or(0.0) / plan.command_buffers() as f64;
-            *sized.insert(ScaledTo {
-                base: scaled.base,
-                base_us: Some(base_us),
-                size: scaled.size(base_us),
-            })
+            let at_base = run(&as_one, timing)?;
+            Some(percentile(&at_base.gpu_us, 50).unwrap_or(0.0) / plan.command_buffers() as f64)
         }
     };
-    let mut report = session.run(&(scaled.build)(to.size), runs)?;
-    report.scaled_to = Some(to);
+    let size = size.unwrap_or_else(|| scaled.size(base_us.unwrap_or(0.0)));
+    let mut report = run(&(scaled.build)(size), runs)?;
+    report.scaled_to = Some(ScaledTo {
+        base: scaled.base,
+        base_us,
+        size,
+    });
     Ok(report)
 }
 
-/// What a row of one runtime's own ([`crate::authored::OwnRow`]) measured and checked.
+/// What a row of the runtime's own ([`crate::authored::OwnRow`]) measured and checked.
 #[derive(Clone, Debug, Default)]
 pub struct OwnReport {
     /// Its lines, which the command prints under the row's name.
@@ -603,8 +511,8 @@ pub struct CreateReport {
     pub again_us: Option<f64>,
     /// The runtime's memory allocations on the caller's thread during the first creation (with
     /// its dispatch and its buffer, for a compute pipeline state): their count and time, and the
-    /// longest since the device was made ([`Device::allocations`]); `None` where it does not count
-    /// them.
+    /// longest since the device was made ([`Device::allocations`]); `None` for a render pipeline
+    /// state, whose row counts none.
     pub first_allocations: Option<Waits>,
     /// Each timed creation's user-space instructions in the whole process, its checks and the
     /// release of what it made included, as a [`Report`]'s are a run's
@@ -630,18 +538,17 @@ pub fn percentile(values: &[f64], p: u32) -> Option<f64> {
     sorted.get(rank - 1).copied()
 }
 
-/// The harness on a device: its own queue, the authored library and its copy kernel, its texel
-/// kernels once a plan moves texels, and the metallibs the plans named so far.
+/// The harness on a device: its own queue, the authored library and its copy kernel, and its texel
+/// kernels and the render library once a plan needs them.
 pub struct Harness<D: ComputeDevice> {
     queue: D::CommandQueue,
     copy: D::ComputePipelineState,
     /// The pipeline states of [`TEXELS_FUNCTIONS`], made for the first plan that moves texels
-    /// ([`Plan::moves_texels`]), so a session that runs none makes no more pipelines than before.
+    /// ([`Plan::moves_texels`]), so a run of none makes no more pipelines than before.
     texels: Option<[D::ComputePipelineState; 2]>,
     authored: D::Library,
     /// The render library, made for the first plan that names it.
     render: Option<D::Library>,
-    metallibs: HashMap<PathBuf, D::Library>,
     device: D,
 }
 
@@ -649,8 +556,8 @@ pub struct Harness<D: ComputeDevice> {
 struct Made<D: ComputeDevice> {
     buffers: Vec<D::Buffer>,
     textures: Vec<D::Texture>,
-    /// A sampler state for each descriptor the plan's bindings name.
-    samplers: Vec<(SamplerPlan, D::SamplerState)>,
+    /// The sampler state, where the plan's bindings name it.
+    sampler: Option<D::SamplerState>,
     states: Vec<D::ComputePipelineState>,
     /// The render pipeline state of each vertex function, fragment function and target the
     /// plan's draws name.
@@ -663,16 +570,15 @@ impl<D: ComputeDevice> Harness<D> {
     /// The harness on `device`, with the authored library of the AIR `authored`
     /// ([`authored::library_air`](crate::authored::library_air)).
     pub fn new(device: D, authored: &[u8]) -> Result<Self> {
-        let authored = device.new_library(Code::Air(authored))?;
+        let authored = device.new_library(authored)?;
         let copy =
-            device.new_compute_pipeline_state(&authored.new_function(COPY_FUNCTION, &[])?, &[])?;
+            device.new_compute_pipeline_state(&authored.new_function(COPY_FUNCTION, &[])?)?;
         Ok(Harness {
             queue: device.new_command_queue()?,
             copy,
             texels: None,
             authored,
             render: None,
-            metallibs: HashMap::new(),
             device,
         })
     }
@@ -696,34 +602,25 @@ impl<D: ComputeDevice> Harness<D> {
         Ok((wait_run::<D>(&before)?, encoded))
     }
 
-    /// Makes the library `source` names, where it is the render library or a metallib no plan
-    /// named before.
-    fn load(&mut self, source: &Source) -> Result<()> {
-        if *source == Source::Render && self.render.is_none() {
+    /// Makes the library `source` names, where it is the render library and no plan named it
+    /// before.
+    fn load(&mut self, source: Source) -> Result<()> {
+        if source == Source::Render && self.render.is_none() {
             let air = crate::authored::render_library_air()?;
-            self.render = Some(self.device.new_library(Code::Air(&air))?);
-        }
-        if let Source::Metallib(path) = source {
-            if !self.metallibs.contains_key(path) {
-                let bytes =
-                    std::fs::read(path).map_err(|why| format!("read {}: {why}", path.display()))?;
-                let library = self.device.new_library(Code::Metallib(&bytes))?;
-                self.metallibs.insert(path.clone(), library);
-            }
+            self.render = Some(self.device.new_library(&air)?);
         }
         Ok(())
     }
 
     /// The library `source` names, which [`load`](Self::load) made.
-    fn library(&self, source: &Source) -> &D::Library {
+    fn library(&self, source: Source) -> &D::Library {
         match source {
             Source::Authored => &self.authored,
             Source::Render => (self.render.as_ref()).expect("`load` made the render library"),
-            Source::Metallib(path) => &self.metallibs[path],
         }
     }
 
-    /// `plan`'s buffers, textures and sampler states, and its pipeline states, one per kernel, from
+    /// `plan`'s buffers, textures and sampler state, and its pipeline states, one per kernel, from
     /// its library, which [`load`](Self::load) made. The buffers and textures come first: a
     /// runtime that makes none refuses the plan for that before its kernels are translated.
     fn make(&self, plan: &Plan) -> Result<Made<D>> {
@@ -731,38 +628,23 @@ impl<D: ComputeDevice> Harness<D> {
         let buffers = (plan.buffers.iter())
             .map(|buffer| self.device.new_buffer(buffer.length, buffer.storage))
             .collect::<Result<Vec<_>>>()?;
-        let mut textures: Vec<D::Texture> = Vec::with_capacity(plan.textures.len());
-        for texture in &plan.textures {
-            let made = match texture.source {
-                TextureSource::View { parent, slice } => {
-                    let parent = (textures.get(parent)).ok_or("a view's parent is unmade")?;
-                    let slices = slice..slice + texture.array_length;
-                    self.device.new_texture_view(parent, texture, slices)?
-                }
+        let textures = (plan.textures.iter())
+            .map(|texture| match texture.source {
+                TextureSource::Plain => self.device.new_texture(texture),
                 TextureSource::Buffer { buffer } => {
                     let buffer =
                         (buffers.get(buffer)).ok_or("a texture buffer's buffer is unmade")?;
-                    self.device.new_texture_buffer(buffer, texture)?
+                    self.device.new_texture_buffer(buffer, texture)
                 }
-                _ => self.device.new_texture(texture)?,
-            };
-            textures.push(made);
-        }
-        let mut samplers: Vec<(SamplerPlan, D::SamplerState)> = Vec::new();
-        for binding in plan
-            .dispatches
-            .iter()
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let sampled = (plan.dispatches.iter())
             .flat_map(|dispatch| &dispatch.bindings)
-        {
-            if let Binding::Sampler { sampler, .. } = binding {
-                if !samplers.iter().any(|(made, _)| made == sampler) {
-                    samplers.push((*sampler, self.device.new_sampler_state(*sampler)?));
-                }
-            }
-        }
-        let library = self.library(&plan.library);
-        // Each function with its constants' values and its linked functions, made once.
-        let mut functions: Vec<(&str, &[Constant], &[String])> = Vec::new();
+            .any(|binding| matches!(binding, Binding::Sampler { .. }));
+        let sampler = (sampled.then(|| self.device.new_sampler_state())).transpose()?;
+        let library = self.library(plan.library);
+        // Each function with its constants' values, made once.
+        let mut functions: Vec<(&str, &[Constant])> = Vec::new();
         let mut states = Vec::new();
         let mut renders: Vec<(&str, &str, usize)> = Vec::new();
         let mut render_states = Vec::new();
@@ -792,22 +674,12 @@ impl<D: ComputeDevice> Harness<D> {
                 state_of.push(at);
                 continue;
             }
-            let key = (
-                dispatch.function.as_str(),
-                dispatch.constants.as_slice(),
-                dispatch.linked.as_slice(),
-            );
+            let key = (dispatch.function.as_str(), dispatch.constants.as_slice());
             let at = match functions.iter().position(|known| *known == key) {
                 Some(at) => at,
                 None => {
                     let function = library.new_function(key.0, key.1)?;
-                    let private = (key.2.iter())
-                        .map(|name| library.new_function(name, key.1))
-                        .collect::<Result<Vec<_>>>()?;
-                    states.push(
-                        self.device
-                            .new_compute_pipeline_state(&function, &private)?,
-                    );
+                    states.push(self.device.new_compute_pipeline_state(&function)?);
                     functions.push(key);
                     functions.len() - 1
                 }
@@ -817,7 +689,7 @@ impl<D: ComputeDevice> Harness<D> {
         Ok(Made {
             buffers,
             textures,
-            samplers,
+            sampler,
             states,
             render_states,
             state_of,
@@ -869,9 +741,8 @@ impl<D: ComputeDevice> Harness<D> {
         Ok(command_buffer)
     }
 
-    /// The dispatches `range` of `plan` in a compute encoder of `command_buffer`, ended. A
-    /// dispatch's blit commands end the compute encoder before them and go in a blit encoder; a
-    /// new compute encoder takes the dispatch.
+    /// The dispatches `range` of `plan` in a compute encoder of `command_buffer`, ended, a draw in
+    /// a render encoder between two of them.
     fn encode_pass(
         &self,
         command_buffer: &D::CommandBuffer,
@@ -937,43 +808,6 @@ impl<D: ComputeDevice> Harness<D> {
             if let Some((encoder, _, _)) = pass.take() {
                 encoder.end_encoding()?;
             }
-            if !dispatch.blits.is_empty() {
-                if let Some(encoder) = open.take() {
-                    encoder.end_encoding()?;
-                }
-                current = None;
-                let mut encoder = command_buffer.blit_command_encoder()?;
-                let texture =
-                    |at: usize| (made.textures.get(at)).ok_or("a texture the plan names is unmade");
-                let buffer =
-                    |at: usize| (made.buffers.get(at)).ok_or("a buffer the plan names is unmade");
-                for blit in &dispatch.blits {
-                    match blit {
-                        Blit::Texture(copy) => encoder.copy_from_texture(
-                            copy,
-                            texture(copy.source)?,
-                            texture(copy.destination)?,
-                        )?,
-                        Blit::FromBuffer(copy) => encoder.copy_from_buffer(
-                            copy,
-                            buffer(copy.buffer)?,
-                            texture(copy.texture)?,
-                        )?,
-                        Blit::ToBuffer(copy) => encoder.copy_from_texture_to_buffer(
-                            copy,
-                            texture(copy.texture)?,
-                            buffer(copy.buffer)?,
-                        )?,
-                        Blit::Fill(fill) => encoder.fill_buffer(
-                            buffer(fill.buffer)?,
-                            fill.range.clone(),
-                            fill.value,
-                        )?,
-                        &Blit::Synchronize(at) => encoder.synchronize_resource(buffer(at)?)?,
-                    }
-                }
-                encoder.end_encoding()?;
-            }
             let encoder = match open {
                 Some(ref mut encoder) => encoder,
                 None => open.insert(command_buffer.compute_command_encoder()?),
@@ -1001,15 +835,12 @@ impl<D: ComputeDevice> Harness<D> {
                         let heap = heap.map(|buffer| &made.buffers[buffer]);
                         encoder.set_texture_handle(&made.textures[*texture], heap, *index)?
                     }
-                    Binding::Sampler { index, sampler } => {
-                        // `make` made one for every descriptor a binding names.
-                        let made = made.samplers.iter().find(|(made, _)| made == sampler);
-                        let (_, sampler) =
-                            made.ok_or("a sampler state the plan names is unmade")?;
-                        encoder.set_sampler_state(sampler, *index)?
-                    }
-                    Binding::ThreadgroupMemory { index, length } => {
-                        encoder.set_threadgroup_memory_length(*length, *index)?
+                    Binding::Sampler { index } => {
+                        let sampler = made.sampler.as_ref();
+                        encoder.set_sampler_state(
+                            sampler.ok_or("the sampler state the plan names is unmade")?,
+                            *index,
+                        )?
                     }
                 }
             }
@@ -1033,22 +864,21 @@ impl<D: ComputeDevice> Harness<D> {
     }
 
     /// Every buffer's starting contents: a `Shared` one's written through `contents`, a
-    /// `Managed` one's too, then `didModifyRange:` over them, and a `Private` one's, or a
-    /// `Managed` one's without a CPU copy, copied in from a `Shared` buffer, all in one command
-    /// buffer, waited for.
+    /// `Managed` one's too, then `didModifyRange:` over them, and a `Private` one's copied in from
+    /// a `Shared` buffer, all in one command buffer, waited for.
     fn fill(&self, plans: &[BufferPlan], buffers: &[D::Buffer]) -> Result<()> {
         let mut staged = Vec::new();
         for (plan, buffer) in plans.iter().zip(buffers) {
             let Some(contents) = &plan.contents else {
                 continue;
             };
-            match (plan.storage, buffer.contents()) {
-                (Storage::Shared, _) => write(buffer, contents)?,
-                (Storage::Managed, Some(_)) => {
+            match plan.storage {
+                Storage::Shared => write(buffer, contents)?,
+                Storage::Managed => {
                     write(buffer, contents)?;
                     buffer.did_modify_range(0, plan.length)?;
                 }
-                (Storage::Private | Storage::Managed, _) => {
+                Storage::Private => {
                     let stage = self.device.new_buffer(plan.length, Storage::Shared)?;
                     write(&stage, contents)?;
                     staged.push((stage, buffer, plan.length));
@@ -1073,7 +903,7 @@ impl<D: ComputeDevice> Harness<D> {
     fn make_texels(&self) -> Result<[D::ComputePipelineState; 2]> {
         let [into, out] = TEXELS_FUNCTIONS.map(|name| {
             let function = self.authored.new_function(name, &[])?;
-            self.device.new_compute_pipeline_state(&function, &[])
+            self.device.new_compute_pipeline_state(&function)
         });
         Ok([into?, out?])
     }
@@ -1083,23 +913,9 @@ impl<D: ComputeDevice> Harness<D> {
         Ok(self.texels.as_ref().ok_or("the texel kernels are unmade")?)
     }
 
-    /// Every texture's starting bytes, written by the CPU slice by slice, and its starting
-    /// texels, written in from `Shared` buffers by the texel kernel, all in one command buffer,
-    /// waited for.
+    /// Every texture's starting texels, written in from `Shared` buffers by the texel kernel, all
+    /// in one command buffer, waited for.
     fn fill_textures(&self, plans: &[TexturePlan], textures: &[D::Texture]) -> Result<()> {
-        for (plan, texture) in plans.iter().zip(textures) {
-            let Some(bytes) = &plan.bytes else {
-                continue;
-            };
-            // `Plan::validate` checked the format's size and that the bytes are whole slices.
-            let row = plan
-                .row_bytes()
-                .ok_or("a texture's format has no known size")?;
-            let image = usize::try_from(row * u64::from(plan.height))?;
-            for (slice, image) in (0u32..).zip(bytes.chunks(image)) {
-                texture.replace_region(slice, [plan.width, plan.height], image, row)?;
-            }
-        }
         let mut staged = Vec::new();
         for (plan, texture) in plans.iter().zip(textures) {
             let Some(texels) = &plan.texels else {
@@ -1172,28 +988,21 @@ impl<D: ComputeDevice> Harness<D> {
     }
 }
 
-impl<D: ComputeDevice> Session for Harness<D> {
-    fn device_name(&self) -> String {
+impl<D: ComputeDevice> Harness<D> {
+    /// The device's `name`.
+    pub fn device_name(&self) -> String {
         self.device.name()
     }
 
-    fn run(&mut self, plan: &Plan, runs: Runs) -> Result<Report> {
+    /// `plan`'s first run, checked against its expectations, then `runs`.
+    pub fn run(&mut self, plan: &Plan, runs: Runs) -> Result<Report> {
         plan.validate()?;
-        self.load(&plan.library)?;
+        self.load(plan.library)?;
         let made = self.make(plan)?;
         if plan.moves_texels() && self.texels.is_none() {
             self.texels = Some(self.make_texels()?);
         }
         self.fill(&plan.buffers, &made.buffers)?;
-        for (i, (buffer, object)) in plan.buffers.iter().zip(&made.buffers).enumerate() {
-            if buffer.modified.is_some() && object.contents().is_none() {
-                return Err(Box::new(Refused(format!(
-                    "{}: buffer {i}, which the CPU writes before each run, is {:?}, and this \
-                     runtime gives it no CPU copy",
-                    plan.name, buffer.storage
-                ))));
-            }
-        }
         self.fill_textures(&plan.textures, &made.textures)?;
         wait_run::<D>(&self.commit_run(plan, &made, None)?)?;
         for expect in &plan.expect {
@@ -1213,11 +1022,6 @@ impl<D: ComputeDevice> Session for Harness<D> {
             (expect.values.compare(&bytes))
                 .map_err(|why| format!("{}: texture {texture}: {why}", plan.name))?;
         }
-        let mut outputs = Vec::with_capacity(plan.outputs.len());
-        for output in &plan.outputs {
-            let buffer = &plan.buffers[output.buffer];
-            outputs.push(self.read(&made.buffers[output.buffer], buffer.storage, buffer.length)?);
-        }
         // The runs after the first keep two command buffers in flight: each is committed while
         // the GPU runs the one before it, so the GPU does not idle between runs and its clock
         // holds, as it does under a program that keeps it busy.
@@ -1225,7 +1029,6 @@ impl<D: ComputeDevice> Session for Harness<D> {
         let warmup = warm_up(runs, || Ok(self.next(plan, &made, &mut in_flight, None)?.0))?;
         let mut report = Report {
             dispatches: plan.dispatches.len(),
-            outputs,
             warmup,
             ..Report::default()
         };
@@ -1269,8 +1072,7 @@ impl<D: ComputeDevice> Session for Harness<D> {
         wait_run::<D>(&in_flight)?;
         let timed = f64::from(runs.timed.max(1));
         report.timed_submissions = (self.device.submissions() - submitted) as f64 / timed;
-        report.timed_submit_infos = (infos.zip(self.device.submit_infos()))
-            .map(|(before, after)| (after - before) as f64 / timed);
+        report.timed_submit_infos = (self.device.submit_infos() - infos) as f64 / timed;
         if let Some(completions) = completions {
             let handled = completions.wait(runs.timed as usize, plan.command_buffers())?;
             report.commit_us = handled.commit_us();
@@ -1298,7 +1100,13 @@ impl<D: ComputeDevice> Session for Harness<D> {
         Ok(report)
     }
 
-    fn create(&mut self, makes: Makes, runs: Runs) -> Result<CreateReport> {
+    /// The objects `makes` says, made and released in turn. `Shared` buffers of a length, so each
+    /// takes the range the last one left: one checked whole, then `runs`, each checked to start
+    /// zero (every 4 KiB), then written all over before its release. Compute pipeline states of
+    /// one content: the first, of a content the device has not seen, timed apart, then `runs`'
+    /// warm-up and [`STATE_CREATIONS`] timed ones. Each kind's first sample follows a warm-up of
+    /// its kind ([`CreateReport::device_first_us`]).
+    pub fn create(&mut self, makes: Makes, runs: Runs) -> Result<CreateReport> {
         match makes {
             Makes::Buffers { length } => create(&self.device, length, runs),
             Makes::PrivateBuffers { length } => self.create_private(length, runs),
@@ -1312,8 +1120,7 @@ impl<D: ComputeDevice> Session for Harness<D> {
                 fragment,
                 color,
             } => {
-                let library = (self.device)
-                    .new_library(Code::Air(&crate::authored::render_library_air()?))?;
+                let library = (self.device).new_library(&crate::authored::render_library_air()?)?;
                 let vertex = library.new_function(vertex, &[])?;
                 let fragment = library.new_function(fragment, &[])?;
                 let warm = library.new_function(WARM_FRAGMENT, &[])?;
@@ -1333,25 +1140,30 @@ impl<D: ComputeDevice> Session for Harness<D> {
         }
     }
 
-    fn finish(self: Box<Self>) -> Option<Vec<(&'static str, u64)>> {
-        let reader = self.device.gauges_after_drop();
+    /// Drops the harness, its device last; the device's gauges after that.
+    pub fn finish(self) -> Vec<(&'static str, u64)> {
+        let read = self.device.gauges_after_drop();
         drop(self);
-        reader.map(|read| read())
+        read()
     }
 
-    fn totals(&self) -> Vec<(&'static str, u64)> {
+    /// The device's [`Device::totals`].
+    pub fn totals(&self) -> Vec<(&'static str, u64)> {
         self.device.totals()
     }
 
-    fn pipelines_created(&self) -> u64 {
+    /// The device's [`Device::pipelines_created`].
+    pub fn pipelines_created(&self) -> u64 {
         self.device.pipelines_created()
     }
 
-    fn first_use_waits(&self) -> Option<Waits> {
+    /// The device's [`Device::first_use_waits`].
+    pub fn first_use_waits(&self) -> Waits {
         self.device.first_use_waits()
     }
 
-    fn own_row(&mut self, row: OwnRow) -> Option<Result<OwnReport>> {
+    /// The device's [`Device::own_row`] of `row`.
+    pub fn own_row(&self, row: OwnRow) -> Result<OwnReport> {
         self.device.own_row(row)
     }
 }
@@ -1383,7 +1195,7 @@ pub(crate) fn parts(range: Range<usize>, per: Option<usize>) -> impl Iterator<It
 }
 
 impl<D: ComputeDevice> Harness<D> {
-    /// [`Session::create`] of `Private` buffers of `length` bytes (at least 32): each made, then
+    /// [`Harness::create`] of `Private` buffers of `length` bytes (at least 32): each made, then
     /// used once by the copy kernel, which moves its first and last 16 bytes into a `Shared`
     /// buffer, through to completion, the copy checked zero; timed from the creation to the
     /// completion. The first is made while the warm-up's buffer is kept
@@ -1420,7 +1232,7 @@ impl<D: ComputeDevice> Harness<D> {
             device_first_us: Some(device_first),
             first_create_us: Some(first),
             again_us: Some(again),
-            first_allocations,
+            first_allocations: Some(first_allocations),
             warmup: warm_up(runs, &once)?,
             ..CreateReport::default()
         };
@@ -1428,7 +1240,7 @@ impl<D: ComputeDevice> Harness<D> {
         Ok(report)
     }
 
-    /// [`Session::create`] of pipeline states of `function` with the `float` constants
+    /// [`Harness::create`] of pipeline states of `function` with the `float` constants
     /// `constants`: each made, timed, and released. The first, of a content the device has not
     /// seen, is timed with one dispatch of it through to completion, one threadgroup of
     /// [`FIRST_THREADGROUP`], its output checked; the warm-up ahead of it is a state of
@@ -1469,7 +1281,7 @@ impl<D: ComputeDevice> Harness<D> {
         let (_, one_thread_first, _, _) =
             self.first_state(&other, [1, 1, 1], |thread| products(one_thread, thread))?;
         let mut report = self.time_states(
-            || self.device.new_compute_pipeline_state(&main, &[]),
+            || self.device.new_compute_pipeline_state(&main),
             first,
             runs,
         )?;
@@ -1479,11 +1291,11 @@ impl<D: ComputeDevice> Harness<D> {
         report.first_create_us = Some(first_create);
         report.first_to_gpu_us = Some(first_to_gpu);
         report.one_thread_first_us = Some(one_thread_first);
-        report.first_allocations = allocations;
+        report.first_allocations = Some(allocations);
         Ok(report)
     }
 
-    /// [`Session::create`] of the states `make` makes, after the first, which the caller timed
+    /// [`Harness::create`] of the states `make` makes, after the first, which the caller timed
     /// (`first`): `runs`' warm-up and [`STATE_CREATIONS`] timed ones, each released before the
     /// next.
     fn time_states<S>(
@@ -1527,7 +1339,7 @@ impl<D: ComputeDevice> Harness<D> {
             .device
             .new_buffer(16 * u64::from(threads), Storage::Shared)?;
         let creating = Instant::now();
-        let state = self.device.new_compute_pipeline_state(function, &[])?;
+        let state = self.device.new_compute_pipeline_state(function)?;
         let made = creating.elapsed();
         let command_buffer = self.queue.command_buffer()?;
         let mut encoder = command_buffer.compute_command_encoder()?;
@@ -1586,27 +1398,23 @@ fn products(constants: &[(u32, f32)], thread: u32) -> [u32; 4] {
 
 /// The allocations between two reads of [`Device::allocations`]: their count and time, and
 /// the longest since the device was made.
-fn since(before: Option<Waits>, after: Option<Waits>) -> Option<Waits> {
-    let (before, after) = (before?, after?);
-    Some(Waits {
+fn since(before: Waits, after: Waits) -> Waits {
+    Waits {
         count: after.count - before.count,
         nanos: after.nanos - before.nanos,
         longest_nanos: after.longest_nanos,
-    })
+    }
 }
 
-/// The counter of a runtime's own work on `device`: the harness's thread and the threads the
+/// The counter of the runtime's own work on `device`: the harness's thread and the threads the
 /// runtime started ([`Device::threads`]), a thread that may end before the last read among them
-/// (the runtime's cache directory's removal thread); none where the runtime names no thread or the
-/// kernel refuses the counter. Its events are pinned, so no flexible event, the thread's or a
+/// (the runtime's cache directory's removal thread); none where the kernel refuses the counter. Its events are pinned, so no flexible event, the thread's or a
 /// CPU's, takes their counters, and each thread's count is held to its task clock, so one
 /// that ended cannot hide a short count (`ThreadInstructions`).
 fn own_threads<D: Device>(device: &D) -> Option<ThreadInstructions> {
-    let runtime = device.threads();
-    if runtime.is_empty() {
-        return None;
-    }
-    let ids: Vec<u64> = this_thread().into_iter().chain(runtime).collect();
+    let ids: Vec<u64> = (this_thread().into_iter())
+        .chain(device.threads())
+        .collect();
     ThreadInstructions::new(&ids).ok()
 }
 
@@ -1639,7 +1447,7 @@ fn time_creations<D: Device>(
     Ok(())
 }
 
-/// [`Session::create`] of buffers on `device`.
+/// [`Harness::create`] of buffers on `device`.
 pub(crate) fn create<D: Device>(device: &D, length: u64, runs: Runs) -> Result<CreateReport> {
     // A creation's time and its buffer, checked zero at every `stride`th byte, then written all
     // over.
@@ -1665,7 +1473,7 @@ pub(crate) fn create<D: Device>(device: &D, length: u64, runs: Runs) -> Result<C
         device_first_us: Some(device_first),
         first_create_us: Some(first),
         again_us: Some(again),
-        first_allocations,
+        first_allocations: Some(first_allocations),
         warmup: warm_up(runs, || once(4096))?,
         ..CreateReport::default()
     };

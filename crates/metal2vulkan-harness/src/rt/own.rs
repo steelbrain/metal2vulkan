@@ -1,5 +1,5 @@
-//! The runtime's rows of its own ([`OwnRow`]), each on a device of its own on the session's
-//! GPU, so that nothing an earlier workload left in the session's device runs beside it.
+//! The runtime's rows of its own ([`OwnRow`]), each on a device of its own on the harness's GPU, so
+//! that nothing an earlier workload left in the harness's device runs beside it.
 //!
 //! The idle rows hold the runtime's idle rule: an idle allocation is freed once 250 ms and 1,024 of
 //! the device's events (its takes of blocks, its copies' spans of staging and its command buffers
