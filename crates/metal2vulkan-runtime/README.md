@@ -221,10 +221,10 @@ and a call that needs a runtime thread after `Device::quiesce` (`Error::Quiesced
 
 `Device::counters` returns a handle that stays readable after the device is gone. Its `metrics()`
 are cumulative: counts, bytes and times in nanoseconds, each a total from the device's making on, so
-the difference of two reads is what happened between them. A field with `max` in its name is the
-most so far, and a difference of two of those says nothing. Its `gauges()` are what is live or held
-at the read, by kind of resource; every gauge is zero after teardown, and `handles_out` is 1 while a
-handle of the device is out (Teardown).
+the difference of two reads is what happened between them. A field with `max` or `longest` in its
+name is the most so far, and a difference of two of those says nothing. Its `gauges()` are what is
+live or held at the read, by kind of resource; every gauge is zero after teardown, and
+`handles_out` is 1 while a handle of the device is out (Teardown).
 
 The counters are relaxed atomics and are always on. An encoder counts its commands by itself and
 adds them when it ends. The Rustdoc of `Metrics` and `Gauges` says what each field counts.
