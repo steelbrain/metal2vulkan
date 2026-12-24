@@ -7,7 +7,7 @@
 
 use super::id::{Arena, ConstId, FuncId, GlobalId, TypeId};
 use super::inst::{BinOp, CastOp, IntFlags, Value};
-use super::intern::FxHashMap;
+use super::intern::{tag, Index};
 use super::types::{Type, TypeTable};
 use crate::budget::Meter;
 use crate::error::Error;
@@ -183,7 +183,7 @@ pub(crate) fn malformed_constant() -> Error {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ConstTable {
     consts: Arena<ConstId, Constant>,
-    index: FxHashMap<Constant, ConstId>,
+    index: Index<ConstId>,
 }
 
 impl ConstTable {
@@ -195,35 +195,52 @@ impl ConstTable {
     /// Intern `c`. Every constant it refers to must already exist; typing is checked by
     /// [`super::Module::new`], which also sees the types, globals, and functions.
     pub fn intern(&mut self, c: Constant, meter: &mut Meter) -> Result<ConstId, Error> {
-        if let Some(&id) = self.index.get(&c) {
+        let tag = tag(&c);
+        if let Some(id) = self.index.find(tag, |id| self.consts.get(id) == Some(&c)) {
             return Ok(id);
         }
         if !c.value.children().iter().all(|&e| self.consts.contains(e)) {
             return Err(malformed_constant());
         }
-        // Stored twice: once in the arena, once as the lookup key.
-        meter.charge(c.value.heap_bytes().saturating_mul(2))?;
-        meter.charge(std::mem::size_of::<Constant>())?;
-        let id = self.consts.push(c.clone(), meter)?;
-        self.index.insert(c, id);
+        meter.charge(c.value.heap_bytes())?;
+        let id = self.consts.push(c, meter)?;
+        self.index.insert(tag, id, meter)?;
         Ok(id)
     }
 
     /// Makes the constant at `id` `value`, of its type and naming no constant: whatever names `id`
-    /// then names `value`.
-    pub(crate) fn redefine(&mut self, id: ConstId, value: Const) {
+    /// then names `value`, and `value` interned again is `id`.
+    pub(crate) fn redefine(
+        &mut self,
+        id: ConstId,
+        value: Const,
+        meter: &mut Meter,
+    ) -> Result<(), Error> {
         debug_assert!(value.children().is_empty(), "a constant of no other");
-        if let Some(c) = self.consts.get_mut(id) {
-            self.index.remove(c);
-            c.value = value;
-            self.index.insert(c.clone(), id);
+        let Some(ty) = self.ty(id) else {
+            return Ok(());
+        };
+        let consts = &self.consts;
+        let mut forget = |c: &Constant| {
+            self.index
+                .remove(tag(c), |other| consts.get(other) == Some(c));
+        };
+        if let Some(old) = consts.get(id) {
+            forget(old);
         }
+        let new = Constant { ty, value };
+        forget(&new);
+        self.index.insert(tag(&new), id, meter)?;
+        if let Some(c) = self.consts.get_mut(id) {
+            *c = new;
+        }
+        Ok(())
     }
 
     /// The id of `c` if it is interned.
     #[cfg(test)]
     pub fn lookup(&self, c: &Constant) -> Option<ConstId> {
-        self.index.get(c).copied()
+        self.index.find(tag(c), |id| self.consts.get(id) == Some(c))
     }
 
     /// The constant at `id`.

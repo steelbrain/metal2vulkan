@@ -83,7 +83,7 @@ pub(super) fn name(parts: &mut ModuleParts, m: &mut Meter) -> Result<(), Error> 
         let value = Const::Int(word);
         let init = parts.consts.intern(Constant { ty: word_ty, value }, m)?;
         let global = parts.globals.push(sampler(symbol, word_ty, init), m)?;
-        parts.consts.redefine(id, Const::GlobalAddr(global));
+        parts.consts.redefine(id, Const::GlobalAddr(global), m)?;
         let address = parts.metadata.push(Md::Value(id), m)?;
         let node = Md::Node {
             distinct: false,

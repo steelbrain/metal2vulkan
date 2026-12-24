@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use super::id::{Arena, Sym};
-use super::intern::FxHashMap;
+use super::intern::{tag, Index};
 use crate::budget::Meter;
 use crate::error::Error;
 
@@ -15,7 +15,15 @@ pub struct Symbols(Arc<Strings>);
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Strings {
     strings: Arena<Sym, Box<[u8]>>,
-    index: FxHashMap<Box<[u8]>, Sym>,
+    index: Index<Sym>,
+}
+
+impl Strings {
+    /// The symbol of `bytes`, whose tag is `tag`, if they are interned.
+    fn find(&self, tag: u32, bytes: &[u8]) -> Option<Sym> {
+        let held = |sym| self.strings.get(sym).is_some_and(|b| **b == *bytes);
+        self.index.find(tag, held)
+    }
 }
 
 impl Symbols {
@@ -24,16 +32,16 @@ impl Symbols {
         Symbols::default()
     }
 
-    /// Intern `bytes`, charging the meter for a new entry (stored once in the arena and once as
-    /// the lookup key).
+    /// Intern `bytes`, charging the meter for a new entry.
     pub fn intern(&mut self, bytes: &[u8], meter: &mut Meter) -> Result<Sym, Error> {
-        if let Some(&sym) = self.0.index.get(bytes) {
+        let tag = tag(bytes);
+        if let Some(sym) = self.0.find(tag, bytes) {
             return Ok(sym);
         }
-        meter.charge(bytes.len().saturating_mul(2))?;
+        meter.charge(bytes.len())?;
         let table = Arc::make_mut(&mut self.0);
         let sym = table.strings.push(bytes.into(), meter)?;
-        table.index.insert(bytes.into(), sym);
+        table.index.insert(tag, sym, meter)?;
         Ok(sym)
     }
 
@@ -49,7 +57,7 @@ impl Symbols {
 
     /// The symbol already interned for `bytes`, if any.
     pub fn lookup(&self, bytes: &[u8]) -> Option<Sym> {
-        self.0.index.get(bytes).copied()
+        self.0.find(tag(bytes), bytes)
     }
 
     /// Whether `sym` is in range.
