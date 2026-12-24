@@ -140,6 +140,7 @@ pub mod indirect_ranges;
 pub mod int_attributes;
 pub mod integer_color_outputs;
 pub mod integer_storage_writes;
+pub mod kernel_words;
 pub mod layered_attachment_reads;
 pub mod layered_targets;
 pub mod level_sizes;
@@ -311,6 +312,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         indirect_ranges::boxed(),
         boxed(math_routines::all()),
         boxed([signed_remainders::case()]),
+        boxed(kernel_words::all()),
         boxed([ushort_grid::case()]),
         boxed([half_derivatives::case()]),
         boxed([stage_in_regions::stage_in_region_clamps()]),

@@ -1,0 +1,487 @@
+//! The words kernels write whose shapes the translator once refused or answered wrongly: pointers
+//! of no named space, pointers held in a thread's memory, a table of constexpr samplers, a
+//! program-scope constant made from a function constant, a buffer's last bytes, and a kernel's own
+//! memory.
+//!
+//! One case a fixture, one row a kernel. A row states its buffers' bytes, its function constants,
+//! its grid and the buffers it reads back, and its site is each such buffer whole, one row of
+//! elements a thread, so a difference names the thread and the word. What each word should be is
+//! in the fixture's own source; here only Metal's recorded answer counts.
+//!
+//! Every output byte holds [`FILL`] before the dispatch, so a word the kernel leaves alone is
+//! compared like any other. Every value is an integer, or a `float` whose arithmetic is exact, so
+//! every byte compares exactly.
+//!
+//! Nothing here can fault a GPU: one threadgroup a row, every loop bounded by a constant of the
+//! source, every access inside its buffer, and every sample of a texture under an address mode
+//! that takes any coordinate. `pooled-cells` leaves out `pooled_context`, which reads through a
+//! pointer an argument buffer holds, and does not compare the word `pooled_spill` parks a thread
+//! pointer's bits in: a thread address has no value Metal states.
+
+use crate::case::{
+    call, made, Abort, ArgumentSlot, Bindings, Case, Handle, Input, MetalSource, Side,
+};
+use crate::fixture::Fixture;
+use crate::function_facts::{ConstantAt, ConstantValue};
+use crate::recording::ShaderRef;
+use crate::texture::{TextureRequest, Upload};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
+use metal2vulkan::metal::{DataType, PixelFormat};
+
+/// The byte every output buffer holds before a row runs.
+const FILL: u8 = 0xab;
+
+/// Where a row's one texture goes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Texture {
+    /// The kernel takes none.
+    None,
+    /// `setTexture:atIndex:` 0.
+    Slot,
+    /// The one member of an argument buffer, bound after the row's own buffers.
+    Argument,
+}
+
+/// How a row reads a buffer back.
+#[derive(Clone, Copy)]
+struct ReadBack {
+    /// The buffer's index.
+    buffer: usize,
+    element: Element,
+    /// The elements a thread writes: one row of the site.
+    a_thread: u32,
+}
+
+/// One kernel's run.
+struct Row {
+    entry: &'static str,
+    /// The bytes of the buffers at 0 up.
+    buffers: Vec<Vec<u8>>,
+    constants: Vec<ConstantValue>,
+    texture: Texture,
+    /// Threads of the one threadgroup.
+    threads: u32,
+    reads: ReadBack,
+    /// Whether the row states `staticThreadgroupMemoryLength` too.
+    static_length: bool,
+}
+
+impl Row {
+    /// `entry` over `threads` threads, writing `a_thread` elements each to buffer 0, the other
+    /// buffers `inputs` from 1.
+    fn new(
+        entry: &'static str,
+        threads: u32,
+        element: Element,
+        a_thread: u32,
+        inputs: Vec<Vec<u8>>,
+    ) -> Self {
+        let out = vec![FILL; (threads * a_thread * element.size()) as usize];
+        Self {
+            entry,
+            buffers: std::iter::once(out).chain(inputs).collect(),
+            constants: Vec::new(),
+            texture: Texture::None,
+            threads,
+            reads: ReadBack {
+                buffer: 0,
+                element,
+                a_thread,
+            },
+            static_length: false,
+        }
+    }
+
+    /// `entry`, one thread, over `buffers`, reading back the `last` one's `element`s.
+    fn single(entry: &'static str, buffers: Vec<Vec<u8>>, element: Element) -> Self {
+        let buffer = buffers.len() - 1;
+        let a_thread = buffers[buffer].len() as u32 / element.size();
+        Self {
+            entry,
+            buffers,
+            constants: Vec::new(),
+            texture: Texture::None,
+            threads: 1,
+            reads: ReadBack {
+                buffer,
+                element,
+                a_thread,
+            },
+            static_length: false,
+        }
+    }
+
+    fn layout(&self) -> ByteLayout {
+        let ReadBack {
+            element, a_thread, ..
+        } = self.reads;
+        ByteLayout::rows(
+            self.threads,
+            element,
+            a_thread,
+            a_thread * element.size(),
+            Gaps::Compared,
+        )
+    }
+}
+
+/// One fixture's kernels.
+pub struct KernelWords {
+    name: &'static str,
+    fixture: &'static str,
+    rows: fn() -> Vec<Row>,
+}
+
+/// `values` as little-endian bytes.
+fn floats(values: impl IntoIterator<Item = f32>) -> Vec<u8> {
+    values.into_iter().flat_map(f32::to_le_bytes).collect()
+}
+
+fn generic_rows() -> Vec<Row> {
+    let inputs = || vec![floats((0..16u8).map(f32::from))];
+    [
+        ("generic_spaces", 8),
+        ("generic_mixed", 1),
+        ("generic_null", 4),
+        ("generic_slots", 4),
+        ("generic_fields", 4),
+        ("generic_array", 4),
+        ("generic_captured", 4),
+        ("generic_functor", 4),
+    ]
+    .into_iter()
+    .map(|(entry, words)| Row::new(entry, 8, Element::F32, words, inputs()))
+    .collect()
+}
+
+/// `in[i] = i + 0.5`, as both thread-pointer fixtures read it.
+fn halves_up() -> Vec<u8> {
+    floats((0..16u8).map(|i| f32::from(i) + 0.5))
+}
+
+fn pooled_rows() -> Vec<Row> {
+    let row = |entry, more: Vec<Vec<u8>>| {
+        let inputs = std::iter::once(halves_up()).chain(more).collect();
+        Row::new(entry, 8, Element::F32, 8, inputs)
+    };
+    vec![
+        row("pooled_closures", Vec::new()),
+        row("pooled_bytes", vec![8i32.to_le_bytes().to_vec()]),
+        row("pooled_spill", vec![vec![0; 8 * 8]]),
+    ]
+}
+
+fn nullable_rows() -> Vec<Row> {
+    vec![Row::new(
+        "nullable_private",
+        8,
+        Element::F32,
+        8,
+        vec![halves_up()],
+    )]
+}
+
+fn static_initializer_rows() -> Vec<Row> {
+    let mut row = Row::new("k", 4, Element::U32, 4, Vec::new());
+    let constant = |index, data_type, bytes: &[u8]| ConstantValue {
+        at: ConstantAt::Index(index),
+        data_type,
+        bytes: bytes.to_vec(),
+    };
+    // Lanes past 127, which a signed widening would answer otherwise.
+    row.constants = vec![
+        constant(0, DataType::UChar4, &[3, 128, 200, 255]),
+        constant(1, DataType::UChar, &[250]),
+    ];
+    vec![row]
+}
+
+/// The coordinates each of the table's four samplers takes: half a texel before the texture and
+/// past it, one and a half before, inside, and one and a half past.
+const TABLE_XS: [f32; 5] = [-0.125, 1.125, -0.375, 0.625, 1.375];
+
+/// The 4 by 1 `RGBA8Unorm` texture the table samples: red, green, blue, white.
+const TABLE_TEXELS: [u8; 16] = [
+    255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
+];
+
+fn sampler_table_rows() -> Vec<Row> {
+    let threads = 4 * TABLE_XS.len() as u32;
+    let which: Vec<u8> = (0..threads).flat_map(|i| (i % 4).to_le_bytes()).collect();
+    let xs = floats((0..threads).map(|i| TABLE_XS[(i / 4) as usize]));
+    [
+        ("sampler_table_slot", Texture::Slot),
+        ("sampler_table_held", Texture::Argument),
+    ]
+    .into_iter()
+    .map(|(entry, texture)| Row {
+        texture,
+        ..Row::new(
+            entry,
+            threads,
+            Element::F32,
+            4,
+            vec![which.clone(), xs.clone()],
+        )
+    })
+    .collect()
+}
+
+/// The last whole load of a buffer whose length is no multiple of 4.
+fn load_rows(entry: &'static str, bytes: &[u8]) -> Vec<Row> {
+    vec![Row::single(
+        entry,
+        vec![bytes.to_vec(), vec![FILL; 4]],
+        Element::U32,
+    )]
+}
+
+fn end_byte_rows() -> Vec<Row> {
+    load_rows("buffer_end_byte_load", &[1, 2, 3, 4, 5, 0xc6])
+}
+
+fn end_byte_constant_rows() -> Vec<Row> {
+    load_rows("buffer_end_byte_load_constant", &[1, 2, 3, 4, 5, 0xc6])
+}
+
+fn end_half_rows() -> Vec<Row> {
+    load_rows(
+        "buffer_end_half_load",
+        &[1, 2, 3, 4, 5, 6, 7, 8, 0x34, 0xd2],
+    )
+}
+
+fn end_store_rows() -> Vec<Row> {
+    vec![Row::single(
+        "buffer_end_byte_store",
+        vec![vec![1, 2, 3, 4, 5, 6]],
+        Element::U8,
+    )]
+}
+
+fn own_memory_rows() -> Vec<Row> {
+    let row = |entry, threads, static_length| Row {
+        static_length,
+        ..Row::new(entry, threads, Element::U32, 1, Vec::new())
+    };
+    vec![
+        row("private_past_the_floor", 64, false),
+        row("static_5", 5, true),
+        row("static_257", 5, true),
+    ]
+}
+
+/// The cases of the family.
+pub fn all() -> Vec<KernelWords> {
+    let case = |name, fixture, rows| KernelWords {
+        name,
+        fixture,
+        rows,
+    };
+    vec![
+        case(
+            "kernel-words-generic-pointers",
+            "generic_pointers",
+            generic_rows,
+        ),
+        case("kernel-words-pooled-cells", "pooled_cells", pooled_rows),
+        case(
+            "kernel-words-nullable-private",
+            "nullable_private",
+            nullable_rows,
+        ),
+        case(
+            "kernel-words-static-initializer-lanes",
+            "fold_static_init_widen",
+            static_initializer_rows,
+        ),
+        case(
+            "kernel-words-sampler-table",
+            "sampler_table",
+            sampler_table_rows,
+        ),
+        case(
+            "kernel-words-last-byte",
+            "buffer_end_byte_load",
+            end_byte_rows,
+        ),
+        case(
+            "kernel-words-last-byte-constant",
+            "buffer_end_byte_load_constant",
+            end_byte_constant_rows,
+        ),
+        case(
+            "kernel-words-last-half",
+            "buffer_end_half_load",
+            end_half_rows,
+        ),
+        case(
+            "kernel-words-last-byte-stored",
+            "buffer_end_byte_store",
+            end_store_rows,
+        ),
+        case(
+            "kernel-words-own-memory",
+            "kernel_private_and_static_memory",
+            own_memory_rows,
+        ),
+    ]
+}
+
+impl KernelWords {
+    fn fixture(&self, entry: &'static str) -> Fixture {
+        Fixture {
+            name: self.fixture,
+            entry,
+        }
+    }
+}
+
+impl Case for KernelWords {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn metal_source(&self) -> MetalSource {
+        MetalSource::Run
+    }
+
+    fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
+        let rows = (self.rows)();
+        let entries: Vec<&str> = rows.iter().map(|row| row.entry).collect();
+        self.fixture(rows[0].entry).shaders(&entries)
+    }
+
+    fn inputs(&self) -> Result<Vec<Input>, String> {
+        let rows = (self.rows)();
+        let mut inputs = self.fixture(rows[0].entry).inputs()?;
+        for row in &rows {
+            for (index, bytes) in row.buffers.iter().enumerate() {
+                inputs.push(Input::bytes(format!("{}/buffer:{index}", row.entry), bytes));
+            }
+            for (index, constant) in row.constants.iter().enumerate() {
+                inputs.push(Input::bytes(
+                    format!("{}/constant:{index}", row.entry),
+                    &constant.bytes,
+                ));
+            }
+            if row.texture != Texture::None {
+                inputs.push(Input::bytes(
+                    format!("{}/texture", row.entry),
+                    &TABLE_TEXELS,
+                ));
+            }
+            inputs.push(Input::bytes(
+                format!("{}/threads", row.entry),
+                &row.threads.to_le_bytes(),
+            ));
+        }
+        Ok(inputs)
+    }
+
+    fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
+        let rows = (self.rows)();
+        let library = self
+            .fixture(rows[0].entry)
+            .library(side, sites, "library")?;
+        for row in &rows {
+            let at = |site: &str| format!("{}/{site}", row.entry);
+            let pipeline = made(
+                sites,
+                &at("pipeline"),
+                if row.constants.is_empty() {
+                    side.compute_pipeline(library, row.entry)
+                } else {
+                    side.compute_pipeline_with_constants(library, row.entry, &row.constants)
+                },
+            )?;
+            if row.static_length {
+                call(
+                    sites,
+                    &at("static-threadgroup-memory-length"),
+                    side.static_threadgroup_memory_length(pipeline),
+                    |length| Value::Uint(*length),
+                )?;
+            }
+            let mut buffers: Vec<Handle> = Vec::new();
+            for (index, bytes) in row.buffers.iter().enumerate() {
+                buffers.push(made(
+                    sites,
+                    &at(&format!("buffer/{index}")),
+                    side.buffer(bytes),
+                )?);
+            }
+            let mut textures = Vec::new();
+            if row.texture != Texture::None {
+                let uploads = [Upload::level_0([4, 1], 16, 1, &TABLE_TEXELS)];
+                let request = TextureRequest::read_2d(PixelFormat::RGBA8Unorm.as_raw(), 4, 1)
+                    .loaded(&uploads);
+                let texture = made(sites, &at("texture"), side.texture(&request))?;
+                if row.texture == Texture::Slot {
+                    textures.push(texture);
+                } else {
+                    buffers.push(made(
+                        sites,
+                        &at("argument-buffer"),
+                        side.argument_buffer(&[ArgumentSlot::Texture(texture)]),
+                    )?);
+                }
+            }
+            let command_buffer = made(
+                sites,
+                &at("dispatch"),
+                side.dispatch_threads(
+                    pipeline,
+                    &Bindings::new(&textures, &buffers),
+                    &[],
+                    [row.threads, 1, 1],
+                    [row.threads, 1, 1],
+                ),
+            )?;
+            call(
+                sites,
+                &at("status"),
+                side.wait(command_buffer),
+                Clone::clone,
+            )?;
+            let index = row.reads.buffer;
+            let read = call(
+                sites,
+                &at("read-back"),
+                side.read_buffer(buffers[index], 0, row.buffers[index].len()),
+                |_| Value::Absent,
+            )?;
+            sites.push(Node::leaf(row.entry, Observed::bytes(read, row.layout())));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    /// Every kernel of the family is one row of one case, and each buffer read back is whole rows
+    /// of the elements its layout names.
+    #[test]
+    fn each_row_reads_back_whole_rows_of_one_buffer() {
+        let mut entries = BTreeSet::new();
+        for case in all() {
+            for row in (case.rows)() {
+                assert!(entries.insert(row.entry), "{}: twice", row.entry);
+                let ReadBack {
+                    buffer,
+                    element,
+                    a_thread,
+                } = row.reads;
+                assert_eq!(
+                    row.buffers[buffer].len() as u32,
+                    row.threads * a_thread * element.size(),
+                    "{}",
+                    row.entry
+                );
+            }
+        }
+    }
+}
