@@ -3606,11 +3606,12 @@ counted! {
     /// texture's stencil records them too ([`sample_copies`](Self::sample_copies)): the 8 beyond
     /// its first, which clears the region's samples, one for each bit.
     stencil_bit_draws: u64 = StencilBitDraws,
-    /// Blit copies between a buffer and the samples of a multisample texture's depth or stencil
-    /// aspect
+    /// Blit copies between a buffer and the samples of a multisample texture's colour, depth or
+    /// stencil
     /// ([`BlitCommandEncoder::copy_from_buffer`](crate::BlitCommandEncoder::copy_from_buffer) and
     /// its counterparts), which Vulkan's copy commands do not take: each one a rendering of the
-    /// runtime's own draw into the texture, or one dispatch of its own kernel into the buffer. No
+    /// runtime's own draw into the texture, or one dispatch of its own kernel into the buffer, a
+    /// colour's through a texture of the runtime's own where its image has no view of its bytes. No
     /// Metal counterpart: Metal's blit copies them.
     sample_copies: u64 = SampleCopies,
     /// Render pipeline states made whose fragment module interpolates an input at a sample

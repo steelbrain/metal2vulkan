@@ -115,7 +115,9 @@ pub struct BufferLayout {
 /// `MTLBlitOption`, the option of a copy between a buffer and a texture: which aspect of a depth
 /// and stencil format the copy moves. A copy of `None` moves the texture's one aspect. One option
 /// a copy, as Metal's validation takes them; Metal's `MTLBlitOptionRowLinearPVRTC` is not offered,
-/// the runtime making no PVRTC texture.
+/// the runtime making no PVRTC texture. A plane option of a colour format, which Metal's validation
+/// layer refuses, plain Metal ignores and copies the colour (read of a multisample `R8Uint` on an
+/// Apple M3 Max, macOS 27.0.1), and so does a copy of a multisample colour here.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum BlitOption {
     /// `MTLBlitOptionNone`.
@@ -845,20 +847,25 @@ impl BlitCommandEncoder {
     /// format of depth and stencil both, and of a format of the option's aspect alone. Into a
     /// 32-bit float depth it carries [`Texture::FLOAT_DEPTH_UPLOAD_NOTE`].
     ///
-    /// Into a multisample texture's stencil or 16-bit depth, which no copy command takes, it is
-    /// the runtime's own draw into each sample of the region: unit `i` of a row (a stencil's byte,
-    /// a depth's two) is sample `i % n` of texel `i / n`, for `n` samples, rows `bytesPerRow`
-    /// apart, the layout Metal's copy was measured to take (Apple's documentation says nothing of
-    /// it); samples outside the region keep theirs. Into a 16-bit depth it carries
+    /// Into a multisample texture's colour, stencil or 16-bit depth, which no copy command takes,
+    /// it is the runtime's own draw into each sample of the region: unit `i` of a row (a colour's
+    /// texel, a stencil's byte, a depth's two) is sample `i % n` of texel `i / n`, for `n`
+    /// samples, rows `bytesPerRow` apart, the layout Metal's copy was measured to take (Apple's
+    /// documentation says nothing of it); samples outside the region keep theirs. A colour is moved
+    /// as its bytes, through a texture of the runtime's own where the image has no view as unsigned
+    /// integers of them (the README's known gaps of blit encoders name what that costs, and what a
+    /// device's own copy may change). Into a 16-bit depth it carries
     /// [`Texture::SAMPLE_DEPTH_COPY_NOTE`]. On a device without `VK_EXT_shader_stencil_export`
     /// the stencil is drawn 9 times, counted in
     /// [`Metrics::stencil_bit_draws`](crate::Metrics::stencil_bit_draws); each such copy counts in
     /// [`Metrics::sample_copies`](crate::Metrics::sample_copies).
     ///
     /// Err: as [`copy_from_buffer`](Self::copy_from_buffer)'s; [`Gap::TextureBytes`] for a plane
-    /// option of a format without its aspect, for `None` of a format of depth and stencil both,
-    /// and of a multisample texture for a colour format, a depth but a 16-bit unsigned normalized
-    /// one, and one made without `RenderTarget` usage (its [`TextureBytesCause`]);
+    /// option of a depth or stencil format without its aspect or of a single-sample colour, for `None` of a format of depth and stencil both,
+    /// and of a multisample texture for a colour held in two planes, a depth but a 16-bit unsigned
+    /// normalized one, and a depth or stencil made without `RenderTarget` usage (its
+    /// [`TextureBytesCause`]); for a colour's texture between, what
+    /// [`Device::new_texture_for_views`](crate::Device::new_texture_for_views) refuses of it;
     /// [`Error::Translation`] or [`Error::Vulkan`] where the runtime's own draw cannot be made.
     pub fn copy_from_buffer_with_options(
         &mut self,
@@ -907,17 +914,18 @@ impl BlitCommandEncoder {
     /// [`copy_from_texture_to_buffer`](Self::copy_from_texture_to_buffer), out of the aspect
     /// `option` names, one `vkCmdCopyImageToBuffer` region of that aspect alone, as
     /// [`copy_from_buffer_with_options`](Self::copy_from_buffer_with_options) takes it. Out of a
-    /// multisample texture's stencil, 16-bit depth or 32-bit float depth it is one dispatch of the
-    /// runtime's own kernel, which reads each sample of the region through an element of set 1's
+    /// multisample texture's colour, stencil, 16-bit depth or 32-bit float depth it is one dispatch
+    /// of the runtime's own kernel, which reads each sample of the region through an element of set 1's
     /// sampled-image array and stores it in the layout
     /// [`copy_from_buffer_with_options`](Self::copy_from_buffer_with_options) reads, a 16-bit
     /// depth as the code nearest its value, a 32-bit float depth as its four bytes, counted in
     /// [`Metrics::sample_copies`](crate::Metrics::sample_copies).
     ///
     /// Err: as [`copy_from_buffer_with_options`](Self::copy_from_buffer_with_options)'s, but of a
-    /// multisample texture [`Gap::TextureBytes`] for one made without `ShaderRead` usage, which
-    /// has no element, where a copy in refuses one made without `RenderTarget` usage and a 32-bit
-    /// float depth.
+    /// multisample texture [`Gap::TextureBytes`] for a depth or stencil made without `ShaderRead`
+    /// usage, which has no element, or a colour the device has no element for
+    /// ([`TextureBytesCause::MultisampleUnread`]), where a copy in refuses a depth or stencil made
+    /// without `RenderTarget` usage and a 32-bit float depth.
     pub fn copy_from_texture_to_buffer_with_options(
         &mut self,
         source: &Texture,

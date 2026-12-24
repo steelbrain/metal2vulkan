@@ -19,9 +19,10 @@ use crate::error::Error;
 use crate::pipeline::made_through_cache;
 use crate::times::host_time;
 use ash::vk;
+use metal2vulkan::metal::PixelFormat;
 use metal2vulkan::pipeline::{
     own_draw, own_kernel, own_level_draw, own_ycbcr_draw, OwnDrawModules, OwnKernel, SampleAspect,
-    SampleBytes, SampleWrite, YCbCrDraw,
+    SampleBytes, SampleWrite, TexelBytes, YCbCrDraw,
 };
 use std::sync::{Mutex, MutexGuard};
 
@@ -66,6 +67,18 @@ pub(crate) fn sample_write(core: &Core, aspect: SampleAspect) -> SampleWrite {
             true => SampleWrite::StencilExport,
             false => SampleWrite::StencilBit,
         },
+    }
+}
+
+/// The unsigned integer format of the bytes of a colour texel, Metal's and Vulkan's, which the
+/// runtime's own work reads and renders a multisample image's samples in, whatever its format.
+pub(crate) fn units_format(texel: TexelBytes) -> (PixelFormat, vk::Format) {
+    match texel {
+        TexelBytes::One => (PixelFormat::R8Uint, vk::Format::R8_UINT),
+        TexelBytes::Two => (PixelFormat::R16Uint, vk::Format::R16_UINT),
+        TexelBytes::Four => (PixelFormat::R32Uint, vk::Format::R32_UINT),
+        TexelBytes::Eight => (PixelFormat::RG32Uint, vk::Format::R32G32_UINT),
+        TexelBytes::Sixteen => (PixelFormat::RGBA32Uint, vk::Format::R32G32B32A32_UINT),
     }
 }
 

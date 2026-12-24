@@ -2256,28 +2256,31 @@ pub enum TextureBytesCause {
     /// [`BlitOption::None`](crate::BlitOption::None). A copy of one plane option
     /// moves each aspect.
     BothAspects,
-    /// A plane option ([`BlitOption`](crate::BlitOption)) of a format without the aspect it names.
+    /// A plane option ([`BlitOption`](crate::BlitOption)) of a depth or stencil format without the
+    /// aspect it names, or of a single-sample colour.
     NoSuchAspect,
     /// The depth of `Depth24Unorm_Stencil8` where the device holds it in a 24-bit depth, whose
     /// bytes no copy is built for.
     PackedDepth,
-    /// A multisample texture by [`Texture::replace_region`](crate::Texture::replace_region),
-    /// [`Texture::get_bytes`](crate::Texture::get_bytes), or by a blit copy of a colour format: Vulkan's copies between bytes and an image are single-sample,
-    /// and the runtime's own copies move a multisample texture's depth or stencil alone.
+    /// A multisample texture by [`Texture::replace_region`](crate::Texture::replace_region) or
+    /// [`Texture::get_bytes`](crate::Texture::get_bytes), as Vulkan's copies between bytes and an
+    /// image are single-sample; or by a blit copy of a colour format held in two planes, as the
+    /// runtime's own copies move a texel of one plain block of 1, 2, 4, 8 or 16 bytes.
     Multisample,
     /// A blit copy into the depth of a multisample texture of a 32-bit float depth
     /// (`Depth32Float`, `Depth32Float_Stencil8`): the runtime's own draw writes a depth through
     /// `FragDepth`, which takes no value outside `[0, 1]` and may not keep a `-0.0`, a NaN or a
     /// denormal, which Metal's copy into such a texture has not been read to keep or not.
     MultisampleFloatDepth,
-    /// A blit copy into a multisample texture whose image takes no depth and stencil attachment
-    /// usage, one made without `RenderTarget` usage: the runtime's own draw writes the samples
-    /// through that attachment.
+    /// A blit copy into the depth or stencil of a multisample texture whose image takes no
+    /// attachment usage, one made without `RenderTarget` usage: the runtime's own draw writes the
+    /// samples through that attachment.
     MultisampleUnrendered,
     /// A blit copy out of a multisample texture with no usable element of set 1's sampled-image
-    /// array, one made without `ShaderRead` usage or a swizzled texture without an available
-    /// unswizzled fetch-tail element: the runtime's own kernel reads the samples through that
-    /// element.
+    /// array: a depth or stencil made without `ShaderRead` usage; or a swizzled texture, or a
+    /// colour that is not held in the unsigned integer format of its texel's bytes, where the
+    /// device has no fetch tail or it is full. The runtime's own kernel reads the samples through
+    /// that element.
     MultisampleUnread,
     /// A texture held as its planes ([`Buffer::new_ycbcr_texture`](crate::Buffer::new_ycbcr_texture)),
     /// by [`Texture::replace_region`](crate::Texture::replace_region),

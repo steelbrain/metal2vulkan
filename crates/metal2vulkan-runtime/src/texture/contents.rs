@@ -30,7 +30,7 @@
 use super::*;
 use crate::copy_out::regions;
 use crate::error::{TextureContentsCause, TextureContentsDiffers};
-use crate::own::{sample_write, DrawKey, SampleRun};
+use crate::own::{sample_write, units_format, DrawKey, SampleRun};
 use metal2vulkan::pipeline::{OwnKernel, SampleAspect, SampleBytes, TexelBytes};
 
 /// The version of the form: another where the pieces' cut or order, or what a word of the form
@@ -214,11 +214,7 @@ fn sample_aspect(format: vk::Format, unit: CopyUnit) -> Option<SampleAspect> {
 /// the texel's bytes, else the image's.
 fn passing_view(format: vk::Format, aspect: SampleAspect) -> vk::Format {
     match aspect {
-        SampleAspect::Color(TexelBytes::One) => vk::Format::R8_UINT,
-        SampleAspect::Color(TexelBytes::Two) => vk::Format::R16_UINT,
-        SampleAspect::Color(TexelBytes::Four) => vk::Format::R32_UINT,
-        SampleAspect::Color(TexelBytes::Eight) => vk::Format::R32G32_UINT,
-        SampleAspect::Color(TexelBytes::Sixteen) => vk::Format::R32G32B32A32_UINT,
+        SampleAspect::Color(texel) => units_format(texel).1,
         _ => format,
     }
 }

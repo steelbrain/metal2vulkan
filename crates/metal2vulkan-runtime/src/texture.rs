@@ -331,6 +331,10 @@ pub(crate) struct TextureInner {
     /// making: another such texture in its place at a slot a function only reads changes the slot's
     /// eight bytes and nothing else (`crate::render_encoder`).
     plain: bool,
+    /// Its view as unsigned integers of a texel's bytes, of a multisample colour texture, and the
+    /// fetch tail's element that names it: made at the first copy that reads its samples through
+    /// it ([`TextureObject::units_element`]), and freed with the texture.
+    units: PlacedView,
     /// Its view of the stencil beside its depth, made and named by its index's second element at the
     /// first copy that reads its samples' stencil ([`TextureObject::stencil_element`]), and freed
     /// with the texture. A depth or stencil image takes no attachment reads, so nothing else names
@@ -884,9 +888,19 @@ pub(crate) struct AttachmentView {
     /// Its first layer: a slice, or a 3D image's depth plane.
     layer: u32,
     layers: u32,
-    /// A view of the image's second plane ([`TextureObject::plane_attachment`]).
-    plane: bool,
+    of: AttachmentOf,
     view: vk::ImageView,
+}
+
+/// What an attachment view shows of its texture's image.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AttachmentOf {
+    /// The texture's texels.
+    Texels,
+    /// The image's second plane ([`TextureObject::plane_attachment`]).
+    Plane,
+    /// The texels' bytes as unsigned integers ([`TextureObject::units_attachment`]).
+    Units,
 }
 
 impl AttachmentView {
@@ -896,7 +910,7 @@ impl AttachmentView {
             level: 0,
             layer: 0,
             layers: 1,
-            plane: false,
+            of: AttachmentOf::Texels,
             view,
         })
     }
@@ -2224,8 +2238,8 @@ impl Drop for TextureInner {
         let fetched = (self.shadow.as_mut())
             .and_then(|s| s.fetch.as_mut())
             .and_then(|f| f.placed.take());
-        if let Some((el, v)) = fetched {
-            core.pool.release(core, Free::Fetched(el, v));
+        for (element, view) in fetched.into_iter().chain(self.units.take()) {
+            core.pool.release(core, Free::Fetched(element, view));
         }
         // Its run's elements go null before its views go.
         let levels = self.levels.take();
@@ -3033,6 +3047,7 @@ impl Device {
             rows: None,
             transient_fetch: None,
             stencil: Made::default(),
+            units: PlacedView::default(),
         };
         inner.note_extended();
         Ok(Texture {
@@ -3606,6 +3621,7 @@ impl Device {
             planes,
             rows,
             stencil: Made::default(),
+            units: PlacedView::default(),
             transient_fetch: match borrowed_index {
                 Some(at) => Some(TransientFetch::Fallback(at)),
                 None if is_transient && index.is_some() && pre_reads => {
@@ -8265,9 +8281,10 @@ impl TextureInner {
     }
 
     /// The view of level `level` and the `layers` layers from `layer` (a slice, or a 3D image's
-    /// depth plane) of `image`, the texture's own image or its second plane (`plane`), in `format`
-    /// with `usage`, for a render pass: the one the texture keeps, taken once more, else one made
-    /// now and kept ([`AttachmentViews`]).
+    /// depth plane) of `image`, the texture's own image or its second plane, in `format` with
+    /// `usage`, for a render pass, `of` what it shows of the texture, which decides the first
+    /// three: the one the texture keeps, taken once more, else one made now and kept
+    /// ([`AttachmentViews`]).
     ///
     /// Err: [`Error::Vulkan`] where it cannot be made.
     ///
@@ -8279,12 +8296,11 @@ impl TextureInner {
         &self,
         (image, format, usage): (&Image, vk::Format, Option<vk::ImageUsageFlags>),
         (level, layer, layers): (u32, u32, u32),
-        plane: bool,
+        of: AttachmentOf,
     ) -> Result<Arc<AttachmentView>, Error> {
         let mut kept = lock(&self.attachments);
-        let found = (kept.iter()).position(|a| {
-            a.level == level && a.layer == layer && a.layers == layers && a.plane == plane
-        });
+        let found = (kept.iter())
+            .position(|a| a.level == level && a.layer == layer && a.layers == layers && a.of == of);
         if let Some(at) = found {
             let held = Arc::clone(&kept[at]);
             kept[at..].rotate_left(1);
@@ -8316,7 +8332,7 @@ impl TextureInner {
             level,
             layer,
             layers,
-            plane,
+            of,
             view,
         });
         kept.push(Arc::clone(&held));
@@ -8677,6 +8693,30 @@ impl Texture {
             Ok(texture.inner)
         });
         made.map(|made| self.beside(made))
+    }
+
+    /// A texture of the runtime's own that the samples of a region of `width` by `height` texels of
+    /// this multisample colour texture pass through (`crate::blit`'s sample copies): of
+    /// `pixel_format`, the unsigned integers of a texel's bytes, at this one's sample count,
+    /// `rendered` by the runtime's own draw or read by its kernel.
+    ///
+    /// Err: as [`Device::new_texture_for_views`], [`Limit::TextureSamples`] among them where the
+    /// device takes that format at fewer samples.
+    pub(crate) fn samples_between(
+        &self,
+        pixel_format: PixelFormat,
+        [width, height, _]: [u32; 3],
+        rendered: bool,
+    ) -> Result<Texture, Error> {
+        let ty = TextureType::Type2DMultisample;
+        let mut d = TextureDescriptor::new(ty, pixel_format, width, height);
+        d.sample_count = self.inner.descriptor.sample_count;
+        d.storage_mode = StorageMode::Private;
+        d.usage = match rendered {
+            true => TextureUsage::RENDER_TARGET,
+            false => TextureUsage::SHADER_READ,
+        };
+        self.device.new_texture_for_views(&d)
     }
 
     /// Whether it still owns the index it was made at: its elements of set 1 and set 2 are its
@@ -9069,6 +9109,7 @@ impl Texture {
                 rows: None,
                 transient_fetch: None,
                 stencil: Made::default(),
+                units: PlacedView::default(),
             };
             view.plain = view.reads_plain();
             view.note_extended();
@@ -9841,6 +9882,123 @@ pub(crate) trait TextureObject {
         Ok(Some(at.0 + crate::floor::TEXTURES))
     }
 
+    /// Whether the runtime's own work may view the image of this multisample colour texture as
+    /// `units`, the unsigned integer format of a texel's bytes, with `usage`: the image is of that
+    /// format, or lists it among its views' and the device takes it at the image's samples, and
+    /// it has the usage.
+    fn views_units(&self, units: vk::Format, usage: vk::ImageUsageFlags) -> bool {
+        let object = self.object();
+        let Some(image) = object
+            .image_of()
+            .filter(|image| image.usage.contains(usage))
+        else {
+            return false;
+        };
+        let samples = vk::SampleCountFlags::from_raw(object.descriptor.sample_count);
+        let takes = || {
+            let query = crate::facts::ImageQuery {
+                format: units,
+                ty: vk::ImageType::TYPE_2D,
+                tiling: vk::ImageTiling::OPTIMAL,
+                usage,
+                flags: vk::ImageCreateFlags::empty(),
+                view_formats: Vec::new(),
+            };
+            (object.core.image_format_properties(&query))
+                .is_some_and(|made| made.sample_counts.contains(samples))
+        };
+        image.format == units || (image.view_formats.contains(&units) && takes())
+    }
+
+    /// The element of set 1's sampled-image array through which the runtime's own kernel reads the
+    /// samples of this multisample colour texture as `units`, the unsigned integer format of a
+    /// texel's bytes (`crate::blit`'s sample copies), its image at home: its own, where its view is
+    /// of that format and unswizzled, else one of the fetch tail, of a view made at the first ask.
+    /// `None` for a texture shaders are not made to read or whose image has no such view
+    /// ([`views_units`](Self::views_units)), and where the device has no fetch tail or it is full.
+    ///
+    /// Err: [`Error::Vulkan`] where the view cannot be made.
+    fn units_element(&self, units: vk::Format) -> Result<Option<u32>, Error> {
+        let (object, sampled) = (self.object(), vk::ImageUsageFlags::SAMPLED);
+        // Without `ShaderRead` its image may be at home in a layout no shader reads.
+        if !usage_taken(&object.descriptor).contains(TextureUsage::SHADER_READ)
+            || !self.views_units(units, sampled)
+        {
+            return Ok(None);
+        }
+        if object.format == units && !self.swizzled() && self.has_sampled_element() {
+            return Ok(object.index.map(|(index, _)| index));
+        }
+        let (core, image) = (&object.core, object.imaged());
+        if core.arrays.fetch_elements == 0 {
+            return Ok(None);
+        }
+        let make = || {
+            let shape = shape(&object.descriptor)?;
+            let [base_mip_level, base_array_layer] = object.base();
+            let range = vk::ImageSubresourceRange {
+                aspect_mask: vk::ImageAspectFlags::COLOR,
+                base_mip_level,
+                level_count: object.descriptor.mipmap_level_count,
+                base_array_layer,
+                layer_count: shape.layers,
+            };
+            let whole = vk::ComponentMapping::default();
+            let (of, usage) = (shape.view_type, Some(sampled));
+            // SAFETY: the image is bound, of the view's format or listing it, with the sampled
+            // usage, and holds the texture's levels and layers.
+            unsafe { image_view(core, image.image, of, units, whole, range, usage) }
+        };
+        // SAFETY: `make`'s view is live and of `core.device`, and the image is at home whenever
+        // work reads the element.
+        let place =
+            |view| Ok(unsafe { core.arrays.place_fetched(&core.device, (view, image.home)) });
+        // SAFETY: the view is made for the element alone, so no work reads it before it is placed.
+        unsafe { ensure_placed(&object.units, core, make, place) }
+    }
+
+    /// Slice `slice` of this multisample colour texture as an attachment of `units`, the unsigned
+    /// integer format of a texel's bytes, for the runtime's own draws (`crate::blit`'s sample
+    /// copies); `None` where its image takes no such attachment
+    /// ([`views_units`](Self::views_units)).
+    ///
+    /// Err: as [`attachment_view`](TextureObject::attachment_view).
+    fn units_attachment(&self, slice: u32, units: vk::Format) -> Result<Option<Attachment>, Error> {
+        let (object, usage) = (self.object(), vk::ImageUsageFlags::COLOR_ATTACHMENT);
+        if !self.views_units(units, usage) {
+            return Ok(None);
+        }
+        if object.format == units {
+            return self.attachment_view(0, slice, None, 1).map(Some);
+        }
+        let (d, image) = (&object.descriptor, object.imaged());
+        let [level, first] = object.base();
+        let layer = first + slice;
+        // SAFETY: the image is bound, of the view's format or listing it, holds the texture's
+        // slice, which the caller placed in it, and has the attachment usage.
+        let held = unsafe {
+            let view = (level, layer, 1);
+            object.kept_view((image, units, Some(usage)), view, AttachmentOf::Units)
+        }?;
+        Ok(Some(Attachment {
+            view: held.view,
+            held: Some(held),
+            image: image.image,
+            level,
+            layer,
+            layers: 1,
+            volume: false,
+            aspects: image.aspects,
+            home: image.home,
+            extent: [d.width, d.height],
+            format: units,
+            word: None,
+            samples: vk::SampleCountFlags::from_raw(d.sample_count),
+            linear: false,
+            view_usage: usage,
+        }))
+    }
+
     /// Whether its image takes the depth and stencil attachment usage: the runtime's own draws
     /// write a multisample texture's samples through it (`crate::blit`'s sample copies).
     fn depth_stencil_target(&self) -> bool {
@@ -9872,7 +10030,9 @@ pub(crate) trait TextureObject {
         use vk::PipelineStageFlags2 as Stage;
         let object = self.object();
         let home = object.imaged().home;
-        let writes = Access::DEPTH_STENCIL_ATTACHMENT_WRITE | Access::SHADER_WRITE;
+        let writes = Access::COLOR_ATTACHMENT_WRITE
+            | Access::DEPTH_STENCIL_ATTACHMENT_WRITE
+            | Access::SHADER_WRITE;
         let away = (object.barrier(placed, home, layout))
             .src_stage_mask(Stage::ALL_COMMANDS)
             .src_access_mask(Access::MEMORY_WRITE)
@@ -10410,7 +10570,7 @@ pub(crate) trait TextureObject {
             (self.object()).kept_view(
                 (image, format, usage),
                 (level_in_image, first, layers),
-                false,
+                AttachmentOf::Texels,
             )
         }?;
         Ok(Attachment {
@@ -10451,7 +10611,8 @@ pub(crate) trait TextureObject {
         let place = (attachment.level, attachment.layer, attachment.layers);
         // SAFETY: the plane is bound, of its format, holds the texture's levels and layers,
         // `attachment`'s among them, and has the attachment usage.
-        let held = unsafe { object.kept_view((plane, plane.format, None), place, true) }?;
+        let held =
+            unsafe { object.kept_view((plane, plane.format, None), place, AttachmentOf::Plane) }?;
         Ok(Some(Attachment {
             view: held.view,
             held: Some(held),
@@ -12479,6 +12640,7 @@ impl Device {
             rows: None,
             transient_fetch: None,
             stencil: Made::default(),
+            units: PlacedView::default(),
         };
         if form.words.is_some() {
             core.counters.rise(Gauge::WordTextureBuffers);
@@ -12772,6 +12934,7 @@ impl Device {
             rows: None,
             transient_fetch: None,
             stencil: Made::default(),
+            units: PlacedView::default(),
         };
         inner.plain = inner.reads_plain();
         inner.note_extended();

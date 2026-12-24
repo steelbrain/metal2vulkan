@@ -2541,7 +2541,9 @@ whose `gpuResourceID` holds index `i`: 65,536 sampled textures and then 65,536 s
 (binding 0, plus an optional 4,096-element fetch tail past `2 * 65,536` when the device's
 update-after-bind limits fit it beside set 1, set 2, set 3 input attachments, colour attachments
 and set 0, for unswizzled `[[color(n)]]` fetches of swizzled attachments on feedback-loop and
-shadow paths and unswizzled blit readback of swizzled multisample depth/stencil textures), 65,536 storage textures and then 65,536 level elements (binding 1), 8,000 samplers of
+shadow paths and unswizzled blit readback of swizzled multisample depth/stencil textures and of
+multisample colours as their bytes), 65,536 storage textures and then 65,536 level elements
+(binding 1), 8,000 samplers of
 each use, plain, depth comparison and integer texture (bindings 2, 3 and 4), and 65,536 uniform and
 65,536 storage texel buffers, the texture buffers (bindings 5 and 6). A texture's index is the same element of both
 texture arrays: one with a storage view takes both, any other the sampled one alone, and its storage
@@ -5942,15 +5944,20 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   `copy_from_texture` does, each way: plain Metal copies the block of a level of 4 x 2 texels at
   4 x 4 from a buffer too, where Metal's validation layer stops it (`(destinationOrigin.y +
   sourceSize.height)(4) must be <= height(2)`), and the runtime does what plain Metal does.
-- A copy between a buffer and a multisample texture's stencil or 16-bit depth, and one out of its
-  32-bit float depth, which no Vulkan copy command takes (a buffer copy's image is
+- A copy between a buffer and a multisample texture's colour, stencil or 16-bit depth, and one out
+  of its 32-bit float depth, which no Vulkan copy command takes (a buffer copy's image is
   single-sample), is the runtime's own work, in Metal's layout: copy unit `i` of a row of the
-  region (a stencil's byte, a 16-bit depth's two, a 32-bit float depth's four) is texel `i / n` of
-  the row, sample `i % n`, for `n` samples, rows `bytesPerRow` apart; the samples outside the
-  region keep theirs; and the copy back out returns the bytes bit for bit.
-  Apple's pages for the two calls say nothing of a multisample texture; the layout is as measured
+  region (a colour's texel, a stencil's byte, a 16-bit depth's two, a 32-bit float depth's four) is
+  texel `i / n` of the row, sample `i % n`, for `n` samples, rows `bytesPerRow` apart; the samples
+  outside the region keep theirs; and the copy back out returns the bytes bit for bit (but a
+  colour's that pass through an image of the runtime's own, a known gap below).
+  Apple's pages for the two calls say nothing of a multisample texture; the layout of a depth and a
+  stencil is as measured
   on an Apple M3 Max under macOS 27.0.1, and on a Radeon Pro 5300M and an Intel UHD Graphics 630
-  under macOS 26.7.1, each plainly and under Metal's API validation layer, which reported nothing.
+  under macOS 26.7.1, each plainly and under Metal's API validation layer, which reported nothing,
+  and a colour's (`R8Uint` and `RGBA8Unorm`) on the Apple M3 Max alone. A plane option of a
+  multisample colour, which that layer refuses (`option ... is not a valid MTLBlitOption for pixel
+  format`), plain Metal ignores, copying the colour both ways, and so does the runtime.
   Into the texture: one rendering of its attachment view over the region, loaded and stored, of
   the runtime's own draw, each sample shaded once, each fragment reading its unit at the buffer's
   device address and writing it, a 16-bit depth as `FragDepth` under the static note
@@ -5961,7 +5968,14 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   at home, and stores its unit at the buffer's device address, a 16-bit depth as the code nearest
   its value, a 32-bit float depth as the bits of the `float` a fetch reads. The stencil beside a
   depth is read through the index's second element, which names a view of it from the first such
-  copy on. No image or buffer of the runtime's lies between. Each copy counts in
+  copy on. A colour of any format whose texel is 1, 2, 4, 8 or 16 bytes is written and read as the
+  unsigned integers of those bytes (`R8_UINT`, `R16_UINT`, `R32_UINT`, `R32G32_UINT` or
+  `R32G32B32A32_UINT`), so that no conversion touches a NaN, a signed zero or an sRGB code: through
+  a view of its image where that is of the format or lists it, as one made with `PixelFormatView`
+  usage does, and has the usage of the way the copy goes (`RenderTarget` in, `ShaderRead` out); read
+  through its own element, or one of the fetch tail for a view of another format or a swizzled
+  texture, made at the first such copy. Any other colour's samples pass through a texture between
+  (the known gaps); no image or buffer of the runtime's lies between any other copy's. Each copy counts in
   `Metrics::sample_copies`, and its pipelines, each made once a device at its first use, in
   `Metrics::pipelines_created`. What of a multisample texture's bytes is not copied is in the
   known gaps of blit encoders.
@@ -6136,15 +6150,29 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   word by one `vkCmdUpdateBuffer` of four inline bytes and the rest by `vkCmdFillBuffer`, one
   command and four bytes of command-buffer data more than the fill alone, on every device: such a
   fill was observed on one device to leave the range untouched; the cause is not identified.
+- A blit's copy between a buffer and a multisample colour texture whose image has no view of its
+  texel's bytes as unsigned integers passes through a texture of the runtime's own of that format,
+  of the region's size and the texture's samples, which the command buffer keeps until it retires:
+  one `vkCmdCopyImage` between the two, and its two barriers, more than Metal copies, on every
+  device. It is so of every format but `R8Uint`, `R16Uint`, `R32Uint`, `RG32Uint` and `RGBA32Uint`
+  in a texture made without `PixelFormatView` usage, and of those too where the copy goes in without
+  `RenderTarget` usage or out without `ShaderRead`. An image whose format list held the integer
+  format beside its own would need no copy, but a multisample render target would then lose its
+  delta colour compression on AMD's GFX10 and GFX10.3 under Mesa's radv (26.3.2, as its source
+  reads) wherever the two formats differ in channels or one is a float, in every pass of a program
+  that never makes the copy. That device copy may write another code of the same value, as it does
+  in a program's own blits (A texture's contents, saved and restored): on a Radeon RX 7900 XTX (RADV, Mesa 26.3.2)
+  an `R8Snorm` sample of `0x80` came in as `0x81`, both -1.
 - A blit's copy between a buffer and a multisample texture is refused (`Gap::TextureBytes`,
-  its cause each): of a colour format (`Multisample`); into a 32-bit float depth's depth
+  its cause each): of a colour held in two planes (`Multisample`); into a 32-bit float depth's depth
   (`Depth32Float`, `Depth32Float_Stencil8`; `MultisampleFloatDepth`), as the draw that would write
   it takes no value outside `[0, 1]` through `FragDepth`, and Metal's copy of `-0.0`, values
-  outside `[0, 1]`, NaNs and infinities into one is to be read on a Mac first; into a texture made
-  without `RenderTarget` usage (`MultisampleUnrendered`), whose image takes no depth and stencil
+  outside `[0, 1]`, NaNs and infinities into one is to be read on a Mac first; into a depth or
+  stencil texture made without `RenderTarget` usage (`MultisampleUnrendered`), whose image takes no
   attachment usage for the draw to write through; and out of one made without `ShaderRead` usage
   (`MultisampleUnread`), which has no element of set 1's sampled-image array for the kernel to
-  read through.
+  read through, or out of a colour of another format than the five above where the device has no
+  fetch tail for one.
 - A copy whose source and destination share memory in no order a copy command keeps is not
   built (`Gap::OverlappingCopy`): no Vulkan copy command reads bytes it writes
   (`VUID-vkCmdCopyImage-pRegions-00124`, `VUID-vkCmdCopyBufferToImage-pRegions-00173`,

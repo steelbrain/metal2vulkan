@@ -1,5 +1,5 @@
-//! A buffer copied into every sample of a multisample depth or stencil texture, and copied back
-//! out.
+//! A buffer copied into every sample of a multisample colour, depth or stencil texture, and copied
+//! back out.
 //!
 //! Metal's answer here is a **rule**, not a table — "each copy unit of the buffer lands in its
 //! sample by the layout measured for colour, texel `(x, y)` sample `s` at
@@ -25,10 +25,15 @@
 //! `bytesPerRow` 864) and the second its login window's at HiDPI (80 x 80, `bytesPerRow` 1280);
 //! the rest sweep the sample count, a region inside the texture, and the two other aspects.
 //!
+//! The `buffer-colour-samples-*` rows ask the same of colours: `R8Uint` and `RGBA8Unorm`, whole
+//! textures of an odd width, whose rows are of no whole number of words, and a region inside one.
+//! Two of them name a plane option for a colour format, which has neither plane.
+//!
 //! Two sites a row:
 //!
 //! - `samples` is what the dispatch read, texel by texel in rows with each texel's samples in
 //!   order — **where each copy unit landed**, which is the rule's first half.
+//!   An `RGBA8Unorm` texture is read through an `RGBA8Uint` view, its four bytes in one word.
 //! - `copied-back` is the second buffer after the copy out, made holding `0xee` so that a byte the
 //!   copy did not write is visible rather than indistinguishable from a copy that wrote zero.
 //!
@@ -90,15 +95,48 @@ const EDGES: [u32; 16] = [
 const STENCIL8: u32 = 253;
 const DEPTH16UNORM: u32 = 250;
 
-/// One row: the case's name, the format, the samples, the texture's extent, and the region the
-/// copies move.
+/// The raw `MTLPixelFormat` of each colour format this family copies, and of the view the
+/// normalized one is read through.
+const R8UINT: u32 = 13;
+const RGBA8UNORM: u32 = 70;
+const RGBA8UINT: u32 = 73;
+
+/// One row: the case's name, the format, the plane the copies name, the samples, the texture's
+/// extent, and the region the copies move.
 struct Row {
     name: &'static str,
     format: u32,
+    plane: Plane,
     samples: u64,
     extent: [u64; 2],
     origin: [u64; 2],
     size: [u64; 2],
+}
+
+/// The plane the copies of `format` name.
+const fn plane_of(format: u32) -> Plane {
+    match format {
+        STENCIL8 => Plane::Stencil,
+        R8UINT | RGBA8UNORM => Plane::Whole,
+        _ => Plane::Depth,
+    }
+}
+
+/// A row over the whole extent of a colour texture of an odd width.
+const fn colour(name: &'static str, format: u32, samples: u64) -> Row {
+    Row {
+        extent: [13, 7],
+        size: [13, 7],
+        ..whole(name, format, samples, 0)
+    }
+}
+
+/// A row over a region inside a colour texture, as [`part`]'s.
+const fn colour_part(name: &'static str, format: u32, samples: u64) -> Row {
+    Row {
+        samples,
+        ..part(name, format)
+    }
 }
 
 /// A row over the texture's whole extent.
@@ -106,6 +144,7 @@ const fn whole(name: &'static str, format: u32, samples: u64, side: u64) -> Row 
     Row {
         name,
         format,
+        plane: plane_of(format),
         samples,
         extent: [side, side],
         origin: [0, 0],
@@ -119,6 +158,7 @@ const fn part(name: &'static str, format: u32) -> Row {
     Row {
         name,
         format,
+        plane: plane_of(format),
         samples: 4,
         extent: [8, 8],
         origin: [2, 1],
@@ -126,8 +166,9 @@ const fn part(name: &'static str, format: u32) -> Row {
     }
 }
 
-/// The rows: the stencil aspect at both sample counts and over a region inside the texture, and
-/// the 16-bit depth aspect at both sample counts.
+/// The rows: the stencil aspect at both sample counts and over a region inside the texture, the
+/// 16-bit depth aspect at both sample counts, and each colour format at both sample counts, whole
+/// and over a region, then with each plane option.
 ///
 /// The runtime copies each row as its own work (the runtime's README, the blit encoder's copies):
 /// a draw into each sample, and a dispatch out of them. Its copy into a 16-bit depth carries the
@@ -148,20 +189,36 @@ const fn part(name: &'static str, format: u32) -> Row {
 ///   `TextureBytesCause::MultisampleFloatDepth`): the draw that would write it takes no value
 ///   outside `[0, 1]` through `FragDepth`, and Metal's answer for those values is to be read on a
 ///   Mac again first.
-const ROWS: [Row; 5] = [
+const ROWS: [Row; 15] = [
     whole("buffer-depth-samples-s8-54-4", STENCIL8, 4, 54),
     whole("buffer-depth-samples-s8-54-2", STENCIL8, 2, 54),
     part("buffer-depth-samples-s8-part-4", STENCIL8),
     whole("buffer-depth-samples-d16-54-4", DEPTH16UNORM, 4, 54),
     whole("buffer-depth-samples-d16-54-2", DEPTH16UNORM, 2, 54),
+    colour("buffer-colour-samples-r8u-2", R8UINT, 2),
+    colour("buffer-colour-samples-r8u-4", R8UINT, 4),
+    colour_part("buffer-colour-samples-r8u-part-2", R8UINT, 2),
+    colour_part("buffer-colour-samples-r8u-part-4", R8UINT, 4),
+    colour("buffer-colour-samples-rgba8-2", RGBA8UNORM, 2),
+    colour("buffer-colour-samples-rgba8-4", RGBA8UNORM, 4),
+    colour_part("buffer-colour-samples-rgba8-part-2", RGBA8UNORM, 2),
+    colour_part("buffer-colour-samples-rgba8-part-4", RGBA8UNORM, 4),
+    Row {
+        plane: Plane::Depth,
+        ..colour("buffer-colour-samples-r8u-depth-option-2", R8UINT, 2)
+    },
+    Row {
+        plane: Plane::Stencil,
+        ..colour("buffer-colour-samples-r8u-stencil-option-2", R8UINT, 2)
+    },
 ];
 
 impl Row {
     /// The bytes of one copy unit in the buffer: a stencil's byte, a 16-bit depth's two, a 32-bit
-    /// float depth's four.
+    /// float depth's four, a colour's texel.
     fn unit_bytes(&self) -> usize {
         match self.format {
-            STENCIL8 => 1,
+            STENCIL8 | R8UINT => 1,
             DEPTH16UNORM => 2,
             _ => 4,
         }
@@ -189,7 +246,8 @@ impl Row {
         (0..self.units())
             .flat_map(|i| {
                 let word = match self.format {
-                    STENCIL8 => ((i * 37 + 11) & 0xff) as u32,
+                    STENCIL8 | R8UINT => ((i * 37 + 11) & 0xff) as u32,
+                    RGBA8UNORM => (i as u32).wrapping_mul(0x9e37_79b1),
                     DEPTH16UNORM => ((i * 7919 + 13) & 0xffff) as u32,
                     // `Depth32Float` (252), whose buffer opens with the edge words: no row of the
                     // family holds one yet (see [`ROWS`]), and the shape is kept because what the
@@ -204,27 +262,24 @@ impl Row {
             .collect()
     }
 
-    /// Which aspect the copies move.
-    fn plane(&self) -> Plane {
-        match self.format {
-            STENCIL8 => Plane::Stencil,
-            _ => Plane::Depth,
-        }
-    }
-
     /// What the clearing pass clears.
     fn clear(&self) -> Clear {
         match self.format {
             STENCIL8 => Clear::Stencil(CLEAR_STENCIL),
+            R8UINT => Clear::Color([f64::from(CLEAR_STENCIL), 0.0, 0.0, 0.0]),
+            RGBA8UNORM => Clear::Color([1.0, 0.0, 0.2, 0.8]),
             _ => Clear::Depth(CLEAR_DEPTH),
         }
     }
 
-    /// The kernel that reads every sample, and the bytes it keeps of one: a stencil's value is its
-    /// own byte, and either depth is read as the depth's 32-bit bits.
+    /// The kernel that reads every sample, and the bytes it keeps of one: a stencil's value and an
+    /// 8-bit colour's are their own byte, an `RGBA8Unorm`'s texel its four, and either depth is read
+    /// as the depth's 32-bit bits.
     fn kernel(&self) -> (&'static str, usize) {
         match self.format {
             STENCIL8 => ("rt6_read_stencil", 1),
+            R8UINT => ("rt6_read_words1", 1),
+            RGBA8UNORM => ("rt6_read_bytes4", 4),
             _ => ("rt6_read_depth", 4),
         }
     }
@@ -260,11 +315,23 @@ impl Row {
             slice: 0,
             level: 0,
             origin,
-            plane: self.plane(),
+            plane: self.plane,
         });
         let (kernel, texel_bytes) = self.kernel();
+        let read = match self.format {
+            RGBA8UNORM => work.add(Resource::View {
+                texture,
+                format: RGBA8UINT,
+                level: 0,
+                level_count: 1,
+                slice: 0,
+                slice_count: 1,
+                flatten: false,
+            }),
+            _ => texture,
+        };
         work.step(Step::ReadSamples {
-            texture,
+            texture: read,
             kernel,
             width: self.extent[0] as u32,
             height: self.extent[1] as u32,
@@ -282,7 +349,7 @@ impl Row {
             offset: 0,
             bytes_per_row: self.bytes_per_row(),
             bytes_per_image: length as u64,
-            plane: self.plane(),
+            plane: self.plane,
         });
         work.step(Step::Commit);
         work.step(Step::ReadBuffer {
@@ -392,9 +459,13 @@ impl Case for BufferDepthSamples {
         // The geometry every call is given, keyed by the call and its numbers rather than by a
         // position, and the bytes the copy in feeds. Either moving makes the recording's answer
         // another program's.
+        let clear = match row.clear() {
+            Clear::Color(color) => format!("color {color:?}"),
+            _ => format!("depth {CLEAR_DEPTH} stencil {CLEAR_STENCIL}"),
+        };
         let geometry = format!(
             "newTextureWithDescriptor format {} samples {} extent {:?}\n\
-             clear depth {CLEAR_DEPTH} stencil {CLEAR_STENCIL}\n\
+             clear {clear}\n\
              copyFromBufferToTexture origin {:?} size {:?} bytesPerRow {} plane {:?}\n\
              readSamples kernel {} texel {}\n\
              copyFromTextureToBuffer origin {:?} size {:?} bytesPerRow {} plane {:?} over {UNWRITTEN:#x}\n",
@@ -404,13 +475,13 @@ impl Case for BufferDepthSamples {
             row.origin,
             row.size,
             row.bytes_per_row(),
-            row.plane(),
+            row.plane,
             row.kernel().0,
             row.kernel().1,
             row.origin,
             row.size,
             row.bytes_per_row(),
-            row.plane(),
+            row.plane,
         );
         Ok(vec![
             Input::bytes("calls", geometry.as_bytes()),

@@ -147,7 +147,7 @@ pub(super) fn made(d: &TextureDescriptor, lens: &[usize]) -> Vec<Vec<u8>> {
 /// channel -1's two, of a float channel every NaN, of a shared exponent the word with the largest
 /// mantissa it can take. A device's copy may read a texel as its values
 /// and write them again (`Texture::export_contents` says which does).
-fn values(format: PixelFormat, bytes: &[u8]) -> Vec<u8> {
+pub(super) fn values(format: PixelFormat, bytes: &[u8]) -> Vec<u8> {
     use PixelFormat as P;
     let mut bytes = bytes.to_vec();
     match format {

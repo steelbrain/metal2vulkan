@@ -422,7 +422,7 @@ the runtime's, the command line's, the compile worker's and every validation too
   `sequenceCountAddress` reads it. Its interface is a compiled function's: the one push range,
   holding the block's device address at offset 0, and no descriptor.
 - **A blit's copy between a buffer and a multisample texture's samples.** No Vulkan copy command
-  takes a multisample image, so a runtime moves a stencil's or a 16-bit depth's samples with
+  takes a multisample image, so a runtime moves a colour's, a stencil's or a 16-bit depth's samples with
   modules built from no Metal function, in Metal's layout as measured (copy unit `i` of a row of
   the region is texel `i / n` of the row, sample `i % n`, for `n` samples). Out of the texture,
   `pipeline::own_kernel(OwnKernel::SamplesToBytes { aspect, arrayed }, profile)`: a compute
@@ -437,14 +437,13 @@ the runtime's, the command line's, the compile worker's and every validation too
   `FragStencilRefEXT`, or, on a device without stencil export, no output, the invocation demoted
   where the bit `SampleBytes::BIT_AT` names is clear in its unit, for a draw a bit. Both take
   `SampleBytes`' parameter block, its device address the one push field at offset 0
-  (`PushField::ArgumentTableAddress`). Three more units serve a consumer's own work with no Metal
-  counterpart (the runtime's save and restore of a multisample texture's contents): a 24-bit
-  depth's code in the low bits of its word (`SampleAspect::Depth24`), a 32-bit float depth's bits
-  (`SampleAspect::Depth32`, which a blit's copy out of such a depth takes too), and a colour
-  texel's bytes (`SampleAspect::Color` of a `TexelBytes`),
-  which both modules move as the unsigned integers of a view of the format that has them
+  (`PushField::ArgumentTableAddress`). A colour texel's bytes (`SampleAspect::Color` of a
+  `TexelBytes`) both modules move as the unsigned integers of a view of the format that has them
   (`R8_UINT`, `R16_UINT`, `R32_UINT`, `R32G32_UINT` or `R32G32B32A32_UINT`), so that no conversion
-  touches a NaN, a signed zero or an sRGB code.
+  touches a NaN, a signed zero or an sRGB code. Two more units serve a consumer's own work with no
+  Metal counterpart (the runtime's save and restore of a multisample texture's contents): a 24-bit
+  depth's code in the low bits of its word (`SampleAspect::Depth24`), and a 32-bit float depth's bits
+  (`SampleAspect::Depth32`, which a blit's copy out of such a depth takes too).
 - **A kernel's bound buffers** (`DeviceProfile::binds_kernel_buffers`). Under the identity
   domains, on a device that answers this query, a kernel reaches each buffer argument through a
   storage buffer of set 0 bound over that buffer, not at its address. The descriptor covers the
