@@ -502,28 +502,27 @@ impl Held {
 /// leave it invalid (section 6.1).
 fn write(core: &Core, (set, named): (vk::DescriptorSet, &AtomicU64), descriptors: &[Descriptor]) {
     // The bindings this write gives `descriptors`, and of them those it names a buffer at.
-    let (mut writing, mut naming) = (0, 0);
-    for (place, &(buffer, _, _, uniform)) in (0..).zip(descriptors) {
-        let binding = match uniform {
-            true => bindings(place + KERNEL_BUFFER_BINDINGS, 1),
-            false => bindings(place, 1),
-        };
-        writing |= binding;
-        if buffer != vk::Buffer::null() {
-            naming |= binding;
-        }
+    let (mut places, mut uniforms, mut nulls) = (0, 0, 0);
+    for (place, &(buffer, _, _, uniform)) in descriptors.iter().enumerate() {
+        places |= 1u64 << place;
+        uniforms |= u64::from(uniform) << place;
+        nulls |= u64::from(buffer == vk::Buffer::null()) << place;
     }
+    let of = |places: u64| (places & !uniforms) | (places & uniforms) << KERNEL_BUFFER_BINDINGS;
+    let writing = of(places);
     let stale = named.load(Relaxed) & !writing;
-    named.store(naming, Relaxed);
+    named.store(of(places & !nulls), Relaxed);
     // A `VkWriteDescriptorSet` for each run of bindings of one type: a set bit past a clear one,
     // or a type's first binding.
     let runs =
         |of: u64| (of & !((of & !bindings(KERNEL_BUFFER_BINDINGS - 1, 1)) << 1)).count_ones();
-    // Room for what the write holds, and for a kernel of a few buffers no more made than that.
-    match descriptors
-        .len()
-        .max((runs(writing) + runs(stale)) as usize)
-    {
+    // Room for what the write holds, and for a kernel of a few buffers no more made than that: the
+    // runs of `writing` are no more than its bindings.
+    let runs = match stale {
+        0 => 0,
+        _ => (runs(writing) + runs(stale)) as usize,
+    };
+    match descriptors.len().max(runs) {
         0..=8 => write_runs::<8>(core, set, descriptors, (writing, stale)),
         _ => write_runs::<{ 2 * KERNEL_BUFFER_BINDINGS as usize }>(
             core,
