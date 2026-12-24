@@ -79,7 +79,7 @@ use crate::coherence::Range;
 use crate::counters::Metric;
 use crate::device::Core;
 use crate::error::Error;
-use crate::kept::ByKind;
+use crate::kept::{AddressHasher, ByKind};
 use crate::memory::Block;
 use crate::over::{self, Back, ManagedOvers};
 use crate::record::{self, Reach, Recorder};
@@ -87,6 +87,7 @@ use crate::submit::COPY_RUN;
 use crate::texture::{Image, OverCopy, TextureInner, TextureObject};
 use ash::vk;
 use std::collections::{HashMap, VecDeque};
+use std::hash::BuildHasherDefault;
 use std::sync::{Arc, Weak};
 
 /// A Managed buffer's ranges a capture took ([`Changes::take`]), and what its copy-in holds.
@@ -161,7 +162,7 @@ impl<'a> Names<'a> {
 pub(crate) struct Changes {
     named: Vec<Named>,
     /// Each buffer's place in `named`, by its address, which a weak hold keeps from reuse.
-    at: HashMap<usize, usize>,
+    at: HashMap<usize, usize, BuildHasherDefault<AddressHasher>>,
     /// The first bytes of the buffers made since the last commit, which Metal's device copy holds
     /// from the making: the next commit takes them, whatever its encoders name
     /// ([`made`](Self::made)).
@@ -185,7 +186,7 @@ impl Default for Changes {
     fn default() -> Changes {
         Changes {
             named: Vec::new(),
-            at: HashMap::new(),
+            at: HashMap::default(),
             made: Vec::new(),
             made_sweep_at: SWEEP_FLOOR,
             sweep_at: SWEEP_FLOOR,
@@ -684,6 +685,7 @@ fn record_in(
 ) -> Result<vk::CommandBuffer, Error> {
     let device = &core.device;
     let command = recorder.next(core)?;
+    let mut regions: Vec<vk::BufferCopy> = Vec::new();
     // SAFETY: the command buffer is recording, and only this thread has it; the consumers'
     // blocks' and the device copies' buffers have transfer usage, each region lies in them, and
     // what takes the copy-in keeps each block and device copy until it retires; each image is in
@@ -692,13 +694,14 @@ fn record_in(
         for modified in named {
             let (from, base) = modified.cpu.memory.range(modified.offset);
             let (to, _) = modified.copy.range(0);
-            let regions: Vec<vk::BufferCopy> = (modified.ranges.iter())
-                .map(|&(start, end)| vk::BufferCopy {
+            regions.clear();
+            regions.extend(
+                (modified.ranges.iter()).map(|&(start, end)| vk::BufferCopy {
                     src_offset: base + start,
                     dst_offset: modified.copy.range(start).1,
                     size: end - start,
-                })
-                .collect();
+                }),
+            );
             device.cmd_copy_buffer(command, from, to, &regions);
         }
         match into.is_empty() {
