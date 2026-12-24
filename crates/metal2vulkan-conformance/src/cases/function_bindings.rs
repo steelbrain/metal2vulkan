@@ -64,7 +64,9 @@
 //!   argument of its own, so one is a member here;
 //! - **`nested_members`' `reflection_nested_members`**, arrays of structs that hold their
 //!   resources through another struct, pointers to `constant` types smaller than 4 bytes, atomics,
-//!   and threadgroup memory of no type.
+//!   and threadgroup memory of no type;
+//! - **`ray_members`' `reflection_ray_members`**, an argument buffer that holds acceleration
+//!   structures and an intersection function table, taken by a kernel that traces no ray.
 //!
 //! ## What each swept value moves, and why none of it is vacuous
 //!
@@ -118,9 +120,7 @@
 //!   not answer — `function-bindings-imageblock` records what Metal does answer for a kernel's
 //!   imageblock, and it holds no struct type. Reaching them needs a render pipeline's tile
 //!   reflection, which `MTLArgument`'s deprecation puts out of this harness's reach (above);
-//! - `MTLDataTypeIntersectionFunctionTable`, `MTLDataTypePrimitiveAccelerationStructure` and
-//!   `MTLDataTypeInstanceAccelerationStructure`, ray tracing's, out of this project's scope;
-//! - `MTLDataTypeTensor`, Metal 4's, likewise.
+//! - `MTLDataTypeTensor`, Metal 4's, out of this project's scope.
 //!
 //! # Why this family is safe
 //!
@@ -291,6 +291,15 @@ pub fn all() -> Vec<FunctionBindingsCase> {
             name: "function-bindings-nested-members",
             fixture: "reflection/nested_members",
             entry: "reflection_nested_members",
+        },
+        // What ray tracing takes, held in an argument buffer by a kernel that traces no ray, as the
+        // kernels of a program that share one scene's argument buffer do: both kinds of
+        // acceleration structure, an array of two and an intersection function table, with a
+        // texture and a buffer behind them, which are what the kernel uses.
+        FunctionBindingsCase {
+            name: "function-bindings-ray-members",
+            fixture: "reflection/ray_members",
+            entry: "reflection_ray_members",
         },
     ]
 }
