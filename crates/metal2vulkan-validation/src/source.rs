@@ -2279,4 +2279,26 @@ mod tests {
             assert!(typed.is_file(), "{} has its typed half", ll.display());
         }
     }
+
+    /// The oracle compiles a public module without a typed half from its Metal source with
+    /// `metal -c` alone, fast math on, while the candidate runs the committed text: a module
+    /// compiled with fast math off has a typed half, so both run one program.
+    #[test]
+    fn a_public_module_without_its_typed_half_is_a_fast_math_compile() {
+        let (mut untyped, mut precise) = (0, Vec::new());
+        for row in public_sources().unwrap() {
+            let (_, typed) = public_metal_input(&row.label).expect("a public label");
+            if !typed {
+                untyped += 1;
+                if row.air_ll.contains("air.compile.fast_math_disable") {
+                    precise.push(row.label);
+                }
+            }
+        }
+        assert!(
+            untyped > 0,
+            "some public modules are compiled from their source"
+        );
+        assert!(precise.is_empty(), "{precise:?}");
+    }
 }

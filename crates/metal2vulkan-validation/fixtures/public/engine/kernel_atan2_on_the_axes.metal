@@ -19,6 +19,7 @@
 //
 // Every argument is read from a buffer so nothing folds, and results are bit-cast into one `uint`
 // buffer with halves zero-extended.
+// metal-fast-math: off
 #include <metal_stdlib>
 using namespace metal;
 

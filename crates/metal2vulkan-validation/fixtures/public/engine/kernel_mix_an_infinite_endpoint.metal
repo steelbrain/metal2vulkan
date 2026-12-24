@@ -19,6 +19,7 @@
 //   mix(inf, inf', 1) = NaN for two distinct loads, but mix(v, v, 1) = v for one
 //   mix(1, -0, 1) = +0   (the blend's own `-0` is not what Metal answers)
 //   mix(3, 7, 1) = 7, mix(3, 7, 0) = 3, mix(2, 4, 0.5) = 3   -- the ordinary blend still works
+// metal-fast-math: off
 #include <metal_stdlib>
 using namespace metal;
 

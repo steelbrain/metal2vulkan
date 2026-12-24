@@ -20,6 +20,7 @@
 // Device-measured on Apple M3 Max / macOS 26.5.2, compiled with `-fno-fast-math` so the symbols are
 // the plain ones: 3.0 for all four min/max rows, 2.5 for both NaN clamps and for the below-range
 // clamp, 0.0 for the saturate, 1.0 for the is-a-NaN probe, and 7.25 for the above-range clamp.
+// metal-fast-math: off
 #include <metal_stdlib>
 using namespace metal;
 

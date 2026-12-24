@@ -2185,7 +2185,7 @@ fn sign_set(fb: &mut FunctionBuilder<'_>, f: Form, v: Value) -> BResult<Value> {
 
 /// The C99 Annex F (F.9.1.4) special cases of `atan2(y, x)` around `generic`, the value
 /// `GLSL.std.450 Atan2(y, x)` gives, as Metal answers them (probe case 6802ab13, every lane of
-/// sixteen operands squared on precise `float` and `half`, and A1 case 58e56ca3). Vulkan leaves
+/// sixteen operands squared on precise `float` and `half`, and the recorded case 25720bff). Vulkan leaves
 /// `Atan2` undefined where both operands are zero and bounds it only to 4096 ulp elsewhere, so
 /// a zero's sign and the axes' angles are the device's (llvmpipe answers `atan2(-0, 1) = +0` and
 /// `atan2(inf, inf)` 55 ulp below `π/4`). Each special answer is a constant with `y`'s sign:
