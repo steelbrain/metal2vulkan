@@ -128,12 +128,7 @@
           }
         }
       ],
-      "validated": {
-        "stopped": {
-          "call": "fence_order",
-          "message": "M2V-TIMES Tracked { busy: 1 } y 0 updater 0.000..0.023 waiter -1.123..-1.118 busy [(-0.13775000115856528, 3.398250031750649)]"
-        }
-      }
+      "validated": "ran"
     }
   ]
 }
