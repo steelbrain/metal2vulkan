@@ -78,7 +78,7 @@ use crate::device::Core;
 use crate::dynamic::{needed, MAX_VIEWPORTS};
 use crate::encoder::{
     check_alignment, check_arguments, check_bicubic, check_read_write, check_usage, recording,
-    Resource, ResourceUsage, BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS,
+    Resource, ResourceUsage, BUFFER_SLOTS, TEXTURE_SLOTS,
 };
 use crate::error::{
     AttachmentReadCause, ChromaPairsGap, DrawKind, Error, Gap, IndirectCommandsKind, Limit,
@@ -2978,40 +2978,16 @@ impl RenderCommandEncoder {
         clamps: Option<(f32, f32)>,
         index: u32,
     ) -> Result<(), Error> {
-        if index >= SAMPLER_SLOTS {
-            return Err(Error::Refused(Refusal::SamplerArgumentIndex { index }));
-        }
-        let held = &self.tables[table].samplers[index as usize];
-        if clamps.is_none() && held.as_ref().map(Lent::address) == sampler.map(Handle::address) {
+        let building = recording(&mut self.building);
+        let Some(id) = self.tables[table].bind_sampler(building, index, sampler, clamps)? else {
             return Ok(());
-        }
-        let lent = match sampler {
-            Some(sampler) => {
-                let building = self.building();
-                if !sampler.is_of(building.device.core()) {
-                    return Err(Error::Refused(Refusal::OtherDevice));
-                }
-                // SAFETY: the encoder's table holds the borrow, and it ends before its command
-                // buffer commits.
-                Some(match clamps {
-                    None => unsafe { building.lend_sampler(sampler) },
-                    Some((lo, hi)) => unsafe { building.lend_clamped_sampler(sampler, lo, hi) }?,
-                })
-            }
-            None => None,
         };
-        let held = &self.tables[table].samplers[index as usize];
-        if held.as_ref().map(Lent::address) == lent.as_ref().map(Lent::address) {
-            return Ok(());
-        }
         // The slot's ID alone, but where a content depends on the samplers' filters
         // (`xr_srgb_states`).
         let at = (self.pipeline.as_ref())
             .filter(|_| self.facts.held && !self.chroma.kinds.samples())
             .and_then(|state| state.inner.compiled.draws.ids.as_ref())
             .and_then(|ids| ids.sampler(table, index));
-        let id = (lent.as_deref()).map_or(0, |sampler| sampler.gpu_resource_id().to_bits());
-        self.tables[table].set_sampler(index, lent);
         match at {
             Some(at) => self.push_id(at, id),
             None => self.push_filled = false,

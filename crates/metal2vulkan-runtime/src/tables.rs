@@ -7,7 +7,8 @@ use crate::away;
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::Building;
 use crate::encoder::{bounds, BUFFER_SLOTS, SAMPLER_SLOTS, TEXTURE_SLOTS};
-use crate::kept::Lent;
+use crate::error::{Error, Refusal};
+use crate::kept::{Handle, Lent};
 use crate::over;
 use crate::render::TABLES;
 use crate::ring::Placed;
@@ -205,6 +206,50 @@ impl Tables {
     pub(crate) fn set_sampler(&mut self, slot: u32, sampler: Option<Lent<SamplerState>>) {
         self.filled.samplers |= 1 << slot;
         self.samplers[slot as usize] = sampler;
+    }
+
+    /// `setSamplerState:atIndex:` at slot `index`, with `lodMinClamp:lodMaxClamp:` of `clamps` where
+    /// it is `Some`: `sampler`, or its variant of those clamps, kept by the command buffer of
+    /// `building`, which the tables' encoder records into and ends before. The resource ID the slot
+    /// then pushes, 0 for none; `None` where the slot holds that sampler already, nothing changed.
+    ///
+    /// Err, binding nothing: [`Refusal::SamplerArgumentIndex`]; [`Refusal::OtherDevice`]; as
+    /// [`Building::lend_clamped_sampler`].
+    #[inline(always)]
+    pub(crate) fn bind_sampler(
+        &mut self,
+        building: &mut Building,
+        index: u32,
+        sampler: Option<&SamplerState>,
+        clamps: Option<(f32, f32)>,
+    ) -> Result<Option<u64>, Error> {
+        if index >= SAMPLER_SLOTS {
+            return Err(Error::Refused(Refusal::SamplerArgumentIndex { index }));
+        }
+        let holds = (self.samplers[index as usize].as_ref()).map(Lent::address);
+        if clamps.is_none() && holds == sampler.map(Handle::address) {
+            return Ok(None);
+        }
+        let lent = match sampler {
+            Some(sampler) => {
+                if !sampler.is_of(building.device.core()) {
+                    return Err(Error::Refused(Refusal::OtherDevice));
+                }
+                // SAFETY: the slot holds the borrow, and the tables' encoder ends before its
+                // command buffer commits.
+                Some(match clamps {
+                    None => unsafe { building.lend_sampler(sampler) },
+                    Some((lo, hi)) => unsafe { building.lend_clamped_sampler(sampler, lo, hi) }?,
+                })
+            }
+            None => None,
+        };
+        if holds == lent.as_ref().map(Lent::address) {
+            return Ok(None);
+        }
+        let id = (lent.as_deref()).map_or(0, |sampler| sampler.gpu_resource_id().to_bits());
+        self.set_sampler(index, lent);
+        Ok(Some(id))
     }
 
     /// Binds `texture` at `slot`, marking the slot in each mask of the tables whose kind it is of,

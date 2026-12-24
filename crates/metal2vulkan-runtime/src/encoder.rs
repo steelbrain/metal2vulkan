@@ -884,29 +884,10 @@ impl ComputeCommandEncoder {
         clamps: Option<(f32, f32)>,
         index: u32,
     ) -> Result<(), Error> {
-        if index >= SAMPLER_SLOTS {
-            return Err(Error::Refused(Refusal::SamplerArgumentIndex { index }));
-        }
-        let held = &self.table().samplers[index as usize];
-        if clamps.is_none() && held.as_ref().map(Lent::address) == sampler.map(Handle::address) {
+        let building = recording(&mut self.building);
+        if (self.tables[0].bind_sampler(building, index, sampler, clamps)?).is_none() {
             return Ok(());
         }
-        let lent = match sampler {
-            Some(sampler) => {
-                let building = self.building();
-                if !sampler.is_of(building.device.core()) {
-                    return Err(Error::Refused(Refusal::OtherDevice));
-                }
-                // SAFETY: the encoder's slot holds the borrow, and it ends before its command
-                // buffer commits.
-                Some(match clamps {
-                    None => unsafe { building.lend_sampler(sampler) },
-                    Some((lo, hi)) => unsafe { building.lend_clamped_sampler(sampler, lo, hi) }?,
-                })
-            }
-            None => None,
-        };
-        self.tables[0].set_sampler(index, lent);
         self.facts.filled = false;
         // The content that runs filters a `BGR10_XR_sRGB` texture's texels as the samplers that
         // were bound ask: another state takes another content.
