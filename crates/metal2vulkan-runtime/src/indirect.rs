@@ -22,8 +22,11 @@
 //! `maxDrawIndirectCount` takes ([`RecordDraws`]). A multi-draw changes no push constant and no
 //! index buffer between its draws, so the state's functions, lowered under
 //! `VariantKey::indirect_records`, read their command's buffers from its record, and an indexed
-//! command's indices from the buffer its record names. A direct draw with such a state reads a
-//! record of zeros, or for patches one that holds its own addresses ([`direct_record`]).
+//! command's indices from the buffer its record names. Commands of indexed strips have one index
+//! buffer in common ([`CommandDraw::Strips`]), which the execution binds, and are drawn through it
+//! by `vkCmdDrawIndexedIndirect` or `vkCmdDrawIndexedIndirectCount`, so that they restart. A direct
+//! draw with such a state reads a record of zeros, or for patches one that holds its own addresses
+//! ([`direct_record`]).
 //!
 //! A new buffer's commands, and the commands a reset names
 //! ([`BlitCommandEncoder::reset_commands_in_buffer`](crate::BlitCommandEncoder::reset_commands_in_buffer)),
@@ -352,11 +355,6 @@ impl CommandDraw {
             | CommandDraw::Strips => records.draw(),
         }
     }
-
-    /// Whether the kind draws through an index buffer.
-    pub(crate) fn indexed(self) -> bool {
-        matches!(self, CommandDraw::Indexed | CommandDraw::Strips)
-    }
 }
 
 /// The kinds of draw a buffer's commands may make: its descriptor's draw types, one or several,
@@ -556,11 +554,6 @@ impl IndirectCommandBuffer {
         if let (true, Some(indirect)) = (first, &self.inner.core.indirect) {
             indirect.kept_states.fetch_add(1, Ordering::Relaxed);
         }
-    }
-
-    /// Whether the device runs its commands as multi-draws over their records.
-    pub(crate) fn draws_over_records(&self) -> bool {
-        (self.inner.core.indirect.as_ref()).is_some_and(Indirect::reads_records)
     }
 
     /// The nil buffer's address (`IndirectDrawLayout::NIL_AT`).
@@ -1630,11 +1623,17 @@ impl Execution {
                 }
             }
             // One multi-draw of each part and kind over the draws in the commands' records, in
-            // order, each part's first command pushed at the base field, and of plain and indexed
-            // draws the kind in the layout's word, before every one but the first.
+            // order, each part's first command pushed at the base field, and of two kinds the
+            // kind in the layout's word, before every one but the first. Strips draw through their
+            // index buffer, bound once: to the vertex function theirs are draws whose builtins
+            // are the command's, as a plain one's are.
             Execution::Draws(draws) => {
                 let (records, base) = buffer.records();
                 let inherits = buffer.commands().inherits_buffers;
+                if let Some((indices, at, ty)) = indices {
+                    // SAFETY: as for a generated execution's.
+                    unsafe { device.cmd_bind_index_buffer(command, indices, at, ty) };
+                }
                 for (part, from) in (0..sequences).step_by(draws.part as usize).enumerate() {
                     let count = (sequences - from).min(draws.part);
                     let first = commands.start + from;
@@ -1648,24 +1647,35 @@ impl Execution {
                         pushed(&words[..1 + usize::from(draws.layout.is_some())]);
                         let place = record + u64::from(kind.place(layout));
                         let stride = layout.stride();
-                        // SAFETY: the caller's contract.
+                        let strips = kind == CommandDraw::Strips;
+                        let counted = counts.map(|counts| counts.of(part as u32));
+                        // SAFETY: the caller's contract; strips' index buffer is bound.
                         unsafe {
-                            match counts {
-                                None => {
+                            match (counted, strips) {
+                                (None, false) => {
                                     device.cmd_draw_indirect(command, records, place, count, stride)
                                 }
-                                Some(counts) => {
-                                    let counted = counts.of(part as u32);
-                                    device.cmd_draw_indirect_count(
-                                        command,
-                                        records,
-                                        place,
-                                        counted.buffer,
-                                        counted.offset,
-                                        count,
-                                        stride,
-                                    )
-                                }
+                                (None, true) => device.cmd_draw_indexed_indirect(
+                                    command, records, place, count, stride,
+                                ),
+                                (Some(counted), false) => device.cmd_draw_indirect_count(
+                                    command,
+                                    records,
+                                    place,
+                                    counted.buffer,
+                                    counted.offset,
+                                    count,
+                                    stride,
+                                ),
+                                (Some(counted), true) => device.cmd_draw_indexed_indirect_count(
+                                    command,
+                                    records,
+                                    place,
+                                    counted.buffer,
+                                    counted.offset,
+                                    count,
+                                    stride,
+                                ),
                             }
                         }
                         building.count(Metric::IndirectRecordDraws);

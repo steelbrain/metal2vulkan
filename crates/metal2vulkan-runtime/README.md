@@ -9855,7 +9855,9 @@ and the count kernel are the same in both forms.
   from the record, the fragment function loads its own from the command the vertex function passes
   it, and a tessellation's control stage loads the factors' and the indices' addresses. An indexed
   command draws as many vertices as it has indices, with no index buffer, and the vertex function
-  loads each index from the buffer the record names and adds the base vertex.
+  loads each index from the buffer the record names and adds the base vertex. Commands of indexed
+  strips, whose index buffer the execution binds in either form, are `vkCmdDrawIndexedIndirect` or
+  `vkCmdDrawIndexedIndirectCount` over the same arguments, as no other draw restarts.
 - A direct draw of such a state runs the same functions, over a record of zeros, or for patches one
   the draw writes that holds its own addresses.
 - The two forms differ in what they take. This one takes no token, so
@@ -10017,9 +10019,6 @@ and the count kernel are the same in both forms.
   alone, and which commands it encodes only the GPU knows, so a function that only resets commands
   of lines is refused with the rest. A program that lets a function write the buffer without
   declaring it, which Metal does not allow, draws the function's draw as the type the CPU gave.
-- On a device without `VK_EXT_device_generated_commands` an indexed strip the CPU encodes is refused
-  (`IndirectCommandsKind::Primitives`): the vertex function reads the indices (Draws over the
-  records, above), and no index restarts a strip.
 - A command's buffer slots reach its functions through the push bytes alone, so each slot a
   command binds needs its word in the state's push window, `W` bytes (256, or 128 on a device
   whose `maxPushConstantsSize` is 128), which the vertex and fragment

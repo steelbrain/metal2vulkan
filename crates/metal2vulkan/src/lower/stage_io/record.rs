@@ -22,7 +22,8 @@
 //! and takes for `[[vertex_id]]` that index plus the vertex offset, for `[[base_vertex]]` the vertex
 //! offset, for `[[base_instance]]` the record's first instance and for `[[instance_id]]` the
 //! draw's instance from it ([`builtin_value`]). No vertex is shared between two triangles, and
-//! nothing restarts: a command draws a triangle list.
+//! nothing restarts, so a consumer draws commands of indexed strips through an index buffer it
+//! binds, their word not that of indexed draws: their builtins are then the draw's own.
 //!
 //! A direct draw is pushed a layout word of 0 and the address of a record of zeros: its slots and
 //! its builtins are its own.

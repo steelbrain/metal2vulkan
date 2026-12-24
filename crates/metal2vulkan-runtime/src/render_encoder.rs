@@ -8906,7 +8906,7 @@ fn call_push(
             let range = range.map_or(whole, |(buffer, offset)| {
                 BufferObject::gpu_address(buffer).wrapping_add(offset)
             });
-            let indexed = kinds.is_some_and(|kinds| kinds[0].indexed());
+            let indexed = kinds.is_some_and(|kinds| kinds[0] == CommandDraw::Indexed);
             commands_push(places, draws, (buffer, first, indexed), strides, range);
         }
         Call::Mesh(call, arguments) => {

@@ -9,8 +9,8 @@ use crate::memory::{BlockId, MemoryClass};
 use crate::{OverCause, StorageMode};
 use ash::vk;
 use metal2vulkan::metal::{
-    PixelFormat, PrimitiveTopologyClass, PrimitiveType, TessellationControlPointIndexType,
-    TextureSwizzleChannels, TextureType, TextureUsage,
+    PixelFormat, PrimitiveTopologyClass, TessellationControlPointIndexType, TextureSwizzleChannels,
+    TextureType, TextureUsage,
 };
 use metal2vulkan::pipeline::{Stage, StageSource};
 use std::{fmt, io};
@@ -2355,16 +2355,6 @@ pub enum IndirectCommandsKind {
     /// where the runtime keeps the type and the strides on the CPU. The CPU's reset of the command
     /// takes both away.
     WrittenByFunction,
-    /// A command the CPU encodes that draws indexed strips
-    /// (`-[MTLIndirectRenderCommand drawIndexedPrimitives:...]` of a line or a triangle strip) on a
-    /// device that runs the commands as multi-draws over their records: the vertex function reads
-    /// the indices there, and no index restarts a strip. A function's encoding of any type but
-    /// triangles is the translator's refusal
-    /// (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`).
-    Primitives {
-        /// The draw's `primitiveType`.
-        primitive_type: PrimitiveType,
-    },
     /// More than 31 vertex or fragment buffers a command binds (`maxVertexBufferBindCount` or
     /// `maxFragmentBufferBindCount`).
     BindCount,

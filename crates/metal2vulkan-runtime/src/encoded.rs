@@ -577,11 +577,10 @@ impl IndirectRenderCommand {
     /// whose index buffer's block is gone when an execution of it is encoded draws nothing, where
     /// Metal defines nothing.
     ///
-    /// Err: as [`draw_primitives`](Self::draw_primitives); [`Gap::IndirectCommandBuffers`] of
-    /// [`IndirectCommandsKind::Primitives`] for a strip on a device that runs the commands as
-    /// multi-draws over their records; [`Refusal::IndexBufferOffset`] for an offset that is not a
-    /// multiple of the index size, or indices past the buffer's end; [`Refusal::ArgumentPlace`] for
-    /// a strip's indices at a byte of their block that is no multiple of the index size;
+    /// Err: as [`draw_primitives`](Self::draw_primitives); [`Refusal::IndexBufferOffset`] for an
+    /// offset that is not a multiple of the index size, or indices past the buffer's end;
+    /// [`Refusal::ArgumentPlace`] for a strip's indices at a byte of their block that is no
+    /// multiple of the index size;
     /// [`Refusal::OtherDevice`] for another device's buffer.
     pub fn draw_indexed_primitives(
         &self,
@@ -593,11 +592,6 @@ impl IndirectRenderCommand {
         base_instance: u32,
     ) -> Result<(), Error> {
         let strip = strips(primitive_type);
-        if strip && self.buffer.draws_over_records() {
-            return Err(Error::Unsupported(Gap::IndirectCommandBuffers {
-                kind: IndirectCommandsKind::Primitives { primitive_type },
-            }));
-        }
         let (size, ty) = match indices.index_type {
             IndexType::UInt16 => (2, IndirectDrawLayout::INDEX_UINT16),
             IndexType::UInt32 => (4, IndirectDrawLayout::INDEX_UINT32),
