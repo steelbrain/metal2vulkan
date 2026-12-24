@@ -1647,7 +1647,7 @@ exit 9
     let installed = metal::install(&config.out, &target).unwrap();
     assert_eq!(installed.rows, 2);
     assert!(installed.build.as_ref().unwrap().is_this_build());
-    let mut target_rows = target.read_metal().unwrap();
+    let mut target_rows = target.read_metal(&cases).unwrap();
     target_rows.sort_by(|left, right| left.case_id.cmp(&right.case_id));
     let mut expected_rows = vec![row, gap_row];
     expected_rows.sort_by(|left, right| left.case_id.cmp(&right.case_id));

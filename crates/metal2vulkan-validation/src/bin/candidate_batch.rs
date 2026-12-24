@@ -163,9 +163,10 @@ fn main(mode: &str, args: Vec<String>) -> Result<(), String> {
                     ))
                     .unwrap_or_default()
             );
-            let metals = store.read_metal()?;
+            let cases = store.read_all_cases()?;
+            let metals = store.read_metal(&cases)?;
             let (selected, missing) = requested_cases(
-                qualified_cases(store.read_all_cases()?, &metals, &metal_environment_id),
+                qualified_cases(cases, &metals, &metal_environment_id),
                 &case_ids,
             );
             // The base is any build's batch of this environment: its rows sit in the same slots.
@@ -225,11 +226,9 @@ fn main(mode: &str, args: Vec<String>) -> Result<(), String> {
             let metal_environment_id =
                 metal_environment_id.ok_or("--metal-environment-id is required")?;
             let environment_id = environment_id.ok_or("--environment-id is required")?;
-            let qualified = qualified_cases(
-                store.read_all_cases()?,
-                &store.read_metal()?,
-                &metal_environment_id,
-            );
+            let cases = store.read_all_cases()?;
+            let metals = store.read_metal(&cases)?;
+            let qualified = qualified_cases(cases, &metals, &metal_environment_id);
             let selected = qualified.len();
             let (cases, missing) = requested_cases(qualified, &case_ids);
             let done = read_done_list(&out.join(DONE_LIST))?;

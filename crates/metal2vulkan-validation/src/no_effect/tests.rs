@@ -112,7 +112,7 @@ fn every_committed_metal_answer_agrees_with_its_cases_declaration() {
         })
         .collect::<Vec<_>>();
     let mut judged = 0;
-    for row in store.read_metal().unwrap() {
+    for row in store.read_metal(&cases).unwrap() {
         if row.oracle_abi != ORACLE_ABI {
             continue;
         }

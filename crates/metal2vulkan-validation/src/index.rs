@@ -1721,10 +1721,11 @@ fn insert_compact_rows(
     // reads only the ones that change.
     track_every_case_shard(transaction, &store)?;
     let mut unavailable_cases = HashSet::new();
-    for case in store.read_all_cases()? {
+    let cases = store.read_all_cases()?;
+    for case in &cases {
         let key = public.key_of(&case.air_sha256, &case.entry);
         if !available(&key) {
-            unavailable_cases.insert(case.case_id);
+            unavailable_cases.insert(case.case_id.clone());
             continue;
         }
         transaction
@@ -1741,7 +1742,7 @@ fn insert_compact_rows(
             .map_err(|error| format!("index case: {error}"))?;
     }
     unavailable.cases = unavailable_cases.len();
-    for observation in store.read_metal()? {
+    for observation in store.read_metal(&cases)? {
         if unavailable_cases.contains(&observation.case_id) {
             unavailable.metal_observations += 1;
             continue;
@@ -1764,7 +1765,7 @@ fn insert_compact_rows(
             )
             .map_err(|error| format!("index Metal observation: {error}"))?;
     }
-    for observation in store.read_candidates()? {
+    for observation in store.read_candidates(&cases)? {
         if unavailable_cases.contains(&observation.case_id) {
             unavailable.candidate_observations += 1;
             continue;
@@ -2004,10 +2005,10 @@ pub fn evidence_status(
             .cmp(&right.air_sha256)
             .then_with(|| left.name.cmp(&right.name))
     });
-    let metals = store.read_metal()?;
+    let metals = store.read_metal(&cases)?;
     // The engine slots only: a row in a bare slot is an executor's this tree no longer holds.
     let vulkan = store
-        .read_candidates()?
+        .read_candidates(&cases)?
         .into_iter()
         .filter(|row| is_engine_slot(&row.environment_id))
         .collect::<Vec<_>>();

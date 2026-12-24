@@ -24,48 +24,45 @@ fn committed_shards_keep_the_store_layout() {
         errors.len(),
         errors.join("\n")
     );
-    // The readers' own checks over the whole store: every case's identity is its computed one and
-    // unique, and every observation names a committed case with its inputs, in a unique slot.
-    let cases = store.read_all_cases().expect("committed cases");
-    let metal = store.read_metal().expect("committed Metal observations");
-    let vulkan = store
-        .read_candidates()
-        .expect("committed Vulkan observations");
-    assert!(
-        !cases.is_empty() && !metal.is_empty() && !vulkan.is_empty(),
-        "the committed store is empty: {} cases, {} Metal, {} Vulkan rows",
-        cases.len(),
-        metal.len(),
-        vulkan.len()
-    );
 }
 
-/// Every committed observation and every committed refusal record names a committed case, with
-/// that case's AIR. The store's readers check this when they read the rows or refusals, so
-/// this reads every one of them from the committed store. A case re-keyed or deleted on one branch
-/// while another committed rows or refusals of its old id leaves records that name no case:
-/// `corpus-status --c3` then refuses the whole store (a case was once re-keyed while six refusals
-/// of it were recorded on another branch).
+/// The readers' own checks over the whole store: every case's identity is its computed one and
+/// unique, and every committed observation and refusal record names a committed case, with that
+/// case's AIR (an observation with its inputs and output too), in a slot of its own. A case
+/// re-keyed or deleted on one branch while another committed rows or refusals of its old id leaves
+/// records that name no case: `corpus-status --c3` then refuses the whole store (a case was once
+/// re-keyed while six refusals of it were recorded on another branch).
 #[test]
 fn every_committed_observation_and_refusal_names_a_committed_case() {
     let root = metal2vulkan_devtools::validation_dir().join("corpus");
     let store = CorpusStore::new(&root);
-    let mut errors = Vec::new();
-    if let Err(error) = store.read_metal() {
-        errors.push(format!("Metal observations: {error}"));
-    }
-    let mut refusals = 0;
-    if let Err(error) = store.read_candidates() {
-        errors.push(format!("vulkan observations: {error}"));
-    }
-    match store.read_refusals() {
-        Ok(rows) => refusals += rows.len(),
-        Err(error) => errors.push(format!("vulkan refusals: {error}")),
-    }
+    let cases = store.read_all_cases().expect("committed cases");
+    let read = [
+        (
+            "Metal observations",
+            store.read_metal(&cases).map(|rows| rows.len()),
+        ),
+        (
+            "vulkan observations",
+            store.read_candidates(&cases).map(|rows| rows.len()),
+        ),
+        (
+            "vulkan refusals",
+            store.read_refusals(&cases).map(|rows| rows.len()),
+        ),
+    ];
+    let errors: Vec<String> = read
+        .iter()
+        .filter_map(|(kind, rows)| Some(format!("{kind}: {}", rows.as_ref().err()?)))
+        .collect();
     assert!(
         errors.is_empty(),
         "committed records that name no committed case (delete or re-key them with it):\n{}",
         errors.join("\n")
     );
-    assert!(refusals > 0, "the committed store holds no refusal record");
+    // The store holds some of each, so the reads checked something.
+    assert!(
+        !cases.is_empty() && read.iter().all(|(_, rows)| *rows != Ok(0)),
+        "{read:?}"
+    );
 }
