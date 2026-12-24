@@ -357,7 +357,7 @@ fn only_a_worker_adopts_an_inherited_private_corpus_root_and_validates_it() {
     // A worker adopts the root its parent hands it, refused as the flag refuses it.
     let output = Command::new(bin_exe!("corpus-triage"))
         .arg("--translation-worker")
-        .args([path(scratch.path()), path(&tracked), path(&index)])
+        .args([path(&tracked), path(&index)])
         .env("M2V_PRIVATE_CORPUS_ROOT", &tracked)
         .stdin(std::process::Stdio::null())
         .output()

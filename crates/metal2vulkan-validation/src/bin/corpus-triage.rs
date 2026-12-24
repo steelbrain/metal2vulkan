@@ -20,7 +20,6 @@ use metal2vulkan_validation::triage::{
     classify, read_cached, write_cached, AuditTarget, StructuralTriage,
 };
 use metal2vulkan_validation::worker::{self, alloc::CountingAllocator, WorkerFailure};
-use metal2vulkan_validation::ScratchDir;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufWriter, Write};
@@ -423,14 +422,8 @@ fn run() -> Result<(), String> {
         summary.process(row, result, summary_only);
     }
     println!(
-        "summary\tselected={}\tactionable={}\tsignatures={}",
-        summary.actionable,
-        summary.actionable,
-        if summary_only {
-            "skipped".to_string()
-        } else {
-            summary.signatures.len().to_string()
-        }
+        "summary\tselected={}\tactionable={}",
+        summary.actionable, summary.actionable
     );
     for (stage, count) in summary.stages {
         println!("stage\t{stage}\t{count}");
@@ -440,11 +433,6 @@ fn run() -> Result<(), String> {
     }
     for (effect, count) in summary.unobserved_effects {
         println!("unobserved-effect\t{effect}\t{count}\t{}", effect.reason());
-    }
-    if !summary_only {
-        for (signature, count) in summary.signatures {
-            println!("signature\t{signature}\t{count}");
-        }
     }
     Ok(())
 }
@@ -1462,23 +1450,11 @@ fn run_worker_process<R: serde::de::DeserializeOwned>(
     lane: WorkerLane<'_>,
     write_input: impl FnOnce(fs::File) -> Result<(), String>,
 ) -> Result<worker::WorkerRun<R>, WorkerFailure> {
-    let scratch = ScratchDir::new("translation-audit-worker").map_err(WorkerFailure::Setup)?;
-    let translation_tmp = scratch.path().join("translation");
-    fs::create_dir(&translation_tmp).map_err(|error| {
-        WorkerFailure::Setup(format!("create {}: {error}", translation_tmp.display()))
-    })?;
     let executable = std::env::current_exe().map_err(|error| {
         WorkerFailure::Setup(format!("resolve corpus-triage executable: {error}"))
     })?;
     let mut command = Command::new(executable);
-    command
-        .arg("--translation-worker")
-        .arg(&translation_tmp)
-        .arg(root)
-        .arg(index)
-        // Every temporary file the worker and its tools create (`llvm-as`, `spirv-val`) lands in
-        // this parent-owned scratch, which is removed on every exit path, a killed worker's too.
-        .env("TMPDIR", &translation_tmp);
+    command.arg("--translation-worker").arg(root).arg(index);
     match lane {
         WorkerLane::Engine(profile) => {
             command.arg(profile);
@@ -1587,23 +1563,21 @@ fn run_translation_worker() -> Result<(), String> {
     metal2vulkan_validation::source::adopt_parent_private_corpus()?;
     worker::alloc::enable_budget(worker::MEMORY_LIMIT_BYTES);
     let started = Instant::now();
-    // Argument 2 is the parent's scratch, which it made the worker's TMPDIR: the tools the worker
-    // runs (`llvm-as`, `spirv-val`) find it there.
     let corpus_root = std::env::args_os()
-        .nth(3)
+        .nth(2)
         .map(PathBuf::from)
         .ok_or("translation worker corpus root is unavailable")?;
     let index = std::env::args_os()
-        .nth(4)
+        .nth(3)
         .map(PathBuf::from)
         .ok_or("translation worker index path is unavailable")?;
-    match std::env::args().nth(5).as_deref() {
+    match std::env::args().nth(4).as_deref() {
         Some(corpus_triage_specialization::PLAN_WORKER) => {
             return corpus_triage_specialization::plan_worker(started)
         }
         Some(corpus_triage_specialization::SET_WORKER) => {
             let profile = std::env::args()
-                .nth(6)
+                .nth(5)
                 .ok_or("specialization worker profile is unavailable")?;
             return corpus_triage_specialization::set_worker(
                 &corpus_root,
@@ -1615,7 +1589,7 @@ fn run_translation_worker() -> Result<(), String> {
         _ => {}
     }
     let profile = std::env::args()
-        .nth(5)
+        .nth(4)
         .ok_or("translation worker profile is unavailable")?;
     let input: engine::RowInput<'static> = serde_json::from_reader(std::io::stdin().lock())
         .map_err(|error| format!("decode translation worker input: {error}"))?;
@@ -1897,7 +1871,6 @@ fn audit_bitcode_reader(
 
 #[derive(Default)]
 struct TriageSummary {
-    signatures: BTreeMap<String, usize>,
     actionable: usize,
     requirements: BTreeMap<ToolingRequirement, usize>,
     unobserved_effects: BTreeMap<UnobservedEffect, usize>,
@@ -1912,9 +1885,6 @@ impl TriageSummary {
         }
         for effect in result.unobserved_effects() {
             *self.unobserved_effects.entry(effect).or_default() += 1;
-        }
-        if !summary_only {
-            *self.signatures.entry(result.signature.clone()).or_default() += 1;
         }
         self.actionable += 1;
         if !summary_only {
@@ -1939,10 +1909,9 @@ fn actionable_line(source: &QueueRow, result: &StructuralTriage) -> String {
         .collect::<Vec<_>>()
         .join(",");
     format!(
-        "actionable\t{}\t{}\t{}\t{}\t{}\tunobserved={}",
+        "actionable\t{}\t{}\t{}\t{}\tunobserved={}",
         source.air_sha256,
         source.stage,
-        result.signature,
         source.entry,
         if requirements.is_empty() {
             "authoring_review"
@@ -1969,6 +1938,7 @@ fn required(args: &mut impl Iterator<Item = String>, flag: &str) -> Result<Strin
 #[cfg(test)]
 mod tests {
     use super::*;
+    use metal2vulkan_validation::ScratchDir;
     use std::sync::atomic::AtomicUsize;
 
     #[test]
@@ -1981,12 +1951,9 @@ mod tests {
             state: QueueState::Unplanned,
         };
         let mut result = StructuralTriage {
-            signature: "sig".into(),
             has_cfg_cycle: false,
             air_calls: BTreeMap::new(),
             unrecognized_air_intrinsics: BTreeMap::new(),
-            resource_markers: BTreeMap::new(),
-            uses_device_addresses: false,
             uses_indirect_commands: false,
             fragment_imageblock: false,
             pipeline_state_members: false,
@@ -2002,7 +1969,7 @@ mod tests {
             unread_interface: None,
             tooling_requirements: Vec::new(),
         };
-        let prefix = format!("actionable\t{}\tKernel\tsig\tmain", "11".repeat(32));
+        let prefix = format!("actionable\t{}\tKernel\tmain", "11".repeat(32));
         assert_eq!(
             actionable_line(&row, &result),
             format!("{prefix}\tauthoring_review\tunobserved=none")

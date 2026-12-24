@@ -33,6 +33,7 @@ pub mod compile;
 pub mod device;
 pub mod l3;
 pub mod process;
+pub mod session;
 
 pub use process::{MonitoredChild, ProcessControl, ProcessExit, ProcessFailure, ProcessStop};
 
@@ -295,22 +296,41 @@ static SUPERVISOR_HEAP: std::sync::Once = std::sync::Once::new();
 /// stdout is decoded as its one [`report`] of an `R` (a test binary serving a worker, the lib
 /// tests' compile worker, prints its harness's line before it). The deadline covers input
 /// preparation, the child, and result decoding; the process group is killed on every exit path
-/// and the scratch directory is removed.
+/// and the scratch directory, which holds the child's `TMPDIR`, is removed.
 pub fn run_json<R: DeserializeOwned>(
     command: Command,
     purpose: &str,
     write_input: impl FnOnce(fs::File) -> Result<(), String>,
 ) -> Result<WorkerRun<R>, WorkerFailure> {
-    run_json_within(command, purpose, DEADLINE, write_input)
+    run_child(
+        command,
+        purpose,
+        DEADLINE,
+        MonitoredChild::spawn,
+        write_input,
+    )
 }
 
 /// [`run_json`] under the wall ceiling `deadline` in place of [`DEADLINE`], the memory ceiling
 /// unchanged: for a worker that runs a bounded number of attempts, each in its own worker under
-/// the per-attempt ceilings (the authored compile census's case worker).
+/// the per-attempt ceilings (the authored compile census's case worker). The worker leads a
+/// session ([`session`]), so its own workers, each in a process group of its own, end with it.
 pub fn run_json_within<R: DeserializeOwned>(
+    command: Command,
+    purpose: &str,
+    deadline: Duration,
+    write_input: impl FnOnce(fs::File) -> Result<(), String>,
+) -> Result<WorkerRun<R>, WorkerFailure> {
+    let spawn = MonitoredChild::spawn_session;
+    run_child(command, purpose, deadline, spawn, write_input)
+}
+
+/// [`run_json`] of a child `spawn` starts, under `deadline`.
+fn run_child<R: DeserializeOwned>(
     mut command: Command,
     purpose: &str,
     deadline: Duration,
+    spawn: fn(&mut Command) -> std::io::Result<MonitoredChild>,
     write_input: impl FnOnce(fs::File) -> Result<(), String>,
 ) -> Result<WorkerRun<R>, WorkerFailure> {
     SUPERVISOR_HEAP.call_once(alloc::release_large_frees);
@@ -320,10 +340,16 @@ pub fn run_json_within<R: DeserializeOwned>(
     let stdin_path = scratch.path().join("stdin.json");
     let stdout_path = scratch.path().join("stdout.json");
     let stderr_path = scratch.path().join("stderr.txt");
+    let temporary = scratch.path().join("tmp");
+    fs::create_dir(&temporary)
+        .map_err(|error| setup(format!("create {}: {error}", temporary.display())))?;
     let stdin_file = fs::File::create(&stdin_path)
         .map_err(|error| setup(format!("create {}: {error}", stdin_path.display())))?;
     write_input(stdin_file).map_err(setup)?;
     command
+        // Every temporary file the worker, its workers and its tools make goes with the scratch,
+        // whatever ended them.
+        .env("TMPDIR", &temporary)
         // A regular file lets the child decode arbitrarily large inputs under the watchdog
         // without one short-lived parent feeder thread per row, so thread count stays bounded by
         // the sweep's jobs over a full census.
@@ -341,8 +367,8 @@ pub fn run_json_within<R: DeserializeOwned>(
         memory_limit_bytes: Some(MEMORY_LIMIT_BYTES),
         cancelled: None,
     };
-    let child = MonitoredChild::spawn(&mut command)
-        .map_err(|error| setup(format!("spawn translation worker: {error}")))?;
+    let child =
+        spawn(&mut command).map_err(|error| setup(format!("spawn translation worker: {error}")))?;
     let exit = child.wait(&control);
     let stderr = || fs::read_to_string(&stderr_path).unwrap_or_default();
     let measured = |peak_resident_bytes| Measured {
@@ -448,6 +474,52 @@ mod tests {
         let measured = run.measured();
         assert_eq!(measured.allocator_peak_bytes, Some(4096));
         assert_eq!(measured.peak_resident_bytes, run.peak_resident_bytes);
+    }
+
+    /// Run as a worker by [`a_stopped_worker_takes_its_own_workers_and_files_with_it`]: starts a
+    /// worker of its own, leaves a file in its temporary directory, names both in the file the
+    /// variable names, and waits to be stopped.
+    #[cfg(unix)]
+    #[test]
+    fn nested_worker_fixture() {
+        let Some(named) = std::env::var_os("M2V_TEST_NESTED_WORKER") else {
+            return;
+        };
+        let inner = MonitoredChild::spawn(Command::new("sleep").arg("60")).unwrap();
+        let left = std::env::temp_dir().join(format!("nested-worker-{}", inner.id()));
+        fs::write(&left, b"left").unwrap();
+        fs::write(named, format!("{}\n{}", inner.id(), left.display())).unwrap();
+        std::thread::sleep(Duration::from_secs(60));
+    }
+
+    /// A worker with workers of its own ([`run_json_within`]) that its deadline stops leaves
+    /// nothing: the worker it started, in a process group of its own, no longer runs, and its
+    /// temporary directory is gone with what it left there.
+    #[cfg(unix)]
+    #[test]
+    fn a_stopped_worker_takes_its_own_workers_and_files_with_it() {
+        let scratch = ScratchDir::new("nested-worker-test").unwrap();
+        let named = scratch.path().join("named");
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", "worker::tests::nested_worker_fixture"])
+            .env("M2V_TEST_NESTED_WORKER", &named);
+        let deadline = Duration::from_secs(3);
+        let stopped = run_json_within::<u32>(command, "worker-test", deadline, |_| Ok(()));
+        assert!(
+            matches!(
+                stopped,
+                Err(WorkerFailure::Process(ProcessFailure::DeadlineExceeded, ..))
+            ),
+            "{stopped:?}"
+        );
+        let named = fs::read_to_string(named).expect("the worker started its own");
+        let (inner, left) = named.split_once('\n').unwrap();
+        assert!(!session::runs(inner.parse().unwrap()), "{inner} still runs");
+        assert!(
+            !std::path::Path::new(left).exists(),
+            "{left} is still there"
+        );
     }
 
     /// A worker's report is the last line of its stdout: what a test harness serving the worker

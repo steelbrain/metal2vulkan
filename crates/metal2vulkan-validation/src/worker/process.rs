@@ -13,6 +13,7 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux::member_charged_bytes;
 
+use super::session;
 #[cfg(any(target_os = "linux", all(test, target_os = "macos")))]
 use std::fs;
 use std::process::{Child, Command, ExitStatus};
@@ -98,10 +99,20 @@ pub struct ProcessExit {
     pub peak_resident_bytes: Option<u64>,
 }
 
-/// Owns a dedicated process group and kills remaining descendants on every exit path.
+/// Owns a dedicated process group, or a session, and kills what is left of it on every exit path.
 pub struct MonitoredChild {
     child: Child,
     state: ChildState,
+    owns: Owns,
+}
+
+/// What ends with a [`MonitoredChild`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Owns {
+    /// Its process group.
+    Group,
+    /// Its session: every group its descendants started too.
+    Session,
 }
 
 /// Where a [`MonitoredChild`]'s leader is.
@@ -123,13 +134,22 @@ impl MonitoredChild {
     #[cfg(unix)]
     pub fn spawn(command: &mut Command) -> std::io::Result<Self> {
         configure_process_group(command);
-        match crate::source::private_corpus_root() {
-            Some(root) => command.env(crate::source::PRIVATE_CORPUS_ROOT_ENV, root),
-            None => command.env_remove(crate::source::PRIVATE_CORPUS_ROOT_ENV),
-        };
+        hand_private_corpus(command);
         Ok(Self {
             child: command.spawn()?,
             state: ChildState::Running,
+            owns: Owns::Group,
+        })
+    }
+
+    /// [`Self::spawn`] as the leader of a session of its own ([`session`]): for a child that
+    /// starts children by [`Self::spawn`], whose groups end with it.
+    pub fn spawn_session(command: &mut Command) -> std::io::Result<Self> {
+        hand_private_corpus(command);
+        Ok(Self {
+            child: session::spawn(command)?,
+            state: ChildState::Running,
+            owns: Owns::Session,
         })
     }
 
@@ -195,9 +215,10 @@ impl MonitoredChild {
                 std::thread::sleep(Duration::from_millis(tick));
             }
         })();
-        self.stop();
+        let ended = self.stop();
         result
             .and_then(|result| {
+                ended.map_err(ProcessFailure::Monitoring)?;
                 control.check()?;
                 Ok(result)
             })
@@ -207,19 +228,24 @@ impl MonitoredChild {
             })
     }
 
-    fn stop(&mut self) {
-        match self.state {
-            ChildState::Running => terminate_child(&mut self.child),
-            ChildState::Reaped => kill_group(self.child.id()),
-            ChildState::Stopped => {}
-        }
+    /// End what the child owns. An error names the processes of its session that survived.
+    fn stop(&mut self) -> Result<(), String> {
+        let state = self.state;
         self.state = ChildState::Stopped;
+        match (state, self.owns) {
+            (ChildState::Running, Owns::Group) => terminate_child(&mut self.child),
+            (ChildState::Running, Owns::Session) => return session::end(&mut self.child),
+            (ChildState::Reaped, Owns::Group) => kill_group(self.child.id()),
+            (ChildState::Reaped, Owns::Session) => return session::clear(self.child.id()),
+            (ChildState::Stopped, _) => {}
+        }
+        Ok(())
     }
 }
 
 impl Drop for MonitoredChild {
     fn drop(&mut self) {
-        self.stop();
+        let _ = self.stop();
     }
 }
 
@@ -583,6 +609,15 @@ fn kill_group(leader: u32) {
 #[cfg(not(unix))]
 fn kill_group(_leader: u32) {}
 
+/// Hand `command` this process's private corpus root, so a worker reads the private data its
+/// parent reads.
+fn hand_private_corpus(command: &mut Command) {
+    match crate::source::private_corpus_root() {
+        Some(root) => command.env(crate::source::PRIVATE_CORPUS_ROOT_ENV, root),
+        None => command.env_remove(crate::source::PRIVATE_CORPUS_ROOT_ENV),
+    };
+}
+
 #[cfg(unix)]
 fn configure_process_group(command: &mut Command) {
     use std::os::unix::process::CommandExt as _;
@@ -790,7 +825,8 @@ mod tests {
         assert!(matches!(
             MonitoredChild {
                 child: worker,
-                state: ChildState::Running
+                state: ChildState::Running,
+                owns: Owns::Group,
             }
             .wait(&control),
             Err(ProcessStop {
@@ -822,6 +858,7 @@ mod tests {
         let error = MonitoredChild {
             child: worker,
             state: ChildState::Running,
+            owns: Owns::Group,
         }
         .wait(&control)
         .unwrap_err();

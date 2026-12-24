@@ -62,6 +62,7 @@ use crate::refusal::RefusalObservation;
 use crate::source::shard_name_for_hash;
 use crate::store::{CANDIDATE_DIRECTORY, REFUSAL_DIRECTORY};
 use crate::worker::device::VALIDATION_FINGERPRINT;
+use crate::worker::session;
 use crate::ScratchDir;
 use base64::Engine as _;
 use serde::de::DeserializeOwned;
@@ -1859,141 +1860,6 @@ fn word_difference(metal_b64: &str, candidate_b64: &str) -> String {
             differing.len()
         ),
         None => format!("words=0/{total}"),
-    }
-}
-
-/// Process sessions: a run's executor starts its own, and every process left in it when the run
-/// ends is killed, the executor's compile and device workers included (each runs in a process
-/// group of its own inside the session, which a group kill would miss).
-mod session {
-    use std::process::{Child, Command};
-    use std::time::{Duration, Instant};
-
-    /// How long the processes left in a session may take to go after SIGKILL.
-    const DRAIN: Duration = Duration::from_secs(5);
-
-    #[cfg(unix)]
-    pub fn spawn(command: &mut Command) -> std::io::Result<Child> {
-        use std::os::unix::process::CommandExt as _;
-        // SAFETY: setsid is async-signal-safe and touches no memory of the parent.
-        unsafe {
-            command.pre_exec(|| {
-                if libc::setsid() < 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-                Ok(())
-            });
-        }
-        command.spawn()
-    }
-
-    #[cfg(not(unix))]
-    pub fn spawn(_command: &mut Command) -> std::io::Result<Child> {
-        Err(std::io::Error::new(
-            std::io::ErrorKind::Unsupported,
-            "sessions need a Unix host",
-        ))
-    }
-
-    /// SIGKILL every process left in `child`'s session (`child` itself if it still runs), reap
-    /// `child`, and wait up to [`DRAIN`] for the rest to go. An error names what survived.
-    #[cfg(unix)]
-    pub fn end(child: &mut Child) -> Result<(), String> {
-        let session = child.id() as libc::pid_t;
-        let kill = |members: &[libc::pid_t]| {
-            for &pid in members {
-                // SAFETY: plain syscall on a pid read from this session.
-                unsafe {
-                    libc::kill(pid, libc::SIGKILL);
-                }
-            }
-        };
-        kill(&members(session)?);
-        let _ = child.kill();
-        let _ = child.wait();
-        let started = Instant::now();
-        loop {
-            let left = members(session)?;
-            if left.is_empty() {
-                return Ok(());
-            }
-            if started.elapsed() >= DRAIN {
-                return Err(format!("session {session} left processes {left:?}"));
-            }
-            kill(&left);
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
-
-    #[cfg(not(unix))]
-    pub fn end(child: &mut Child) -> Result<(), String> {
-        let _ = child.kill();
-        let _ = child.wait();
-        Ok(())
-    }
-
-    /// The live processes of `session`, never this process.
-    #[cfg(unix)]
-    fn members(session: libc::pid_t) -> Result<Vec<libc::pid_t>, String> {
-        let own = std::process::id() as libc::pid_t;
-        Ok(all_pids()?
-            .into_iter()
-            .filter(|&pid| pid > 0 && pid != own)
-            // SAFETY: plain syscall; an exited pid or one not visible returns -1.
-            .filter(|&pid| unsafe { libc::getsid(pid) } == session)
-            .filter(|&pid| !is_zombie(pid))
-            .collect())
-    }
-
-    #[cfg(target_os = "linux")]
-    fn all_pids() -> Result<Vec<libc::pid_t>, String> {
-        let entries =
-            std::fs::read_dir("/proc").map_err(|error| format!("enumerate processes: {error}"))?;
-        Ok(entries
-            .filter_map(Result::ok)
-            .filter_map(|entry| entry.file_name().to_str()?.parse::<libc::pid_t>().ok())
-            .collect())
-    }
-
-    /// A zombie waits for its parent (the container's init for an orphan) and holds nothing.
-    #[cfg(target_os = "linux")]
-    fn is_zombie(pid: libc::pid_t) -> bool {
-        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
-            stat.rsplit_once(')')
-                .is_some_and(|(_, rest)| rest.trim_start().starts_with('Z'))
-        })
-    }
-
-    #[cfg(target_os = "macos")]
-    fn all_pids() -> Result<Vec<libc::pid_t>, String> {
-        let mut pids = vec![0 as libc::pid_t; 16384];
-        let capacity = std::mem::size_of_val(pids.as_slice()) as libc::c_int;
-        // SAFETY: the buffer holds `capacity` bytes; PROC_ALL_PIDS (1) ignores the argument.
-        let bytes = unsafe { libc::proc_listpids(1, 0, pids.as_mut_ptr().cast(), capacity) };
-        if bytes <= 0 {
-            return Err(format!(
-                "enumerate processes: {}",
-                std::io::Error::last_os_error()
-            ));
-        }
-        pids.truncate(bytes as usize / std::mem::size_of::<libc::pid_t>());
-        Ok(pids)
-    }
-
-    /// macOS: an orphan is reaped by launchd as soon as it dies.
-    #[cfg(target_os = "macos")]
-    fn is_zombie(_pid: libc::pid_t) -> bool {
-        false
-    }
-
-    #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
-    fn all_pids() -> Result<Vec<libc::pid_t>, String> {
-        Err("enumerating a session needs Linux or macOS".into())
-    }
-
-    #[cfg(all(unix, not(any(target_os = "linux", target_os = "macos"))))]
-    fn is_zombie(_pid: libc::pid_t) -> bool {
-        false
     }
 }
 
