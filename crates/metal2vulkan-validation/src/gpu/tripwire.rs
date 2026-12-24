@@ -291,25 +291,6 @@ mod tests {
         }
     }
 
-    /// The shell entry points that start GPU work read the same tripwires as the crate, so a
-    /// tripwire either side writes stops the other.
-    #[test]
-    fn the_scripts_read_the_crates_tripwires() {
-        let root = metal2vulkan_devtools::workspace_dir();
-        for script in ["scripts/device-lane/device-lane"] {
-            let text = std::fs::read_to_string(root.join(script)).unwrap();
-            for path in [
-                "$XDG_STATE_HOME",
-                "$HOME/.local/state",
-                "/m2v-gpu/hang",
-                "$HOME/.cache/m2v-gpu/hang",
-                LEGACY_TRIPWIRE_PATH,
-            ] {
-                assert!(text.contains(path), "{script} does not read {path}");
-            }
-        }
-    }
-
     #[test]
     fn either_tripwire_refuses() {
         let scratch = crate::ScratchDir::new("gpu-tripwire-pair").unwrap();

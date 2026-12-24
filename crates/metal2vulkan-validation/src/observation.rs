@@ -435,10 +435,10 @@ impl CandidateObservation {
     }
 
     /// The row's profiles-layer restriction is the one its run requested. A context the profiles
-    /// layer restricts without a request (an environment that stacks the layer, such as
-    /// `scripts/linux-gate --profile`) opens and runs, but its row would read as native, so it is
-    /// never stored. The layer is active (`tools`) exactly when the environment records a
-    /// restriction (`profiles_layer`), and the census names that profile (`restricted_to`).
+    /// layer restricts without a request (an environment that stacks the layer) opens and runs, but
+    /// its row would read as native, so it is never stored. The layer is active (`tools`) exactly
+    /// when the environment records a restriction (`profiles_layer`), and the census names that
+    /// profile (`restricted_to`).
     /// Rows from before the environment recorded its tools record neither.
     fn validate_restriction(&self) -> Result<(), String> {
         let active = self

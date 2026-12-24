@@ -31,8 +31,6 @@ mod engine_linked_cases;
 mod fixtures_assemble_with_the_pinned_llvm;
 mod generator_scripts;
 mod half_division_cases;
-mod linux_gate_ci_steps;
-mod linux_gate_policy;
 mod metal_coverage;
 mod no_conflict_markers;
 mod no_quiet_grep_under_pipefail;

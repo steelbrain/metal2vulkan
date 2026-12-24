@@ -256,63 +256,13 @@ CARGO_TARGET_DIR=target/gpuhazards RUSTFLAGS='--cfg m2v_gpu --cfg m2v_gpu_hazard
   absolute path; JSON: what ran, on what, when), frees nothing and exits with status 86. While the
   file exists every GPU open is refused, as it is while one exists at `~/.cache/m2v-gpu/hang` or
   `/tmp/m2v-gpu.hang`, its older locations; a CPU device never checks it.
-  `scripts/device-lane/device-lane` reads the same three paths.
 - **If a hang is suspected** (the tripwire, a device-lost, a display blink, an unresponsive UI):
   stop launching GPU work; read the tripwire; check for other GPU users on the host
   (`pgrep -fl '[c]argo'`), since another workload may fault the GPU on purpose; check the system
   log for GPU restarts; reproduce the suspect module on a CPU ICD only, where a stuck shader is an
   ordinary killable process; add a deterministic regression; then a person removes the tripwire.
 
-### The whole device lane in one command
-
-The device lane is what `--cfg m2v_gpu` adds: the delta between the workspace's test list with the
-cfg and without it. `scripts/device-lane/device-lane` derives that delta from two
-`cargo nextest list` runs, shards it by area, runs the shards one after another, and holds the run
-to the lane. Its builds set `RUSTFLAGS` to `--cfg m2v_gpu` alone, so the lane holds no GPU hazard.
-
-```sh
-scripts/device-lane/device-lane --profile debug                      # the whole lane
-scripts/device-lane/device-lane --profile release --list-only        # derive and prove, no device
-scripts/device-lane/device-lane --profile release \
-  --filter 'test(/^replay::rt_replay::/)'                            # a slice of it
-```
-
-- **`--profile debug|release` is required**, and the report records it. Debug keeps the product's
-  `debug_assert`s, release is what a timing-sensitive test needs, and neither profile's result
-  stands for the other.
-- `--list-only` opens no device. `--filter EXPR` intersects a nextest filterset with the lane, and
-  the report then says the coverage is of that slice alone, never of the lane. An expression that
-  leaves the whole lane selected narrowed nothing, and stops the run.
-- Each shard is compiled by its own `cargo nextest run --no-run` pass first, so its run has nothing
-  to compile and its time is the tests' alone; a sibling cargo on the same target directory can
-  invalidate a build between two shards. The lane assumes the GPU is its own for the run: on a
-  shared host, run it under the host's exclusive GPU hold.
-- The cfg and plain legs keep separate target directories (`--cfg-target`, `--plain-target`),
-  since `RUSTFLAGS` is part of a build's fingerprint. `--help` lists every option.
-
-The shard set is derived on every run and never stored: a stored set grows no term for a test added
-later, and would skip it in silence. A shard names its tests one by one, because a module holds
-GPU-free tests beside device ones and a module prefix would reach past the lane.
-
-The report (`$OUT/report.txt`, beside each shard's log, the two listings and `shards.tsv`) says:
-
-| Line | What it means |
-|---|---|
-| the census | how many tests each build lists, the lane between them, how many of the lane are `#[ignore]`d, and the lane per test binary |
-| `PROOF HOLDS` | every selected test is in exactly one shard, no shard reaches a test outside the selection, and the cfg build lists every test the plain build does. `PROOF FAILED` names what is adrift and stops the run before a device opens |
-| a shard line | its exit status, the tests nextest ran, the tests it had to run, the seconds its build took outside the wrap, and the seconds the wrapped half took |
-| the two cost lines | what the wrapped halves took in all and over how many turns, which is their turn in the host's queue and their run together and no finer, since the wrap does the waiting; then nextest's own figure for the tests, and what building cost outside the wrap |
-| `COVERAGE HOLDS` | every shard ran exactly the runnable tests it holds, by nextest's own count and not the script's. nextest's `skipped` figure says nothing here: it counts every test of the shard's binary the filterset left out as well as the `#[ignore]`d ones |
-| `VERDICT` | the line to read: every shard passed and the run covered the selection, or which of the two did not hold |
-
-The lane's `#[ignore]`d tests are no part of a run of it: the cost and timing measurements and
-the child halves of the tests that fork. The lane
-lists them and runs none, so what each shard had to run is its tests but those; one of them runs
-when a person asks for it by name.
-
-The run exits 0 only when the proof holds, the coverage adds up and every shard passed. It is no
-part of a gate: it opens a device, and takes the host's GPU a shard at a time for the length of the
-lane. The lint above is what a pre-landing check can see of the cfg; an assertion needs this run.
+### Fuzzers and soaks
 
 **Generated-program fuzzers** (`metal2vulkan_devtools::fuzz`: structured, irreducible, inline,
 access, workgroup, pointer select) run device-free in the translator's tests
@@ -553,39 +503,12 @@ The rules have their own tests, which need no cluster:
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s scripts/matrix
 ```
 
-## The Linux gate in a container
+## Lavapipe
 
-`scripts/linux-gate` runs CI's Linux job, or any command, in a container: Ubuntu 26.04 pinned by
-digest with CI's packages, plus `VK_LAYER_KHRONOS_profiles` built from a pinned
-commit. A command's CPU-ICD execution runs there on the container's lavapipe; the container never
-sees a host GPU.
+CI's Linux job runs what executes on a device on lavapipe, in the image `scripts/lavapipe-image`
+builds: the Mesa and LLVM the conformance ledger's llvmpipe rows hold on.
 
-```sh
-scripts/linux-gate --cpus N [--slot NAME] [--platform amd64|arm64]            # ci.yml's Linux job
-scripts/linux-gate --cpus N [--slot NAME] [--platform amd64|arm64] \
-    [--icd lavapipe] [--profile P] \
-    [--private-corpus DIR] [--scratch DIR] -- <command> ...                   # any command
-```
-
-- The container gets 4 GiB of memory per CPU. Each `--slot` keeps its own target volume; remove a
-  slot's volumes when you are done with it.
-- The default command runs the Linux steps of `ci.yml` in order. The steps that execute on no
-  device run in the container (`scripts/linux-gate-ci`). The steps that execute on a device, those
-  that call `scripts/lavapipe-image/lavapipe-image` (the device tests at lavapipe's own width and at
-  128-bit vectors, the conformance replay, the runtime's device tests and the replay again through
-  the driver shim without the attachment feedback loop and format modifiers, and public case
-  qualification), then run on the host in the lavapipe image, the Mesa and LLVM the conformance
-  ledger's llvmpipe rows hold on, with CI's commands (`scripts/linux-gate-ci-device`), on what the
-  container's last step built. So the default command needs a Linux x86-64 host with docker and
-  `cargo-nextest`, at `--platform amd64`. Change the scripts with `ci.yml`: the validation test
-  `linux_gate_ci_steps` fails while a Linux step of `ci.yml` is not a step of
-  `scripts/linux-gate-ci` (or, for a device step, of `scripts/linux-gate-ci-device`) by its name
-  and in its order, running `ci.yml`'s commands with only the gate's build share, the crate
-  directory of a binary built in the container, and a build's messages to a file added. The steps
-  that install the runner's tools (`rustup toolchain install`, `apt-get install`) are held to the
-  image instead: `scripts/linux-gate.Dockerfile` installs the toolchain and every package they
-  name.
-- `scripts/qualify-public-cases` (also run by CI) runs the public cases on lavapipe against their
+- `scripts/qualify-public-cases` runs the public cases on lavapipe against their
   committed Metal rows, and fails on anything but a match.
 - lavapipe's vector width follows the host (128 bits on arm64, 256 on x86 with AVX2);
   `LP_NATIVE_VECTOR_WIDTH=256` forces the wider one, and `LP_NATIVE_VECTOR_WIDTH=128` the narrower
@@ -632,7 +555,7 @@ worker under the 20-second and 500-MiB ceilings, resumable in bounded batches (`
 
 | Audit | What it answers |
 |---|---|
-| `authoring-capabilities [--reclassify-all]` | For every indexed AIR identity, whether a case can express and both executors can run its structure (`ToolingRequirement`s). Closed only when `classified == total`, `remaining == 0` and `unresolved == 0`; a warm rerun reads no source shard. A row Metal cannot build (`metal_refused`) or the runtime refuses, typed (`runtime_refused`: a requirement whose limit is `Limit::Runtime`, which `candidate::tests::runtime_limits` holds by the refusal itself on the test device, or by the call the runtime does not publish) is closed without that executor's run and counted apart; a tooling gap of its own still keeps it open |
+| `authoring-capabilities [--reclassify-all]` | For every indexed AIR identity, whether a case can express and both executors can run its structure (`ToolingRequirement`s). Closed only when `classified == total`, `remaining == 0` and `unresolved == 0`; a warm rerun reads no source shard. A row Metal cannot build (`metal_refused`) or the runtime refuses, typed (`runtime_refused`: a requirement whose limit is `Limit::Runtime`, which `candidate::tests::runtime_limits` holds by the refusal itself on the test device, or by the call the runtime does not publish) is closed without that executor's run and counted apart; a tooling gap of its own still keeps it open. An entry whose declared interface does not read without function constants is counted with its error on an `authoring-unread-interface` line |
 | `translation --profile P...` | Each row translated for each committed profile, recorded as a typed outcome class under the current product fingerprint (`--current-fingerprint`, `--retry-failures`, `--hash-file PATH` select rows). It fails when a row breaks a ceiling |
 | `budgets --profile P...` | The budget gates from recorded rows: no row above 20 s or 500 MiB, no stopped worker, and each row's ledger peak at least 0.7 of its allocator peak |
 | `specialization --profile P...` | Rows translated under planned function-constant value sets and the pipeline inputs their AIR states, not only with none |

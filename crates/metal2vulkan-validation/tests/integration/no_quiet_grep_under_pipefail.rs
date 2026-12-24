@@ -2,8 +2,7 @@
 //! which can end the command writing into the pipe with SIGPIPE before it has written everything;
 //! under `pipefail` the pipeline's status is then the writer's, and it reads false on a match.
 //! Whether that happens depends on scheduling, so a check written that way passes alone and fails
-//! on a loaded host: `scripts/linux-gate-policy` once accepted a scratch directory inside the
-//! checkout that way. Such a test is matched in the shell instead (`[[. == *.* ]]`).
+//! on a loaded host. Such a test is matched in the shell instead (`[[ ... == *...* ]]`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -88,7 +87,7 @@ fn no_script_that_sets_pipefail_pipes_into_a_quiet_grep() {
         .filter(|(_, text)| text.contains("pipefail"))
         .collect();
     assert!(
-        scripts.len() >= 10,
+        scripts.len() >= 5,
         "only {} scripts set pipefail, so the walk is looking in the wrong place",
         scripts.len()
     );

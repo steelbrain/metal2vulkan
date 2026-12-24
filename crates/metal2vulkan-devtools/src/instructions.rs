@@ -1120,8 +1120,8 @@ mod tests {
     }
 
     /// The refusal of a sandbox that refuses `perf_event_open` itself, as Docker's default seccomp
-    /// profile does in the local gate's container (`scripts/linux-gate`): there every event is
-    /// refused with `EPERM`, the calling thread's own user-space task clock among them, which
+    /// profile does: there every event is refused with `EPERM`, the calling thread's own user-space
+    /// task clock among them, which
     /// `perf_event_paranoid` 2 lets any process open. Any other refusal of that clock is not a
     /// sandbox's, so a fault of the opening code fails the tests rather than skip them.
     fn sandbox_refusal() -> Option<String> {
