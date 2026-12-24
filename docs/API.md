@@ -3485,6 +3485,17 @@ named states the rule in full.
   viewport's centre and covers its square whole, past the viewport's edge, where lavapipe covers
   no pixel whose centre lies on or past that edge and culls no point at the clip volume (the
   conformance case `point-viewport-coverage`).
+- **A vertex without a place is the device's own clipper's.** A position of `w` 0, of four zeros
+  or of an infinite `x` has no place in the target, and neither Apple's documentation nor
+  Vulkan's specification says what its point, line or triangle covers. The runtime hands the
+  device the position as the function wrote it. Measured (the conformance case
+  `positions-at-no-place`), Metal on an Apple M3 Max draws nothing of a primitive with a vertex of
+  four zeros, and so do a Radeon 780M, an RX 7900 XTX and an Iris Xe. NVIDIA's driver on an RTX
+  2080, an RTX 3090 and an RTX 5080 draws such a point beside the viewport's centre and the line
+  and the triangle towards it, and lavapipe the point at the target's first pixel and the line
+  towards it. A line towards an infinite `x` reaches the target's edge on that Mac and covers
+  nothing on these devices. A line towards a `w` of 0 covers the pixels beside Metal's on an Iris
+  Xe, NVIDIA's cards and lavapipe. A NaN in any lane draws nothing on every one of them.
 - **A filled primitive reaching past a viewport whose edge crosses a pixel is covered at that edge by
   the device's own rule.** Metal states only that "fragments that lie outside of the viewport are
   clipped" (`MTLRenderCommandEncoder.h`, `setViewport:`), not which a pixel the viewport's edge
