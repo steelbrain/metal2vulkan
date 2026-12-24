@@ -831,12 +831,7 @@ pub(super) fn emit_side(
     };
     let mut made = None;
     for (handle, id) in side.ids {
-        // A sampler's handle is its resource ID.
-        let class = match bare {
-            true => HandleClass::Sampler,
-            false => side.class,
-        };
-        let one = emit_side_id(cx, fb, class, id)?;
+        let one = emit_side_id(cx, fb, side.class, bare, id)?;
         made = Some(match made {
             // The handle is one of the candidates', so the first is every other value's.
             None => one,
@@ -852,22 +847,25 @@ pub(super) fn emit_side(
 }
 
 /// The heap handle of class `class` made of `id`, as one loaded from an argument buffer is made of
-/// the ID it holds.
+/// the ID it holds. A sampler's is its resource ID, so `bare` changes a texture's alone: its ID as
+/// the slot's is, every index of a texture in it, for the load that makes the handle of it.
 fn emit_side_id(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     class: HandleClass,
+    bare: bool,
     id: SideId,
 ) -> BResult<SValue> {
     let texture = class == HandleClass::Texture;
     match id {
-        SideId::Null if texture => fb.u32_value(NULL_HANDLE),
+        SideId::Null if texture && !bare => fb.u32_value(NULL_HANDLE),
         SideId::Null => HandleOperand::NullId.emit(cx, fb),
         SideId::Slot(slot) => {
             let id = cx.push_field(fb, PushField::SlotGuestBase(slot))?;
-            match texture {
-                true => identity_handle(cx, fb, id),
-                false => identity_sampler_id(fb, id),
+            match (texture, bare) {
+                (true, true) => Ok(id),
+                (true, false) => identity_handle(cx, fb, id),
+                (false, _) => identity_sampler_id(fb, id),
             }
         }
         SideId::Constexpr { words, word } => {
