@@ -5955,8 +5955,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   stencil is as measured
   on an Apple M3 Max under macOS 27.0.1, and on a Radeon Pro 5300M and an Intel UHD Graphics 630
   under macOS 26.7.1, each plainly and under Metal's API validation layer, which reported nothing,
-  and a colour's (`R8Uint` and `RGBA8Unorm`) on the Apple M3 Max alone. A plane option of a
-  multisample colour, which that layer refuses (`option ... is not a valid MTLBlitOption for pixel
+  and a colour's (`R8Uint` and `RGBA8Unorm`) on the Apple M3 Max alone. A plane option of a colour,
+  of one sample or more, which that layer refuses (`option ... is not a valid MTLBlitOption for pixel
   format`), plain Metal ignores, copying the colour both ways, and so does the runtime.
   Into the texture: one rendering of its attachment view over the region, loaded and stored, of
   the runtime's own draw, each sample shaded once, each fragment reading its unit at the buffer's

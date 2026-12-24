@@ -3,8 +3,9 @@
 //! - A plane option takes the aspect it names where the pixel format has it: the depth (4 bytes a
 //!   texel) or the stencil (1) of `Depth32Float_Stencil8`, the depth of `Depth16Unorm` and the
 //!   stencil of `Stencil8`, as Metal takes the option of a format of that aspect alone (the
-//!   conformance crate's `buffer-depth-samples` rows). `None` of a format of both, a plane option of
-//!   a format without its aspect and, in the copy command's check, one of a multisample texture
+//!   conformance crate's `buffer-depth-samples` rows), and copies a colour as `None` does, as plain
+//!   Metal does (its `buffer-colour-texels` rows). `None` of a format of both, a plane option of a
+//!   depth or stencil format without its aspect and, in the copy command's check, one of a multisample texture
 //!   (a blit encoder's copy of one is its own work, `crate::blit::samples`) are
 //!   `Gap::TextureBytes`, each of its cause; the depth of `Depth32Float_Stencil8` copies both
 //!   ways, as `Depth32Float`'s does.
@@ -20,11 +21,13 @@
 
 use crate::blit::{buffer_copy, BufferCopy, Lies, Side};
 use crate::error::{Error, Gap, TextureBytesCause};
+use crate::texture::copy_unit;
 use crate::{BlitOption, BufferLayout, PixelFormat, TextureDescriptor, TexturePlace, TextureType};
 use ash::vk;
+use metal2vulkan::metal::format::aspects;
 
 /// What a copy of `option` between an 8 x 8 texture of `pf`, held in `format` with `samples`, and
-/// a tight buffer answers, into the texture where `into_image`.
+/// a tight buffer answers, into the texture where `into_image`, a colour's texel of 4 bytes.
 fn copy(
     pf: PixelFormat,
     format: vk::Format,
@@ -34,10 +37,11 @@ fn copy(
 ) -> Result<Option<BufferCopy>, Error> {
     let mut d = TextureDescriptor::new(TextureType::Type2D, pf, 8, 8);
     d.sample_count = samples;
+    let aspects = aspects(pf).expect("a format's aspects").into();
     let side = Side {
         descriptor: &d,
         format,
-        unit: None,
+        unit: copy_unit(pf, format, aspects, 4, samples),
         base: [0, 0],
         rows: None,
         bound: None,
@@ -105,18 +109,19 @@ fn a_plane_option_copies_the_aspect_it_names_where_the_format_has_it() {
             plane(copy(s8.0, s8.1, 1, Stencil, into_image)),
             (A::STENCIL.as_raw(), 1)
         );
+        // Plain Metal ignores the option of a colour.
+        let rgba8 = (PixelFormat::RGBA8Unorm, vk::Format::R8G8B8A8_UNORM);
+        for option in [Depth, Stencil] {
+            assert_eq!(
+                plane(copy(rgba8.0, rgba8.1, 1, option, into_image)),
+                (A::COLOR.as_raw(), 4)
+            );
+        }
         use TextureBytesCause::{BothAspects, Multisample, NoSuchAspect};
         let refused = [
             (both, d32s8, 1, BlitOption::None, BothAspects),
             (s8.0, s8.1, 1, Depth, NoSuchAspect),
             (d16.0, d16.1, 1, Stencil, NoSuchAspect),
-            (
-                PixelFormat::RGBA8Unorm,
-                vk::Format::R8G8B8A8_UNORM,
-                1,
-                Stencil,
-                NoSuchAspect,
-            ),
             (s8.0, s8.1, 4, Stencil, Multisample),
             (both, d32s8, 4, Depth, Multisample),
         ];

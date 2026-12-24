@@ -116,8 +116,8 @@ pub struct BufferLayout {
 /// and stencil format the copy moves. A copy of `None` moves the texture's one aspect. One option
 /// a copy, as Metal's validation takes them; Metal's `MTLBlitOptionRowLinearPVRTC` is not offered,
 /// the runtime making no PVRTC texture. A plane option of a colour format, which Metal's validation
-/// layer refuses, plain Metal ignores and copies the colour (read of a multisample `R8Uint` on an
-/// Apple M3 Max, macOS 27.0.1), and so does a copy of a multisample colour here.
+/// layer refuses, plain Metal ignores and copies the colour (read of an `R8Uint` of one sample and of
+/// two on an Apple M3 Max, macOS 27.0.1), and so does the copy here.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum BlitOption {
     /// `MTLBlitOptionNone`.
@@ -861,7 +861,7 @@ impl BlitCommandEncoder {
     /// [`Metrics::sample_copies`](crate::Metrics::sample_copies).
     ///
     /// Err: as [`copy_from_buffer`](Self::copy_from_buffer)'s; [`Gap::TextureBytes`] for a plane
-    /// option of a depth or stencil format without its aspect or of a single-sample colour, for `None` of a format of depth and stencil both,
+    /// option of a depth or stencil format without its aspect, for `None` of a format of depth and stencil both,
     /// and of a multisample texture for a colour held in two planes, a depth but a 16-bit unsigned
     /// normalized one, and a depth or stencil made without `RenderTarget` usage (its
     /// [`TextureBytesCause`]); for a colour's texture between, what
@@ -2086,10 +2086,11 @@ impl<'a> Side<'a> {
 
     /// The side as a copy of `option` moves it: as it is for `None`, and for a plane option the
     /// aspect it names, where the texture's pixel format has that aspect (Metal takes the option
-    /// of a format of that aspect alone too, as `Depth16Unorm` and `Stencil8`).
+    /// of a format of that aspect alone too, as `Depth16Unorm` and `Stencil8`). Of a colour it is as
+    /// for `None`, as plain Metal copies it ([`BlitOption`]).
     ///
-    /// Err: [`Gap::TextureBytes`] for a plane option of a format without its aspect, and for
-    /// the depth of a single-sample format held in a 24-bit depth.
+    /// Err: [`Gap::TextureBytes`] for a plane option of a depth or stencil format without its
+    /// aspect, and for the depth of a single-sample format held in a 24-bit depth.
     pub(crate) fn with_option(self, option: BlitOption) -> Result<Self, Error> {
         let aspect = match option {
             BlitOption::None => return Ok(self),
@@ -2104,6 +2105,9 @@ impl<'a> Side<'a> {
             })
         };
         let aspects = formats::aspects(pixel_format).map(vk::ImageAspectFlags::from);
+        if aspects == Some(vk::ImageAspectFlags::COLOR) {
+            return Ok(self);
+        }
         if !aspects.is_some_and(|aspects| aspects.contains(aspect)) {
             return Err(refused(TextureBytesCause::NoSuchAspect));
         }

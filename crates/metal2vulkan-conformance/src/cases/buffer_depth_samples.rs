@@ -27,13 +27,15 @@
 //!
 //! The `buffer-colour-samples-*` rows ask the same of colours: `R8Uint` and `RGBA8Unorm`, whole
 //! textures of an odd width, whose rows are of no whole number of words, and a region inside one.
-//! Two of them name a plane option for a colour format, which has neither plane.
+//! Two of them name a plane option for a colour format, which has neither plane, and the
+//! `buffer-colour-texels-*` rows ask that of a texture of one sample.
 //!
 //! Two sites a row:
 //!
 //! - `samples` is what the dispatch read, texel by texel in rows with each texel's samples in
 //!   order — **where each copy unit landed**, which is the rule's first half.
-//!   An `RGBA8Unorm` texture is read through an `RGBA8Uint` view, its four bytes in one word.
+//!   An `RGBA8Unorm` texture is read through an `RGBA8Uint` view, its four bytes in one word, and
+//!   one of one sample by a copy into a third buffer that names no plane.
 //! - `copied-back` is the second buffer after the copy out, made holding `0xee` so that a byte the
 //!   copy did not write is visible rather than indistinguishable from a copy that wrote zero.
 //!
@@ -168,7 +170,7 @@ const fn part(name: &'static str, format: u32) -> Row {
 
 /// The rows: the stencil aspect at both sample counts and over a region inside the texture, the
 /// 16-bit depth aspect at both sample counts, and each colour format at both sample counts, whole
-/// and over a region, then with each plane option.
+/// and over a region, then with each plane option, at 2 samples and at one.
 ///
 /// The runtime copies each row as its own work (the runtime's README, the blit encoder's copies):
 /// a draw into each sample, and a dispatch out of them. Its copy into a 16-bit depth carries the
@@ -189,7 +191,7 @@ const fn part(name: &'static str, format: u32) -> Row {
 ///   `TextureBytesCause::MultisampleFloatDepth`): the draw that would write it takes no value
 ///   outside `[0, 1]` through `FragDepth`, and Metal's answer for those values is to be read on a
 ///   Mac again first.
-const ROWS: [Row; 15] = [
+const ROWS: [Row; 17] = [
     whole("buffer-depth-samples-s8-54-4", STENCIL8, 4, 54),
     whole("buffer-depth-samples-s8-54-2", STENCIL8, 2, 54),
     part("buffer-depth-samples-s8-part-4", STENCIL8),
@@ -210,6 +212,14 @@ const ROWS: [Row; 15] = [
     Row {
         plane: Plane::Stencil,
         ..colour("buffer-colour-samples-r8u-stencil-option-2", R8UINT, 2)
+    },
+    Row {
+        plane: Plane::Depth,
+        ..colour("buffer-colour-texels-r8u-depth-option", R8UINT, 1)
+    },
+    Row {
+        plane: Plane::Stencil,
+        ..colour("buffer-colour-texels-r8u-stencil-option", R8UINT, 1)
     },
 ];
 
@@ -274,9 +284,10 @@ impl Row {
 
     /// The kernel that reads every sample, and the bytes it keeps of one: a stencil's value and an
     /// 8-bit colour's are their own byte, an `RGBA8Unorm`'s texel its four, and either depth is read
-    /// as the depth's 32-bit bits.
+    /// as the depth's 32-bit bits. A texture of one sample is copied out, by no kernel.
     fn kernel(&self) -> (&'static str, usize) {
         match self.format {
+            _ if self.samples == 1 => ("none", self.unit_bytes()),
             STENCIL8 => ("rt6_read_stencil", 1),
             R8UINT => ("rt6_read_words1", 1),
             RGBA8UNORM => ("rt6_read_bytes4", 4),
@@ -285,18 +296,25 @@ impl Row {
     }
 
     /// The program the row runs: the buffer in, the copy-back buffer, a private multisample
-    /// texture cleared by a pass that draws nothing, the copy in, every sample read by a dispatch,
-    /// the copy back out, and the second buffer read.
+    /// texture cleared by a pass that draws nothing, the copy in, every sample read by a dispatch (or
+    /// a texture of one sample by a copy out that names no plane), the copy back out, and the second
+    /// buffer read.
     fn work(&self) -> Work {
         let bytes = self.input();
         let length = bytes.len();
         let mut work = Work::new();
-        work.kernels = Some(KERNELS);
+        work.kernels = (self.samples > 1).then_some(KERNELS);
         let input = work.buffer(bytes);
         let out = work.buffer(vec![UNWRITTEN; length]);
+        let texel = TextureSpec::texture_2d(self.format, self.extent[0], self.extent[1]);
         let texture = work.add(Resource::Texture {
-            spec: TextureSpec::texture_2d(self.format, self.extent[0], self.extent[1])
-                .multisample(self.samples, 1),
+            spec: match self.samples {
+                1 => TextureSpec {
+                    render_target: true,
+                    ..texel
+                },
+                samples => texel.multisample(samples, 1),
+            },
         });
         work.step(Step::ClearPass {
             texture,
@@ -330,14 +348,30 @@ impl Row {
             }),
             _ => texture,
         };
-        work.step(Step::ReadSamples {
-            texture: read,
-            kernel,
-            width: self.extent[0] as u32,
-            height: self.extent[1] as u32,
-            samples: self.samples as u32,
-            texel_bytes,
-            words: 1,
+        let whole = (self.extent[0] * self.extent[1]) as usize * texel_bytes;
+        let texels = (self.samples == 1).then(|| work.buffer(vec![UNWRITTEN; whole]));
+        work.step(match texels {
+            None => Step::ReadSamples {
+                texture: read,
+                kernel,
+                width: self.extent[0] as u32,
+                height: self.extent[1] as u32,
+                samples: self.samples as u32,
+                texel_bytes,
+                words: 1,
+            },
+            Some(buffer) => Step::CopyTextureToBuffer {
+                texture,
+                slice: 0,
+                level: 0,
+                origin: [0; 3],
+                size: [self.extent[0], self.extent[1], 1],
+                buffer,
+                offset: 0,
+                bytes_per_row: self.extent[0] * texel_bytes as u64,
+                bytes_per_image: whole as u64,
+                plane: Plane::Whole,
+            },
         });
         work.step(Step::CopyTextureToBuffer {
             texture,
@@ -352,6 +386,13 @@ impl Row {
             plane: self.plane,
         });
         work.step(Step::Commit);
+        if let Some(buffer) = texels {
+            work.step(Step::ReadBuffer {
+                buffer,
+                offset: 0,
+                length: whole,
+            });
+        }
         work.step(Step::ReadBuffer {
             buffer: out,
             offset: 0,
@@ -446,6 +487,9 @@ impl Case for BufferDepthSamples {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
+        if self.row.samples == 1 {
+            return Ok(Vec::new());
+        }
         let fixture = Fixture::new(KERNELS);
         Ok(vec![ShaderRef {
             fixture: KERNELS.to_owned(),

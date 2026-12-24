@@ -2257,7 +2257,7 @@ pub enum TextureBytesCause {
     /// moves each aspect.
     BothAspects,
     /// A plane option ([`BlitOption`](crate::BlitOption)) of a depth or stencil format without the
-    /// aspect it names, or of a single-sample colour.
+    /// aspect it names.
     NoSuchAspect,
     /// The depth of `Depth24Unorm_Stencil8` where the device holds it in a 24-bit depth, whose
     /// bytes no copy is built for.

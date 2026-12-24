@@ -455,7 +455,8 @@ fn every_device_copies_a_slice_s_colours_through_a_view_of_it() {
 }
 
 /// Plain Metal ignores a plane option of a colour format, each way (the conformance rows
-/// `buffer-colour-samples-r8u-depth-option-2` and `-stencil-option-2`).
+/// `buffer-colour-samples-r8u-depth-option-2` and `-stencil-option-2`), of one sample too
+/// (`buffer-colour-texels-r8u-depth-option` and `-stencil-option`).
 #[test]
 fn every_device_copies_a_colour_under_a_plane_option_as_under_none() {
     use crate::BlitOption::{
@@ -471,12 +472,16 @@ fn every_device_copies_a_colour_under_a_plane_option_as_under_none() {
         let _textures = (device.grant_indices(IndexClass::Texture, 4096, 1))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
-        for (at, samples) in [2, 4].into_iter().enumerate() {
+        for (at, samples) in [1, 2, 4].into_iter().enumerate() {
             if !device.supports_texture_sample_count(samples) {
                 skipped(name, format_args!("no texture of {samples} samples"));
                 continue;
             }
-            let texture = (device.new_texture(&of(Pf::R8Uint, samples, usage), Some(4096)))
+            let mut d = of(Pf::R8Uint, samples, usage);
+            if samples == 1 {
+                d.texture_type = TextureType::Type2D;
+            }
+            let texture = (device.new_texture(&d, Some(4096)))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let len = (TEXELS * samples) as usize;
             let mut buffers = Buffers::new(&device);
