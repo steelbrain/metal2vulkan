@@ -9347,7 +9347,7 @@ impl Texture {
                 let written = stage.range(coherence.atom);
                 coherence.flush(core, Point::Staging, written.as_slice());
             }
-            core.counters.count_by(Metric::BytesCopied, band.len());
+            core.counters.count_by(Metric::BytesStaged, band.len());
             // The first band's barrier discards the subresource where the call writes it whole.
             let write = match index {
                 0 => &copy.placed,
@@ -9550,7 +9550,7 @@ impl Texture {
                         band.runs(),
                     )
                 };
-                core.counters.count_by(Metric::BytesCopied, band.len());
+                core.counters.count_by(Metric::BytesStaged, band.len());
             }
             core.work.unread(&stage);
             waited?;

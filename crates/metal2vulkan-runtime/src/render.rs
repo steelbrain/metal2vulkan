@@ -3452,7 +3452,6 @@ impl RenderCompiled {
         let library = self.create(stages, topology, raster, inputs, subset)?;
         let counters = &self.core.counters;
         counters.library_made(part.counted(), host_time().saturating_sub(began));
-        counters.count(Metric::LibrariesMade);
         counters.rise(Gauge::Libraries);
         Ok(library)
     }

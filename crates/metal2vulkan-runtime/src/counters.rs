@@ -1124,12 +1124,7 @@ impl Counters {
                     Point::EventSeen => Metric::SharedEventFlushedBytes,
                     Point::Staging => Metric::SharedStagingFlushedBytes,
                 };
-                self.count_by(at, bytes);
-                (
-                    Metric::SharedFlushes,
-                    Metric::SharedFlushedBytes,
-                    Metric::SharedFlushNanos,
-                )
+                (Metric::SharedFlushes, at, Metric::SharedFlushNanos)
             }
             Call::Invalidate => (
                 Metric::SharedInvalidates,
@@ -1250,7 +1245,6 @@ impl Counters {
             sum.fetch_add(step, Relaxed);
         }
         if stage_bucket(nanos) >= HANDLER_TAIL_BUCKET {
-            self.count(Metric::GpuEndToHandlerTail);
             for (sum, step) in a.handler_tail_steps_nanos.iter().zip(steps) {
                 sum.fetch_add(step, Relaxed);
             }
@@ -1482,7 +1476,6 @@ impl Counters {
         kind: OverCopyKind,
     ) {
         let a = &self.atomics;
-        self.count_by(Metric::BytesCopied, bytes);
         if imported {
             self.count(Metric::OverCopiesImported);
             self.count_by(Metric::OverCopyBytesImported, bytes);
@@ -1512,7 +1505,6 @@ impl Counters {
     pub(crate) fn tiled_filled(&self, bytes: u64) {
         self.count(Metric::TiledFills);
         self.count_by(Metric::TiledFillBytes, bytes);
-        self.count_by(Metric::BytesCopied, bytes);
     }
 
     /// No Metal counterpart, as Metal makes no such copy: the kinds of texture over a buffer the
@@ -1532,7 +1524,6 @@ impl Counters {
     /// ([`Metrics::attachment_read_copy_bytes_own_pixel`] and the fields beside it).
     pub(crate) fn attachment_read_copied(&self, copies: u64, copied: &Copied) {
         self.count_by(Metric::AttachmentReadCopies, copies);
-        self.count_by(Metric::BytesCopied, copied.bytes());
         self.count_by(Metric::AttachmentReadCopyBytesOwnPixel, copied.own_pixel);
         self.count_by(
             Metric::AttachmentReadCopyBytesWholeTexture,
@@ -1563,7 +1554,6 @@ impl Counters {
         };
         self.count(copies);
         self.count_by(sum, bytes);
-        self.count_by(Metric::BytesCopied, bytes);
     }
 
     /// A copy of what a pass resolved into a resolve image, of `bytes`
@@ -1572,7 +1562,6 @@ impl Counters {
     pub(crate) fn resolve_copied(&self, bytes: u64) {
         self.count(Metric::ResolveCopies);
         self.count_by(Metric::ResolveCopyBytes, bytes);
-        self.count_by(Metric::BytesCopied, bytes);
     }
 
     /// A zero fill of `bytes` the consumer asked of a Private block
@@ -1793,6 +1782,11 @@ impl Counters {
         });
         let over_sum = |of: fn(&OverCopies) -> u64| over.iter().map(of).sum();
         let stage = |stage: Stage| (a.stages[stage as usize].each_ref()).map(|n| n.load(Relaxed));
+        let over_copy_bytes = over_sum(|of| of.bytes);
+        let attachment_read_copy_bytes = counted.attachment_read_copy_bytes_own_pixel
+            + counted.attachment_read_copy_bytes_whole_texture;
+        let gpu_end_to_handler = stage(Stage::GpuEndToHandler);
+        let idle_frees = (a.idle_frees_by_cause.each_ref()).map(|n| n.load(Relaxed));
         // A dispatch's barrier counts in one source, and each barrier in one cause; their sums
         // are every dispatch's barriers and every barrier.
         let dispatch_hazard_barriers = counted.dispatch_after_write_barriers
@@ -1816,7 +1810,8 @@ impl Counters {
             commit_to_scheduled: stage(Stage::CommitToScheduled),
             scheduled_to_gpu_start: stage(Stage::ScheduledToGpuStart),
             gpu_run: stage(Stage::GpuRun),
-            gpu_end_to_handler: stage(Stage::GpuEndToHandler),
+            gpu_end_to_handler,
+            gpu_end_to_handler_tail: gpu_end_to_handler[HANDLER_TAIL_BUCKET..].iter().sum(),
             gpu_end_to_handler_steps_nanos: (a.handler_steps_nanos.each_ref())
                 .map(|n| n.load(Relaxed)),
             gpu_end_to_handler_tail_steps_nanos: (a.handler_tail_steps_nanos.each_ref())
@@ -1830,6 +1825,18 @@ impl Counters {
                 + counted.upload_barriers
                 + counted.other_barriers,
             dispatch_hazard_barriers,
+            libraries_made: counted.front_libraries_made + counted.back_libraries_made,
+            shared_flushed_bytes: counted.shared_reach_flushed_bytes
+                + counted.shared_retire_flushed_bytes
+                + counted.shared_event_flushed_bytes
+                + counted.shared_staging_flushed_bytes,
+            bytes_copied: a.counts[Metric::BytesStaged].load(Relaxed)
+                + over_copy_bytes
+                + attachment_read_copy_bytes
+                + counted.tiled_fill_bytes
+                + counted.resolve_copy_bytes
+                + counted.plane_copy_in_bytes
+                + counted.plane_copy_out_bytes,
             first_use_waits: counted.first_use_variant_waits
                 + counted.first_use_line_waits
                 + counted.first_use_point_waits
@@ -1855,15 +1862,14 @@ impl Counters {
             longest_unsubmitted_at: unsubmitted_at,
             longest_unsubmitted_cause: unsubmitted_cause,
             over_copies: over_sum(|of| of.copies),
-            over_copy_bytes: over_sum(|of| of.bytes),
+            over_copy_bytes,
             over_by_cause: over,
             over_copies_unkept_kind: over_sum(|of| of.unkept),
-            attachment_read_copy_bytes: counted.attachment_read_copy_bytes_own_pixel
-                + counted.attachment_read_copy_bytes_whole_texture,
+            attachment_read_copy_bytes,
+            allocations_freed: idle_frees.iter().sum(),
             idle_frees_by_age: std::array::from_fn(|at| a.idle_frees_by_age[at].load(Relaxed)),
             idle_frees_by_cause: {
-                let [passed_over, quiet, short_of_memory, spilled, over_bound] =
-                    std::array::from_fn(|at| a.idle_frees_by_cause[at].load(Relaxed));
+                let [passed_over, quiet, short_of_memory, spilled, over_bound] = idle_frees;
                 IdleFrees {
                     passed_over,
                     quiet,
@@ -1944,7 +1950,7 @@ counted! {
     shared_flushes: u64 = SharedFlushes,
     /// The bytes those calls named, each range widened to whole multiples of the device's
     /// `nonCoherentAtomSize`.
-    shared_flushed_bytes: u64 = SharedFlushedBytes,
+    shared_flushed_bytes: u64,
     /// `vkInvalidateMappedMemoryRanges` calls over Shared memory, each after a flush of the same
     /// ranges: as a command buffer that may write Shared memory retires, before its status reads
     /// completed or its handlers run; before a shared event's value a GPU signal raised reaches
@@ -2084,7 +2090,7 @@ counted! {
     gpu_end_to_handler_steps_nanos: [u64; HANDLER_STEPS],
     /// Of the command buffers [`gpu_end_to_handler`](Self::gpu_end_to_handler) counts, those whose
     /// span is 1,024 us or more (its buckets 10 and above).
-    gpu_end_to_handler_tail: u64 = GpuEndToHandlerTail,
+    gpu_end_to_handler_tail: u64,
     /// Their spans split at the steps of
     /// [`gpu_end_to_handler_steps_nanos`](Self::gpu_end_to_handler_steps_nanos), summed, in
     /// nanoseconds.
@@ -2276,7 +2282,7 @@ counted! {
     /// ([`plane_copy_in_bytes`](Self::plane_copy_in_bytes),
     /// [`plane_copy_out_bytes`](Self::plane_copy_out_bytes)). A blit's own copy, and a
     /// synchronize's, is the program's and is not counted.
-    bytes_copied: u64 = BytesCopied,
+    bytes_copied: u64,
     /// Bytes of new buffers zeroed: [`Device::new_buffer`](crate::Device::new_buffer)'s from its
     /// `zero_from` to the buffer's end, and a Managed buffer's device copy's past its copied bytes
     /// ([`Device::new_managed_buffer`](crate::Device::new_managed_buffer)).
@@ -2325,7 +2331,7 @@ counted! {
     /// [`pipeline_creation_nanos`](Self::pipeline_creation_nanos), and again by its part's
     /// ([`front_library_nanos`](Self::front_library_nanos),
     /// [`back_library_nanos`](Self::back_library_nanos)).
-    libraries_made: u64 = LibrariesMade,
+    libraries_made: u64,
     /// No Metal counterpart: of the [`libraries_made`](Self::libraries_made), the fronts: a render
     /// content's vertex input interface and pre-rasterization shaders, which a `VkPipeline`'s make
     /// made because the content held none of its class, depth clip mode and fill mode (a content
@@ -3162,7 +3168,7 @@ counted! {
     /// held no block included; and, whatever their age, by an allocation whose first call failed
     /// for want of memory, in its own pass ([`allocation_retries`](Self::allocation_retries)). By
     /// cause in [`idle_frees_by_cause`](Self::idle_frees_by_cause).
-    allocations_freed: u64 = AllocationsFreed,
+    allocations_freed: u64,
     /// `vkQueueSubmit2` calls that met one of the block-maker thread's `vkFreeMemory` calls, or one
     /// of an allocation's own pass of idle memory on another thread
     /// ([`maker_memory_calls`](Self::maker_memory_calls)): made while one was inside the driver, or
@@ -3822,6 +3828,10 @@ counted! {
     /// (`vkUpdateDescriptorSets`), with set 2's make where its first second plane makes it; no
     /// bytes.
     texture_elements: Timed,
+    ;
+    /// Of [`Metrics::bytes_copied`], those `replace_region` and `get_bytes` staged, the one part
+    /// with no field of its own.
+    () => BytesStaged,
 }
 
 impl Metrics {

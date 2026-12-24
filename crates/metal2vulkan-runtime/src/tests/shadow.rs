@@ -660,5 +660,5 @@ fn the_copies_bytes_part_by_read_and_by_moment() {
             beyond_held: 128,
         }
     );
-    assert_eq!(copied.bytes(), 280);
+    assert_eq!(copied.own_pixel + copied.whole_texture, 280);
 }

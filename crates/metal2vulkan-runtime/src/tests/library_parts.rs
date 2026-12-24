@@ -6,8 +6,8 @@
 
 use crate::counters::{Counters, LibraryPart, TranslatorCall};
 
-/// Each part adds to its own fields alone, the longest each one's own; the counts the device keeps
-/// by kind (`libraries_made`, `pipelines_linked`) take their own calls.
+/// Each part adds to its own fields alone, the longest each one's own; `libraries_made` is both
+/// parts', and `pipelines_linked` takes its own call.
 #[test]
 fn each_make_part_adds_to_its_own_count_and_time() {
     let counters = Counters::new();
@@ -51,7 +51,7 @@ fn each_make_part_adds_to_its_own_count_and_time() {
         ),
         (1, 13_000, 13_000)
     );
-    assert_eq!((m.libraries_made, m.pipelines_linked), (0, 0));
+    assert_eq!((m.libraries_made, m.pipelines_linked), (3, 0));
 }
 
 /// A kernel's call adds to the device's translation time alone; a render content's call to the

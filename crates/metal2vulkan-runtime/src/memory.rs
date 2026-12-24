@@ -5048,9 +5048,8 @@ fn free_idle(core: &Core, allocation: Allocation, cause: Cause) {
     }
     let since = allocation.idle_since.at;
     let began = core.pool.clock();
-    core.counters.freed_idle(began.saturating_sub(since), cause);
     free_allocation(core, allocation);
-    core.counters.count(Metric::AllocationsFreed);
+    core.counters.freed_idle(began.saturating_sub(since), cause);
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     lock(&core.pool.frees).push((since, began, core.pool.clock()));
 }

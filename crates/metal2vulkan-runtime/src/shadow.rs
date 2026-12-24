@@ -367,11 +367,6 @@ impl Copied {
             Moment::BeyondHeld => &mut self.beyond_held,
         } += bytes;
     }
-
-    /// All the copies' bytes.
-    pub(crate) fn bytes(&self) -> u64 {
-        self.own_pixel + self.whole_texture
-    }
 }
 
 /// A copy a draw makes into a shadow first ([`Held::plan`]).
