@@ -111,6 +111,7 @@ cof_offsets.ll 7c1c89e639359fa9
 coherent_texture_handoff.ll 9a0b1f95bcc450c6
 color_groups.ll 59288181faacc06f
 color_groups_fetch.ll c5d2b63fbd2422c7
+compute_orders.ll 904e8e360567eb44
 compute_thread_limit.ll 4eb2e5183000b3f7
 con_fetch_coverage.ll 500131645335df7b
 coverage_loop.ll cc6aad1d64c0d68e
@@ -564,6 +565,7 @@ struct_call_functions.ll 2b8a95c71d69ceaf
 stx_stencil.ll d3a3f0d3ffaf4be7
 stx_stencil_ms.ll 622a9e5f8f52e1b1
 sxc_taps_before_step.ll 33c030c00b39d7b5
+table_arguments.ll 96db47dea11ca7ef
 tail_argument_cube_gradient.ll e2f5e83b2fea7daf
 tail_argument_samplers.ll 40fe347180161f0c
 tail_argument_sparse_samples.ll 2a7d673cc485f000
