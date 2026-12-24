@@ -11,8 +11,19 @@ use objc2::runtime::ProtocolObject;
 use objc2_metal::{MTLBuffer, MTLOrigin, MTLRegion, MTLSize, MTLTexture};
 
 #[derive(Clone, Copy)]
-pub(super) struct MetalOutputResources<'a> {
+pub(super) struct OutputResources<'a> {
+    pub(super) buffers: &'a [(u32, Buffer)],
     pub(super) device_buffer_array_elements: &'a [DeviceBufferArrayElement],
+    pub(super) argument_buffer_buffers: &'a [ArgumentBufferBuffer],
+    pub(super) textures: &'a [(u32, Texture)],
+    pub(super) texture_arrays: &'a [TextureArray],
+    pub(super) argument_buffer_textures: &'a [ArgumentBufferTexture],
+    pub(super) attachments: OutputAttachments<'a>,
+}
+
+/// The attachments a render pass left; none of a dispatch.
+#[derive(Clone, Copy, Default)]
+pub(super) struct OutputAttachments<'a> {
     pub(super) colors: &'a [(u32, Texture)],
     pub(super) depth_stencil: Option<&'a DepthStencilTexture>,
     pub(super) fragment_imageblock: Option<(&'a Buffer, [u32; 2], usize)>,
@@ -20,16 +31,22 @@ pub(super) struct MetalOutputResources<'a> {
 
 pub(super) fn selected_output(
     case: &AuthoredCase,
-    buffers: &[(u32, Buffer)],
-    argument_buffer_buffers: &[ArgumentBufferBuffer],
-    textures: &[(u32, Texture)],
-    texture_arrays: &[TextureArray],
-    argument_buffer_textures: &[ArgumentBufferTexture],
-    output_resources: MetalOutputResources<'_>,
+    resources: OutputResources<'_>,
 ) -> Result<Vec<u8>, String> {
-    let device_buffer_array_elements = output_resources.device_buffer_array_elements;
-    let render_targets = output_resources.colors;
-    let depth_stencil = output_resources.depth_stencil;
+    let OutputResources {
+        buffers,
+        device_buffer_array_elements,
+        argument_buffer_buffers,
+        textures,
+        texture_arrays,
+        argument_buffer_textures,
+        attachments:
+            OutputAttachments {
+                colors: render_targets,
+                depth_stencil,
+                fragment_imageblock,
+            },
+    } = resources;
     match case.output {
         OutputSelection::None => Ok(Vec::new()),
         OutputSelection::Buffer {
@@ -254,10 +271,9 @@ pub(super) fn selected_output(
         OutputSelection::FragmentImageblock {
             origin, dimensions, ..
         } => {
-            let (buffer, source_dimensions, pixel_size) =
-                output_resources.fragment_imageblock.ok_or_else(|| {
-                    "selected Metal fragment imageblock output was not resolved".to_string()
-                })?;
+            let (buffer, source_dimensions, pixel_size) = fragment_imageblock.ok_or_else(|| {
+                "selected Metal fragment imageblock output was not resolved".to_string()
+            })?;
             let bytes = unsafe {
                 std::slice::from_raw_parts(buffer.contents().as_ptr().cast::<u8>(), buffer.length())
             };

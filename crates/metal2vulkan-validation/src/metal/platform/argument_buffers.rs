@@ -17,11 +17,9 @@ use core::ptr::NonNull;
 use metal2vulkan_air::abi::{Access, ParamRole};
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
-use objc2_metal::MTLComputeCommandEncoder;
 use objc2_metal::{
-    MTLArgumentEncoder, MTLBuffer, MTLCommandQueue, MTLDevice, MTLFunction,
-    MTLRenderCommandEncoder, MTLRenderStages, MTLResource, MTLResourceID, MTLResourceOptions,
-    MTLResourceUsage, MTLSamplerState, MTLTexture,
+    MTLArgumentEncoder, MTLBuffer, MTLCommandQueue, MTLDevice, MTLFunction, MTLResource,
+    MTLResourceID, MTLResourceOptions, MTLSamplerState, MTLTexture,
 };
 
 pub(super) type ArgumentBufferTexture = ((u32, u32), Texture);
@@ -85,7 +83,8 @@ pub(super) fn embedded_shadow_offset(case: &AuthoredCase, key: (u32, u32)) -> us
     argument_buffer_reach(case, key).map_or(0, |(before, _)| before as usize)
 }
 
-fn argument_buffer_resources<'a>(
+/// The resources argument buffers name.
+pub(super) fn argument_buffer_resources<'a>(
     textures: &'a [ArgumentBufferTexture],
     buffers: &'a [ArgumentBufferBuffer],
     commands: &'a [IndirectCommands],
@@ -103,43 +102,6 @@ fn argument_buffer_resources<'a>(
                 .iter()
                 .map(|(_, resource)| ProtocolObject::from_ref(&**resource)),
         )
-}
-
-/// A resource an argument buffer names is reached through a handle, not through a binding, so
-/// Metal does not know the encoder needs it until it is told. Until then the access is not
-/// merely slow, it is invalid: `MTL_SHADER_VALIDATION=1` drops the write and the case reads
-/// back its own authored bytes with a `qualified` status, while the plain path happens to
-/// work. Both are the same bug; only one of them says so.
-///
-/// `Read | Write` because the manifest's role describes what the *case* does with the
-/// resource, not what the shader does with it -- the same reason
-/// [`texture_shader_usage`] takes the access from AIR rather than from the role.
-pub(super) fn argument_buffer_resources_resident_on_compute(
-    encoder: &ProtocolObject<dyn objc2_metal::MTLComputeCommandEncoder>,
-    textures: &[ArgumentBufferTexture],
-    buffers: &[ArgumentBufferBuffer],
-    commands: &[IndirectCommands],
-) {
-    for resource in argument_buffer_resources(textures, buffers, commands) {
-        encoder.useResource_usage(resource, MTLResourceUsage::Read | MTLResourceUsage::Write);
-    }
-}
-
-/// The same residency on a render encoder, which needs the stages that will reach the handle.
-pub(super) fn argument_buffer_resources_resident_on_render(
-    encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
-    textures: &[ArgumentBufferTexture],
-    buffers: &[ArgumentBufferBuffer],
-    commands: &[IndirectCommands],
-    stages: MTLRenderStages,
-) {
-    for resource in argument_buffer_resources(textures, buffers, commands) {
-        encoder.useResource_usage_stages(
-            resource,
-            MTLResourceUsage::Read | MTLResourceUsage::Write,
-            stages,
-        );
-    }
 }
 
 /// The argument index Metal's argument encoder takes for the AIR member at `field_offset` of the

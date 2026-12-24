@@ -25,6 +25,7 @@ mod acceleration;
 mod argument_buffers;
 mod attachments;
 mod buffers;
+mod execution;
 mod function_tables;
 mod imageblocks;
 mod indirect_commands;
@@ -37,10 +38,8 @@ mod samplers;
 mod textures;
 mod tile;
 mod vertex_inputs;
-use function_tables::{
-    bind_fragment_function_tables, bind_vertex_function_tables, make_compute_function_tables,
-    make_render_function_tables, MetalFunctionTables,
-};
+use execution::{set_color_attachments, Execution, StageSlots};
+use function_tables::{MetalFunctionTables, TablePipeline};
 pub(crate) use libraries::load_library;
 pub(super) use libraries::reusing_tool_results;
 pub(crate) use libraries::shader_air;
@@ -54,7 +53,7 @@ use pipelines::{
     make_render_functions, make_render_pipeline, metal_cull_mode, NativePipeline,
 };
 
-use readback::{selected_output, MetalOutputResources};
+use readback::{selected_output, OutputAttachments, OutputResources};
 
 use acceleration::make_acceleration_structures;
 use samplers::make_samplers;
@@ -70,8 +69,7 @@ use indirect_commands::{
 };
 
 use argument_buffers::{
-    argument_buffer_resources_resident_on_compute, argument_buffer_resources_resident_on_render,
-    argument_encoder, argument_member, encode_argument_buffer_buffers,
+    argument_buffer_resources, argument_encoder, argument_member, encode_argument_buffer_buffers,
     encode_argument_buffer_function_tables, encode_argument_buffer_samplers,
     encode_argument_buffer_textures, make_argument_buffer_buffers, make_argument_buffer_textures,
     ArgumentBufferBuffer, ArgumentBufferTexture,
@@ -101,15 +99,6 @@ type Device = Retained<ProtocolObject<dyn MTLDevice>>;
 type CommandQueue = Retained<ProtocolObject<dyn MTLCommandQueue>>;
 type Function = Retained<ProtocolObject<dyn MTLFunction>>;
 type Library = Retained<ProtocolObject<dyn MTLLibrary>>;
-
-/// The facts the oracle binds a shader's resources by: its AIR-layer interface for slots,
-/// argument ids, and declared access, and the declared reflection ([`crate::air::reflect`]) for the
-/// families read from it (imageblocks, tessellation, depth and stencil).
-#[derive(Clone, Copy)]
-struct ShaderFacts<'a> {
-    reflection: &'a crate::air::reflect::ShaderInterface,
-    interface: &'a AirInterface,
-}
 
 struct MetalContext {
     device: Device,
@@ -165,9 +154,15 @@ pub fn execute(
                 }
                 let context = slot.as_ref().expect("initialized Metal context");
                 let pipelines = make_pipeline_templates(&context.device, templates)?;
-                let facts = ShaderFacts {
+                let execution = Execution {
+                    context,
+                    case,
+                    source: &source,
+                    resources,
                     reflection,
                     interface,
+                    function_tables,
+                    pipelines: &pipelines,
                 };
                 if case.out_of_bounds.is_some()
                     && (case.stage == crate::case::Stage::Fragment
@@ -192,45 +187,13 @@ pub fn execute(
                                         commands are not modelled"
                                 .into());
                         }
-                        execute_tile(
-                            context,
-                            case,
-                            source,
-                            resources,
-                            facts,
-                            function_tables,
-                            &pipelines,
-                        )
+                        execute_tile(execution)
                     }
-                    crate::case::Stage::Kernel => execute_compute(
-                        context,
-                        case,
-                        source,
-                        resources,
-                        facts,
-                        function_tables,
-                        &pipelines,
-                    ),
-                    crate::case::Stage::Fragment => execute_fragment(
-                        context,
-                        case,
-                        source,
-                        resources,
-                        facts,
-                        function_tables,
-                        &pipelines,
-                    ),
-                    crate::case::Stage::Vertex => execute_vertex(
-                        context,
-                        case,
-                        source,
-                        resources,
-                        facts,
-                        function_tables,
-                        &pipelines,
-                    ),
+                    crate::case::Stage::Kernel => execute_compute(execution),
+                    crate::case::Stage::Fragment => execute_fragment(execution),
+                    crate::case::Stage::Vertex => execute_vertex(execution),
                     crate::case::Stage::Object | crate::case::Stage::Mesh => {
-                        mesh::execute_mesh(context, case, source, resources, facts)
+                        mesh::execute_mesh(execution)
                     }
                 }
             })
@@ -269,164 +232,43 @@ pub(super) fn prepare(
     Ok(prepared)
 }
 
-fn execute_compute(
-    context: &MetalContext,
-    case: &AuthoredCase,
-    source: OracleSource<'_>,
-    resources: &LiteralResources,
-    facts: ShaderFacts<'_>,
-    function_tables: &crate::library_module::ResolvedLinkedFunctions,
-    pipelines: &BTreeMap<String, NativePipeline>,
-) -> Result<Vec<u8>, MetalRunError> {
-    let ShaderFacts {
-        reflection,
-        interface,
-    } = facts;
-    let device = &context.device;
-    let NativeBuffers {
-        mut buffers,
-        device_buffer_array_elements,
-    } = make_buffers(device, resources, reflection, interface)?;
-    shadow_out_of_bounds_targets(device, case, interface, &mut buffers)?;
-    let indirect_commands = make_indirect_commands(device, case)?;
-    let (library, mut fuel) = load_producer_library(
-        device,
-        &source,
-        &indirect_commands,
-        interface,
-        &mut buffers,
-        &[],
-    )?;
-    let entry = NSString::from_str(&case.entry);
-    let function = make_function(&library, &entry, &resources.function_constants)?;
-    let linked = load_linked_functions(device, function_tables, &resources.function_constants)?;
-    let pipeline = make_compute_pipeline(
-        device,
-        &function,
-        &case.kernel_stage_inputs,
-        interface,
-        &linked,
-        false,
-    )?;
-    let metal_function_tables = make_compute_function_tables(&pipeline, function_tables, &linked)?;
-    let argument_buffer_buffers = make_argument_buffer_buffers(device, case, resources)?;
-    let textures = make_textures(device, &context.queue, resources, interface)?;
-    let texture_arrays = make_texture_arrays(device, &context.queue, resources, interface)?;
-    let argument_buffer_textures =
-        make_argument_buffer_textures(device, &context.queue, resources, interface)?;
-    encode_argument_buffer_buffers(
-        &function,
+fn execute_compute(execution: Execution<'_>) -> Result<Vec<u8>, MetalRunError> {
+    let Execution {
         case,
-        &buffers,
-        &argument_buffer_buffers,
+        resources,
         interface,
-    )?;
-    encode_pipeline_templates(
-        &function,
-        &buffers,
-        &case.pipeline_states,
-        interface,
-        pipelines,
-    )?;
-    encode_indirect_commands(&function, &buffers, &indirect_commands.commands, interface)?;
-    encode_host_commands(case, &indirect_commands.commands, &buffers, pipelines)?;
-    encode_argument_buffer_textures(
-        &function,
-        case,
-        &buffers,
-        &argument_buffer_textures,
-        interface,
-    )?;
-    let _argument_buffer_samplers =
-        encode_argument_buffer_samplers(device, &function, case, &buffers, interface)?;
-    encode_argument_buffer_function_tables(&function, &buffers, &metal_function_tables, interface)?;
-    let samplers = make_samplers(device, case)?;
+        ..
+    } = execution;
     let dispatch = case
         .dispatch
         .as_ref()
         .ok_or_else(|| "kernel case has no dispatch".to_string())?;
-    let acceleration_structures = make_acceleration_structures(device, &context.queue, case)?;
-    let command_buffer = context
-        .queue
-        .commandBuffer()
-        .ok_or_else(|| "MTLCommandQueue::commandBuffer returned nil".to_string())?;
-    let encoder = command_buffer
-        .computeCommandEncoder()
-        .ok_or_else(|| "computeCommandEncoder returned nil".to_string())?;
-    encoder.setComputePipelineState(&pipeline);
-    argument_buffer_resources_resident_on_compute(
-        &encoder,
-        &argument_buffer_textures,
-        &argument_buffer_buffers,
-        &indirect_commands.commands,
-    );
+    let loaded = execution.load(&[])?;
+    let pipeline = make_compute_pipeline(
+        execution.device(),
+        &loaded.function,
+        &case.kernel_stage_inputs,
+        interface,
+        &loaded.linked,
+        false,
+    )?;
+    threads_per_threadgroup_within_limit(
+        dispatch.threads_per_threadgroup,
+        pipeline.maxTotalThreadsPerThreadgroup(),
+        "Metal compute",
+    )?;
+    let mut made = loaded.make(TablePipeline::Compute(&pipeline))?;
     // A stage input of a dynamic stride binds its data with the stride form, at the case's
     // stride, as the engine candidate binds it.
     let strides = crate::executor_contract::stage_inputs::bound_strides(
         &crate::executor_contract::stage_inputs::authored(&case.kernel_stage_inputs, interface)?,
     );
-    for (binding, buffer) in &buffers {
-        let offset = shadow_offset(case, *binding);
-        match strides.get(binding) {
-            Some(&stride) => unsafe {
-                encoder.setBuffer_offset_attributeStride_atIndex(
-                    buffer,
-                    offset,
-                    stride as usize,
-                    *binding as usize,
-                )
-            },
-            None => unsafe {
-                encoder.setBuffer_offset_atIndex(Some(&**buffer), offset, *binding as usize)
-            },
-        }
-    }
-    for (binding, acceleration_structure) in &acceleration_structures {
-        unsafe {
-            encoder.setAccelerationStructure_atBufferIndex(
-                Some(&**acceleration_structure),
-                *binding as usize,
-            );
-        }
-    }
-    for (binding, table) in &metal_function_tables.visible {
-        unsafe {
-            encoder.setVisibleFunctionTable_atBufferIndex(Some(&**table), *binding as usize);
-        }
-    }
-    for (location, table) in &metal_function_tables.intersection {
-        if let crate::library_module::ResolvedIntersectionFunctionTableLocation::Direct {
-            binding,
-        } = location
-        {
-            unsafe {
-                encoder
-                    .setIntersectionFunctionTable_atBufferIndex(Some(&**table), *binding as usize);
-            }
-        }
-    }
-    for (binding, texture) in &textures {
-        unsafe { encoder.setTexture_atIndex(Some(&**texture), *binding as usize) };
-    }
-    for (binding, elements) in &texture_arrays {
-        for (element, texture) in elements.iter().enumerate() {
-            unsafe { encoder.setTexture_atIndex(Some(&**texture), *binding as usize + element) };
-        }
-    }
-    for (binding, sampler, clamps) in &samplers {
-        let index = *binding as usize;
-        match *clamps {
-            None => unsafe { encoder.setSamplerState_atIndex(Some(&**sampler), index) },
-            Some((min, max)) => unsafe {
-                encoder.setSamplerState_lodMinClamp_lodMaxClamp_atIndex(
-                    Some(&**sampler),
-                    min,
-                    max,
-                    index,
-                )
-            },
-        }
-    }
+    let command_buffer = execution.command_buffer()?;
+    let encoder = command_buffer
+        .computeCommandEncoder()
+        .ok_or_else(|| "computeCommandEncoder returned nil".to_string())?;
+    encoder.setComputePipelineState(&pipeline);
+    made.bind(StageSlots::Kernel(&encoder), &strides)?;
     for resource in &case.threadgroup_memory {
         // An out-of-bounds target's shadow past it.
         let shadow =
@@ -454,87 +296,36 @@ fn execute_compute(
             size: mtl_size(region.size),
         });
     }
-    threads_per_threadgroup_within_limit(
-        dispatch.threads_per_threadgroup,
-        pipeline.maxTotalThreadsPerThreadgroup(),
-        "Metal compute",
-    )?;
     encoder.dispatchThreads_threadsPerThreadgroup(
         mtl_size(dispatch.grid),
         mtl_size(dispatch.threads_per_threadgroup),
     );
     encoder.endEncoding();
-    arm_fuel(fuel.as_mut(), &buffers);
-    commit_and_wait(&command_buffer, "Metal compute dispatch")?;
-    check_fuel(fuel.as_ref())?;
-    indirect_commands
-        .validate_readback()
-        .map_err(|error| error.to_string())?;
-    execute_host_commands(
-        device,
-        &context.queue,
-        case,
-        &indirect_commands.commands,
-        &buffers,
-        &argument_buffer_buffers,
-        pipelines,
-    )?;
-    Ok(selected_output(
-        case,
-        &buffers,
-        &argument_buffer_buffers,
-        &textures,
-        &texture_arrays,
-        &argument_buffer_textures,
-        MetalOutputResources {
-            device_buffer_array_elements: &device_buffer_array_elements,
-            colors: &[],
-            depth_stencil: None,
-            fragment_imageblock: None,
-        },
-    )?)
+    made.run(&command_buffer, "Metal compute dispatch")?;
+    Ok(made.output(OutputAttachments::default())?)
 }
 
-fn execute_fragment(
-    context: &MetalContext,
-    case: &AuthoredCase,
-    source: OracleSource<'_>,
-    resources: &LiteralResources,
-    facts: ShaderFacts<'_>,
-    function_tables: &crate::library_module::ResolvedLinkedFunctions,
-    pipelines: &BTreeMap<String, NativePipeline>,
-) -> Result<Vec<u8>, MetalRunError> {
-    let ShaderFacts {
-        reflection,
+fn execute_fragment(execution: Execution<'_>) -> Result<Vec<u8>, MetalRunError> {
+    let Execution {
+        context,
+        case,
+        source,
+        resources,
         interface,
-    } = facts;
-    let device = &context.device;
-    let NativeBuffers {
-        mut buffers,
-        device_buffer_array_elements,
-    } = make_buffers(device, resources, reflection, interface)?;
-    let indirect_commands = make_indirect_commands(device, case)?;
-    let (fragment_library, mut fuel) = load_producer_library(
-        device,
-        &source,
-        &indirect_commands,
-        interface,
-        &mut buffers,
-        &[],
-    )?;
-    let entry = NSString::from_str(&case.entry);
-    let fragment = make_function(&fragment_library, &entry, &resources.function_constants)?;
-    let linked = load_linked_functions(device, function_tables, &resources.function_constants)?;
+        ..
+    } = execution;
+    let device = execution.device();
+    let loaded = execution.load(&[])?;
     // The pass's render target array length, the derivation the engine candidate binds: layered
     // at 1 when the function reads its slice.
     let render_target_array_length =
         render_target_array_length(crate::case::Stage::Fragment, source.entry_ll);
     let layered_rendering = render_target_array_length > 0;
-    let functions = make_render_functions(device, case, source.companion, fragment.clone())?;
+    let functions = make_render_functions(device, case, source.companion, loaded.function.clone())?;
     let vertex = &functions.0;
     let render_targets = make_render_targets(device, &context.queue, resources, layered_rendering)?;
     let depth_stencil = make_depth_stencil(device, &context.queue, resources, layered_rendering)?;
-    let pipeline = make_render_pipeline(device, case, &functions, &linked, None, false)?;
+    let pipeline = make_render_pipeline(device, case, &functions, &loaded.linked, None, false)?;
     let fragment_imageblock = make_fragment_imageblock_execution(
         device,
         vertex,
@@ -542,47 +333,9 @@ fn execute_fragment(
         depth_stencil.as_ref(),
         case,
         resources,
-        reflection,
+        execution.reflection,
     )?;
-    let metal_function_tables = make_render_function_tables(
-        &pipeline,
-        MTLRenderStages::Fragment,
-        function_tables,
-        &linked,
-    )?;
-
-    let argument_buffer_buffers = make_argument_buffer_buffers(device, case, resources)?;
-    let textures = make_textures(device, &context.queue, resources, interface)?;
-    let texture_arrays = make_texture_arrays(device, &context.queue, resources, interface)?;
-    let argument_buffer_textures =
-        make_argument_buffer_textures(device, &context.queue, resources, interface)?;
-    encode_argument_buffer_buffers(
-        &fragment,
-        case,
-        &buffers,
-        &argument_buffer_buffers,
-        interface,
-    )?;
-    encode_pipeline_templates(
-        &fragment,
-        &buffers,
-        &case.pipeline_states,
-        interface,
-        pipelines,
-    )?;
-    encode_indirect_commands(&fragment, &buffers, &indirect_commands.commands, interface)?;
-    encode_host_commands(case, &indirect_commands.commands, &buffers, pipelines)?;
-    encode_argument_buffer_textures(
-        &fragment,
-        case,
-        &buffers,
-        &argument_buffer_textures,
-        interface,
-    )?;
-    let _argument_buffer_samplers =
-        encode_argument_buffer_samplers(device, &fragment, case, &buffers, interface)?;
-    encode_argument_buffer_function_tables(&fragment, &buffers, &metal_function_tables, interface)?;
-    let samplers = make_samplers(device, case)?;
+    let mut made = loaded.make(TablePipeline::Render(&pipeline, MTLRenderStages::Fragment))?;
     let draw_depth_stencil = crate::executor_contract::DrawDepthStencil::of_case(
         case.depth_stencil
             .as_ref()
@@ -590,7 +343,6 @@ fn execute_fragment(
         interface,
     );
     let depth_stencil_state = make_depth_stencil_state(device, &draw_depth_stencil)?;
-    let acceleration_structures = make_acceleration_structures(device, &context.queue, case)?;
     let pass = MTLRenderPassDescriptor::renderPassDescriptor();
     let rate_map = set_render_pass_rate_map(device, case, &pass)?;
     if render_targets.is_empty() && depth_stencil.is_none() {
@@ -604,13 +356,7 @@ fn execute_fragment(
     if layered_rendering {
         pass.setRenderTargetArrayLength(render_target_array_length as usize);
     }
-    let pass_attachments = pass.colorAttachments();
-    for (index, texture) in &render_targets {
-        let attachment = unsafe { pass_attachments.objectAtIndexedSubscript(*index as usize) };
-        attachment.setTexture(Some(&**texture));
-        attachment.setLoadAction(MTLLoadAction::Load);
-        attachment.setStoreAction(MTLStoreAction::Store);
-    }
+    set_color_attachments(&pass, &render_targets);
     if let Some(attachment) = &depth_stencil {
         if let Some(texture) = &attachment.depth {
             let depth = pass.depthAttachment();
@@ -642,13 +388,7 @@ fn execute_fragment(
         pass.setTileWidth(16);
         pass.setTileHeight(16);
     }
-    let command_buffer = context
-        .queue
-        .commandBuffer()
-        .ok_or_else(|| "MTLCommandQueue::commandBuffer returned nil".to_string())?;
-    let encoder = command_buffer
-        .renderCommandEncoderWithDescriptor(&pass)
-        .ok_or_else(|| "renderCommandEncoderWithDescriptor returned nil".to_string())?;
+    let (command_buffer, encoder) = execution.render_encoder(&pass)?;
     set_rate_map_viewport(&encoder, rate_map);
     if let Some(imageblock) = &fragment_imageblock {
         encoder.setRenderPipelineState(&imageblock.initialize);
@@ -672,49 +412,7 @@ fn execute_fragment(
             draw_depth_stencil.winding.as_raw() as _
         ));
     }
-    argument_buffer_resources_resident_on_render(
-        &encoder,
-        &argument_buffer_textures,
-        &argument_buffer_buffers,
-        &indirect_commands.commands,
-        MTLRenderStages::Vertex | MTLRenderStages::Fragment,
-    );
-    for (binding, buffer) in &buffers {
-        unsafe { encoder.setFragmentBuffer_offset_atIndex(Some(&**buffer), 0, *binding as usize) };
-    }
-    for (binding, acceleration_structure) in &acceleration_structures {
-        unsafe {
-            encoder.setFragmentAccelerationStructure_atBufferIndex(
-                Some(&**acceleration_structure),
-                *binding as usize,
-            );
-        }
-    }
-    bind_fragment_function_tables(&encoder, &metal_function_tables);
-    for (binding, texture) in &textures {
-        unsafe { encoder.setFragmentTexture_atIndex(Some(&**texture), *binding as usize) };
-    }
-    for (binding, elements) in &texture_arrays {
-        for (element, texture) in elements.iter().enumerate() {
-            unsafe {
-                encoder.setFragmentTexture_atIndex(Some(&**texture), *binding as usize + element);
-            }
-        }
-    }
-    for (binding, sampler, clamps) in &samplers {
-        let index = *binding as usize;
-        match *clamps {
-            None => unsafe { encoder.setFragmentSamplerState_atIndex(Some(&**sampler), index) },
-            Some((min, max)) => unsafe {
-                encoder.setFragmentSamplerState_lodMinClamp_lodMaxClamp_atIndex(
-                    Some(&**sampler),
-                    min,
-                    max,
-                    index,
-                )
-            },
-        }
-    }
+    made.bind(StageSlots::Fragment(&encoder), &BTreeMap::new())?;
     let draw = case.draw.as_ref().expect("validated fragment draw");
     unsafe {
         encoder.drawPrimitives_vertexStart_vertexCount_instanceCount(
@@ -734,46 +432,23 @@ fn execute_fragment(
         }
     }
     encoder.endEncoding();
-    arm_fuel(fuel.as_mut(), &buffers);
-    commit_and_wait(&command_buffer, "Metal fragment draw")?;
-    check_fuel(fuel.as_ref())?;
-    indirect_commands
-        .validate_readback()
-        .map_err(|error| error.to_string())?;
-    execute_host_commands(
-        device,
-        &context.queue,
-        case,
-        &indirect_commands.commands,
-        &buffers,
-        &argument_buffer_buffers,
-        pipelines,
-    )?;
+    made.run(&command_buffer, "Metal fragment draw")?;
     if let Some(output) =
         multisampled_output(context, case, &render_targets, depth_stencil.as_ref())?
     {
         return Ok(output);
     }
-    Ok(selected_output(
-        case,
-        &buffers,
-        &argument_buffer_buffers,
-        &textures,
-        &texture_arrays,
-        &argument_buffer_textures,
-        MetalOutputResources {
-            device_buffer_array_elements: &device_buffer_array_elements,
-            colors: &render_targets,
-            depth_stencil: depth_stencil.as_ref(),
-            fragment_imageblock: fragment_imageblock.as_ref().and_then(|imageblock| {
-                imageblock
-                    .output
-                    .as_ref()
-                    .zip(imageblock.output_pixel_size)
-                    .map(|(output, pixel_size)| (output, imageblock.dimensions, pixel_size))
-            }),
-        },
-    )?)
+    Ok(made.output(OutputAttachments {
+        colors: &render_targets,
+        depth_stencil: depth_stencil.as_ref(),
+        fragment_imageblock: fragment_imageblock.as_ref().and_then(|imageblock| {
+            imageblock
+                .output
+                .as_ref()
+                .zip(imageblock.output_pixel_size)
+                .map(|(output, pixel_size)| (output, imageblock.dimensions, pixel_size))
+        }),
+    })?)
 }
 
 /// The default raster sample count of `case`'s pass without attachments: the case's, and 1 for a
@@ -873,47 +548,25 @@ fn multisampled_output(
     .map(Some)
 }
 
-fn execute_vertex(
-    context: &MetalContext,
-    case: &AuthoredCase,
-    source: OracleSource<'_>,
-    resources: &LiteralResources,
-    facts: ShaderFacts<'_>,
-    function_tables: &crate::library_module::ResolvedLinkedFunctions,
-    pipelines: &BTreeMap<String, NativePipeline>,
-) -> Result<Vec<u8>, MetalRunError> {
-    let ShaderFacts {
-        reflection,
+fn execute_vertex(execution: Execution<'_>) -> Result<Vec<u8>, MetalRunError> {
+    let Execution {
+        context,
+        case,
+        source,
+        resources,
         interface,
-    } = facts;
-    let device = &context.device;
-    let NativeBuffers {
-        mut buffers,
-        device_buffer_array_elements,
-    } = make_buffers(device, resources, reflection, interface)?;
+        ..
+    } = execution;
+    let device = execution.device();
     let layout = make_vertex_layout(case, interface)?;
-    let indirect_commands = make_indirect_commands(device, case)?;
-    let (vertex_library, mut fuel) = load_producer_library(
-        device,
-        &source,
-        &indirect_commands,
-        interface,
-        &mut buffers,
-        &layout
-            .slots
-            .iter()
-            .map(|(slot, _)| *slot as u32)
-            .collect::<Vec<_>>(),
-    )?;
-    let entry = NSString::from_str(&case.entry);
-    let vertex = make_function(&vertex_library, &entry, &resources.function_constants)?;
-    let linked = load_linked_functions(device, function_tables, &resources.function_constants)?;
+    let attribute_slots = layout.slots.iter().map(|(slot, _)| *slot as u32);
+    let loaded = execution.load(&attribute_slots.collect::<Vec<_>>())?;
     // The pass's render target array length, the derivation the engine candidate binds: layered
     // at 1 when the function chooses its slice.
     let render_target_array_length =
         render_target_array_length(crate::case::Stage::Vertex, source.entry_ll);
     let layered_rendering = render_target_array_length > 0;
-    let functions = make_render_functions(device, case, source.companion, vertex.clone())?;
+    let functions = make_render_functions(device, case, source.companion, loaded.function.clone())?;
     let mut render_targets =
         make_render_targets(device, &context.queue, resources, layered_rendering)?;
     if case.is_rasterization_disabled_vertex() {
@@ -960,117 +613,25 @@ fn execute_vertex(
         device,
         case,
         &functions,
-        &linked,
+        &loaded.linked,
         Some(&layout.descriptor),
         false,
     )?;
-    let metal_function_tables =
-        make_render_function_tables(&pipeline, MTLRenderStages::Vertex, function_tables, &linked)?;
-
-    let argument_buffer_buffers = make_argument_buffer_buffers(device, case, resources)?;
-    let textures = make_textures(device, &context.queue, resources, interface)?;
-    let texture_arrays = make_texture_arrays(device, &context.queue, resources, interface)?;
-    let argument_buffer_textures =
-        make_argument_buffer_textures(device, &context.queue, resources, interface)?;
-    encode_argument_buffer_buffers(&vertex, case, &buffers, &argument_buffer_buffers, interface)?;
-    encode_pipeline_templates(
-        &vertex,
-        &buffers,
-        &case.pipeline_states,
-        interface,
-        pipelines,
-    )?;
-    encode_indirect_commands(&vertex, &buffers, &indirect_commands.commands, interface)?;
-    encode_host_commands(case, &indirect_commands.commands, &buffers, pipelines)?;
-    encode_argument_buffer_textures(
-        &vertex,
-        case,
-        &buffers,
-        &argument_buffer_textures,
-        interface,
-    )?;
-    let _argument_buffer_samplers =
-        encode_argument_buffer_samplers(device, &vertex, case, &buffers, interface)?;
-    encode_argument_buffer_function_tables(&vertex, &buffers, &metal_function_tables, interface)?;
-    let samplers = make_samplers(device, case)?;
-    let acceleration_structures = make_acceleration_structures(device, &context.queue, case)?;
+    let mut made = loaded.make(TablePipeline::Render(&pipeline, MTLRenderStages::Vertex))?;
     let pass = MTLRenderPassDescriptor::renderPassDescriptor();
     let rate_map = set_render_pass_rate_map(device, case, &pass)?;
     if layered_rendering {
         pass.setRenderTargetArrayLength(render_target_array_length as usize);
     }
-    let pass_attachments = pass.colorAttachments();
-    for (index, texture) in &render_targets {
-        let attachment = unsafe { pass_attachments.objectAtIndexedSubscript(*index as usize) };
-        attachment.setTexture(Some(&**texture));
-        attachment.setLoadAction(MTLLoadAction::Load);
-        attachment.setStoreAction(MTLStoreAction::Store);
-    }
-    let command_buffer = context
-        .queue
-        .commandBuffer()
-        .ok_or_else(|| "MTLCommandQueue::commandBuffer returned nil".to_string())?;
-    let encoder = command_buffer
-        .renderCommandEncoderWithDescriptor(&pass)
-        .ok_or_else(|| "renderCommandEncoderWithDescriptor returned nil".to_string())?;
+    set_color_attachments(&pass, &render_targets);
+    let (command_buffer, encoder) = execution.render_encoder(&pass)?;
     set_rate_map_viewport(&encoder, rate_map);
     encoder.setRenderPipelineState(&pipeline);
-    argument_buffer_resources_resident_on_render(
-        &encoder,
-        &argument_buffer_textures,
-        &argument_buffer_buffers,
-        &indirect_commands.commands,
-        MTLRenderStages::Vertex | MTLRenderStages::Fragment,
-    );
+    let slots = StageSlots::Vertex(&encoder);
     for (slot, buffer, stride) in &vertex_buffers {
-        match stride {
-            Some(stride) => unsafe {
-                encoder.setVertexBuffer_offset_attributeStride_atIndex(
-                    Some(&**buffer),
-                    0,
-                    *stride as usize,
-                    *slot,
-                )
-            },
-            None => unsafe { encoder.setVertexBuffer_offset_atIndex(Some(&**buffer), 0, *slot) },
-        }
+        slots.buffer(buffer, 0, *stride, *slot)?;
     }
-    for (binding, buffer) in &buffers {
-        unsafe { encoder.setVertexBuffer_offset_atIndex(Some(&**buffer), 0, *binding as usize) };
-    }
-    for (binding, acceleration_structure) in &acceleration_structures {
-        unsafe {
-            encoder.setVertexAccelerationStructure_atBufferIndex(
-                Some(&**acceleration_structure),
-                *binding as usize,
-            );
-        }
-    }
-    bind_vertex_function_tables(&encoder, &metal_function_tables);
-    for (binding, texture) in &textures {
-        unsafe { encoder.setVertexTexture_atIndex(Some(&**texture), *binding as usize) };
-    }
-    for (binding, elements) in &texture_arrays {
-        for (element, texture) in elements.iter().enumerate() {
-            unsafe {
-                encoder.setVertexTexture_atIndex(Some(&**texture), *binding as usize + element);
-            }
-        }
-    }
-    for (binding, sampler, clamps) in &samplers {
-        let index = *binding as usize;
-        match *clamps {
-            None => unsafe { encoder.setVertexSamplerState_atIndex(Some(&**sampler), index) },
-            Some((min, max)) => unsafe {
-                encoder.setVertexSamplerState_lodMinClamp_lodMaxClamp_atIndex(
-                    Some(&**sampler),
-                    min,
-                    max,
-                    index,
-                )
-            },
-        }
-    }
+    made.bind(slots, &BTreeMap::new())?;
     if let (Some(tessellation), Some(draw)) = (&resources.tessellation, &case.tessellation) {
         // The factors, control points, patch start, base instance, and cull mode the engine
         // candidate draws too.
@@ -1143,35 +704,11 @@ fn execute_vertex(
         }
     }
     encoder.endEncoding();
-    arm_fuel(fuel.as_mut(), &buffers);
-    commit_and_wait(&command_buffer, "Metal vertex draw")?;
-    check_fuel(fuel.as_ref())?;
-    indirect_commands
-        .validate_readback()
-        .map_err(|error| error.to_string())?;
-    execute_host_commands(
-        device,
-        &context.queue,
-        case,
-        &indirect_commands.commands,
-        &buffers,
-        &argument_buffer_buffers,
-        pipelines,
-    )?;
-    Ok(selected_output(
-        case,
-        &buffers,
-        &argument_buffer_buffers,
-        &textures,
-        &texture_arrays,
-        &argument_buffer_textures,
-        MetalOutputResources {
-            device_buffer_array_elements: &device_buffer_array_elements,
-            colors: &render_targets,
-            depth_stencil: None,
-            fragment_imageblock: None,
-        },
-    )?)
+    made.run(&command_buffer, "Metal vertex draw")?;
+    Ok(made.output(OutputAttachments {
+        colors: &render_targets,
+        ..OutputAttachments::default()
+    })?)
 }
 
 /// Set the case's render pass rate map on `pass`: Metal's compile of the literal, its screen size

@@ -1,29 +1,21 @@
 //! Tile execution, coverage initialization, and threadgroup-memory layout.
 
-use super::function_tables::bind_tile_function_tables;
 use super::{
-    argument_buffer_resources_resident_on_render, arm_fuel, check_fuel, commit_and_wait,
-    encode_argument_buffer_buffers, encode_argument_buffer_function_tables,
-    encode_argument_buffer_samplers, encode_argument_buffer_textures, encode_indirect_commands,
-    encode_pipeline_templates, load_linked_functions, load_producer_library,
-    make_acceleration_structures, make_argument_buffer_buffers, make_argument_buffer_textures,
-    make_buffers, make_function, make_indirect_commands, make_render_function_tables,
-    make_render_targets, make_samplers, make_texture_arrays, make_textures, mtl_size,
-    selected_output, threads_per_threadgroup_total, threads_per_threadgroup_within_limit,
-    MetalContext, MetalOutputResources, NativeBuffers, NativePipeline, ShaderFacts, Texture,
+    make_render_targets, mtl_size, set_color_attachments, threads_per_threadgroup_total,
+    threads_per_threadgroup_within_limit, Execution, OutputAttachments, StageSlots, TablePipeline,
+    Texture,
 };
 use crate::case::{AuthoredCase, ImplicitImageblockCoverage};
 use crate::gpu::compile;
-use crate::literal::LiteralResources;
 use crate::metal::MetalRunError;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_foundation::NSString;
 use objc2_metal::{
-    MTLColorWriteMask, MTLCommandBuffer, MTLCommandEncoder, MTLCommandQueue, MTLDevice, MTLLibrary,
-    MTLLoadAction, MTLPipelineOption, MTLPrimitiveType, MTLRenderCommandEncoder,
-    MTLRenderPassDescriptor, MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLRenderStages,
-    MTLStoreAction, MTLTexture, MTLTileRenderPipelineDescriptor,
+    MTLColorWriteMask, MTLCommandEncoder, MTLDevice, MTLLibrary, MTLPipelineOption,
+    MTLPrimitiveType, MTLRenderCommandEncoder, MTLRenderPassDescriptor,
+    MTLRenderPipelineDescriptor, MTLRenderPipelineState, MTLRenderStages, MTLTexture,
+    MTLTileRenderPipelineDescriptor,
 };
 use std::collections::BTreeMap;
 
@@ -31,36 +23,15 @@ use std::collections::BTreeMap;
 /// color attachments. Metal exposes this ABI through a tile render pipeline, not a compute
 /// pipeline; using the latter would compile the function but leave its attachment storage
 /// unbound.
-pub(super) fn execute_tile(
-    context: &MetalContext,
-    case: &AuthoredCase,
-    source: crate::metal::OracleSource<'_>,
-    resources: &LiteralResources,
-    facts: ShaderFacts<'_>,
-    function_tables: &crate::library_module::ResolvedLinkedFunctions,
-    pipelines: &BTreeMap<String, NativePipeline>,
-) -> Result<Vec<u8>, MetalRunError> {
-    let ShaderFacts {
-        reflection,
-        interface,
-    } = facts;
-    let device = &context.device;
-    let NativeBuffers {
-        mut buffers,
-        device_buffer_array_elements,
-    } = make_buffers(device, resources, reflection, interface)?;
-    let indirect_commands = make_indirect_commands(device, case)?;
-    let (library, mut fuel) = load_producer_library(
-        device,
-        &source,
-        &indirect_commands,
-        interface,
-        &mut buffers,
-        &[],
-    )?;
-    let entry = NSString::from_str(&case.entry);
-    let function = make_function(&library, &entry, &resources.function_constants)?;
-    let linked = load_linked_functions(device, function_tables, &resources.function_constants)?;
+pub(super) fn execute_tile(execution: Execution<'_>) -> Result<Vec<u8>, MetalRunError> {
+    let Execution {
+        context,
+        case,
+        resources,
+        ..
+    } = execution;
+    let device = execution.device();
+    let loaded = execution.load(&[])?;
     let render_targets = make_render_targets(device, &context.queue, resources, false)?;
     let dispatch = case
         .dispatch
@@ -68,7 +39,7 @@ pub(super) fn execute_tile(
         .ok_or_else(|| "tile kernel case has no dispatch".to_string())?;
 
     let pipeline_descriptor = MTLTileRenderPipelineDescriptor::new();
-    unsafe { pipeline_descriptor.setTileFunction(&function) };
+    unsafe { pipeline_descriptor.setTileFunction(&loaded.function) };
     unsafe { pipeline_descriptor.setRasterSampleCount(1) };
     // `threadgroupSizeMatchesTileSize` lets Metal pick the threadgroup for the tile function
     // instead of taking the one the case authored. A tile function with an *explicit*
@@ -92,7 +63,7 @@ pub(super) fn execute_tile(
         dispatch.threads_per_threadgroup,
         "Metal tile",
     )?);
-    if let Some(linked) = &linked.descriptor {
+    if let Some(linked) = &loaded.linked.descriptor {
         pipeline_descriptor.setLinkedFunctions(Some(linked));
     }
     let pipeline_attachments = pipeline_descriptor.colorAttachments();
@@ -118,50 +89,10 @@ pub(super) fn execute_tile(
         "Metal tile",
     )?;
     let coverage_pipeline = make_tile_coverage_pipeline(device, &render_targets)?;
-    let metal_function_tables =
-        make_render_function_tables(&pipeline, MTLRenderStages::Tile, function_tables, &linked)?;
-
-    let argument_buffer_buffers = make_argument_buffer_buffers(device, case, resources)?;
-    let textures = make_textures(device, &context.queue, resources, interface)?;
-    let texture_arrays = make_texture_arrays(device, &context.queue, resources, interface)?;
-    let argument_buffer_textures =
-        make_argument_buffer_textures(device, &context.queue, resources, interface)?;
-    encode_argument_buffer_buffers(
-        &function,
-        case,
-        &buffers,
-        &argument_buffer_buffers,
-        interface,
-    )?;
-    encode_pipeline_templates(
-        &function,
-        &buffers,
-        &case.pipeline_states,
-        interface,
-        pipelines,
-    )?;
-    encode_indirect_commands(&function, &buffers, &indirect_commands.commands, interface)?;
-    encode_argument_buffer_textures(
-        &function,
-        case,
-        &buffers,
-        &argument_buffer_textures,
-        interface,
-    )?;
-    let _argument_buffer_samplers =
-        encode_argument_buffer_samplers(device, &function, case, &buffers, interface)?;
-    encode_argument_buffer_function_tables(&function, &buffers, &metal_function_tables, interface)?;
-    let samplers = make_samplers(device, case)?;
-    let acceleration_structures = make_acceleration_structures(device, &context.queue, case)?;
+    let mut made = loaded.make(TablePipeline::Render(&pipeline, MTLRenderStages::Tile))?;
 
     let pass = MTLRenderPassDescriptor::renderPassDescriptor();
-    let pass_attachments = pass.colorAttachments();
-    for (index, texture) in &render_targets {
-        let attachment = unsafe { pass_attachments.objectAtIndexedSubscript(*index as usize) };
-        attachment.setTexture(Some(&**texture));
-        attachment.setLoadAction(MTLLoadAction::Load);
-        attachment.setStoreAction(MTLStoreAction::Store);
-    }
+    set_color_attachments(&pass, &render_targets);
     let imageblock = case.imageblock.as_ref().ok_or_else(|| {
         "implicit imageblock tile kernel has no imageblock dimensions".to_string()
     })?;
@@ -182,59 +113,11 @@ pub(super) fn execute_tile(
         pass.setThreadgroupMemoryLength(*total);
     }
 
-    let command_buffer = context
-        .queue
-        .commandBuffer()
-        .ok_or_else(|| "MTLCommandQueue::commandBuffer returned nil".to_string())?;
-    let encoder = command_buffer
-        .renderCommandEncoderWithDescriptor(&pass)
-        .ok_or_else(|| "renderCommandEncoderWithDescriptor returned nil".to_string())?;
+    let (command_buffer, encoder) = execution.render_encoder(&pass)?;
     encoder.setRenderPipelineState(&coverage_pipeline);
     unsafe { encoder.drawPrimitives_vertexStart_vertexCount(MTLPrimitiveType::Triangle, 0, 3) };
     encoder.setRenderPipelineState(&pipeline);
-    for (binding, buffer) in &buffers {
-        unsafe { encoder.setTileBuffer_offset_atIndex(Some(&**buffer), 0, *binding as usize) };
-    }
-    for (binding, acceleration_structure) in &acceleration_structures {
-        unsafe {
-            encoder.setTileAccelerationStructure_atBufferIndex(
-                Some(&**acceleration_structure),
-                *binding as usize,
-            )
-        };
-    }
-    bind_tile_function_tables(&encoder, &metal_function_tables);
-    argument_buffer_resources_resident_on_render(
-        &encoder,
-        &argument_buffer_textures,
-        &argument_buffer_buffers,
-        &indirect_commands.commands,
-        MTLRenderStages::Tile,
-    );
-    for (binding, texture) in &textures {
-        unsafe { encoder.setTileTexture_atIndex(Some(&**texture), *binding as usize) };
-    }
-    for (binding, elements) in &texture_arrays {
-        for (element, texture) in elements.iter().enumerate() {
-            unsafe {
-                encoder.setTileTexture_atIndex(Some(&**texture), *binding as usize + element)
-            };
-        }
-    }
-    for (binding, sampler, clamps) in &samplers {
-        let index = *binding as usize;
-        match *clamps {
-            None => unsafe { encoder.setTileSamplerState_atIndex(Some(&**sampler), index) },
-            Some((min, max)) => unsafe {
-                encoder.setTileSamplerState_lodMinClamp_lodMaxClamp_atIndex(
-                    Some(&**sampler),
-                    min,
-                    max,
-                    index,
-                )
-            },
-        }
-    }
+    made.bind(StageSlots::Tile(&encoder), &BTreeMap::new())?;
     for ((binding, length), (offset, _)) in case
         .threadgroup_memory
         .iter()
@@ -251,26 +134,11 @@ pub(super) fn execute_tile(
     }
     encoder.dispatchThreadsPerTile(mtl_size(dispatch.threads_per_threadgroup));
     encoder.endEncoding();
-    arm_fuel(fuel.as_mut(), &buffers);
-    commit_and_wait(&command_buffer, "Metal tile dispatch")?;
-    check_fuel(fuel.as_ref())?;
-    indirect_commands
-        .validate_readback()
-        .map_err(|error| error.to_string())?;
-    Ok(selected_output(
-        case,
-        &buffers,
-        &argument_buffer_buffers,
-        &textures,
-        &texture_arrays,
-        &argument_buffer_textures,
-        MetalOutputResources {
-            device_buffer_array_elements: &device_buffer_array_elements,
-            colors: &render_targets,
-            depth_stencil: None,
-            fragment_imageblock: None,
-        },
-    )?)
+    made.run(&command_buffer, "Metal tile dispatch")?;
+    Ok(made.output(OutputAttachments {
+        colors: &render_targets,
+        ..OutputAttachments::default()
+    })?)
 }
 
 fn make_tile_coverage_pipeline(

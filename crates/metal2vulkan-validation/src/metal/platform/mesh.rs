@@ -148,124 +148,29 @@ pub(super) fn make_template_pipeline(
     make_mesh_pipeline(device, case, draw, &functions, true)
 }
 
-/// The setters of the case's own stage, object or mesh.
-#[derive(Clone, Copy)]
-struct StageSetters<'a> {
-    encoder: &'a ProtocolObject<dyn MTLRenderCommandEncoder>,
-    stage: Stage,
-}
-
-impl StageSetters<'_> {
-    fn buffer(self, buffer: &Buffer, index: u32) {
-        let index = index as usize;
-        match self.stage {
-            Stage::Object => unsafe {
-                self.encoder
-                    .setObjectBuffer_offset_atIndex(Some(&**buffer), 0, index)
-            },
-            _ => unsafe {
-                self.encoder
-                    .setMeshBuffer_offset_atIndex(Some(&**buffer), 0, index)
-            },
-        }
-    }
-
-    fn texture(self, texture: &Texture, index: u32) {
-        let index = index as usize;
-        match self.stage {
-            Stage::Object => unsafe {
-                self.encoder
-                    .setObjectTexture_atIndex(Some(&**texture), index)
-            },
-            _ => unsafe { self.encoder.setMeshTexture_atIndex(Some(&**texture), index) },
-        }
-    }
-
-    /// Binds `sampler` at `index`, with the LOD clamps `clamps` where they are `Some`.
-    fn sampler(
-        self,
-        sampler: &ProtocolObject<dyn objc2_metal::MTLSamplerState>,
-        clamps: Option<(f32, f32)>,
-        index: u32,
-    ) {
-        let index = index as usize;
-        let encoder = self.encoder;
-        match (self.stage, clamps) {
-            (Stage::Object, None) => unsafe {
-                encoder.setObjectSamplerState_atIndex(Some(sampler), index)
-            },
-            (Stage::Object, Some((min, max))) => unsafe {
-                encoder.setObjectSamplerState_lodMinClamp_lodMaxClamp_atIndex(
-                    Some(sampler),
-                    min,
-                    max,
-                    index,
-                )
-            },
-            (_, None) => unsafe { encoder.setMeshSamplerState_atIndex(Some(sampler), index) },
-            (_, Some((min, max))) => unsafe {
-                encoder.setMeshSamplerState_lodMinClamp_lodMaxClamp_atIndex(
-                    Some(sampler),
-                    min,
-                    max,
-                    index,
-                )
-            },
-        }
-    }
-
-    fn render_stages(self) -> MTLRenderStages {
-        match self.stage {
-            Stage::Object => MTLRenderStages::Object,
-            _ => MTLRenderStages::Mesh,
-        }
-    }
-}
-
 /// Execute an object or mesh case: its draw, then its selected output.
-pub(super) fn execute_mesh(
-    context: &MetalContext,
-    case: &AuthoredCase,
-    source: OracleSource<'_>,
-    resources: &LiteralResources,
-    facts: ShaderFacts<'_>,
-) -> Result<Vec<u8>, MetalRunError> {
-    let ShaderFacts {
-        reflection,
-        interface,
-    } = facts;
+pub(super) fn execute_mesh(execution: Execution<'_>) -> Result<Vec<u8>, MetalRunError> {
+    let Execution {
+        context,
+        case,
+        resources,
+        ..
+    } = execution;
     let draw = case
         .mesh_draw
         .as_ref()
         .ok_or_else(|| "an object or mesh case has no mesh draw".to_string())?;
     // The case schema refuses what no object or mesh stage binds (acceleration structures,
     // function tables, out-of-bounds targets, indirect command buffers and pipeline states).
-    let device = &context.device;
-    let NativeBuffers {
-        mut buffers,
-        device_buffer_array_elements,
-    } = make_buffers(device, resources, reflection, interface)?;
-    let indirect_commands = make_indirect_commands(device, case)?;
-    let (library, mut fuel) = load_producer_library(
-        device,
-        &source,
-        &indirect_commands,
-        interface,
-        &mut buffers,
-        &[],
-    )?;
-    let entry = make_function(
-        &library,
-        &NSString::from_str(&case.entry),
-        &resources.function_constants,
-    )?;
+    let device = execution.device();
+    let loaded = execution.load(&[])?;
     let functions = make_mesh_functions(
         device,
         case,
         draw,
-        (&library, &entry),
+        (&loaded.library, &loaded.function),
         &resources.function_constants,
-        source.companion,
+        execution.source.companion,
     )?;
     let mut render_targets = make_render_targets(device, &context.queue, resources, false)?;
     if !draw.rasterization {
@@ -287,61 +192,27 @@ pub(super) fn execute_mesh(
         pipeline.maxTotalThreadsPerMeshThreadgroup(),
         "Metal mesh",
     )?;
-    let argument_buffer_buffers = make_argument_buffer_buffers(device, case, resources)?;
-    let textures = make_textures(device, &context.queue, resources, interface)?;
-    let texture_arrays = make_texture_arrays(device, &context.queue, resources, interface)?;
-    let argument_buffer_textures =
-        make_argument_buffer_textures(device, &context.queue, resources, interface)?;
-    encode_argument_buffer_buffers(&entry, case, &buffers, &argument_buffer_buffers, interface)?;
-    encode_argument_buffer_textures(&entry, case, &buffers, &argument_buffer_textures, interface)?;
-    let _argument_buffer_samplers =
-        encode_argument_buffer_samplers(device, &entry, case, &buffers, interface)?;
-    let samplers = make_samplers(device, case)?;
+    let object = case.stage == Stage::Object;
+    let render_stage = if object {
+        MTLRenderStages::Object
+    } else {
+        MTLRenderStages::Mesh
+    };
+    let mut made = loaded.make(TablePipeline::Render(&pipeline, render_stage))?;
 
     let pass = MTLRenderPassDescriptor::renderPassDescriptor();
-    let pass_attachments = pass.colorAttachments();
-    for (index, texture) in &render_targets {
-        let attachment = unsafe { pass_attachments.objectAtIndexedSubscript(*index as usize) };
-        attachment.setTexture(Some(&**texture));
-        attachment.setLoadAction(MTLLoadAction::Load);
-        attachment.setStoreAction(MTLStoreAction::Store);
-    }
-    let command_buffer = context
-        .queue
-        .commandBuffer()
-        .ok_or_else(|| "MTLCommandQueue::commandBuffer returned nil".to_string())?;
-    let encoder = command_buffer
-        .renderCommandEncoderWithDescriptor(&pass)
-        .ok_or_else(|| "renderCommandEncoderWithDescriptor returned nil".to_string())?;
+    set_color_attachments(&pass, &render_targets);
+    let (command_buffer, encoder) = execution.render_encoder(&pass)?;
     encoder.setRenderPipelineState(&pipeline);
-    let stage = StageSetters {
-        encoder: &encoder,
-        stage: case.stage,
+    let slots = if object {
+        StageSlots::Object(&encoder)
+    } else {
+        StageSlots::Mesh(&encoder)
     };
-    argument_buffer_resources_resident_on_render(
-        &encoder,
-        &argument_buffer_textures,
-        &argument_buffer_buffers,
-        &indirect_commands.commands,
-        stage.render_stages(),
-    );
-    for (binding, buffer) in &buffers {
-        stage.buffer(buffer, *binding);
-    }
-    for (binding, texture) in &textures {
-        stage.texture(texture, *binding);
-    }
-    for (binding, elements) in &texture_arrays {
-        for (element, texture) in elements.iter().enumerate() {
-            stage.texture(texture, *binding + element as u32);
-        }
-    }
-    for (binding, sampler, clamps) in &samplers {
-        stage.sampler(sampler, *clamps, *binding);
-    }
+    made.bind(slots, &BTreeMap::new())?;
     // Only an object function's threadgroup memory has a setter; the case schema refuses a mesh
     // case's.
-    if case.stage == Stage::Object {
+    if object {
         for resource in &case.threadgroup_memory {
             unsafe {
                 encoder.setObjectThreadgroupMemoryLength_atIndex(
@@ -370,21 +241,9 @@ pub(super) fn execute_mesh(
             ),
     }
     encoder.endEncoding();
-    arm_fuel(fuel.as_mut(), &buffers);
-    commit_and_wait(&command_buffer, "Metal mesh draw")?;
-    check_fuel(fuel.as_ref())?;
-    Ok(selected_output(
-        case,
-        &buffers,
-        &argument_buffer_buffers,
-        &textures,
-        &texture_arrays,
-        &argument_buffer_textures,
-        MetalOutputResources {
-            device_buffer_array_elements: &device_buffer_array_elements,
-            colors: &render_targets,
-            depth_stencil: None,
-            fragment_imageblock: None,
-        },
-    )?)
+    made.run(&command_buffer, "Metal mesh draw")?;
+    Ok(made.output(OutputAttachments {
+        colors: &render_targets,
+        ..OutputAttachments::default()
+    })?)
 }

@@ -1,11 +1,15 @@
-//! Native visible/intersection function-table construction and encoder binding.
+//! Native visible and intersection function tables.
 
 use super::libraries::{linked_function, MetalLinkedFunctions};
+use crate::library_module::{
+    ResolvedFunctionEntry, ResolvedIntersectionFunctionEntry,
+    ResolvedIntersectionFunctionTableLocation, ResolvedLinkedFunctions,
+};
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_metal::{
-    MTLComputePipelineState, MTLIntersectionFunctionSignature, MTLIntersectionFunctionTable,
-    MTLIntersectionFunctionTableDescriptor, MTLRenderCommandEncoder, MTLRenderPipelineState,
+    MTLComputePipelineState, MTLFunctionHandle, MTLIntersectionFunctionSignature,
+    MTLIntersectionFunctionTable, MTLIntersectionFunctionTableDescriptor, MTLRenderPipelineState,
     MTLRenderStages, MTLVisibleFunctionTable, MTLVisibleFunctionTableDescriptor,
 };
 
@@ -16,7 +20,7 @@ type IntersectionFunctionTable = Retained<ProtocolObject<dyn MTLIntersectionFunc
 pub(super) struct MetalFunctionTables {
     pub(super) visible: Vec<(u32, VisibleFunctionTable)>,
     pub(super) intersection: Vec<(
-        crate::library_module::ResolvedIntersectionFunctionTableLocation,
+        ResolvedIntersectionFunctionTableLocation,
         IntersectionFunctionTable,
     )>,
 }
@@ -48,9 +52,63 @@ fn metal_intersection_signature(
         })
 }
 
-pub(super) fn make_compute_function_tables(
-    pipeline: &ProtocolObject<dyn MTLComputePipelineState>,
-    tables: &crate::library_module::ResolvedLinkedFunctions,
+/// The pipeline that makes a case's function tables, a render pipeline for one of its stages.
+#[derive(Clone, Copy)]
+pub(super) enum TablePipeline<'a> {
+    Compute(&'a ProtocolObject<dyn MTLComputePipelineState>),
+    Render(
+        &'a ProtocolObject<dyn MTLRenderPipelineState>,
+        MTLRenderStages,
+    ),
+}
+
+impl TablePipeline<'_> {
+    fn visible_table(
+        self,
+        descriptor: &MTLVisibleFunctionTableDescriptor,
+    ) -> Option<VisibleFunctionTable> {
+        match self {
+            Self::Compute(pipeline) => pipeline.newVisibleFunctionTableWithDescriptor(descriptor),
+            Self::Render(pipeline, stage) => {
+                pipeline.newVisibleFunctionTableWithDescriptor_stage(descriptor, stage)
+            }
+        }
+    }
+
+    fn intersection_table(
+        self,
+        descriptor: &MTLIntersectionFunctionTableDescriptor,
+    ) -> Option<IntersectionFunctionTable> {
+        match self {
+            Self::Compute(pipeline) => {
+                pipeline.newIntersectionFunctionTableWithDescriptor(descriptor)
+            }
+            Self::Render(pipeline, stage) => {
+                pipeline.newIntersectionFunctionTableWithDescriptor_stage(descriptor, stage)
+            }
+        }
+    }
+
+    /// The handle of the linked function `entry` names.
+    fn handle(
+        self,
+        linked: &MetalLinkedFunctions,
+        entry: &ResolvedFunctionEntry,
+    ) -> Result<Retained<ProtocolObject<dyn MTLFunctionHandle>>, String> {
+        let function = linked_function(linked, entry)?;
+        match self {
+            Self::Compute(pipeline) => pipeline.functionHandleWithFunction(function),
+            Self::Render(pipeline, stage) => unsafe {
+                pipeline.functionHandleWithFunction_stage(function, stage)
+            },
+        }
+        .ok_or_else(|| format!("create handle for linked function {:?}", entry.function))
+    }
+}
+
+pub(super) fn make_function_tables(
+    pipeline: TablePipeline<'_>,
+    tables: &ResolvedLinkedFunctions,
     linked: &MetalLinkedFunctions,
 ) -> Result<MetalFunctionTables, String> {
     let mut result = MetalFunctionTables::default();
@@ -58,51 +116,29 @@ pub(super) fn make_compute_function_tables(
         let descriptor = MTLVisibleFunctionTableDescriptor::visibleFunctionTableDescriptor();
         unsafe { descriptor.setFunctionCount(function_table_count(table.binding, table.size)?) };
         let metal_table = pipeline
-            .newVisibleFunctionTableWithDescriptor(&descriptor)
-            .ok_or_else(|| {
-                format!(
-                    "create compute visible function table at binding {}",
-                    table.binding
-                )
-            })?;
+            .visible_table(&descriptor)
+            .ok_or_else(|| format!("create visible function table at binding {}", table.binding))?;
         for entry in &table.entries {
-            let function = linked_function(linked, entry)?;
-            let handle = pipeline
-                .functionHandleWithFunction(function)
-                .ok_or_else(|| format!("create handle for linked function {:?}", entry.function))?;
+            let handle = pipeline.handle(linked, entry)?;
             unsafe { metal_table.setFunction_atIndex(Some(&handle), entry.index as usize) };
         }
         result.visible.push((table.binding, metal_table));
     }
     for table in &tables.intersection {
-        let table_binding = table.location.buffer_binding();
+        let binding = table.location.buffer_binding();
         let descriptor =
             MTLIntersectionFunctionTableDescriptor::intersectionFunctionTableDescriptor();
-        descriptor.setFunctionCount(function_table_count(table_binding, table.size)?);
+        descriptor.setFunctionCount(function_table_count(binding, table.size)?);
         let metal_table = pipeline
-            .newIntersectionFunctionTableWithDescriptor(&descriptor)
-            .ok_or_else(|| {
-                format!(
-                    "create compute intersection function table at binding {}",
-                    table_binding
-                )
-            })?;
+            .intersection_table(&descriptor)
+            .ok_or_else(|| format!("create intersection function table at binding {binding}"))?;
         for entry in &table.entries {
             match entry {
-                crate::library_module::ResolvedIntersectionFunctionEntry::Linked(entry) => {
-                    let function = linked_function(linked, entry)?;
-                    let handle =
-                        pipeline
-                            .functionHandleWithFunction(function)
-                            .ok_or_else(|| {
-                                format!("create handle for linked function {:?}", entry.function)
-                            })?;
+                ResolvedIntersectionFunctionEntry::Linked(entry) => {
+                    let handle = pipeline.handle(linked, entry)?;
                     metal_table.setFunction_atIndex(Some(&handle), entry.index as usize);
                 }
-                crate::library_module::ResolvedIntersectionFunctionEntry::OpaqueTriangle {
-                    index,
-                    signature,
-                } => unsafe {
+                ResolvedIntersectionFunctionEntry::OpaqueTriangle { index, signature } => unsafe {
                     metal_table.setOpaqueTriangleIntersectionFunctionWithSignature_atIndex(
                         metal_intersection_signature(signature),
                         *index as usize,
@@ -113,142 +149,4 @@ pub(super) fn make_compute_function_tables(
         result.intersection.push((table.location, metal_table));
     }
     Ok(result)
-}
-
-pub(super) fn make_render_function_tables(
-    pipeline: &ProtocolObject<dyn MTLRenderPipelineState>,
-    stage: MTLRenderStages,
-    tables: &crate::library_module::ResolvedLinkedFunctions,
-    linked: &MetalLinkedFunctions,
-) -> Result<MetalFunctionTables, String> {
-    let mut result = MetalFunctionTables::default();
-    for table in &tables.visible {
-        let descriptor = MTLVisibleFunctionTableDescriptor::visibleFunctionTableDescriptor();
-        unsafe { descriptor.setFunctionCount(function_table_count(table.binding, table.size)?) };
-        let metal_table = pipeline
-            .newVisibleFunctionTableWithDescriptor_stage(&descriptor, stage)
-            .ok_or_else(|| {
-                format!(
-                    "create render visible function table at binding {}",
-                    table.binding
-                )
-            })?;
-        for entry in &table.entries {
-            let function = linked_function(linked, entry)?;
-            let handle = unsafe { pipeline.functionHandleWithFunction_stage(function, stage) }
-                .ok_or_else(|| format!("create handle for linked function {:?}", entry.function))?;
-            unsafe { metal_table.setFunction_atIndex(Some(&handle), entry.index as usize) };
-        }
-        result.visible.push((table.binding, metal_table));
-    }
-    for table in &tables.intersection {
-        let table_binding = table.location.buffer_binding();
-        let descriptor =
-            MTLIntersectionFunctionTableDescriptor::intersectionFunctionTableDescriptor();
-        descriptor.setFunctionCount(function_table_count(table_binding, table.size)?);
-        let metal_table = pipeline
-            .newIntersectionFunctionTableWithDescriptor_stage(&descriptor, stage)
-            .ok_or_else(|| {
-                format!(
-                    "create render intersection function table at binding {}",
-                    table_binding
-                )
-            })?;
-        for entry in &table.entries {
-            match entry {
-                crate::library_module::ResolvedIntersectionFunctionEntry::Linked(entry) => {
-                    let function = linked_function(linked, entry)?;
-                    let handle =
-                        unsafe { pipeline.functionHandleWithFunction_stage(function, stage) }
-                            .ok_or_else(|| {
-                                format!("create handle for linked function {:?}", entry.function)
-                            })?;
-                    metal_table.setFunction_atIndex(Some(&handle), entry.index as usize);
-                }
-                crate::library_module::ResolvedIntersectionFunctionEntry::OpaqueTriangle {
-                    index,
-                    signature,
-                } => unsafe {
-                    metal_table.setOpaqueTriangleIntersectionFunctionWithSignature_atIndex(
-                        metal_intersection_signature(signature),
-                        *index as usize,
-                    )
-                },
-            }
-        }
-        result.intersection.push((table.location, metal_table));
-    }
-    Ok(result)
-}
-
-pub(super) fn bind_fragment_function_tables(
-    encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
-    tables: &MetalFunctionTables,
-) {
-    for (binding, table) in &tables.visible {
-        unsafe {
-            encoder.setFragmentVisibleFunctionTable_atBufferIndex(Some(&**table), *binding as usize)
-        };
-    }
-    for (location, table) in &tables.intersection {
-        if let crate::library_module::ResolvedIntersectionFunctionTableLocation::Direct {
-            binding,
-        } = location
-        {
-            unsafe {
-                encoder.setFragmentIntersectionFunctionTable_atBufferIndex(
-                    Some(&**table),
-                    *binding as usize,
-                )
-            };
-        }
-    }
-}
-
-pub(super) fn bind_tile_function_tables(
-    encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
-    tables: &MetalFunctionTables,
-) {
-    for (binding, table) in &tables.visible {
-        unsafe {
-            encoder.setTileVisibleFunctionTable_atBufferIndex(Some(&**table), *binding as usize)
-        };
-    }
-    for (location, table) in &tables.intersection {
-        if let crate::library_module::ResolvedIntersectionFunctionTableLocation::Direct {
-            binding,
-        } = location
-        {
-            unsafe {
-                encoder.setTileIntersectionFunctionTable_atBufferIndex(
-                    Some(&**table),
-                    *binding as usize,
-                )
-            };
-        }
-    }
-}
-
-pub(super) fn bind_vertex_function_tables(
-    encoder: &ProtocolObject<dyn MTLRenderCommandEncoder>,
-    tables: &MetalFunctionTables,
-) {
-    for (binding, table) in &tables.visible {
-        unsafe {
-            encoder.setVertexVisibleFunctionTable_atBufferIndex(Some(&**table), *binding as usize)
-        };
-    }
-    for (location, table) in &tables.intersection {
-        if let crate::library_module::ResolvedIntersectionFunctionTableLocation::Direct {
-            binding,
-        } = location
-        {
-            unsafe {
-                encoder.setVertexIntersectionFunctionTable_atBufferIndex(
-                    Some(&**table),
-                    *binding as usize,
-                )
-            };
-        }
-    }
 }
