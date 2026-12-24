@@ -1,11 +1,11 @@
 //! What the CPU sets of an indirect command buffer's commands beside their records
 //! (`crate::command_states`), on each device: their own pipeline state and their primitive type.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use metal2vulkan::metal::{IndexType, PrimitiveType};
 
-use crate::command_states::{CommandStates, Primitives, Uncommitted};
+use crate::command_states::{CommandStates, Primitives, StripIndices, Uncommitted};
 
 /// A command a command buffer not yet committed executes keeps its type, however many other command
 /// buffers executed the buffer's commands since, whose reads the buffer's list does not keep.
@@ -22,8 +22,8 @@ fn a_command_is_held_by_the_command_buffers_not_yet_committed_alone() {
     }
     let listed = states.listed();
     assert!(listed <= 16, "{listed} reads listed for one command buffer");
-    let points = Primitives::new(PrimitiveType::Point, None);
-    let set = |command| states.set_primitives((command, 4), points);
+    let points = || Primitives::new(PrimitiveType::Point);
+    let set = |command| states.set_primitives((command, 4), points());
     assert!(set(1).is_err(), "a command the live command buffer reads");
     assert!(matches!(set(3), Ok(true)), "a command it does not read");
     drop(live);
@@ -43,7 +43,7 @@ fn an_unchanged_range_is_gathered_once() {
         assert_eq!(runs(0..8), 2);
     }
     assert_eq!(states.looked(), 8, "three executions of one range");
-    let points = Primitives::new(PrimitiveType::Point, None);
+    let points = || Primitives::new(PrimitiveType::Point);
     let copy = || {
         let by = Arc::new(Uncommitted);
         CommandStates::copy(&by, &other, 0..1, (&states, 8), 4)
@@ -53,7 +53,7 @@ fn an_unchanged_range_is_gathered_once() {
             assert!(states.set_barrier((4, 8), true).is_ok());
         }),
         ("a type", 5, &|| {
-            assert!(states.set_primitives((5, 8), points).is_ok());
+            assert!(states.set_primitives((5, 8), points()).is_ok());
         }),
         ("a stride", 6, &|| {
             assert!(states.set_stride((7, 8), 0, 16).is_ok());
@@ -75,36 +75,70 @@ fn an_unchanged_range_is_gathered_once() {
     assert_eq!(states.looked(), before + 8, "another range, and a copy's");
 }
 
-/// Strips whose indices have two types, which restart at two indices, are two runs, and a strip with
-/// no indices is one of either; what is no strip restarts at none. A command keeps its indices' type
-/// while a command buffer not yet committed executes it.
+/// Strips whose indices one binding does not read, of two types or in two 4 GiB parts of a block, are
+/// two runs, and a strip with no indices is one of either; what is no strip binds none. A command
+/// keeps what its strip binds while a command buffer not yet committed executes it.
 #[test]
-fn an_execution_run_s_strips_have_one_index_type() {
-    let states = CommandStates::new(6, 1, true);
-    let (half, word) = (Some(IndexType::UInt16), Some(IndexType::UInt32));
+fn an_execution_run_s_strips_read_one_index_buffer() {
+    let states = CommandStates::new(7, 1, true);
+    let of = |primitive_type, indices: Option<(IndexType, u64)>| Primitives {
+        primitive_type,
+        indices: indices.map(|(ty, place)| StripIndices::of(ty, Weak::new(), place).0),
+    };
+    const FAR: u64 = 1 << 32;
+    let (half, word) = (IndexType::UInt16, IndexType::UInt32);
     let strip = PrimitiveType::TriangleStrip;
     for (command, primitive_type, indices) in [
         (0, strip, None),
-        (1, strip, half),
-        (2, strip, None),
-        (3, strip, word),
-        (4, PrimitiveType::Line, half),
-        (5, PrimitiveType::Line, word),
+        (1, strip, Some((half, 6))),
+        (2, strip, Some((half, 512))),
+        (3, strip, None),
+        (4, strip, Some((word, 512))),
+        (5, strip, Some((word, FAR + 4))),
+        (6, PrimitiveType::Line, None),
     ] {
-        let primitives = Primitives::new(primitive_type, indices);
-        assert!(states.set_primitives((command, 6), primitives).is_ok());
+        let primitives = of(primitive_type, indices);
+        assert!(states.set_primitives((command, 7), primitives).is_ok());
     }
     let live = Arc::new(Uncommitted);
-    let runs: Vec<_> = (states.runs(&live, 0..6).iter())
-        .map(|run| (run.commands.clone(), run.primitives.restarts))
+    let runs: Vec<_> = (states.runs(&live, 0..7).iter())
+        .map(|run| {
+            let indices = run.primitives.indices.as_ref();
+            (run.commands.clone(), indices.map(StripIndices::binding))
+        })
         .collect();
-    assert_eq!(runs, [(0..3, half), (3..4, word), (4..6, None)]);
-    let set = |indices| states.set_primitives((1, 6), Primitives::new(strip, indices));
-    assert!(matches!(set(half), Ok(false)), "the type it has");
-    assert!(set(word).is_err(), "another, of a command executed");
+    let wanted = [
+        (0..4, Some((half, 0))),
+        (4..5, Some((word, 0))),
+        (5..6, Some((word, FAR))),
+        (6..7, None),
+    ];
+    assert_eq!(runs, wanted);
+    let set = |ty, place| states.set_primitives((1, 7), of(strip, Some((ty, place))));
+    assert!(matches!(set(half, 8), Ok(false)), "the binding it has");
+    assert!(set(word, 8).is_err(), "another, of a command executed");
     drop(live);
-    assert!(set(word).is_ok(), "after its commit");
-    assert_eq!(states.runs(&Arc::new(Uncommitted), 1..4).len(), 1);
+    assert!(set(word, 8).is_ok(), "after its commit");
+    assert_eq!(states.runs(&Arc::new(Uncommitted), 1..4).len(), 2);
+}
+
+/// A strip's first index in what its execution binds counts from the binding's offset, a multiple of
+/// 4 GiB, wherever in a block its indices lie, and never passes 2^31.
+#[test]
+fn a_strip_s_first_index_never_overflows() {
+    const GIB: u64 = 1 << 30;
+    for (ty, place, at, first) in [
+        (IndexType::UInt16, 0, 0, 0),
+        (IndexType::UInt16, 6, 0, 3),
+        (IndexType::UInt32, 12, 0, 3),
+        (IndexType::UInt16, 4 * GIB - 2, 0, (1 << 31) - 1),
+        (IndexType::UInt32, 4 * GIB - 4, 0, (1 << 30) - 1),
+        (IndexType::UInt16, 4 * GIB, 4 * GIB, 0),
+        (IndexType::UInt32, 23 * GIB + 8, 20 * GIB, 3 * (1 << 28) + 2),
+    ] {
+        let (indices, index) = StripIndices::of(ty, Weak::new(), place);
+        assert_eq!((indices.binding(), index), ((ty, at), first), "{place}");
+    }
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
@@ -123,11 +157,11 @@ mod on_device {
         generates, kernel, marks, ok, quad, want, words, Scene, N,
     };
     use crate::{
-        Buffer, ColorAttachmentDescriptor, CullMode, Device, DispatchType, Error, Gap, IndexBuffer,
-        IndexType, IndirectCommandBuffer, IndirectCommandBufferDescriptor, IndirectCommandType,
-        IndirectCommandsKind, Library, PixelFormat, PrimitiveType, RecordedDraw, Refusal,
-        RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineState, Resource,
-        ResourceUsage, TextureUsage,
+        BlitCommandEncoder, Buffer, ColorAttachmentDescriptor, CullMode, Device, DispatchType,
+        Error, Gap, IndexBuffer, IndexType, IndirectCommandBuffer, IndirectCommandBufferDescriptor,
+        IndirectCommandType, IndirectCommandsKind, Library, PixelFormat, PrimitiveType,
+        RecordedDraw, Refusal, RenderCommandEncoder, RenderPipelineDescriptor, RenderPipelineState,
+        Resource, ResourceUsage, TextureUsage,
     };
 
     /// Commands of indexed draws that set their own pipeline state.
@@ -993,6 +1027,139 @@ mod on_device {
             assert_eq!(ran, 2, "{name}: a run an index type");
             assert_eq!(drew_over(), before, "{name}: none over the records");
             println!("{name}: commands' strips restart at their own indices");
+        });
+    }
+
+    /// A strip's index buffer goes where its command goes: indices past the first of a buffer, of
+    /// two buffers of one block in one run and of two blocks in two, draw as the draws direct,
+    /// where a blit copied the commands into another buffer too, and over a range a buffer holds. A
+    /// command encoded again as a list draws the list, one reset by the CPU or by a blit nothing,
+    /// and one whose index buffer's block went nothing, and faults nothing: the command keeps no
+    /// block.
+    #[test]
+    fn every_device_draws_a_command_s_strip_from_its_index_buffer() {
+        let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
+        each_form(|name, _, device| {
+            let made = || commands(name, &device, &descriptor(3, 1), N);
+            let (Some(commands), Some(copy)) = (made(), made()) else {
+                return;
+            };
+            if !generates(name, &device) {
+                return;
+            }
+            let state = flagged(
+                name,
+                &device,
+                &indexed,
+                ("icb_indexed_vertex", "icb_indexed_fragment"),
+            );
+            let mut near = Buffers::new(&device);
+            let mut far = Buffers::new(&device);
+            let s = Scene::new(&device, &mut near, &commands);
+            // A restarted strip after `PAD` indices of another corner.
+            const PAD: usize = 3;
+            const STRIP: [u32; 7] = [0, 1, 2, u32::MAX, 2, 1, 3];
+            fn bound(buffer: &Buffer, index_type: IndexType) -> IndexBuffer<'_> {
+                let size = match index_type {
+                    IndexType::UInt16 => 2,
+                    IndexType::UInt32 => 4,
+                };
+                IndexBuffer {
+                    buffer,
+                    offset: size * PAD as u64,
+                    index_type,
+                }
+            }
+            let padded = [&[1; PAD][..], &STRIP].concat();
+            let halves: Vec<u8> = (padded.iter())
+                .flat_map(|&index| (index as u16).to_le_bytes())
+                .collect();
+            let of = [
+                (near.of(&device, &halves), IndexType::UInt16),
+                (near.of(&device, &halves), IndexType::UInt16),
+                (far.of(&device, &halves), IndexType::UInt16),
+                (near.of(&device, &words(&padded)), IndexType::UInt32),
+            ];
+            let strip = PrimitiveType::TriangleStrip;
+            let count = STRIP.len() as u32;
+            let encode = |i: u32, (buffer, index_type): (&Buffer, IndexType)| {
+                encode_on_cpu(name, &commands, &s, i, true);
+                let command = ok(name, commands.indirect_render_command(i));
+                let bound = bound(buffer, index_type);
+                let base = 4 * i as i32;
+                ok(
+                    name,
+                    command.draw_indexed_primitives(strip, count, bound, 1, base, i),
+                );
+            };
+            (0..N).for_each(|i| encode(i, (&of[i as usize].0, of[i as usize].1)));
+            let executed = |of: &IndirectCommandBuffer, range: Range<u32>| {
+                drawn(name, &device, &state, |e| {
+                    ok(name, e.execute_commands_in_buffer(of, range))
+                })
+            };
+            let directly = |range: Range<u32>| {
+                drawn(name, &device, &state, |e| {
+                    for i in range {
+                        let own = 4 * u64::from(i);
+                        ok(name, e.set_vertex_buffer(Some(&s.marks), own, 0));
+                        ok(name, e.set_vertex_buffer(Some(&s.frame), 0, 1));
+                        ok(name, e.set_vertex_buffer(Some(&s.xy), 0, 2));
+                        ok(name, e.set_fragment_buffer(Some(&s.tints), own, 0));
+                        let (buffer, index_type) = &of[i as usize];
+                        let bound = bound(buffer, *index_type);
+                        let base = 4 * i as i32;
+                        ok(
+                            name,
+                            e.draw_indexed_primitives(strip, count, bound, 1, base, i),
+                        );
+                    }
+                })
+            };
+            let runs = || device.counters().metrics().indirect_state_runs;
+            let every: Vec<u32> = (0..N).collect();
+            let before = runs();
+            let drew = executed(&commands, 0..N);
+            assert_eq!(
+                runs() - before,
+                3,
+                "{name}: a run a block and an index type"
+            );
+            assert_eq!(drew, directly(0..N), "{name}: the strips");
+            assert_eq!(marks(name, &drew), want(&every), "{name}: the strips");
+            let blit = |body: &dyn Fn(&mut BlitCommandEncoder)| {
+                let queue = device.new_command_queue(4).expect("a queue");
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut blit = ok(name, command_buffer.blit_command_encoder());
+                body(&mut blit);
+                blit.end_encoding();
+                ran(name, &command_buffer);
+            };
+            blit(&|blit| {
+                let copied = blit.copy_indirect_command_buffer(&commands, 0..N, &copy, 0);
+                ok(name, copied);
+                ok(name, blit.optimize_indirect_command_buffer(&copy, 0..N));
+            });
+            assert_eq!(executed(&copy, 0..N), directly(0..N), "{name}: copied");
+            let held = near.of(&device, &words(&[1, 2]));
+            let ranged = drawn(name, &device, &state, |e| {
+                let range = e.execute_commands_in_buffer_with_range(&copy, &held, 0);
+                ok(name, range);
+            });
+            assert_eq!(ranged, directly(1..3), "{name}: the range a buffer holds");
+            // Another encoding, and the resets.
+            encode_on_cpu(name, &commands, &s, 0, true);
+            ok(name, commands.reset(1..2));
+            blit(&|blit| ok(name, blit.reset_commands_in_buffer(&commands, 2..3)));
+            let drew = marks(name, &executed(&commands, 0..N));
+            assert_eq!(drew, want(&[0, 3]), "{name}: a list, two resets, a strip");
+            // An index buffer whose block goes before the execution is encoded.
+            let mut gone = Buffers::new(&device);
+            encode(1, (&gone.of(&device, &halves), IndexType::UInt16));
+            drop(gone);
+            let drew = marks(name, &executed(&commands, 0..N));
+            assert_eq!(drew, want(&[0, 3]), "{name}: an index buffer gone");
+            println!("{name}: commands' strips read their own index buffers");
         });
     }
 

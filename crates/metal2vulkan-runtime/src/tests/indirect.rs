@@ -260,6 +260,12 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
         ..found.clone()
     };
     assert_eq!(plain.count(), 7);
+    // And so do strips', whose index buffer the execution binds.
+    let strips = Tokens {
+        draw: CommandDraw::Strips,
+        ..found.clone()
+    };
+    assert_eq!(strips.count(), 7);
 
     // Commands that inherit the encoder's buffers take none of a slot's, wherever its word lies,
     // and draw with the stride a bind set.
@@ -374,6 +380,7 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
+    use crate::command_states::Primitives;
     use crate::device::lock;
     use crate::indirect::{
         CommandDraw, Commands, Tokens, IDLE_BYTES, LAYOUTS, PART_BYTES, SHAPES, TEMPLATES,
@@ -2941,7 +2948,10 @@ pub(crate) mod on_device {
         };
         let mut part = 0;
         drawn(name, device, &state, |e| {
-            part = ok(name, e.execution_part(&sized, PrimitiveType::Triangle));
+            part = ok(
+                name,
+                e.execution_part(&sized, &Primitives::new(PrimitiveType::Triangle)),
+            );
         });
         drop(sized);
         let many = (3 * part + 8).min(most.min(1 << 16));

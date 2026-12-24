@@ -9718,11 +9718,15 @@ of its command buffer reads: a render pass's end orders its writes before every 
   commands inherit the encoder's state too; a buffer of triangles without strides or barriers keeps
   nothing. An indexed strip restarts at the all-ones index of its own index type. In Vulkan a
   command's index token binds its buffer with the type the token holds, which names the restart index;
-  RADV (Mesa 26.3.2) takes the restart index from the last index buffer bound outside the commands
-  instead. So neighbouring strips of 16-bit and of 32-bit indices are runs of their own too, and
-  before each execution of indexed strips the indirect command buffer's own records are bound as an
-  index buffer of the run's type, on every device. No index is read there: each command's token names
-  its own buffer.
+  RADV (Mesa 26.3.2) restarts no strip of a command layout with that token before GFX11, and from
+  GFX11 on at the index of the last index buffer bound outside the commands. So an execution of
+  indexed strips takes a command layout without that token, on every device, and reads the index
+  buffer the runtime binds before it: the block that holds the commands' own indices, each command's
+  draw starting at its first index there. Neighbouring strips of 16-bit and of 32-bit indices, or of
+  indices in two blocks (or in two 4 GiB parts of one), are runs of their own. The command does not keep its index buffer, as Metal's does
+  not: a strip whose indices' block is gone when the execution is encoded draws nothing, where Metal
+  defines nothing. Giving an executed command's strip indices in another block before that command
+  buffer commits is refused as another primitive type is (`IndirectCommandsKind::StateAfterExecution`).
 - `BlitCommandEncoder::copy_indirect_commands_to_buffer` copies the records of a range of commands
   into a buffer of the program's, and the `CommandRecords` it answers reads them there once the
   command buffer completed: each command's draw, the device addresses of its buffers, its strides,
@@ -9750,9 +9754,10 @@ of its command buffer reads: a render pass's end orders its writes before every 
   through the plain draws' layout and then the indexed draws', two executions a command, in
   command order (known gaps, below). Each execution takes a push constant token for each slot word the state's
   functions read of a buffer the commands bind themselves, and, for patch draws, for the factors' and the patch indices' addresses (and an
-  indexed patch draw's control-point indices'), which the state's control stage reads, then, for indexed draws, the index buffer token, then a
+  indexed patch draw's control-point indices'), which the state's control stage reads, then,
+  for indexed draws of anything but strips, whose index buffer is bound, the index buffer token, then a
   sequence index token and the draw token of the executed kind (a layout of draws that are not
-  indexed triangle draws holds no index buffer token, `VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11095`). An
+  indexed holds no index buffer token, `VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11095`). An
   execution of patch draws of either kind draws a patch list, each patch one vertex as a direct `draw_patches`
   draws it, with a state whose vertex function is post-tessellation (a state that is not, with a
   buffer of patch draws alone, is `Refusal::PatchDraw`, as is a post-tessellation state with a
@@ -9986,15 +9991,15 @@ and the count kernel are the same in both forms.
     against 745.1 on the XTX (5 and 3 of 9 pairs at one clock state), each with timestamps around
     each piece, so it is not the runtime's form.
 - Commands that set their own pipeline state, or that the CPU gave several primitive types, strides
-  or, of indexed strips, index types, cost one execution a run of neighbouring commands alike in
-  them, where Metal runs one for the range. A range whose every command sets another state than the
+  or, of indexed strips, index types or index buffers in several blocks, cost one execution a run
+  of neighbouring commands alike in them, where Metal runs one for the range. A range whose every command sets another state than the
   one before it is an execution a command, each with the per-call cost above: about 28 us of GPU
   time a call on the RTX 3090 and about 4.0 us on the RX 7900 XTX (the probe's, of executions of the
   light frame under one state). Vulkan draws commands of several states in one execution through an
   indirect execution set of graphics pipelines, which of the drivers here NVIDIA's alone offers
   (`supportedIndirectCommandsShaderStagesPipelineBinding`), so the runtime has this one form.
-- The states, primitive types, index types of strips, strides and barriers an execution draws with
-  are the ones its commands have as it is encoded, where Metal draws with the ones they have as the
+- The states, primitive types, index types and index blocks of strips, strides and barriers an
+  execution draws with are the ones its commands have as it is encoded, where Metal draws with the ones they have as the
   GPU reaches them. So a command that a command buffer not yet committed executes, copies or copies
   over takes no other until that command buffer is committed or dropped
   (`IndirectCommandsKind::StateAfterExecution`): the state it has, set again, is taken. Two command

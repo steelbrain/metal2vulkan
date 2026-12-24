@@ -70,7 +70,7 @@ use crate::alias;
 use crate::away::{self, Away};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::command::{Building, CommandBuffer, LastDraw};
-use crate::command_states::Run;
+use crate::command_states::{Primitives, Run, StripIndices};
 use crate::counters::{home_moves, Gauge, Metric};
 use crate::declared::{self, declared_through, Declared, DeclaredResources};
 use crate::depth_stencil::{BitDraws, DepthStencilState, Face, Tests, EVERY_FRAGMENT};
@@ -88,8 +88,8 @@ use crate::fence::Fence;
 use crate::function_table::VisibleFunctionTable;
 use crate::hazard::Access;
 use crate::indirect::{
-    direct_record, CommandDraw, Execution, IndirectCommandBuffer, PartCounts, DIRECT_RECORD,
-    UNCHECKED_BOUNDS,
+    direct_record, of_strips, CommandDraw, Execution, IndirectCommandBuffer, PartCounts,
+    DIRECT_RECORD, UNCHECKED_BOUNDS,
 };
 use crate::joined::{OpenPass, PassState, Ranges, Uses};
 use crate::kept::{Handle, Lent, Loan, Uncounted};
@@ -818,8 +818,8 @@ enum Call<'a> {
     /// (`crate::indirect`), one run's (`crate::command_states`), whose vertex buffers have
     /// `strides`, by slot, each 0 where it holds none, each command a sequence of the run's
     /// primitive type, or of patches for a buffer of patch
-    /// draws, each patch one vertex as a direct patch draw's, its indexed strips' indices of the
-    /// type `restarts`: over the range the CPU gave, or, where
+    /// draws, each patch one vertex as a direct patch draw's, its indexed strips' indices
+    /// `indices`: over the range the CPU gave, or, where
     /// `range` holds a buffer and an offset, over the range that buffer holds there, from command
     /// 0 through every command, each part running as many as its count in `counts` (which the
     /// count kernel wrote; none for a range the CPU gave). With `apart`, one command of a run each
@@ -829,7 +829,7 @@ enum Call<'a> {
         first: u32,
         sequences: u32,
         strides: &'a [u32],
-        restarts: Option<IndexType>,
+        indices: Option<&'a StripIndices>,
         range: Option<(&'a Buffer, u64)>,
         counts: Option<PartCounts>,
         apart: Option<Apart<'a>>,
@@ -5174,11 +5174,17 @@ impl RenderCommandEncoder {
         // The kinds of draw an execution runs over each command: those of the buffer's the state
         // draws, which answers for the state's patches.
         let kinds = match call {
-            Call::Commands { buffer, .. } if !PLAIN => {
+            Call::Commands {
+                buffer, indices, ..
+            } if !PLAIN => {
                 let stages = (self.core.indirect.as_ref())
                     .is_some_and(|indirect| indirect.limits.tessellation_stages);
                 let state = (patches, draws.control_point_index_type);
-                Some(buffer.draws().executed(state, stages)?)
+                let kinds = executed(buffer, state, stages, indices)?;
+                if kinds.is_empty() {
+                    return Ok(());
+                }
+                Some(kinds)
             }
             _ => None,
         };
@@ -6181,15 +6187,16 @@ impl RenderCommandEncoder {
                         buffer,
                         first,
                         sequences,
-                        restarts,
+                        indices,
                         counts,
                         ..
                     } if !PLAIN => {
                         let execution =
                             execution.expect("an execution of commands is found before it records");
+                        let indices = indices.and_then(StripIndices::bound);
                         execution.record(
                             (building, core, command),
-                            (pipeline, restarts),
+                            (pipeline, indices),
                             &mut self.push,
                             (buffer, first..first + sequences, counts),
                             part,
@@ -6315,6 +6322,7 @@ impl RenderCommandEncoder {
         buffer.check_range(self.building().device.core(), &range)?;
         let sequences = range.end - range.start;
         let runs = (buffer.states()).runs(self.building().uncommitted(), range);
+        self.keep_indices(&runs);
         self.each_run(&runs, |encoder, _, run| {
             let apart = encoder.draws_apart(buffer, run)?;
             encoder.draw_run(buffer, run, None, apart)
@@ -6362,6 +6370,19 @@ impl RenderCommandEncoder {
             (None, None) => {}
         }
         done
+    }
+
+    /// Keeps the blocks of `runs`' strips' indices until the command buffer retires, before any of
+    /// them is asked for: each lives through the execution's encoding, or is gone for all of it.
+    fn keep_indices(&mut self, runs: &[Run]) {
+        for indices in runs
+            .iter()
+            .filter_map(|run| run.primitives.indices.as_ref())
+        {
+            if let Some(block) = indices.block() {
+                self.building().keep_block(&block);
+            }
+        }
     }
 
     /// Counts the runs of an execution of `buffer`'s commands, of commands that inherit the
@@ -6430,10 +6451,11 @@ impl RenderCommandEncoder {
         let range = BufferObject::gpu_address(range_buffer).wrapping_add(offset);
         // The parts of every run first, so that the rendering ends once for all their counts.
         let runs = (buffer.states()).runs(self.building().uncommitted(), 0..buffer.size());
+        self.keep_indices(&runs);
         let mut counted = Vec::with_capacity(runs.len());
         let mut aparts = Vec::with_capacity(runs.len());
         self.each_run(&runs, |encoder, _, run| {
-            let part = encoder.execution_part(buffer, run.primitives.primitive_type)?;
+            let part = encoder.execution_part(buffer, &run.primitives)?;
             let apart = encoder.draws_apart(buffer, run)?;
             counted.push((run.commands.clone(), if apart { 1 } else { part }, None));
             aparts.push(apart);
@@ -6516,7 +6538,7 @@ impl RenderCommandEncoder {
             first: start,
             sequences: end - start,
             strides: &run.strides,
-            restarts: run.primitives.restarts,
+            indices: run.primitives.indices.as_ref(),
             range,
             counts,
             apart: None,
@@ -6532,7 +6554,7 @@ impl RenderCommandEncoder {
                 first,
                 sequences: 1,
                 strides: &run.strides,
-                restarts: run.primitives.restarts,
+                indices: run.primitives.indices.as_ref(),
                 range,
                 counts: counts.map(|counts| counts.past(at)),
                 apart: Some(Apart {
@@ -6561,7 +6583,7 @@ impl RenderCommandEncoder {
         }
     }
 
-    /// The part of an execution of `buffer`'s commands of `primitive_type` with the encoder's
+    /// The part of an execution of `buffer`'s commands of `primitives` with the encoder's
     /// pipeline state ([`Drawn::part`](crate::indirect::Drawn::part)), as [`draw`](Self::draw)
     /// takes it.
     ///
@@ -6570,7 +6592,7 @@ impl RenderCommandEncoder {
     pub(crate) fn execution_part(
         &mut self,
         buffer: &IndirectCommandBuffer,
-        primitive_type: PrimitiveType,
+        primitives: &Primitives,
     ) -> Result<u32, Error> {
         let Some(state) = &self.base else {
             return Err(Error::Refused(Refusal::NoPipeline));
@@ -6593,8 +6615,12 @@ impl RenderCommandEncoder {
         };
         let draws = &compiled.draws;
         let state = (draws.patches, draws.control_point_index_type);
-        let kinds = (buffer.draws()).executed(state, indirect.limits.tessellation_stages)?;
-        let (topology, _) = self.executed_topology(primitive_type);
+        let stages = indirect.limits.tessellation_stages;
+        let kinds = executed(buffer, state, stages, primitives.indices.as_ref())?;
+        if kinds.is_empty() {
+            return Ok(1);
+        }
+        let (topology, _) = self.executed_topology(primitives.primitive_type);
         let tables = &self.tables;
         let words = compiled.binds_words(!self.declared.heaps.is_empty(), |table, slot| {
             tables[table]
@@ -8626,6 +8652,24 @@ fn patch_reads<'a>(
     Ok([reads.patches, reads.control_points])
 }
 
+/// The kinds of draw an execution of `buffer`'s commands with `state` runs over each
+/// ([`CommandDraws::executed`](crate::indirect::CommandDraws::executed)), where they are indexed
+/// strips of `indices` through the index buffer it binds: none where they draw nothing.
+///
+/// Err: as `CommandDraws::executed`.
+fn executed(
+    buffer: &IndirectCommandBuffer,
+    state: (bool, TessellationControlPointIndexType),
+    tessellation_stages: bool,
+    indices: Option<&StripIndices>,
+) -> Result<&'static [CommandDraw], Error> {
+    let kinds = buffer.draws().executed(state, tessellation_stages)?;
+    Ok(match indices {
+        Some(indices) => of_strips(kinds, indices.block().is_some()),
+        None => kinds,
+    })
+}
+
 /// The topology of a draw of `primitive_type`, and whether it restarts strips.
 fn primitives(primitive_type: PrimitiveType) -> (vk::PrimitiveTopology, bool) {
     let (topology, restart) = input_assembly(primitive_type);
@@ -8862,7 +8906,7 @@ fn call_push(
             let range = range.map_or(whole, |(buffer, offset)| {
                 BufferObject::gpu_address(buffer).wrapping_add(offset)
             });
-            let indexed = kinds.is_some_and(|kinds| kinds[0] == CommandDraw::Indexed);
+            let indexed = kinds.is_some_and(|kinds| kinds[0].indexed());
             commands_push(places, draws, (buffer, first, indexed), strides, range);
         }
         Call::Mesh(call, arguments) => {

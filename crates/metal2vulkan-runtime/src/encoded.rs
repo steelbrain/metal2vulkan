@@ -18,7 +18,7 @@ use metal2vulkan::metal::{IndexType, PrimitiveType};
 use metal2vulkan::pipeline::IndirectDrawLayout;
 
 use crate::buffer::{Buffer, BufferObject};
-use crate::command_states::Primitives;
+use crate::command_states::{strips, Primitives, StripIndices};
 use crate::device::{lock, Core};
 use crate::encoder::attribute_stride;
 use crate::error::{Error, Gap, IndirectCommandsKind, Refusal};
@@ -555,7 +555,7 @@ impl IndirectRenderCommand {
         instance_count: u32,
         base_instance: u32,
     ) -> Result<(), Error> {
-        self.set_primitives(Primitives::new(primitive_type, None))?;
+        self.set_primitives(Primitives::new(primitive_type))?;
         let layout = self.buffer.layout();
         let index = index_token(self.buffer.nil(), 0, IndirectDrawLayout::INDEX_UINT32);
         let draw = words([vertex_count, instance_count, vertex_start, base_instance]);
@@ -570,15 +570,19 @@ impl IndirectRenderCommand {
     /// `drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:baseVertex:baseInstance:`
     /// which an execution of a buffer whose types hold
     /// [`IndirectCommandType::DRAW_INDEXED`](crate::IndirectCommandType::DRAW_INDEXED) draws. A
-    /// strip restarts at the all-ones index of its index type, as Metal's; commands of strips with
-    /// indices of two types are different executions on the device, as those of two primitive types
-    /// are, and a strip's index type is set when its primitive type is.
+    /// strip restarts at the all-ones index of its index type, as Metal's. Commands of strips whose
+    /// indices are of two types or lie in two blocks are different executions on the device, as
+    /// those of two primitive types are, and a strip's index type and block are set when its
+    /// primitive type is. The command does not keep the index buffer, as Metal's does not: a strip
+    /// whose index buffer's block is gone when an execution of it is encoded draws nothing, where
+    /// Metal defines nothing.
     ///
     /// Err: as [`draw_primitives`](Self::draw_primitives); [`Gap::IndirectCommandBuffers`] of
     /// [`IndirectCommandsKind::Primitives`] for a strip on a device that runs the commands as
     /// multi-draws over their records; [`Refusal::IndexBufferOffset`] for an offset that is not a
-    /// multiple of the index size, or indices past the buffer's end; [`Refusal::OtherDevice`] for
-    /// another device's buffer.
+    /// multiple of the index size, or indices past the buffer's end; [`Refusal::ArgumentPlace`] for
+    /// a strip's indices at a byte of their block that is no multiple of the index size;
+    /// [`Refusal::OtherDevice`] for another device's buffer.
     pub fn draw_indexed_primitives(
         &self,
         primitive_type: PrimitiveType,
@@ -588,10 +592,7 @@ impl IndirectRenderCommand {
         base_vertex: i32,
         base_instance: u32,
     ) -> Result<(), Error> {
-        let strip = matches!(
-            primitive_type,
-            PrimitiveType::LineStrip | PrimitiveType::TriangleStrip
-        );
+        let strip = strips(primitive_type);
         if strip && self.buffer.draws_over_records() {
             return Err(Error::Unsupported(Gap::IndirectCommandBuffers {
                 kind: IndirectCommandsKind::Primitives { primitive_type },
@@ -602,13 +603,24 @@ impl IndirectRenderCommand {
             IndexType::UInt32 => (4, IndirectDrawLayout::INDEX_UINT32),
         };
         let address = self.indices(indices.buffer, indices.offset, size, index_count)?;
-        self.set_primitives(Primitives::new(primitive_type, Some(indices.index_type)))?;
+        let mut primitives = Primitives::new(primitive_type);
+        // The draw's first index: a strip's in the index buffer its execution binds, any other's in
+        // the one its token names.
+        let mut first = 0;
+        if strip {
+            let (_, place) = indices.buffer.argument_place(indices.offset, size)?;
+            let (block, _) = indices.buffer.reached();
+            let block = Arc::downgrade(block);
+            let (bound, at) = StripIndices::of(indices.index_type, block, place);
+            (primitives.indices, first) = (Some(bound), at);
+        }
+        self.set_primitives(primitives)?;
         let layout = self.buffer.layout();
         let index = index_token(address, index_count.wrapping_mul(size as u32), ty);
         let draw = words([
             index_count,
             instance_count,
-            0,
+            first,
             base_vertex as u32,
             base_instance,
         ]);

@@ -8,10 +8,9 @@
 //! offer, and a primitive topology in none. The CPU sets them all, so the buffer keeps them here,
 //! by command, and an execution draws the range as runs of neighbouring commands alike in them,
 //! each an execution of its own (`RenderCommandEncoder::execute_commands_in_buffer`), and a command
-//! with a barrier begins one. The type of a strip's indices, which its record holds, is kept here
-//! too, as the index that restarts the strip follows it ([`Primitives::restarts`]). Commands of
-//! triangles that inherit the encoder's state and bind no stride are one run, for which nothing is
-//! kept.
+//! with a barrier begins one. Where a strip's indices lie is kept here too, as an execution of
+//! indexed strips binds their index buffer itself ([`StripIndices`]). Commands of triangles that
+//! inherit the encoder's state and bind no stride are one run, for which nothing is kept.
 //!
 //! The runs are the ones the commands had when the execution was encoded, where Metal reads each
 //! command as the GPU reaches it. So a command that a command buffer not yet committed executes,
@@ -27,10 +26,12 @@ use std::ops::{Deref, Range};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
+use ash::vk;
 use metal2vulkan::metal::{IndexType, PrimitiveType};
 
 use crate::device::lock;
 use crate::error::{Error, Gap, IndirectCommandsKind};
+use crate::memory::Block;
 use crate::render::RenderPipelineState;
 
 /// The least reads a buffer's list holds before it is swept ([`States::reads`]).
@@ -40,52 +41,123 @@ const SWEEP: usize = 16;
 /// it, or its drop does.
 pub(crate) struct Uncommitted;
 
+/// The bytes of a `VkBuffer` one index buffer binding reaches from its offset, a multiple of them:
+/// 2^31 indices of 16 bits, so a command's first index lies below that in it.
+const BOUND: u64 = 1 << 32;
+
+/// Where the indices of an indexed strip lie: what an execution of it binds as its index buffer.
+///
+/// The all-ones index of its type restarts a strip. Vulkan names that index by the type
+/// `vkCmdBindIndexBuffer` was given
+/// (`VkPipelineInputAssemblyStateCreateInfo::primitiveRestartEnable`), and an index buffer token is
+/// that call with the type the token holds ("Tokenized Command Processing"). RADV (Mesa 26.3.2)
+/// takes the index from the last call outside the commands, and before GFX11 restarts no strip of a
+/// command layout with such a token. So an execution of indexed strips has no token and reads the
+/// index buffer bound before it, and its commands have one in common: each one's draw starts at its
+/// own first index there ([`StripIndices::of`]).
+///
+/// The block is held weakly: Metal keeps no command's buffers, so a command's strip whose index
+/// buffer is gone draws nothing.
+#[derive(Clone)]
+pub(crate) struct StripIndices {
+    index_type: IndexType,
+    /// The block the GPU reads the indices in.
+    block: Weak<Block>,
+    /// The offset in the block's `VkBuffer` that it is bound at, a multiple of [`BOUND`].
+    at: u64,
+}
+
+impl StripIndices {
+    /// Those of type `index_type` from byte `place` of `block`'s `VkBuffer` on, a multiple of their
+    /// size; and the first index of a draw of them.
+    pub(crate) fn of(index_type: IndexType, block: Weak<Block>, place: u64) -> (StripIndices, u32) {
+        let size = match index_type {
+            IndexType::UInt16 => 2,
+            IndexType::UInt32 => 4,
+        };
+        let at = place - place % BOUND;
+        let indices = StripIndices {
+            index_type,
+            block,
+            at,
+        };
+        // Below 2^31: `BOUND` holds as many of the smaller indices.
+        (indices, ((place - at) / size) as u32)
+    }
+
+    /// What tells its binding from another of the same block: the index type and the offset.
+    #[cfg(test)]
+    pub(crate) fn binding(&self) -> (IndexType, u64) {
+        (self.index_type, self.at)
+    }
+
+    /// The block; none where it is gone.
+    pub(crate) fn block(&self) -> Option<Arc<Block>> {
+        self.block.upgrade()
+    }
+
+    /// What `vkCmdBindIndexBuffer` takes for them; none where the block is gone.
+    pub(crate) fn bound(&self) -> Option<(vk::Buffer, u64, vk::IndexType)> {
+        let (buffer, _) = self.block()?.memory.range(0);
+        let ty = metal2vulkan::metal::state::index_type(self.index_type);
+        Some((buffer, self.at, vk::IndexType::from_raw(ty.as_raw())))
+    }
+}
+
+impl PartialEq for StripIndices {
+    /// Whether one binding reads both.
+    fn eq(&self, other: &StripIndices) -> bool {
+        self.index_type == other.index_type
+            && self.at == other.at
+            && self.block.ptr_eq(&other.block)
+    }
+}
+
 /// What a command's draw assembles.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct Primitives {
     /// The type the draw names.
     pub(crate) primitive_type: PrimitiveType,
-    /// The type of an indexed strip's indices, whose all-ones index restarts it; none for any other
-    /// draw. Vulkan names that index by the type `vkCmdBindIndexBuffer` was given
-    /// (`VkPipelineInputAssemblyStateCreateInfo::primitiveRestartEnable`), and an index buffer
-    /// token is that call with the type the token holds ("Tokenized Command Processing"). RADV
-    /// (Mesa 26.3.2) keeps the index of the last call outside the commands, so the commands of an
-    /// execution have one such type, which an index buffer bound before it has.
-    pub(crate) restarts: Option<IndexType>,
+    /// An indexed strip's indices; none for any other draw.
+    pub(crate) indices: Option<StripIndices>,
 }
 
 impl Primitives {
     /// Those of a command that nothing was set of, and of every one a function encodes.
     const TRIANGLES: Primitives = Primitives {
         primitive_type: PrimitiveType::Triangle,
-        restarts: None,
+        indices: None,
     };
 
-    /// Those of a draw of `primitive_type`, with indices of type `indices` or none.
-    pub(crate) fn new(primitive_type: PrimitiveType, indices: Option<IndexType>) -> Primitives {
-        let strip = matches!(
-            primitive_type,
-            PrimitiveType::LineStrip | PrimitiveType::TriangleStrip
-        );
+    /// Those of a draw of `primitive_type`, of no indexed strip.
+    pub(crate) fn new(primitive_type: PrimitiveType) -> Primitives {
         Primitives {
             primitive_type,
-            restarts: indices.filter(|_| strip),
+            indices: None,
         }
     }
 
-    /// Those one execution draws both `self` and `other` with, a strip with no indices as one of
-    /// any; none where it cannot.
-    fn with(self, other: Primitives) -> Option<Primitives> {
-        let alike = self.primitive_type == other.primitive_type
-            && (self.restarts.is_none()
-                || other.restarts.is_none()
-                || self.restarts == other.restarts);
-        alike.then_some(Primitives {
-            restarts: self.restarts.or(other.restarts),
-            ..self
-        })
+    /// Whether one execution draws both `self` and `other`: a strip with no indices reads none
+    /// bound for another.
+    fn alike(&self, other: &Primitives) -> bool {
+        self.primitive_type == other.primitive_type
+            && match (&self.indices, &other.indices) {
+                (Some(own), Some(other)) => own == other,
+                _ => true,
+            }
     }
 }
+
+/// Whether draws of `primitive_type` assemble strips.
+pub(crate) fn strips(primitive_type: PrimitiveType) -> bool {
+    matches!(
+        primitive_type,
+        PrimitiveType::LineStrip | PrimitiveType::TriangleStrip
+    )
+}
+
+/// What the commands nothing was set of draw.
+static TRIANGLES: Primitives = Primitives::TRIANGLES;
 
 /// Neighbouring commands an execution draws alike.
 #[derive(Clone)]
@@ -130,13 +202,17 @@ impl Run {
             (None, None) => true,
             _ => false,
         };
-        let primitives = (self.primitives.with(look.primitives))
-            .filter(|_| state && !look.barrier && self.strides == look.strides);
-        if let Some(primitives) = primitives {
-            self.primitives = primitives;
+        let takes = state
+            && !look.barrier
+            && self.strides == look.strides
+            && self.primitives.alike(look.primitives);
+        if takes {
+            if self.primitives.indices.is_none() {
+                (self.primitives.indices).clone_from(&look.primitives.indices);
+            }
             self.commands.end = command + 1;
         }
-        primitives.is_some()
+        takes
     }
 }
 
@@ -188,7 +264,7 @@ struct Gathered {
 /// What one command draws with.
 struct Look<'a> {
     state: Option<&'a RenderPipelineState>,
-    primitives: Primitives,
+    primitives: &'a Primitives,
     strides: &'a [u32],
     barrier: bool,
 }
@@ -234,7 +310,7 @@ impl States {
     /// Whether a command draws no triangles, or binds a stride, which a function's encoding of it
     /// would have to replace.
     fn beyond_functions(&self) -> bool {
-        (self.primitives.iter()).any(|&of| of != Primitives::TRIANGLES)
+        (self.primitives.iter()).any(|of| *of != TRIANGLES)
             || self.strides.iter().any(|&stride| stride != 0)
     }
 
@@ -254,7 +330,7 @@ impl States {
         };
         Look {
             state: self.of.get(command).and_then(Option::as_ref),
-            primitives: (self.primitives.get(command).copied()).unwrap_or(Primitives::TRIANGLES),
+            primitives: self.primitives.get(command).unwrap_or(&TRIANGLES),
             strides: match strides.iter().any(|&stride| stride != 0) {
                 true => strides,
                 false => &[],
@@ -360,13 +436,13 @@ impl CommandStates {
         (command, commands): (u32, u32),
         primitives: Primitives,
     ) -> Result<bool, Error> {
-        let triangles = primitives == Primitives::TRIANGLES;
+        let triangles = primitives == TRIANGLES;
         if triangles && !self.kept() {
             return Ok(false);
         }
         let mut states = lock(&self.states);
         let at = command as usize;
-        if states.look(at).primitives == primitives {
+        if *states.look(at).primitives == primitives {
             return Ok(false);
         }
         if !states.change(&(command..command + 1), None) {
@@ -540,7 +616,7 @@ impl CommandStates {
                 runs.push(Run {
                     commands: command..command + 1,
                     state: look.state.cloned(),
-                    primitives: look.primitives,
+                    primitives: look.primitives.clone(),
                     strides: look.strides.to_vec(),
                     barrier: look.barrier,
                 });
@@ -641,7 +717,7 @@ impl States {
         }
         if !self.primitives.is_empty() {
             for (at, command) in into.clone().enumerate() {
-                self.primitives[command] = copied.look(at).primitives;
+                self.primitives[command].clone_from(copied.look(at).primitives);
             }
         }
         if !copied.barriers.is_empty() && self.barriers.is_empty() {

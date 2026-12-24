@@ -43,7 +43,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use ash::vk;
-use metal2vulkan::metal::{IndexType, TessellationControlPointIndexType};
+use metal2vulkan::metal::TessellationControlPointIndexType;
 use metal2vulkan::pipeline::{ExecutionCounts, IndirectDrawLayout};
 
 use crate::blit::{buffer_to_buffer, BufferChunks, Span};
@@ -305,6 +305,25 @@ pub(crate) enum CommandDraw {
     /// `MTLIndirectCommandTypeDrawIndexedPatches`: as [`CommandDraw::Patches`], the control-point
     /// indices' address pushed too.
     IndexedPatches,
+    /// [`CommandDraw::Indexed`] of strips the CPU encoded: no index buffer token, as the
+    /// execution binds the commands' one index buffer
+    /// ([`StripIndices`](crate::command_states::StripIndices)). None of Metal's types: what an
+    /// execution of indexed strips runs in the indexed draws' stead ([`of_strips`]).
+    Strips,
+}
+
+/// The kinds an execution of indexed strips runs over each command in the stead of `kinds`: none
+/// of the strips where their index buffer is gone (`bound` false).
+pub(crate) fn of_strips(kinds: &'static [CommandDraw], bound: bool) -> &'static [CommandDraw] {
+    match (kinds, bound) {
+        ([CommandDraw::Plain, CommandDraw::Indexed], true) => {
+            &[CommandDraw::Plain, CommandDraw::Strips]
+        }
+        ([CommandDraw::Indexed], true) => &[CommandDraw::Strips],
+        ([CommandDraw::Plain, CommandDraw::Indexed], false) => &[CommandDraw::Plain],
+        ([CommandDraw::Indexed], false) => &[],
+        _ => kinds,
+    }
 }
 
 impl CommandDraw {
@@ -327,10 +346,16 @@ impl CommandDraw {
     pub(crate) fn place(self, records: IndirectDrawLayout) -> u32 {
         match self {
             CommandDraw::Plain => records.plain_draw(),
-            CommandDraw::Indexed | CommandDraw::Patches | CommandDraw::IndexedPatches => {
-                records.draw()
-            }
+            CommandDraw::Indexed
+            | CommandDraw::Patches
+            | CommandDraw::IndexedPatches
+            | CommandDraw::Strips => records.draw(),
         }
+    }
+
+    /// Whether the kind draws through an index buffer.
+    pub(crate) fn indexed(self) -> bool {
+        matches!(self, CommandDraw::Indexed | CommandDraw::Strips)
     }
 }
 
@@ -614,7 +639,7 @@ pub(crate) struct Indirect {
 /// The tokens of an execution of a content's commands of one record layout and kind of draw: each
 /// slot word the content pushes, and for patch draws the factors' and patch indices' addresses
 /// (and an indexed patch draw's control-point indices'), a token of its own (its offset in a command and its push
-/// offset), then, for indexed draws, the index buffer, then the sequence index at its push offset,
+/// offset), then, for indexed draws but those of strips, the index buffer, then the sequence index at its push offset,
 /// and the draw at the layout's offsets; and the push offset of the part's first command, which an
 /// execution pushes before each part.
 ///
@@ -635,8 +660,8 @@ impl Tokens {
     /// The tokens a command takes.
     pub(crate) fn count(&self) -> u32 {
         let index = match self.draw {
-            CommandDraw::Plain | CommandDraw::Patches | CommandDraw::IndexedPatches => 0,
             CommandDraw::Indexed => 1,
+            _ => 0,
         };
         self.pushes.len() as u32 + index + 2
     }
@@ -1061,11 +1086,13 @@ impl Indirect {
             })
             .collect();
         // A layout whose draw is not indexed holds no index buffer token
-        // (`VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11095`).
+        // (`VUID-VkIndirectCommandsLayoutCreateInfoEXT-pTokens-11095`), and one of strips none, as
+        // theirs is bound.
         let draw = match tokens.draw {
             CommandDraw::Plain | CommandDraw::Patches | CommandDraw::IndexedPatches => {
                 dgc::TOKEN_DRAW
             }
+            CommandDraw::Strips => dgc::TOKEN_DRAW_INDEXED,
             CommandDraw::Indexed => {
                 list.push(dgc::LayoutToken::new(
                     dgc::TOKEN_INDEX_BUFFER,
@@ -1341,7 +1368,7 @@ fn check_inputs(draws: &Draws) -> Result<(), IndirectCommandsKind> {
 /// ([`Tokens`]): a push constant token for each slot word the content pushes of a slot the
 /// command binds itself, and for each of a patch draw's addresses the content pushes (its factors',
 /// its patch indices' and an indexed patch draw's control-point indices'), then, for indexed
-/// draws, the index buffer, then the sequence index at the content's `IndirectSequence` field and
+/// draws but those of strips, the index buffer, then the sequence index at the content's `IndirectSequence` field and
 /// the draw; the part's first command goes at its `IndirectBase` field.
 ///
 /// Err: [`IndirectCommandsKind::UnflaggedState`] for a content whose vertex function reads no
@@ -1530,18 +1557,18 @@ impl Execution {
     /// Records the execution of `buffer`'s commands `commands`, its parts from part `at` on, with
     /// `pipeline`, whose push bytes `push` the draw recorded for the first of them, each part
     /// running as many as its count in `counts` says, that of the `p`th of them part `p`'s, or,
-    /// with none, all of them. Where commands draw indexed strips, `restarts` is their indices'
-    /// type ([`Primitives::restarts`](crate::command_states::Primitives::restarts)).
+    /// with none, all of them. Where commands draw indexed strips, `indices` is the index buffer
+    /// they read ([`StripIndices::bound`](crate::command_states::StripIndices::bound)).
     ///
     /// # Safety
     ///
     /// `command` records inside a rendering, with `pipeline` and the state its draws take bound,
-    /// and keeps `buffer`'s block and what the execution holds until it retires.
+    /// and keeps `buffer`'s block, that of `indices` and what the execution holds until it retires.
     #[inline(never)]
     pub(crate) unsafe fn record(
         &self,
         (building, core, command): (&mut Building, &Core, vk::CommandBuffer),
-        (pipeline, restarts): (vk::Pipeline, Option<IndexType>),
+        (pipeline, indices): (vk::Pipeline, Option<(vk::Buffer, u64, vk::IndexType)>),
         push: &mut [u8],
         (buffer, commands, counts): (&IndirectCommandBuffer, Range<u32>, Option<PartCounts>),
         at: u32,
@@ -1565,21 +1592,14 @@ impl Execution {
             // One execution of each part and kind, in order, each part's first command pushed at
             // the base field before every execution but the first (an execution leaves the push
             // bytes undefined). An execution of two kinds runs each command as a part, through
-            // each kind's layout, of which only the command's own kind draws. A strip restarts at the
-            // index its token's type names, but on RADV at the one the last
-            // `vkCmdBindIndexBuffer`'s does (`Primitives::restarts`), so a buffer is bound with
-            // the commands' type before each execution (which leaves the binding undefined too):
-            // the records', which lives as long as the command buffer and of which no index is
-            // read, as each command's token names its own buffer. Nothing keeps a command's own buffer.
+            // each kind's layout, of which only the command's own kind draws. The strips' index
+            // buffer is bound before each execution of them, as each leaves the binding undefined
+            // too.
             Execution::Generated(generated) => {
                 let (shapes, _, preprocess) = &**generated;
                 let indirect =
                     (core.indirect.as_ref()).expect("a generated execution has its form");
                 let info = crate::dgc::PipelineInfo::new(pipeline);
-                let restarts = restarts.map(|ty| {
-                    let ty = metal2vulkan::metal::state::index_type(ty);
-                    (buffer.records(), vk::IndexType::from_raw(ty.as_raw()))
-                });
                 for (part, from) in (0..sequences).step_by(shapes.part as usize).enumerate() {
                     let count = (sequences - from).min(shapes.part);
                     let counted = counts.map_or(0, |counts| counts.of(part as u32).address);
@@ -1589,11 +1609,11 @@ impl Execution {
                     let region = *preprocess + shapes.part_stride() * (u64::from(at) + part as u64);
                     for (kind, shape, offset) in shapes.each() {
                         pushed(&[(shapes.base as usize, first)]);
-                        if let Some(((records, at), ty)) = restarts {
-                            // SAFETY: the caller's contract: the records' buffer lives until the
-                            // command buffer retires, of every usage (`floor::BUFFER_USAGE`), and
-                            // they start at a multiple of 256 of it.
-                            unsafe { device.cmd_bind_index_buffer(command, records, at, ty) };
+                        if let (CommandDraw::Strips, Some((indices, at, ty))) = (kind, indices) {
+                            // SAFETY: the caller's contract: the buffer lives until the command
+                            // buffer retires, of every usage (`floor::BUFFER_USAGE`), and `at` is
+                            // inside it and a multiple of an index's size.
+                            unsafe { device.cmd_bind_index_buffer(command, indices, at, ty) };
                         }
                         // SAFETY: the caller's contract.
                         unsafe {
