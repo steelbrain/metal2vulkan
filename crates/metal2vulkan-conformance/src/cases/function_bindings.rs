@@ -37,7 +37,7 @@
 //! `MTLDataType` is the vocabulary every reflected binding, struct member, array element and
 //! pointee uses to say what it holds, so an implementation that mis-reports one of its 97 values
 //! mis-describes a shader's interface to every consumer that reflects it. The five kernels above
-//! reach sixteen of those values between them. Ten more cases sweep it, each over a committed
+//! reach sixteen of those values between them. Twelve more cases sweep it, each over a committed
 //! fixture written for the reflection lane rather than a copy of one
 //! (`fixtures/public/reflection/`, reached by the `<directory>/<name>` form
 //! [`crate::fixture`] documents):
@@ -55,7 +55,13 @@
 //! - **`textures`' `reflection_textures`**, thirteen texture types across four component types,
 //!   which is where `textureDataType` is derived from a template parameter;
 //! - **`tables_in_arguments`' `reflection_tables_in_arguments`**, a visible function table and an
-//!   array of two inside an argument buffer.
+//!   array of two inside an argument buffer;
+//! - **`state_members`' `reflection_state_members`**, an argument buffer of what a kernel that
+//!   encodes indirect commands sets: a command buffer, a compute and a render pipeline state, and
+//!   a depth/stencil state alone and in an array;
+//! - **`void_buffers`' `reflection_void_buffers`**, buffers of no pointee type (`device void *`),
+//!   as arguments and as an argument buffer's members. MSL takes no array of buffers as an
+//!   argument of its own, so one is a member here.
 //!
 //! ## What each swept value moves, and why none of it is vacuous
 //!
@@ -104,8 +110,6 @@
 //!
 //! ## The values this sweep does not reach
 //!
-//! - `MTLDataTypeNone`, which is what a getter answers for a type it has no name for, so no
-//!   well-formed declaration produces it;
 //! - the sixteen packed pixel types (`MTLDataTypeR8Unorm` through `MTLDataTypeRGB9E5Float`), which
 //!   a struct can state only as an imageblock member, and whose reflection a compute pipeline does
 //!   not answer — `function-bindings-imageblock` records what Metal does answer for a kernel's
@@ -113,9 +117,7 @@
 //!   reflection, which `MTLArgument`'s deprecation puts out of this harness's reach (above);
 //! - `MTLDataTypeIntersectionFunctionTable`, `MTLDataTypePrimitiveAccelerationStructure` and
 //!   `MTLDataTypeInstanceAccelerationStructure`, ray tracing's, out of this project's scope;
-//! - `MTLDataTypeTensor`, Metal 4's, likewise;
-//! - `MTLDataTypeDepthStencilState`, which an argument buffer can hold only through MSL's
-//!   `depth_stencil_state`, a render-encoder type no compute kernel takes.
+//! - `MTLDataTypeTensor`, Metal 4's, likewise.
 //!
 //! # Why this family is safe
 //!
@@ -263,6 +265,21 @@ pub fn all() -> Vec<FunctionBindingsCase> {
             name: "function-bindings-data-types-tables",
             fixture: "reflection/tables_in_arguments",
             entry: "reflection_tables_in_arguments",
+        },
+        // What a kernel sets as it encodes indirect commands, in one argument buffer: a command
+        // buffer, a compute and a render pipeline state, a depth/stencil state and an array of two,
+        // with a texture behind them whose index says what the array takes.
+        FunctionBindingsCase {
+            name: "function-bindings-state-members",
+            fixture: "reflection/state_members",
+            entry: "reflection_state_members",
+        },
+        // Buffers of no pointee type, `device void *` and `constant void *`, as arguments and as an
+        // argument buffer's members, where the AIR states neither a size nor an alignment.
+        FunctionBindingsCase {
+            name: "function-bindings-void-buffers",
+            fixture: "reflection/void_buffers",
+            entry: "reflection_void_buffers",
         },
     ]
 }

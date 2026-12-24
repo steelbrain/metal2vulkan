@@ -569,7 +569,7 @@ static LONG_BYTES: Row = Row {
 const FOLD_BYTES: u64 = FOLDS as u64 * 4;
 
 /// Every row, in the order the report lists them.
-static ROWS: [&Row; 8] = [
+static ROWS: [&Row; 9] = [
     &RAGGED,
     &LONG_ROW,
     &EMPTY_ROW,
