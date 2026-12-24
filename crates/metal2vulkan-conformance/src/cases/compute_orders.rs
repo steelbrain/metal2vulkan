@@ -15,6 +15,11 @@
 //! Each order row repeats its pair of dispatches, so a side that ran two of them at once has several
 //! chances to show it, and every word a pair leaves is told apart from the one before.
 //!
+//! What the order rows cannot show: with the runtime's ordering of the pair taken out, an AMD Radeon
+//! RX 550 still answers Metal's words in [`GRID_JUST_WRITTEN`], [`READ_THROUGH_AN_ADDRESS`] and
+//! [`OVERLAPPING_BUFFERS`], and only [`GRID_BEHIND_A_BARRIER`] differs. A card that agrees with
+//! Metal in those three may so be running its dispatches in turn by itself.
+//!
 //! # Safety
 //!
 //! Every threadgroup holds at most 64 threads, every kernel's loop is bounded by a constant, and
