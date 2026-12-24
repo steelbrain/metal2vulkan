@@ -1131,61 +1131,47 @@ fn lockstep_untouched() -> Vec<u8> {
     vec![0xee; 512]
 }
 
-/// **The lockstep cases declare the SIMD groups' static note.** A device whose answer lacks maximal
-/// reconvergence announces `device-reconvergence` for both kernels, as Intel's
-/// Windows driver on the UHD 630 does through the rt side; that is each case announced, by that
-/// notice. A device with maximal reconvergence announces nothing, and the case is exact.
+/// **The lockstep case declares the SIMD groups' static note.** A device whose answer lacks maximal
+/// reconvergence announces `device-reconvergence` for the kernel, as Intel's Windows driver on the
+/// UHD 630 does through the rt side; that is the case announced, by that notice. A device with
+/// maximal reconvergence announces nothing, and the case is exact.
 #[test]
-fn the_lockstep_cases_declare_the_reconvergence_note() {
+fn the_lockstep_case_declares_the_reconvergence_note() {
     let code = Degradation::DeviceReconvergence.code();
-    for case in crate::cases::simdgroup_lockstep::all() {
-        let recording = crate::recording::read(case.name())
-            .unwrap_or_else(|why| panic!("{}: {why}", case.name()));
-        let mut side =
-            StubSide::new(lockstep_untouched()).announcing(&[Degradation::DeviceReconvergence]);
-        let replayed = replay_against(case.as_ref(), &mut side, &recording).unwrap();
-        let Verdict::Announced { fields } = &replayed.verdict else {
-            panic!("{}: not announced: {}", case.name(), replayed.verdict);
-        };
-        assert!(
-            fields.iter().any(|field| field.contains(code)),
-            "{}: {fields:?}",
-            case.name()
-        );
-        let mut side = StubSide::new(lockstep_untouched());
-        let replayed = replay_against(case.as_ref(), &mut side, &recording).unwrap();
-        assert_eq!(replayed.verdict, Verdict::Exact, "{}", case.name());
-    }
+    let mut side =
+        StubSide::new(lockstep_untouched()).announcing(&[Degradation::DeviceReconvergence]);
+    let verdict = replayed_lockstep(&mut side);
+    let Verdict::Announced { fields } = &verdict else {
+        panic!("not announced: {verdict}");
+    };
+    assert!(
+        fields.iter().any(|field| field.contains(code)),
+        "{fields:?}"
+    );
+    let mut side = StubSide::new(lockstep_untouched());
+    assert_eq!(replayed_lockstep(&mut side), Verdict::Exact);
 }
 
-/// **The lockstep cases compare no raced word.** The words the race decides are not recorded:
-/// whatever they are, the case is exact. What no order changes still compares: a byte the divergent
-/// loop does not write, moved, is divergent.
+/// **The lockstep case compares no raced word.** The words the race decides are not recorded:
+/// whatever they are, the case is exact. What no order changes still compares: a byte the loop does
+/// not write, moved, is divergent.
 #[test]
-fn the_lockstep_cases_compare_no_raced_word() {
-    for case in crate::cases::simdgroup_lockstep::all() {
-        let recording = crate::recording::read(case.name())
-            .unwrap_or_else(|why| panic!("{}: {why}", case.name()));
-        let mut raced = lockstep_untouched();
-        raced[..256].copy_from_slice(&words(&[7; 64]));
-        if case.name() == "simdgroup-lockstep-until" {
-            raced[256..].copy_from_slice(&words(&[3; 64]));
-        }
-        let mut side = StubSide::new(raced);
-        let replayed = replay_against(case.as_ref(), &mut side, &recording).unwrap();
-        assert_eq!(replayed.verdict, Verdict::Exact, "{}", case.name());
-    }
-    let divergent_loop = crate::cases::simdgroup_lockstep::divergent_loop();
-    let recording = crate::recording::read(divergent_loop.name()).unwrap();
+fn the_lockstep_case_compares_no_raced_word() {
+    let mut raced = lockstep_untouched();
+    raced[..256].copy_from_slice(&words(&[7; 64]));
+    assert_eq!(replayed_lockstep(&mut StubSide::new(raced)), Verdict::Exact);
     let mut moved = lockstep_untouched();
     moved[256] ^= 1;
-    let mut side = StubSide::new(moved);
-    let replayed = replay_against(&divergent_loop, &mut side, &recording).unwrap();
-    assert!(
-        matches!(replayed.verdict, Verdict::Divergent { .. }),
-        "{}",
-        replayed.verdict
-    );
+    let verdict = replayed_lockstep(&mut StubSide::new(moved));
+    assert!(matches!(verdict, Verdict::Divergent { .. }), "{verdict}");
+}
+
+/// The lockstep case's verdict against `side`.
+fn replayed_lockstep(side: &mut StubSide) -> Verdict {
+    let case = crate::cases::simdgroup_lockstep::Lockstep;
+    let recording =
+        crate::recording::read(case.name()).unwrap_or_else(|why| panic!("{}: {why}", case.name()));
+    replay_against(&case, side, &recording).unwrap().verdict
 }
 
 /// The suite's central claim, at the one site it is stated: a difference is a bug unless we
