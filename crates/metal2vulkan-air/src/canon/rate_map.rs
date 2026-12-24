@@ -21,7 +21,10 @@
 //! screen to physical, per axis, the `float2` decoder at the pixel's centre (`uitofp` of the
 //! coordinate plus 1/2) and the saturating conversion of its answer to `uint`; physical to screen,
 //! the entry of granule `c >> 5` and the bits of `(0 - offset) · reciprocal`, the coordinate's
-//! value not read, as Apple's GPU answers.
+//! value not read, as Apple's GPU answers. `0 - offset` is decided on the offset's bits
+//! ([`Sink::zero_minus`]), not left to an `fsub`: it is `+0` for an offset of zero, whose granule's
+//! answer is then the word 0, and NVIDIA's driver computes `0 - x` as `-x`, whose `-0` is the word
+//! `0x80000000` there, though the module lets no device drop a zero's sign.
 
 use crate::budget::Meter;
 use crate::error::Error;
@@ -53,8 +56,14 @@ fn decoded(kind: &InstKind) -> Option<(Shape, &Call)> {
     }
 }
 
+/// The sign bit of an `f32`.
+const SIGN: u32 = 1 << 31;
+
+/// The exponent bits of an `f32`, all 0 in a zero or a denormal.
+const EXPONENT: u32 = 0xff << 23;
+
 /// The integer constants the decoder uses.
-const INTS: [u32; 12] = [
+const INTS: [u32; 14] = [
     0,
     1,
     u32::MAX,
@@ -67,6 +76,8 @@ const INTS: [u32; 12] = [
     format::HORIZONTAL_TO_PHYSICAL,
     format::VERTICAL_TO_SCREEN,
     format::VERTICAL_TO_PHYSICAL,
+    SIGN,
+    EXPONENT,
 ];
 
 /// The types and constants the decoder uses.
@@ -254,6 +265,18 @@ impl Sink<'_> {
         self.select(self.v.i32t, saturated, max, i, m)
     }
 
+    /// `0 - x` as Metal's GPU computes it, of the `f32` of bits `x`: `+0` for a zero of either sign
+    /// and for a denormal, which it reads as one, else `x` with its sign turned.
+    fn zero_minus(&mut self, x: Value, m: &mut Meter) -> Result<Value, Error> {
+        let i32t = self.v.i32t;
+        let zero = self.v.int(0)?;
+        let exponent = self.int_k(BinOp::And, x, EXPONENT, m)?;
+        let none = self.icmp(IntPredicate::Eq, exponent, zero, m)?;
+        let turned = self.int_k(BinOp::Xor, x, SIGN, m)?;
+        let bits = self.select(i32t, none, zero, turned, m)?;
+        self.cast(CastOp::Bitcast, self.v.f32t, bits, m)
+    }
+
     /// The word of entry `j`'s first word in the table at word `table`.
     fn entry(&mut self, table: Value, j: Value, m: &mut Meter) -> Result<Value, Error> {
         let at = self.int_k(BinOp::Mul, j, format::ENTRY_WORDS, m)?;
@@ -349,9 +372,8 @@ impl Sink<'_> {
                 let at = self.entry(table, k, m)?;
                 let reciprocal = self.load(map, at, f32t, m)?;
                 let at = self.int_k(BinOp::Add, at, 1, m)?;
-                let offset = self.load(map, at, f32t, m)?;
-                let zero = Value::Const(self.v.zero_f);
-                let d = self.float(BinOp::FSub, zero, offset, m)?;
+                let offset = self.load(map, at, i32t, m)?;
+                let d = self.zero_minus(offset, m)?;
                 let r = self.float(BinOp::FMul, d, reciprocal, m)?;
                 self.cast(CastOp::Bitcast, i32t, r, m)
             }
