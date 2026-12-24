@@ -7666,6 +7666,10 @@ cache is answered compile-required on both.
   with the repeats written out. The loop stays because it saves a large part of the making of such
   a pipeline there, and most of the driver's compile of the function on an Apple M3 Max (KosmicKrisp),
   where the repeats written out pass the 5 seconds a creation may take.
+- KosmicKrisp (Mesa 26.3.1, the Mac host's driver) compiles a fragment function again for every
+  blend state, write mask, set of attachment formats and sample count it is drawn with, since it
+  writes them into the Metal text it hands Apple's compiler: each such render pipeline state is a
+  whole compile of its own.
 - A point of a negative or a NaN size draws nothing. Metal documents no answer. An Apple M3 Max
   under macOS 27.0.1 drew a vertex function's of a negative size as a fixed four by four pixels
   and of a NaN size over the whole target, wherever the point lay, and a mesh function's of size
