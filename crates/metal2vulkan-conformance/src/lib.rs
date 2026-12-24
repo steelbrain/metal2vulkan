@@ -98,6 +98,7 @@ pub mod report;
 pub mod rt_side;
 pub mod run;
 pub mod scheduled_handlers;
+pub mod shader_programs;
 pub mod shared_events;
 pub mod sparse_mapping;
 pub mod sparse_query;

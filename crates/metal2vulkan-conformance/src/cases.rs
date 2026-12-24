@@ -216,7 +216,9 @@ pub mod sampler_bind_clamps;
 pub mod sampler_crossings;
 pub mod sampler_filtering;
 pub mod scheduled_handlers;
+pub mod shader_handles;
 pub mod shader_stencil;
+pub mod shader_words;
 pub mod shared_creator_formats;
 pub mod shared_events;
 pub mod shared_exponent_draws;
@@ -506,6 +508,8 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(fetch_ordered::all()),
         boxed([fetch_commands::FetchCommands]),
         boxed(srgb_fetch::all()),
+        boxed(shader_handles::all()),
+        boxed(shader_words::all()),
         boxed(shader_stencil::all()),
         boxed([shader_stencil::counted()]),
         boxed(extended_swizzles::all()),

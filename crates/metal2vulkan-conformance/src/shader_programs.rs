@@ -1,0 +1,813 @@
+//! Kernels whose shapes the translator once refused or answered wrongly, each compared with
+//! Metal's own answer.
+//!
+//! A case is a list of rows of one kind ([`crate::cases::shader_handles`],
+//! [`crate::cases::shader_words`]), and a row is one compute pass: a
+//! fixture's kernels in order over the row's buffers, textures and samplers, then the bytes of
+//! each buffer and texture the row compares. A row states everything a run reads: the bytes of
+//! each buffer, the words of each argument buffer (a texture, a sampler, an address or plain
+//! bytes), what is bound where, the function constants and the grid. Metal makes nothing an
+//! argument buffer names resident, so the pass declares each such resource (`useResource:`).
+//!
+//! **The textures** ([`Image`]) hold integers a `half` holds exactly, so that every device's read,
+//! nearest sample, sum and product is exact and every answer compares byte for byte. **The
+//! samplers** ([`State`]) are nearest, and differ in their address mode or coordinates.
+//!
+//! Nothing here can fault a GPU: small dispatches, bounded loops, every pointer and handle a
+//! kernel follows one the row supplied, and words a kernel leaves undefined are cleared before
+//! they are recorded ([`Buffer::except`]).
+
+use crate::allowance::Allowance;
+use crate::case::{
+    made, Abort, ArgumentSlot, Case, Failure, Handle, Input, MetalSource, SamplerSpec, Side,
+    StageInput,
+};
+use crate::compute_pass::{
+    ComputePass, ComputeStep, Dispatching, PassResource, USAGE_READ, USAGE_WRITE,
+};
+use crate::fixture::Fixture;
+use crate::function_facts::ConstantValue;
+use crate::recording::ShaderRef;
+use crate::texture::{TextureRequest, Upload};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites};
+use metal2vulkan::metal::{PixelFormat, SamplerAddressMode, TextureType, TextureUsage};
+
+/// One case: its rows, and the notices the runtime announces for them.
+#[derive(Clone, Copy)]
+pub struct ShaderPrograms {
+    pub name: &'static str,
+    pub rows: fn() -> Vec<Row>,
+    pub allowances: fn() -> Vec<Allowance>,
+}
+
+/// One compute pass, and what is compared after it.
+#[derive(Clone, Debug)]
+pub struct Row {
+    /// The row's site.
+    pub name: String,
+    /// The fixture, by the name [`Fixture::name`] takes.
+    fixture: &'static str,
+    /// The kernels, dispatched in order under the same bindings.
+    entries: &'static [&'static str],
+    /// The values the kernels are specialized with, which may be none; `None` for kernels without a
+    /// function constant.
+    constants: Option<Vec<ConstantValue>>,
+    stage_input: Option<StageInput>,
+    buffers: Vec<Buffer>,
+    textures: Vec<(u32, Image)>,
+    samplers: Vec<(u32, State)>,
+    /// The bytes of `[[threadgroup(0)]]`, or 0 for a kernel without it.
+    threadgroup: u32,
+    grid: [u32; 3],
+    threads: [u32; 3],
+}
+
+impl Row {
+    /// `threads` threads of `entries` in one threadgroup.
+    pub fn new(
+        name: impl Into<String>,
+        fixture: &'static str,
+        entries: &'static [&'static str],
+        threads: u32,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            fixture,
+            entries,
+            constants: None,
+            stage_input: None,
+            buffers: Vec::new(),
+            textures: Vec::new(),
+            samplers: Vec::new(),
+            threadgroup: 0,
+            grid: [threads, 1, 1],
+            threads: [threads, 1, 1],
+        }
+    }
+
+    /// The row with these buffers.
+    pub fn buffers(mut self, buffers: impl IntoIterator<Item = Buffer>) -> Self {
+        self.buffers.extend(buffers);
+        self
+    }
+
+    /// The row with these textures bound, each at its slot.
+    pub fn textures(mut self, textures: impl IntoIterator<Item = (u32, Image)>) -> Self {
+        self.textures.extend(textures);
+        self
+    }
+
+    /// The row with these samplers bound, each at its slot.
+    pub fn samplers(mut self, samplers: impl IntoIterator<Item = (u32, State)>) -> Self {
+        self.samplers.extend(samplers);
+        self
+    }
+
+    /// The row with its kernels specialized.
+    pub fn constants(mut self, constants: impl IntoIterator<Item = ConstantValue>) -> Self {
+        self.constants = Some(constants.into_iter().collect());
+        self
+    }
+
+    /// The row with a stage input, whose region is the grid.
+    pub fn stage_input(mut self, input: StageInput) -> Self {
+        self.stage_input = Some(input);
+        self
+    }
+
+    /// The row with `bytes` bytes of `[[threadgroup(0)]]`.
+    pub fn threadgroup_memory(mut self, bytes: u32) -> Self {
+        self.threadgroup = bytes;
+        self
+    }
+
+    /// The row over `grid` threads, in threadgroups of `threads`.
+    pub fn over(mut self, grid: [u32; 3], threads: [u32; 3]) -> Self {
+        (self.grid, self.threads) = (grid, threads);
+        self
+    }
+
+    /// The row as a case's input fingerprint covers it: its kernels and their constants, every
+    /// buffer with its bytes and binds, the textures and samplers by name, and the grid.
+    fn words(&self) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut text = |of: &str, value: &dyn AsRef<[u8]>| {
+            let value = value.as_ref();
+            out.extend(of.as_bytes());
+            out.extend((value.len() as u64).to_le_bytes());
+            out.extend(value);
+        };
+        for entry in self.entries {
+            text("entry", &format!("{}:{entry}", self.fixture));
+        }
+        for value in self.constants.iter().flatten() {
+            text("constant", &value.words());
+        }
+        if self.constants.is_some() {
+            text("specialized", &[]);
+        }
+        if let Some(input) = &self.stage_input {
+            for of in &input.attributes {
+                let raw = [of.index, of.format.as_raw(), of.offset, of.buffer_index];
+                text("attribute", &u32s(raw));
+            }
+            for of in &input.layouts {
+                let stride = of.stride.unwrap_or(u32::MAX);
+                let step = of.step_function.as_raw();
+                let raw = [of.buffer_index, stride, step, of.step_rate];
+                text("layout", &u32s(raw));
+            }
+        }
+        for buffer in &self.buffers {
+            for (index, offset) in &buffer.at {
+                text("bind", &format!("{index}+{offset}"));
+            }
+            match &buffer.holds {
+                Holds::Bytes(bytes) => text("bytes", bytes),
+                Holds::Argument(words) => {
+                    for word in words {
+                        match word {
+                            Word::Texture(image) => text("texture", &format!("{image:?}")),
+                            Word::Sampler(state) => text("sampler", &format!("{state:?}")),
+                            Word::Address(of, offset) => {
+                                text("address", &format!("{of}+{offset}"));
+                            }
+                            Word::Plain(word) => text("plain", &word.to_le_bytes()),
+                        }
+                    }
+                }
+            }
+            for word in &buffer.undefined {
+                text("undefined", &word.to_string());
+            }
+        }
+        for (index, image) in &self.textures {
+            text("texture", &format!("{index}:{image:?}"));
+        }
+        for (index, state) in &self.samplers {
+            text("sampler", &format!("{index}:{state:?}"));
+        }
+        text("threadgroup", &self.threadgroup.to_le_bytes());
+        text("grid", &u32s(self.grid.into_iter().chain(self.threads)));
+        out
+    }
+
+    /// Every image the row binds or names, each once, in order.
+    fn images(&self) -> Vec<Image> {
+        let named = self.buffers.iter().flat_map(|buffer| match &buffer.holds {
+            Holds::Bytes(_) => Vec::new(),
+            Holds::Argument(words) => (words.iter())
+                .filter_map(|word| match word {
+                    Word::Texture(image) => Some(*image),
+                    _ => None,
+                })
+                .collect(),
+        });
+        let mut images: Vec<Image> = Vec::new();
+        for image in (self.textures.iter().map(|(_, image)| *image)).chain(named) {
+            if !images.contains(&image) {
+                images.push(image);
+            }
+        }
+        images
+    }
+}
+
+/// One buffer of a row.
+#[derive(Clone, Debug)]
+pub struct Buffer {
+    /// Where it is bound: each buffer index, and the offset it is bound at. A buffer bound nowhere
+    /// is reached through its address alone.
+    at: Vec<(u32, u64)>,
+    holds: Holds,
+    /// The element the bytes are compared as after the pass; `None` compares nothing.
+    compared: Option<Element>,
+    /// Whether a kernel writes it.
+    written: bool,
+    /// The 32-bit words a kernel leaves undefined, cleared before the bytes are recorded.
+    undefined: Vec<usize>,
+}
+
+/// What a buffer starts from.
+#[derive(Clone, Debug)]
+enum Holds {
+    Bytes(Vec<u8>),
+    Argument(Vec<Word>),
+}
+
+/// Eight bytes of an argument buffer.
+#[derive(Clone, Copy, Debug)]
+pub enum Word {
+    Texture(Image),
+    Sampler(State),
+    /// The address of byte `.1` of the row's buffer `.0`, one listed before this one.
+    Address(usize, u64),
+    Plain(u64),
+}
+
+impl Buffer {
+    fn new(holds: Holds) -> Self {
+        Self {
+            at: Vec::new(),
+            holds,
+            compared: None,
+            written: false,
+            undefined: Vec::new(),
+        }
+    }
+
+    /// A buffer of `bytes`, reached through its address until it is bound ([`Buffer::at`]).
+    pub fn of(bytes: impl Into<Vec<u8>>) -> Self {
+        Self::new(Holds::Bytes(bytes.into()))
+    }
+
+    /// An argument buffer of `words`, each naming only buffers listed before this one.
+    pub fn argument(words: impl Into<Vec<Word>>) -> Self {
+        Self::new(Holds::Argument(words.into()))
+    }
+
+    /// The buffer bound at `index`, from byte `offset`.
+    pub fn at(mut self, index: u32, offset: u64) -> Self {
+        self.at.push((index, offset));
+        self
+    }
+
+    /// The buffer as one a kernel writes and the row does not compare.
+    pub fn scratch(mut self) -> Self {
+        self.written = true;
+        self
+    }
+
+    /// The buffer as one a kernel writes and the row compares, as `element`s.
+    pub fn compared(mut self, element: Element) -> Self {
+        self.compared = Some(element);
+        self.scratch()
+    }
+
+    /// The buffer with the 32-bit words `words` left out of the comparison: what a kernel stores
+    /// there is undefined, or a vector's padding.
+    pub fn except(mut self, words: impl IntoIterator<Item = usize>) -> Self {
+        self.undefined.extend(words);
+        self
+    }
+}
+
+/// `words` as bytes.
+pub fn u32s(words: impl IntoIterator<Item = u32>) -> Vec<u8> {
+    words.into_iter().flat_map(u32::to_le_bytes).collect()
+}
+
+/// `values` as bytes.
+pub fn f32s(values: impl IntoIterator<Item = f32>) -> Vec<u8> {
+    values.into_iter().flat_map(f32::to_le_bytes).collect()
+}
+
+/// A buffer of `words` read at `index`.
+pub fn given(index: u32, words: impl IntoIterator<Item = u32>) -> Buffer {
+    Buffer::of(u32s(words)).at(index, 0)
+}
+
+/// A buffer of `words` zero 32-bit words at `index`, written and compared as `element`s.
+pub fn answer(index: u32, words: usize, element: Element) -> Buffer {
+    (Buffer::of(vec![0; 4 * words]).at(index, 0)).compared(element)
+}
+
+/// A texture of a row. One a kernel writes is made anew for the row; the others a case makes once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Image {
+    /// 2 by 1 `RGBA16Float`: channel `c` of texel `x` of image `n` holds `1 + c + 4 x + 8 n`.
+    Colour(u32),
+    /// 4 by 4 `RGBA16Float`: channel `c` of texel `(x, y)` holds `1 + c + 4 x + 16 y`.
+    Square,
+    /// 2 by 1 `Depth32Float`: texel `x` holds `(1 + x) / 4`.
+    Depth,
+    /// 4 by 4 `RGBA32Float` of zeros, written, and compared after the pass.
+    Written(u32),
+    /// Two slices of 4 by 4 `R32Uint`, read, written and updated atomically: slice 0 holds the
+    /// texel's place, slice 1 the largest word.
+    Stacked,
+    /// The same of `R32Sint`, slice 1 holding the smallest value.
+    StackedSigned,
+    /// A texture buffer of 32 `R32Uint` texels, read, written and updated atomically: texel `x`
+    /// holds `100 + x`.
+    Line,
+    /// `R32Uint` of 8 by 8 and three levels, read and written.
+    FlatLevels,
+    /// Two slices of `R32Uint` of 8 by 8 and two levels, read and written.
+    StackedLevels,
+    /// `R32Uint` of 8 by 8 by 8 and four levels, read and written.
+    DeepLevels,
+}
+
+/// The `half` bits of integer `v` of 1 to 1024.
+fn half_bits(v: u32) -> u16 {
+    let exponent = v.ilog2();
+    (((exponent + 15) << 10) | ((v - (1 << exponent)) << (10 - exponent))) as u16
+}
+
+impl Image {
+    /// Whether a kernel writes it.
+    fn written(self) -> bool {
+        !matches!(self, Image::Colour(_) | Image::Square | Image::Depth)
+    }
+
+    /// The image's texels, slice after slice, as [`Image::made`] loads them.
+    fn texels(self) -> Vec<u8> {
+        let square = |of: fn(u32, u32, u32) -> u32, width: u32, height: u32| -> Vec<u8> {
+            (0..height)
+                .flat_map(|y| (0..width).map(move |x| (x, y)))
+                .flat_map(|(x, y)| (0..4).map(move |c| half_bits(of(x, y, c))))
+                .flat_map(u16::to_le_bytes)
+                .collect()
+        };
+        match self {
+            Image::Colour(n) => (0..8)
+                .flat_map(|k| half_bits(1 + k + 8 * n).to_le_bytes())
+                .collect(),
+            Image::Square => square(|x, y, c| 1 + c + 4 * x + 16 * y, 4, 4),
+            Image::Depth => f32s([0.25, 0.5]),
+            Image::Written(_) => vec![0; 4 * 4 * 16],
+            Image::Stacked => u32s((0..16).chain([u32::MAX; 16])),
+            Image::StackedSigned => u32s((0..16).chain([1 << 31; 16])),
+            Image::Line => u32s(100..132),
+            Image::FlatLevels | Image::StackedLevels | Image::DeepLevels => Vec::new(),
+        }
+    }
+
+    /// The image on `side`.
+    fn made(self, side: &mut dyn Side, sites: &mut Sites, at: &str) -> Result<Handle, Abort> {
+        let bytes = self.texels();
+        let read = TextureUsage::SHADER_READ;
+        let updated = read
+            .union(TextureUsage::SHADER_WRITE)
+            .union(TextureUsage::SHADER_ATOMIC);
+        let whole =
+            |size: [u32; 2], texel: u32| [Upload::level_0(size, size[0] * texel, size[1], &bytes)];
+        let levels = |texture_type, size, levels, slices| TextureRequest {
+            texture_type,
+            size,
+            levels,
+            slices,
+            usage: read.union(TextureUsage::SHADER_WRITE),
+            ..TextureRequest::read_2d(PixelFormat::R32Uint.as_raw(), 1, 1)
+        };
+        let answered = match self {
+            Image::Colour(_) => side.texture(
+                &TextureRequest::read_2d(PixelFormat::RGBA16Float.as_raw(), 2, 1)
+                    .loaded(&whole([2, 1], 8)),
+            ),
+            Image::Square => side.texture(
+                &TextureRequest::read_2d(PixelFormat::RGBA16Float.as_raw(), 4, 4)
+                    .loaded(&whole([4, 4], 8)),
+            ),
+            Image::Depth => side.texture(
+                &TextureRequest::read_2d(PixelFormat::Depth32Float.as_raw(), 2, 1)
+                    .loaded(&whole([2, 1], 4)),
+            ),
+            Image::Written(_) => side.texture(
+                &TextureRequest::read_2d(PixelFormat::RGBA32Float.as_raw(), 4, 4)
+                    .used(TextureUsage::SHADER_WRITE)
+                    .loaded(&whole([4, 4], 16)),
+            ),
+            Image::Stacked | Image::StackedSigned => {
+                let format = match self {
+                    Image::Stacked => PixelFormat::R32Uint,
+                    _ => PixelFormat::R32Sint,
+                };
+                let slice = |slice: u32| Upload {
+                    slice,
+                    ..Upload::level_0([4, 4], 16, 4, &bytes[64 * slice as usize..][..64])
+                };
+                side.texture(&TextureRequest {
+                    texture_type: TextureType::Type2DArray,
+                    slices: 2,
+                    usage: updated,
+                    uploads: &[slice(0), slice(1)],
+                    ..TextureRequest::read_2d(format.as_raw(), 4, 4)
+                })
+            }
+            Image::Line => {
+                let buffer = made(sites, &format!("{at}/buffer"), side.buffer(&bytes))?;
+                side.texture(
+                    &TextureRequest::texel_buffer(
+                        PixelFormat::R32Uint.as_raw(),
+                        32,
+                        buffer,
+                        0,
+                        128,
+                    )
+                    .used(updated),
+                )
+            }
+            Image::FlatLevels => side.texture(&levels(TextureType::Type2D, [8, 8, 1], 3, 1)),
+            Image::StackedLevels => {
+                side.texture(&levels(TextureType::Type2DArray, [8, 8, 1], 2, 2))
+            }
+            Image::DeepLevels => side.texture(&levels(TextureType::Type3D, [8, 8, 8], 4, 1)),
+        };
+        made(sites, at, answered)
+    }
+}
+
+/// A nearest sampler of a row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    /// Repeats along both axes.
+    Repeat,
+    /// Clamps to the edge along both axes.
+    Clamp,
+}
+
+impl State {
+    fn spec(self) -> SamplerSpec {
+        let mode = match self {
+            State::Repeat => SamplerAddressMode::Repeat,
+            State::Clamp => SamplerAddressMode::ClampToEdge,
+        };
+        let mut spec = SamplerSpec::new().for_argument_buffer();
+        (spec.s_address_mode, spec.t_address_mode) = (mode, mode);
+        spec
+    }
+}
+
+/// What a case's rows share: each library, pipeline, read-only image and sampler, made once.
+#[derive(Default)]
+struct Bench {
+    libraries: Vec<(&'static str, Handle)>,
+    pipelines: Vec<(String, Handle)>,
+    images: Vec<(Image, Handle)>,
+    states: Vec<(State, Handle)>,
+}
+
+/// The value `held` keeps under `key`.
+fn kept<K: PartialEq>(held: &[(K, Handle)], key: &K) -> Option<Handle> {
+    (held.iter())
+        .find(|(of, _)| of == key)
+        .map(|(_, handle)| *handle)
+}
+
+impl Bench {
+    fn library(
+        &mut self,
+        side: &mut dyn Side,
+        sites: &mut Sites,
+        row: &Row,
+    ) -> Result<Handle, Abort> {
+        if let Some(library) = kept(&self.libraries, &row.fixture) {
+            return Ok(library);
+        }
+        let fixture = Fixture {
+            name: row.fixture,
+            entry: row.entries[0],
+        };
+        let library = fixture.library(side, sites, &format!("library/{}", row.fixture))?;
+        self.libraries.push((row.fixture, library));
+        Ok(library)
+    }
+
+    /// The pipeline of `entry` as `row` specializes it.
+    fn pipeline(
+        &mut self,
+        side: &mut dyn Side,
+        sites: &mut Sites,
+        row: &Row,
+        entry: &str,
+    ) -> Result<Handle, Abort> {
+        let key = format!("{entry}/{:?}", row.constants);
+        if let Some(pipeline) = kept(&self.pipelines, &key) {
+            return Ok(pipeline);
+        }
+        let library = self.library(side, sites, row)?;
+        let answered = match (&row.stage_input, &row.constants) {
+            (Some(input), _) => side.compute_pipeline_with_stage_input(library, entry, input),
+            (None, Some(values)) => side.compute_pipeline_with_constants(library, entry, values),
+            (None, None) => side.compute_pipeline(library, entry),
+        };
+        let pipeline = made(sites, &format!("{}/pipeline/{entry}", row.name), answered)?;
+        self.pipelines.push((key, pipeline));
+        Ok(pipeline)
+    }
+
+    fn state(
+        &mut self,
+        side: &mut dyn Side,
+        sites: &mut Sites,
+        state: State,
+    ) -> Result<Handle, Abort> {
+        if let Some(held) = kept(&self.states, &state) {
+            return Ok(held);
+        }
+        let made = made(
+            sites,
+            &format!("sampler/{state:?}"),
+            side.sampler(&state.spec()),
+        )?;
+        self.states.push((state, made));
+        Ok(made)
+    }
+
+    /// `row`'s images, those a kernel writes made for it alone.
+    fn images(
+        &mut self,
+        side: &mut dyn Side,
+        sites: &mut Sites,
+        row: &Row,
+    ) -> Result<Vec<(Image, Handle)>, Abort> {
+        let mut images = Vec::new();
+        for image in row.images() {
+            let held = match kept(&self.images, &image) {
+                Some(held) => held,
+                None if image.written() => {
+                    image.made(side, sites, &format!("{}/texture/{image:?}", row.name))?
+                }
+                None => {
+                    let held = image.made(side, sites, &format!("texture/{image:?}"))?;
+                    self.images.push((image, held));
+                    held
+                }
+            };
+            images.push((image, held));
+        }
+        Ok(images)
+    }
+
+    /// `row`'s buffers, in the row's order.
+    fn buffers(
+        &mut self,
+        side: &mut dyn Side,
+        sites: &mut Sites,
+        row: &Row,
+        images: &[(Image, Handle)],
+    ) -> Result<Vec<Handle>, Abort> {
+        let mut buffers: Vec<Handle> = Vec::new();
+        for (n, buffer) in row.buffers.iter().enumerate() {
+            let at = format!("{}/buffer/{n}", row.name);
+            let answered = match &buffer.holds {
+                Holds::Bytes(bytes) => side.buffer(bytes),
+                Holds::Argument(words) => {
+                    let mut slots = Vec::new();
+                    for word in words {
+                        slots.push(match word {
+                            Word::Texture(image) => ArgumentSlot::Texture(
+                                kept(images, image).expect("a row's images hold each it names"),
+                            ),
+                            Word::Sampler(state) => {
+                                ArgumentSlot::Sampler(self.state(side, sites, *state)?)
+                            }
+                            Word::Address(of, offset) => ArgumentSlot::Address {
+                                buffer: buffers[*of],
+                                offset: *offset,
+                            },
+                            Word::Plain(word) => ArgumentSlot::Plain(*word),
+                        });
+                    }
+                    side.argument_buffer(&slots)
+                }
+            };
+            buffers.push(made(sites, &at, answered)?);
+        }
+        Ok(buffers)
+    }
+
+    /// Run `row`, and emit what it left.
+    fn run(&mut self, side: &mut dyn Side, sites: &mut Sites, row: &Row) -> Result<(), Abort> {
+        let mut pipelines = Vec::new();
+        for entry in row.entries {
+            pipelines.push(self.pipeline(side, sites, row, entry)?);
+        }
+        let images = self.images(side, sites, row)?;
+        let buffers = self.buffers(side, sites, row, &images)?;
+        let mut steps = vec![ComputeStep::Pipeline(pipelines[0])];
+        for (buffer, held) in row.buffers.iter().zip(&buffers) {
+            for (index, offset) in &buffer.at {
+                steps.push(ComputeStep::Buffer {
+                    buffer: *held,
+                    offset: *offset,
+                    index: *index,
+                });
+            }
+        }
+        for (index, image) in &row.textures {
+            steps.push(ComputeStep::Texture {
+                texture: kept(&images, image).expect("a row's images hold each it binds"),
+                index: *index,
+            });
+        }
+        for (index, state) in &row.samplers {
+            steps.push(ComputeStep::Sampler {
+                sampler: self.state(side, sites, *state)?,
+                index: *index,
+            });
+        }
+        if row.threadgroup != 0 {
+            steps.push(ComputeStep::ThreadgroupMemory {
+                length: row.threadgroup,
+                index: 0,
+            });
+        }
+        // Every resource an argument buffer names, or whose address one holds.
+        let named = |written| match written {
+            true => USAGE_READ | USAGE_WRITE,
+            false => USAGE_READ,
+        };
+        for (n, held) in buffers.iter().enumerate() {
+            let addressed = row.buffers.iter().any(|buffer| match &buffer.holds {
+                Holds::Bytes(_) => false,
+                Holds::Argument(words) => {
+                    (words.iter()).any(|word| matches!(word, Word::Address(of, _) if *of == n))
+                }
+            });
+            if addressed {
+                steps.push(ComputeStep::UseResource {
+                    resource: PassResource::Buffer(*held),
+                    usage: named(row.buffers[n].written),
+                });
+            }
+        }
+        for (image, held) in &images {
+            if !row.textures.iter().any(|(_, bound)| bound == image) {
+                steps.push(ComputeStep::UseResource {
+                    resource: PassResource::Texture(*held),
+                    usage: match image {
+                        Image::Written(_) => USAGE_WRITE,
+                        _ => named(image.written()),
+                    },
+                });
+            }
+        }
+        if row.stage_input.is_some() {
+            steps.push(ComputeStep::StageInRegion {
+                origin: [0; 3],
+                size: row.grid,
+            });
+        }
+        for (n, pipeline) in pipelines.iter().enumerate() {
+            if n != 0 {
+                steps.push(ComputeStep::Pipeline(*pipeline));
+            }
+            steps.push(ComputeStep::DispatchThreads {
+                grid: row.grid,
+                threads: row.threads,
+            });
+        }
+        let outcome = made(
+            sites,
+            &format!("{}/pass", row.name),
+            side.compute_pass(&ComputePass {
+                dispatching: Dispatching::Serial,
+                steps: &steps,
+            }),
+        )?;
+        if let Some((at, failure)) = outcome.first_refusal() {
+            return Err(Abort {
+                at: format!("{}/step/{at}/{}", row.name, steps[at].call()),
+                failure: failure.clone(),
+            });
+        }
+        // No row has an error to record, so one ends the case: no later row runs after it.
+        if let Some(error) = outcome.error {
+            return Err(Abort {
+                at: format!("{}/pass", row.name),
+                failure: Failure::named("CommandBufferError", format!("{error:?}")),
+            });
+        }
+        let mut node = Node::branch(row.name.clone(), Vec::new())
+            .with(Node::leaf("status", Observed::value(outcome.status)));
+        for (n, (buffer, held)) in row.buffers.iter().zip(&buffers).enumerate() {
+            let (Some(element), Holds::Bytes(bytes)) = (buffer.compared, &buffer.holds) else {
+                continue;
+            };
+            let mut left = made(
+                sites,
+                &format!("{}/read-back/{n}", row.name),
+                side.read_buffer(*held, 0, bytes.len()),
+            )?;
+            for word in &buffer.undefined {
+                left[4 * word..][..4].fill(0);
+            }
+            let layout = ByteLayout::buffer(0, left.len() as u64, element);
+            node = node.with(Node::leaf(
+                format!("buffer/{n}"),
+                Observed::bytes(left, layout),
+            ));
+        }
+        for (image, held) in &images {
+            if let Image::Written(n) = image {
+                let left = made(
+                    sites,
+                    &format!("{}/read-back/written-{n}", row.name),
+                    side.read_texture(*held, [4, 4], 64),
+                )?;
+                let layout = ByteLayout::rows(4, Element::F32, 16, 64, Gaps::Compared);
+                node = node.with(Node::leaf(
+                    format!("written/{n}"),
+                    Observed::bytes(left, layout),
+                ));
+            }
+        }
+        sites.push(node);
+        Ok(())
+    }
+}
+
+impl Case for ShaderPrograms {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn metal_source(&self) -> MetalSource {
+        MetalSource::Run
+    }
+
+    fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
+        let mut seen: Vec<(&str, &str)> = Vec::new();
+        let mut shaders = Vec::new();
+        for row in (self.rows)() {
+            for entry in row.entries {
+                if !seen.contains(&(row.fixture, *entry)) {
+                    seen.push((row.fixture, *entry));
+                    let fixture = Fixture {
+                        name: row.fixture,
+                        entry,
+                    };
+                    shaders.extend(fixture.shaders(&[*entry])?);
+                }
+            }
+        }
+        Ok(shaders)
+    }
+
+    fn allowances(&self) -> Vec<Allowance> {
+        (self.allowances)()
+    }
+
+    fn inputs(&self) -> Result<Vec<Input>, String> {
+        let rows = (self.rows)();
+        let mut inputs = Vec::new();
+        let mut images: Vec<Image> = Vec::new();
+        for row in &rows {
+            inputs.push(Input::bytes(format!("row:{}", row.name), &row.words()));
+            for image in row.images() {
+                if !images.contains(&image) {
+                    images.push(image);
+                    inputs.push(Input::bytes(format!("texture:{image:?}"), &image.texels()));
+                }
+            }
+        }
+        for state in [State::Repeat, State::Clamp] {
+            inputs.push(Input::bytes(
+                format!("sampler:{state:?}"),
+                &state.spec().words(),
+            ));
+        }
+        Ok(inputs)
+    }
+
+    fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
+        let mut bench = Bench::default();
+        for row in (self.rows)() {
+            bench.run(side, sites, &row)?;
+        }
+        Ok(())
+    }
+}

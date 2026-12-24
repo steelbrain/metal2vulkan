@@ -153,17 +153,22 @@ impl TextureSpec {
     }
 }
 
-/// One slot of an argument buffer a case builds ([`Side::argument_buffer`]): the object whose GPU
-/// resource ID goes in that word.
+/// One slot of an argument buffer a case builds ([`Side::argument_buffer`]): what goes in that
+/// word.
 ///
-/// The slots are what a kernel's argument-buffer struct declares, in `[[id(n)]]` order, and an
-/// eight-byte resource ID each, which is how Metal 3 and the runtime both write one.
+/// The slots are what a kernel's argument-buffer struct declares, in `[[id(n)]]` order, and eight
+/// bytes each, which is how Metal 3 and the runtime both write a resource ID and an address.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArgumentSlot {
     /// A texture's resource ID. A side that binds the buffer makes this texture resident.
     Texture(Handle),
     /// A sampler state's resource ID. The state must support argument buffers.
     Sampler(Handle),
+    /// The address of a buffer's byte `offset` (`gpuAddress` and the offset), a pointer member's
+    /// value. The case makes the buffer resident ([`crate::compute_pass::ComputeStep::UseResource`]).
+    Address { buffer: Handle, offset: u64 },
+    /// Eight bytes of the struct's plain members, or its padding.
+    Plain(u64),
 }
 
 /// A sampler state a case makes: `MTLSamplerDescriptor`'s facts a sampled case states.

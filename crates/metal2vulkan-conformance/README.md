@@ -313,6 +313,7 @@ one.
 | `function_bindings` | What a function's reflection says its arguments are: `MTLBinding` and the type tree under it |
 | `indirect_commands` | The indirect-command-buffer vocabulary: the descriptor a case states whole, and each command as the list of setter calls the host makes on it |
 | `known_gaps` | The ledger of open gaps — a refusal or a divergence, per venue — held in both directions; it sets the exit status, never a verdict |
+| `shader_programs` | A case as rows of compute passes: each row's kernels, buffers, argument-buffer words, textures and grid, and what it compares |
 | `cases` | The case set itself, one module per family |
 
 ## The case set
@@ -341,6 +342,8 @@ one.
 | `indirect_private_types` | An indirect render command's read-back for each primitive type | carried; the getters are private |
 | `pixel_samplers` | A pixel-coordinate sampler's samples, through a slot, an argument buffer, a normalized control and a constexpr sampler | run on Metal |
 | `slot_argument_samplers` | A bound texture sampled and gathered, and one of two bound textures sampled, through the sampler an argument buffer holds | run on Metal |
+| `shader_handles` | What a kernel reads, samples and writes through textures, samplers and pointers it finds at run time: at constant and picked places of argument buffers in an array, in its own arrays and structs, by a choice between an argument buffer's and a bound one or between two bound arrays, and in the merged members of two argument buffers; the atomics, reads and level counts of an argument buffer's textures; and run-time offsets at a pixel sampler | run on Metal |
+| `shader_words` | The words a kernel makes of the program's own constant tables (past 16 KiB, walked, picked, beside a loaded pointer) and of constants divided by, or left without, a function constant's value; of SIMD-group operations beside 32 KiB of threadgroup memory and over NaN lanes; of bytes moved and pointers kept around a bound address; of packed pixels stored to a buffer and OpenCL C's `mad`; and in the forms of AIR 1.8, 2.1, 2.4 and 2.9 and with debug info | run on Metal |
 | `pixel_downscales` | A linear downscale by eight through a pixel-coordinate sampler, at seven texture sizes | run on Metal |
 | `chroma_pairs` | What a copy of a 4:2:2 chroma-pair texture moved, and what a kernel's `read()` of one answers | run on Metal |
 | `ycbcr_textures` | What Metal says about every two-plane YCbCr format's descriptors, and its `read()` of a `420v` surface's texels | the descriptors run on Metal; the texels carried, a YCbCr texture needs an IOSurface |

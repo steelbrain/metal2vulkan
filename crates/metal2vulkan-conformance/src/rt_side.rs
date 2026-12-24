@@ -154,7 +154,7 @@ impl RtDevice {
                     return Ok(RtDevice {
                         device,
                         venue,
-                        indices: RefCell::default(),
+                        indices: RefCell::new(Indices::new()),
                         offered,
                     });
                 }
@@ -284,7 +284,6 @@ pub(crate) fn offers_one(
 
 /// The texture and sampler indices the side hands out: the last index of each class taken, and
 /// each constexpr sampler's index by its state words.
-#[derive(Default)]
 struct Indices {
     texture: u32,
     sampler: u32,
@@ -292,6 +291,16 @@ struct Indices {
 }
 
 impl Indices {
+    /// None taken. The first texture takes the index after a sampler's last, so that every case's
+    /// textures have an index no sampler has: a texture's ID read as a sampler's shows.
+    fn new() -> Self {
+        Self {
+            texture: rt::IndexClass::Sampler.range().end - 1,
+            sampler: 0,
+            constexprs: HashMap::new(),
+        }
+    }
+
     /// The last index of `class` taken.
     fn last(&mut self, class: rt::IndexClass) -> &mut u32 {
         match class {
@@ -1875,14 +1884,20 @@ impl Side for RtSide<'_> {
         let mut words = Vec::with_capacity(slots.len() * 8);
         let mut named = Vec::new();
         for slot in slots {
-            let id = match *slot {
+            let word = match *slot {
                 ArgumentSlot::Texture(handle) => {
                     named.push(handle);
-                    self.held_texture(handle)?.gpu_resource_id()
+                    self.held_texture(handle)?.gpu_resource_id().to_bits()
                 }
-                ArgumentSlot::Sampler(handle) => self.held_sampler(handle)?.gpu_resource_id(),
+                ArgumentSlot::Sampler(handle) => {
+                    self.held_sampler(handle)?.gpu_resource_id().to_bits()
+                }
+                ArgumentSlot::Address { buffer, offset } => {
+                    self.held(buffer)?.gpu_address() + offset
+                }
+                ArgumentSlot::Plain(word) => word,
             };
-            words.extend(id.to_bits().to_le_bytes());
+            words.extend(word.to_le_bytes());
         }
         let buffer = self.buffer(&words)?;
         self.argument_residents.push((buffer, named));

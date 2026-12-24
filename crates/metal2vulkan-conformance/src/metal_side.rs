@@ -3295,7 +3295,7 @@ impl Side for MetalSide {
         let mut words = Vec::with_capacity(slots.len() * 8);
         let mut named = Vec::new();
         for slot in slots {
-            let id = match *slot {
+            let word = match *slot {
                 ArgumentSlot::Texture(handle) => {
                     named.push(handle);
                     self.held_texture(handle)?.gpuResourceID().to_raw()
@@ -3303,8 +3303,12 @@ impl Side for MetalSide {
                 ArgumentSlot::Sampler(handle) => {
                     self.held_sampler(handle)?.gpuResourceID().to_raw()
                 }
+                ArgumentSlot::Address { buffer, offset } => {
+                    self.held(buffer)?.gpuAddress() + offset
+                }
+                ArgumentSlot::Plain(word) => word,
             };
-            words.extend(id.to_le_bytes());
+            words.extend(word.to_le_bytes());
         }
         let buffer = self.buffer(&words)?;
         self.argument_residents.push((buffer, named));

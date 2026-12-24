@@ -1,0 +1,435 @@
+//! Rows that find a texture, a sampler or a pointer at run time: in an array of argument buffers,
+//! in a local array or struct, by a choice between an argument buffer's and a bound one, and in
+//! the members of two argument buffers merged.
+
+use crate::allowance::Allowance;
+use crate::degradation::Degradation;
+use crate::function_facts::ConstantValue;
+use crate::replay::{notice_allowance, pixel_sampler_scaling_notice};
+use crate::shader_programs::{
+    answer, f32s, given, u32s, Buffer, Image, Row, ShaderPrograms, State, Word,
+};
+use crate::transcript::Element::{self, F32, U32};
+use Image::{Colour, Written};
+use State::{Clamp, Repeat};
+use Word::{Address, Plain, Sampler, Texture};
+
+/// Every case of this module.
+pub fn all() -> [ShaderPrograms; 6] {
+    CASES
+}
+
+/// The cases of this module.
+const CASES: [ShaderPrograms; 6] = [
+    ShaderPrograms {
+        name: "shader-argument-buffer-elements",
+        rows: elements,
+        allowances: argument_samplers,
+    },
+    ShaderPrograms {
+        name: "shader-argument-buffer-locals",
+        rows: locals,
+        allowances: both_samplers,
+    },
+    ShaderPrograms {
+        name: "shader-chosen-handles",
+        rows: chosen,
+        allowances: both_samplers,
+    },
+    ShaderPrograms {
+        name: "shader-merged-handles",
+        rows: merged,
+        allowances: argument_samplers,
+    },
+    ShaderPrograms {
+        name: "shader-argument-buffer-atomics",
+        rows: atomics,
+        allowances: Vec::new,
+    },
+    ShaderPrograms {
+        name: "shader-texel-offsets",
+        rows: offsets,
+        allowances: Vec::new,
+    },
+];
+
+/// The notice of a sample through an argument buffer's sampler, whose state is not known where
+/// the shader is made: the pixel sampler's scaling, whatever the state is.
+fn argument_samplers() -> Vec<Allowance> {
+    vec![notice_allowance(
+        Degradation::ArgumentPixelSamplerScaling.code(),
+    )]
+}
+
+/// The same of an argument buffer's sampler and of a bound one.
+fn both_samplers() -> Vec<Allowance> {
+    let mut notices = argument_samplers();
+    notices.push(pixel_sampler_scaling_notice());
+    notices
+}
+
+/// Two `float`s as eight bytes of an argument buffer.
+fn pair(a: f32, b: f32) -> Word {
+    Plain(u64::from(a.to_bits()) | u64::from(b.to_bits()) << 32)
+}
+
+/// A `float4` a thread, for `threads` threads, compared.
+fn vectors(index: u32, threads: usize) -> Buffer {
+    answer(index, 4 * threads, F32)
+}
+
+/// Textures at a constant element past the first of an array of argument buffers, and at two
+/// run-time indices: the argument buffer's and its array's.
+fn elements() -> Vec<Row> {
+    let tiles = || {
+        let tile = |n: u8| {
+            let tint = [n + 1, 2 * n, 3, n];
+            [
+                Texture(Colour(u32::from(n))),
+                Plain(u64::from(u32::from_le_bytes(tint))),
+            ]
+        };
+        Buffer::argument([tile(0), tile(1), tile(2)].concat()).at(0, 0)
+    };
+    const ELEMENTS: &str = "argument_buffer_elements";
+    let mut rows = vec![
+        Row::new("second-element", ELEMENTS, &["ab_second_element"], 2)
+            .buffers([tiles(), vectors(1, 2)]),
+        Row::new("second-and-picked", ELEMENTS, &["ab_second_and_picked"], 2)
+            .buffers([tiles(), vectors(1, 2)]),
+        Row::new("nested-second", ELEMENTS, &["ab_nested_second_element"], 2).buffers([
+            Buffer::argument([
+                Texture(Colour(3)),
+                Sampler(Repeat),
+                Texture(Colour(4)),
+                Sampler(Clamp),
+            ]),
+            Buffer::argument([Address(0, 0)]).at(0, 0),
+            vectors(1, 2),
+        ]),
+    ];
+    // `Material` of `argument_buffer_indices`: four maps, two masks, a sampler, eight bytes of
+    // padding and the tint.
+    let material = |maps: [u32; 4], masks: [u32; 2], own, [r, g, b, a]: [f32; 4]| {
+        let mut words: Vec<Word> = Vec::new();
+        words.extend(maps.iter().chain(&masks).map(|n| Texture(Colour(*n))));
+        words.extend([Sampler(own), Plain(0), pair(r, g), pair(b, a)]);
+        words
+    };
+    let materials = || {
+        Buffer::argument(
+            [
+                material([0, 1, 2, 3], [6, 7], Repeat, [1.0, 2.0, 3.0, 4.0]),
+                material([4, 5, 6, 7], [1, 2], Clamp, [4.0, 3.0, 2.0, 1.0]),
+            ]
+            .concat(),
+        )
+    };
+    // Every pair of an argument buffer and an element, `elements` of them.
+    let picks = |elements: u32| given(1, (0..8).flat_map(move |i| [i >> 2, (i * 3) % elements]));
+    const INDICES: &str = "argument_buffer_indices";
+    for (name, entries, elements) in [
+        ("two-indices", &["abi_two_indices"], 4),
+        ("second-picked", &["abi_second_picked"], 4),
+        ("other-picked", &["abi_other_picked"], 2),
+    ] {
+        rows.push(Row::new(name, INDICES, entries, 8).buffers([
+            materials().at(0, 0),
+            picks(elements),
+            vectors(2, 8),
+        ]));
+    }
+    rows.push(
+        Row::new(
+            "nested-two-indices",
+            INDICES,
+            &["abi_nested_two_indices"],
+            8,
+        )
+        .buffers([
+            materials(),
+            Buffer::argument([Address(0, 0)]).at(0, 0),
+            picks(4),
+            vectors(2, 8),
+        ]),
+    );
+    rows
+}
+
+/// An argument buffer's handles kept in a function's own arrays and structs, and read back at a
+/// place the run picks.
+fn locals() -> Vec<Row> {
+    let material = || {
+        Buffer::argument([
+            Texture(Colour(0)),
+            Texture(Colour(1)),
+            Texture(Colour(2)),
+            Texture(Colour(3)),
+            Sampler(Repeat),
+            Sampler(Clamp),
+            pair(1.0, 2.0),
+            pair(3.0, 4.0),
+        ])
+        .at(0, 0)
+    };
+    const LOCALS: &str = "argument_buffer_locals";
+    let mut rows = Vec::new();
+    let mut over = |entries: &'static [&'static str], picks: &[&[u32]]| {
+        for pick in picks {
+            let name = format!("{}/{pick:?}", entries[0]);
+            rows.push(
+                Row::new(name.replace(", ", "-"), LOCALS, entries, 4)
+                    .buffers([material(), given(1, pick.iter().copied()), vectors(2, 4)])
+                    .textures([(0, Colour(4))])
+                    .samplers([(0, Clamp)]),
+            );
+        }
+    };
+    over(&["abl_textures"], &[&[0], &[1], &[2]]);
+    over(&["abl_samplers"], &[&[0], &[1]]);
+    over(&["abl_struct"], &[&[0], &[3], &[8]]);
+    over(&["abl_whole"], &[&[0, 0], &[0, 1], &[1, 0], &[1, 1]]);
+    over(&["abl_beside_bound"], &[&[0], &[1], &[2]]);
+    over(&["abl_samplers_beside_bound"], &[&[0], &[1], &[2]]);
+    // Handles parked in a struct beside arrays a loop writes. The loop runs `n` passes, which is
+    // at least 4, so that it writes each row and weight.
+    for (entries, n) in [
+        (&["parked_heap_handles"], 5),
+        (&["parked_heap_handles_read"], 6),
+        (&["parked_heap_handles_copied"], 7),
+    ] {
+        rows.push(
+            Row::new(entries[0], "parked_heap_handles", entries, 4).buffers([
+                Buffer::argument([Sampler(Repeat)]).at(28, 0),
+                Buffer::argument([Texture(Colour(5))]).at(29, 0),
+                vectors(0, 4),
+                given(1, [n]),
+            ]),
+        );
+    }
+    rows
+}
+
+/// A bound texture or sampler or an argument buffer's, and an element of one of two bound arrays,
+/// as run-time data says.
+fn chosen() -> Vec<Row> {
+    const EITHER: &str = "argument_buffer_or_bound";
+    // Three argument buffers of a texture and a sampler.
+    let materials = || {
+        Buffer::argument([
+            Texture(Colour(0)),
+            Sampler(Clamp),
+            Texture(Colour(1)),
+            Sampler(Repeat),
+            Texture(Colour(2)),
+            Sampler(Clamp),
+        ])
+        .at(0, 0)
+    };
+    let mut rows = Vec::new();
+    let mut either = |entries: &'static [&'static str], picks: &[&[u32]]| {
+        for pick in picks {
+            let name = format!("{}/{pick:?}", entries[0]);
+            rows.push(
+                Row::new(name.replace(", ", "-"), EITHER, entries, 4)
+                    .buffers([materials(), given(1, pick.iter().copied()), vectors(2, 4)])
+                    .textures([(0, Colour(3)), (1, Colour(4))])
+                    .samplers([(0, Repeat)]),
+            );
+        }
+    };
+    either(&["aob_texture"], &[&[0], &[1]]);
+    either(&["aob_two_textures"], &[&[0, 0], &[0, 1], &[1, 0]]);
+    either(&["aob_carried_texture"], &[&[1], &[3]]);
+    either(&["aob_sampler"], &[&[0], &[1]]);
+    // The argument buffer's side alone: where the kernel picks the sampler its source states
+    // (`pick` 0), the M3 Max samples through the argument buffer's all the same.
+    either(&["aob_constexpr_sampler"], &[&[1]]);
+    either(&["aob_carried_sampler"], &[&[1], &[3]]);
+    for pick in [0, 1] {
+        rows.push(
+            Row::new(
+                format!("aob_written_texture/[{pick}]"),
+                EITHER,
+                &["aob_written_texture"],
+                4,
+            )
+            .buffers([
+                Buffer::argument([Texture(Written(0))]).at(0, 0),
+                given(1, [pick]),
+            ])
+            .textures([(0, Written(1))]),
+        );
+    }
+    const ARRAYS: &str = "handle_array_choices";
+    for picks in [[0, 2], [1, 2], [1, 3]] {
+        rows.push(
+            Row::new(
+                format!("hac_textures/[{}-{}]", picks[0], picks[1]),
+                ARRAYS,
+                &["hac_textures"],
+                2,
+            )
+            .buffers([given(0, picks), vectors(1, 2)])
+            .textures((0..4).chain(5..8).map(|n| (n, Colour(n)))),
+        );
+        rows.push(
+            Row::new(
+                format!("hac_samplers/[{}-{}]", picks[0], picks[1]),
+                ARRAYS,
+                &["hac_samplers"],
+                4,
+            )
+            .buffers([given(0, picks), vectors(1, 4)])
+            .textures([(0, Colour(0))])
+            .samplers((0..8).map(|n| (n, [Repeat, Clamp][usize::from(n % 3 == 0)]))),
+        );
+    }
+    for picks in [[1, 3], [3, 3]] {
+        rows.push(
+            Row::new(
+                format!("hac_carried/[{}-{}]", picks[0], picks[1]),
+                ARRAYS,
+                &["hac_carried"],
+                2,
+            )
+            .buffers([given(0, picks), vectors(1, 2)])
+            .textures((0..8).map(|n| (n, Colour(n)))),
+        );
+    }
+    rows
+}
+
+/// Members of two argument buffers merged, one of which a function constant can remove; a handle
+/// beside plain members of a returned struct; handles and an address read through a buffer that
+/// states no layout.
+fn merged() -> Vec<Row> {
+    const GATED: &str = "gmm_gated_members_merged";
+    // Two of `Scene`, each a texture pair, a sampler and the address of its `Detail`.
+    let scenes = || {
+        [
+            Buffer::of(f32s([1.0, 2.0, 3.0, 4.0])),
+            Buffer::of(f32s([5.0, 6.0, 7.0, 8.0])),
+            Buffer::argument([
+                Texture(Colour(0)),
+                Texture(Colour(1)),
+                Sampler(Clamp),
+                Address(0, 0),
+            ])
+            .at(1, 0),
+            Buffer::argument([
+                Texture(Colour(2)),
+                Texture(Colour(3)),
+                Sampler(Repeat),
+                Address(1, 0),
+            ])
+            .at(2, 0),
+        ]
+    };
+    let mut rows = Vec::new();
+    let mut gated =
+        |entries: &'static [&'static str], has_scene, modes: &[u32], vectors_: usize| {
+            for mode in modes {
+                let name = format!("{}/{has_scene}/{mode}", entries[0]);
+                rows.push(
+                    Row::new(name, GATED, entries, 1)
+                        .constants([ConstantValue::bool_at(0, has_scene)])
+                        .buffers(scenes())
+                        .buffers([given(0, [*mode]), vectors(3, vectors_)])
+                        .textures([(0, Colour(4))]),
+                );
+            }
+        };
+    gated(&["gmm_pointers"], true, &[0, 1, 2, 3], 5);
+    gated(&["gmm_textures"], true, &[0, 1, 2, 4, 7], 4);
+    gated(&["gmm_samplers"], true, &[0, 1], 1);
+    // Without the gated argument, the kernel reads only what the present one holds.
+    gated(&["gmm_samplers"], false, &[0], 1);
+    const RETURNED: &str = "returned_plain_members";
+    for entries in [&["rpm_pair"], &["rpm_weights"]] {
+        rows.push(
+            Row::new(entries[0], RETURNED, entries, 4)
+                .buffers([
+                    Buffer::of(f32s([2.0, 3.0, 5.0, 7.0])).at(0, 0),
+                    answer(1, 4, F32),
+                ])
+                .textures([(0, Colour(1))]),
+        );
+    }
+    rows.push(
+        Row::new(
+            "untyped-buffer",
+            "ubt_untyped_buffer_texture",
+            &["ubt_cast"],
+            1,
+        )
+        .buffers([
+            Buffer::argument([Texture(Colour(6)), Sampler(Clamp)]).at(0, 0),
+            vectors(1, 1),
+        ]),
+    );
+    // The pointer lies at byte 6 of the argument, which is bound at byte 2; its byte 0 is 9.
+    rows.push(
+        Row::new(
+            "pointer-in-bytes",
+            "byte_buffer_pointers",
+            &["byte_buffer_pointer_load"],
+            4,
+        )
+        .buffers([
+            Buffer::of(u32s([1000, 2000, 3000, 4000])),
+            Buffer::argument([Plain(9 << 16), Address(0, 0)]).at(0, 2),
+            answer(1, 4, U32),
+        ]),
+    );
+    rows
+}
+
+/// Textures of an argument buffer updated atomically, read back, and asked for their levels.
+fn atomics() -> Vec<Row> {
+    const HANDLES: &str = "shader_programs/texture_handles";
+    let updated = || {
+        Buffer::argument([
+            Texture(Image::Stacked),
+            Texture(Image::StackedSigned),
+            Texture(Image::Line),
+        ])
+        .at(0, 0)
+    };
+    vec![
+        Row::new(
+            "least-and-greatest",
+            HANDLES,
+            &["th_least", "th_read_back"],
+            64,
+        )
+        .buffers([updated(), answer(1, 64, U32)]),
+        // The even words are the read before the atomic, which nothing orders before it.
+        Row::new("read-again", HANDLES, &["th_read_again"], 32)
+            .buffers([updated(), answer(1, 64, U32).except((0..64).step_by(2))]),
+        Row::new("levels", HANDLES, &["th_levels"], 1).buffers([
+            Buffer::argument([
+                Texture(Image::FlatLevels),
+                Texture(Image::StackedLevels),
+                Texture(Image::DeepLevels),
+            ])
+            .at(0, 0),
+            answer(1, 3, U32),
+        ]),
+    ]
+}
+
+/// Offsets known at run time, of a nearest sampler at pixel coordinates.
+fn offsets() -> Vec<Row> {
+    let over = |name: &str, [x0, y0, x1, y1]: [i32; 4]| {
+        let bytes = [x0, y0, x1, y1].map(i32::to_le_bytes).concat();
+        Row::new(name, "shader_programs/texture_handles", &["th_offsets"], 16)
+            .buffers([Buffer::of(bytes).at(0, 0), answer(1, 64, Element::F32)])
+            .textures([(0, Image::Square)])
+    };
+    vec![
+        over("around", [-1, -1, 2, 1]),
+        over("before", [-3, 0, -1, 2]),
+        over("past", [1, 2, 4, 4]),
+    ]
+}
