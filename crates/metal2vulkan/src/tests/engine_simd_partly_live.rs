@@ -358,6 +358,66 @@ fn on_tier(
     (plan, m, words)
 }
 
+#[test]
+fn wave64_keeps_only_fully_active_fixed_xor_shuffles_beside_shared_words() {
+    let fixed = super::engine_simd_emulated::arena_source(8192);
+    let bc = llvm_assemble_text(&fixed);
+    let wide = wave64();
+    on_tier(&bc, "barrier_k", &wide, Tier::Cluster32);
+
+    let call = "  %6 = tail call i32 @air.simd_shuffle_xor.u.i32(i32 %m, i16 1)";
+    let varying = fixed.replace(
+        call,
+        "  %mask = trunc i32 %2 to i16
+  %6 = tail call i32 @air.simd_shuffle_xor.u.i32(i32 %m, i16 %mask)",
+    );
+    // A branch containing only the shuffle can be speculated. Feed it the guarded load.
+    let partial = fixed
+        .replace(
+            "  br label %23\n",
+            "  %swap = call i32 @air.simd_shuffle_xor.u.i32(i32 %22, i16 1)\n  br label %23\n",
+        )
+        .replace("[ %22, %19 ]", "[ %swap, %19 ]");
+    for src in [varying, partial] {
+        let bc = llvm_assemble_text(&src);
+        on_tier(&bc, "barrier_k", &wide, Tier::Emulated);
+    }
+}
+
+#[test]
+fn only_indexed_cluster_shuffles_need_workgroup_exchange_beside_shared_words() {
+    let text = metal2vulkan_devtools::FULL_ARENA;
+    let masked = llvm_assemble_text(text);
+    let uniform = text
+        .replace("  br i1 %active, label %reduce, label %join\nreduce:\n", "")
+        .replace(
+            "  br label %join\njoin:\n  %sum = phi i32 [ %u, %reduce ], [ 0, %entry ]",
+            "  %sum = select i1 %active, i32 %u, i32 0",
+        );
+    let whole = llvm_assemble_text(&uniform);
+    let wide = wave64();
+    on_tier(&masked, "full_arena", &wide, Tier::Emulated);
+    on_tier(&whole, "full_arena", &wide, Tier::Cluster32);
+    for op in ["sum", "product"] {
+        for (kind, tier) in [
+            ("inclusive", Tier::Cluster32),
+            ("exclusive", Tier::Emulated),
+        ] {
+            let scan = format!("air.simd_prefix_{kind}_{op}");
+            for (src, expected) in [(uniform.as_str(), tier), (text, Tier::Emulated)] {
+                let bc = llvm_assemble_text(&src.replace("air.simd_sum", &scan));
+                on_tier(&bc, "full_arena", &wide, expected);
+            }
+        }
+    }
+    on_tier(
+        &masked,
+        "full_arena",
+        &profile("moltenvk-m3").expect("profile"),
+        Tier::Direct,
+    );
+}
+
 /// Run each dispatch (a grid a multiple of the subgroup) on each subgroup tier and check every
 /// thread ([`check_on`]).
 fn check_subgroups(dispatches: &[Dispatch<'_>]) {

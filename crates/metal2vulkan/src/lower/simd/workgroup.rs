@@ -62,8 +62,12 @@
 //!
 //! **Memory.** The scratch takes `4 · W · 32` bytes per simdgroup beside the kernel's own
 //! threadgroup memory, the arena the module declares ([`arena_bytes`]: whole words and at least
-//! `MIN_ARENA_BYTES`). [`check`] refuses a kernel whose static arena and one simdgroup's scratch
-//! exceed `maxComputeSharedMemorySize` (`ThreadgroupMemorySize`), and the function depends on
+//! `MIN_ARENA_BYTES`). A kernel whose static word array leaves no room for even one
+//! simdgroup can lend each invocation a slot in that array. When replacing a clustered
+//! shuffle, also do so if separate scratch would reduce the supported threadgroup size.
+//! Invocation `lin` saves words `lin + i · N` and restores them after the exchange. The pitch
+//! is the physical thread count even when the dispatch predicates off its last invocations.
+//! A kernel with separate scratch depends on
 //! `RuntimeFact::SimdgroupEmulation{bytes_per_simdgroup, arena}`: the consumer checks every
 //! dispatch region's total (the arena with the `[[threadgroup(n)]]` lengths, and the scratch of its
 //! simdgroups); the pipeline's `max_total_threads_per_threadgroup` is at most the threads whose
@@ -151,11 +155,16 @@ pub(super) const TILE_WORDS: u32 = 4;
 /// The words one lane publishes for strategy `s`, when `s` exchanges values between lanes.
 fn exchange_words(s: &Strategy) -> Option<u32> {
     match s {
-        Strategy::Simd(SimdStrategy::Group(g)) => Some(group_words(g)),
-        Strategy::Simd(
-            SimdStrategy::Matrix(MatrixStrategy::Mac(_))
-            | SimdStrategy::Agx(AgxStrategy::MatMad(_)),
-        ) => Some(TILE_WORDS),
+        Strategy::Simd(s) => simd_words(s),
+        _ => None,
+    }
+}
+
+pub(super) fn simd_words(s: &SimdStrategy) -> Option<u32> {
+    match s {
+        SimdStrategy::Group(g) => Some(group_words(g)),
+        SimdStrategy::Matrix(MatrixStrategy::Mac(_))
+        | SimdStrategy::Agx(AgxStrategy::MatMad(_)) => Some(TILE_WORDS),
         _ => None,
     }
 }
@@ -201,8 +210,8 @@ pub fn arena_bytes(arena: Option<u32>, regions: u64) -> u64 {
 /// (`divergent::plan`, which adds the values its guards separate to the block-crossing values
 /// `cross`; a matrix or AGX multiply-add in a divergent block publishes its live flag, and reads a
 /// lane that is not active through the calling lane). The static arena with one simdgroup's
-/// scratch must fit `maxComputeSharedMemorySize` (else `ThreadgroupMemorySize`). A function that
-/// exchanges values sets the plan's exchange width and depends on
+/// scratch must fit `maxComputeSharedMemorySize` unless the arena can also hold the exchange.
+/// A function with separate scratch depends on
 /// `RuntimeFact::SimdgroupEmulation`. An entry whose only tangled instructions are emulated sites
 /// keeps no reconvergence mode. A kernel of
 /// partial threadgroups with any of the tier's synchronizations is planned predicated too, its
@@ -215,6 +224,7 @@ pub fn check(
     cx: &mut SelectCx<'_>,
     strategy: &[Option<Strategy>],
     cross: &mut Vec<(ValueId, DemoteTy)>,
+    indexed: bool,
     m: &mut Meter,
 ) -> Result<(), Error> {
     // Metal moves no 64-bit value between lanes, and AIR has no `double` group operation, so no
@@ -279,12 +289,23 @@ pub fn check(
         // The arena the module declares (`access::local::use_arena` checked its static part) and
         // its typed threadgroup objects.
         let arena = crate::lower::access::local::static_workgroup_bytes(cx);
-        let required = arena_bytes(arena, 0).saturating_add(per_simdgroup);
-        crate::lower::mesh::workgroup_limit(cx).check(required)?;
-        Some(RuntimeFact::SimdgroupEmulation {
-            bytes_per_simdgroup: u32::try_from(per_simdgroup).unwrap_or(u32::MAX),
-            arena,
-        })
+        let used = arena_bytes(arena, 0);
+        let limit = crate::lower::mesh::workgroup_limit(cx);
+        if can_borrow_arena(
+            cx,
+            per_simdgroup,
+            limit.available.saturating_sub(used),
+            indexed,
+        ) {
+            cx.families.simd.borrow_arena = true;
+            None
+        } else {
+            limit.check(used.saturating_add(per_simdgroup))?;
+            Some(RuntimeFact::SimdgroupEmulation {
+                bytes_per_simdgroup: u32::try_from(per_simdgroup).unwrap_or(u32::MAX),
+                arena,
+            })
+        }
     };
     if let Some(extra) = demoted {
         divergent::demote(cross, extra);
@@ -300,6 +321,23 @@ pub fn check(
         cx.facts.insert(fact);
     }
     Ok(())
+}
+
+/// Bound the last slot for every legal local size, including a partially occupied simdgroup.
+/// Only the static word array is addressable here, not separately declared typed globals.
+fn can_borrow_arena(cx: &SelectCx<'_>, per_simdgroup: u64, free: u64, indexed: bool) -> bool {
+    let threads = cx
+        .profile
+        .fields()
+        .limits
+        .max_compute_work_group_invocations;
+    let bytes = u64::from(threads.div_ceil(SIMD_WIDTH)) * per_simdgroup;
+    cx.stage == Stage::Kernel
+        && !crate::lower::access::tile::is_tile(cx)
+        && (per_simdgroup > free || (indexed && bytes > free))
+        && cx.families.access.local.tg.as_ref().is_some_and(|tg| {
+            tg.regions.is_empty() && tg.imageblock.is_none() && tg.static_size >= bytes
+        })
 }
 
 /// The emulated tier's module-scope objects: the threadgroup's thread count, the scratch, and the
@@ -385,6 +423,7 @@ pub struct Emu {
     /// `N` are.
     n: SValue,
     scratch: Option<GlobalId>,
+    pitch: Option<ConstId>,
     /// Words per lane.
     stride: u32,
     coherence: Coherence,
@@ -430,12 +469,52 @@ pub(super) fn emu(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
     Ok(Emu {
         n,
         several,
-        scratch: d.scratch,
+        scratch: if cx.plan.families.simd.borrow_arena {
+            cx.decl
+                .families
+                .access
+                .local
+                .tg
+                .as_ref()
+                .and_then(|tg| tg.decl.global)
+        } else {
+            d.scratch
+        },
+        pitch: cx.plan.families.simd.borrow_arena.then_some(d.threads),
         stride: cx.plan.families.simd.exchange_words,
         coherence: memory_model::coherence(cx.plan),
         sem: threadgroup_semantics(cx),
         active: cx.active,
     })
+}
+
+/// All invocations reach the exchange, even those with no live operand. Synchronize both
+/// ends because a neighbour may own the preceding store or next load.
+pub(super) fn with_borrowed_arena<T>(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    exchange: impl FnOnce(&mut EmitCx<'_>, &mut FunctionBuilder<'_>) -> BResult<T>,
+) -> BResult<T> {
+    let e = emu(cx, fb)?;
+    let lane = cx.decl.families.simd.lane.ok_or_else(dangling)?;
+    let lane = fb.module().global_value(lane)?;
+    let lane = fb.load(lane, MemAccess::default())?;
+    let load = e.coherence.access(fb, MemAccess::default(), false)?;
+    let store = e.coherence.access(fb, MemAccess::default(), true)?;
+    let mut saved = Vec::with_capacity(e.stride as usize);
+    e.barrier(fb)?;
+    for i in 0..e.stride {
+        let p = e.word_ptr(fb, lane, i)?;
+        saved.push((p, fb.load(p, load)?));
+    }
+    e.barrier(fb)?;
+    let value = exchange(cx, fb)?;
+    e.barrier(fb)?;
+    for (p, word) in saved {
+        fb.store(p, word, store)?;
+    }
+    e.barrier(fb)?;
+    Ok(value)
 }
 
 /// Whether `live` holds for some invocation of the workgroup: every invocation clears the vote
@@ -452,11 +531,18 @@ pub fn vote(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, live: SValue) -> 
         let p = fb.module().global_value(word)?;
         return vote_at(fb, p, (sem, None), live, (zero, one));
     }
-    let e = emu(cx, fb)?;
-    let zero = fb.u32_value(0)?;
-    let one = fb.u32_value(1)?;
-    let p = e.word_ptr(fb, zero, 0)?;
-    vote_at(fb, p, (e.sem, e.several), live, (zero, one))
+    let vote = |cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>| {
+        let e = emu(cx, fb)?;
+        let zero = fb.u32_value(0)?;
+        let one = fb.u32_value(1)?;
+        let p = e.word_ptr(fb, zero, 0)?;
+        vote_at(fb, p, (e.sem, e.several), live, (zero, one))
+    };
+    if cx.plan.families.simd.borrow_arena {
+        with_borrowed_arena(cx, fb, vote)
+    } else {
+        vote(cx, fb)
+    }
 }
 
 /// [`vote`] in the word at `p`, with workgroup barriers of semantics `sem`, each under `several`
@@ -537,7 +623,12 @@ impl Emu {
             return Err(dangling());
         }
         let base = fb.module().global_value(g)?;
-        if self.stride == 1 {
+        if let Some(pitch) = self.pitch {
+            let pitch = fb.module().const_value(pitch)?;
+            let offset = bin_k(fb, BinOp::IMul, pitch, i)?;
+            let word = fb.binary(BinOp::IAdd, lane, offset)?;
+            fb.access_chain(base, &[word])
+        } else if self.stride == 1 {
             fb.access_chain(base, &[lane])
         } else {
             let i = fb.u32_value(i)?;

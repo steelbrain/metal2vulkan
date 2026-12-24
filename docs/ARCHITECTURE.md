@@ -136,6 +136,15 @@ that needs an internal item is one of the crate's own tests (`src/tests/`).
   the profile's rules. A violation is `Error::Internal` (kind `Verify`): a translator bug, never an
   input error.
 
+## SIMD exchanges in kernels
+
+Selection checks the cluster operations against the live lanes and the kernel's static
+threadgroup storage. An indexed cluster exchange beside that storage goes through the
+emulated tier. Its scratch normally occupies a separate workgroup array. Where that would
+exclude the dispatch, a sufficiently large static arena can supply the words. Each invocation
+saves and restores a disjoint column at the physical workgroup pitch. Barriers separate
+these steps from the kernel's accesses and the exchange, including in a predicated block.
+
 ## Structurization
 
 The structurizer reads the CFG through a view: blocks are opaque units and terminators are shapes.
