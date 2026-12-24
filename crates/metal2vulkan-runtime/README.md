@@ -966,7 +966,9 @@ Four calls of a command buffer, none with a Metal counterpart, answer what its c
 on every device, whether or not its Shared memory is host-coherent. Before its commit,
 `CommandBuffer::reads_unbound` and `writes_unbound` say whether a command recorded may read or
 write through something other than its bound slots (an argument buffer, an address, a resource
-ID, an indirect command buffer); `CommandBuffer::wrote_block` says whether one may write a block,
+ID, an indirect command buffer), as each pipeline state answers for its own functions
+(`ComputePipelineState::writes_unbound`, `RenderPipelineState::writes_unbound`);
+`CommandBuffer::wrote_block` says whether one may write a block,
 by the rules above (a heap's block named by `use_heap` counts whatever its class, and every block
 counts where a command may write past its bound slots); each answers true once the command
 buffer is committed, or while an encoder is open. `CommandBuffer::declare_read_block` declares a
@@ -6489,8 +6491,19 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   which reads the word), `ReadOnly` otherwise. The access is what the kernel's operations do, not
   the argument's declaration, which Metal's reflection answers (`MTLBinding.access`: `ReadOnly`
   for a `constant` or `const device` buffer, `ReadWrite` for a `device` one): a `device` buffer
-  the kernel only writes is `WriteOnly`. A buffer an argument buffer, a heap or an address
-  reaches is in no slot, and neither is a function table.
+  the kernel only writes is `WriteOnly`. A slot not answered as written is written by no
+  dispatch: what a function writes is read from its specialized AIR, which every variant of the
+  state is lowered from. A dispatch that binds a buffer below its argument's alignment may read a
+  `WriteOnly` slot too, where a store merges part of a word.
+  A buffer an argument buffer, a heap or an address reaches is in no slot, and neither is a
+  function table.
+- `ComputePipelineState::writes_unbound` answers whether the kernel may write memory through
+  something other than its bound slots: an argument buffer's buffer or texture, an address, a
+  resource ID, or an indirect command buffer it encodes. False is proven for every dispatch of the
+  state, and a dispatch of a state that answers true makes `CommandBuffer::writes_unbound` true, by
+  the same fact. A resource no slot answers as written is not written by a state that answers
+  false. Metal has no counterpart: the program declares such resources with `useResource:usage:`
+  and `useHeap:`.
 - A state answers Metal's `staticThreadgroupMemoryLength`
   (`ComputePipelineState::static_threadgroup_memory_length`), rounded up to 16 bytes as Metal
   reports it, without the threadgroup memory the runtime adds beside it, and `threadExecutionWidth`
@@ -7468,7 +7481,18 @@ cache is answered compile-required on both.
 - `RenderPipelineState::texture_accesses(stage)` answers each texture slot the vertex
   (`Stage::Vertex`) or fragment (`Stage::Fragment`) function uses, by index, with the access a
   draw of the state marks in its hazards for the texture bound there, as a compute state's
-  `texture_accesses` answers a kernel's; nothing for another stage.
+  `texture_accesses` answers a kernel's, and a mesh state's object (`Stage::Object`) and mesh
+  (`Stage::Mesh`) functions'; nothing for another stage.
+- `RenderPipelineState::buffer_accesses(stage)` answers each buffer slot the stage's function uses
+  the same way, as a compute state's `buffer_accesses` answers a kernel's. The vertex function's
+  hold the buffers its vertex descriptor's layouts fetch from, a patch's control points and
+  inputs among them: `ReadOnly`, or `ReadWrite` where the function writes the buffer through an
+  argument too. The draw's own buffers (indices, indirect arguments, tessellation factors) are in
+  no slot. Metal's reflection answers the declared access of each stage's bindings.
+- `RenderPipelineState::writes_unbound` answers whether a function of the state, of any stage, may
+  write memory through something other than its bound slots, as a compute state's
+  `writes_unbound` answers of its kernel. An attachment's write is its pass's, not the function's.
+  These answers hold for every draw, whichever content of the state it takes.
 - `RenderPipelineState::imageblock_sample_length` answers Metal's `imageblockSampleLength`: the
   color attachments' texels as Metal packs them, each set format's in index order at its
   component's alignment, depth and stencil excluded (measured on an M3 Max and an M4:

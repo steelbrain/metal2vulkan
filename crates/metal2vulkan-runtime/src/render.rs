@@ -70,7 +70,8 @@ use crate::pass::Pass;
 use crate::pipeline::{
     access, created_through_cache, extended_slot, loaded, lower, made_through_cache,
     number_samplers, of_the_device, passes, reads_input_attachments, reads_second_planes,
-    slot_usage, slot_value, texture_access, translating, FieldValue, Numbered, WordsRun,
+    slot_usage, slot_value, texture_access, translating, writes_no_more, FieldValue, Numbered,
+    WordsRun,
 };
 use crate::reaper::{Free, Job};
 use crate::ring::CHUNK;
@@ -89,6 +90,7 @@ use metal2vulkan::pipeline::{
     RenderStageInputs, RuntimeFact, SamplerRef, SlotClass, SlotInterface, SlotRef, SpecKey, Stage,
     StageEntries, StageSource, VertexStride,
 };
+use std::collections::BTreeMap;
 use std::ffi::CStr;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -2368,6 +2370,30 @@ fn attributes(pipeline: &RenderPipeline, binding: u32) -> (u32, u32) {
     (alignment, end)
 }
 
+/// The table of `stage`'s slots in a state's draws, `None` for a stage no render state has.
+fn table_of(stage: Stage) -> Option<usize> {
+    match stage {
+        Stage::Vertex => Some(VERTEX),
+        Stage::Fragment => Some(FRAGMENT),
+        Stage::Object => Some(OBJECT),
+        Stage::Mesh => Some(MESH),
+        _ => None,
+    }
+}
+
+/// Whether `later`, the draws of another content of the state of `whole`, write no more than
+/// `whole` ([`writes_no_more`]), in the slots of either kind.
+fn draws_write_no_more(whole: &Draws, later: &Draws) -> bool {
+    let slot = |&(table, index, access): &(usize, u32, Access)| ((table, index), access);
+    let no_more = |held: &[(usize, u32, Access)], made: &[(usize, u32, Access)]| {
+        writes_no_more(
+            (whole.writes_unbound, held.iter().map(slot)),
+            (later.writes_unbound, made.iter().map(slot)),
+        )
+    };
+    no_more(&whole.buffers, &later.buffers) && no_more(&whole.textures, &later.textures)
+}
+
 /// What the descriptor asks that the runtime does not build. Its tessellation state is not
 /// among them: Metal reads it only for a post-tessellation vertex function, and ignores it for any
 /// other, as the translator does; the translation states such a function (`unbuilt`).
@@ -4326,18 +4352,20 @@ impl RenderPipelineState {
             encode,
             extends: made_for.chroma.kinds.maps() && !self.extended(),
         };
-        render_pipeline_state(
-            &compiled.core,
-            descriptor,
-            made_for,
-            asked,
-            |samplers| match samplers == compiled.numbered.as_slice() {
-                true => Ok(self.inner.numbered.ids.clone()),
-                false => Err(crate::pipeline::gap(
-                    crate::error::KernelInputKind::ConstexprSampler,
-                )),
-            },
-        )
+        let state =
+            render_pipeline_state(&compiled.core, descriptor, made_for, asked, |samplers| {
+                match samplers == compiled.numbered.as_slice() {
+                    true => Ok(self.inner.numbered.ids.clone()),
+                    false => Err(crate::pipeline::gap(
+                        crate::error::KernelInputKind::ConstexprSampler,
+                    )),
+                }
+            })?;
+        debug_assert!(
+            draws_write_no_more(&compiled.draws, &state.inner.compiled.draws),
+            "a content writes more than its state answers"
+        );
+        Ok(state)
     }
 
     /// No Metal counterpart: makes the state's main `VkPipeline`s on the calling thread, through
@@ -4497,17 +4525,58 @@ impl RenderPipelineState {
     /// `vertexBindings` or `fragmentBindings`, the declared access; the consumer builds
     /// reflection itself.
     pub fn texture_accesses(&self, stage: Stage) -> Vec<(u32, BindingAccess)> {
-        let table = match stage {
-            Stage::Vertex => VERTEX,
-            Stage::Fragment => FRAGMENT,
-            Stage::Object => OBJECT,
-            Stage::Mesh => MESH,
-            _ => return Vec::new(),
+        let Some(table) = table_of(stage) else {
+            return Vec::new();
         };
         (self.inner.compiled.draws.textures.iter())
             .filter(|&&(at, _, _)| at == table)
             .map(|&(_, slot, access)| (slot, access.binding()))
             .collect()
+    }
+
+    /// No Metal counterpart as such: each buffer slot `stage`'s function uses
+    /// ([`Stage::Vertex`], [`Stage::Fragment`], or a mesh state's [`Stage::Object`] and
+    /// [`Stage::Mesh`]; none for another stage), by index, ascending, with the access a draw of the
+    /// state marks in its encoder's hazards for the buffer bound there, read from the same
+    /// interface, as
+    /// [`ComputePipelineState::buffer_accesses`](crate::ComputePipelineState::buffer_accesses)
+    /// answers a kernel's: what the function's operations do, not the argument's declaration. A
+    /// vertex function's answers hold the buffers its vertex descriptor's layouts fetch from
+    /// (`[[stage_in]]`, a patch's control points and inputs), each `ReadOnly`, or `ReadWrite` where
+    /// the function writes it through an argument too. The draw's own buffers (indices, indirect
+    /// arguments, tessellation factors) are in no slot. A slot not answered as written is written
+    /// by no draw of the state. Metal's counterpart is reflection's `MTLBinding.access` of a buffer
+    /// binding in `vertexBindings`, `fragmentBindings`, `objectBindings` or `meshBindings`, the
+    /// declared access; the consumer builds reflection itself.
+    pub fn buffer_accesses(&self, stage: Stage) -> Vec<(u32, BindingAccess)> {
+        let Some(table) = table_of(stage) else {
+            return Vec::new();
+        };
+        let draws = &self.inner.compiled.draws;
+        let mut accesses: BTreeMap<u32, BindingAccess> = (draws.bindings.iter())
+            .filter(|_| table == VERTEX)
+            .map(|binding| (binding.index, BindingAccess::ReadOnly))
+            .collect();
+        for &(_, slot, access) in draws.buffers.iter().filter(|&&(at, _, _)| at == table) {
+            let access = match accesses.contains_key(&slot) && access.writes() {
+                true => BindingAccess::ReadWrite,
+                false => access.binding(),
+            };
+            accesses.insert(slot, access);
+        }
+        accesses.into_iter().collect()
+    }
+
+    /// No Metal counterpart: whether a function of the state, of any stage, may write memory
+    /// through something other than its bound slots, as
+    /// [`ComputePipelineState::writes_unbound`](crate::ComputePipelineState::writes_unbound) says
+    /// of a kernel. False is proven, for every draw of the state. A draw of a state that answers
+    /// true makes [`CommandBuffer::writes_unbound`](crate::CommandBuffer::writes_unbound) true, by
+    /// this same fact; an execution of an indirect command buffer's commands makes it true
+    /// whatever their states answer. A color, depth or stencil attachment's write is the pass's,
+    /// not the function's, and counts for nothing here.
+    pub fn writes_unbound(&self) -> bool {
+        self.inner.compiled.draws.writes_unbound
     }
 
     /// `imageblockSampleLength`: the bytes of one sample of the state's imageblock, its color

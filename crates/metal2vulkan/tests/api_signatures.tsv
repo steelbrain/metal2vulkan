@@ -6157,6 +6157,7 @@ method	metal2vulkan-runtime::ComputePipelineState::tag	pub fn tag(&self) -> u64
 method	metal2vulkan-runtime::ComputePipelineState::texture_accesses	pub fn texture_accesses(&self) -> Vec<(u32, BindingAccess)>
 method	metal2vulkan-runtime::ComputePipelineState::thread_execution_width	pub fn thread_execution_width(&self) -> u32
 method	metal2vulkan-runtime::ComputePipelineState::visible_function_table_size_and_align	pub fn visible_function_table_size_and_align(&self, descriptor: &VisibleFunctionTableDescriptor) -> Result<SizeAndAlign, Error>
+method	metal2vulkan-runtime::ComputePipelineState::writes_unbound	pub fn writes_unbound(&self) -> bool
 method	metal2vulkan-runtime::Counters::gauges	pub fn gauges(&self) -> Gauges
 method	metal2vulkan-runtime::Counters::metrics	pub fn metrics(&self) -> Metrics
 method	metal2vulkan-runtime::Counters::over_copy_kinds	pub fn over_copy_kinds(&self, from: usize) -> Vec<OverCopyKind>
@@ -6396,6 +6397,7 @@ method	metal2vulkan-runtime::RenderPipelineDescriptor::new	pub fn new(vertex: St
 method	metal2vulkan-runtime::RenderPipelineDescriptor::reflection	pub fn reflection(&self, budget: &crate::Budget) -> Result<RenderPipelineReflection, Error>
 method	metal2vulkan-runtime::RenderPipelineDescriptor::vertex_returns_value	pub fn vertex_returns_value(&self, budget: &crate::Budget, entries: &StageEntries) -> Result<bool, Error>
 method	metal2vulkan-runtime::RenderPipelineState::allocated_size	pub fn allocated_size(&self) -> u64
+method	metal2vulkan-runtime::RenderPipelineState::buffer_accesses	pub fn buffer_accesses(&self, stage: Stage) -> Vec<(u32, BindingAccess)>
 method	metal2vulkan-runtime::RenderPipelineState::content_digest	pub fn content_digest(&self) -> Result<Hash256, Error>
 method	metal2vulkan-runtime::RenderPipelineState::finish_pipeline	pub fn finish_pipeline(&self) -> Result<(), Error>
 method	metal2vulkan-runtime::RenderPipelineState::function_handle	pub fn function_handle(&self, function: &LinkedFunction, stage: Stage) -> Option<FunctionHandle>
@@ -6418,6 +6420,7 @@ method	metal2vulkan-runtime::RenderPipelineState::tag	pub fn tag(&self) -> u64
 method	metal2vulkan-runtime::RenderPipelineState::texture_accesses	pub fn texture_accesses(&self, stage: Stage) -> Vec<(u32, BindingAccess)>
 method	metal2vulkan-runtime::RenderPipelineState::used_buffer_masks	pub fn used_buffer_masks(&self) -> (u32, u32)
 method	metal2vulkan-runtime::RenderPipelineState::writable_buffer_masks	pub fn writable_buffer_masks(&self) -> (u32, u32)
+method	metal2vulkan-runtime::RenderPipelineState::writes_unbound	pub fn writes_unbound(&self) -> bool
 method	metal2vulkan-runtime::ResourceId::to_bits	pub fn to_bits(self) -> u64
 method	metal2vulkan-runtime::SamplePosition::new	pub fn new(x: f32, y: f32) -> SamplePosition
 method	metal2vulkan-runtime::SamplerDescriptor::new	pub fn new() -> SamplerDescriptor

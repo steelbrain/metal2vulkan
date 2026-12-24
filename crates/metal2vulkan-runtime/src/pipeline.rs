@@ -306,11 +306,34 @@ pub(crate) struct Numbered {
 /// texture slots' accesses are `whole`'s, which the state answers
 /// ([`ComputePipelineState::texture_accesses`]) for every dispatch's hazards.
 fn covers(whole: &Interface, later: &Interface) -> bool {
+    debug_assert!(
+        writes_no_more(
+            (whole.writes_unbound, whole.buffers.iter().copied()),
+            (later.writes_unbound, later.buffers.iter().copied()),
+        ),
+        "a variant writes more than its state answers"
+    );
     later.numbered == whole.numbered
         && later.textures == whole.textures
         && later.constexprs.iter().all(|(at, sampler)| {
             (whole.constexprs.iter())
                 .any(|(held, used)| held == at && sampler_array(used) == sampler_array(sampler))
+        })
+}
+
+/// Whether `later`, a content of the functions `whole` is a content of, writes no slot that `whole`
+/// does not write, and past the slots only where `whole` may: each content's unbound write and its
+/// slots. It holds of every content of a state, which an assertion checks at each make: the
+/// translator reads what a function writes from its specialized AIR (the functions, their
+/// constants and linked functions, and the OpenCL mode, which every content of a state shares),
+/// and no lowering input changes it.
+pub(crate) fn writes_no_more<S: PartialEq>(
+    whole: (bool, impl Iterator<Item = (S, Access)> + Clone),
+    later: (bool, impl Iterator<Item = (S, Access)>),
+) -> bool {
+    (whole.0 || !later.0)
+        && (later.1.filter(|(_, access)| access.writes())).all(|(slot, _)| {
+            (whole.1.clone()).any(|(written, access)| written == slot && access.writes())
         })
 }
 
@@ -2877,7 +2900,10 @@ impl ComputePipelineState {
     /// does not read it, `ReadWrite` where it does both (an atomic does both, and so does a store
     /// of part of a word, which reads the word), `ReadOnly` otherwise. It is what the kernel's
     /// operations do, not the argument's declaration: a `device` buffer the kernel only writes is
-    /// `WriteOnly`. A buffer an argument buffer, a heap or an address reaches is in no slot, and so
+    /// `WriteOnly`. A slot not answered as written is written by no dispatch of the state; one
+    /// answered `WriteOnly` may be read too by a dispatch that binds its buffer below its
+    /// argument's alignment, where a store merges part of a word. A buffer an argument buffer, a
+    /// heap or an address reaches is in no slot ([`writes_unbound`](Self::writes_unbound)), and so
     /// is a function table. Metal's counterpart is reflection's `MTLBinding.access` of a buffer
     /// binding, the declared access, which is `ReadOnly` for a `constant` or `const device`
     /// buffer and `ReadWrite` for a `device` one; the consumer builds reflection itself.
@@ -2886,6 +2912,17 @@ impl ComputePipelineState {
         (interface.buffers.iter())
             .map(|&(slot, access)| (slot, access.binding()))
             .collect()
+    }
+
+    /// No Metal counterpart: whether the kernel may write memory through something other than its
+    /// bound slots: an argument buffer's buffer or texture, an address, a resource ID, or an
+    /// indirect command buffer it encodes; a call the translator cannot see into counts. False is
+    /// proven, for every dispatch of the state. A dispatch of a state that answers true makes
+    /// [`CommandBuffer::writes_unbound`](crate::CommandBuffer::writes_unbound) true, by this same
+    /// fact. Metal asks the program to declare such resources (`useResource:usage:`, `useHeap:`)
+    /// and answers nothing of the kernel.
+    pub fn writes_unbound(&self) -> bool {
+        self.inner.compiled.whole.interface.writes_unbound
     }
 
     /// No Metal counterpart: where the kernel's answers may differ from Metal's on this device,
