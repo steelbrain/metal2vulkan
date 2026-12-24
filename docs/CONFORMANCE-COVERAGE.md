@@ -42,7 +42,7 @@ Its limits, measured rather than asserted:
 | of those exercised, no case reaching it loosens anything | 400 |
 | of those exercised, a case reaching it loosens some site | 234 |
 | case modules | 263 |
-| committed recordings | 1800 |
+| committed recordings | 1803 |
 | of those, our side answers nothing of the case on any venue | 119 |
 | distinct SDK items the Metal leg reaches, of any status | 836 |
 | of those, reached only where this cannot name the family | 3 |
@@ -94,10 +94,10 @@ What this axis cannot see, measured rather than asserted:
 | their values | 761 |
 | of those, unreachable: no case can put them to Metal | 51 |
 | so reachable by some case | 710 |
-| values compared | 677 |
+| values compared | 678 |
 | share of the reachable compared | 95% |
 | values only the suite's shared sources name | 16 |
-| values no source names and no recording holds | 17 |
+| values no source names and no recording holds | 16 |
 | of the types above, those the suite also spells through its own vocabulary | 16 |
 | types every reachable value of which is compared | 43 |
 | types no value of which is compared | 2 |
@@ -112,9 +112,9 @@ Deepest gap first, which is the order the work list reads in. *answered*, *at a 
 |---|---|---|---|---|---|---|---|---|
 | `MTLBindingType` | 12 | 8 | 8 | 0 | 0 | 0 | 0 | 4 |
 | `MTLStepFunction` | 9 | 5 | 0 | 0 | 5 | 0 | 0 | 4 |
-| `MTLDataType` | 97 | 79 | 74 | 0 | 21 | 0 | 16 | 2 |
 | `MTLFunctionType` | 8 | 6 | 6 | 0 | 0 | 0 | 0 | 2 |
 | `MTLArgumentBuffersTier` | 2 | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
+| `MTLDataType` | 97 | 80 | 77 | 0 | 21 | 0 | 16 | 1 |
 | `MTLPixelFormat` | 301 | 265 | 7 | 157 | 201 | 0 | 35 | 1 |
 | `MTLReadWriteTextureTier` | 3 | 2 | 1 | 0 | 2 | 0 | 0 | 1 |
 | `MTLResourceUsage` | 3 | 2 | 0 | 0 | 2 | 0 | 0 | 1 |
@@ -200,9 +200,9 @@ The work list. A name here is a value of Metal's that no committed recording hol
 
 - **`MTLBindingType`**, 4 of 12: `MTLBindingTypePrimitiveAccelerationStructure`, `MTLBindingTypeInstanceAccelerationStructure`, `MTLBindingTypeIntersectionFunctionTable`, `MTLBindingTypeTensor`
 - **`MTLStepFunction`**, 4 of 9: `MTLStepFunctionPerVertex`, `MTLStepFunctionPerInstance`, `MTLStepFunctionPerPatch`, `MTLStepFunctionPerPatchControlPoint`
-- **`MTLDataType`**, 2 of 97: `MTLDataTypeNone`, `MTLDataTypeTensor`
 - **`MTLFunctionType`**, 2 of 8: `MTLFunctionTypeIntersection`, `MTLFunctionTypeExtern`
 - **`MTLArgumentBuffersTier`**, 1 of 2: `MTLArgumentBuffersTier1`
+- **`MTLDataType`**, 1 of 97: `MTLDataTypeTensor`
 - **`MTLPixelFormat`**, 1 of 301: `MTLPixelFormatDepth24Unorm_Stencil8`
 - **`MTLReadWriteTextureTier`**, 1 of 3: `MTLReadWriteTextureTier1`
 - **`MTLResourceUsage`**, 1 of 3: `MTLResourceUsageSample`
@@ -393,12 +393,12 @@ An implemented container no case's Metal leg touches. These are the families of 
 | | |
 |---|---|
 | case modules | 263 |
-| committed recordings | 1800 |
+| committed recordings | 1803 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 1296 |
-| cases whose Metal answer is `metal_run` | 1686 |
+| cases running a committed shader fixture | 1299 |
+| cases whose Metal answer is `metal_run` | 1689 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 27 |
@@ -414,7 +414,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | Metal call sites in the leg | 1960 |
 | distinct selectors the leg sends | 687 |
 | of those, resolved to an item of the coverage map | 678 |
-| oracles the recordings name | `apple-m3-max` ×1800 |
+| oracles the recordings name | `apple-m3-max` ×1803 |
 
 ## By family
 
@@ -460,7 +460,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `compressed_views` | 14 | 14 | 6 | every field | 40 |
 | `compute_encoder_commands` | 8 | 8 | 0 | every field | 62 |
 | `compute_heap_residency` | 1 | 1 | 0 | every field | 27 |
-| `compute_orders` | 8 | 8 | 0 | every field | 33 |
+| `compute_orders` | 9 | 9 | 0 | every field | 33 |
 | `compute_pipeline_descriptors` | 3 | 3 | 0 | 1 tolerance(s): `AcceptedDifference` | 21 |
 | `compute_render_chains` | 3 | 3 | 0 | every field | 147 |
 | `compute_threadgroups` | 2 | 1 | 0 | every field | 28 |
@@ -501,7 +501,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `fragment_imageblock_reflection` | 1 | 1 | 0 | every field | 74 |
 | `frame_chains` | 1 | 1 | 0 | every field | 144 |
 | `fresh_contents` | 87 | 87 | 1 | every field | 43 |
-| `function_bindings` | 15 | 15 | 0 | every field | 64 |
+| `function_bindings` | 17 | 17 | 0 | every field | 64 |
 | `function_constant_setters` | 4 | 4 | 0 | every field | 30 |
 | `function_constants_half3` | 1 | 1 | 0 | every field | 28 |
 | `function_facts` | 15 | 15 | 0 | every field | 32 |
@@ -704,7 +704,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLAllocation` | yes | 230: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1543 |
+| `MTLAllocation` | yes | 230: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1544 |
 
 ### `MTLArgument`
 
@@ -745,15 +745,15 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLArrayType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `elementType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `arrayLength` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `stride` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `argumentIndexStride` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `elementStructType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `elementArrayType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `elementTextureReferenceType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `elementPointerType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
+| `MTLArrayType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `elementType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `arrayLength` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `stride` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `argumentIndexStride` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `elementStructType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `elementArrayType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `elementTextureReferenceType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `elementPointerType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
 
 ### `MTLAttribute`
 
@@ -788,13 +788,13 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLBinding` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `texture_accesses`, `tile_pipeline_reflection` | 52 |
-| `name` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `type` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `access` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `index` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `used` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `texture_accesses`, `tile_pipeline_reflection` | 52 |
-| `argument` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
+| `MTLBinding` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `texture_accesses`, `tile_pipeline_reflection` | 54 |
+| `name` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `type` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `access` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `index` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `used` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `texture_accesses`, `tile_pipeline_reflection` | 54 |
+| `argument` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
 
 ### `MTLBlitCommandEncoder`
 
@@ -822,23 +822,23 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLBuffer` | yes | 217: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1369 |
-| `length` | yes | 200: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1265 |
-| `contents` | yes | 215: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1367 |
+| `MTLBuffer` | yes | 217: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1370 |
+| `length` | yes | 200: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1266 |
+| `contents` | yes | 215: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1368 |
 | `didModifyRange:` | no | — | — |
 | `newTextureWithDescriptor:offset:bytesPerRow:` | yes | 101: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 750 |
-| `gpuAddress` | yes | `compute_orders` | 8 |
+| `gpuAddress` | yes | `compute_orders` | 9 |
 
 ### `MTLBufferBinding`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLBufferBinding` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `bufferAlignment` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `bufferDataSize` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `bufferDataType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `bufferStructType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `bufferPointerType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
+| `MTLBufferBinding` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `bufferAlignment` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `bufferDataSize` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `bufferDataType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `bufferStructType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `bufferPointerType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
 
 ### `MTLBufferLayoutDescriptor`
 
@@ -861,24 +861,24 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLCommandBuffer` | yes | 217: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1359 |
+| `MTLCommandBuffer` | yes | 217: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1360 |
 | `kernelStartTime` | yes | `command_buffer_facts`, `empty_command_buffers`, `queue_orders` | 6 |
 | `kernelEndTime` | yes | `command_buffer_facts`, `empty_command_buffers`, `queue_orders` | 6 |
 | `GPUStartTime` | yes | 27: `blit_encoder_commands`, `buffer_blits`, `buffer_depth_samples`, `buffer_tails`… | 230 |
 | `GPUEndTime` | yes | 27: `blit_encoder_commands`, `buffer_blits`, `buffer_depth_samples`, `buffer_tails`… | 230 |
 | `enqueue` | yes | `queue_orders`, `scheduled_handlers` | 6 |
-| `commit` | yes | 217: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1359 |
+| `commit` | yes | 217: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1360 |
 | `addScheduledHandler:` | yes | `empty_command_buffers`, `event_orders`, `queue_orders`, `scheduled_handlers` | 12 |
 | `waitUntilScheduled` | yes | `scheduled_handlers` | 2 |
 | `addCompletedHandler:` | yes | `empty_command_buffers`, `event_orders`, `fence_orders`, `host_detach`, `host_writes`, `queue_orders`, `scheduled_handlers` | 20 |
-| `waitUntilCompleted` | yes | 213: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1350 |
-| `status` | yes | 216: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1357 |
-| `error` | yes | 215: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1356 |
+| `waitUntilCompleted` | yes | 213: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1351 |
+| `status` | yes | 216: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1358 |
+| `error` | yes | 215: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1357 |
 | `blitCommandEncoder` | yes | 108: `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`, `blend_sweeps`… | 711 |
 | `renderCommandEncoderWithDescriptor:` | yes | 118: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 693 |
 | `computeCommandEncoderWithDescriptor:` | no | — | — |
-| `computeCommandEncoder` | yes | 99: `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attribute_formats`… | 669 |
-| `computeCommandEncoderWithDispatchType:` | yes | `compute_encoder_commands`, `compute_orders` | 16 |
+| `computeCommandEncoder` | yes | 99: `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attribute_formats`… | 670 |
+| `computeCommandEncoderWithDispatchType:` | yes | `compute_encoder_commands`, `compute_orders` | 17 |
 | `encodeWaitForEvent:value:` | yes | `event_orders`, `fence_orders`, `host_writes`, `queue_orders` | 16 |
 | `encodeSignalEvent:value:` | yes | `command_buffer_errors`, `event_orders`, `queue_orders`, `shared_events` | 13 |
 
@@ -886,17 +886,17 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLCommandEncoder` | yes | 216: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1357 |
-| `endEncoding` | yes | 215: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1343 |
+| `MTLCommandEncoder` | yes | 216: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1358 |
+| `endEncoding` | yes | 215: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1344 |
 | `barrierAfterQueueStages:beforeStages:` | no | — | — |
 
 ### `MTLCommandQueue`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLCommandQueue` | yes | 216: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1344 |
+| `MTLCommandQueue` | yes | 216: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1345 |
 | `device` | yes | `command_buffer_facts` | 1 |
-| `commandBuffer` | yes | 216: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1344 |
+| `commandBuffer` | yes | 216: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoders`, `astc_textures`… | 1345 |
 | `commandBufferWithUnretainedReferences` | no | — | — |
 
 ### `MTLCommandQueueDescriptor`
@@ -910,10 +910,10 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLComputeCommandEncoder` | yes | 99: `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attribute_formats`… | 669 |
-| `setComputePipelineState:` | yes | 95: `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attribute_formats`… | 649 |
-| `setBytes:length:atIndex:` | yes | `compute_encoder_commands`, `compute_orders` | 16 |
-| `setBuffer:offset:atIndex:` | yes | 94: `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attribute_formats`… | 648 |
+| `MTLComputeCommandEncoder` | yes | 99: `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attribute_formats`… | 670 |
+| `setComputePipelineState:` | yes | 95: `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attribute_formats`… | 650 |
+| `setBytes:length:atIndex:` | yes | `compute_encoder_commands`, `compute_orders` | 17 |
+| `setBuffer:offset:atIndex:` | yes | 94: `alpha_to_one_formats`, `argument_encoders`, `astc_textures`, `attribute_formats`… | 649 |
 | `setBufferOffset:atIndex:` | yes | `compute_encoder_commands`, `compute_heap_residency` | 9 |
 | `setBuffers:offsets:withRange:` | yes | `compute_encoder_commands` | 8 |
 | `setBuffer:offset:attributeStride:atIndex:` | yes | `attribute_strides` | 4 |
@@ -928,20 +928,20 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `setSamplerStates:withRange:` | yes | `compute_encoder_commands` | 8 |
 | `setSamplerState:lodMinClamp:lodMaxClamp:atIndex:` | yes | `compute_encoder_commands`, `sampler_bind_clamps` | 10 |
 | `setSamplerStates:lodMinClamps:lodMaxClamps:withRange:` | yes | `compute_encoder_commands`, `sampler_bind_clamps` | 10 |
-| `setThreadgroupMemoryLength:atIndex:` | yes | `compute_encoder_commands`, `compute_orders`, `threadgroup_start` | 17 |
+| `setThreadgroupMemoryLength:atIndex:` | yes | `compute_encoder_commands`, `compute_orders`, `threadgroup_start` | 18 |
 | `setImageblockWidth:height:` | yes | `imageblock_sizes`, `imageblock_slice_past_grid` | 2 |
 | `setStageInRegion:` | yes | `attribute_formats`, `attribute_strides`, `stage_in_regions`, `stage_in_unread` | 8 |
 | `setStageInRegionWithIndirectBuffer:indirectBufferOffset:` | yes | `stage_in_regions` | 1 |
-| `dispatchThreadgroups:threadsPerThreadgroup:` | yes | 22: `argument_encoders`, `attribute_strides`, `block_writes_only`, `buffer_bind_off_alignment`… | 107 |
-| `dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:` | yes | `compute_encoder_commands`, `compute_orders` | 16 |
-| `dispatchThreads:threadsPerThreadgroup:` | yes | 75: `alpha_to_one_formats`, `astc_textures`, `attribute_formats`, `bicubic_texel_classes`… | 552 |
+| `dispatchThreadgroups:threadsPerThreadgroup:` | yes | 22: `argument_encoders`, `attribute_strides`, `block_writes_only`, `buffer_bind_off_alignment`… | 108 |
+| `dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:` | yes | `compute_encoder_commands`, `compute_orders` | 17 |
+| `dispatchThreads:threadsPerThreadgroup:` | yes | 75: `alpha_to_one_formats`, `astc_textures`, `attribute_formats`, `bicubic_texel_classes`… | 553 |
 | `updateFence:` | no | — | — |
 | `waitForFence:` | no | — | — |
-| `useResource:usage:` | yes | 75: `argument_encoders`, `astc_textures`, `attribute_formats`, `bicubic_texel_classes`… | 528 |
+| `useResource:usage:` | yes | 75: `argument_encoders`, `astc_textures`, `attribute_formats`, `bicubic_texel_classes`… | 529 |
 | `useResources:count:usage:` | yes | `compute_encoder_commands` | 8 |
 | `useHeap:` | yes | `compute_heap_residency`, `host_writes` | 2 |
 | `useHeaps:count:` | yes | `compute_heap_residency` | 1 |
-| `memoryBarrierWithScope:` | yes | `compute_encoder_commands`, `compute_orders` | 16 |
+| `memoryBarrierWithScope:` | yes | `compute_encoder_commands`, `compute_orders` | 17 |
 | `memoryBarrierWithResources:count:` | yes | `compute_encoder_commands` | 8 |
 
 ### `MTLComputePassDescriptor`
@@ -975,8 +975,8 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLComputePipelineReflection` | yes | `function_bindings`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options` | 47 |
-| `bindings` | yes | `function_bindings`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options` | 47 |
+| `MTLComputePipelineReflection` | yes | `function_bindings`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options` | 49 |
+| `bindings` | yes | `function_bindings`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options` | 49 |
 | `arguments` | no | — | — |
 
 ### `MTLComputePipelineState`
@@ -1013,7 +1013,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLDevice` | yes | 248: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1642 |
+| `MTLDevice` | yes | 248: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1645 |
 | `hasUnifiedMemory` | no | — | — |
 | `readWriteTextureSupport` | yes | `read_write_tiers` | 7 |
 | `argumentBuffersSupport` | yes | `read_write_tiers` | 7 |
@@ -1022,8 +1022,8 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `newCommandQueueWithDescriptor:` | no | — | — |
 | `heapTextureSizeAndAlignWithDescriptor:` | yes | `compressed_moves`, `format_footprints`, `heap_metal_sizes`, `host_writes`, `texture_descriptor_pairs`, `texture_programs`, `two_plane_copies`, `ycbcr_textures` | 49 |
 | `heapBufferSizeAndAlignWithLength:options:` | yes | `device_queries` | 5 |
-| `newBufferWithLength:options:` | yes | 218: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1374 |
-| `newBufferWithBytesNoCopy:length:options:deallocator:` | yes | `compute_orders`, `host_detach`, `host_page_writes`, `texture_uses` | 22 |
+| `newBufferWithLength:options:` | yes | 218: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1375 |
+| `newBufferWithBytesNoCopy:length:options:deallocator:` | yes | `compute_orders`, `host_detach`, `host_page_writes`, `texture_uses` | 23 |
 | `newDepthStencilStateWithDescriptor:` | yes | 14: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 57 |
 | `newTextureWithDescriptor:` | yes | 176: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1294 |
 | `newSamplerStateWithDescriptor:` | yes | 36: `argument_encoder_crossings`, `argument_encoders`, `border_swizzles`, `chroma_pairs`… | 279 |
@@ -1128,7 +1128,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `newBufferWithLength:options:offset:` | yes | `compute_heap_residency`, `compute_orders`, `heap_facts`, `resource_facts`, `texture_fills`, `two_plane_heap_blits` | 21 |
+| `newBufferWithLength:options:offset:` | yes | `compute_heap_residency`, `compute_orders`, `heap_facts`, `resource_facts`, `texture_fills`, `two_plane_heap_blits` | 22 |
 | `newTextureWithDescriptor:offset:` | yes | 90: `alpha_coverage_pairs`, `alpha_to_one_formats`, `attached_depth_reads`, `blend_interactions`… | 542 |
 
 ### `MTLIndirectCommandBuffer`
@@ -1175,8 +1175,8 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLLibrary` | yes | 225: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1468 |
-| `newFunctionWithName:` | yes | 221: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1451 |
+| `MTLLibrary` | yes | 225: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1471 |
+| `newFunctionWithName:` | yes | 221: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1454 |
 | `newFunctionWithName:constantValues:error:` | yes | `function_constant_setters`, `function_constants_half3`, `function_facts`, `linked_functions` | 28 |
 | `newFunctionWithName:constantValues:completionHandler:` | no | — | — |
 | `reflectionForFunctionWithName:` | no | — | — |
@@ -1231,9 +1231,9 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLObjectPayloadBinding` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `objectPayloadAlignment` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `objectPayloadDataSize` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
+| `MTLObjectPayloadBinding` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `objectPayloadAlignment` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `objectPayloadDataSize` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
 
 ### `MTLPipelineBufferDescriptor`
 
@@ -1254,14 +1254,14 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLPointerType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `elementType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `access` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `alignment` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `dataSize` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `elementIsArgumentBuffer` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `elementStructType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `elementArrayType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
+| `MTLPointerType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `elementType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `access` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `alignment` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `dataSize` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `elementIsArgumentBuffer` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `elementStructType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `elementArrayType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
 
 ### `MTLRasterizationRateLayerArray`
 
@@ -1584,7 +1584,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLResource` | yes | 227: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1483 |
+| `MTLResource` | yes | 227: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1484 |
 | `storageMode` | yes | `buffer_textures`, `compressed_render_targets`, `heap_facts`, `read_write_tiers`, `resource_facts`, `shared_creator_formats`, `texture_descriptor_pairs`, `texture_uses` | 35 |
 
 ### `MTLSamplerDescriptor`
@@ -1652,23 +1652,23 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLStructMember` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `name` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `offset` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `dataType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `structType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `arrayType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `textureReferenceType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `pointerType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `argumentIndex` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
+| `MTLStructMember` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `name` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `offset` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `dataType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `structType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `arrayType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `textureReferenceType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `pointerType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `argumentIndex` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
 
 ### `MTLStructType`
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLStructType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `members` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `memberByName:` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
+| `MTLStructType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `members` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `memberByName:` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
 
 ### `MTLTexture`
 
@@ -1699,11 +1699,11 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLTextureBinding` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `textureType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `textureDataType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `depthTexture` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `arrayLength` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
+| `MTLTextureBinding` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `textureType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `textureDataType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `depthTexture` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `arrayLength` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
 
 ### `MTLTextureDescriptor`
 
@@ -1726,11 +1726,11 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLTextureReferenceType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `textureDataType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `textureType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `access` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `isDepthTexture` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
+| `MTLTextureReferenceType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `textureDataType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `textureType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `access` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `isDepthTexture` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
 
 ### `MTLTextureViewDescriptor`
 
@@ -1747,9 +1747,9 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLThreadgroupBinding` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `threadgroupMemoryAlignment` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
-| `threadgroupMemoryDataSize` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
+| `MTLThreadgroupBinding` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `threadgroupMemoryAlignment` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
+| `threadgroupMemoryDataSize` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
 
 ### `MTLTileRenderPipelineColorAttachmentDescriptor`
 
@@ -1788,7 +1788,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 
 | item | exercised | families | cases Metal ran |
 |---|---|---|---|
-| `MTLType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 51 |
+| `MTLType` | yes | `fragment_imageblock_reflection`, `function_bindings`, `mesh_pipeline_reflection`, `opencl_arguments`, `pipeline_option_reflection`, `pipeline_options`, `tile_pipeline_reflection` | 53 |
 | `dataType` | no | — | — |
 
 ### `MTLVertexAttribute`

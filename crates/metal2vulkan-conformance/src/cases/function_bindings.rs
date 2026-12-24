@@ -61,7 +61,10 @@
 //!   a depth/stencil state alone and in an array;
 //! - **`void_buffers`' `reflection_void_buffers`**, buffers of no pointee type (`device void *`),
 //!   as arguments and as an argument buffer's members. MSL takes no array of buffers as an
-//!   argument of its own, so one is a member here.
+//!   argument of its own, so one is a member here;
+//! - **`nested_members`' `reflection_nested_members`**, arrays of structs that hold their
+//!   resources through another struct, pointers to `constant` types smaller than 4 bytes, atomics,
+//!   and threadgroup memory of no type.
 //!
 //! ## What each swept value moves, and why none of it is vacuous
 //!
@@ -280,6 +283,14 @@ pub fn all() -> Vec<FunctionBindingsCase> {
             name: "function-bindings-void-buffers",
             fixture: "reflection/void_buffers",
             entry: "reflection_void_buffers",
+        },
+        // Arrays of structs whose resources are one struct further in, with a constant among them
+        // and without, which is where a pipeline's `stride` is 0 or the element's size; pointers to
+        // a `constant` type smaller than 4 bytes, atomics, and threadgroup memory of no type.
+        FunctionBindingsCase {
+            name: "function-bindings-nested-members",
+            fixture: "reflection/nested_members",
+            entry: "reflection_nested_members",
         },
     ]
 }
