@@ -9,13 +9,14 @@
 //! | [`TABLES_IN_ARGUMENT_BUFFERS`] | visible-function tables whose resource IDs an argument buffer holds: a member, an array, one of two chosen by the thread, a null entry and the null table |
 //! | [`HELD_IN_STRUCTS`] | a function pointer and a table a linked function returns inside a struct, and a null table |
 //! | [`PASSED_ON`] | a table and a function pointer an argument buffer gives, passed as arguments to a function called through another table |
+//! | [`CHOSEN`] | functions called through pointers a kernel chose at run time among their addresses and a table's entries: by a select, a branch and a loop, out of thread and threadgroup arrays, compared, and converted to an integer and back; and the same of functions that are not visible |
 //! | [`UNSET_CONSTANTS`] | a kernel made with constant values that hold none of its own: the constant is undefined, and the argument it gates is absent; and the same kernels with a value |
 //! | [`OVERLAPPING_SLOTS`] | a constant that puts two textures on one slot, which Metal refuses, and one that does not |
 //!
 //! No run makes a pipeline of a kernel that declares constants and was made by
 //! `newFunctionWithName:`, where Metal ends the process.
 //!
-//! Every kernel is loop-free and runs at most eight threads, and no table is called past its
+//! Every kernel runs at most eight threads, one loops, four times,, and no table is called past its
 //! entries.
 
 use crate::case::{call, Abort, Case, Input, MetalSource, Side};
@@ -33,6 +34,7 @@ pub const UNDER_ANOTHER_NAME: &str = "linked-functions-under-another-name";
 pub const TABLES_IN_ARGUMENT_BUFFERS: &str = "function-tables-in-argument-buffers";
 pub const HELD_IN_STRUCTS: &str = "functions-returned-in-structs";
 pub const PASSED_ON: &str = "functions-passed-to-functions";
+pub const CHOSEN: &str = "functions-chosen-at-run-time";
 pub const UNSET_CONSTANTS: &str = "function-constants-left-unset";
 pub const OVERLAPPING_SLOTS: &str = "function-constants-overlapping-slots";
 
@@ -49,7 +51,7 @@ pub struct LinkedFunctions {
 }
 
 /// The family.
-pub fn all() -> [LinkedFunctions; 8] {
+pub fn all() -> [LinkedFunctions; 9] {
     [
         LinkedFunctions {
             name: BY_NAME,
@@ -86,6 +88,12 @@ pub fn all() -> [LinkedFunctions; 8] {
             caller: "table_arguments",
             functions: "table_arguments",
             runs: passed_on,
+        },
+        LinkedFunctions {
+            name: CHOSEN,
+            caller: "fpc_chosen_pointers",
+            functions: "fpc_pointer_functions",
+            runs: chosen_at_run_time,
         },
         LinkedFunctions {
             name: UNSET_CONSTANTS,
@@ -297,6 +305,36 @@ fn passed_on() -> Vec<(String, LinkedRun)> {
     .to_vec()
 }
 
+/// Each kernel that calls through a pointer it chose at run time among the addresses of linked
+/// functions, and what lies at its buffer index 1; and the three whose functions are the module's
+/// own and not visible, which link nothing.
+fn chosen_at_run_time() -> Vec<(String, LinkedRun)> {
+    let linked = ["fpc_inc", "fpc_dbl", "fpc_sq"].map(Linked::named);
+    let run = |entry, second| LinkedRun {
+        linked: linked.to_vec(),
+        tables: vec![vec![Some(0), Some(1), Some(2)]],
+        second,
+        ..LinkedRun::new(entry, THREADS)
+    };
+    [
+        run("fpc_select", Second::Unbound),
+        run("fpc_phi", Second::Output),
+        run("fpc_loop", Second::Unbound),
+        run("fpc_private_array", Second::Unbound),
+        run("fpc_compare", Second::Unbound),
+        run("fpc_threadgroup", Second::Unbound),
+        // The words hold the pointers' own bits, which Metal gives no value, so they are not read.
+        run("fpc_int_back", Second::Words(vec![0; 2 * THREADS as usize])),
+        run("fpc_table_mix", Second::Table(0)),
+        run("fpc_table_store", Second::Table(0)),
+        LinkedRun::new("fpc_own_select", THREADS),
+        LinkedRun::new("fpc_own_private_array", THREADS),
+        LinkedRun::new("fpc_own_compare", THREADS),
+    ]
+    .map(|run| (run.entry.to_owned(), run))
+    .to_vec()
+}
+
 /// The word thread `tid` finds in the buffer the constant of `unspecialized_gate` gates.
 fn extra() -> Vec<u32> {
     (0..THREADS).map(|tid| 0x100 + tid).collect()
@@ -479,10 +517,47 @@ mod tests {
                     _ => op(op(x, 5), 7),
                 }
             }),
+            (CHOSEN, _) => each(|x| chosen(site, buffer, x)),
             (UNSET_CONSTANTS, "guarded/unset") => each(|_| 7),
             (UNSET_CONSTANTS, "guarded/set") => each(|_| 5),
             (UNSET_CONSTANTS, "gate/set") => Some(extra()),
             _ => None,
+        }
+    }
+
+    /// What thread `x` of a [`CHOSEN`] kernel writes.
+    fn chosen(site: &str, buffer: &str, x: u32) -> u32 {
+        let op = |function: u32, x: u32| match function {
+            0 => x + 1,
+            1 => x * 2,
+            _ => x * x,
+        };
+        let even = |other: u32| if x % 2 == 1 { 0 } else { other };
+        match site {
+            "fpc_select" | "fpc_own_select" => op(even(1), x),
+            "fpc_phi" if buffer == "second" => 10 + x % 3,
+            "fpc_phi" => op(x % 3, x + 5),
+            "fpc_loop" => {
+                (0..4)
+                    .fold((0, x), |(function, x), _| {
+                        let x = op(function, x);
+                        (1 - x % 2, x)
+                    })
+                    .1
+            }
+            "fpc_private_array" | "fpc_own_private_array" => op(x % 3, x),
+            "fpc_compare" | "fpc_own_compare" => {
+                let [f, g] = [x % 4 % 3, x / 4 % 4 % 3];
+                u32::from(f == g) + 2 * u32::from(f == 0) + 4 + 8 * u32::from(g == 2)
+            }
+            "fpc_threadgroup" => op(even(2), x),
+            "fpc_int_back" => op(1 - even(1), x),
+            "fpc_table_mix" => {
+                let entry = x % 3;
+                let called = if x & 4 != 0 { entry } else { 2 };
+                op(called, x) + 1000 * u32::from(entry == 0) + 2000 * u32::from(called == 2)
+            }
+            _ => op(if x & 2 == 0 { x % 3 } else { 2 }, x),
         }
     }
 
