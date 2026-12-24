@@ -976,6 +976,9 @@ pub(crate) struct Interface {
     /// Those of them a dispatch gives values of its own whatever the encoder has bound
     /// ([`of_each_dispatch`]).
     pub(crate) own_fields: Vec<Field>,
+    /// Those of them that ask something of a bound texture beside its ID and its format's word
+    /// ([`of_textures`]).
+    pub(crate) texture_fields: Vec<Field>,
     /// Whether the kernel reads the stage-in region ([`FieldValue::StageInRegion`]), which a
     /// dispatch needs the encoder to have set.
     pub(crate) stage_in_region: bool,
@@ -2297,6 +2300,7 @@ pub(crate) fn interface(
         private_arena,
         imageblock,
         own_fields: of_each_dispatch(&fields),
+        texture_fields: of_textures(&fields),
         fields,
         constants,
         words,
@@ -2308,6 +2312,20 @@ pub(crate) fn interface(
         required_subgroup_size: stage.required_subgroup_size,
         stage_flags,
     })
+}
+
+/// Those of `fields` a dispatch looks at a bound texture for before it runs: a bicubic sample's
+/// word, whose texture may be refused, and the levels and the run of level elements.
+pub(crate) fn of_textures(fields: &[Field]) -> Vec<Field> {
+    let asks = |field: &&Field| {
+        matches!(
+            field.value,
+            FieldValue::BicubicTexels(_)
+                | FieldValue::TextureLevels(_)
+                | FieldValue::TextureLevelBase(_)
+        )
+    };
+    fields.iter().filter(asks).copied().collect()
 }
 
 /// The refusal of a kernel that reads what the compute encoder does not supply, of `kind`.

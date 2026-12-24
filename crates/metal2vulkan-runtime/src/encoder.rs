@@ -1386,13 +1386,13 @@ impl ComputeCommandEncoder {
                     check_read_write(slot, texture)?;
                 }
             }
+            let interface = &inner.whole.interface;
             // Each texture the kernel's slots reach, of the usage its access there asks.
-            for &(slot, asked) in &inner.whole.interface.usages {
+            for (slot, usage) in asked(table, interface, &interface.usages) {
                 if let Some(texture) = table.texture(slot) {
-                    check_usage(Stage::Kernel, slot, asked, texture)?;
+                    check_usage(Stage::Kernel, slot, usage, texture)?;
                 }
             }
-            let interface = &inner.whole.interface;
             // A 1D texture bound for a kernel of OpenCL mode, which reads each 1D image as the 2D
             // texture Apple's OpenCL binds for it and never a 1D one.
             if interface.open_cl_mode {
@@ -1409,64 +1409,61 @@ impl ComputeCommandEncoder {
                 }
             }
             // A bicubic sample's texture, of a format the filter's treatment is known for.
-            for field in &interface.fields {
+            for field in &interface.texture_fields {
                 if let FieldValue::BicubicTexels(slot) = field.value {
                     if let Some(texture) = table.texture(slot) {
                         check_bicubic(slot, texture)?;
                     }
                 }
             }
-            // The texture slots the kernel writes, or reads as storage, that are bound to a texture
-            // written through its storage alias, which its variant declares as the alias and
-            // converts at; with the first's gap, where the state has no variant.
+            // What the kernel's content depends on in the textures bound, in one walk:
+            // - the texture slots the kernel writes, or reads as storage, that are bound to a
+            //   texture written through its storage alias, which its variant declares as the alias
+            //   and converts at; with the first's gap, where the state has no variant;
             let mut aliases = Vec::new();
             let mut first = None;
-            for &(slot, access) in &interface.textures {
-                let read = interface.storage_reads.contains(&slot);
-                let stored = access != Access::Read || read;
-                // Its format's own answers, for the writes and reads declared without a format.
-                let formatless = interface.formatless.contains(&slot);
-                let unstored = match table.texture(slot) {
-                    Some(texture) if stored => match texture.alias() {
-                        Some(alias) => {
-                            aliases.push((slot, alias.form));
-                            first = first.or_else(|| {
-                                (texture.storage_gap(true, false))
-                                    .map(|gap| gap.refused(Some(slot)))
-                            });
-                            None
-                        }
-                        None => {
-                            texture.storage_gap(formatless && access.writes(), formatless && read)
-                        }
-                    },
-                    Some(texture) => {
-                        if let Some(codes) = texture.sampled_codes() {
-                            aliases.push((slot, codes));
-                            first.get_or_insert_with(|| texture.conversion_gap());
-                        }
-                        None
-                    }
-                    _ => None,
-                };
-                if let Some(gap) = unstored {
-                    return Err(gap.refused(Some(slot)));
-                }
-            }
-            // The texture slots bound to a 4:2:2 texture, to one held in two planes or to one of
-            // `BGR10_XR_sRGB`, which only a content lowered for it reads as Metal's texels.
-            // And whether the content maps an extended-range texture's codes: the state's own does,
-            // or a slot the kernel reads as `float` is bound to one, or it may reach one through a
-            // handle while one lives. A kernel the consumer compiled holds the map.
+            // - the texture slots bound to a 4:2:2 texture, to one held in two planes or to one of
+            //   `BGR10_XR_sRGB`, which only a content lowered for it reads as Metal's texels;
             let (mut slots, mut planes) = (0u128, 0u128);
+            // - whether the content maps an extended-range texture's codes: the state's own does,
+            //   or a slot the kernel reads as `float` is bound to one, or it may reach one through a
+            //   handle while one lives. A kernel the consumer compiled holds the map;
             let mut extended = state.extended() || kinds.maps();
-            for &(slot, _) in &interface.textures {
-                if let Some(t) = table.texture(slot) {
-                    let srgb = t.xr_srgb();
-                    slots |= u128::from(srgb || t.chroma_pairs()) << slot;
-                    planes |= u128::from(srgb || t.two_plane()) << slot;
-                    extended |= interface.extended_slots >> slot & 1 == 1 && t.codes();
+            // - whether a slot it writes is bound to a view through its image's extended usage;
+            let mut extended_view = false;
+            // - and the slots whose textures have rows and lie over a Managed buffer's device copy.
+            let mut managed_rows = 0u128;
+            for (slot, access) in asked(table, interface, &interface.textures) {
+                let Some(texture) = table.texture(slot) else {
+                    continue;
+                };
+                let read = interface.storage_reads.contains(&slot);
+                if access != Access::Read || read {
+                    if let Some(alias) = texture.alias() {
+                        aliases.push((slot, alias.form));
+                        first = first.or_else(|| {
+                            (texture.storage_gap(true, false)).map(|gap| gap.refused(Some(slot)))
+                        });
+                    } else {
+                        // Its format's own answers, for the writes and reads declared without a
+                        // format.
+                        let formatless = interface.formatless.contains(&slot);
+                        let writes = formatless && access.writes();
+                        if let Some(gap) = texture.storage_gap(writes, formatless && read) {
+                            return Err(gap.refused(Some(slot)));
+                        }
+                    }
+                } else if let Some(codes) = texture.sampled_codes() {
+                    aliases.push((slot, codes));
+                    first.get_or_insert_with(|| texture.conversion_gap());
                 }
+                let srgb = texture.xr_srgb();
+                slots |= u128::from(srgb || texture.chroma_pairs()) << slot;
+                planes |= u128::from(srgb || texture.two_plane()) << slot;
+                extended |= interface.extended_slots >> slot & 1 == 1 && texture.codes();
+                extended_view |= access.writes() && texture.extended_view();
+                let managed = texture.texel_rows().is_some() && texture.managed_over().is_some();
+                managed_rows |= u128::from(managed) << slot;
             }
             let chroma = Chroma {
                 slots: [slots, 0],
@@ -1557,16 +1554,9 @@ impl ComputeCommandEncoder {
             // The slots whose textures have rows but whose images the kernel uses, over a
             // Managed buffer's device copy, which their binding did not mark
             // (`Building::lend_slot_texture`).
-            let mut imaged = 0u128;
-            for &(slot, _) in &interface.textures {
-                if let Some(t) = table.texture(slot) {
-                    let managed = t.texel_rows().is_some() && t.managed_over().is_some();
-                    imaged |= u128::from(managed && self.facts.rows >> slot & 1 == 0) << slot;
-                }
-            }
-            self.facts.imaged = imaged;
+            self.facts.imaged = managed_rows & !self.facts.rows;
             let mut levels = false;
-            for field in &ran.fields {
+            for field in &ran.texture_fields {
                 match field.value {
                     FieldValue::TextureLevelBase(slot) => {
                         if let Some(texture) = table.texture(slot) {
@@ -1579,9 +1569,7 @@ impl ComputeCommandEncoder {
                 }
             }
             self.facts.levels = levels;
-            self.facts.extended = (interface.textures.iter()).any(|&(slot, access)| {
-                access.writes() && table.texture(slot).is_some_and(|t| t.extended_view())
-            });
+            self.facts.extended = extended_view;
             // A variant's content runs in place of the state's, kept by the command buffer.
             if let Some(variant) = &self.facts.variant {
                 recording(&mut self.building).hold_content(variant);
@@ -2005,7 +1993,7 @@ impl ComputeCommandEncoder {
     /// reaches textures through handles may reach, under `use_heap` alone, any texture of a heap,
     /// so none over a heap's buffer takes them there.
     fn rows_slots(&self, interface: &Interface) -> u128 {
-        if interface.rows == 0 {
+        if interface.rows & self.table().odd == 0 {
             return 0;
         }
         let texture = |slot: u32| self.table().texture(slot);
@@ -2890,9 +2878,41 @@ impl Drop for ComputeCommandEncoder {
 /// heap.
 type Arguments<'a> = ([u32; 2], &'a [u32], Span, Option<&'a Arc<Placement>>);
 
+/// Those of `slots`, texture slots of a kernel of `interface`, whose textures in `table` a dispatch
+/// asks more of than their IDs: one the kernel writes or reads as storage, or one bound to a
+/// texture that is not plain ([`Tables`]' `odd`). A plain texture at any other slot has the usage a
+/// read asks, lies over no buffer, and is read by every content alike.
+fn asked<'a, T: Copy>(
+    table: &Tables,
+    interface: &Interface,
+    slots: &'a [(u32, T)],
+) -> impl Iterator<Item = (u32, T)> + 'a {
+    let mask = table.odd | interface.storage;
+    #[cfg(debug_assertions)]
+    for &(slot, _) in slots.iter().filter(|&&(slot, _)| mask >> slot & 1 == 0) {
+        assert!(
+            table.texture(slot).is_none_or(asks_nothing),
+            "a texture at slot {slot} not marked as one a dispatch asks more of"
+        );
+    }
+    let slots = if mask == 0 { &[] } else { slots };
+    (slots.iter().copied()).filter(move |&(slot, _)| mask >> slot & 1 == 1)
+}
+
+/// For the checks of an unoptimised build: whether no question a dispatch asks of a texture a
+/// kernel only samples or reads ([`asked`]) has another answer for `texture` than for any plain one.
+#[cfg(debug_assertions)]
+fn asks_nothing(texture: &Arc<TextureInner>) -> bool {
+    texture.uses().contains(TextureUsage::SHADER_READ)
+        && texture.sampled_codes().is_none()
+        && !(texture.xr_srgb() || texture.chroma_pairs() || texture.two_plane() || texture.codes())
+        && texture.over_buffer().is_none()
+}
+
 /// What a dispatch of a kernel of `interface` reaches through its argument table `table`, with its
 /// access, the texture slots `rows` (bit `i` slot `i`) by their textures' rows
-/// (`DispatchFacts::rows`).
+/// (`DispatchFacts::rows`): every buffer, and every texture, or none of them where the dispatch asks
+/// no more than an ID of any ([`asked`]): it writes none then, and none lies over a buffer.
 fn through<'a>(
     table: &'a Tables,
     rows: u128,
@@ -2900,7 +2920,11 @@ fn through<'a>(
 ) -> impl Iterator<Item = (Through<'a>, Access)> + Clone + 'a {
     let buffers = (interface.buffers.iter())
         .filter_map(move |&(slot, access)| Some((Through::Buffer(table.buffer(slot)?), access)));
-    let textures = (interface.textures.iter()).filter_map(move |&(slot, access)| {
+    let textures = match table.odd | interface.storage {
+        0 => &[][..],
+        _ => &interface.textures,
+    };
+    let textures = textures.iter().filter_map(move |&(slot, access)| {
         let texture = table.texture(slot)?;
         Some(match rows >> slot & 1 == 1 {
             true => (Through::Rows(texture), access),
