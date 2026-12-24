@@ -103,6 +103,18 @@ pub struct GraphicsState {
     /// set, as it can where the fragment function reads a flat input.
     #[cfg_attr(feature = "serde", serde(default))]
     pub reads_barycentric_coord: bool,
+    /// Whether the fragment function reads a flat input: a user varying it declares `[[flat]]`,
+    /// which every fragment of a primitive reads from one vertex of it, Vulkan's provoking vertex.
+    /// `false` for a pipeline without a fragment function, and for a varying whose value the
+    /// choice of vertex cannot change: one the vertex function writes alike at every vertex of a
+    /// primitive, read flat for that (`LoweringInputs::uniform_varyings`), and a mesh function's
+    /// output per primitive. The `[[render_target_array_index]]` and `[[viewport_array_index]]`
+    /// of a primitive are one value at each of its vertices, as Metal requires, and do not count,
+    /// nor does `[[primitive_id]]`. A consumer that chooses the provoking vertex changes what a
+    /// draw shows where this or [`reads_barycentric_coord`](Self::reads_barycentric_coord) is set,
+    /// and nowhere else.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub reads_flat_input: bool,
     /// Whether the fragment function reads `[[primitive_id]]`: Vulkan's `PrimitiveId`, or the
     /// varying its vertex function computes it into on a device that cannot declare it
     /// (`IoRole::PrimitiveId`). `false` for a pipeline without a fragment function. A consumer
@@ -264,6 +276,7 @@ impl GraphicsState {
             writes_viewport_index: false,
             writes_point_size: false,
             reads_barycentric_coord: false,
+            reads_flat_input: false,
             reads_primitive_id: false,
             interpolates_at_sample: false,
             fragment_writes_memory: false,

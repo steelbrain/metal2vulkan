@@ -460,6 +460,8 @@ pub(crate) mod on_device {
         GeneratedCommands,
         /// `wideLines`: every line draws 1 pixel wide.
         WideLines,
+        /// `VK_EXT_provoking_vertex`: an encoder refuses the last provoking vertex.
+        ProvokingVertex,
     }
 
     impl Without {
@@ -469,6 +471,7 @@ pub(crate) mod on_device {
             const FEEDBACK_LOOP: &[&std::ffi::CStr] =
                 &[ash::ext::attachment_feedback_loop_layout::NAME];
             match self {
+                Without::ProvokingVertex => crate::floor::PROVOKING_VERTEX_EXTENSIONS,
                 Without::Calibration => &crate::floor::CALIBRATED_TIMESTAMP_EXTENSIONS,
                 Without::StencilExport => STENCIL_EXPORT,
                 Without::FeedbackLoop => FEEDBACK_LOOP,
@@ -497,6 +500,7 @@ pub(crate) mod on_device {
                 Without::FeedbackLoop => ", without the feedback loop",
                 Without::GeneratedCommands => ", without generated commands",
                 Without::WideLines => ", without wide lines",
+                Without::ProvokingVertex => ", without the last provoking vertex",
             }
         }
 

@@ -1225,7 +1225,7 @@ codec_struct! {
         alpha_to_coverage, alpha_to_one, rasterizer_discard, dynamic_states,
         max_vertex_amplification_count, declares_layer,
         tessellation, vertex_writes_memory, writes_viewport_index, writes_point_size,
-        reads_barycentric_coord, reads_primitive_id, interpolates_at_sample,
+        reads_barycentric_coord, reads_flat_input, reads_primitive_id, interpolates_at_sample,
         fragment_writes_memory, color_outputs,
         sample_mask, logic_op,
         max_total_threads_per_object_threadgroup, max_total_threads_per_mesh_threadgroup,

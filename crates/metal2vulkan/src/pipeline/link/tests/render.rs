@@ -2560,6 +2560,60 @@ fn the_graphics_state_states_whether_the_fragment_function_reads_barycentric_coo
     assert!(!reads(&va, None), "no fragment function");
 }
 
+/// The graphics state states whether the fragment function reads a flat input the provoking vertex
+/// chooses, from the fragment stage's inputs: a flat varying does; a smooth one, one read flat
+/// because the vertex function writes it alike at every vertex, and no input do not, nor a
+/// pipeline without a fragment function.
+#[test]
+fn the_graphics_state_states_whether_the_fragment_function_reads_a_flat_input() {
+    let p = profile("lavapipe").expect("profile");
+    let inputs = LinkInputs::Render(Box::default());
+    let f4 = io_ty(IoNumeric::Float, 4);
+    let stage = |stage: Stage, io: StageIo| {
+        let mut i = iface(stage, vec![], vec![]);
+        i.io = positioned(stage, io);
+        artifact(i, None)
+    };
+    let flat = |va: &FunctionArtifact, fa: Option<&FunctionArtifact>| {
+        let stages: Vec<&FunctionArtifact> = std::iter::once(va).chain(fa).collect();
+        link(&stages, &inputs, &p)
+            .unwrap()
+            .graphics
+            .expect("graphics")
+            .reads_flat_input
+    };
+    let vertex = |uniform: bool| {
+        let mut io = stage_io(vec![], vec![varying("v", f4, None)]);
+        if uniform {
+            io.uniform_outputs = vec![io.outputs[0].key.clone()];
+        }
+        stage(Stage::Vertex, io)
+    };
+    let va = vertex(false);
+    let smooth = |perspective| {
+        Some(Interpolation::Smooth {
+            sampling: Sampling::Center,
+            perspective,
+        })
+    };
+    let reads = |interpolation| stage_io(vec![varying("v", f4, interpolation)], vec![]);
+    for (name, interpolation, want) in [
+        ("flat", Some(Interpolation::Flat), true),
+        ("perspective", smooth(true), false),
+        ("no perspective", smooth(false), false),
+    ] {
+        let fa = stage(Stage::Fragment, reads(interpolation));
+        assert_eq!(flat(&va, Some(&fa)), want, "{name}");
+    }
+    let mut alike = reads(Some(Interpolation::Flat));
+    alike.uniform_inputs = vec![alike.inputs[0].key.clone()];
+    let fa = stage(Stage::Fragment, alike);
+    assert!(!flat(&vertex(true), Some(&fa)), "alike at every vertex");
+    let none = stage(Stage::Fragment, StageIo::default());
+    assert!(!flat(&va, Some(&none)), "no inputs");
+    assert!(!flat(&va, None), "no fragment function");
+}
+
 /// The graphics state states whether the fragment function writes memory, from the fragment stage's
 /// interface: a function that writes does, one that does not, or a pipeline without a fragment
 /// function, does not; the vertex function's writes are its own fact.

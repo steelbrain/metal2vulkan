@@ -10256,6 +10256,17 @@ impl MetalSide {
                 // nothing.
                 let () = unsafe { objc2::msg_send![encoder, setLineWidth: width] };
             }
+            RenderStep::ProvokingVertexMode(mode) => {
+                require_selector(
+                    encoder,
+                    objc2::sel!(setProvokingVertexMode:),
+                    "setProvokingVertexMode:",
+                )?;
+                // SAFETY: the encoder answers the selector, which takes one `NSUInteger` and
+                // returns nothing.
+                let () =
+                    unsafe { objc2::msg_send![encoder, setProvokingVertexMode: *mode as usize] };
+            }
             RenderStep::DrawMeshThreadgroups { groups, mesh } => encoder
                 .drawMeshThreadgroups_threadsPerObjectThreadgroup_threadsPerMeshThreadgroup(
                     size(*groups),

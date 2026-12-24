@@ -770,6 +770,11 @@ pub(crate) struct RenderCompiled {
     /// take in a pipeline that rasterizes at custom sample locations
     /// (`VUID-VkGraphicsPipelineCreateInfo-sampleLocationsEnable-01524`).
     interpolates_at_sample: bool,
+    /// The fragment function reads a flat input or `[[barycentric_coord]]`
+    /// (`metal2vulkan::pipeline::GraphicsState::reads_flat_input`,
+    /// `metal2vulkan::pipeline::GraphicsState::reads_barycentric_coord`), where the provoking
+    /// vertex shows ([`Raster::last`]).
+    shows_vertex_order: bool,
     /// Whether the fragment function may read `[[position]]`'s z or w
     /// (`metal2vulkan::library::CompiledFunction::reads_position_depth`), where a viewport's depth
     /// range shows; `false` without a fragment function.
@@ -971,11 +976,12 @@ fn within(stated: u32, (invocations, width): (u32, u32), multiple: u32) -> Optio
     (workgroup > 0).then_some((answer.min(workgroup), workgroup))
 }
 
-/// What the render encoder sets that a `VkPipeline` bakes: `setDepthClipMode:` and
-/// `setTriangleFillMode:`, in `VkPipelineRasterizationStateCreateInfo`, which only
-/// `VK_EXT_extended_dynamic_state3` makes dynamic, and the floor does not require it, and whether
-/// its pass sets sample positions, which only a pipeline made with `sampleLocationsEnable` takes.
-/// The default is Metal's, `Clip` and `Fill`, at the default positions.
+/// What the render encoder sets that a `VkPipeline` bakes: `setDepthClipMode:`,
+/// `setTriangleFillMode:` and `setProvokingVertexMode:`, in
+/// `VkPipelineRasterizationStateCreateInfo`, which only `VK_EXT_extended_dynamic_state3` makes
+/// dynamic, and the floor does not require it, and whether its pass sets sample positions, which
+/// only a pipeline made with `sampleLocationsEnable` takes. The default is Metal's, `Clip`, `Fill`
+/// and the first vertex, at the default positions.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Raster {
     /// `MTLDepthClipModeClamp`: `depthClampEnable`.
@@ -987,6 +993,25 @@ pub(crate) struct Raster {
     /// its dynamic state (`VK_DYNAMIC_STATE_SAMPLE_LOCATIONS_EXT`), which the encoder records
     /// before the pass's first draw.
     pub(crate) positions: bool,
+    /// Flat inputs are read from a primitive's last vertex: the pipeline chains
+    /// `VkPipelineRasterizationProvokingVertexStateCreateInfoEXT`. Of a draw's, only a content
+    /// that shows it takes it ([`RenderCompiled::shows_vertex_order`]), so any other draws through
+    /// one `VkPipeline` under both modes. A static state, not `vkCmdSetProvokingVertexModeEXT`'s:
+    /// RADV gives a vertex shader whose pipeline names the dynamic one another register, written
+    /// at each such pipeline's bind, which every program would pay for a mode few set.
+    pub(crate) last: bool,
+}
+
+impl Raster {
+    /// What a draw takes of the encoder's: all of it, but the first vertex for an execution of an
+    /// indirect command buffer's commands (`executes`), which read their flat inputs from it under
+    /// either provoking vertex mode, as Metal's do.
+    pub(crate) fn drawn(self, executes: bool) -> Raster {
+        Raster {
+            last: self.last && !executes,
+            ..self
+        }
+    }
 }
 
 /// A render content's `VkPipeline`s of one set of stage modules: its plain modules' or its words
@@ -1002,9 +1027,9 @@ struct Cells {
     /// The cells of the other `VkPipeline`s, each by its class's list topology and its raster
     /// state, each made by the first draw that takes it: the line and the point class's at the
     /// default raster state where the descriptor names neither, and those under other raster
-    /// states. At most 15: the triangle or patch class's seven other raster states, and four of
-    /// each other class. The lock is held to find or enter a cell, never across a make
-    /// ([`Cells::later_cell`]).
+    /// states. At most 27: the triangle or patch class's fifteen other raster states, eight of the
+    /// line class and four of the point class. The lock is held to find or enter a cell, never
+    /// across a make ([`Cells::later_cell`]).
     later: Mutex<Vec<(vk::PrimitiveTopology, Raster, Arc<Main>)>>,
 }
 
@@ -1044,8 +1069,8 @@ impl Cells {
 enum Part {
     /// The vertex input interface and the pre-rasterization shaders, of the plain or the words
     /// twin's modules (`words`) of the own inputs form or of the no inputs form (`inputs`), for
-    /// the class of `topology` under `raster`'s depth clip and fill modes. A mesh content takes
-    /// no vertex input interface. A content without a fragment function takes its fragment
+    /// the class of `topology` under `raster`'s depth clip, fill and provoking vertex modes. A mesh
+    /// content takes no vertex input interface. A content without a fragment function takes its fragment
     /// shader state here, as Vulkan makes no fragment shader library without a stage
     /// (`VUID-VkGraphicsPipelineCreateInfo-flags-06644`), with the multisample state of whether
     /// the pass sets sample positions (`raster.positions`), which that state takes as the
@@ -1082,10 +1107,11 @@ impl Part {
 /// A render content's graphics pipeline libraries, each in its [`Main`] cell by its [`Part`],
 /// shared by every `VkPipeline` of the content that links it and freed with the content after
 /// them. At most 68: a front for each module set (the plain modules and the words twin's) and
-/// form at each class's raster states (four of the triangle or patch class, two of the line and of
-/// the point class), and, without a fragment function, for each positions (64 there, 32
-/// elsewhere), and a back for each module set, form and positions (8; 4 without a fragment
-/// function). The lock is held only to find or enter a cell, never across a make, as in
+/// form at each class's raster states, which are eight of the triangle or patch class, four of the
+/// line class and two of the point class (56), and a back for each module set, form and positions
+/// (8). Without a fragment function no state reads the provoking vertex, so a front for four, two
+/// and two raster states and for each positions (64), and a back for each form and positions
+/// (4). The lock is held only to find or enter a cell, never across a make, as in
 /// [`Cells::later_cell`].
 #[derive(Default)]
 struct Parts(Mutex<Vec<(Part, Arc<Main>)>>);
@@ -1244,6 +1270,8 @@ pub(crate) struct PipelineCall {
     /// Its line width is dynamic state (`VK_DYNAMIC_STATE_LINE_WIDTH`); false for a link, which
     /// takes its libraries' states.
     pub(crate) line_width: bool,
+    /// Its provoking vertex is a primitive's last ([`Raster::last`]); false for a link, as above.
+    pub(crate) last_vertex: bool,
 }
 
 /// For the device tests: the meeting of the two forms' makes of one make of both
@@ -3067,6 +3095,8 @@ impl RenderCompiled {
             rasterizes_points: pipeline.graphics.writes_point_size
                 || content.class == PrimitiveTopologyClass::Point,
             interpolates_at_sample: pipeline.graphics.interpolates_at_sample,
+            shows_vertex_order: pipeline.graphics.reads_flat_input
+                || pipeline.graphics.reads_barycentric_coord,
             reads_position_depth: content.reads_position_depth,
             notes,
             digest: match mesh {
@@ -3132,6 +3162,11 @@ impl RenderCompiled {
         }
     }
 
+    /// The list topology of the primitives a draw of `class` rasterizes: a mesh function's own.
+    fn drawn(&self, class: vk::PrimitiveTopology) -> vk::PrimitiveTopology {
+        self.mesh.map_or(class, |mesh| mesh.drawn())
+    }
+
     /// Whether the content's `VkPipeline` for draws of `topology` under `raster` takes the line
     /// width as dynamic state (`VK_DYNAMIC_STATE_LINE_WIDTH`), which its draws then record: on a
     /// device with `wideLines` (`floor::Capabilities::wide_lines`), one that rasterizes and draws
@@ -3143,7 +3178,7 @@ impl RenderCompiled {
         if !self.core.capabilities.wide_lines || self.fixed.discard {
             return false;
         }
-        let drawn = (self.mesh).map_or_else(|| self.class(topology), |mesh| mesh.drawn());
+        let drawn = self.drawn(self.class(topology));
         drawn == T::LINE_LIST || raster.lines && drawn != T::POINT_LIST
     }
 
@@ -3208,10 +3243,15 @@ impl RenderCompiled {
         }
         let class = self.class(topology);
         let polygons = matches!(class, T::TRIANGLE_LIST | T::PATCH_LIST);
-        let raster = Raster {
-            clamp: raster.clamp,
-            lines: raster.lines && polygons,
-            positions: raster.positions,
+        // The default state, which nearly every draw has, is every class's own.
+        let raster = match raster == Raster::default() {
+            true => raster,
+            false => Raster {
+                clamp: raster.clamp,
+                lines: raster.lines && polygons,
+                positions: raster.positions,
+                last: raster.last && self.shows_vertex_order && self.drawn(class) != T::POINT_LIST,
+            },
         };
         // A pass with no input attachments cannot run a shader reading the alpha plane
         // through one. Both direct and indirect draws select their pipeline here.
@@ -3650,6 +3690,7 @@ impl RenderCompiled {
             ordered: self.form(inputs).0.is_some_and(|pass| pass.ordered),
             ordered_blend: false,
             line_width: false,
+            last_vertex: false,
         });
         let began = host_time();
         // The libraries hold what the driver compiled: a link has nothing of its own to list.
@@ -3692,6 +3733,7 @@ impl RenderCompiled {
             clamp,
             lines,
             positions,
+            last,
         } = raster;
         let bits = [clamp, lines, positions, inputs];
         let bits = (bits.iter()).fold(0, |all, &bit| all << 1 | u64::from(bit));
@@ -3699,9 +3741,10 @@ impl RenderCompiled {
         let front = whole || subset.contains(L::PRE_RASTERIZATION_SHADERS);
         let back = whole || subset.contains(L::FRAGMENT_OUTPUT_INTERFACE);
         // Set for a pipeline that takes the line width alone, so any other keeps the key it has
-        // on a device without `wideLines`.
+        // on a device without `wideLines`, and for one of the last vertex alone, so one of the
+        // first keeps the key it has on a device without that mode.
         let line_width = front && self.takes_line_width(topology, raster);
-        let bits = bits | u64::from(line_width) << 4;
+        let bits = bits | u64::from(line_width) << 4 | u64::from(last) << 5;
         let mut taken = (stages.iter())
             .filter(|module| takes(subset, module.stage))
             .peekable();
@@ -3779,10 +3822,15 @@ impl RenderCompiled {
         // `RenderCommandEncoder::LINE_NOTE`.
         let mut line = vk::PipelineRasterizationLineStateCreateInfoEXT::default()
             .line_rasterization_mode(vk::LineRasterizationModeEXT::BRESENHAM);
-        let drawn = self.mesh.map_or(topology, |mesh| mesh.drawn());
+        let drawn = self.drawn(topology);
         let draws_lines = raster.lines || drawn == vk::PrimitiveTopology::LINE_LIST;
         if draws_lines && !lines_by_device_rule(fixed) {
             rasterization = rasterization.push_next(&mut line);
+        }
+        let mut provoking = vk::PipelineRasterizationProvokingVertexStateCreateInfoEXT::default()
+            .provoking_vertex_mode(vk::ProvokingVertexModeEXT::LAST_VERTEX);
+        if raster.last {
+            rasterization = rasterization.push_next(&mut provoking);
         }
         // The private sample mask, which the translator states (`GraphicsState::sample_mask`)
         // where Vulkan's mask keeps the samples Metal's keeps. Its one word is the first 32
@@ -3928,6 +3976,7 @@ impl RenderCompiled {
                 vk::PipelineColorBlendStateCreateFlags::RASTERIZATION_ORDER_ATTACHMENT_ACCESS_EXT,
             ),
             line_width: states.contains(&vk::DynamicState::LINE_WIDTH),
+            last_vertex: raster.last,
         });
         if subset.is_empty() {
             return made_through_cache(core, &self.origin, key, CREATE, |cache, feedback| {

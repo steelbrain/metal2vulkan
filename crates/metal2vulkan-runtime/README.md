@@ -7297,7 +7297,7 @@ cache is answered compile-required on both.
   `dynamicPrimitiveTopologyUnrestricted`, which the floor does not require, and no second form is
   chosen by it; on a device with graphics pipeline libraries that make is the class's front
   library, which compiles the vertex stage alone, and a link, Render pipeline states), and its `VkPipeline` under the depth clip mode `Clamp` or the triangle fill mode
-  `Lines` at its first draw under it (Known gaps of
+  `Lines`, or for the last provoking vertex, at its first draw under it (Known gaps of
   render pipeline states). Each such make at a dispatch or a draw is a first-use wait, and on a
   cold cache it compiles in that call, where Metal changes these with no compile: on a cold play,
   `Metrics::first_use_waits` against `Metrics::made_ahead_variants` reads what the consumer's
@@ -7649,7 +7649,8 @@ cache is answered compile-required on both.
   checked access reads (a checked slot's bounds and the zero range's address) come last, so they
   are the first to move to the block.
 - A `VkPipeline` bakes what Vulkan 1.3 cannot leave dynamic: the content, the topology class
-  (point, line or triangle) of the draws it serves, and the depth clip and triangle fill modes. It
+  (point, line or triangle) of the draws it serves, the depth clip and triangle fill modes, and,
+  where its fragment function can show it, the provoking vertex mode. It
   takes as dynamic state the viewports and scissors with their count, cull mode, front face, primitive topology within its class, primitive restart, depth test, write and
   compare, stencil test, operations, masks and reference, depth bias and blend constants, and a
   state without rasterization its discard, which keeps its attachment formats and that state in
@@ -7756,11 +7757,15 @@ cache is answered compile-required on both.
   state, which the content's first such draw makes and waits for (`first_use_raster_waits`). The
   fill mode is a triangle's alone, in Metal and in Vulkan, so a draw of lines or points takes the
   clip mode alone, and a triangle's edges under `Lines` are drawn by Bresenham's rule as lines are.
+  A draw of lines or triangles for the last provoking vertex takes a `VkPipeline` made for that
+  vertex, in the same way, where the state's fragment function reads a flat input or
+  `[[barycentric_coord]]`; any other state draws through one `VkPipeline` under both modes, and
+  one made for the first vertex is created as on a device without the mode.
 - How each `VkPipeline` is made is one query's choice (Floor, Pipeline libraries). On a device
   with graphics pipeline libraries, each of a content's `VkPipeline`s, the triangle class's
   included, is a link of two libraries with no link-time optimization
   (`Metrics::pipelines_linked`): a front, the vertex input interface and the pre-rasterization
-  shaders, for each class, depth clip mode and fill mode; and a back, the fragment shader and the
+  shaders, for each class, depth clip mode, fill mode and provoking vertex mode; and a back, the fragment shader and the
   fragment output interface, for each sample positions. A content without a fragment function
   holds its fragment shader state in its front, as Vulkan makes no fragment shader library
   without a stage, and its back holds the output alone. Each library is made by the first make
@@ -7769,7 +7774,7 @@ cache is answered compile-required on both.
   that one (a make that takes a library made counts it found, `front_libraries_found`,
   `back_libraries_found`), and each lives as long as its content (`Gauges::libraries`, at most
   68 a content), freed after every `VkPipeline` linked from it. So a content's first draw of lines
-  or of points, or under `Clamp` or `Lines`, makes that front, which compiles the vertex stage
+  or of points, under `Clamp` or `Lines`, or for the last vertex, makes that front, which compiles the vertex stage
   alone, and a link, and compiles the fragment stage no more. Each library holds a stage with the
   state it meets, the vertex stage with its vertex input and the fragment stage with its
   attachments, since a stage compiled without its neighbour state's runs extra code at each draw;
@@ -7983,9 +7988,11 @@ cache is answered compile-required on both.
   in a pixel alone in its quad, whose resolved colours were a quarter of Metal's at each sample
   index and Metal's own where the loop interpolated at an offset; no query tells it apart, and the
   draw runs.
-- The depth clip mode `Clamp` and the triangle fill mode `Lines`, which Vulkan 1.3 bakes into a
+- The depth clip mode `Clamp`, the triangle fill mode `Lines` and the last provoking vertex, which
+  Vulkan 1.3 bakes into a
   `VkPipeline`, are each a `VkPipeline` of the draw's class that a content's first draw under them
-  makes, which Metal does not: that draw waits for it (`Metrics::first_use_raster_waits`).
+  makes (for the vertex, only a content whose fragment function reads a flat input or
+  `[[barycentric_coord]]`), which Metal does not: that draw waits for it (`Metrics::first_use_raster_waits`).
 - Under the depth clip mode `Clamp`, the depth a fragment function writes is the device's depth
   clamp's, clamped to the viewport's range. Metal stores a negative NaN there as 0, below a range
   above 0.
@@ -8478,6 +8485,19 @@ cache is answered compile-required on both.
   such state, and is the same on a device with the feature as on one without. A draw through a
   pipeline that takes the width records it (`vkCmdSetLineWidth`) where the command buffer holds
   another or none; the bind of a pipeline that does not take it leaves none.
+- An encoder also holds the provoking vertex mode (`set_provoking_vertex_mode`, Apple's
+  `setProvokingVertexMode:` SPI, which OpenGL on Metal sets): the first vertex until the encoder
+  sets it, and then until it sets it again, whatever states and draws come between. For the last
+  vertex a fragment function's flat inputs are read from a triangle's third vertex and a line's
+  second, of strips, instances, indexed draws and a mesh function's primitives alike, and
+  `[[barycentric_coord]]` weighs a strip's odd triangle `i` in the order `i + 1`, `i`, `i + 2`, not
+  `i`, `i + 2`, `i + 1`, as Metal does on an Apple M3 Max under macOS 27.0.1. The commands of an
+  indirect command buffer read the first vertex under both modes, as there. The mode is no command:
+  a draw it shows in goes through the `VkPipeline` its state has for that vertex (Render pipeline
+  states), `VkPipelineRasterizationProvokingVertexStateCreateInfoEXT` in its create info, and any
+  other draw is the same under both. `Device::supports_provoking_vertex_mode` answers whether the
+  device has the last vertex (Provoking vertex, under Floor); one without it refuses that mode
+  (Known gaps of render encoders).
 - `draw_primitives` and `draw_indexed_primitives` are one `vkCmdDraw` or `vkCmdDrawIndexed` each.
   A draw pushes its functions' fields in the one push range (the addresses of their buffer slots
   plus offsets, the resource IDs of their textures and sampler states, the state's constexpr
@@ -9141,8 +9161,11 @@ cache is answered compile-required on both.
   rows hold one answer each, has no row for them.
 - Refused by `Gap::Draw`, naming its `DrawKind`: the triangle fill mode `Lines` on a device without
   `fillModeNonSolid` (KosmicKrisp on the M3 Max, of the venues dumped) (`FillMode`,
-  `set_triangle_fill_mode`), and no viewport or scissor rectangle, or more than 16 (`Viewports`,
-  `set_viewports`, `set_scissor_rects`), each refused where it is set, the encoder's state
+  `set_triangle_fill_mode`), no viewport or scissor rectangle, or more than 16 (`Viewports`,
+  `set_viewports`, `set_scissor_rects`), the last vertex as the provoking one
+  (`ProvokingVertexMode::LastVertex`) on a device that does not answer
+  `Device::supports_provoking_vertex_mode` (MoltenVK on an Apple M3 Max, of the devices read)
+  (`ProvokingVertex`, `set_provoking_vertex_mode`), each refused where it is set, the encoder's state
   unchanged; the replay streams set Metal's defaults alone, which those setters take as nothing; a
   draw through
   a viewport of a negative width or past the bounds of 16384 a side, or of a depth range past `[0,
@@ -9187,6 +9210,11 @@ cache is answered compile-required on both.
   Metal's answer, which on an Apple M3 Max is a line that narrow, down to 1/16 of a pixel
   (`crates/metal2vulkan-conformance/probes/line_widths.m`). Every draw of lines carries the note
   (`RenderCommandEncoder::LINE_NOTE`; docs/API.md, section 10).
+- Which vertex of a tessellated patch's triangles or lines a flat input is read from under either
+  provoking vertex mode is the device's own, which Vulkan leaves to it.
+- On a device that reports `triStripVertexOrderIndependentOfProvokingVertex` (none of the devices
+  read), `[[barycentric_coord]]` weighs a strip's odd triangles in one order under both provoking
+  vertex modes, where Metal's order follows the mode; its flat inputs are Metal's.
 - A fetch (`[[color(n)]]`) through the attachment feedback loop, through a copy into the image's
   shadow, or in place through an input attachment on a device where
   `floor::Capabilities::raster_order` does not hold, orders the fragments of earlier draws before
@@ -10350,6 +10378,7 @@ Presenting runs on the runtime's own device.
 | `VK_EXT_mesh_shader` | device, with the mesh stages | Metal's object and mesh functions, as task and mesh shaders, through the mesh-stage features below (Mesh stages, below); `Device::extensions` names it only with all three |
 | `VK_KHR_pipeline_library` | device, with pipeline libraries | pipeline libraries, which the extension below requires (Pipeline libraries, below) |
 | `VK_EXT_graphics_pipeline_library` | device, with pipeline libraries | every render content's `VkPipeline`s as fast links of the content's graphics pipeline libraries, through the pipeline-library feature below (Pipeline libraries, below); `Device::extensions` names both only with the feature and both properties |
+| `VK_EXT_provoking_vertex` | device, where listed with its last vertex, chosen per pipeline | a primitive's flat inputs read from its last vertex (`RenderCommandEncoder::set_provoking_vertex_mode`), through the provoking-vertex feature below (Provoking vertex, below); `Device::extensions` names it only with the feature and its property |
 
 ### Features
 
@@ -10843,6 +10872,22 @@ shaders' SPIR-V and GLSL.
 | Pipeline-library feature | Structure | Used for |
 |---|---|---|
 | `graphicsPipelineLibrary` | `VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT` | every render content's `VkPipeline`s as fast links of its libraries |
+
+### Provoking vertex
+
+Flat inputs read from a primitive's last vertex have one form, a pipeline's
+`provokingVertexMode` `LAST_VERTEX`. Where the device lists `VK_EXT_provoking_vertex`, reports the
+feature below and answers `provokingVertexModePerPipeline`
+(`VkPhysicalDeviceProvokingVertexPropertiesEXT`), by which pipelines of both modes draw in one
+render pass, device creation enables the extension and the feature, never the extension's transform
+feedback one, and `Device::supports_provoking_vertex_mode` answers yes. Elsewhere it enables
+neither, and `set_provoking_vertex_mode` refuses the last vertex, `Gap::Draw` of
+`DrawKind::ProvokingVertex` (Known gaps of render encoders). A pipeline for the first vertex names
+no mode, on every device. The translator is told of neither.
+
+| Provoking-vertex feature | Structure | Used for |
+|---|---|---|
+| `provokingVertexLast` | `VkPhysicalDeviceProvokingVertexFeaturesEXT` | a primitive's flat inputs read from its last vertex |
 
 ### Bound kernel buffers
 

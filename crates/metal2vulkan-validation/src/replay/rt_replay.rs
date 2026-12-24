@@ -1279,6 +1279,28 @@ fn a_line_plays_at_the_width_the_encoder_sets() {
     }
 }
 
+/// `setProvokingVertexMode:` plays: the triangle after each mode plays, and nothing is skipped, on
+/// a device that has the last vertex.
+#[test]
+fn a_triangle_plays_under_each_provoking_vertex_mode() {
+    let cache = ScratchCache::new().unwrap();
+    if !rt_device(&cache).supports_provoking_vertex_mode() {
+        eprintln!("REPLAY provoking-vertex the device has no last provoking vertex");
+        return;
+    }
+    let dir = ScratchDir::new("rt-replay-provoking-vertex").unwrap();
+    let path = green_draw(&dir, nothing, |w| {
+        for mode in [1, 0] {
+            w.call("setProvokingVertexMode:", 13, 0, &[Value::Uint(mode)], &[])?;
+            triangle(w)?;
+        }
+        Ok(())
+    });
+    let (report, _) = play("provoking-vertex", &path);
+    matched(&report);
+    none_skipped(&report);
+}
+
 /// `setSamplePositions:count:` plays through the runtime's descriptor: on a device that answers
 /// `programmableSamplePositionsSupported` yes, two passes over a 4-sample target (#3), one at
 /// Metal's default positions of 4 samples (#4) and one at four others (#5), each set on the pass

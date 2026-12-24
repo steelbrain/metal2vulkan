@@ -2579,6 +2579,12 @@ pub enum DrawKind {
     /// The triangle fill mode `Lines` (`setTriangleFillMode:`) on a device without
     /// `fillModeNonSolid`, which a pipeline's `polygonMode` `LINE` needs.
     FillMode,
+    /// A primitive's last vertex as its provoking one (`setProvokingVertexMode:` 1,
+    /// [`ProvokingVertexMode::LastVertex`](crate::ProvokingVertexMode::LastVertex)) on a device
+    /// that does not list `VK_EXT_provoking_vertex` with `provokingVertexLast` and
+    /// `provokingVertexModePerPipeline`
+    /// ([`Device::supports_provoking_vertex_mode`](crate::Device::supports_provoking_vertex_mode)).
+    ProvokingVertex,
     /// No viewport or scissor rectangle, or more than Metal's 16 (`setViewports:count:`,
     /// `setScissorRects:count:`), which Metal's validation stops.
     Viewports,

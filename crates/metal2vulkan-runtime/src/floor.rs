@@ -313,6 +313,16 @@ pub const PIPELINE_LIBRARY_EXTENSIONS: &[&CStr] = &[
     ash::ext::graphics_pipeline_library::NAME,
 ];
 
+/// The device extension of a primitive's flat inputs read from its last vertex
+/// (`VK_EXT_provoking_vertex`, for Apple's `setProvokingVertexMode:`): device creation enables it,
+/// with its feature `provokingVertexLast` and never the transform feedback one, where the device
+/// lists it, reports the feature and answers `provokingVertexModePerPipeline`
+/// (`VkPhysicalDeviceProvokingVertexPropertiesEXT`), by which pipelines of both modes draw in one
+/// render pass instance, and neither otherwise ([`Capabilities::provoking_vertex_last`]). A device
+/// without it refuses `ProvokingVertexMode::LastVertex`
+/// ([`RenderCommandEncoder::set_provoking_vertex_mode`](crate::RenderCommandEncoder::set_provoking_vertex_mode)).
+pub const PROVOKING_VERTEX_EXTENSIONS: &[&CStr] = &[ash::ext::provoking_vertex::NAME];
+
 /// The device extension of Metal's indirect command buffers of draws,
 /// `VK_EXT_device_generated_commands`. Its preprocess memory takes one structure of
 /// `VK_KHR_maintenance5` ([`OPTIONAL_EXTENSIONS`]) beside it (`VkBufferUsageFlags2CreateInfoKHR`,
@@ -684,6 +694,11 @@ pub struct Features {
     /// `VK_EXT_graphics_pipeline_library`: read where the device lists it, and
     /// `graphicsPipelineLibrary` enabled with [`PIPELINE_LIBRARY_EXTENSIONS`] alone.
     pub graphics_pipeline_library: vk::PhysicalDeviceGraphicsPipelineLibraryFeaturesEXT<'static>,
+    /// `VkPhysicalDeviceProvokingVertexFeaturesEXT`, of `VK_EXT_provoking_vertex`
+    /// ([`PROVOKING_VERTEX_EXTENSIONS`]): read where the device lists it, and
+    /// `provokingVertexLast` enabled where [`Capabilities::provoking_vertex_last`] holds; never its
+    /// transform feedback feature.
+    pub provoking_vertex: vk::PhysicalDeviceProvokingVertexFeaturesEXT<'static>,
 }
 
 impl Features {
@@ -722,6 +737,7 @@ impl Features {
             tile_image,
             unified_layouts,
             graphics_pipeline_library,
+            provoking_vertex,
         } = self;
         let mut chain = vk::PhysicalDeviceFeatures2::default()
             .features(*core)
@@ -762,6 +778,7 @@ impl Features {
             tile_image: ash::ext::shader_tile_image::NAME;
             unified_layouts: UNIFIED_LAYOUT_EXTENSIONS[0];
             graphics_pipeline_library: ash::ext::graphics_pipeline_library::NAME;
+            provoking_vertex: ash::ext::provoking_vertex::NAME;
         }
         chain
     }
@@ -884,6 +901,9 @@ macro_rules! feature {
     };
     (@structure graphics_pipeline_library) => {
         "VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT"
+    };
+    (@structure provoking_vertex) => {
+        "VkPhysicalDeviceProvokingVertexFeaturesEXT"
     };
     (@translator) => {
         None
@@ -1259,6 +1279,13 @@ pub(crate) const PIPELINE_LIBRARIES: &[Feature] = &[feature!(
     graphics_pipeline_library.graphics_pipeline_library
 )];
 
+/// The feature of a primitive's flat inputs read from its last vertex
+/// ([`PROVOKING_VERTEX_EXTENSIONS`]): enabled with the extension where the device lists it,
+/// reports it and answers `provokingVertexModePerPipeline`, and neither otherwise. A device
+/// without it refuses the mode, so no answer chooses a second form. The translator does not name
+/// it.
+pub(crate) const PROVOKING_VERTEX: &[Feature] = &[feature!(provoking_vertex.provoking_vertex_last)];
+
 /// The feature of [`INDIRECT_COMMANDS`]: enabled where the device offers indirect command buffers
 /// ([`IndirectCommandLimits`]).
 pub(crate) const INDIRECT_COMMAND_FEATURES: &[Feature] =
@@ -1315,6 +1342,9 @@ pub(crate) const GROUPS: &[Group] = &[
         library.graphics_pipeline_library_fast_linking == vk::TRUE
             && library.graphics_pipeline_library_independent_interpolation_decoration == vk::TRUE
             && !device.driver_bugs.contains(&DriverBug::PipelineLibraries)
+    }),
+    Group(PROVOKING_VERTEX_EXTENSIONS, PROVOKING_VERTEX, |device| {
+        (device.provoking_vertex).provoking_vertex_mode_per_pipeline == vk::TRUE
     }),
     Group(&[], INDIRECT_DRAWS, |device| {
         !device.offers(INDIRECT_COMMANDS, &[]) || !device.lists(ash::khr::maintenance5::NAME)
@@ -1429,6 +1459,9 @@ pub(crate) struct Queried {
     /// `VkPhysicalDeviceSampleLocationsPropertiesEXT`, read where the device lists
     /// `VK_EXT_sample_locations`.
     pub(crate) sample_locations: vk::PhysicalDeviceSampleLocationsPropertiesEXT<'static>,
+    /// `VkPhysicalDeviceProvokingVertexPropertiesEXT`, read where the device lists
+    /// `VK_EXT_provoking_vertex`.
+    pub(crate) provoking_vertex: vk::PhysicalDeviceProvokingVertexPropertiesEXT<'static>,
     /// The driver bugs of the driver-bug table's rows that apply to the device's driver
     /// (`driver_bugs::applying`).
     pub(crate) driver_bugs: Vec<DriverBug>,
@@ -1744,6 +1777,12 @@ pub struct Capabilities {
     /// `VkPipeline`s a link of them without link-time optimization. Where it is false, each of a
     /// content's `VkPipeline`s is made whole.
     pub pipeline_libraries: bool,
+    /// The device lists [`PROVOKING_VERTEX_EXTENSIONS`], reports `provokingVertexLast` and answers
+    /// `provokingVertexModePerPipeline`, and device creation enables the extension and the feature:
+    /// an encoder takes `ProvokingVertexMode::LastVertex`
+    /// ([`Device::supports_provoking_vertex_mode`](crate::Device::supports_provoking_vertex_mode)).
+    /// Where it is false, the encoder refuses that mode.
+    pub provoking_vertex_last: bool,
     /// The device lacks the feedback loop, lists [`RASTER_ORDER_EXTENSIONS`] and reports
     /// `rasterizationOrderColorAttachmentAccess`, which device creation then enables: a fragment
     /// function's `[[color(n)]]` read in place through an input attachment sees the colour writes
@@ -1763,8 +1802,9 @@ pub struct Capabilities {
     /// both, the barycentric one where the device lists its extension and reports it, the
     /// mesh stages' three where the device lists `VK_EXT_mesh_shader` and reports all three,
     /// the tile image's colour read where [`tile_image_color_read`](Self::tile_image_color_read)
-    /// holds, unified image layouts where [`unified_layouts`](Self::unified_layouts) holds, and
-    /// the pipeline-library one where [`pipeline_libraries`](Self::pipeline_libraries) holds.
+    /// holds, unified image layouts where [`unified_layouts`](Self::unified_layouts) holds,
+    /// the pipeline-library one where [`pipeline_libraries`](Self::pipeline_libraries) holds, and
+    /// `provokingVertexLast` where [`provoking_vertex_last`](Self::provoking_vertex_last) holds.
     pub features: Features,
     /// The device extensions device creation enables: [`DEVICE_EXTENSIONS`], then each of
     /// [`OPTIONAL_EXTENSIONS`] the device lists, then [`ATTACHMENT_READ_EXTENSIONS`] where
@@ -1779,7 +1819,8 @@ pub struct Capabilities {
     /// [`tile_image_color_read`](Self::tile_image_color_read) holds, then
     /// [`UNIFIED_LAYOUT_EXTENSIONS`] where [`unified_layouts`](Self::unified_layouts) holds, then
     /// [`PIPELINE_LIBRARY_EXTENSIONS`] where [`pipeline_libraries`](Self::pipeline_libraries)
-    /// holds.
+    /// holds, then [`PROVOKING_VERTEX_EXTENSIONS`] where
+    /// [`provoking_vertex_last`](Self::provoking_vertex_last) holds.
     pub extensions: Vec<&'static CStr>,
     /// The first queue family with graphics and compute, whose timestamps the floor checked.
     pub queue_family: u32,
@@ -1815,6 +1856,7 @@ impl std::fmt::Debug for Capabilities {
             tile_image_color_read,
             unified_layouts,
             pipeline_libraries,
+            provoking_vertex_last,
             raster_order,
             driver_bugs,
             extensions,
@@ -1847,6 +1889,7 @@ impl std::fmt::Debug for Capabilities {
             .field("tile_image_color_read", tile_image_color_read)
             .field("unified_layouts", unified_layouts)
             .field("pipeline_libraries", pipeline_libraries)
+            .field("provoking_vertex_last", provoking_vertex_last)
             .field("raster_order", raster_order)
             .field("driver_bugs", driver_bugs)
             .field("extensions", extensions)
@@ -1923,6 +1966,7 @@ pub(crate) unsafe fn query(
             tile_image: vk::PhysicalDeviceShaderTileImagePropertiesEXT::default(),
             pipeline_library: vk::PhysicalDeviceGraphicsPipelineLibraryPropertiesEXT::default(),
             sample_locations: vk::PhysicalDeviceSampleLocationsPropertiesEXT::default(),
+            provoking_vertex: vk::PhysicalDeviceProvokingVertexPropertiesEXT::default(),
             driver_bugs: Vec::new(),
         };
         if queried.properties.api_version < VERSION {
@@ -1944,6 +1988,7 @@ pub(crate) unsafe fn query(
             ash::ext::graphics_pipeline_library::NAME,
         );
         let locations_listed = lists(&queried.extensions, ash::ext::sample_locations::NAME);
+        let provoking_listed = lists(&queried.extensions, ash::ext::provoking_vertex::NAME);
         let mut properties = vk::PhysicalDeviceProperties2::default()
             .push_next(&mut queried.vulkan11)
             .push_next(&mut queried.vulkan12)
@@ -1960,11 +2005,15 @@ pub(crate) unsafe fn query(
         if locations_listed {
             properties = properties.push_next(&mut queried.sample_locations);
         }
+        if provoking_listed {
+            properties = properties.push_next(&mut queried.provoking_vertex);
+        }
         instance.get_physical_device_properties2(physical, &mut properties);
         queried.vulkan11.p_next = std::ptr::null_mut();
         queried.vulkan12.p_next = std::ptr::null_mut();
         queried.vulkan13.p_next = std::ptr::null_mut();
         queried.sample_locations.p_next = std::ptr::null_mut();
+        queried.provoking_vertex.p_next = std::ptr::null_mut();
         queried.driver_bugs = crate::driver_bugs::applying(&queried.properties, &queried.vulkan12);
         queried.generated_commands.p_next = std::ptr::null_mut();
         queried.tile_image.p_next = std::ptr::null_mut();
@@ -2099,6 +2148,7 @@ pub(crate) fn decide(device: &Queried) -> Result<Capabilities, BelowFloor> {
         unified_layouts: features.unified_layouts.unified_image_layouts == vk::TRUE,
         pipeline_libraries: features.graphics_pipeline_library.graphics_pipeline_library
             == vk::TRUE,
+        provoking_vertex_last: features.provoking_vertex.provoking_vertex_last == vk::TRUE,
         raster_order: (features.raster_order).rasterization_order_color_attachment_access
             == vk::TRUE,
         indirect_commands: indirect_commands(device, &features),

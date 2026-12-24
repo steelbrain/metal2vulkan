@@ -1158,6 +1158,16 @@ impl NewRuntime {
                 self.render(id).encoder.set_line_width(width);
                 Ok(())
             }
+            // Apple's private provoking vertex, which OpenGL on Metal sets: refused by the runtime
+            // for the last one on a device without it.
+            "setProvokingVertexMode:" => {
+                let mode = match uint(call, 0)? {
+                    0 => rt::ProvokingVertexMode::FirstVertex,
+                    1 => rt::ProvokingVertexMode::LastVertex,
+                    _ => return Err(refuse(call, "a provoking vertex mode past 1")),
+                };
+                self.render(id).encoder.set_provoking_vertex_mode(mode)
+            }
             "setTessellationFactorScale:" => {
                 let scale = factor_scale(call)?;
                 self.render(id).encoder.set_tessellation_factor_scale(scale);

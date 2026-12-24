@@ -1,6 +1,6 @@
 //! `private-render-state-*`: the private fixed-function state OpenGL on Metal sets, Apple SPI of
 //! `MTLRenderPipelineDescriptor` and `MTLRenderCommandEncoder`: the line width, the sample mask, the
-//! alpha test, the logic operation and the OpenGL mode.
+//! alpha test, the logic operation, the OpenGL mode and the provoking vertex.
 //!
 //! - `private-render-state-line-width`: lines along the axes, at widths of whole pixels up to 6,
 //!   which every device with `wideLines` draws. A horizontal line from `x = 2 + 1/16` to
@@ -19,21 +19,30 @@
 //!   target, under a write mask, with blending on, and on a float target, which ignores them.
 //! - `private-render-state-opengl-mode`: what the two pipeline states Metal makes in the mode alone
 //!   draw, and the refusal of the vertex one out of it.
+//! - `private-render-state-provoking-vertex`: the vertex each primitive's flat inputs are read from
+//!   under each mode, in lists, strips, strips with a restart, indexed, instanced and indirect
+//!   draws of triangles and lines, in a mesh function's primitives, in a triangle's edges under
+//!   the fill mode Lines, and in the commands of an indirect command buffer; the order in which
+//!   `[[barycentric_coord]]` weighs a strip's vertices; a mode changed between the draws of an
+//!   encoder, set before its pipeline state, and the mode the next encoder starts at. Each texel
+//!   read lies inside its primitive, clear of its edges.
 //!
 //! The rules are the probes' (`line_widths.m`, `logic_operation.m`, `opengl_mode.m`). Nothing here
 //! can fault a GPU: small targets, no loop, every fetch inside its buffer.
 
-use crate::case::{Abort, Case};
+use crate::case::{Abort, Case, Handle, MeshFunctions, STAGE_VERTEX};
+use crate::degradation::Degradation;
+use crate::indirect_commands::{EncodedCommand, IcbDescriptor, RenderCommandStep};
 use crate::render::{
     Blend, ColorState, PassColor, PassDepth, PrivateState, RenderPass, RenderPipelineSpec,
-    RenderStep, RenderWork, ScissorBox, StageFunction, TargetSpec,
+    RenderStep, RenderWork, ScissorBox, StageFunction, TargetSpec, ViewportRect,
 };
 use crate::scene::{draw, Bench, Scene};
 use crate::transcript::Element;
 use metal2vulkan::metal::state::DepthStencilDescriptor;
 use metal2vulkan::metal::{
-    BlendFactor, ColorWriteMask, CompareFunction, CullMode, PixelFormat, PrimitiveType,
-    TriangleFillMode, Winding,
+    BlendFactor, ColorWriteMask, CompareFunction, CullMode, IndexType, IndirectCommandType,
+    PixelFormat, PrimitiveType, TriangleFillMode, Winding,
 };
 
 /// Every case of the family.
@@ -47,6 +56,12 @@ pub fn all() -> Vec<Box<dyn Case>> {
             logic_operation,
         )),
         Box::new(Scene::new("private-render-state-opengl-mode", opengl_mode)),
+        Box::new(
+            Scene::new("private-render-state-provoking-vertex", provoking_vertex).announcing(&[
+                Degradation::DeviceInterpolation,
+                Degradation::DevicePointSize,
+            ]),
+        ),
     ]
 }
 
@@ -613,4 +628,419 @@ fn opengl_mode(b: &mut Bench<'_>) {
         b.shows("written", written, Element::U32, 4);
         b.shows_texels("color", target, SIZE, Element::U8, 1)
     });
+}
+
+// ---- The provoking vertex ------------------------------------------------------------------------
+
+/// The sides of the provoking vertex's target.
+const SIDES: [u32; 2] = [32, 32];
+/// The rows an instance lies below the one before it.
+const INSTANCE_ROWS: u32 = 16;
+/// Vertices by their place in pixels: a zigzag whose triangles tile a band, the ends of lines along
+/// a row of pixel centres, a triangle whose first edge lies along another, and three points.
+const PLACES: [[f32; 2]; 16] = [
+    [2.0, 12.0],
+    [6.0, 4.0],
+    [10.0, 12.0],
+    [14.0, 4.0],
+    [18.0, 12.0],
+    [22.0, 4.0],
+    [2.0625, 14.5],
+    [10.0625, 14.5],
+    [14.0625, 14.5],
+    [28.0625, 14.5],
+    [2.0625, 1.5],
+    [14.0625, 1.5],
+    [2.0625, 12.5],
+    [25.5, 2.5],
+    [27.5, 6.5],
+    [29.5, 2.5],
+];
+/// The pixel in the middle of triangle `i` of the zigzag's strip, for each `i`.
+const MIDDLES: [[u32; 2]; 4] = [[6, 9], [10, 6], [14, 9], [18, 6]];
+
+/// What a draw of the places reads.
+struct Placed {
+    pipeline: Handle,
+    points: Handle,
+    frame: Handle,
+}
+
+impl Placed {
+    fn of(b: &mut Bench<'_>, vertex: &str, commands: bool) -> Result<Self, Abort> {
+        let colors = [Some(ColorState::new(PixelFormat::RGBA32Uint))];
+        let spec = RenderPipelineSpec::new(vertex, "pi_ids", &colors);
+        let spec = if commands {
+            spec.for_indirect_commands()
+        } else {
+            spec
+        };
+        let [width, height] = SIDES.map(|side| side as f32);
+        Ok(Self {
+            pipeline: b.pipeline(LINES, &spec)?,
+            points: b.floats(PLACES.as_flattened())?,
+            frame: b.floats(&[width, height, INSTANCE_ROWS as f32, 0.0])?,
+        })
+    }
+
+    /// The state and the buffers.
+    fn bound(&self) -> [RenderStep; 3] {
+        [
+            RenderStep::Pipeline(self.pipeline),
+            RenderStep::vertex_buffer(self.points, 0),
+            RenderStep::vertex_buffer(self.frame, 1),
+        ]
+    }
+
+    /// The target after a pass of `steps`, behind the state and the buffers.
+    fn drawn(&self, b: &mut Bench<'_>, steps: Vec<RenderStep>) -> Result<Handle, Abort> {
+        let mut all = self.bound().to_vec();
+        all.extend(steps);
+        cleared_and_drawn(b, all)
+    }
+}
+
+/// A new target after one pass of `steps`.
+fn cleared_and_drawn(b: &mut Bench<'_>, steps: Vec<RenderStep>) -> Result<Handle, Abort> {
+    let target = b.target(&TargetSpec::plain(PixelFormat::RGBA32Uint, SIDES))?;
+    let color = PassColor::cleared(target, [0.0; 4]);
+    b.render(&[RenderWork::Pass(
+        RenderPass::clearing(vec![color]).drawing(steps),
+    )])?;
+    Ok(target)
+}
+
+/// `setProvokingVertexMode:` of a primitive's first vertex, or its last.
+const FIRST: RenderStep = RenderStep::ProvokingVertexMode(0);
+const LAST: RenderStep = RenderStep::ProvokingVertexMode(1);
+
+/// Emit the texels of `target` at `pixels`, four words each: a primitive's number, the ID and the
+/// instance of the vertex its flat inputs are read from, and 1 where a fragment was drawn.
+fn shows_ids(
+    b: &mut Bench<'_>,
+    name: &str,
+    target: Handle,
+    pixels: &[[u32; 2]],
+) -> Result<(), Abort> {
+    let texels = b.texels(target, SIDES, Element::U32, 4)?;
+    let read = pixels.iter().flat_map(|&[x, y]| {
+        let at = ((y * SIDES[0] + x) * 16) as usize;
+        texels[at..at + 16].iter().copied()
+    });
+    b.shows(name, read.collect(), Element::U32, 4);
+    Ok(())
+}
+
+/// `count` vertices from `first`, of `instances` instances.
+fn from(primitive: PrimitiveType, first: u32, count: u32, instances: u32) -> RenderStep {
+    RenderStep::Draw {
+        primitive,
+        first,
+        count,
+        instances,
+    }
+}
+
+fn provoking_vertex(b: &mut Bench<'_>) {
+    use PrimitiveType::{Line, LineStrip, Point, Triangle, TriangleStrip};
+    let lines = [[6, 14], [12, 14], [20, 14]];
+    let edge = [[8, 1]];
+    let points = [[25, 2], [27, 6], [29, 2]];
+    let below = |pixels: &[[u32; 2]]| -> Vec<[u32; 2]> {
+        (0..2)
+            .flat_map(|row| (pixels.iter()).map(move |&[x, y]| [x, y + row * INSTANCE_ROWS]))
+            .collect()
+    };
+    type Pixels = Vec<[u32; 2]>;
+    let plain: [(&str, &str, Vec<RenderStep>, Pixels); 9] = [
+        (
+            "triangles",
+            "pi_place",
+            vec![from(Triangle, 0, 6, 1)],
+            vec![MIDDLES[0], MIDDLES[3]],
+        ),
+        (
+            "triangle-strip",
+            "pi_place",
+            vec![from(TriangleStrip, 0, 6, 1)],
+            MIDDLES.to_vec(),
+        ),
+        (
+            "triangle-strip-from-1",
+            "pi_place",
+            vec![from(TriangleStrip, 1, 5, 1)],
+            MIDDLES[1..].to_vec(),
+        ),
+        (
+            "instances",
+            "pi_place",
+            vec![from(TriangleStrip, 0, 6, 2)],
+            below(&MIDDLES),
+        ),
+        (
+            "lines",
+            "pi_place",
+            vec![from(Line, 6, 4, 1)],
+            vec![lines[0], lines[2]],
+        ),
+        (
+            "line-strip",
+            "pi_place",
+            vec![from(LineStrip, 6, 4, 1)],
+            lines.to_vec(),
+        ),
+        (
+            "edges",
+            "pi_place",
+            vec![
+                RenderStep::FillMode(TriangleFillMode::Lines),
+                from(Triangle, 10, 3, 1),
+            ],
+            edge.to_vec(),
+        ),
+        (
+            "points",
+            "pi_points",
+            vec![from(Point, 13, 3, 1)],
+            points.to_vec(),
+        ),
+        // The mode the encoder starts at, then set again after a draw under the other.
+        (
+            "set-again",
+            "pi_place",
+            vec![
+                from(Triangle, 0, 3, 1),
+                LAST,
+                from(Triangle, 1, 3, 1),
+                FIRST,
+                from(Triangle, 2, 3, 1),
+                LAST,
+                LAST,
+                from(Triangle, 3, 3, 1),
+            ],
+            MIDDLES.to_vec(),
+        ),
+    ];
+    for (name, vertex, draws, pixels) in plain {
+        b.row(name, |b| {
+            let placed = Placed::of(b, vertex, false)?;
+            for (mode, set) in [("first", FIRST), ("last", LAST)] {
+                let mut steps = vec![set];
+                steps.extend(draws.iter().cloned());
+                let target = placed.drawn(b, steps)?;
+                shows_ids(b, mode, target, &pixels)?;
+            }
+            Ok(())
+        });
+    }
+    b.row("indexed", |b| {
+        let placed = Placed::of(b, "pi_place", false)?;
+        // A strip restarted once, and a list of shuffled indices.
+        let narrow: Vec<u8> = ([0u16, 1, 2, 3, 0xffff, 3, 4, 5].iter())
+            .flat_map(|index| index.to_le_bytes())
+            .collect();
+        let narrow = b.buffer(&narrow)?;
+        let wide = b.words(&[2, 0, 1, 2, 4, 3])?;
+        // A plain draw's four arguments, then an indexed one's five.
+        let arguments = b.words(&[6, 1, 0, 0, 6, 1, 0, 1, 0])?;
+        let strip = RenderStep::DrawIndexed {
+            primitive: TriangleStrip,
+            count: 8,
+            index_type: IndexType::UInt16,
+            indices: narrow,
+            offset: 0,
+            instances: 1,
+            base_vertex: 0,
+            base_instance: 0,
+        };
+        let list = RenderStep::DrawIndexed {
+            primitive: Triangle,
+            count: 6,
+            index_type: IndexType::UInt32,
+            indices: wide,
+            offset: 0,
+            instances: 1,
+            base_vertex: 1,
+            base_instance: 0,
+        };
+        let indirect = RenderStep::DrawIndirect {
+            primitive: TriangleStrip,
+            arguments,
+            offset: 0,
+        };
+        let indexed_indirect = RenderStep::DrawIndexedIndirect {
+            primitive: Triangle,
+            index_type: IndexType::UInt32,
+            indices: wide,
+            index_offset: 0,
+            arguments,
+            offset: 16,
+        };
+        let restarted = [MIDDLES[0], MIDDLES[1], MIDDLES[3]];
+        let listed = [MIDDLES[1], MIDDLES[3]];
+        for (name, draw, pixels) in [
+            ("strip-restarted", strip, &restarted[..]),
+            ("list-at-base-1", list, &listed),
+            ("strip-indirect", indirect, &MIDDLES),
+            ("list-indirect-at-base-1", indexed_indirect, &listed),
+        ] {
+            for (mode, set) in [("first", FIRST), ("last", LAST)] {
+                let target = placed.drawn(b, vec![set, draw.clone()])?;
+                shows_ids(b, &format!("{name}-{mode}"), target, pixels)?;
+            }
+        }
+        Ok(())
+    });
+    // The mode set before the state, and what the next encoder of the command buffer starts at.
+    b.row("encoders", |b| {
+        let placed = Placed::of(b, "pi_place", false)?;
+        let target = b.target(&TargetSpec::plain(PixelFormat::RGBA32Uint, SIDES))?;
+        let mut before = vec![LAST];
+        before.extend(placed.bound());
+        before.push(from(Triangle, 0, 3, 1));
+        let mut next = placed.bound().to_vec();
+        next.push(from(Triangle, 1, 3, 1));
+        b.render(&[
+            RenderWork::Pass(
+                RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]).drawing(before),
+            ),
+            RenderWork::Pass(RenderPass::clearing(vec![PassColor::loaded(target)]).drawing(next)),
+        ])?;
+        shows_ids(b, "last-then-a-new-encoder", target, &MIDDLES[..2])
+    });
+    for (name, vertex, fragment) in [
+        ("weights", "pv_vertex_smooth", "pv_weights"),
+        ("weights-beside-a-flat-input", "pv_vertex", "pv_both"),
+    ] {
+        b.row(name, |b| weights(b, vertex, fragment));
+    }
+    for (name, mesh, row) in [
+        ("triangles-of-a-mesh", "provoking_triangles", 5),
+        ("lines-of-a-mesh", "provoking_lines", 3),
+    ] {
+        b.row(name, |b| {
+            let functions = MeshFunctions {
+                object: None,
+                mesh,
+                fragment: "provoking_fragment",
+                attachments: 1,
+                depth: false,
+                constants: None,
+            };
+            let pipeline = b.mesh_pipeline("mesh_provoking", &functions)?;
+            for (mode, set) in [("first", FIRST), ("last", LAST)] {
+                let steps = vec![
+                    RenderStep::Pipeline(pipeline),
+                    set,
+                    RenderStep::Viewport(ViewportRect::new([0.0; 2], [32.0, 8.0])),
+                    RenderStep::DrawMeshThreadgroups {
+                        groups: [1; 3],
+                        mesh: [12, 1, 1],
+                    },
+                ];
+                let target = cleared_and_drawn(b, steps)?;
+                let pixels = [0, 1, 2, 3].map(|column| [8 * column + 3, row]);
+                shows_ids(b, mode, target, &pixels)?;
+            }
+            Ok(())
+        });
+    }
+    // The commands inherit the state and the buffers; a draw beside them reads by the mode.
+    b.row("commands", |b| {
+        let placed = Placed::of(b, "pi_place", true)?;
+        let mut descriptor = IcbDescriptor::new();
+        descriptor.command_types = IndirectCommandType::DRAW;
+        descriptor.inherit_pipeline_state = true;
+        descriptor.inherit_buffers = true;
+        let commands: Vec<EncodedCommand> = [(Triangle, 0, 3), (TriangleStrip, 1, 4)]
+            .map(|(primitive, first, count)| {
+                EncodedCommand::Render(vec![RenderCommandStep::Draw {
+                    primitive,
+                    first,
+                    count,
+                    instances: 1,
+                    base_instance: 0,
+                }])
+            })
+            .to_vec();
+        let icb = b.commands(&descriptor, &commands)?;
+        for (mode, set) in [("first", FIRST), ("last", LAST)] {
+            let mut steps = vec![set];
+            steps.extend(
+                [placed.points, placed.frame].map(|buffer| RenderStep::UseBuffer {
+                    buffer,
+                    write: false,
+                    stages: STAGE_VERTEX,
+                }),
+            );
+            steps.extend([
+                RenderStep::ExecuteCommands {
+                    commands: icb,
+                    first: 0,
+                    count: 2,
+                },
+                from(Triangle, 3, 3, 1),
+            ]);
+            let target = placed.drawn(b, steps)?;
+            shows_ids(b, mode, target, &MIDDLES)?;
+        }
+        Ok(())
+    });
+}
+
+/// Emit, for each triangle of the zigzag's strip and each of its vertices in the strip's order,
+/// which of `[[barycentric_coord]]`'s three weighs most at a pixel near that vertex.
+fn weights(b: &mut Bench<'_>, vertex: &str, fragment: &str) -> Result<(), Abort> {
+    const FORMATS: [PixelFormat; 3] = [
+        PixelFormat::RGBA32Float,
+        PixelFormat::RGBA32Float,
+        PixelFormat::RGBA32Uint,
+    ];
+    /// Each triangle's pixels, one near each of its vertices in the strip's order.
+    const NEAR: [[[u32; 2]; 3]; 4] = [
+        [[3, 11], [5, 5], [8, 11]],
+        [[7, 4], [9, 10], [12, 4]],
+        [[11, 11], [13, 5], [16, 11]],
+        [[15, 4], [17, 10], [20, 4]],
+    ];
+    let colors = FORMATS.map(|format| Some(ColorState::new(format)));
+    let pipeline = b.pipeline(
+        "rt6_provoking",
+        &RenderPipelineSpec::new(vertex, fragment, &colors),
+    )?;
+    let clip: Vec<f32> = (PLACES[..6].iter())
+        .flat_map(|[x, y]| [x / 16.0 - 1.0, 1.0 - y / 16.0, 0.0, 1.0])
+        .collect();
+    let positions = b.floats(&clip)?;
+    for (mode, set) in [("first", FIRST), ("last", LAST)] {
+        let mut targets = Vec::new();
+        for format in FORMATS {
+            targets.push(b.target(&TargetSpec::plain(format, SIDES))?);
+        }
+        let attached = (targets.iter())
+            .map(|target| PassColor::cleared(*target, [0.0; 4]))
+            .collect();
+        b.render(&[RenderWork::Pass(RenderPass::clearing(attached).drawing(
+            vec![
+                RenderStep::Pipeline(pipeline),
+                RenderStep::vertex_buffer(positions, 0),
+                set,
+                draw(PrimitiveType::TriangleStrip, 6),
+            ],
+        ))])?;
+        let texels = b.texels(targets[0], SIDES, Element::F32, 4)?;
+        let heaviest: Vec<u8> = (NEAR.as_flattened().iter())
+            .map(|&[x, y]| {
+                let at = ((y * SIDES[0] + x) * 16) as usize;
+                let words = texels[at..at + 12].as_chunks::<4>().0;
+                let weights: Vec<f32> = words.iter().map(|w| f32::from_le_bytes(*w)).collect();
+                (0u8..3)
+                    .max_by(|&a, &b| weights[usize::from(a)].total_cmp(&weights[usize::from(b)]))
+                    .unwrap_or_default()
+            })
+            .collect();
+        b.shows(&format!("heaviest-{mode}"), heaviest, Element::U8, 3);
+        shows_ids(b, &format!("ids-{mode}"), targets[2], &MIDDLES)?;
+    }
+    Ok(())
 }

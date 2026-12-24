@@ -745,6 +745,7 @@ pub fn graphics_state(
         // A band variant's pipeline states its band (`link`).
         writes_point_size: vs.writes_point_size(),
         reads_barycentric_coord: fs.is_some_and(|fs| reads_barycentric_coord(&fs.io)),
+        reads_flat_input: fs.is_some_and(|fs| reads_flat_input(&fs.io)),
         reads_primitive_id: fs.is_some_and(|fs| reads_primitive_id(&fs.io)),
         // Read from the fragment module's words once it is made (`link::render_state`).
         interpolates_at_sample: false,
@@ -771,6 +772,22 @@ fn reads_barycentric_coord(io: &StageIo) -> bool {
     io.builtins
         .iter()
         .any(|b| matches!(b, StageBuiltin::BaryCoord { .. }))
+}
+
+/// Whether a fragment stage of interface `io` reads a flat input whose value depends on the
+/// provoking vertex (`GraphicsState::reads_flat_input`): a flat varying it neither reads per
+/// primitive nor reads flat because its vertex function writes it alike at every vertex.
+fn reads_flat_input(io: &StageIo) -> bool {
+    io.inputs.iter().any(|v| {
+        matches!(
+            v.role,
+            IoRole::Varying {
+                interpolation: Some(Interpolation::Flat),
+                ..
+            }
+        ) && !io.uniform_inputs.contains(&v.key)
+            && !io.primitive_inputs.contains(&v.key)
+    })
 }
 
 /// The list of what a mesh function emits (`GraphicsState::topology`), from the execution mode its

@@ -62,10 +62,8 @@ const GRAPHICS_STATE: &[(&str, Verdict)] = &[
         ),
     ),
     ("writes_point_size", Applied),
-    (
-        "reads_barycentric_coord",
-        Fact("the runtime draws every primitive's vertices in the guest's order"),
-    ),
+    ("reads_barycentric_coord", Applied),
+    ("reads_flat_input", Applied),
     (
         "reads_primitive_id",
         Fact("the runtime draws each Metal primitive as one Vulkan primitive"),

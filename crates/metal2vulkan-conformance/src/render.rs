@@ -2239,6 +2239,9 @@ pub enum RenderStep {
     } => "setVertexBufferOffsetAttributeStride",
     /// `setLineWidth:`, Apple SPI: the width of the encoder's later lines, by its `f32` bits.
     LineWidth { bits: u32 } => "setLineWidth",
+    /// `setProvokingVertexMode:`, Apple SPI: the vertex the flat inputs of the encoder's later draws
+    /// are read from, 0 a primitive's first and 1 its last.
+    ProvokingVertexMode(value: u64) => "setProvokingVertexMode",
     /// `setAlphaTestReferenceValue:`, Apple SPI: what a state of [`PrivateState::alpha_test`]
     /// compares color 0's alpha with, by its `f32` bits.
     AlphaTestReference { bits: u32 } => "setAlphaTestReferenceValue",

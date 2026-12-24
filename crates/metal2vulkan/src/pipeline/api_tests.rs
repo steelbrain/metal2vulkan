@@ -390,6 +390,7 @@ mod serde_round_trips {
             writes_viewport_index: true,
             writes_point_size: true,
             reads_barycentric_coord: true,
+            reads_flat_input: true,
             reads_primitive_id: true,
             interpolates_at_sample: true,
             fragment_writes_memory: true,

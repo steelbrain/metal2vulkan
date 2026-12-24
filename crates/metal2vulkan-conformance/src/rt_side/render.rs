@@ -599,6 +599,14 @@ impl RtSide<'_> {
                 encoder.set_line_width(f32::from_bits(*bits));
                 Ok(())
             }
+            RenderStep::ProvokingVertexMode(mode) => {
+                let mode = match mode {
+                    0 => rt::ProvokingVertexMode::FirstVertex,
+                    1 => rt::ProvokingVertexMode::LastVertex,
+                    other => return Err(Failure::named("NoSuchMode", other.to_string())),
+                };
+                encoder.set_provoking_vertex_mode(mode).map_err(of_rt)
+            }
             RenderStep::DrawMeshThreadgroups { groups, mesh } => {
                 (encoder.draw_mesh_threadgroups(*groups, [1; 3], *mesh)).map_err(of_rt)
             }

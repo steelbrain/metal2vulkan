@@ -12,9 +12,10 @@ use crate::floor::{
     GROUPS, INDIRECT_COMMANDS, INDIRECT_DRAWS, INSTANCE_EXTENSIONS, MEMORY_FLAG_NAMES,
     MESH_EXTENSIONS, MESH_STAGES, OPTIONAL, OPTIONAL_EXTENSIONS, OPTIONAL_INSTANCE_EXTENSIONS,
     PIPELINE_LIBRARIES, PIPELINE_LIBRARY_EXTENSIONS, PIPELINE_ROBUSTNESS, PORTABILITY,
-    PORTABILITY_STATED, PRIVATE_MEMORY, RASTER_ORDER, RASTER_ORDER_EXTENSIONS, REPORTED, REQUIRED,
-    RING_MEMORY, SHARED_MEMORY, TILE_IMAGE_EXTENSIONS, TIMESTAMP_BITS, TIME_DOMAINS,
-    UNIFIED_LAYOUTS, UNIFIED_LAYOUT_EXTENSIONS, VERSION,
+    PORTABILITY_STATED, PRIVATE_MEMORY, PROVOKING_VERTEX, PROVOKING_VERTEX_EXTENSIONS,
+    RASTER_ORDER, RASTER_ORDER_EXTENSIONS, REPORTED, REQUIRED, RING_MEMORY, SHARED_MEMORY,
+    TILE_IMAGE_EXTENSIONS, TIMESTAMP_BITS, TIME_DOMAINS, UNIFIED_LAYOUTS,
+    UNIFIED_LAYOUT_EXTENSIONS, VERSION,
 };
 use ash::vk;
 use std::collections::BTreeSet;
@@ -172,6 +173,7 @@ pub(super) fn at_the_floor() -> Queried {
         tile_image: vk::PhysicalDeviceShaderTileImagePropertiesEXT::default(),
         pipeline_library: vk::PhysicalDeviceGraphicsPipelineLibraryPropertiesEXT::default(),
         sample_locations: vk::PhysicalDeviceSampleLocationsPropertiesEXT::default(),
+        provoking_vertex: vk::PhysicalDeviceProvokingVertexPropertiesEXT::default(),
         driver_bugs: Vec::new(),
     }
 }
@@ -504,6 +506,7 @@ fn a_device_at_the_floor_is_above_it() {
     assert!(!capabilities.texel_offset_operand);
     assert!(!capabilities.dual_source_blend);
     assert!(!capabilities.wide_lines);
+    assert!(!capabilities.provoking_vertex_last);
     assert_eq!(capabilities.extensions, DEVICE_EXTENSIONS);
     assert_eq!(capabilities.queue_family, 0);
     assert_eq!(
@@ -1624,6 +1627,7 @@ fn a_group_is_enabled_whole_or_not_at_all() {
             let library = &mut device.pipeline_library;
             library.graphics_pipeline_library_fast_linking = vk::TRUE;
             library.graphics_pipeline_library_independent_interpolation_decoration = vk::TRUE;
+            (device.provoking_vertex).provoking_vertex_mode_per_pipeline = vk::TRUE;
             (device.vulkan12).max_per_stage_update_after_bind_resources = u32::MAX;
             device.features.unified_layouts.unified_image_layouts_video = vk::TRUE;
             if group.0 == TILE_IMAGE_EXTENSIONS {
@@ -1841,6 +1845,66 @@ fn pipeline_libraries_take_both_extensions_the_feature_and_both_properties() {
     assert!(none.is_empty(), "no row named: {none:?}");
 }
 
+/// The last provoking vertex takes the extension, its feature and `provokingVertexModePerPipeline`,
+/// which device creation then enables, the transform feedback feature beside it never: a device
+/// that lacks any one of the three is given none, and the translator is told of none.
+#[test]
+fn the_last_provoking_vertex_takes_the_extension_the_feature_and_the_property() {
+    use crate::floor::shader_enables;
+    let offering = || {
+        let mut device = at_the_floor();
+        (device.extensions).push(ash::ext::provoking_vertex::NAME.to_owned());
+        let features = &mut device.features.provoking_vertex;
+        features.provoking_vertex_last = vk::TRUE;
+        features.transform_feedback_preserves_provoking_vertex = vk::TRUE;
+        (device.provoking_vertex).provoking_vertex_mode_per_pipeline = vk::TRUE;
+        device
+    };
+    let answer = |device: &Queried| {
+        let capabilities = decide(device).unwrap_or_else(|below| panic!("{below}"));
+        let features = &capabilities.features.provoking_vertex;
+        assert_eq!(
+            features.transform_feedback_preserves_provoking_vertex,
+            vk::FALSE
+        );
+        assert_eq!(
+            shader_enables(&capabilities),
+            shader_enables(&decide(&at_the_floor()).expect("the floor")),
+            "the translator is told of neither"
+        );
+        (
+            capabilities.provoking_vertex_last,
+            (capabilities.extensions).contains(&ash::ext::provoking_vertex::NAME),
+            features.provoking_vertex_last == vk::TRUE,
+        )
+    };
+    assert_eq!(
+        answer(&offering()),
+        (true, true, true),
+        "everything offered"
+    );
+    type Lack = fn(&mut Queried);
+    let lacks: [(Lack, &str); 3] = [
+        (
+            |d| (d.extensions).retain(|n| n.as_c_str() != ash::ext::provoking_vertex::NAME),
+            "VK_EXT_provoking_vertex",
+        ),
+        (
+            |d| d.features.provoking_vertex.provoking_vertex_last = vk::FALSE,
+            "provokingVertexLast",
+        ),
+        (
+            |d| (d.provoking_vertex).provoking_vertex_mode_per_pipeline = vk::FALSE,
+            "provokingVertexModePerPipeline",
+        ),
+    ];
+    for (lack, what) in lacks {
+        let mut device = offering();
+        lack(&mut device);
+        assert_eq!(answer(&device), (false, false, false), "without {what}");
+    }
+}
+
 /// A set layout the created device does not support is named by its set.
 #[test]
 fn a_set_layout_the_device_does_not_support_is_named() {
@@ -2047,6 +2111,12 @@ fn the_readme_states_the_floor() {
                 .iter()
                 .map(|name| (name, "device, with pipeline libraries")),
         )
+        .chain(PROVOKING_VERTEX_EXTENSIONS.iter().map(|name| {
+            (
+                name,
+                "device, where listed with its last vertex, chosen per pipeline",
+            )
+        }))
         .map(|(name, place)| (name.to_string_lossy().into_owned(), place.to_string()))
         .collect();
     let created: BTreeSet<String> = creation_extensions()
@@ -2075,7 +2145,7 @@ fn the_readme_states_the_floor() {
         "Extended-dynamic-state feature",
         "Maintenance feature",
     ];
-    let tables: [(&[&str], &[crate::floor::Feature]); 14] = [
+    let tables: [(&[&str], &[crate::floor::Feature]); 15] = [
         (&["Feature"], REQUIRED),
         (&["Optional feature"], OPTIONAL),
         (&["Portability feature"], PORTABILITY),
@@ -2090,6 +2160,7 @@ fn the_readme_states_the_floor() {
         (&["Indirect-draw feature"], INDIRECT_DRAWS),
         (&["Unified-layout feature"], UNIFIED_LAYOUTS),
         (&["Pipeline-library feature"], PIPELINE_LIBRARIES),
+        (&["Provoking-vertex feature"], PROVOKING_VERTEX),
     ];
     for (headers, features) in tables {
         let stated: BTreeSet<(String, String)> = (headers.iter())

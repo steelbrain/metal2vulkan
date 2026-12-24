@@ -217,6 +217,23 @@ struct PatchReads<'a> {
     control_points: Option<(&'a Buffer, u64)>,
 }
 
+/// The vertex a primitive's flat inputs are read from
+/// ([`RenderCommandEncoder::set_provoking_vertex_mode`]), the argument of `setProvokingVertexMode:`,
+/// a method of Metal's render command encoders that Apple does not declare in its headers (SPI):
+/// each value is the one it takes. Metal draws every other value a third way, which this does not
+/// name.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(u64)]
+pub enum ProvokingVertexMode {
+    /// 0, each encoder's own: a primitive's first vertex, on every device.
+    #[default]
+    FirstVertex = 0,
+    /// 1: a primitive's last vertex, on a device that answers
+    /// [`Device::supports_provoking_vertex_mode`](crate::Device::supports_provoking_vertex_mode).
+    LastVertex = 1,
+}
+
 /// The dynamic state a draw records before it: the viewport and scissor, the cull mode, the front
 /// face, the depth test, the stencil references, the blend constants, the depth bias, the stencil
 /// test, the pass's sample locations, where it sets its own, and the line width. A setter marks its
@@ -1010,6 +1027,7 @@ impl Declarations {
 /// the front-facing winding, the depth clip mode, the triangle fill modes `Fill` and `Lines`, a
 /// depth-stencil state's depth and stencil tests, the depth bias and its clamp, the stencil
 /// references, the blend color, the line width ([`set_line_width`](Self::set_line_width)), the
+/// provoking vertex ([`set_provoking_vertex_mode`](Self::set_provoking_vertex_mode)), the
 /// store actions an encoder sets for an attachment whose pass left them unknown, memory barriers,
 /// fences, draws of points, lines and triangles, indexed or not, draws of patches with a
 /// tessellation factor buffer, through a patch index buffer or not, and of indexed patches, each
@@ -1114,9 +1132,9 @@ pub struct RenderCommandEncoder {
     /// The width the device draws the encoder's lines at (`dynamic::line_width`), of the one
     /// `set_line_width` set last; Metal's 1 until set.
     line_width: f32,
-    /// The depth clip mode and triangle fill mode set last, Metal's `Clip` and `Fill` until set,
-    /// and whether the pass sets sample positions of its own, which each draw's `VkPipeline`
-    /// takes.
+    /// The depth clip mode, the triangle fill mode and the provoking vertex set last, Metal's
+    /// `Clip`, `Fill` and first vertex until set, and whether the pass sets sample positions of its
+    /// own, which each draw's `VkPipeline` takes.
     raster: Raster,
     /// The depth bias's constant, slope scale and clamp, Metal's `depthBias`, `slopeScale` and
     /// `clamp`.
@@ -2155,6 +2173,15 @@ impl RenderCommandEncoder {
         };
         self.set_base(lent);
         made.map(drop)
+    }
+
+    /// The encoder's later draws take `raster`: another than the last draw's finds their pipeline
+    /// again.
+    fn set_raster(&mut self, raster: Raster) {
+        if self.raster != raster {
+            self.raster = raster;
+            self.building().last_draw.pipeline = None;
+        }
     }
 
     /// `state` drawn through, its draws' buffers to be looked at again.
@@ -3403,6 +3430,46 @@ impl RenderCommandEncoder {
         }
     }
 
+    /// `setProvokingVertexMode:`, a method of Metal's render command encoders that Apple does not
+    /// declare in its headers (SPI; Apple's OpenGL sets it): the vertex the flat inputs of the
+    /// encoder's later draws are read from. Each encoder starts at a primitive's first vertex
+    /// ([`ProvokingVertexMode::FirstVertex`]), and the mode holds across draws and pipeline states
+    /// until set again, as Metal's does.
+    ///
+    /// Under [`ProvokingVertexMode::LastVertex`] that vertex is a triangle's third (vertex `i + 2`
+    /// of triangle `i` of a strip), and a line's second (vertex `i + 1` of line `i` of a strip), of
+    /// a mesh function's primitives too, and `[[barycentric_coord]]` weighs the vertices of a
+    /// strip's odd triangle `i` in the order `i + 1`, `i`, `i + 2`, where the first vertex's order
+    /// is `i`, `i + 2`, `i + 1`. Nothing else a draw shows depends on the mode: a draw of points,
+    /// and one through a state whose fragment function reads no flat input and no
+    /// `[[barycentric_coord]]`, is the same draw under both, and `[[primitive_id]]` is the same. An
+    /// indirect command buffer's commands read the first vertex under both, as Metal's do. Which
+    /// vertex of a tessellated patch's triangles the last one is, Vulkan leaves to the device. A
+    /// `[[render_target_array_index]]` or a `[[viewport_array_index]]` is one value at every vertex
+    /// of a primitive, as Metal requires, so the mode chooses none.
+    ///
+    /// A draw the mode shows in is drawn through a `VkPipeline` of its state made for the last
+    /// vertex (`VK_EXT_provoking_vertex`) by its first draw under it, as for the triangle fill mode
+    /// `Lines`; no command is recorded for the mode.
+    ///
+    /// Err: [`Gap::Draw`] of [`DrawKind::ProvokingVertex`] for
+    /// [`ProvokingVertexMode::LastVertex`] on a device that does not answer
+    /// [`Device::supports_provoking_vertex_mode`](crate::Device::supports_provoking_vertex_mode);
+    /// the encoder's mode is unchanged.
+    pub fn set_provoking_vertex_mode(&mut self, mode: ProvokingVertexMode) -> Result<(), Error> {
+        let last = mode == ProvokingVertexMode::LastVertex;
+        if last && !self.core.capabilities.provoking_vertex_last {
+            return Err(Error::Unsupported(Gap::Draw {
+                kind: DrawKind::ProvokingVertex,
+            }));
+        }
+        self.set_raster(Raster {
+            last,
+            ..self.raster
+        });
+        Ok(())
+    }
+
     /// The static precision note of a draw through a depth range twin, under a viewport depth
     /// range past `[0, 1]` that the draw's depth attachment or fragment function reads
     /// ([`set_viewport`](Self::set_viewport)), on every device: the twin's vertex function stores
@@ -3459,7 +3526,7 @@ impl RenderCommandEncoder {
     /// `fillModeNonSolid` (`floor`'s fill modes); the encoder's mode is unchanged.
     pub fn set_triangle_fill_mode(&mut self, mode: TriangleFillMode) -> Result<(), Error> {
         let profile = self.core.translator.profile();
-        self.raster.lines = match (mode, state::polygon_mode(mode, profile)) {
+        let lines = match (mode, state::polygon_mode(mode, profile)) {
             (TriangleFillMode::Fill | TriangleFillMode::Points, _) => false,
             (TriangleFillMode::Lines, Ok(_)) => true,
             _ => {
@@ -3468,6 +3535,10 @@ impl RenderCommandEncoder {
                 }))
             }
         };
+        self.set_raster(Raster {
+            lines,
+            ..self.raster
+        });
         Ok(())
     }
 
@@ -3680,7 +3751,11 @@ impl RenderCommandEncoder {
     /// the floor's `depthClamp` leaves to no device.
     pub fn set_depth_clip_mode(&mut self, mode: DepthClipMode) -> Result<(), Error> {
         let profile = self.core.translator.profile();
-        self.raster.clamp = state::depth_clamp_enable(mode, profile).map_err(Error::translation)?;
+        let clamp = state::depth_clamp_enable(mode, profile).map_err(Error::translation)?;
+        self.set_raster(Raster {
+            clamp,
+            ..self.raster
+        });
         self.route_draws();
         Ok(())
     }
@@ -5522,7 +5597,10 @@ impl RenderCommandEncoder {
             building.count(Metric::HeapWordRuns);
             let stated = call.stated([instance_count, base_instance]);
             match bits.is_none() && stated.is_some() {
-                true => twin = compiled.pipeline(topology, self.raster, true, own_inputs)?,
+                true => {
+                    let raster = self.raster.drawn(executes);
+                    twin = compiled.pipeline(topology, raster, true, own_inputs)?;
+                }
                 false => building.count(Metric::TestedWordRuns),
             }
         }
@@ -5531,17 +5609,21 @@ impl RenderCommandEncoder {
         if words {
             self.core.counters.ran_twin();
         }
-        let taken = (topology, self.raster, words, own_inputs);
+        let taken = (topology, words, own_inputs);
+        // An execution under the last provoking vertex draws under another raster state than the
+        // encoder's draws, whose pipeline the last draw's is.
+        let apart = executes && self.raster.last;
         let building = recording(&mut self.building);
         let last = &mut building.last_draw;
         let pipeline = match last.pipeline {
-            Some((of, pipeline)) if of == taken => pipeline,
+            Some((of, pipeline)) if of == taken && !apart => pipeline,
             _ => {
-                let made = compiled.pipeline(topology, self.raster, words, own_inputs)?;
-                last.pipeline = Some((taken, made));
+                let raster = self.raster.drawn(executes);
+                let made = compiled.pipeline(topology, raster, words, own_inputs)?;
+                last.pipeline = (!apart).then_some((taken, made));
                 // The content's pipelines of one class and raster state, the words twin's among
                 // them, all take the line width as dynamic state or none does.
-                last.line_width = compiled.takes_line_width(topology, self.raster);
+                last.line_width = compiled.takes_line_width(topology, raster);
                 made
             }
         };
@@ -6627,8 +6709,8 @@ impl RenderCommandEncoder {
                 .texture(slot)
                 .is_some_and(|t| t.held_as_words())
         });
-        let pipeline =
-            compiled.pipeline(topology, self.raster, words.twin(false), self.own_inputs())?;
+        let raster = self.raster.drawn(true);
+        let pipeline = compiled.pipeline(topology, raster, words.twin(false), self.own_inputs())?;
         let of = (&**compiled, pipeline);
         let drawn = indirect.drawn(&self.core, of, (buffer, buffer.size()), kinds)?;
         Ok(drawn.part())

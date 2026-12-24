@@ -28,7 +28,7 @@ use crate::over::{self, Outside, Overs, Reached, Through};
 use crate::pipeline::{Compiled, ComputePipelineState, Listed, PUSH_STAGES};
 use crate::queue::QueueInner;
 use crate::record::{self, Reach, Recorder};
-use crate::render::{Raster, RenderPipelineState};
+use crate::render::RenderPipelineState;
 use crate::render_encoder::InlineBarriers;
 use crate::ring::{Placed, Reserved, Writes};
 use crate::sampler::SamplerState;
@@ -600,9 +600,9 @@ pub(crate) struct LastDraw {
     /// where the encoder's vertex buffers changed since.
     pub(crate) vertex: Option<u64>,
     /// The `VkPipeline` it took of the encoder's pipeline state's content, and what it was taken
-    /// for: the topology, the raster state, whether the words twin runs, and whether the pass is
-    /// of the own inputs form. None where the content changed since.
-    pub(crate) pipeline: Option<((vk::PrimitiveTopology, Raster, bool, bool), vk::Pipeline)>,
+    /// for: the topology, whether the words twin runs, and whether the pass is of the own inputs
+    /// form. None where the content or the encoder's raster state changed since.
+    pub(crate) pipeline: Option<((vk::PrimitiveTopology, bool, bool), vk::Pipeline)>,
     /// Whether the `VkPipeline` a draw took last takes the line width as dynamic state
     /// (`crate::render::RenderCompiled::takes_line_width`).
     pub(crate) line_width: bool,

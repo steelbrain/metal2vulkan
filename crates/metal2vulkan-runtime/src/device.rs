@@ -1227,6 +1227,16 @@ impl Device {
         count.is_power_of_two() && count <= 64 && counts.as_raw() & count != 0
     }
 
+    /// No Metal counterpart: whether an encoder takes
+    /// [`ProvokingVertexMode::LastVertex`](crate::ProvokingVertexMode::LastVertex)
+    /// ([`RenderCommandEncoder::set_provoking_vertex_mode`](crate::RenderCommandEncoder::set_provoking_vertex_mode)),
+    /// which Metal takes on every Mac measured. True where the device lists
+    /// `VK_EXT_provoking_vertex` with `provokingVertexLast` and `provokingVertexModePerPipeline`
+    /// ([`Capabilities::provoking_vertex_last`](crate::floor::Capabilities::provoking_vertex_last)).
+    pub fn supports_provoking_vertex_mode(&self) -> bool {
+        self.shared.core.capabilities.provoking_vertex_last
+    }
+
     /// `programmableSamplePositionsSupported`: whether a render pass rasterizes at the sample
     /// positions its descriptor sets
     /// ([`RenderPassDescriptor::sample_positions`](crate::RenderPassDescriptor::sample_positions)).

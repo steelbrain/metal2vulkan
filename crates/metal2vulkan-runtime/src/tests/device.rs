@@ -718,6 +718,10 @@ fn every_device_of_the_cfgs_kind_enables_the_consumers_extensions_it_offers() {
         if device.core().capabilities.pipeline_libraries {
             expected.extend(floor::PIPELINE_LIBRARY_EXTENSIONS);
         }
+        // The last provoking vertex's, where device creation took it.
+        if device.core().capabilities.provoking_vertex_last {
+            expected.extend(floor::PROVOKING_VERTEX_EXTENSIONS);
+        }
         // The clock calibration's: the first of the floor's calibration extensions the device
         // lists whose time domains, by that extension's own query, hold both of the floor's.
         let calibrates = |extension: &CStr| {
