@@ -24,7 +24,9 @@ is already in the tree:
    says which of the suite's own vocabulary reaches each call.
 4. `crates/metal2vulkan-conformance/recordings/` — the committed recordings, which are what makes
    a case's Metal answer a recorded fact rather than an intention.
-5. `crates/metal2vulkan/src/metal/generated.rs` and the front end's — the SDK's enumerator names
+5. `crates/metal2vulkan-conformance/known-gaps-rt.tsv` — the ledger, whose rows of a refusal on
+   every venue say which recorded cases our side answers nothing of.
+6. `crates/metal2vulkan/src/metal/generated.rs` and the front end's — the SDK's enumerator names
    and ordinals, which `scripts/regen-metal-enums/` extracts from the Metal headers. They are the
    option-space axis's denominator; no value list is written here.
 
@@ -55,6 +57,7 @@ SRC = SUITE / "src"
 DOC = ROOT / "docs/CONFORMANCE-COVERAGE.md"
 API = HERE / "objc2_metal.tsv"
 TABLE = ROOT / "scripts/metal-coverage/coverage.tsv"
+LEDGER = SUITE / "known-gaps-rt.tsv"
 
 #: The oracle every committed recording is of, as the suite states it.
 ORACLE = "apple-m3-max"
@@ -409,6 +412,8 @@ def case_families(side: list[str], enums: set[str], constructors) -> dict[str, d
             # carried answer, and a call Metal never returned from, run no leg at all, so they
             # exercise nothing however much Metal the module's code names.
             "ran": [],
+            # Of those, the cases our side answers nothing of, by the ledger.
+            "refused": [],
         }
     return out
 
@@ -454,6 +459,49 @@ def _provenance(answer: dict) -> str:
     return found if isinstance(found, str) else next(iter(found), "")
 
 
+def refusals(ledger: str) -> dict[str, set[str]]:
+    """Each case to the sites the ledger `ledger` says our side refuses on every venue."""
+    out: dict[str, set[str]] = defaultdict(set)
+    for line in ledger.splitlines():
+        if line and not line.startswith("#"):
+            case, venue, expects, site = line.split("\t")[:4]
+            if venue == "*" and expects == "refused":
+                out[case].add(site)
+    return out
+
+
+#: The sites both sides copy from the case rather than answer.
+STATED = {"case/inputs", "case/notices"}
+
+
+def observed(node: dict, above: str = "") -> list[str]:
+    """The sites under `node` that hold something Metal answered, in the transcript's order."""
+    site = f"{above}/{node['name']}" if above else node["name"]
+    if site in STATED:
+        return []
+    own = node.get("observed", {})
+    held = [site] if own.get("value", "absent") != "absent" or "digest" in own else []
+    return held + [at for child in node.get("children") or [] for at in observed(child, site)]
+
+
+def compares_nothing(root: dict, refused: set[str]) -> bool:
+    """Whether our side answers nothing of the transcript `root`, refusing the sites `refused`.
+
+    Either every answer of Metal's lies at or under a refused site, or the case's first step is
+    refused, by a site directly under the case: our side's run of it ends there, and each later
+    answer has no other side.
+    """
+    if not refused:
+        return False
+    steps = [f"{root['name']}/{child['name']}" for child in root.get("children") or []]
+    first = next((step for step in steps if step not in STATED), None)
+    if first in refused:
+        return True
+    return all(
+        any(site == at or site.startswith(at + "/") for at in refused) for site in observed(root)
+    )
+
+
 def recordings(families: dict[str, dict]) -> list[dict]:
     """Every committed recording, with the case module that declares its case's name.
 
@@ -466,6 +514,7 @@ def recordings(families: dict[str, dict]) -> list[dict]:
         module: set(re.findall(r'"([^"\\\n]*)"', (SRC / "cases" / f"{module}.rs").read_text()))
         for module in families
     }
+    refused = refusals(LEDGER.read_text())
     out = []
     for path in sorted((SUITE / "recordings").glob("*.json")):
         data = json.loads(path.read_text())
@@ -491,6 +540,12 @@ def recordings(families: dict[str, dict]) -> list[dict]:
         families[owners[0]]["cases"].append(name)
         if "metal_run" in out[-1]["provenance"]:
             families[owners[0]]["ran"].append(name)
+            outcomes = [outcome for answer in answers for outcome in answer.get("outcomes", [])]
+            if outcomes and all(
+                compares_nothing(outcome["transcript"]["root"], refused.get(name, set()))
+                for outcome in outcomes
+            ):
+                families[owners[0]]["refused"].append(name)
     return out
 
 
@@ -499,8 +554,9 @@ STRUCT = re.compile(r"\npub struct (\w+) \{\n(.*?)\n\}", re.S)
 FIELD = re.compile(r"^    pub (\w+): (.+),$", re.M)
 #: A field a side answers or refuses on its own, `crate::case::Field`.
 REFUSABLE = re.compile(r"^(?:crate::case::)?Field<")
-#: The leaf a facts type's node records a refusable field at: `Node::leaf("site", field(&self.x`.
-FIELD_SITE = re.compile(r'Node::leaf\(\s*"([^"]+)",\s*field\(\s*&self\.(\w+)')
+#: The leaf a facts type's node records a refusable field at: `Node::leaf("site", field(&self.x`, or
+#: `field(&facts.x` where the node is an enum's and names its variant's facts.
+FIELD_SITE = re.compile(r'Node::leaf\(\s*"([^"]+)",\s*field\(\s*&(?:self|facts)\.(\w+)')
 
 
 def field_facts(families: dict[str, dict]) -> list[dict]:
@@ -513,13 +569,11 @@ def field_facts(families: dict[str, dict]) -> list[dict]:
     fields were compared: a field the runtime's side refuses is a refusal at its own leaf, and
     is counted here as a field, not covered by the call beside it."""
     rows = []
-    path = SUITE / "known-gaps-rt.tsv"
-    if path.exists():
-        for line in path.read_text().splitlines():
-            fields = line.split("\t")
-            if line.startswith("#") or len(fields) != 6 or fields[2] != "refused":
-                continue
-            rows.append(fields)
+    for line in LEDGER.read_text().splitlines():
+        fields = line.split("\t")
+        if line.startswith("#") or len(fields) != 6 or fields[2] != "refused":
+            continue
+        rows.append(fields)
     side = (SRC / "case.rs").read_text()
     out = []
     for source in sorted(SRC.glob("*.rs")):
@@ -669,8 +723,10 @@ def _container(name: str) -> str:
 
 
 def families_line(modules: dict[str, set[str]]) -> str:
-    """The families that reach an item, as the document prints them."""
-    return ", ".join(f"`{module}`" for module in sorted(modules))
+    """The families that reach an item, as the document prints them: every name of up to eight, and
+    of more their number and the first four."""
+    names = [f"`{module}`" for module in sorted(modules)]
+    return ", ".join(names) if len(names) <= 8 else f"{len(names)}: {', '.join(names[:4])}…"
 
 
 def names_line(names: list[str]) -> str:
@@ -982,6 +1038,14 @@ def write(data) -> str:
     keys = {(row["container"], row["name"]) for row in implemented}
     unreachable = set(data["unbound"])
     exercised = {key for key in by_item if key in keys}
+    # Reached only by families our side answers nothing of: Metal's answer is recorded and nothing is
+    # compared with it.
+    silent = {
+        module
+        for module, family in families.items()
+        if family["ran"] and len(family["refused"]) == len(family["ran"])
+    }
+    refused = {key for key in exercised if by_item[key].keys() <= silent}
     cases_of = defaultdict(list)
     for record in records:
         cases_of[record["module"]].append(record)
@@ -1160,6 +1224,14 @@ def write(data) -> str:
     w(f"| of the reachable, not exercised | {len(keys) - len(unreachable) - len(exercised)} |")
     share = 100.0 * len(exercised) / (len(keys) - len(unreachable))
     w(f"| share of the reachable exercised | {share:.0f}% |")
+    w(
+        f"| of those exercised, compared: our side answers some case of a family that reaches it | "
+        f"{len(exercised) - len(refused)} |"
+    )
+    w(
+        f"| of those exercised, recorded and refused by our side in every such case | "
+        f"{len(refused)} |"
+    )
     loose = {
         key
         for key in exercised
@@ -1169,6 +1241,10 @@ def write(data) -> str:
     w(f"| of those exercised, a case reaching it loosens some site | {len(loose)} |")
     w(f"| case modules | {len(families)} |")
     w(f"| committed recordings | {len(records)} |")
+    w(
+        f"| of those, our side answers nothing of the case on any venue | "
+        f"{sum(len(family['refused']) for family in families.values())} |"
+    )
     w(
         f"| distinct SDK items the Metal leg reaches, of any status | {len(data['called'])} |"
     )
@@ -1192,6 +1268,29 @@ def write(data) -> str:
         "carries an answer, or whose call Metal never returned from, runs no native leg and "
         "exercises nothing, however much Metal its code names."
     )
+    w("")
+    w(
+        "*Exercised* and *compared* are two numbers. A case whose first step our side refuses on "
+        "every venue, or of which it refuses every site that holds an answer of Metal's, holds "
+        "Metal's answer and compares nothing with it: the ledger "
+        "(`crates/metal2vulkan-conformance/known-gaps-rt.tsv`) names the refusal. A case refused "
+        "at a later step counts as compared, for the steps before it."
+    )
+    w("")
+    w("## Exercised, and refused by our side")
+    w("")
+    w(
+        "The items every case that reaches them records and our side answers nothing of. Metal's "
+        "answer is in the tree for the day the runtime answers the call."
+    )
+    w("")
+    w("| container | items | families |")
+    w("|---|---|---|")
+    for container in sorted({key[0] for key in refused}):
+        here = sorted(key for key in refused if key[0] == container)
+        reach = {module: set() for key in here for module in by_item[key]}
+        names = ", ".join(f"`{name}`" for _, name in here)
+        w(f"| {_container(container)} | {names} | {families_line(reach)} |")
     w("")
 
     write_option_space(w, data["option_space"])
@@ -1325,8 +1424,8 @@ def write(data) -> str:
         "implemented items its Metal leg reaches through them."
     )
     w("")
-    w("| family | cases | Metal ran | compared | items reached |")
-    w("|---|---|---|---|---|")
+    w("| family | cases | Metal ran | our side refuses whole | compared | items reached |")
+    w("|---|---|---|---|---|---|")
     for module in sorted(families):
         family = families[module]
         here = {key for key in exercised if module in by_item[key]}
@@ -1337,7 +1436,8 @@ def write(data) -> str:
             + ", ".join(f"`{k}`" for k in family["justifications"])
         )
         w(
-            f"| `{module}` | {len(family['cases'])} | {len(family['ran'])} | {exact} | "
+            f"| `{module}` | {len(family['cases'])} | {len(family['ran'])} | "
+            f"{len(family['refused'])} | {'nothing' if module in silent else exact} | "
             f"{len(here)} |"
         )
     w("")
@@ -1347,7 +1447,7 @@ def write(data) -> str:
     w(
         "One row per implemented item of the SDK, in the coverage map's order. *exercised* is "
         "whether a case's native Metal leg calls it; *families* are the case modules that reach "
-        "it; the last column is how many of their cases record an answer Metal actually ran."
+        "it, past eight their number and the first four; the last column is how many of their cases record an answer Metal actually ran."
     )
     w("")
     for container in sorted(by_container):
@@ -1503,18 +1603,21 @@ def check_api() -> int:
 def selftest() -> int:
     """Run the derivations over inputs whose answers are known.
 
-    Two modules: the option-space axis, and the Metal leg's call graph, which is what attributes a
-    call to a case module. Both are derivations over text, and both fail by quietly matching
-    nothing, so each builds its own little tree where the answer is known by construction.
+    Three modules: the option-space axis, the Metal leg's call graph, which is what attributes a
+    call to a case module, and the cases our side answers nothing of. Each is a derivation that
+    fails by quietly matching nothing, so each builds its own input where the answer is known by
+    construction.
     """
     import unittest
 
     import test_metal_leg
     import test_option_space
+    import test_refusals
 
     loader = unittest.TestLoader()
     loaded = unittest.TestSuite(
-        loader.loadTestsFromModule(module) for module in (test_option_space, test_metal_leg)
+        loader.loadTestsFromModule(module)
+        for module in (test_option_space, test_metal_leg, test_refusals)
     )
     found = unittest.TextTestRunner(verbosity=2).run(loaded)
     return 0 if found.wasSuccessful() else 1

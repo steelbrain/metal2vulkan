@@ -37,16 +37,31 @@ Its limits, measured rather than asserted:
 | of the reachable, exercised by the suite's Metal leg | 590 |
 | of the reachable, not exercised | 84 |
 | share of the reachable exercised | 88% |
+| of those exercised, compared: our side answers some case of a family that reaches it | 587 |
+| of those exercised, recorded and refused by our side in every such case | 3 |
 | of those exercised, no case reaching it loosens anything | 365 |
 | of those exercised, a case reaching it loosens some site | 225 |
 | case modules | 241 |
 | committed recordings | 1696 |
+| of those, our side answers nothing of the case on any venue | 119 |
 | distinct SDK items the Metal leg reaches, of any status | 818 |
 | of those, reached only where this cannot name the family | 3 |
 
 A tolerance names a **site of a transcript**, not an item, so the two rows of cases that loosen nothing and something are read as written: a case that loosens one site of its own transcript may compare every other field of it exactly, and this derivation cannot tell which of a case's fields came from which Metal call. Where the distinction matters, read the case.
 
 *Exercised* and *recorded* are one number here, not two, and deliberately: a case is credited with exercising an item only through its cases whose answer record mode took by **running** Metal, and such a case has a committed recording by construction. A case that carries an answer, or whose call Metal never returned from, runs no native leg and exercises nothing, however much Metal its code names.
+
+*Exercised* and *compared* are two numbers. A case whose first step our side refuses on every venue, or of which it refuses every site that holds an answer of Metal's, holds Metal's answer and compares nothing with it: the ledger (`crates/metal2vulkan-conformance/known-gaps-rt.tsv`) names the refusal. A case refused at a later step counts as compared, for the steps before it.
+
+## Exercised, and refused by our side
+
+The items every case that reaches them records and our side answers nothing of. Metal's answer is in the tree for the day the runtime answers the call.
+
+| container | items | families |
+|---|---|---|
+| `MTLDevice` | `newLibraryWithData:error:` | `dynamic_libraries` |
+| `MTLRenderPassColorAttachmentDescriptorArray` | `setObject:atIndexedSubscript:` | `render_pass_descriptors` |
+| `MTLRenderPassDescriptor` | `getSamplePositions:count:` | `render_pass_descriptors` |
 
 ## By option space, which is depth rather than reach
 
@@ -396,249 +411,249 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 Each case module: the cases it holds, the `Side` methods it calls, and how many implemented items its Metal leg reaches through them.
 
-| family | cases | Metal ran | compared | items reached |
-|---|---|---|---|---|
-| `alpha_coverage_pairs` | 17 | 17 | 1 tolerance(s): `Degradation` | 118 |
-| `alpha_to_one_formats` | 11 | 11 | every field | 126 |
-| `argument_encoder_crossings` | 4 | 4 | every field | 41 |
-| `argument_encoders` | 5 | 5 | every field | 57 |
-| `astc_textures` | 42 | 42 | 1 tolerance(s): `Degradation` | 39 |
-| `attached_depth_reads` | 5 | 5 | every field | 140 |
-| `attribute_formats` | 2 | 2 | every field | 48 |
-| `attribute_strides` | 4 | 4 | every field | 50 |
-| `bicubic_texel_classes` | 1 | 1 | every field | 31 |
-| `binary_archives` | 6 | 6 | every field | 27 |
-| `blend_interactions` | 4 | 4 | every field | 122 |
-| `blend_sweeps` | 12 | 12 | every field | 122 |
-| `blit_draw_commands` | 1 | 1 | every field | 138 |
-| `blit_encoder_commands` | 12 | 12 | every field | 51 |
-| `blit_indirect_commands` | 3 | 3 | every field | 59 |
-| `block_writes_only` | 1 | 1 | every field | 39 |
-| `border_swizzles` | 8 | 8 | every field | 56 |
-| `buffer_bind_off_alignment` | 1 | 1 | every field | 22 |
-| `buffer_blits` | 4 | 4 | every field | 24 |
-| `buffer_depth_samples` | 5 | 5 | every field | 60 |
-| `buffer_sibling_reads` | 4 | 4 | every field | 119 |
-| `buffer_tails` | 2 | 2 | every field | 52 |
-| `buffer_target_clears` | 6 | 6 | 1 tolerance(s): `AcceptedDifference` | 63 |
-| `buffer_texture_blits` | 2 | 2 | every field | 40 |
-| `buffer_textures` | 3 | 2 | every field | 46 |
-| `chroma_pairs` | 10 | 10 | every field | 67 |
-| `color_write_masks` | 5 | 5 | every field | 119 |
-| `command_buffer_errors` | 2 | 2 | every field | 44 |
-| `command_buffer_facts` | 1 | 1 | every field | 23 |
-| `command_queues` | 1 | 1 | every field | 5 |
-| `compressed_blits` | 4 | 4 | every field | 42 |
-| `compressed_decode` | 10 | 10 | 1 tolerance(s): `Degradation` | 39 |
-| `compressed_moves` | 14 | 14 | every field | 34 |
-| `compressed_render_targets` | 1 | 1 | 1 tolerance(s): `Degradation` | 67 |
-| `compressed_small_levels` | 2 | 2 | every field | 41 |
-| `compressed_views` | 14 | 14 | every field | 40 |
-| `compute_encoder_commands` | 8 | 8 | every field | 62 |
-| `compute_heap_residency` | 1 | 1 | every field | 27 |
-| `compute_pipeline_descriptors` | 3 | 3 | 1 tolerance(s): `AcceptedDifference` | 22 |
-| `compute_render_chains` | 3 | 3 | every field | 146 |
-| `compute_threadgroups` | 2 | 1 | every field | 27 |
-| `copy_out_strides` | 1 | 1 | every field | 39 |
-| `denormal_word_fetches` | 1 | 1 | every field | 39 |
-| `depth_colour_reads` | 1 | 1 | 1 tolerance(s): `AcceptedDifference` | 56 |
-| `depth_resolve_pairs` | 2 | 2 | every field | 136 |
-| `depth_stencil_copies` | 1 | 1 | every field | 40 |
-| `depth_stencil_space` | 8 | 8 | every field | 139 |
-| `depth_texel_reads` | 1 | 1 | every field | 48 |
-| `device_queries` | 5 | 5 | every field | 3 |
-| `discard_hoist` | 1 | 1 | 1 tolerance(s): `Degradation` | 140 |
-| `draw_state_changes` | 1 | 1 | every field | 142 |
-| `dynamic_libraries` | 3 | 3 | every field | 6 |
-| `empty_command_buffers` | 1 | 1 | every field | 20 |
-| `etc_textures` | 10 | 10 | every field | 39 |
-| `event_orders` | 5 | 5 | 5 tolerance(s): `AcceptedDifference` | 27 |
-| `extended_range_blends` | 35 | 35 | every field | 129 |
-| `extended_range_fetch` | 23 | 23 | every field | 121 |
-| `extended_range_gamut` | 39 | 39 | every field | 120 |
-| `extended_range_gradients` | 8 | 8 | every field | 121 |
-| `extended_range_multiply` | 5 | 5 | every field | 126 |
-| `extended_range_plane_pair` | 1 | 1 | every field | 127 |
-| `extended_range_planes` | 4 | 4 | every field | 28 |
-| `extended_range_targets` | 22 | 22 | every field | 126 |
-| `extended_range_two_planes` | 2 | 2 | every field | 32 |
-| `extended_swizzles` | 15 | 15 | every field | 56 |
-| `fence_orders` | 6 | 6 | 1 tolerance(s): `AcceptedDifference` | 27 |
-| `fetch_commands` | 1 | 1 | every field | 133 |
-| `fetch_ordered` | 6 | 6 | every field | 121 |
-| `format_copies` | 16 | 16 | every field | 40 |
-| `format_footprints` | 6 | 6 | 1 tolerance(s): `AcceptedDifference` | 19 |
-| `fragment_imageblock_reflection` | 1 | 1 | every field | 74 |
-| `frame_chains` | 1 | 1 | every field | 143 |
-| `fresh_contents` | 87 | 87 | every field | 43 |
-| `function_bindings` | 15 | 15 | every field | 64 |
-| `function_constants_half3` | 1 | 1 | every field | 27 |
-| `function_facts` | 15 | 15 | every field | 32 |
-| `half_derivatives` | 1 | 1 | every field | 120 |
-| `half_output_blends` | 6 | 6 | every field | 122 |
-| `half_read_nans` | 6 | 6 | every field | 48 |
-| `half_storage_writes` | 9 | 9 | every field | 32 |
-| `half_texel_nans` | 8 | 8 | every field | 31 |
-| `half_write_nans` | 7 | 7 | every field | 31 |
-| `handler_waits` | 3 | 0 | every field | 0 |
-| `heap_facts` | 5 | 5 | every field | 5 |
-| `heap_metal_sizes` | 7 | 7 | 1 tolerance(s): `AcceptedDifference` | 14 |
-| `heap_plane_targets` | 1 | 1 | every field | 120 |
-| `host_detach` | 1 | 1 | every field | 18 |
-| `host_page_writes` | 4 | 4 | every field | 128 |
-| `host_writes` | 1 | 1 | every field | 111 |
-| `imageblock_sizes` | 1 | 1 | every field | 24 |
-| `imageblock_slice_past_grid` | 1 | 1 | every field | 27 |
-| `indirect_command_depth` | 6 | 6 | every field | 168 |
-| `indirect_commands` | 9 | 9 | every field | 171 |
-| `indirect_private_types` | 1 | 0 | every field | 0 |
-| `indirect_ranges` | 28 | 28 | every field | 105 |
-| `int_attributes` | 1 | 1 | every field | 106 |
-| `integer_color_outputs` | 2 | 2 | every field | 120 |
-| `integer_storage_writes` | 2 | 2 | every field | 32 |
-| `layered_attachment_reads` | 4 | 4 | every field | 124 |
-| `layered_targets` | 8 | 8 | every field | 136 |
-| `level_sizes` | 2 | 2 | every field | 39 |
-| `library_facts` | 9 | 9 | every field | 38 |
-| `line_multisample_coverage` | 1 | 1 | every field | 121 |
-| `managed_naming` | 6 | 0 | every field | 0 |
-| `math_routines` | 2 | 2 | every field | 25 |
-| `mesh_barriers` | 2 | 2 | every field | 51 |
-| `mesh_commands` | 2 | 2 | every field | 60 |
-| `mesh_draws` | 6 | 6 | every field | 47 |
-| `mesh_lines` | 1 | 1 | every field | 116 |
-| `mesh_partial_barriers` | 4 | 4 | every field | 47 |
-| `mesh_pipeline_descriptors` | 3 | 3 | every field | 47 |
-| `mesh_pipeline_reflection` | 2 | 2 | every field | 77 |
-| `nan_integer_conversions` | 1 | 1 | 1 tolerance(s): `AcceptedDifference` | 56 |
-| `nearest_positions` | 1 | 1 | every field | 48 |
-| `norm_storage_writes` | 7 | 7 | every field | 41 |
-| `one_level_filters` | 2 | 2 | every field | 56 |
-| `padded_blends` | 17 | 17 | every field | 121 |
-| `padded_plane_handles` | 3 | 3 | every field | 155 |
-| `pass_attachment_pairs` | 2 | 2 | every field | 121 |
-| `pass_bound_pairs` | 1 | 1 | every field | 122 |
-| `pass_bytes` | 4 | 4 | every field | 25 |
-| `pass_sequence_actions` | 2 | 2 | 1 tolerance(s): `AcceptedDifference` | 137 |
-| `pass_start_reads` | 14 | 14 | 2 tolerance(s): `AcceptedDifference` | 127 |
-| `pass_unattached_between` | 1 | 1 | every field | 116 |
-| `pass_unattached_colors` | 1 | 1 | every field | 119 |
-| `pipeline_descriptors` | 3 | 3 | every field | 75 |
-| `pipeline_facts` | 9 | 9 | every field | 67 |
-| `pipeline_functions` | 8 | 8 | every field | 5 |
-| `pipeline_handlers` | 24 | 24 | every field | 83 |
-| `pipeline_limits` | 27 | 27 | every field | 20 |
-| `pipeline_option_reflection` | 3 | 3 | every field | 64 |
-| `pipeline_options` | 21 | 21 | every field | 76 |
-| `pixel_downscales` | 7 | 7 | every field | 51 |
-| `pixel_samplers` | 20 | 20 | every field | 51 |
-| `primitive_type_crossings` | 1 | 1 | every field | 120 |
-| `pvrtc_cpu_order` | 6 | 6 | every field | 40 |
-| `pvrtc_rows` | 8 | 8 | every field | 40 |
-| `quad_helpers` | 1 | 1 | 1 tolerance(s): `Degradation` | 120 |
-| `rate_map_degenerate_forms` | 3 | 3 | every field | 19 |
-| `rate_map_sweeps` | 9 | 9 | every field | 19 |
-| `rate_maps` | 2 | 2 | every field | 14 |
-| `read_through` | 13 | 13 | every field | 59 |
-| `read_write_tiers` | 7 | 7 | every field | 45 |
-| `reconvergence` | 2 | 2 | every field | 126 |
-| `render_chains` | 3 | 3 | every field | 140 |
-| `render_depth_stencil_state` | 3 | 3 | every field | 140 |
-| `render_draw_forms` | 4 | 4 | every field | 127 |
-| `render_pass_descriptors` | 12 | 12 | every field | 33 |
-| `render_residency` | 2 | 2 | every field | 134 |
-| `render_state` | 3 | 3 | every field | 160 |
-| `resolve_one_aspect` | 1 | 1 | every field | 66 |
-| `resolve_read_only` | 1 | 1 | every field | 122 |
-| `resolve_then_load` | 1 | 1 | every field | 128 |
-| `resource_facts` | 4 | 4 | every field | 21 |
-| `rgb10a2_srgb` | 8 | 8 | every field | 76 |
-| `rotated_planes` | 20 | 20 | every field | 119 |
-| `rotated_targets` | 14 | 14 | every field | 122 |
-| `sample_fills` | 17 | 0 | every field | 0 |
-| `sample_position_reads` | 3 | 3 | every field | 117 |
-| `sample_positions` | 22 | 16 | every field | 120 |
-| `sampler_bind_clamps` | 2 | 2 | every field | 154 |
-| `sampler_crossings` | 8 | 8 | every field | 57 |
-| `sampler_filtering` | 15 | 15 | 1 tolerance(s): `AcceptedDifference` | 57 |
-| `scheduled_handlers` | 2 | 2 | every field | 25 |
-| `shader_stencil` | 3 | 3 | 1 tolerance(s): `AcceptedDifference` | 137 |
-| `shared_creator_formats` | 2 | 2 | every field | 23 |
-| `shared_events` | 2 | 2 | every field | 13 |
-| `shared_exponent_draws` | 5 | 5 | every field | 120 |
-| `shared_exponent_storage` | 5 | 5 | every field | 40 |
-| `signed_remainders` | 1 | 1 | every field | 25 |
-| `simdgroup_lockstep` | 2 | 2 | every field | 25 |
-| `slot_argument_samplers` | 1 | 1 | every field | 58 |
-| `snorm_tile_store` | 7 | 7 | 1 tolerance(s): `Degradation` | 119 |
-| `sparse_heaps` | 6 | 6 | every field | 15 |
-| `sparse_mappings` | 14 | 14 | every field | 31 |
-| `sparse_read_through` | 1 | 1 | every field | 39 |
-| `sparse_status` | 1 | 1 | every field | 39 |
-| `sparse_tiles` | 4 | 4 | every field | 1 |
-| `srgb_fetch` | 2 | 2 | every field | 135 |
-| `srgb_storage_fragment_writes` | 1 | 1 | every field | 124 |
-| `srgb_storage_writes` | 1 | 1 | every field | 39 |
-| `stage_in_regions` | 1 | 1 | every field | 49 |
-| `stage_in_unread` | 1 | 1 | every field | 48 |
-| `stencil_beside_depth_samples` | 1 | 1 | every field | 54 |
-| `stencil_resolve_pairs` | 2 | 2 | every field | 137 |
-| `stencil_resolved_sample` | 1 | 1 | every field | 137 |
-| `storage_alias_writes` | 1 | 1 | every field | 132 |
-| `surface_fills` | 1 | 0 | every field | 0 |
-| `surface_textures` | 10 | 10 | every field | 29 |
-| `swizzled_storage` | 6 | 6 | every field | 41 |
-| `tessellation_crossings` | 6 | 6 | every field | 107 |
-| `tessellation_rendered` | 1 | 1 | every field | 123 |
-| `tessellation_sweeps` | 7 | 7 | every field | 109 |
-| `texel_swizzles` | 6 | 6 | every field | 39 |
-| `texel_views` | 2 | 2 | every field | 39 |
-| `texture_accesses` | 1 | 1 | every field | 20 |
-| `texture_buffer_fills` | 3 | 0 | every field | 0 |
-| `texture_buffer_tails` | 1 | 1 | every field | 51 |
-| `texture_descriptor_pairs` | 5 | 5 | 1 tolerance(s): `AcceptedDifference` | 27 |
-| `texture_fills` | 54 | 2 | every field | 43 |
-| `texture_view_casts` | 5 | 5 | every field | 79 |
-| `texture_views` | 4 | 4 | every field | 35 |
-| `textures` | 77 | 77 | every field | 10 |
-| `threadgroup_start` | 1 | 1 | every field | 24 |
-| `tile_pipeline_descriptors` | 3 | 3 | every field | 31 |
-| `tile_pipeline_reflection` | 1 | 1 | every field | 77 |
-| `tile_threadgroups` | 8 | 8 | every field | 49 |
-| `tiled_textures` | 21 | 0 | every field | 0 |
-| `topology_classes` | 2 | 2 | every field | 118 |
-| `two_plane_copies` | 3 | 1 | every field | 43 |
-| `two_plane_heap_blits` | 1 | 1 | every field | 41 |
-| `two_plane_samples` | 16 | 16 | every field | 48 |
-| `two_plane_usages` | 8 | 8 | 1 tolerance(s): `metal_validation` | 123 |
-| `unmatched_varyings` | 1 | 1 | every field | 119 |
-| `usage_flags` | 5 | 5 | every field | 153 |
-| `ushort_grid` | 1 | 1 | every field | 25 |
-| `vector_word_phases` | 5 | 5 | every field | 23 |
-| `vertex_attachment_reads` | 10 | 10 | 1 tolerance(s): `AcceptedDifference` | 126 |
-| `vertex_attribute_strides` | 2 | 2 | every field | 108 |
-| `vertex_constant_step` | 1 | 1 | every field | 107 |
-| `vertex_fetch_reach` | 1 | 1 | every field | 107 |
-| `vertex_formats` | 4 | 4 | every field | 106 |
-| `vertex_offset_misaligned` | 1 | 1 | every field | 106 |
-| `vertex_step_rate` | 1 | 1 | every field | 106 |
-| `vertex_stride_binds` | 15 | 15 | every field | 113 |
-| `viewport_cuts` | 2 | 2 | every field | 123 |
-| `viewport_maps` | 2 | 2 | every field | 69 |
-| `visibility` | 16 | 16 | 1 tolerance(s): `AcceptedDifference` | 133 |
-| `visibility_fetches` | 1 | 1 | 1 tolerance(s): `AcceptedDifference` | 118 |
-| `visible_tables` | 24 | 24 | every field | 83 |
-| `wide_int_attributes` | 2 | 2 | every field | 106 |
-| `wide_points` | 1 | 1 | every field | 121 |
-| `write_after_read` | 6 | 6 | every field | 123 |
-| `xr10_surface_planes` | 2 | 2 | every field | 50 |
-| `ycbcr_converted_targets` | 33 | 33 | 1 tolerance(s): `AcceptedDifference` | 127 |
-| `ycbcr_gathers` | 4 | 4 | every field | 50 |
-| `ycbcr_minify` | 2 | 2 | every field | 50 |
-| `ycbcr_plane_samples` | 86 | 86 | every field | 56 |
-| `ycbcr_plane_targets` | 13 | 13 | every field | 122 |
-| `ycbcr_ten_bit_codes` | 2 | 2 | every field | 50 |
-| `ycbcr_textures` | 2 | 2 | 1 tolerance(s): `AcceptedDifference` | 39 |
+| family | cases | Metal ran | our side refuses whole | compared | items reached |
+|---|---|---|---|---|---|
+| `alpha_coverage_pairs` | 17 | 17 | 0 | 1 tolerance(s): `Degradation` | 118 |
+| `alpha_to_one_formats` | 11 | 11 | 0 | every field | 126 |
+| `argument_encoder_crossings` | 4 | 4 | 0 | every field | 41 |
+| `argument_encoders` | 5 | 5 | 0 | every field | 57 |
+| `astc_textures` | 42 | 42 | 0 | 1 tolerance(s): `Degradation` | 39 |
+| `attached_depth_reads` | 5 | 5 | 0 | every field | 140 |
+| `attribute_formats` | 2 | 2 | 0 | every field | 48 |
+| `attribute_strides` | 4 | 4 | 0 | every field | 50 |
+| `bicubic_texel_classes` | 1 | 1 | 0 | every field | 31 |
+| `binary_archives` | 6 | 6 | 6 | nothing | 27 |
+| `blend_interactions` | 4 | 4 | 0 | every field | 122 |
+| `blend_sweeps` | 12 | 12 | 0 | every field | 122 |
+| `blit_draw_commands` | 1 | 1 | 0 | every field | 138 |
+| `blit_encoder_commands` | 12 | 12 | 2 | every field | 51 |
+| `blit_indirect_commands` | 3 | 3 | 0 | every field | 59 |
+| `block_writes_only` | 1 | 1 | 0 | every field | 39 |
+| `border_swizzles` | 8 | 8 | 0 | every field | 56 |
+| `buffer_bind_off_alignment` | 1 | 1 | 0 | every field | 22 |
+| `buffer_blits` | 4 | 4 | 2 | every field | 24 |
+| `buffer_depth_samples` | 5 | 5 | 0 | every field | 60 |
+| `buffer_sibling_reads` | 4 | 4 | 0 | every field | 119 |
+| `buffer_tails` | 2 | 2 | 1 | every field | 52 |
+| `buffer_target_clears` | 6 | 6 | 0 | 1 tolerance(s): `AcceptedDifference` | 63 |
+| `buffer_texture_blits` | 2 | 2 | 0 | every field | 40 |
+| `buffer_textures` | 3 | 2 | 0 | every field | 46 |
+| `chroma_pairs` | 10 | 10 | 2 | every field | 67 |
+| `color_write_masks` | 5 | 5 | 0 | every field | 119 |
+| `command_buffer_errors` | 2 | 2 | 0 | every field | 44 |
+| `command_buffer_facts` | 1 | 1 | 0 | every field | 23 |
+| `command_queues` | 1 | 1 | 0 | every field | 5 |
+| `compressed_blits` | 4 | 4 | 2 | every field | 42 |
+| `compressed_decode` | 10 | 10 | 0 | 1 tolerance(s): `Degradation` | 39 |
+| `compressed_moves` | 14 | 14 | 0 | every field | 34 |
+| `compressed_render_targets` | 1 | 1 | 0 | 1 tolerance(s): `Degradation` | 67 |
+| `compressed_small_levels` | 2 | 2 | 0 | every field | 41 |
+| `compressed_views` | 14 | 14 | 6 | every field | 40 |
+| `compute_encoder_commands` | 8 | 8 | 0 | every field | 62 |
+| `compute_heap_residency` | 1 | 1 | 0 | every field | 27 |
+| `compute_pipeline_descriptors` | 3 | 3 | 0 | 1 tolerance(s): `AcceptedDifference` | 22 |
+| `compute_render_chains` | 3 | 3 | 0 | every field | 146 |
+| `compute_threadgroups` | 2 | 1 | 0 | every field | 27 |
+| `copy_out_strides` | 1 | 1 | 0 | every field | 39 |
+| `denormal_word_fetches` | 1 | 1 | 0 | every field | 39 |
+| `depth_colour_reads` | 1 | 1 | 0 | 1 tolerance(s): `AcceptedDifference` | 56 |
+| `depth_resolve_pairs` | 2 | 2 | 0 | every field | 136 |
+| `depth_stencil_copies` | 1 | 1 | 0 | every field | 40 |
+| `depth_stencil_space` | 8 | 8 | 0 | every field | 139 |
+| `depth_texel_reads` | 1 | 1 | 0 | every field | 48 |
+| `device_queries` | 5 | 5 | 3 | every field | 3 |
+| `discard_hoist` | 1 | 1 | 0 | 1 tolerance(s): `Degradation` | 140 |
+| `draw_state_changes` | 1 | 1 | 0 | every field | 142 |
+| `dynamic_libraries` | 3 | 3 | 3 | nothing | 6 |
+| `empty_command_buffers` | 1 | 1 | 0 | every field | 20 |
+| `etc_textures` | 10 | 10 | 0 | every field | 39 |
+| `event_orders` | 5 | 5 | 0 | 5 tolerance(s): `AcceptedDifference` | 27 |
+| `extended_range_blends` | 35 | 35 | 0 | every field | 129 |
+| `extended_range_fetch` | 23 | 23 | 0 | every field | 121 |
+| `extended_range_gamut` | 39 | 39 | 0 | every field | 120 |
+| `extended_range_gradients` | 8 | 8 | 0 | every field | 121 |
+| `extended_range_multiply` | 5 | 5 | 0 | every field | 126 |
+| `extended_range_plane_pair` | 1 | 1 | 0 | every field | 127 |
+| `extended_range_planes` | 4 | 4 | 0 | every field | 28 |
+| `extended_range_targets` | 22 | 22 | 0 | every field | 126 |
+| `extended_range_two_planes` | 2 | 2 | 0 | every field | 32 |
+| `extended_swizzles` | 15 | 15 | 0 | every field | 56 |
+| `fence_orders` | 6 | 6 | 0 | 1 tolerance(s): `AcceptedDifference` | 27 |
+| `fetch_commands` | 1 | 1 | 0 | every field | 133 |
+| `fetch_ordered` | 6 | 6 | 0 | every field | 121 |
+| `format_copies` | 16 | 16 | 14 | every field | 40 |
+| `format_footprints` | 6 | 6 | 0 | 1 tolerance(s): `AcceptedDifference` | 19 |
+| `fragment_imageblock_reflection` | 1 | 1 | 0 | every field | 74 |
+| `frame_chains` | 1 | 1 | 0 | every field | 143 |
+| `fresh_contents` | 87 | 87 | 1 | every field | 43 |
+| `function_bindings` | 15 | 15 | 0 | every field | 64 |
+| `function_constants_half3` | 1 | 1 | 0 | every field | 27 |
+| `function_facts` | 15 | 15 | 0 | every field | 32 |
+| `half_derivatives` | 1 | 1 | 0 | every field | 120 |
+| `half_output_blends` | 6 | 6 | 0 | every field | 122 |
+| `half_read_nans` | 6 | 6 | 0 | every field | 48 |
+| `half_storage_writes` | 9 | 9 | 0 | every field | 32 |
+| `half_texel_nans` | 8 | 8 | 0 | every field | 31 |
+| `half_write_nans` | 7 | 7 | 0 | every field | 31 |
+| `handler_waits` | 3 | 0 | 0 | every field | 0 |
+| `heap_facts` | 5 | 5 | 1 | every field | 5 |
+| `heap_metal_sizes` | 7 | 7 | 4 | 1 tolerance(s): `AcceptedDifference` | 14 |
+| `heap_plane_targets` | 1 | 1 | 0 | every field | 120 |
+| `host_detach` | 1 | 1 | 0 | every field | 18 |
+| `host_page_writes` | 4 | 4 | 2 | every field | 128 |
+| `host_writes` | 1 | 1 | 0 | every field | 111 |
+| `imageblock_sizes` | 1 | 1 | 0 | every field | 24 |
+| `imageblock_slice_past_grid` | 1 | 1 | 0 | every field | 27 |
+| `indirect_command_depth` | 6 | 6 | 0 | every field | 168 |
+| `indirect_commands` | 9 | 9 | 0 | every field | 171 |
+| `indirect_private_types` | 1 | 0 | 0 | every field | 0 |
+| `indirect_ranges` | 28 | 28 | 0 | every field | 105 |
+| `int_attributes` | 1 | 1 | 0 | every field | 106 |
+| `integer_color_outputs` | 2 | 2 | 0 | every field | 120 |
+| `integer_storage_writes` | 2 | 2 | 0 | every field | 32 |
+| `layered_attachment_reads` | 4 | 4 | 0 | every field | 124 |
+| `layered_targets` | 8 | 8 | 0 | every field | 136 |
+| `level_sizes` | 2 | 2 | 0 | every field | 39 |
+| `library_facts` | 9 | 9 | 0 | every field | 38 |
+| `line_multisample_coverage` | 1 | 1 | 0 | every field | 121 |
+| `managed_naming` | 6 | 0 | 0 | every field | 0 |
+| `math_routines` | 2 | 2 | 0 | every field | 25 |
+| `mesh_barriers` | 2 | 2 | 0 | every field | 51 |
+| `mesh_commands` | 2 | 2 | 0 | every field | 60 |
+| `mesh_draws` | 6 | 6 | 0 | every field | 47 |
+| `mesh_lines` | 1 | 1 | 0 | every field | 116 |
+| `mesh_partial_barriers` | 4 | 4 | 0 | every field | 47 |
+| `mesh_pipeline_descriptors` | 3 | 3 | 0 | every field | 47 |
+| `mesh_pipeline_reflection` | 2 | 2 | 0 | every field | 77 |
+| `nan_integer_conversions` | 1 | 1 | 0 | 1 tolerance(s): `AcceptedDifference` | 56 |
+| `nearest_positions` | 1 | 1 | 0 | every field | 48 |
+| `norm_storage_writes` | 7 | 7 | 0 | every field | 41 |
+| `one_level_filters` | 2 | 2 | 0 | every field | 56 |
+| `padded_blends` | 17 | 17 | 0 | every field | 121 |
+| `padded_plane_handles` | 3 | 3 | 0 | every field | 155 |
+| `pass_attachment_pairs` | 2 | 2 | 0 | every field | 121 |
+| `pass_bound_pairs` | 1 | 1 | 0 | every field | 122 |
+| `pass_bytes` | 4 | 4 | 0 | every field | 25 |
+| `pass_sequence_actions` | 2 | 2 | 0 | 1 tolerance(s): `AcceptedDifference` | 137 |
+| `pass_start_reads` | 14 | 14 | 0 | 2 tolerance(s): `AcceptedDifference` | 127 |
+| `pass_unattached_between` | 1 | 1 | 0 | every field | 116 |
+| `pass_unattached_colors` | 1 | 1 | 0 | every field | 119 |
+| `pipeline_descriptors` | 3 | 3 | 0 | every field | 75 |
+| `pipeline_facts` | 9 | 9 | 0 | every field | 67 |
+| `pipeline_functions` | 8 | 8 | 0 | every field | 5 |
+| `pipeline_handlers` | 24 | 24 | 0 | every field | 83 |
+| `pipeline_limits` | 27 | 27 | 0 | every field | 20 |
+| `pipeline_option_reflection` | 3 | 3 | 0 | every field | 64 |
+| `pipeline_options` | 21 | 21 | 0 | every field | 76 |
+| `pixel_downscales` | 7 | 7 | 0 | every field | 51 |
+| `pixel_samplers` | 20 | 20 | 0 | every field | 51 |
+| `primitive_type_crossings` | 1 | 1 | 0 | every field | 120 |
+| `pvrtc_cpu_order` | 6 | 6 | 6 | nothing | 40 |
+| `pvrtc_rows` | 8 | 8 | 8 | nothing | 40 |
+| `quad_helpers` | 1 | 1 | 0 | 1 tolerance(s): `Degradation` | 120 |
+| `rate_map_degenerate_forms` | 3 | 3 | 3 | nothing | 19 |
+| `rate_map_sweeps` | 9 | 9 | 3 | every field | 19 |
+| `rate_maps` | 2 | 2 | 2 | nothing | 14 |
+| `read_through` | 13 | 13 | 0 | every field | 59 |
+| `read_write_tiers` | 7 | 7 | 0 | every field | 45 |
+| `reconvergence` | 2 | 2 | 0 | every field | 126 |
+| `render_chains` | 3 | 3 | 0 | every field | 140 |
+| `render_depth_stencil_state` | 3 | 3 | 0 | every field | 140 |
+| `render_draw_forms` | 4 | 4 | 0 | every field | 127 |
+| `render_pass_descriptors` | 12 | 12 | 12 | nothing | 33 |
+| `render_residency` | 2 | 2 | 0 | every field | 134 |
+| `render_state` | 3 | 3 | 0 | every field | 160 |
+| `resolve_one_aspect` | 1 | 1 | 0 | every field | 66 |
+| `resolve_read_only` | 1 | 1 | 0 | every field | 122 |
+| `resolve_then_load` | 1 | 1 | 0 | every field | 128 |
+| `resource_facts` | 4 | 4 | 1 | every field | 21 |
+| `rgb10a2_srgb` | 8 | 8 | 0 | every field | 76 |
+| `rotated_planes` | 20 | 20 | 0 | every field | 119 |
+| `rotated_targets` | 14 | 14 | 0 | every field | 122 |
+| `sample_fills` | 17 | 0 | 0 | every field | 0 |
+| `sample_position_reads` | 3 | 3 | 0 | every field | 117 |
+| `sample_positions` | 22 | 16 | 0 | every field | 120 |
+| `sampler_bind_clamps` | 2 | 2 | 0 | every field | 154 |
+| `sampler_crossings` | 8 | 8 | 0 | every field | 57 |
+| `sampler_filtering` | 15 | 15 | 0 | 1 tolerance(s): `AcceptedDifference` | 57 |
+| `scheduled_handlers` | 2 | 2 | 0 | every field | 25 |
+| `shader_stencil` | 3 | 3 | 0 | 1 tolerance(s): `AcceptedDifference` | 137 |
+| `shared_creator_formats` | 2 | 2 | 0 | every field | 23 |
+| `shared_events` | 2 | 2 | 1 | every field | 13 |
+| `shared_exponent_draws` | 5 | 5 | 0 | every field | 120 |
+| `shared_exponent_storage` | 5 | 5 | 0 | every field | 40 |
+| `signed_remainders` | 1 | 1 | 0 | every field | 25 |
+| `simdgroup_lockstep` | 2 | 2 | 0 | every field | 25 |
+| `slot_argument_samplers` | 1 | 1 | 0 | every field | 58 |
+| `snorm_tile_store` | 7 | 7 | 0 | 1 tolerance(s): `Degradation` | 119 |
+| `sparse_heaps` | 6 | 6 | 6 | nothing | 15 |
+| `sparse_mappings` | 14 | 14 | 14 | nothing | 31 |
+| `sparse_read_through` | 1 | 1 | 0 | every field | 39 |
+| `sparse_status` | 1 | 1 | 0 | every field | 39 |
+| `sparse_tiles` | 4 | 4 | 4 | nothing | 1 |
+| `srgb_fetch` | 2 | 2 | 0 | every field | 135 |
+| `srgb_storage_fragment_writes` | 1 | 1 | 0 | every field | 124 |
+| `srgb_storage_writes` | 1 | 1 | 0 | every field | 39 |
+| `stage_in_regions` | 1 | 1 | 0 | every field | 49 |
+| `stage_in_unread` | 1 | 1 | 0 | every field | 48 |
+| `stencil_beside_depth_samples` | 1 | 1 | 0 | every field | 54 |
+| `stencil_resolve_pairs` | 2 | 2 | 0 | every field | 137 |
+| `stencil_resolved_sample` | 1 | 1 | 0 | every field | 137 |
+| `storage_alias_writes` | 1 | 1 | 0 | every field | 132 |
+| `surface_fills` | 1 | 0 | 0 | every field | 0 |
+| `surface_textures` | 10 | 10 | 0 | every field | 29 |
+| `swizzled_storage` | 6 | 6 | 0 | every field | 41 |
+| `tessellation_crossings` | 6 | 6 | 0 | every field | 107 |
+| `tessellation_rendered` | 1 | 1 | 0 | every field | 123 |
+| `tessellation_sweeps` | 7 | 7 | 0 | every field | 109 |
+| `texel_swizzles` | 6 | 6 | 0 | every field | 39 |
+| `texel_views` | 2 | 2 | 0 | every field | 39 |
+| `texture_accesses` | 1 | 1 | 0 | every field | 20 |
+| `texture_buffer_fills` | 3 | 0 | 0 | every field | 0 |
+| `texture_buffer_tails` | 1 | 1 | 0 | every field | 51 |
+| `texture_descriptor_pairs` | 5 | 5 | 0 | 1 tolerance(s): `AcceptedDifference` | 27 |
+| `texture_fills` | 54 | 2 | 2 | nothing | 43 |
+| `texture_view_casts` | 5 | 5 | 0 | every field | 79 |
+| `texture_views` | 4 | 4 | 0 | every field | 35 |
+| `textures` | 77 | 77 | 7 | every field | 10 |
+| `threadgroup_start` | 1 | 1 | 0 | every field | 24 |
+| `tile_pipeline_descriptors` | 3 | 3 | 0 | every field | 31 |
+| `tile_pipeline_reflection` | 1 | 1 | 0 | every field | 77 |
+| `tile_threadgroups` | 8 | 8 | 0 | every field | 49 |
+| `tiled_textures` | 21 | 0 | 0 | every field | 0 |
+| `topology_classes` | 2 | 2 | 0 | every field | 118 |
+| `two_plane_copies` | 3 | 1 | 0 | every field | 43 |
+| `two_plane_heap_blits` | 1 | 1 | 0 | every field | 41 |
+| `two_plane_samples` | 16 | 16 | 0 | every field | 48 |
+| `two_plane_usages` | 8 | 8 | 0 | 1 tolerance(s): `metal_validation` | 123 |
+| `unmatched_varyings` | 1 | 1 | 0 | every field | 119 |
+| `usage_flags` | 5 | 5 | 0 | every field | 153 |
+| `ushort_grid` | 1 | 1 | 0 | every field | 25 |
+| `vector_word_phases` | 5 | 5 | 0 | every field | 23 |
+| `vertex_attachment_reads` | 10 | 10 | 0 | 1 tolerance(s): `AcceptedDifference` | 126 |
+| `vertex_attribute_strides` | 2 | 2 | 0 | every field | 108 |
+| `vertex_constant_step` | 1 | 1 | 0 | every field | 107 |
+| `vertex_fetch_reach` | 1 | 1 | 0 | every field | 107 |
+| `vertex_formats` | 4 | 4 | 0 | every field | 106 |
+| `vertex_offset_misaligned` | 1 | 1 | 0 | every field | 106 |
+| `vertex_step_rate` | 1 | 1 | 0 | every field | 106 |
+| `vertex_stride_binds` | 15 | 15 | 0 | every field | 113 |
+| `viewport_cuts` | 2 | 2 | 0 | every field | 123 |
+| `viewport_maps` | 2 | 2 | 0 | every field | 69 |
+| `visibility` | 16 | 16 | 0 | 1 tolerance(s): `AcceptedDifference` | 133 |
+| `visibility_fetches` | 1 | 1 | 0 | 1 tolerance(s): `AcceptedDifference` | 118 |
+| `visible_tables` | 24 | 24 | 0 | every field | 83 |
+| `wide_int_attributes` | 2 | 2 | 0 | every field | 106 |
+| `wide_points` | 1 | 1 | 0 | every field | 121 |
+| `write_after_read` | 6 | 6 | 0 | every field | 123 |
+| `xr10_surface_planes` | 2 | 2 | 0 | every field | 50 |
+| `ycbcr_converted_targets` | 33 | 33 | 0 | 1 tolerance(s): `AcceptedDifference` | 127 |
+| `ycbcr_gathers` | 4 | 4 | 0 | every field | 50 |
+| `ycbcr_minify` | 2 | 2 | 0 | every field | 50 |
+| `ycbcr_plane_samples` | 86 | 86 | 0 | every field | 56 |
+| `ycbcr_plane_targets` | 13 | 13 | 0 | every field | 122 |
+| `ycbcr_ten_bit_codes` | 2 | 2 | 0 | every field | 50 |
+| `ycbcr_textures` | 2 | 2 | 1 | 1 tolerance(s): `AcceptedDifference` | 39 |
 
 ## Every implemented item
 
@@ -2024,8 +2039,11 @@ A facts call answers many getters at once, and a side answers or refuses each of
 | `ComputeStateFacts` | 6 | 3 | `label`: `label`, 9 (9), 9; `device_is_the_cases`: `device`, 9 (9), 9; `imageblock_memory_length`: `imageblock_memory_length`, 0 (0), 0 |
 | `RenderStateFacts` | 8 | 5 | `label`: `label`, 9 (9), 9; `device_is_the_cases`: `device`, 9 (9), 9; `max_total_threads_per_threadgroup`: `max_total_threads_per_threadgroup`, 6 (6), 6; `threadgroup_size_matches_tile_size`: `threadgroup_size_matches_tile_size`, 6 (6), 6; `required_threads_per_tile_threadgroup`: `required_threads_per_tile_threadgroup`, 6 (6), 6 |
 | `MeshStateLimits` | 8 | 1 | `max_total_threads_per_threadgroup`: `max_total_threads_per_threadgroup`, 0 (0), 0 |
+| `OptionOutcome` | 2 | 1 | `reflected`: `reflected`, 0 (0), 0 |
 | `RenderDescriptorFacts` | 30 | 2 | `label`: `label`, 3 (3), 3; `binary_archives`: `binary_archives`, 3 (3), 3 |
 | `EventRise` | 7 | 1 | `label`: `label`, 1 (1), 1 |
+| `HandleFacts` | 2 | 2 | `name`: `name`, 0 (0), 0; `device_is_the_cases`: `device_is_the_cases`, 0 (0), 0 |
+| `TableFacts` | 3 | 1 | `device_is_the_cases`: `device_is_the_cases`, 0 (0), 0 |
 
 ## The ledger
 
