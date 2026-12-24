@@ -620,7 +620,9 @@ mod on_device {
     /// A write of the whole of a 3840 x 2160 `RGBA8Unorm` texture, eight bands, twice a region's
     /// bytes, on a device whose every make of a staging region past the first fails out of memory
     /// (`Stands::fail_own`): it waits for the first region's spans, makes no other, and its texels
-    /// read back as written, by a read that meets the same.
+    /// read back as written, by a read that meets the same. The submit thread is paused until the
+    /// write asked for a further region: a write whose first bands complete before its next one is
+    /// staged finds room and asks for none.
     #[test]
     fn every_device_copies_through_one_region_where_no_other_can_be_made() {
         each_device(|name, _, device| {
@@ -639,7 +641,19 @@ mod on_device {
             let made = counters.metrics().staging_region_allocations.count;
             let fails = &device.core().stands.fail_own[OwnKind::Staging.place()];
             fails.store(u32::MAX, Relaxed);
-            let written = large.replace_region(whole, 0, 0, HostBytes::from(&bytes[..]), row, 0);
+            let core = device.core();
+            core.work.pause();
+            let written = thread::scope(|scope| {
+                let resume = Resume(&core.work);
+                let call = scope.spawn(|| {
+                    large.replace_region(whole, 0, 0, HostBytes::from(&bytes[..]), row, 0)
+                });
+                within("a further region asked, the submit thread paused", || {
+                    fails.load(Relaxed) < u32::MAX || call.is_finished()
+                });
+                drop(resume);
+                call.join().expect("the call")
+            });
             let mut read = vec![0_u8; bytes.len()];
             let answered = large.get_bytes(&mut read, row, 0, whole, 0, 0);
             let refused = u32::MAX - fails.swap(0, Relaxed);
