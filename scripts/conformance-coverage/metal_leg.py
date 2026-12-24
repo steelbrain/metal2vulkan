@@ -620,6 +620,8 @@ class Typing:
         #: Each function of the leg whose declared return is a **tuple**, to that tuple's parts,
         #: which is what types one slot of `let (command_buffer, encoder) = self.pass(..)?`.
         self.returns = returns or {}
+        #: The structs the leg declares, whose fields a pattern may bind by name.
+        self.structs: set[str] = set()
         #: Each name's bindings, as `(offset, declared type, initializer)`, in source order.
         self.bindings: dict[str, list[tuple[int, str, str]]] = {}
         #: Parameters, which hold for the whole body.
@@ -757,6 +759,10 @@ class Typing:
         else:
             ty = self.name(head)
             steps = steps[1:]
+            if not ty and steps and head in self.bindings:
+                # A field of a value of one of the leg's own structs.
+                ty = self.fields.get(steps[0].split("[")[0], "")
+                steps = steps[1:]
         for step in steps:
             if not ty:
                 return ""
@@ -781,8 +787,9 @@ class Typing:
         annotation is a tuple, the expression's slot where the expression is one, and otherwise the
         slot of the tuple the called function declares it answers. `Some(p)` and `Ok(p)` are
         transparent, as [`THROUGH`] makes the same adapters transparent in an expression. A
-        variant's payload takes the type the enum declares for it. A slot this cannot name binds
-        nothing, rather than binding a name to the whole of what the pattern destructured.
+        variant's payload takes the type the enum declares for it, and a struct's field the type
+        the struct does. A slot this cannot name binds nothing, rather than binding a name to the
+        whole of what the pattern destructured.
         """
         pattern = pattern.strip()
         while True:
@@ -808,6 +815,14 @@ class Typing:
                     decls[i] if len(decls) == len(parts) else "",
                     exprs[i] if len(exprs) == len(parts) else "",
                 )
+            return
+        held = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]*)\s*(?:<[^{]*>)?\s*\{(.*)\}", pattern, re.S)
+        if held and held.group(1) in self.structs:
+            for part in _split(held.group(2)):
+                name, _, inner = part.partition(":")
+                name = re.sub(r"^\s*(?:ref\s+|mut\s+)*", "", name).strip()
+                if name in self.fields:
+                    self.bind_pattern(at, inner or name, self.fields[name], "")
             return
         held = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_:]*)\s*\((.*)\)", pattern, re.S)
         if not held:
@@ -1192,11 +1207,23 @@ OF_ELEMENT = frozenset(
 ) - {"map_err", "or_else", "ok_or_else", "unwrap_or_else", "map_or_else"}
 
 
+def aliases_expanded(text: str) -> str:
+    """`text` with each type alias it declares written out where the alias is used.
+
+    A signature that answers `OpenPass` names a command buffer and an encoder no less than one that
+    spells the two.
+    """
+    for match in list(re.finditer(r"\btype\s+(\w+)(?:<[^=]*>)?\s*=\s*([^;]+);", text)):
+        text = re.sub(rf"(?<!type )\b{match.group(1)}\b", lambda _, to=match.group(2): to, text)
+    return text
+
+
 def read_leg(api: Api, src: Path, files: list[str], enums: set[str]) -> Leg:
     """Every Metal call the leg's `files` make, typed."""
     leg = Leg()
     blank = {
-        name: without_test_modules(blanked((src / name).read_text())) for name in files
+        name: aliases_expanded(without_test_modules(blanked((src / name).read_text())))
+        for name in files
     }
     fields: dict[str, str] = {}
     answers: dict[str, str] = {}
@@ -1206,8 +1233,10 @@ def read_leg(api: Api, src: Path, files: list[str], enums: set[str]) -> Leg:
     #: Every function the leg declares, by name: what a bare path handed to a combinator has to be
     #: one of before it is read as an edge ([`HIGHER_ORDER`]).
     declared: set[str] = set()
+    structs: set[str] = set()
     for name, text in blank.items():
         for struct in re.findall(r"\bstruct\s+([A-Za-z_][A-Za-z0-9_]*)", text):
+            structs.add(struct)
             fields.update(struct_fields(text, struct))
         variants.update(variant_fields(text))
         for fn in functions(text, name):
@@ -1230,6 +1259,7 @@ def read_leg(api: Api, src: Path, files: list[str], enums: set[str]) -> Leg:
             gates = arms_of(text, fn.start, fn.end, enums)
             typing = Typing(api, fields, answers, variants, returns)
             typing.closures = closures
+            typing.structs = structs
             typing.floor = fn.start
             typing.param_types(fn.signature)
             # Every binding of the body, so a use of a name is typed by the one nearest before it.

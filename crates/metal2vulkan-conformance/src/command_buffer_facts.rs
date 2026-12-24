@@ -105,18 +105,16 @@ pub const TIMERS: [&str; 4] = [
 impl CommandBufferFacts {
     /// The facts a command buffer's answers come to.
     ///
-    /// `kernel_before` and `kernel_after` are `kernelStartTime` and `kernelEndTime` before the
-    /// commit and after the completion; `gpu_before` and `gpu_after` the same pair of
-    /// `GPUStartTime` and `GPUEndTime`, or the side's refusal of them.
+    /// `kernel` holds `kernelStartTime` and `kernelEndTime` before the commit, then after the
+    /// completion; `gpu` the same of `GPUStartTime` and `GPUEndTime`, or the side's refusal of
+    /// them.
     ///
     /// Both sides build their answer through this one function, so neither can read the order of
     /// the four differently from the other.
-    #[allow(clippy::too_many_arguments)]
     pub fn new(
         device_is_the_queues: bool,
         queue_label_is_its_own: [bool; 2],
-        kernel_before: [f64; 2],
-        kernel_after: [f64; 2],
+        (kernel_before, kernel_after): ([f64; 2], [f64; 2]),
         gpu: Result<([f64; 2], [f64; 2]), Failure>,
         resource_state_encoder_opened: bool,
         status: Value,
@@ -258,8 +256,7 @@ mod tests {
         CommandBufferFacts::new(
             true,
             [true, true],
-            [0.0, 0.0],
-            kernel_after,
+            ([0.0, 0.0], kernel_after),
             gpu,
             true,
             Value::unit_variant("Completed"),
@@ -312,8 +309,7 @@ mod tests {
         let early = CommandBufferFacts::new(
             true,
             [true, true],
-            [0.0, 7.0],
-            [100.0, 100.5],
+            ([0.0, 7.0], [100.0, 100.5]),
             Ok(([3.0, 0.0], [0.0, 101.0])),
             true,
             Value::unit_variant("Completed"),

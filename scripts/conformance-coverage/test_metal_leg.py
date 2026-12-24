@@ -758,6 +758,36 @@ class ClosureParameters(unittest.TestCase):
             [("MTLThing", "setLabel:")],
         )
 
+    def test_an_alias_names_what_it_stands_for(self):
+        """`type Pass = (..)`, answered by a function whose signature says `Pass` alone."""
+        self.assertEqual(
+            self.items(
+                """
+                type Pass = (Retained<ProtocolObject<dyn MTLThing>>, u32);
+                fn pass() -> Answer<Pass> { todo!() }
+                fn send() {
+                    let (thing, _) = pass()?;
+                    thing.setLabel(1);
+                }
+                """
+            ),
+            [("MTLThing", "setLabel:")],
+        )
+
+    def test_a_struct_s_field_keeps_its_type_by_pattern_and_by_path(self):
+        """`let Run { thing, .. } = run`, and `run.thing` of a value the body bound."""
+        source = """
+            struct Run { thing: Retained<ProtocolObject<dyn MTLThing>>, at: u32 }
+            fn send(run: &Run) {
+                %s
+            }
+            """
+        for body in (
+            "let Run { thing, .. } = run; thing.setLabel(1);",
+            "let made = Run::new(); made.thing.setLabel(1);",
+        ):
+            self.assertEqual(self.items(source % body), [("MTLThing", "setLabel:")], body)
+
 
 if __name__ == "__main__":
     unittest.main()

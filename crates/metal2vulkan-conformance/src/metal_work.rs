@@ -911,8 +911,7 @@ impl Run<'_> {
                     slot,
                     *texture,
                     kernel,
-                    [*width, *height],
-                    *samples,
+                    [*width, *height, *samples],
                     *texel_bytes,
                     *words,
                 )
@@ -1240,14 +1239,12 @@ impl Run<'_> {
     /// words, the same grid of one thread a sample and one thread a threadgroup. A difference in
     /// any of those would make the two sides' kernels read different things, which is the shape of
     /// harness error that looks exactly like a product bug.
-    #[allow(clippy::too_many_arguments)]
     fn read_samples(
         &mut self,
         slot: usize,
         texture: usize,
         kernel: &str,
-        [width, height]: [u32; 2],
-        samples: u32,
+        [width, height, samples]: [u32; 3],
         texel_bytes: usize,
         words: usize,
     ) -> Answer<()> {

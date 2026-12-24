@@ -1567,8 +1567,7 @@ impl Side for RtSide<'_> {
         let facts = CommandBufferFacts::new(
             false,
             [false; 2],
-            kernel_before,
-            kernel_after,
+            (kernel_before, kernel_after),
             Ok((gpu_before, gpu_after)),
             false,
             status,
@@ -1944,14 +1943,15 @@ impl Side for RtSide<'_> {
         Ok(self.keep_texture(texture))
     }
 
-    /// A texture over the buffer itself, the buffer's `newTextureWithDescriptor:offset:bytesPerRow:`
-    /// of one 2D level at its first plane's offset and pitch, readable and writable by shaders, as
-    /// the old side makes it. A texture over a surface's plane the buffer stands for is one of
-    /// Metal's two-plane YCbCr formats, which converts the codes of both planes as it reads: the
-    /// runtime's `Buffer::new_ycbcr_texture` over both planes, by the range and matrix the case
-    /// states beside the surface, and unavailable where it states none; another format over a
-    /// surface's plane is [`Side::surface_texture`]'s. A texture over a surface takes `usage`:
-    /// shader read for [`Side::plane_texture`], the [`Side::plane_target`] usage's, or
+    /// A texture over the buffer itself, the buffer's
+    /// `newTextureWithDescriptor:offset:bytesPerRow:` of one 2D level at its first plane's offset
+    /// and pitch, readable and writable by shaders, as the old side makes it. A texture over a
+    /// surface's plane the buffer stands for is one of Metal's two-plane YCbCr formats, which
+    /// converts the codes of both planes as it reads: the runtime's `Buffer::new_ycbcr_texture`
+    /// over both planes, by the range and matrix the case states beside the surface, and
+    /// unavailable where it states none; another format over a surface's plane is
+    /// [`Side::surface_texture`]'s. A texture over a surface takes `usage`: shader read for
+    /// [`Side::plane_texture`], the [`Side::plane_target`] usage's, or
     /// [`Side::plane_texture_of_usage`]'s own.
     fn texture_over_planes(
         &mut self,

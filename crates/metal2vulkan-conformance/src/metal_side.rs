@@ -553,10 +553,6 @@ fn our_texture_type(raw: usize) -> Answer<metal2vulkan::metal::TextureType> {
         .map_err(|_| Failure::named("UnknownTextureType", format!("MTLTextureType({raw})")))
 }
 
-/// One binding of Metal's reflection, in the vocabulary both sides answer in.
-///
-/// Which subprotocol to read is decided by the binding's own `type`, which is how Metal states it:
-/// `MTLBindingTypeBuffer` is the fact that the binding conforms to `MTLBufferBinding`.
 /// The `name` of each function of one of an `MTLRenderPipelineFunctionsDescriptor`'s three
 /// properties, in order; a nil property has none, which is the fold
 /// [`crate::pipeline_functions`] states.
@@ -569,6 +565,10 @@ fn function_names(list: Option<&NSArray<ProtocolObject<dyn MTLFunction>>>) -> Ve
         .collect()
 }
 
+/// One binding of Metal's reflection, in the vocabulary both sides answer in.
+///
+/// Which subprotocol to read is decided by the binding's own `type`, which is how Metal states it:
+/// `MTLBindingTypeBuffer` is the fact that the binding conforms to `MTLBufferBinding`.
 fn metal_binding(binding: &ProtocolObject<dyn MTLBinding>) -> Answer<BindingFacts> {
     let kind = binding.r#type();
     let mut facts = BindingFacts {
@@ -863,22 +863,27 @@ impl MetalSide {
     /// Encode step `at` of `program`, answering whether it closed its command buffer.
     ///
     /// Each arm is one Metal call, with the program's indices resolved through the handles it
-    /// made. The open encoder is passed in rather than held on the side, because a program's
+    /// made. The program's `state` is passed in rather than held on the side, because a program's
     /// encoders live exactly as long as its own run.
-    #[allow(clippy::too_many_arguments)]
     fn sparse_step(
         &mut self,
-        program: &SparseMappingProgram,
+        made: &MappingObjects<'_>,
         at: usize,
-        textures: &[Handle],
-        buffers: &[Handle],
-        fences: &[Retained<ProtocolObject<dyn MTLFence>>],
-        scratch: &[Handle],
-        scratch_at: &mut usize,
-        pending: &mut Vec<(usize, usize)>,
-        command_buffer: &mut Option<Retained<ProtocolObject<dyn MTLCommandBuffer>>>,
-        open: &mut OpenEncoder,
+        state: &mut MappingState,
     ) -> Answer<Commits> {
+        let MappingObjects {
+            program,
+            textures,
+            buffers,
+            fences,
+            scratch,
+        } = made;
+        let MappingState {
+            command_buffer,
+            open,
+            scratch_at,
+            pending,
+        } = state;
         let texture_at = |at: usize| -> Answer<Handle> {
             textures
                 .get(at)
@@ -1341,6 +1346,26 @@ const QUEUE_LABELS: [&str; 2] = ["conformance-queue-a", "conformance-queue-b"];
 /// wrote is a value the side put there rather than whatever the allocator left.
 const READ_GUARD: u8 = 0x7e;
 
+/// A sparse mapping program with the objects its steps name by index, and a buffer for each fill
+/// and each read, in the order of the steps.
+struct MappingObjects<'a> {
+    program: &'a SparseMappingProgram,
+    textures: Vec<Handle>,
+    buffers: Vec<Handle>,
+    fences: Vec<Retained<ProtocolObject<dyn MTLFence>>>,
+    scratch: Vec<Handle>,
+}
+
+/// Where a sparse mapping program is: the command buffer and encoder its next command goes into,
+/// the buffer its next fill or read takes, and the reads (that buffer's place and the bytes) its
+/// next commit owes.
+struct MappingState {
+    command_buffer: Option<Retained<ProtocolObject<dyn MTLCommandBuffer>>>,
+    open: OpenEncoder,
+    scratch_at: usize,
+    pending: Vec<(usize, usize)>,
+}
+
 /// Which encoder of a sparse mapping program's command buffer is open.
 ///
 /// Metal takes one encoder at a time of a command buffer, so a program whose next command needs
@@ -1450,13 +1475,13 @@ const STRIDE_DYNAMIC: usize = usize::MAX;
 fn state_descriptor(descriptor: &Retained<MTLRenderPipelineDescriptor>) {
     descriptor.setLabel(Some(&NSString::from_str(AWAY.label)));
     // `sampleCount` is the **deprecated** spelling of the raster sample count, and this is the
-    // only one this side sends: the case reads both getters back, which is what says the two are
-    // one field of the runtime's. The deprecation is Apple's and the coverage map still lists the
-    // property as implemented, so there is no non-deprecated way to send the selector a case must
-    // send; the attribute is on the two call sites alone, with no `deprecated` anywhere else in
-    // this file inside it.
-    #[allow(deprecated)]
-    descriptor.setSampleCount(AWAY.sample_count as usize);
+    // only one this side sets: the case reads both getters back, which is what says the two are
+    // one field of the runtime's. `objc2-metal` marks its method deprecated, as Apple's header
+    // does, so the selector is sent by name.
+    // SAFETY: the property's setter, which every descriptor of this class answers.
+    unsafe {
+        let _: () = objc2::msg_send![&**descriptor, setSampleCount: AWAY.sample_count as usize];
+    }
     descriptor.setAlphaToCoverageEnabled(AWAY.alpha_to_coverage);
     descriptor.setAlphaToOneEnabled(AWAY.alpha_to_one);
     descriptor.setRasterizationEnabled(AWAY.rasterization_enabled);
@@ -1548,6 +1573,9 @@ fn read_descriptor(
     descriptor: &Retained<MTLRenderPipelineDescriptor>,
     supplied: bool,
 ) -> RenderDescriptorFacts {
+    // Apple's deprecated spelling, sent by name as `state_descriptor` sets it.
+    // SAFETY: the property's getter, which answers an `NSUInteger`.
+    let sample_count: usize = unsafe { objc2::msg_send![&**descriptor, sampleCount] };
     let colors: Retained<MTLRenderPipelineColorAttachmentDescriptorArray> =
         descriptor.colorAttachments();
     let mut attachments = Vec::new();
@@ -1571,9 +1599,7 @@ fn read_descriptor(
             || VertexDescriptorFacts::empty(READ_VERTEX_SLOTS),
             read_vertex_descriptor,
         ),
-        // `sampleCount` is Apple's deprecated spelling; see `state_descriptor`.
-        #[allow(deprecated)]
-        sample_count: descriptor.sampleCount() as u64,
+        sample_count: sample_count as u64,
         raster_sample_count: descriptor.rasterSampleCount() as u64,
         alpha_to_coverage_enabled: descriptor.isAlphaToCoverageEnabled(),
         alpha_to_one_enabled: descriptor.isAlphaToOneEnabled(),
@@ -1756,11 +1782,11 @@ fn read_compute_supplied(
         descriptor.preloadedLibraries();
     // `insertLibraries` is Apple's **deprecated** spelling of the same property, and this reads it
     // beside `preloadedLibraries` so that the two answering alike is a recorded fact rather than an
-    // assumption. The deprecation is Apple's and the coverage map still lists the property as
-    // implemented, so there is no undeprecated way to send the selector a case must send.
-    #[allow(deprecated)]
+    // assumption. `objc2-metal` marks its method deprecated too, so the selector is sent by name.
+    // SAFETY: the property's getter, which every descriptor of this class answers with an array of
+    // dynamic libraries or nil.
     let inserted: Option<Retained<NSArray<ProtocolObject<dyn MTLDynamicLibrary>>>> =
-        descriptor.insertLibraries();
+        unsafe { objc2::msg_send![&**descriptor, insertLibraries] };
     let linked: Option<Retained<MTLLinkedFunctions>> = descriptor.linkedFunctions();
     ComputeSuppliedLists {
         preloaded_libraries: preloaded.len() as u64,
@@ -8016,27 +8042,24 @@ impl Side for MetalSide {
         let mut refused: Vec<Option<Failure>> = Vec::with_capacity(program.steps.len());
         let mut statuses = Vec::new();
         let mut reads = Vec::new();
-        let mut pending: Vec<(usize, usize)> = Vec::new();
-        let mut scratch_at = 0usize;
-        let mut command_buffer: Option<Retained<ProtocolObject<dyn MTLCommandBuffer>>> = None;
-        let mut open = OpenEncoder::None;
+        let made = MappingObjects {
+            program,
+            textures,
+            buffers,
+            fences,
+            scratch,
+        };
+        let mut state = MappingState {
+            command_buffer: None,
+            open: OpenEncoder::None,
+            scratch_at: 0,
+            pending: Vec::new(),
+        };
         for at in 0..program.steps.len() {
-            let answered = self.sparse_step(
-                program,
-                at,
-                &textures,
-                &buffers,
-                &fences,
-                &scratch,
-                &mut scratch_at,
-                &mut pending,
-                &mut command_buffer,
-                &mut open,
-            );
-            refused.push(match answered {
+            refused.push(match self.sparse_step(&made, at, &mut state) {
                 Ok(Commits::No) => None,
                 Ok(Commits::Yes) => {
-                    let status = match command_buffer.take() {
+                    let status = match state.command_buffer.take() {
                         Some(buffer) => {
                             buffer.commit();
                             buffer.waitUntilCompleted();
@@ -8046,10 +8069,9 @@ impl Side for MetalSide {
                     };
                     statuses.push(status);
                     used_size.push(self.heap_facts(heap_handle)?.used_size);
-                    for &(slot, length) in &pending {
-                        reads.push(self.read_buffer(scratch[slot], 0, length)?);
+                    for (slot, length) in state.pending.drain(..) {
+                        reads.push(self.read_buffer(made.scratch[slot], 0, length)?);
                     }
-                    pending.clear();
                     None
                 }
                 Err(failure) => Some(failure),
@@ -8057,7 +8079,7 @@ impl Side for MetalSide {
         }
         // A program that left an encoder open closes it and does not commit: its steps' answers
         // stand, and the case's own guard holds every program to ending on a commit.
-        open.end();
+        state.open.end();
         Ok(SparseMapped {
             refused,
             used_size,
@@ -8132,8 +8154,7 @@ impl Side for MetalSide {
         Ok(CommandBufferFacts::new(
             device_is_the_queues,
             queue_label_is_its_own,
-            kernel_before,
-            kernel_after,
+            (kernel_before, kernel_after),
             Ok((gpu_before, gpu_after)),
             resource_state_encoder_opened,
             status,
@@ -9301,15 +9322,7 @@ impl MetalSide {
 
     /// One command buffer and one render encoder over `targets`, each attachment cleared to zero
     /// and stored, and over `depth`, cleared to 1 and stored.
-    #[allow(clippy::type_complexity)]
-    fn pass(
-        &self,
-        targets: &[Handle],
-        depth: Option<Handle>,
-    ) -> Answer<(
-        Retained<ProtocolObject<dyn MTLCommandBuffer>>,
-        Retained<ProtocolObject<dyn MTLRenderCommandEncoder>>,
-    )> {
+    fn pass(&self, targets: &[Handle], depth: Option<Handle>) -> Answer<OpenPass> {
         let attachments: Vec<Retained<ProtocolObject<dyn MTLTexture>>> = targets
             .iter()
             .map(|handle| self.held_texture(*handle).map(Retained::from))
@@ -9347,15 +9360,7 @@ impl MetalSide {
 
     /// One command buffer and one render encoder over `targets` in `tile`-sized tiles, each
     /// attachment loaded and stored.
-    #[allow(clippy::type_complexity)]
-    fn loading_pass(
-        &self,
-        targets: &[Handle],
-        tile: [u32; 2],
-    ) -> Answer<(
-        Retained<ProtocolObject<dyn MTLCommandBuffer>>,
-        Retained<ProtocolObject<dyn MTLRenderCommandEncoder>>,
-    )> {
+    fn loading_pass(&self, targets: &[Handle], tile: [u32; 2]) -> Answer<OpenPass> {
         let attachments: Vec<Retained<ProtocolObject<dyn MTLTexture>>> = targets
             .iter()
             .map(|handle| self.held_texture(*handle).map(Retained::from))
@@ -10346,14 +10351,18 @@ impl MetalSide {
                     );
                 }
             }
-            // Metal deprecated the four calls below in favour of the ones that name the stages,
-            // and `docs/METAL-COVERAGE.md` records the runtime implementing each as every stage.
-            // They are items of the SDK a program still calls, so the suite exercises them; the
-            // deprecation is Metal's and there is no other selector that makes this call.
-            #[allow(deprecated)]
+            // Metal deprecated the four calls below that name no stages in favour of the ones that
+            // do, and `docs/METAL-COVERAGE.md` records the runtime implementing each as every
+            // stage. They are items of the SDK a program still calls, so the suite exercises them;
+            // `objc2-metal` marks its methods deprecated too, so each selector is sent by name.
             RenderStep::UseResource { resource, usage } => {
                 let held = self.held_resource(*resource)?;
-                encoder.useResource_usage(held, MTLResourceUsage(usage.as_raw() as usize));
+                let usage = MTLResourceUsage(usage.as_raw() as usize);
+                // SAFETY: a selector of every render command encoder, sent a resource the side
+                // holds.
+                unsafe {
+                    let _: () = objc2::msg_send![encoder, useResource: held, usage: usage];
+                }
             }
             RenderStep::UseResourceInStages {
                 resource,
@@ -10367,20 +10376,17 @@ impl MetalSide {
                     MTLRenderStages(stages.as_raw() as usize),
                 );
             }
-            #[allow(deprecated)]
             RenderStep::UseResources { resources, usage } => {
                 let held = self.resource_range(resources)?;
                 let mut pointers = held_pointers(&held);
                 let count = pointers.len();
                 let at = array_pointer(&mut pointers, "NoResources")?;
+                let usage = MTLResourceUsage(usage.as_raw() as usize);
                 // SAFETY: `at` points to `count` resource pointers, over the resources `held`
                 // borrows from the side's pools for the whole call.
                 unsafe {
-                    encoder.useResources_count_usage(
-                        at,
-                        count,
-                        MTLResourceUsage(usage.as_raw() as usize),
-                    );
+                    let _: () =
+                        objc2::msg_send![encoder, useResources: at, count: count, usage: usage];
                 }
             }
             RenderStep::UseResourcesInStages {
@@ -10402,13 +10408,17 @@ impl MetalSide {
                     );
                 }
             }
-            #[allow(deprecated)]
-            RenderStep::UseHeap(heap) => encoder.useHeap(self.held_heap(*heap)?),
+            RenderStep::UseHeap(heap) => {
+                let held = self.held_heap(*heap)?;
+                // SAFETY: a selector of every render command encoder, sent a heap the side holds.
+                unsafe {
+                    let _: () = objc2::msg_send![encoder, useHeap: held];
+                }
+            }
             RenderStep::UseHeapInStages { heap, stages } => encoder.useHeap_stages(
                 self.held_heap(*heap)?,
                 MTLRenderStages(stages.as_raw() as usize),
             ),
-            #[allow(deprecated)]
             RenderStep::UseHeaps(heaps) => {
                 let held = self.heap_range(heaps)?;
                 let mut pointers = held_pointers(&held);
@@ -10416,7 +10426,9 @@ impl MetalSide {
                 let at = array_pointer(&mut pointers, "NoHeaps")?;
                 // SAFETY: `at` points to `count` heap pointers, over the heaps `held` borrows from
                 // the side's pool for the whole call.
-                unsafe { encoder.useHeaps_count(at, count) };
+                unsafe {
+                    let _: () = objc2::msg_send![encoder, useHeaps: at, count: count];
+                }
             }
             RenderStep::UseHeapsInStages { heaps, stages } => {
                 let held = self.heap_range(heaps)?;
@@ -11637,6 +11649,15 @@ impl MetalSide {
             height: extent[1] as usize,
             depth: 1,
         };
+        let copy = PlaneCopy {
+            at,
+            origin,
+            size,
+            buffer: &buffer,
+            offset,
+            row_pitch,
+            bytes,
+        };
         // Metal binds **two** selectors here and a plane at the default takes the one every
         // recording was taken through, not the optioned one with `MTLBlitOptionNone`. Apple's
         // header says the two are the same call, and the suite does not take that on trust: the
@@ -11670,39 +11691,18 @@ impl MetalSide {
             Plane::Depth => Self::read_texture_plane(
                 &encoder,
                 &texture,
-                &buffer,
-                at,
-                origin,
-                size,
-                offset,
-                row_pitch,
-                bytes,
+                &copy,
                 MTLBlitOption::DepthFromDepthStencil,
             ),
             Plane::Stencil => Self::read_texture_plane(
                 &encoder,
                 &texture,
-                &buffer,
-                at,
-                origin,
-                size,
-                offset,
-                row_pitch,
-                bytes,
+                &copy,
                 MTLBlitOption::StencilFromDepthStencil,
             ),
-            Plane::RowLinearPvrtc => Self::read_texture_plane(
-                &encoder,
-                &texture,
-                &buffer,
-                at,
-                origin,
-                size,
-                offset,
-                row_pitch,
-                bytes,
-                MTLBlitOption::RowLinearPVRTC,
-            ),
+            Plane::RowLinearPvrtc => {
+                Self::read_texture_plane(&encoder, &texture, &copy, MTLBlitOption::RowLinearPVRTC)
+            }
         }
         encoder.endEncoding();
         Ok(())
@@ -11714,17 +11714,10 @@ impl MetalSide {
     /// one plane: the coverage generator gates a call by the variants of the arms around it, and
     /// a call under `A | B | C`, or under a closure defined outside the `match`, would claim the
     /// optioned selector for every module that reads a texture at all.
-    #[allow(clippy::too_many_arguments)]
     fn read_texture_plane(
         encoder: &ProtocolObject<dyn MTLBlitCommandEncoder>,
         texture: &ProtocolObject<dyn MTLTexture>,
-        buffer: &ProtocolObject<dyn MTLBuffer>,
-        at: crate::render::ReadAt,
-        origin: MTLOrigin,
-        size: MTLSize,
-        offset: u64,
-        row_pitch: u32,
-        bytes: u64,
+        copy: &PlaneCopy<'_>,
         option: MTLBlitOption,
     ) {
         // SAFETY: as [`MetalSide::encode_read_texture`] states: the buffer holds `bytes` from
@@ -11734,19 +11727,36 @@ impl MetalSide {
             encoder
                 .copyFromTexture_sourceSlice_sourceLevel_sourceOrigin_sourceSize_toBuffer_destinationOffset_destinationBytesPerRow_destinationBytesPerImage_options(
                     texture,
-                    at.slice as usize,
-                    at.level as usize,
-                    origin,
-                    size,
-                    buffer,
-                    offset as usize,
-                    row_pitch as usize,
-                    bytes as usize,
+                    copy.at.slice as usize,
+                    copy.at.level as usize,
+                    copy.origin,
+                    copy.size,
+                    copy.buffer,
+                    copy.offset as usize,
+                    copy.row_pitch as usize,
+                    copy.bytes as usize,
                     option,
                 );
         }
     }
 }
+
+/// One texture-to-buffer copy: the place of the texture it reads, and the buffer's rows it fills.
+struct PlaneCopy<'a> {
+    at: crate::render::ReadAt,
+    origin: MTLOrigin,
+    size: MTLSize,
+    buffer: &'a ProtocolObject<dyn MTLBuffer>,
+    offset: u64,
+    row_pitch: u32,
+    bytes: u64,
+}
+
+/// A command buffer and the render encoder open on it.
+type OpenPass = (
+    Retained<ProtocolObject<dyn MTLCommandBuffer>>,
+    Retained<ProtocolObject<dyn MTLRenderCommandEncoder>>,
+);
 
 /// A command-buffer handler block the probes keep alive: the owning half of
 /// [`MTLCommandBufferHandler`], which is the raw pointer Metal's setters take.
@@ -12346,6 +12356,16 @@ struct Held {
     dynamics: Vec<Option<Retained<ProtocolObject<dyn MTLDynamicLibrary>>>>,
 }
 
+/// What the steps of an archive program read: the device and its registry ID, the scratch
+/// directory, and the program with its libraries built.
+struct ProgramRun<'a> {
+    device: &'a Retained<ProtocolObject<dyn MTLDevice>>,
+    scratch: &'a Scratch,
+    program: &'a Program<'a>,
+    built: Vec<BuiltLibrary>,
+    registry: u64,
+}
+
 /// Run an archive program on Metal ([`Side::archives`]).
 ///
 /// A free function rather than a method, because every step needs only the device and the scratch
@@ -12360,7 +12380,13 @@ fn metal_program(
     for (at, entry) in program.libraries.iter().enumerate() {
         built.push(metal_build_library(device, scratch, at, &entry.source)?);
     }
-    let registry = device.registryID();
+    let run = ProgramRun {
+        device,
+        scratch,
+        program,
+        built,
+        registry: device.registryID(),
+    };
     let mut held = Held {
         archives: Vec::new(),
         from_data: Vec::new(),
@@ -12371,16 +12397,7 @@ fn metal_program(
     let mut serial = 0usize;
     let mut out = Vec::with_capacity(program.steps.len());
     for (_, step) in program.steps {
-        out.push(metal_step(
-            device,
-            scratch,
-            program,
-            &built,
-            registry,
-            &mut held,
-            &mut serial,
-            step,
-        )?);
+        out.push(metal_step(&run, &mut held, &mut serial, step)?);
     }
     Ok(out)
 }
@@ -12536,17 +12553,19 @@ fn metal_function(
 }
 
 /// One step of a program on Metal.
-#[allow(clippy::too_many_arguments)]
 fn metal_step(
-    device: &Retained<ProtocolObject<dyn MTLDevice>>,
-    scratch: &Scratch,
-    program: &Program<'_>,
-    built: &[BuiltLibrary],
-    registry: u64,
+    run: &ProgramRun<'_>,
     held: &mut Held,
     serial: &mut usize,
     step: &Step,
 ) -> Answer<Observation> {
+    let &ProgramRun {
+        device,
+        scratch,
+        program,
+        ref built,
+        registry,
+    } = run;
     let listed = |held: &Held,
                   indices: &[usize]|
      -> Option<Retained<NSArray<ProtocolObject<dyn MTLBinaryArchive>>>> {
