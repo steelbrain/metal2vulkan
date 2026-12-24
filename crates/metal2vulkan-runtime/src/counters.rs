@@ -2252,7 +2252,8 @@ counted! {
     /// Of [`barriers`](Self::barriers), the rest: those inside a render pass (a memory barrier
     /// after a draw that wrote memory, a move to the feedback layout, the two around an attachment
     /// read's shadow copies or the clear of its shadow, an execution count's, heap textures'
-    /// moves), the two around each side of the copies between a texture over a buffer and its
+    /// moves), the one after a depth clear in a rendering of its own (the runtime's README, Render
+    /// encoders), the two around each side of the copies between a texture over a buffer and its
     /// image of its own in a command buffer, heap textures' moves before a command or ahead of a
     /// segment, a drawable's move home recorded by
     /// [`CommandBuffer::acquire_drawable`](crate::CommandBuffer::acquire_drawable), each release

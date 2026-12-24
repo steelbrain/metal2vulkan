@@ -585,6 +585,7 @@ impl TextureInner {
             homed: AtomicBool::new(false),
             released: Mutex::new(None),
             waiting: AtomicBool::new(false),
+            depth_zeros: AtomicU8::new(0),
             zero: None,
             imported: None,
             drawable: None,

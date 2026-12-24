@@ -57,6 +57,8 @@ mod depth_planes;
 mod depth_stencil_copy;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod depth_stencil_route;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod depth_zeros;
 mod device;
 mod disjoint_overs;
 mod dispatch_tiles;

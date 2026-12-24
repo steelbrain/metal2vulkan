@@ -311,8 +311,11 @@ mod on_device {
             // Each step: `v` a draw of the vertex function, `m` a mesh draw, `i` an indirect one,
             // `f` a fill ahead of the pass, `/` the next pass, `|` a signal, behind which the next
             // pass opens a `VkCommandBuffer`. `d` is a mesh draw whose fragment function reads the
-            // depth the pass's load clears, for which the rendering begins and ends ahead of it.
+            // depth the pass's load clears, for which the rendering begins and ends ahead of it; that
+            // depth is new and the clear to 1, in a rendering of its own on a device with the
+            // feedback loop, with a barrier after it (`crate::pass::Pass::clears_apart`).
             // Each row's global barriers and the renderings it ended early.
+            let apart = u64::from(device.core().capabilities.feedback_loop);
             for (steps, globals, interrupts) in [
                 ("v/v", 0, 0),
                 ("m", 1, 0),
@@ -322,7 +325,7 @@ mod on_device {
                 ("v/m", 1, 0),
                 ("fm", 1, 0),
                 ("m|m", 3, 0),
-                ("d", 1, 2),
+                ("d", 1 + apart, 2),
             ] {
                 let usage = TextureUsage::RENDER_TARGET;
                 let color = target(&device, PixelFormat::RGBA32Uint, usage);

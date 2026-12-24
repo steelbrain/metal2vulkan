@@ -7458,6 +7458,14 @@ impl RenderCommandEncoder {
             // until it retires. The first barrier or a move to the feedback layout placed
             // each attachment and stand-in in the layout the pass names.
             unsafe { self.pass.begin(&self.core.device, self.command, false) };
+            if self.pass.clears_apart {
+                let building = recording(&mut self.building);
+                building.count(Metric::OtherBarriers);
+                let depth = self.pass.depth.as_ref().expect("a depth it clears apart");
+                if TextureObject::object(&depth.texture).depth_zeroed() {
+                    building.depths_cleared.push(depth.texture.clone());
+                }
+            }
         }
         // A clear writes its attachment as a colour attachment (vkspec 1.4.366, 8.5, Render Pass
         // Load Operations). Vulkan orders it before the accesses of the sample "via that attachment

@@ -7973,6 +7973,16 @@ cache is answered compile-required on both.
   tie is its own, Known gaps of render encoders); an integer channel's is truncated toward zero and
   saturated to the channel's width, NaN 0, as Metal's. A rotated format's clear color, and `A8Unorm`'s held in `R8_UNORM`, go through
   the format's rotation. A clear stencil keeps its low 8 bits.
+- A pass that clears the whole of a depth attachment to a value other than 0, where the texture may
+  still hold a clear to 0, clears it in a rendering of its own, which draws nothing, and then loads
+  it in the one that draws: one barrier more (`Metrics::other_barriers`). Such a texture is a new
+  one of one level and one layer, which the runtime zeroed, until the first command buffer with
+  such a pass commits, and one a pass of the program's cleared to 0, from then on. RADV (Mesa
+  26.3.2) on a Radeon RX 550 (Polaris 12) codes the hierarchical depth of the clearing rendering's
+  own draws one way and reads it another in a later rendering that loads it, whose draws then lost
+  whole tiles; a rendering that begins after the clear is right. The form is the same on every
+  device with the attachment feedback loop; without it the pass is a render pass object, which
+  clears as it begins.
 - A store action that resolves (`MultisampleResolve`, `StoreAndMultisampleResolve`, and `Unknown`
   where the attachment names a resolve texture) uses Vulkan's own resolve. Except for the
   drawless colour resolve below, the attachment's `VkRenderingAttachmentInfo` names a view

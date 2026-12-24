@@ -249,6 +249,8 @@ const WRITES: &[(&str, &str, Ordered)] = &[
     ("visibility.rs", "write", Ordered::Marked),
     // The pass's own rendering: each function that ends one is a row of `ENDS`.
     ("pass.rs", "begin", Ordered::Caller),
+    // Its depth and stencil clears alone, whose images the end of its own rendering notes.
+    ("pass.rs", "clear_apart", Ordered::Caller),
     // Copies of textures over buffers, between two barriers of `over::record`.
     ("over.rs", "record_side", Ordered::Caller),
     // Command buffers of the runtime's own, each ended by a barrier of every write.

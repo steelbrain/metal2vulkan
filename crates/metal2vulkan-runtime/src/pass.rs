@@ -1104,6 +1104,10 @@ pub(crate) struct Pass {
     /// Whether an attachment or a resolve of the pass renders through a stand-in
     /// ([`mixes_linear`]): a pass with none walks none ([`Pass::stand_ins`]).
     pub(crate) stands_in: bool,
+    /// The pass clears its depth, and its stencil where it clears that, in a rendering of its own
+    /// ahead of the one that draws, which loads them (`TextureInner::clears_depth_apart`): a clear
+    /// of the whole level. A pass begun through render pass objects never does.
+    pub(crate) clears_apart: bool,
 }
 
 /// What [`crate::kept::KEPT_BOUND`] counts of a pass and its lists' room, of every attachment and
@@ -1131,6 +1135,7 @@ impl Default for Pass {
             still: 0,
             objects: None,
             stands_in: false,
+            clears_apart: false,
         }
     }
 }
@@ -1335,6 +1340,7 @@ impl Pass {
             .collect();
         let planes: Vec<_> = self.planes.iter().map(Target::continued).collect();
         let mut pass = Pass {
+            clears_apart: false,
             formats: Formats::of(&colors, &planes),
             colors,
             planes,
@@ -1353,7 +1359,9 @@ impl Pass {
     }
 
     /// Records `vkCmdBeginRendering` of the pass into `command`; `resumed`, again after the
-    /// encoder ended it early, loading what it stored.
+    /// encoder ended it early, loading what it stored. Where the pass clears its depth apart
+    /// ([`clears_apart`](Self::clears_apart)), the first begin comes after the rendering that does
+    /// ([`clear_apart`](Self::clear_apart)).
     ///
     /// # Safety
     ///
@@ -1379,8 +1387,13 @@ impl Pass {
                 *info = target.info(resumed);
             }
         }
-        let depth = self.depth.as_ref().map(|t| t.info(resumed));
-        let stencil = self.stencil.as_ref().map(|t| t.info(resumed));
+        let apart = self.clears_apart && !resumed;
+        if apart {
+            // SAFETY: as the caller states.
+            unsafe { self.clear_apart(device, command) };
+        }
+        let depth = self.depth.as_ref().map(|t| t.info(resumed || apart));
+        let stencil = self.stencil.as_ref().map(|t| t.info(resumed || apart));
         let [width, height] = self.reach;
         let mut info = vk::RenderingInfo::default()
             .render_area(vk::Rect2D {
@@ -1401,6 +1414,54 @@ impl Pass {
         // `maxFramebufferLayers` (`Pass::check`), and a depth and a stencil attachment both set are
         // one view.
         unsafe { device.cmd_begin_rendering(command, &info) };
+    }
+
+    /// Records the load actions of the pass's depth and stencil attachments into `command` as a
+    /// rendering of their own that draws nothing, and the barrier that makes them visible to the
+    /// pass's.
+    ///
+    /// # Safety
+    ///
+    /// As [`begin`](Self::begin)'s.
+    unsafe fn clear_apart(&self, device: &ash::Device, command: vk::CommandBuffer) {
+        // It resolves nothing: the pass's rendering does, as it ends.
+        let alone = |t: &Target| {
+            t.info(false)
+                .resolve_mode(vk::ResolveModeFlags::NONE)
+                .resolve_image_view(vk::ImageView::null())
+        };
+        let depth = self.depth.as_ref().map(alone);
+        let stencil = self.stencil.as_ref().map(alone);
+        let [width, height] = self.reach;
+        let mut info = vk::RenderingInfo::default()
+            .render_area(vk::Rect2D {
+                offset: vk::Offset2D { x: 0, y: 0 },
+                extent: vk::Extent2D { width, height },
+            })
+            .layer_count(self.layers);
+        if let Some(depth) = &depth {
+            info = info.depth_attachment(depth);
+        }
+        if let Some(stencil) = &stencil {
+            info = info.stencil_attachment(stencil);
+        }
+        let tests = vk::PipelineStageFlags2::EARLY_FRAGMENT_TESTS
+            | vk::PipelineStageFlags2::LATE_FRAGMENT_TESTS;
+        let write = vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_WRITE;
+        let cleared = [vk::MemoryBarrier2::default()
+            .src_stage_mask(tests)
+            .src_access_mask(write)
+            .dst_stage_mask(tests)
+            .dst_access_mask(vk::AccessFlags2::DEPTH_STENCIL_ATTACHMENT_READ | write)];
+        // SAFETY: as the caller states; the attachments are the pass's own, as in `begin`.
+        unsafe {
+            device.cmd_begin_rendering(command, &info);
+            device.cmd_end_rendering(command);
+            device.cmd_pipeline_barrier2(
+                command,
+                &vk::DependencyInfo::default().memory_barriers(&cleared),
+            );
+        }
     }
 
     /// Ends the pass's rendering in `command`: `vkCmdEndRendering`, or `vkCmdEndRenderPass2` of a
@@ -1942,6 +2003,14 @@ impl Pass {
         )?;
         self.set_positions.clone_from(&d.sample_positions);
         self.input_layouts(core.capabilities.feedback_loop);
+        self.clears_apart = self.depth.as_ref().is_some_and(|t| {
+            // SAFETY: a depth attachment's clear value is its depth and stencil, set above.
+            let depth = unsafe { t.clear.depth_stencil }.depth;
+            t.load == vk::AttachmentLoadOp::CLEAR
+                && core.capabilities.feedback_loop
+                && t.attachment.extent == self.reach
+                && TextureObject::object(&t.texture).clears_depth_apart(depth)
+        });
         Ok(())
     }
 

@@ -81,7 +81,7 @@ use metal2vulkan::metal::{
 use metal2vulkan::pipeline::{ConvertedLayout, ConvertedPlanes, PrecisionNote, StorageImageChoice};
 use metal2vulkan::vk::ComponentMapping;
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod contents;
@@ -1268,6 +1268,10 @@ pub(crate) struct Image {
     /// How the move home zeroes it, for an image the runtime places for a texture of its own
     /// (`Source::Plain`); `None` for every other image.
     zero: Option<Zero>,
+    /// Whether its depth may still hold a clear to 0 that a clear to another value must not follow
+    /// in the rendering that draws over it ([`TextureInner::clears_depth_apart`]):
+    /// [`DEPTH_ZEROED`] and [`DEPTH_CLEARED`], or 0.
+    depth_zeros: AtomicU8,
     /// The mark of the last release of a texture over it, its own or a view's ([`TextureInner`]'s
     /// drop): what the work that could reach it through their views and set 1 had committed by
     /// then. Its release waits for that, not for the commits made by the time its last holder,
@@ -1583,6 +1587,12 @@ impl Zero {
         })
     }
 }
+
+/// The image's depth may still hold the clear to 0 of its making (`Image`'s `depth_zeros`).
+const DEPTH_ZEROED: u8 = 1;
+
+/// A pass clears the image's depth to 0 (`Image`'s `depth_zeros`).
+const DEPTH_CLEARED: u8 = 2;
 
 /// A new image's move home, as an upload records it ([`Image::homing`]).
 pub(crate) struct Homing {
@@ -2039,6 +2049,7 @@ impl Image {
             homed: AtomicBool::new(false),
             released: Mutex::new(None),
             waiting: AtomicBool::new(false),
+            depth_zeros: AtomicU8::new(0),
             zero: None,
             imported: None,
             drawable: None,
@@ -2954,6 +2965,7 @@ impl Device {
             homed: AtomicBool::new(true),
             released: Mutex::new(None),
             waiting: AtomicBool::new(false),
+            depth_zeros: AtomicU8::new(0),
             imported: None,
             zero: None,
             drawable: Some(Drawable {
@@ -3408,6 +3420,16 @@ impl Device {
             homed: AtomicBool::new(unmoved),
             released: Mutex::new(None),
             waiting: AtomicBool::new(false),
+            depth_zeros: AtomicU8::new(match zero {
+                Some(Zero::DepthStencil)
+                    if plan.aspects.contains(vk::ImageAspectFlags::DEPTH)
+                        && d.mipmap_level_count == 1
+                        && shape.layers == 1 =>
+                {
+                    DEPTH_ZEROED
+                }
+                _ => 0,
+            }),
             zero,
             drawable: None,
             plane,
@@ -6218,6 +6240,7 @@ fn second_plane(
         homed: AtomicBool::new(false),
         released: Mutex::new(None),
         waiting: AtomicBool::new(false),
+        depth_zeros: AtomicU8::new(0),
         zero: zeroed.then(|| Zero::of(plan, d.mipmap_level_count, shape)),
         imported: None,
         drawable: None,
@@ -8083,6 +8106,44 @@ impl TextureInner {
             Body::Image(image) => Some(image),
             Body::Texels(_) => None,
         }
+    }
+
+    /// Whether a pass that clears its whole level to `depth` clears it in a rendering of its own,
+    /// ahead of the one that draws (`crate::pass::Pass::clears_apart`): where the image may still
+    /// hold a clear to 0, its making's or a pass's, and `depth` is another value. Its making's
+    /// counts until a command buffer with such a rendering commits
+    /// ([`depth_cleared`](Self::depth_cleared)), a pass's from then on; only an image of one level
+    /// and one layer counts its making's.
+    ///
+    /// RADV (Mesa 26.3.2) on Polaris keeps beside a depth image that shaders or copies read whether
+    /// its last clear was to 0, by which it sets the precision its hierarchical depth is coded in
+    /// (`DB_Z_INFO.ZRANGE_PRECISION`) as a rendering begins. A clear to another value changes what
+    /// is beside the image and not the register, so the draws of its rendering are coded one way
+    /// and a later rendering reads them the other: its draws lost whole tiles. A rendering that
+    /// begins after the clear takes the right one.
+    pub(crate) fn clears_depth_apart(&self, depth: f32) -> bool {
+        let zeros = &self.imaged().depth_zeros;
+        let held = zeros.load(Ordering::Relaxed);
+        if depth == 0.0 {
+            if held & DEPTH_CLEARED == 0 {
+                zeros.fetch_or(DEPTH_CLEARED, Ordering::Relaxed);
+            }
+            return false;
+        }
+        held != 0
+    }
+
+    /// Whether its depth may still hold its making's clear to 0
+    /// ([`clears_depth_apart`](Self::clears_depth_apart)).
+    pub(crate) fn depth_zeroed(&self) -> bool {
+        self.imaged().depth_zeros.load(Ordering::Relaxed) & DEPTH_ZEROED != 0
+    }
+
+    /// A command buffer that clears its depth to another value than 0 in a rendering of its own
+    /// commits: its making's clear is behind every later command
+    /// ([`clears_depth_apart`](Self::clears_depth_apart)).
+    pub(crate) fn depth_cleared(&self) {
+        (self.imaged().depth_zeros).fetch_and(!DEPTH_ZEROED, Ordering::Relaxed);
     }
 
     /// Its image, on a path a texture buffer never reaches: each call that would take one there
@@ -12624,6 +12685,7 @@ impl Device {
             homed: AtomicBool::new(general),
             released: Mutex::new(None),
             waiting: AtomicBool::new(false),
+            depth_zeros: AtomicU8::new(0),
             imported: None,
             zero: None,
             drawable: None,

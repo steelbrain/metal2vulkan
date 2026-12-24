@@ -2351,7 +2351,8 @@ pub(crate) mod on_device {
     /// from its shader-read home and back) and one pass; under unified image layouts
     /// (`floor::Capabilities::unified_layouts`) one barrier, the segment's end: the attachment is
     /// at home in the general layout, which the pass renders it in, and the pass opens its command
-    /// buffer. A pipeline state's depth format is the pass's: a state without one, or one drawn in
+    /// buffer. The new texture's first clear to another value than 0 takes one more, on a device
+    /// with the feedback loop (`crate::pass::Pass::clears_apart`). A pipeline state's depth format is the pass's: a state without one, or one drawn in
     /// a pass without a depth attachment, is the formats' gap.
     #[test]
     fn every_device_clears_loads_and_stores_a_depth_attachment_its_draws_do_not_test() {
@@ -2398,8 +2399,11 @@ pub(crate) mod on_device {
             } else {
                 2
             };
+            // A new depth texture's first clear to another value than 0 takes a rendering of its
+            // own on a device with the feedback loop, and a barrier after it.
+            let apart = u64::from(device.core().capabilities.feedback_loop);
             for (load, first, color_of, barriers) in [
-                (crate::LoadAction::Clear, 3, BLUE, 3 + moves),
+                (crate::LoadAction::Clear, 3, BLUE, 3 + moves + apart),
                 (crate::LoadAction::Load, 6, WHITE, 1 + moves),
             ] {
                 settled(&device);

@@ -463,6 +463,9 @@ pub(crate) struct Building {
     /// The indirect command buffers its commands use, until its commit, whose upload writes what
     /// the CPU set of their commands (`crate::encoded`).
     commands: Vec<IndirectCommandBuffer>,
+    /// The depth textures whose making's clear to 0 its passes clear past, until its commit
+    /// (`TextureInner::clears_depth_apart`).
+    pub(crate) depths_cleared: Vec<Texture>,
 }
 
 /// For the device tests: one thing a command buffer recorded that bears on the attachment feedback
@@ -966,6 +969,7 @@ impl CommandBuffer {
                         number_look: look,
                         uncommitted: None,
                         commands: Vec::new(),
+                        depths_cleared: Vec::new(),
                     })),
                     ended: None,
                     times: Times::default(),
@@ -1516,6 +1520,7 @@ impl CommandBuffer {
             stamps,
             presents,
             acquires,
+            depths_cleared,
             ..
         } = *building;
         if started && stamps.is_none() {
@@ -1526,6 +1531,9 @@ impl CommandBuffer {
         // Its drawables are presented: the presentation engine's once it has run.
         for (drawable, _, generation) in &presents {
             drawable.presented(*generation);
+        }
+        for texture in &depths_cleared {
+            TextureObject::object(texture).depth_cleared();
         }
         let seq = work.seq();
         // What is given back from now waits for this command buffer where it may reach past what
@@ -1554,9 +1562,9 @@ impl CommandBuffer {
             state.recent = (self.inner.queue.recent).committed(tag, at, &self.inner.binds);
         }
         drop(state);
-        // The drawables' handles of the device go while the command buffer's own lives, so none of
-        // them is the last; the command buffer keeps the drawables' textures without one.
-        drop((presents, acquires));
+        // The textures' handles of the device go while the command buffer's own lives, so none of
+        // them is the last; the command buffer keeps the textures without one.
+        drop((presents, acquires, depths_cleared));
         // Where it is the last handle, the device ends below, once no lock is held.
         let last = device.release();
         // One ended while enqueued retires behind its queue's work held or in flight. On a lost
