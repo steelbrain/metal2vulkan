@@ -95,6 +95,19 @@ pub(crate) const GROUP: usize = 16;
 /// driver's job timeout may pass it summed in one job.
 pub(crate) const GROUP_RUN: u64 = 16_000_000;
 
+/// The bytes copied into Managed buffers' device copies ahead of a command buffer
+/// ([`Work::capture`]) that count as [`GROUP_RUN`] in its expected run, fewer in proportion
+/// ([`copied_run`]), as no GPU time tells what such a copy takes; and the most that one submission
+/// copies: a larger capture is cut into pieces of it (`crate::capture`), two of them in flight.
+/// The runtime's README names the measurement.
+pub(crate) const COPY_RUN: u64 = 16 << 20;
+
+/// The GPU run, in nanoseconds, that `bytes` copied ahead of a command buffer add to its expected
+/// run ([`COPY_RUN`]).
+pub(crate) fn copied_run(bytes: u64) -> u64 {
+    bytes.saturating_mul(GROUP_RUN) / COPY_RUN
+}
+
 /// The most command buffers that join one group while none of their queue's retires with its GPU
 /// times: they join on an expected run no completion has updated, so a program whose command
 /// buffers turn long all at once puts at most this many of them in one job before the estimate
@@ -399,8 +412,11 @@ struct Fifo {
     /// its expected run ([`room`]).
     in_flight: VecDeque<(u64, u64)>,
     /// A host wait is to come for the command buffer at this place: a group from it or before
-    /// goes at once.
+    /// goes at once, but for one that takes a piece of a capture cut ([`Batch::by_room`]).
     send_through: u64,
+    /// The same, but for a fence's waiter on another queue or [`ROOM_LIMIT`], which such a group
+    /// goes at too.
+    press_through: u64,
     /// The progress value at which the last command buffer it ended with nothing held retires:
     /// the next retires no earlier.
     behind: u64,
@@ -917,6 +933,13 @@ struct Batch {
     /// first, and its commit number, in the same order.
     starts: Vec<usize>,
     leads: Vec<u64>,
+    /// It holds no segment: it goes ahead of its lead, its queue's head, with the first of the
+    /// copy-ins that one takes, of [`COPY_RUN`] bytes at most.
+    pieces: bool,
+    /// It takes a piece of a capture cut (`crate::capture`): it goes with room alone, though a host
+    /// wait is to come for a command buffer of it, as the completions of the pieces ahead of it
+    /// send it, and it cannot run before them.
+    by_room: bool,
     /// The copy-ins it took, which it keeps until it retires (`crate::capture`).
     copy_ins: Vec<CopyIn>,
     /// Its queue's completed command buffers when the last of its joins was counted, and the
@@ -1512,7 +1535,8 @@ impl Work {
     /// commit ([`made`](Self::made)) and the ranges named and not yet taken of each Managed buffer
     /// the committing command buffer's encoders name (`names`, `crate::capture`) into one copy-in,
     /// GPU copies from the consumers' blocks into the device copies, recorded into a command
-    /// buffer of its own ([`capture::copy_in`]); none where there are none. Every other buffer's
+    /// buffer of its own, or cut into one for each [`COPY_RUN`] bytes ([`capture::copy_in`]); none
+    /// where there are none. Every other buffer's
     /// ranges stay named. It waits at the committing command buffer's number, the next in the
     /// commit order ([`WorkState::seq`]), for the first command buffer submitted that is numbered
     /// at or after it ([`capture::Captured`]). A commit that fails after its capture leaves it
@@ -1534,16 +1558,10 @@ impl Work {
             return Err(self.unwind(state, &named, Error::Quiesced));
         }
         let number = state.next_seq + 1;
-        let bytes = named.iter().map(Modified::bytes).sum();
-        let copy_in = match capture::copy_in(core, named, number) {
-            Ok(copy_in) => copy_in,
-            Err(failed) => {
-                let (error, named) = *failed;
-                return Err(self.unwind(state, &named, error));
-            }
-        };
-        core.counters.captured(bytes, copy_in.images.len() as u64);
-        state.changes.captured.push(number, copy_in);
+        if let Err(failed) = capture::copy_in(core, named, number, &mut state.changes.captured) {
+            let (error, named) = *failed;
+            return Err(self.unwind(state, &named, error));
+        }
         Ok(state)
     }
 
@@ -2598,6 +2616,7 @@ impl WorkState {
                     group: None,
                     in_flight: VecDeque::new(),
                     send_through: 0,
+                    press_through: 0,
                     behind: 0,
                     held_since: None,
                     spent: Spent::default(),
@@ -2761,11 +2780,11 @@ impl WorkState {
                     None => fifo.entries.front()?.place,
                 };
                 // Its queue goes through to it already: it waits for something else.
-                (fifo.send_through < place).then_some((place, index))
+                (self.through(fifo) < place).then_some((place, index))
             })
             .min();
         if let Some((place, index)) = first {
-            self.fifos[index].send_through = place;
+            self.fifos[index].press(place);
         }
         self.dirty = true;
     }
@@ -2788,9 +2807,15 @@ impl WorkState {
                     true,
                 ),
             };
-            let Some(pending) = entry.and_then(Entry::pending) else {
+            let Some((entry, pending)) = entry.and_then(|entry| Some((entry, entry.pending()?)))
+            else {
                 continue;
             };
+            // Its queue goes through to it already, to a group that goes with room alone.
+            let captured = &self.changes.captured;
+            if waits && fifo.send_through >= entry.place && unscheduled(captured, pending) {
+                continue;
+            }
             if let (false, Some(at)) = (waits, pending.held) {
                 held = held.filter(|&(first, _)| first < at).or(Some((at, index)));
                 continue;
@@ -2828,7 +2853,7 @@ impl WorkState {
             return Awaits::Nothing;
         }
         let signals = (segments.iter()).any(|segment| !segment.signals.is_empty());
-        let run = fifo.queue.expected_run();
+        let run = expects(&self.changes.captured, fifo, pending);
         let waits = match &fifo.group {
             Some(group) => {
                 !group.leans.conflicts(&segments[0].overs)
@@ -2837,13 +2862,23 @@ impl WorkState {
             }
             None => {
                 let room = room(&fifo.in_flight, run.unwrap_or(u64::MAX));
-                signals && !(self.closed || fifo.send_through >= head.place || room)
+                signals && !(self.closed || self.through(fifo) >= head.place || room)
             }
         };
         match waits {
             true => Awaits::Room,
             false => Awaits::Nothing,
         }
+    }
+
+    /// The place to which a host wait to come sends what `fifo` holds for room, its group or, with
+    /// none, its head: that of a fence's waiter or [`ROOM_LIMIT`] alone where that takes a piece of
+    /// a capture cut ([`Batch::by_room`]).
+    fn through(&self, fifo: &Fifo) -> u64 {
+        fifo.through(match &fifo.group {
+            Some(group) => group.by_room,
+            None => (fifo.head()).is_some_and(|head| takes_piece(&self.changes.captured, head)),
+        })
     }
 
     /// Whether `fifo`, as a pass ends, holds a group or a head that goes with room. A head that
@@ -2871,8 +2906,8 @@ impl WorkState {
     /// The first command buffer not yet scheduled of the FIFO at `index`, whose head waits for
     /// room, every wait of its met: scheduled now, as it would be in a group held, its scheduled
     /// handlers going to `joined`, and counted. One that presents a drawable (scheduled once
-    /// submitted), has nothing for the GPU, or ended has the queue sent through to it instead,
-    /// as its group would go at once.
+    /// submitted), has nothing for the GPU, or ended ([`unscheduled`]) has the
+    /// queue sent through to it instead, as its group would go at once.
     fn hold(&mut self, index: usize, now: u64, counters: &Counters, joined: &mut Vec<Joined>) {
         let captured = &self.changes.captured;
         let fifo = &mut self.fifos[index];
@@ -2882,8 +2917,7 @@ impl WorkState {
         let Some((cb, pending)) = &mut entry.committed else {
             return;
         };
-        let empty = takes_none(captured, pending);
-        if pending.error.is_some() || empty || pending.gpu.presents() {
+        if unscheduled(captured, pending) {
             fifo.send_through = fifo.send_through.max(entry.place);
             return;
         }
@@ -2984,7 +3018,7 @@ impl WorkState {
         };
         if let Some((other, place)) = self.updater_waiting(index, waits) {
             let fifo = &mut self.fifos[other];
-            fifo.send_through = fifo.send_through.max(place);
+            fifo.press(place);
             return Step::Staged;
         }
         if waits {
@@ -2998,6 +3032,10 @@ impl WorkState {
         };
         if head.error.is_some() {
             if let Some((cb, pending)) = fifo.entries.pop_front().and_then(|head| head.committed) {
+                // The pieces of a copy-in it was to take, a group of them held among them, go with a
+                // later one.
+                self.changes.captured.ended(pending.seq);
+                fifo.group.take_if(|group| group.pieces);
                 fifo.behind_held(cb, pending, ended);
             }
             return Step::Staged;
@@ -3008,10 +3046,34 @@ impl WorkState {
         // would send it.
         if let Some((other, place)) = self.updater_held(index) {
             let fifo = &mut self.fifos[other];
-            fifo.send_through = fifo.send_through.max(place);
+            fifo.press(place);
             return Step::Goes(other);
         }
+        // One that takes copy-ins of more than a piece has the first of them go ahead of it, a group
+        // of their own, behind the group held (`crate::capture`).
         let fifo = &mut self.fifos[index];
+        if let Some(head) = fifo.head().filter(|head| head.next == 0) {
+            if copied(&self.changes.captured, fifo, head) > COPY_RUN {
+                if fifo.group.is_some() {
+                    return Step::Goes(index);
+                }
+                fifo.group = Some(Batch {
+                    first: fifo.entries.front().map_or(0, |entry| entry.place),
+                    pieces: true,
+                    by_room: true,
+                    run: GROUP_RUN,
+                    leads: vec![head.seq],
+                    starts: vec![0],
+                    ..Batch::default()
+                });
+                return match fifo.goes(stop) {
+                    true => Step::Goes(index),
+                    false => Step::Staged,
+                };
+            }
+        }
+        let run = (fifo.head()).and_then(|head| expects(&self.changes.captured, fifo, head));
+        let by_room = (fifo.head()).is_some_and(|head| takes_piece(&self.changes.captured, head));
         let Some(entry) = fifo.entries.front_mut() else {
             return Step::Idle;
         };
@@ -3033,6 +3095,8 @@ impl WorkState {
                     let submitted = std::mem::take(&mut pending.handlers.submitted);
                     joined.push(Joined::Empty(Arc::clone(&cb), submitted));
                 }
+                // Another queue's submission took the pieces that a group was to take ahead of it.
+                fifo.group.take_if(|group| group.pieces);
                 fifo.behind_held(cb, pending, ended);
             }
             return Step::Staged;
@@ -3053,7 +3117,6 @@ impl WorkState {
         // that takes a copy-in over a Managed buffer a texture over which a command buffer of the
         // group wrote leads its own group, so the write is submitted, and owes its copy back,
         // before the copy-in goes (`crate::capture`).
-        let run = fifo.queue.expected_run();
         let retired = fifo.queue.retired();
         let leads = pending.next == 0;
         if let (true, Some(group)) = (leads, &fifo.group) {
@@ -3063,6 +3126,7 @@ impl WorkState {
                     && (self.changes.captured).names_written(
                         after,
                         pending.seq,
+                        names(pending),
                         group.wrote.iter().map(|(texture, ..)| texture),
                     ))
             {
@@ -3078,6 +3142,7 @@ impl WorkState {
             group.run = group.run.saturating_add(run.unwrap_or(u64::MAX));
             group.starts.push(group.segments.len());
             group.leads.push(pending.seq);
+            group.by_room |= by_room;
             if group.seen != retired {
                 group.seen = retired;
                 group.unseen = 0;
@@ -3228,7 +3293,10 @@ impl WorkState {
         };
         pending.next == 0
             && pending.gpu.segments.iter().all(ready)
-            && group.takes(fifo.queue.expected_run(), fifo.queue.retired())
+            && group.takes(
+                expects(&self.changes.captured, fifo, pending),
+                fifo.queue.retired(),
+            )
             && self.next_ready() == Some((index, false))
     }
 
@@ -3244,6 +3312,13 @@ impl WorkState {
     ) -> Option<(u64, Option<u64>, Vec<Upload>, Batch)> {
         let fifo = &mut self.fifos[index];
         let mut batch = fifo.group.take()?;
+        // Another queue's submission took the pieces it was to go with: none goes.
+        if batch.pieces {
+            let head = fifo.head()?;
+            if !(self.changes.captured).waits_for(head.seq, names(head)) {
+                return None;
+            }
+        }
         // The bound again, with the expected run as it now stands: a completion since a join may
         // have raised it.
         batch.apart = apart(batch.starts.len() as u64, fifo.queue.expected_run());
@@ -3293,7 +3368,13 @@ impl WorkState {
         // it, each ahead of the first such one, and the copies back owed to the textures over
         // their ranges by writes submitted before, which its upload makes first
         // (`crate::capture`).
-        let taken = self.changes.captured.take(&batch.leads);
+        let most = if batch.pieces { COPY_RUN } else { u64::MAX };
+        let taken = (self.changes.captured).take(&batch.leads, most, |lead, copy_in| {
+            (batch.finished.iter().map(|(_, pending)| pending))
+                .chain(fifo.head())
+                .find(|pending| pending.seq == lead)
+                .is_some_and(|pending| names(pending)(copy_in))
+        });
         for (lead, copy_in) in &taken {
             // Where no segment of the batch goes ahead of it, nothing reads the device copy between
             // the upload and its copies.
@@ -3435,7 +3516,7 @@ impl Batch {
     /// as [`joins`] answers.
     fn takes(&self, run: Option<u64>, retired: u64) -> bool {
         let unseen = if self.seen == retired { self.unseen } else { 0 };
-        self.count < GROUP && joins(self.run, unseen, run)
+        !self.pieces && self.count < GROUP && joins(self.run, unseen, run)
     }
 
     /// Whether a texture over one of `reached`, Managed buffers, owes its copy back for a write of
@@ -3470,8 +3551,25 @@ impl Fifo {
     /// waits for the round to end.
     fn goes(&self, stop: bool) -> bool {
         self.group.as_ref().is_some_and(|group| {
-            stop || self.send_through >= group.first || room(&self.in_flight, group.run)
+            let through = self.through(group.by_room);
+            stop || through >= group.first || room(&self.in_flight, group.run)
         })
+    }
+
+    /// The place it goes through to without room, for what goes `by_room` alone at a host wait
+    /// ([`Batch::by_room`]) or not.
+    fn through(&self, by_room: bool) -> u64 {
+        match by_room {
+            true => self.press_through,
+            false => self.send_through,
+        }
+    }
+
+    /// The queue goes through to the command buffer at `place`, and the pieces of a copy-in ahead
+    /// of it too, without room: what waits for it may be all that would leave room.
+    fn press(&mut self, place: u64) {
+        self.send_through = self.send_through.max(place);
+        self.press_through = self.press_through.max(place);
     }
 
     /// The place in the commit order of the first command buffer its group holds: the first that
@@ -3571,7 +3669,41 @@ fn ready(segment: &Segment) -> bool {
 
 /// Whether `pending` takes no submission: nothing for the GPU, and no copy-in waits for it.
 fn takes_none(captured: &Captured, pending: &Pending) -> bool {
-    pending.gpu.is_empty() && !captured.waits_for(pending.seq)
+    pending.gpu.is_empty() && !captured.waits_for(pending.seq, names(pending))
+}
+
+/// Whether `pending` is never scheduled while it waits for room ([`WorkState::hold`]): it ended,
+/// presents, or takes no submission.
+fn unscheduled(captured: &Captured, pending: &Pending) -> bool {
+    pending.error.is_some() || pending.gpu.presents() || takes_none(captured, pending)
+}
+
+/// Whether the encoders of `pending` named a buffer of a copy-in's capture, by the test its commit
+/// took ranges by ([`capture::Names`]).
+fn names(pending: &Pending) -> impl Fn(&CopyIn) -> bool + '_ {
+    |copy_in| capture::Names::of(&pending.gpu.kept).any_of(copy_in.captured())
+}
+
+/// Whether `pending` takes a piece of a capture cut ([`Captured::takes_piece`]).
+fn takes_piece(captured: &Captured, pending: &Pending) -> bool {
+    !captured.is_empty() && captured.takes_piece(pending.seq, names(pending))
+}
+
+/// The bytes of the copy-ins that `pending`, at the head of `fifo`, takes ahead of it.
+fn copied(captured: &Captured, fifo: &Fifo, pending: &Pending) -> u64 {
+    if captured.is_empty() {
+        return 0;
+    }
+    let after = (fifo.group.as_ref()).and_then(|group| group.leads.last().copied());
+    captured.bytes(after.unwrap_or(0), pending.seq, names(pending))
+}
+
+/// The expected GPU run of `pending`, at the head of `fifo`: its queue's
+/// (`QueueInner::expected_run`), and that of the copies it takes ahead of it, which are in no
+/// command buffer's GPU times ([`copied_run`]); None where its queue's is not known.
+fn expects(captured: &Captured, fifo: &Fifo, pending: &Pending) -> Option<u64> {
+    let copied = copied_run(copied(captured, fifo, pending));
+    Some((fifo.queue.expected_run()?).saturating_add(copied))
 }
 
 /// The first wait of `segment` met by neither the host's value nor a submitted signal.

@@ -9,7 +9,7 @@
 //! consumer's block into the device copy, then the copies in the textures over the ranges in images
 //! of their own take (`crate::over::ManagedOvers`). It waits in [`Captured`] at the capturing
 //! commit's number, a point in the commit order, and the first command buffer submitted whose
-//! commit number is at or after it takes it ([`taker`]): it goes in that command buffer's
+//! commit number is at or after it takes it ([`Captured::take`]): it goes in that command buffer's
 //! submission, as a part of its own ahead of its commands and outside its waits. A command buffer
 //! with nothing for the GPU that it waits for ([`Captured::waits_for`]) takes a submission for it
 //! alone, and completes once the copies have run. A command buffer committed before the capture
@@ -19,6 +19,17 @@
 //! on the queue puts every earlier command first, as it does for a segment (`record::end`), and the
 //! submission that carries it makes the host's writes before it visible to the copies (Vulkan's
 //! host write ordering guarantee).
+//!
+//! A capture of more than [`COPY_RUN`] bytes is cut into pieces of at most that, a copy-in each
+//! ([`copy_in`]), so another queue's command buffer waits on the GPU behind a piece or two of it,
+//! not behind the whole. A piece goes with the capturing command buffer, or with one submitted
+//! before that whose encoders name a buffer of the capture ([`Names`], the test a capture takes
+//! ranges by): one that names none goes without them. A piece whose capturing command buffer ends
+//! before it goes is any later one's, as a copy-in not cut is ([`Captured::ended`]). A command
+//! buffer that takes copy-ins of more than [`COPY_RUN`] bytes has the first of them sent as
+//! submissions of their own ahead of it, on its queue, as its queue has room (`crate::submit`).
+//! The copies in the textures over the ranges go in the last piece, after every byte: a command
+//! buffer that reads such a texture names its buffer, so no reader goes between two pieces.
 //!
 //! A write of such a texture that runs before the copy-in keeps its texels outside the ranges, as
 //! Metal's device copy keeps a GPU write outside a `didModifyRange:`'s range: the copies back it
@@ -72,6 +83,7 @@ use crate::kept::ByKind;
 use crate::memory::Block;
 use crate::over::{self, Back, ManagedOvers};
 use crate::record::{self, Reach, Recorder};
+use crate::submit::COPY_RUN;
 use crate::texture::{Image, OverCopy, TextureInner, TextureObject};
 use ash::vk;
 use std::collections::{HashMap, VecDeque};
@@ -133,6 +145,14 @@ impl<'a> Names<'a> {
     /// the ranges named ([`Changes::take`]), once for each object kept that names it.
     pub(crate) fn addresses(&self) -> impl Iterator<Item = usize> + '_ {
         self.managed.iter().copied()
+    }
+
+    /// Whether a buffer of `modified` is among them.
+    pub(crate) fn any_of(&self, modified: &[Modified]) -> bool {
+        (modified.iter()).any(|modified| {
+            self.managed
+                .contains(&(Weak::as_ptr(&modified.buffer) as usize))
+        })
     }
 }
 
@@ -223,7 +243,7 @@ impl Changes {
     /// none came after it. One of several of these is given once for each.
     pub(crate) fn owing(&self) -> impl Iterator<Item = Arc<BufferInner>> + '_ {
         let named = (self.named.iter().chain(&self.made)).map(|named| &named.buffer);
-        let captured = (self.captured.0.iter()).flat_map(|(_, copy_in)| &copy_in.modified);
+        let captured = (self.captured.0.iter()).flat_map(|waiting| &waiting.copy_in.modified);
         (named.chain(captured.map(|modified| &modified.buffer))).filter_map(Weak::upgrade)
     }
 
@@ -303,14 +323,33 @@ impl Changes {
         self.at.clear();
         self.named.clear();
         self.made.clear();
-        let captured = self.captured.0.drain(..).map(|(_, copy_in)| copy_in);
+        let captured = self.captured.0.drain(..).map(|waiting| waiting.copy_in);
         captured.collect()
     }
 }
 
-/// The copy-ins captured and not yet taken (a [`CopyIn`] each but in the tests), each with the
-/// commit number of the command buffer whose commit captured it, in commit order.
-pub(crate) struct Captured<C = CopyIn>(VecDeque<(u64, C)>);
+/// The copy-ins captured and not yet taken (a [`CopyIn`] each but in the tests), in commit order.
+pub(crate) struct Captured<C = CopyIn>(VecDeque<Waiting<C>>);
+
+/// A copy-in captured and not yet taken.
+struct Waiting<C> {
+    /// The commit number of the command buffer whose commit captured it.
+    number: u64,
+    /// The bytes it copies.
+    bytes: u64,
+    /// It is a piece of a capture cut, which goes with the command buffer numbered `number` or one
+    /// that names a buffer of the capture alone.
+    piece: bool,
+    copy_in: C,
+}
+
+impl<C> Waiting<C> {
+    /// Whether it goes with the command buffer numbered `lead`, submitted now, which `names` a
+    /// buffer of its capture.
+    fn goes(&self, lead: u64, names: impl Fn(&C) -> bool) -> bool {
+        self.number == lead || (self.number < lead && (!self.piece || names(&self.copy_in)))
+    }
+}
 
 impl<C> Default for Captured<C> {
     fn default() -> Captured<C> {
@@ -319,49 +358,105 @@ impl<C> Default for Captured<C> {
 }
 
 impl<C> Captured<C> {
-    /// `copy_in`, captured by the commit numbered `number`.
-    pub(crate) fn push(&mut self, number: u64, copy_in: C) {
-        self.0.push_back((number, copy_in));
+    /// Whether none waits.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// `copy_in` of `bytes`, captured by the commit numbered `number`, a `piece` of its capture or
+    /// all of it.
+    pub(crate) fn push(&mut self, number: u64, bytes: u64, piece: bool, copy_in: C) {
+        self.0.push_back(Waiting {
+            number,
+            bytes,
+            piece,
+            copy_in,
+        });
     }
 
     /// The copy-ins a submission takes, in which command buffers numbered `leads` (in the order
-    /// they go in it) go first: each with the index in `leads` of the one that takes it
-    /// ([`taker`]). The rest stay.
-    pub(crate) fn take(&mut self, leads: &[u64]) -> Vec<(usize, C)> {
-        let mut taken = Vec::new();
-        while let Some(&(number, _)) = self.0.front() {
-            let Some(index) = taker(number, leads) else {
+    /// they go in it) go first: each with the index in `leads` of the one that takes it, the first
+    /// numbered at or after its capture, which, for a piece another commit captured, `names` a
+    /// buffer of its capture. At most `most` bytes of them, but always the first. The rest stay.
+    pub(crate) fn take(
+        &mut self,
+        leads: &[u64],
+        most: u64,
+        names: impl Fn(u64, &C) -> bool,
+    ) -> Vec<(usize, C)> {
+        let (mut taken, mut left, mut at) = (Vec::new(), most, 0);
+        while let Some(waiting) = self.0.get(at) {
+            if leads.last().is_none_or(|&last| last < waiting.number) {
                 break;
-            };
-            if let Some((_, copy_in)) = self.0.pop_front() {
-                taken.push((index, copy_in));
             }
+            let lead =
+                (leads.iter()).position(|&lead| waiting.goes(lead, |copy_in| names(lead, copy_in)));
+            let Some(lead) = lead else {
+                at += 1;
+                continue;
+            };
+            if !taken.is_empty() && left < waiting.bytes {
+                break;
+            }
+            left = left.saturating_sub(waiting.bytes);
+            taken.extend((self.0.remove(at)).map(|waiting| (lead, waiting.copy_in)));
         }
         taken
     }
 
-    /// Whether a copy-in waits for the command buffer numbered `number`: the oldest, captured at
-    /// or before its commit, goes in that command buffer's submission ([`taker`]).
-    pub(crate) fn waits_for(&self, number: u64) -> bool {
-        (self.0.front()).is_some_and(|&(captured, _)| taker(captured, &[number]).is_some())
+    /// Those that the command buffer numbered `lead` takes where it leads in a group whose last
+    /// command buffer to lead is numbered `after` (0 for none). A piece an earlier one of the
+    /// group takes may be among them.
+    fn of<'a>(
+        &'a self,
+        after: u64,
+        lead: u64,
+        names: impl Fn(&C) -> bool + 'a,
+    ) -> impl Iterator<Item = &'a Waiting<C>> + 'a {
+        (self.0.iter())
+            .take_while(move |waiting| waiting.number <= lead)
+            .filter(move |waiting| {
+                (waiting.piece || after < waiting.number) && waiting.goes(lead, &names)
+            })
+    }
+
+    /// Whether a copy-in goes with the command buffer numbered `lead` ([`take`](Self::take)).
+    pub(crate) fn waits_for(&self, lead: u64, names: impl Fn(&C) -> bool) -> bool {
+        self.of(0, lead, names).next().is_some()
+    }
+
+    /// The bytes of the copy-ins that the command buffer numbered `lead` takes where it leads in a
+    /// group whose last command buffer to lead is numbered `after` (0 for none).
+    pub(crate) fn bytes(&self, after: u64, lead: u64, names: impl Fn(&C) -> bool) -> u64 {
+        (self.of(after, lead, names))
+            .map(|waiting| waiting.bytes)
+            .sum()
+    }
+
+    /// The command buffer numbered `number` ended before it was submitted: the pieces its commit
+    /// captured go with the first one submitted after it, whatever it names.
+    pub(crate) fn ended(&mut self, number: u64) {
+        for waiting in (self.0.iter_mut()).filter(|waiting| waiting.number == number) {
+            waiting.piece = false;
+        }
     }
 }
 
 impl Captured {
-    /// Whether the command buffer numbered `number`, leading in a group whose last command buffer
-    /// to lead is numbered `after` (0 for none), takes a copy-in ([`taker`]) of a range of a
-    /// Managed buffer that one of `wrote`, the textures the group's command buffers wrote, lies
-    /// over: it then leads its own group, so the write is submitted, and owes its copy back, before
-    /// the copy-in goes ([`CopyIn::backs`]).
+    /// Whether the command buffer numbered `number`, which `names` a buffer of a copy-in or not,
+    /// leading in a group whose last command buffer to lead is numbered `after` (0 for none),
+    /// takes a copy-in of a range of a Managed buffer that one of `wrote`, the textures the
+    /// group's command buffers wrote, lies over: it then leads its own group, so the write is
+    /// submitted, and owes its copy back, before the copy-in goes ([`CopyIn::backs`]).
     pub(crate) fn names_written<'a>(
         &self,
         after: u64,
         number: u64,
+        names: impl Fn(&CopyIn) -> bool,
         wrote: impl Iterator<Item = &'a Arc<TextureInner>> + Clone,
     ) -> bool {
-        (self.0.iter())
-            .filter(|&&(captured, _)| after < captured && captured <= number)
-            .flat_map(|(_, copy_in)| &copy_in.modified)
+        (self.of(after, number, names))
+            .flat_map(|waiting| waiting.copy_in.captured())
             .any(|modified| {
                 wrote.clone().any(|texture| {
                     (texture.managed_over())
@@ -369,13 +464,11 @@ impl Captured {
                 })
             })
     }
-}
 
-/// Which command buffer of a submission takes a copy-in captured by the commit numbered `captured`,
-/// of those that go first in it numbered `leads`, in the order they go: the first numbered at or
-/// after the capture. None where each was committed before it: the copy-in stays for a later one.
-pub(crate) fn taker(captured: u64, leads: &[u64]) -> Option<usize> {
-    leads.iter().position(|&lead| lead >= captured)
+    /// Whether the command buffer numbered `lead` takes a piece of a capture cut.
+    pub(crate) fn takes_piece(&self, lead: u64, names: impl Fn(&CopyIn) -> bool) -> bool {
+        (self.of(0, lead, names)).any(|waiting| waiting.copy_in.whole.is_some())
+    }
 }
 
 impl Modified {
@@ -390,13 +483,22 @@ impl Modified {
 /// copies. The submission that takes it keeps it, with each consumer's block and device copy, until
 /// it retires.
 pub(crate) struct CopyIn {
-    pub(crate) recorder: Recorder,
+    /// The recorder of its command buffer, which the pieces of a capture cut share: the last of
+    /// them, which retires last, holds it.
+    pub(crate) recorder: Option<Recorder>,
     pub(crate) command: vk::CommandBuffer,
     pub(crate) modified: Vec<Modified>,
     pub(crate) images: Vec<Arc<Image>>,
+    /// Of a piece, all its capture took.
+    pub(crate) whole: Option<Arc<Vec<Modified>>>,
 }
 
 impl CopyIn {
+    /// What its capture took.
+    pub(crate) fn captured(&self) -> &[Modified] {
+        self.whole.as_deref().unwrap_or(&self.modified)
+    }
+
     /// The copies back owed to the textures over its ranges in images of their own by writes
     /// submitted before it goes, taken into `backs`, as the submission that takes it goes: the
     /// upload that leads that submission makes them, ahead of its copies, but for those its
@@ -405,6 +507,12 @@ impl CopyIn {
     pub(crate) fn backs(&self, first: bool, backs: &mut Vec<Back>) {
         for modified in self.modified.iter().filter(|modified| modified.overs.any()) {
             modified.overs.backs_before(&modified.ranges, first, backs);
+        }
+        // The last piece of a capture cut copies in every texture over the capture's ranges, whose
+        // writes submitted since an earlier piece owe their copies back ahead of it.
+        let whole = self.whole.iter().filter(|_| self.recorder.is_some());
+        for modified in whole.flat_map(|whole| whole.iter()) {
+            modified.overs.backs_before(&modified.ranges, false, backs);
         }
     }
 
@@ -434,18 +542,16 @@ impl CopyIn {
     /// ([`Recycle`](crate::complete::Recycle)).
     pub(crate) fn answer(self) -> crate::complete::Recycle {
         crate::complete::Recycle {
-            recorder: Some(self.recorder),
+            recorder: self.recorder,
         }
     }
 }
 
-/// The copy-in of `named`, the ranges the capture at the commit numbered `number` takes, which it
-/// holds: a command buffer of its own, recorded and ended, with one `vkCmdCopyBuffer` for each
-/// buffer from the consumer's block into its device copy, then the copies in the textures over the
-/// ranges in images of their own take, or a barrier that makes the copies visible to every later
-/// command. It begins with no barrier of its own: the one ending each earlier command buffer on the
-/// queue, the upload that leads its submission among them, with the copies back owed ahead of it
-/// ([`CopyIn::backs`]), puts every earlier command first (`record::end`).
+/// Pushes to `captured` the copy-in of `named`, the ranges the capture at the commit numbered
+/// `number` takes, which it holds: a command buffer of its own, recorded and ended
+/// ([`record_in`]), or, past [`COPY_RUN`] bytes, one for each piece of them ([`cut`]), the last
+/// with the copies in the textures over the ranges in images of their own take. The bytes and the
+/// images they copy are counted.
 ///
 /// Err: [`Error::Vulkan`] where a command pool or buffer cannot be made or ended, with `named`
 /// given back, boxed, as it is made only on a failure.
@@ -453,27 +559,111 @@ pub(crate) fn copy_in(
     core: &Core,
     named: Vec<Modified>,
     number: u64,
-) -> Result<CopyIn, Box<(Error, Vec<Modified>)>> {
-    let device = &core.device;
+    captured: &mut Captured,
+) -> Result<(), Box<(Error, Vec<Modified>)>> {
+    let bytes: u64 = named.iter().map(Modified::bytes).sum();
     let mut recorder = match core.recorders.take(core) {
         Ok(recorder) => recorder,
         Err(error) => return Err(Box::new((error, named))),
     };
-    let command = match recorder.next(core) {
-        Ok(command) => command,
+    let mut pieces = match bytes > COPY_RUN {
+        true => cut(&named),
+        false => Vec::new(),
+    };
+    let last = pieces.pop();
+    let mut commands = Vec::with_capacity(pieces.len());
+    let recorded = (pieces.iter())
+        .try_for_each(|piece| {
+            commands.push(record_in(core, &mut recorder, piece, &[])?);
+            Ok(())
+        })
+        .and_then(|()| {
+            let into = copies_in(&named, number);
+            let copies: Vec<OverCopy> = into.iter().map(|(copy, _)| *copy).collect();
+            let of = last.as_ref().unwrap_or(&named);
+            Ok((record_in(core, &mut recorder, of, &copies)?, into))
+        });
+    let (command, into) = match recorded {
+        Ok(recorded) => recorded,
         Err(error) => {
             core.recorders.give_back(core, recorder);
             return Err(Box::new((error, named)));
         }
     };
-    let into = copies_in(&named, number);
-    let into_copies: Vec<OverCopy> = into.iter().map(|(copy, _)| *copy).collect();
+    let images: Vec<Arc<Image>> = into.into_iter().map(|(_, image)| image).collect();
+    let (modified, whole) = match last {
+        Some(last) => (last, Some(Arc::new(named))),
+        None => (named, None),
+    };
+    // Each piece but the last is of [`COPY_RUN`] bytes.
+    let left = bytes - COPY_RUN * pieces.len() as u64;
+    let mut push = |recorder, command, modified, bytes, images| {
+        let whole = whole.clone();
+        let copy_in = CopyIn {
+            recorder,
+            command,
+            modified,
+            images,
+            whole,
+        };
+        (core.counters).captured(bytes, copy_in.images.len() as u64);
+        captured.push(number, bytes, copy_in.whole.is_some(), copy_in);
+    };
+    for (piece, command) in pieces.into_iter().zip(commands) {
+        push(None, command, piece, COPY_RUN, Vec::new());
+    }
+    push(Some(recorder), command, modified, left, images);
+    Ok(())
+}
+
+/// `named`, cut in its order into pieces of [`COPY_RUN`] bytes, the last of what is left.
+fn cut(named: &[Modified]) -> Vec<Vec<Modified>> {
+    let (mut pieces, mut piece, mut left) = (Vec::new(), Vec::<Modified>::new(), COPY_RUN);
+    for modified in named {
+        for &(mut start, end) in &modified.ranges {
+            while start < end {
+                if left == 0 {
+                    pieces.push(piece);
+                    (piece, left) = (Vec::new(), COPY_RUN);
+                }
+                let range = (start, end.min(start + left));
+                match (piece.last_mut()).filter(|last| last.buffer.ptr_eq(&modified.buffer)) {
+                    Some(last) => last.ranges.push(range),
+                    None => piece.push(Modified {
+                        ranges: vec![range],
+                        named: None,
+                        ..modified.clone()
+                    }),
+                }
+                left -= range.1 - range.0;
+                start = range.1;
+            }
+        }
+    }
+    pieces.push(piece);
+    pieces
+}
+
+/// A command buffer of `recorder`, recorded and ended, with one `vkCmdCopyBuffer` for each buffer
+/// of `named` from the consumer's block into its device copy, then the copies `into` in textures
+/// over them, or a barrier that makes the copies visible to every later command. It begins with
+/// no barrier of its own: the one ending each earlier command buffer on the queue, the upload that
+/// leads its submission among them, with the copies back owed ahead of it ([`CopyIn::backs`]),
+/// puts every earlier command first (`record::end`).
+fn record_in(
+    core: &Core,
+    recorder: &mut Recorder,
+    named: &[Modified],
+    into: &[OverCopy],
+) -> Result<vk::CommandBuffer, Error> {
+    let device = &core.device;
+    let command = recorder.next(core)?;
     // SAFETY: the command buffer is recording, and only this thread has it; the consumers'
     // blocks' and the device copies' buffers have transfer usage, each region lies in them, and
     // what takes the copy-in keeps each block and device copy until it retires; each image is in
     // its home layout between commands, and the copy-in holds it.
     unsafe {
-        for modified in &named {
+        for modified in named {
             let (from, base) = modified.cpu.memory.range(modified.offset);
             let (to, _) = modified.copy.range(0);
             let regions: Vec<vk::BufferCopy> = (modified.ranges.iter())
@@ -485,7 +675,7 @@ pub(crate) fn copy_in(
                 .collect();
             device.cmd_copy_buffer(command, from, to, &regions);
         }
-        match into_copies.is_empty() {
+        match into.is_empty() {
             true => {
                 record::barrier(device, command, Reach::Commands);
                 core.counters.count(Metric::UploadBarriers);
@@ -494,29 +684,21 @@ pub(crate) fn copy_in(
                 over::record_side(
                     device,
                     command,
-                    &into_copies,
+                    into,
                     true,
                     Metric::UploadBarriers,
                     &core.counters,
                 );
             }
         }
+        device
+            .end_command_buffer(command)
+            .map_err(|result| Error::Vulkan {
+                call: "vkEndCommandBuffer",
+                result,
+            })?;
     }
-    // SAFETY: the command buffer is recording, and only this thread has it.
-    if let Err(result) = unsafe { device.end_command_buffer(command) } {
-        core.recorders.give_back(core, recorder);
-        let error = Error::Vulkan {
-            call: "vkEndCommandBuffer",
-            result,
-        };
-        return Err(Box::new((error, named)));
-    }
-    Ok(CopyIn {
-        recorder,
-        command,
-        modified: named,
-        images: into.into_iter().map(|(_, image)| image).collect(),
-    })
+    Ok(command)
 }
 
 /// The copies in the textures over `named`'s ranges in images of their own take, after the

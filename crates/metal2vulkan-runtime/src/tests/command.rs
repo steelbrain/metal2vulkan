@@ -21,7 +21,7 @@ use crate::command::{CbState, CommandBuffer, Pushed};
 use crate::complete::Round;
 use crate::counters::{stage_bucket, STAGE_BUCKETS};
 use crate::queue::next_run;
-use crate::submit::{apart, joins, GROUP_RUN, UNSEEN_JOINS};
+use crate::submit::{apart, copied_run, joins, COPY_RUN, GROUP_RUN, UNSEEN_JOINS};
 use crate::times::{Spans, SPANS_KEPT};
 use crate::{BlitCommandEncoder, ComputeCommandEncoder, RenderCommandEncoder};
 
@@ -159,6 +159,22 @@ fn a_stage_span_lands_in_its_power_of_two_bucket() {
     assert_eq!(stage_bucket((1 << 22) * us - 1), 21);
     assert_eq!(stage_bucket((1 << 22) * us), STAGE_BUCKETS - 1);
     assert_eq!(stage_bucket(u64::MAX), STAGE_BUCKETS - 1);
+}
+
+/// Bytes copied ahead of a command buffer add to its expected run in proportion: [`COPY_RUN`] of
+/// them [`GROUP_RUN`], so no two copies whose bytes pass it go in one group.
+#[test]
+fn copied_bytes_count_as_a_run_in_proportion() {
+    assert_eq!(copied_run(0), 0);
+    assert_eq!(copied_run(COPY_RUN), GROUP_RUN);
+    assert_eq!(copied_run(COPY_RUN / 4), GROUP_RUN / 4);
+    let half = copied_run(COPY_RUN / 2);
+    assert!(joins(half, 1, Some(half)), "two halves");
+    assert!(
+        !joins(half, 1, Some(copied_run(COPY_RUN / 4 * 3))),
+        "past it"
+    );
+    assert!(copied_run(u64::MAX) > GROUP_RUN, "no wrap");
 }
 
 /// The group bound's decisions. A command buffer joins a held group only while the members'

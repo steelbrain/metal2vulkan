@@ -51,7 +51,7 @@
 //! encoded again. An indirect dispatch whose arguments lie in the buffer runs by the counts a
 //! write of the texture before it left there, in the write's command buffer and in a later one.
 
-use crate::capture::{merge, taker, Captured};
+use crate::capture::{merge, Captured};
 use crate::submit::put_ahead;
 
 #[test]
@@ -90,54 +90,61 @@ fn changed_ranges_merge_where_they_overlap_or_touch() {
 /// before its taker and ahead of the taker (`crate::capture`, `crate::submit`).
 #[test]
 fn a_copy_in_goes_ahead_of_the_first_command_buffer_committed_at_or_after_its_capture() {
+    let taker = |leads: &[u64]| {
+        let mut captured = Captured::default();
+        captured.push(5, 1, false, ());
+        all(&mut captured, leads).first().map(|&(lead, ())| lead)
+    };
+    assert_eq!(taker(&[3, 4]), None, "only older command buffers go first");
+    assert_eq!(taker(&[]), None, "nothing goes first");
     assert_eq!(
-        taker(5, &[3, 4]),
-        None,
-        "only older command buffers go first"
-    );
-    assert_eq!(taker(5, &[]), None, "nothing goes first");
-    assert_eq!(
-        taker(5, &[3, 5, 7]),
+        taker(&[3, 5, 7]),
         Some(1),
         "the capturing one, after an older one"
     );
-    assert_eq!(taker(5, &[6, 8]), Some(0), "a later one, its capturer held");
+    assert_eq!(taker(&[6, 8]), Some(0), "a later one, its capturer held");
 
     let mut captured = Captured::default();
-    captured.push(5, "five");
-    captured.push(9, "nine");
+    captured.push(5, 1, false, "five");
+    captured.push(9, 1, false, "nine");
     // A submission of older command buffers, of the capturer's queue or another, takes nothing.
-    assert!(captured.take(&[2, 4]).is_empty(), "older ones leave both");
+    assert!(
+        all(&mut captured, &[2, 4]).is_empty(),
+        "older ones leave both"
+    );
     // One that holds an older command buffer and a later one: the first copy-in goes ahead of the
     // later one, after the older; the second stays.
     assert_eq!(
-        captured.take(&[4, 6]),
+        all(&mut captured, &[4, 6]),
         [(1, "five")],
         "ahead of the later one"
     );
     // The second's capturer held: a later command buffer of another queue takes it.
     assert!(
-        captured.take(&[8]).is_empty(),
+        all(&mut captured, &[8]).is_empty(),
         "committed before the second"
     );
     assert_eq!(
-        captured.take(&[10, 11]),
+        all(&mut captured, &[10, 11]),
         [(0, "nine")],
         "the first at or after it"
     );
-    assert!(captured.take(&[12]).is_empty(), "each goes once");
+    assert!(all(&mut captured, &[12]).is_empty(), "each goes once");
     // A command buffer with nothing for the GPU takes a submission only where one waits for it.
-    assert!(!captured.waits_for(12), "none waits");
-    captured.push(13, "thirteen");
-    assert!(!captured.waits_for(12), "not for an older one");
-    assert!(captured.waits_for(13), "for its capturer");
-    assert!(captured.waits_for(15), "for a later one, its capturer held");
-    assert_eq!(captured.take(&[13]), [(0, "thirteen")]);
+    assert!(!captured.waits_for(12, |_| false), "none waits");
+    captured.push(13, 1, false, "thirteen");
+    assert!(!captured.waits_for(12, |_| false), "not for an older one");
+    assert!(captured.waits_for(13, |_| false), "for its capturer");
+    assert!(
+        captured.waits_for(15, |_| false),
+        "for a later one, its capturer held"
+    );
+    assert_eq!(all(&mut captured, &[13]), [(0, "thirteen")]);
     // Two pending go ahead of the same command buffer, in their order.
-    captured.push(13, "thirteen");
-    captured.push(14, "fourteen");
+    captured.push(13, 1, false, "thirteen");
+    captured.push(14, 1, false, "fourteen");
     assert_eq!(
-        captured.take(&[12, 15]),
+        all(&mut captured, &[12, 15]),
         [(1, "thirteen"), (1, "fourteen")],
         "both ahead of the later one, in commit order"
     );
@@ -145,10 +152,10 @@ fn a_copy_in_goes_ahead_of_the_first_command_buffer_committed_at_or_after_its_ca
     // A group of three, the capturer in the middle: its copy-in lands after the first member's
     // segments and ahead of the capturer's first; the last member begins where it did, one on.
     let mut captured = Captured::default();
-    captured.push(5, "copy-in 5");
+    captured.push(5, 1, false, "copy-in 5");
     let mut segments = vec!["3a", "3b", "5a", "7a"];
     let mut starts = vec![0, 2, 3];
-    let taken = captured.take(&[3, 5, 7]);
+    let taken = all(&mut captured, &[3, 5, 7]);
     let kept = put_ahead(&mut segments, &mut starts, taken, |copy_in| *copy_in);
     assert_eq!(kept, ["copy-in 5"]);
     assert_eq!(
@@ -159,11 +166,11 @@ fn a_copy_in_goes_ahead_of_the_first_command_buffer_committed_at_or_after_its_ca
     assert_eq!(starts, [0, 2, 4], "5 begins with its copy-in, 7 one on");
 
     // Two captures in one group: each ahead of its own taker, the group's order kept.
-    captured.push(4, "copy-in 4");
-    captured.push(6, "copy-in 6");
+    captured.push(4, 1, false, "copy-in 4");
+    captured.push(6, 1, false, "copy-in 6");
     let mut segments = vec!["3a", "3b", "5a", "7a"];
     let mut starts = vec![0, 2, 3];
-    let taken = captured.take(&[3, 5, 7]);
+    let taken = all(&mut captured, &[3, 5, 7]);
     let kept = put_ahead(&mut segments, &mut starts, taken, |copy_in| *copy_in);
     assert_eq!(kept, ["copy-in 4", "copy-in 6"]);
     assert_eq!(
@@ -172,6 +179,63 @@ fn a_copy_in_goes_ahead_of_the_first_command_buffer_committed_at_or_after_its_ca
         "4 ahead of 5, 6 ahead of 7"
     );
     assert_eq!(starts, [0, 2, 4]);
+}
+
+/// All the copy-ins the command buffers `leads` take, which name no buffer of one.
+fn all<C>(captured: &mut Captured<C>, leads: &[u64]) -> Vec<(usize, C)> {
+    captured.take(leads, u64::MAX, |_, _| false)
+}
+
+/// The pieces of a capture cut go with the command buffer whose commit captured them or with a
+/// later one that names a buffer of the capture, submitted before it: one that names none leaves
+/// them, and takes the other copy-ins. At most the bytes asked for go, but always the first. Once
+/// their command buffer ended before it was submitted, any later one takes them
+/// (`crate::capture`).
+#[test]
+fn the_pieces_of_a_large_copy_in_go_with_the_command_buffers_that_name_its_buffers() {
+    let cut = || {
+        let mut captured = Captured::default();
+        for piece in ["a", "b", "c"] {
+            captured.push(5, 16, true, piece);
+        }
+        captured.push(6, 1, false, "small");
+        captured
+    };
+    let named = |_: u64, _: &&str| true;
+    let mut captured = cut();
+    assert!(captured.waits_for(5, |_| false), "its own");
+    assert!(captured.waits_for(6, |_| false), "the small one");
+    assert_eq!(
+        captured.bytes(0, 5, |_| false),
+        48,
+        "its own command buffer"
+    );
+    assert_eq!(captured.bytes(0, 7, |_| false), 1, "one that names none");
+    assert_eq!(captured.bytes(0, 7, |_| true), 49, "one that names it");
+    assert_eq!(all(&mut captured, &[7]), [(0, "small")], "names none");
+    assert!(!captured.waits_for(7, |_| false), "the pieces stay");
+    assert_eq!(captured.take(&[5], 16, named), [(0, "a")], "one piece");
+    assert_eq!(
+        captured.take(&[5], 1, named),
+        [(0, "b")],
+        "always the first"
+    );
+    assert_eq!(all(&mut captured, &[4, 5]), [(1, "c")], "the last");
+
+    let mut captured = cut();
+    assert_eq!(
+        captured.take(&[7, 8], u64::MAX, |lead, _| lead == 8),
+        [(1, "a"), (1, "b"), (1, "c"), (0, "small")],
+        "the pieces with the one that names them"
+    );
+
+    let mut captured = cut();
+    captured.ended(5);
+    assert_eq!(
+        all(&mut captured, &[7]).len(),
+        4,
+        "its command buffer ended"
+    );
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]

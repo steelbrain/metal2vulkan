@@ -664,7 +664,10 @@ in its memory.
   only dispatches that record none: a kernel that writes no memory, or a grid with no thread) that
   reaches the submit thread while the copies wait for it takes a submission of them alone, and
   completes once they have run, its GPU start and end one time as for any command buffer with
-  nothing for the GPU. A command buffer committed before it never takes it. The copy runs when that
+  nothing for the GPU. A command buffer committed before it never takes it. Copies of more than 16
+  MiB in all are cut into pieces of at most that, each but the last a submission of its own ahead of
+  that command buffer, and a command buffer submitted before the committing one takes them only
+  where its own encoders name one of the buffers copied (Known gaps, below). The copy runs when that
   submission reaches the GPU, so every command buffer that names the buffer, committed after a range
   is named, reads the bytes the consumer wrote before the naming, as Metal's `didModifyRange:` asks,
   and those written after the naming and before its commit, as the 5300M answers where Metal leaves
@@ -692,17 +695,16 @@ in its memory.
   that brings the bytes into its block itself asks first: `Buffer::modified_range` answers which
   bytes the copies may read for a range (`ModifiedRange::range`) and names nothing, and
   `ModifiedRange::did_modify` names the range once they are there; the commit takes those bytes or
-  fewer, never others.
-  `Metrics::managed_bytes_captured` counts the bytes the copies take. After them, the same
-  copy-in copies each live texture over the buffer in an image of its own whose range meets those
-  ranges in from the device copy, whether or not a command buffer of its submission uses the
-  texture (Textures), counted in `Metrics::over_copies` and `Metrics::over_copies_captured`. A
-  command buffer keeps each device copy it uses, and the consumer's blocks its copies read, until
-  it retires. A range named and not yet taken keeps neither block: once the buffer's last handle
-  is gone (a command buffer, an encoder or a texture that could read the copy would hold the
-  buffer), its ranges are forgotten and its blocks go at once, an imported block's release among
-  them, as Metal runs a no-copy buffer's deallocator when it deallocates the buffer. A live
-  buffer's ranges never overlap or touch, so they are bounded by the buffer.
+  fewer, never others. `Metrics::managed_bytes_captured` counts the bytes the copies take. After
+  them, the same copy-in copies each live texture over the buffer in an image of its own whose range
+  meets those ranges in from the device copy, whether or not a command buffer of its submission uses
+  the texture (Textures), counted in `Metrics::over_copies` and `Metrics::over_copies_captured`. A
+  command buffer keeps each device copy it uses, and the consumer's blocks its copies read, until it
+  retires. A range named and not yet taken keeps neither block: once the buffer's last handle is
+  gone (a command buffer, an encoder or a texture that could read the copy would hold the buffer),
+  its ranges are forgotten and its blocks go at once, an imported block's release among them, as
+  Metal runs a no-copy buffer's deallocator when it deallocates the buffer. A live buffer's ranges
+  never overlap or touch, so they are bounded by the buffer.
 
 The consumer's ranges follow Metal's retention: it reuses a range only once the work that named
 the buffer there before has completed. A command buffer keeps each buffer it uses, and so its
@@ -4757,7 +4759,10 @@ same colour with the larger mantissas.
   retires (a longer one raises it at once, a shorter one halves the way toward it), and a command
   buffer joins a group only while the group's expected runs, summed, stay within 16 ms. One whose
   queue has no run yet, or that would take the sum past the bound, goes alone, the group held going
-  first. The bound is tested again as the group goes, with the expected run as it then stands: a
+  first. The copies a commit makes into Managed buffers' device copies (Memory blocks and buffers)
+  are in no command buffer's GPU times, so their bytes add to the run expected of the command buffer
+  they go ahead of, 16 MiB as 16 ms, here and in the room above (a fixed bound, Known gaps,
+  below). The bound is tested again as the group goes, with the expected run as it then stands: a
   group past it goes member by member, one `vkQueueSubmit2` each, each signalling its own progress
   value, so each completes at its own end, not the last's. At most four command buffers join a group
   while none of the queue's retires, since they join on an expected run no completion has updated:
@@ -5210,6 +5215,31 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   222 ms later) when no queue is marked, and starts it 0.4 ms after its commit beside the running
   command buffer when the busy queue is marked to a lower GPU priority (8 of 8); its Radeon Pro
   5300M ran both queues' work at once.
+- A commit copies the ranges named of Managed buffers, and new buffers' first bytes, into their
+  device copies in pieces of at most 16 MiB, on every device: a fixed bound. Each piece but the last
+  is a submission of its own ahead of the command buffer, two of them in flight, and counts as 16 ms
+  of GPU run; the last goes with the command buffer. So another queue's command buffer waits on the
+  GPU behind two pieces at most, but for one that names a buffer of the copy, or waits on a fence
+  that the copying queue updates: ahead of that one the whole copy goes. A command buffer of another
+  queue that reaches such a buffer at its address and names it to no encoder (`use_resource`) may run
+  before the bytes arrive. A 1 ms frame committed every 16 ms waited, from its commit to its end on
+  the GPU, at worst, and the copies ran beside it and with no frame beside them (the middle of 12
+  blocks, with the lowest and the highest):
+
+  | 256 MiB named again and again, two command buffers in flight | the frame's worst wait | the copies beside frames | the copies alone |
+  |---|---|---|---|
+  | RTX 2080 (NVIDIA 620.85.02), whole | 203.3 ms (202.8 to 330.6) | 2.64 GB/s (2.49 to 2.65) | 2.65 GB/s (2.64 to 2.65) |
+  | the same, pieces of 16 MiB | 13.9 ms (13.5 to 54.6) | 2.51 GB/s (2.29 to 2.52) | 2.63 GB/s (2.63 to 2.64) |
+  | RX 7900 XTX (RADV, Mesa 26.3.2), whole | 75.7 ms (73.9 to 75.8) | 7.11 GB/s (7.10 to 7.12) | 7.15 GB/s (7.15 to 7.16) |
+  | the same, pieces of 16 MiB | 5.5 ms (5.0 to 6.3) | 6.84 GB/s (6.77 to 6.91) | 7.06 GB/s (6.98 to 7.12) |
+
+  So for the frame's shorter wait a large copy alone pays about one percent of its speed (0.7 on the
+  RTX 2080, 1.3 on the RX 7900 XTX), and one beside frames four to five percent (4.9 and 3.8), on
+  the two cards measured. The longest waits on the RTX 2080 are all in the first copies after four
+  seconds without any: 54 ms behind pieces and 307 to 331 ms behind whole copies, for a cause not
+  found. In a program that cuts its copies itself, three or four pieces in flight, two of 32 MiB or
+  one of 64 MiB copied at most 2.6 percent faster than two of 16 MiB, and the frame waited at least
+  1.4 times as long.
 - A command buffer that waits for an event's value runs after the whole command buffer that
   signals it, not just after the signal. The signaller's later segments reach the one `VkQueue`
   ahead of the waiter, and the barrier ending each segment orders every later command after them.

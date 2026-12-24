@@ -252,7 +252,7 @@ const WRITES: &[(&str, &str, Ordered)] = &[
     // Copies of textures over buffers, between two barriers of `over::record`.
     ("over.rs", "record_side", Ordered::Caller),
     // Command buffers of the runtime's own, each ended by a barrier of every write.
-    ("capture.rs", "copy_in", Ordered::Caller),
+    ("capture.rs", "record_in", Ordered::Caller),
     ("encoded.rs", "record", Ordered::Caller),
     ("indirect.rs", "command_buffer", Ordered::Caller),
     ("indirect.rs", "template", Ordered::Caller),
