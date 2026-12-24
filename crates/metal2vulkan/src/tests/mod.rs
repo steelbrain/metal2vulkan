@@ -59,7 +59,7 @@ mod engine_device_arena;
 mod engine_dispatch;
 mod engine_divergent_barriers;
 mod engine_draw_bases;
-mod engine_dynamic_libraries;
+pub(crate) mod engine_dynamic_libraries;
 mod engine_extended_range;
 mod engine_fast_math_order;
 mod engine_fetch_blend8;

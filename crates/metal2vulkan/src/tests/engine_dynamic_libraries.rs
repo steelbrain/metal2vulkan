@@ -90,7 +90,7 @@ fn dylib_bytes_linked(name: &str, module: &[u8], dependencies: &[&str]) -> Vec<u
     metallib_linked(&[f], &linkage)
 }
 
-fn dylib(name: &str, mul: u32, k: u32) -> DynamicLibrary {
+pub(crate) fn dylib(name: &str, mul: u32, k: u32) -> DynamicLibrary {
     let module = library_module(mul, k, false);
     let lib = Library::parse(&dylib_bytes(name, &module)).expect("library");
     DynamicLibrary::new(lib, &Budget::standard()).expect("dynamic library")

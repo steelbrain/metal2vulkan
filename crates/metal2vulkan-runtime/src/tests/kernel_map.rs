@@ -90,16 +90,18 @@ fn the_map_forgets_entries_unused_since_a_time() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::kernel_map::KernelKey;
+    use crate::tests::budget;
     use crate::tests::command::on_device::{each_device, each_device_with};
     use crate::tests::compute::on_device::addresses;
     use crate::tests::extended_range::on_device::coded;
+    use crate::tests::small_draws::on_device::a_cpu;
     use crate::{
         ComputePipelineDescriptor, ComputePipelineState, Device, FunctionDescriptor, Library,
         StageSource,
     };
     use metal2vulkan::library::{FunctionConstantValue, FunctionConstantValues};
     use metal2vulkan::metal::DataType;
-    use metal2vulkan::pipeline::{LinkedFunction, LinkedFunctions};
+    use metal2vulkan::pipeline::{LinkedFunction, LinkedFunctions, LoweringInputs, StageEntries};
     use metal2vulkan::Budget;
     use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble};
     use std::path::Path;
@@ -336,6 +338,70 @@ mod on_device {
             );
             assert_eq!(counters.gauges().kernel_entries, 4, "{name}");
             println!("{name}: other constants and other linked functions compile apart");
+        });
+    }
+
+    /// The user-space instructions a check of a kernel's partition retires where the device holds
+    /// the kernel's entry ordered, as it does for a second state or variant of the kernel: of a
+    /// kernel that links nothing, and of one that links four functions, the least of eight rounds
+    /// of 64, the second at most its bar where the device's type is a CPU's (lavapipe's). The entry
+    /// is found by the hashes of what the kernel links, compared in place, and none of it is
+    /// digested. Printed on every device in an optimised build where the kernel offers the counter
+    /// (Linux; `crate::tests::budget`).
+    #[test]
+    fn every_device_finds_a_kernel_with_linked_functions_within_the_instruction_budget() {
+        const ASKS: u64 = 64;
+        const BAR: u64 = 6_200;
+        let first = |library: Library| {
+            let name = library.functions().next().expect("a function").name;
+            FunctionDescriptor::new(library.function(name).expect("the kernel"))
+        };
+        let (caller, functions) = (
+            library("linked_visible_caller"),
+            library("linked_visible_functions"),
+        );
+        let links = ["linked_scale", "linked_blend", "linked_sample"]
+            .map(|name| functions.function(name).expect(name))
+            .into_iter()
+            .chain(caller.function("linked_offset"))
+            .fold(
+                LinkedFunctions::new(),
+                LinkedFunctions::with_private_function,
+            );
+        let kernel = (caller.function("linked_visible_caller")).expect("the kernel");
+        let linked = FunctionDescriptor::new(kernel).with_linked(links);
+        let kernels = [first(library("store_const")), linked];
+        each_device(|name, instance, device| {
+            let Some(mut counter) = budget::counter(name) else {
+                return;
+            };
+            let (inputs, limits) = (LoweringInputs::new(), Budget::standard());
+            let [plain, linked] = kernels.each_ref().map(|kernel| {
+                let entries = StageEntries::new();
+                let ask = || {
+                    (device.translator())
+                        .kernel_observes_partition(kernel, &inputs, &limits, &entries)
+                        .unwrap_or_else(|error| panic!("{name}: {error}"))
+                };
+                ask();
+                let rounds = (0..8).map(|_| {
+                    let asks = || {
+                        for _ in 0..ASKS {
+                            std::hint::black_box(ask());
+                        }
+                    };
+                    counter.measure(asks).expect("a count").1 / ASKS
+                });
+                rounds.min().expect("eight rounds")
+            });
+            let held = a_cpu(instance, &device);
+            println!(
+                "{name}: user-space instructions a partition check whose entry the device holds: \
+                 {plain} of a kernel that links nothing, {linked} of one that links four \
+                 functions (the bar {BAR}, held {held})"
+            );
+            budget::measured(name);
+            assert!(!held || linked <= BAR, "{name}: {linked} over {BAR}");
         });
     }
 

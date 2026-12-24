@@ -1023,18 +1023,115 @@ struct StageKey {
     /// The content hash of the function's library, and the function's index in it.
     function: (Hash256, u32),
     constants: FunctionConstantValues,
-    /// Its [`key::links_key`].
-    links: Option<Hash256>,
+    /// What it links; `None` where it links nothing.
+    links: Option<Box<StageLinks>>,
     depth: u32,
     /// Specialized as the kernel of a compute pipeline of OpenCL mode.
     open_cl_mode: bool,
+}
+
+/// What a stage links, its functions and dynamic libraries by hash. An ask is compared with it
+/// field by field, which costs a fraction of digesting what the ask links.
+#[derive(PartialEq, Eq)]
+struct StageLinks {
+    /// `functions`, `private_functions` and `binary_functions`.
+    lists: [Vec<StageLink>; 3],
+    groups: Vec<(String, Vec<StageLink>)>,
+    /// The content hash of each preloaded library, which decides its install name.
+    preloaded: Vec<Hash256>,
+    /// The install name each loaded library was loaded for, with its content hash.
+    loaded: Vec<(String, Hash256)>,
+}
+
+impl StageLinks {
+    /// What stage `fd` links; `None` where it links nothing.
+    fn of(fd: &FunctionDescriptor) -> Option<Box<StageLinks>> {
+        let FunctionDescriptor {
+            linked, libraries, ..
+        } = fd;
+        if linked.is_empty() && libraries.is_empty() {
+            return None;
+        }
+        let list = |given: &[LinkedFunction]| given.iter().map(StageLink::of).collect();
+        let hash = |library: &DynamicLibrary| *library.library().content_hash();
+        Some(Box::new(StageLinks {
+            lists: [
+                &linked.functions,
+                &linked.private_functions,
+                &linked.binary_functions,
+            ]
+            .map(|given| list(given)),
+            groups: (linked.groups.iter())
+                .map(|(name, given)| (name.clone(), list(given)))
+                .collect(),
+            preloaded: libraries.preloaded.iter().map(hash).collect(),
+            loaded: (libraries.loaded.iter())
+                .map(|(name, library)| (name.clone(), hash(library)))
+                .collect(),
+        }))
+    }
+
+    /// Whether stage `fd` links the same.
+    fn are(&self, fd: &FunctionDescriptor) -> bool {
+        let FunctionDescriptor {
+            linked, libraries, ..
+        } = fd;
+        let list = |kept: &[StageLink], given: &[LinkedFunction]| {
+            kept.len() == given.len() && kept.iter().zip(given).all(|(kept, given)| kept.is(given))
+        };
+        let hash = |kept: &Hash256, given: &DynamicLibrary| kept == given.library().content_hash();
+        let [functions, private_functions, binary_functions] = &self.lists;
+        list(functions, &linked.functions)
+            && list(private_functions, &linked.private_functions)
+            && list(binary_functions, &linked.binary_functions)
+            && self.groups.len() == linked.groups.len()
+            && (self.groups.iter().zip(&linked.groups))
+                .all(|((name, kept), (of, given))| name == of && list(kept, given))
+            && self.preloaded.len() == libraries.preloaded.len()
+            && (self.preloaded.iter().zip(&libraries.preloaded))
+                .all(|(kept, given)| hash(kept, given))
+            && self.loaded.len() == libraries.loaded.len()
+            && (self.loaded.iter().zip(&libraries.loaded))
+                .all(|((name, kept), (of, given))| name == of && hash(kept, given))
+    }
+}
+
+/// One linked function of [`StageLinks`]: what specializes the stage of a [`LinkedFunction`].
+#[derive(PartialEq, Eq)]
+struct StageLink {
+    /// The content hash of the function's library, and the function's index in it.
+    function: (Hash256, u32),
+    specialized_name: Option<String>,
+    specialized: bool,
+    constants: FunctionConstantValues,
+}
+
+impl StageLink {
+    fn of(f: &LinkedFunction) -> StageLink {
+        let (library, index) = f.function.place();
+        StageLink {
+            function: (*library, index),
+            specialized_name: f.other_name().map(str::to_owned),
+            specialized: f.specialized,
+            constants: f.constants.clone(),
+        }
+    }
+
+    /// Whether `f` is the function.
+    fn is(&self, f: &LinkedFunction) -> bool {
+        let (library, index) = f.function.place();
+        self.function.1 == index
+            && self.function.0 == *library
+            && self.specialized == f.specialized
+            && self.specialized_name.as_deref() == f.other_name()
+            && self.constants == f.constants
+    }
 }
 
 /// An ask for a stage: its [`StageKey`], the function borrowed.
 #[derive(Clone, Copy)]
 struct StageAsk<'a> {
     fd: &'a FunctionDescriptor,
-    links: Option<Hash256>,
     depth: u32,
     open_cl_mode: bool,
 }
@@ -1045,7 +1142,6 @@ impl<'a> StageAsk<'a> {
     fn of(fd: &'a FunctionDescriptor, depth: u32, open_cl_mode: bool) -> StageAsk<'a> {
         StageAsk {
             fd,
-            links: key::links_key(fd),
             depth: depth.max(1),
             open_cl_mode,
         }
@@ -1063,8 +1159,11 @@ impl<'a> StageAsk<'a> {
             && key.open_cl_mode == self.open_cl_mode
             && key.function.1 == index
             && key.function.0 == *library
-            && key.links == self.links
             && key.constants == self.fd.constants
+            && match &key.links {
+                Some(links) => links.are(self.fd),
+                None => self.fd.linked.is_empty() && self.fd.libraries.is_empty(),
+            }
     }
 
     fn key(&self) -> StageKey {
@@ -1072,7 +1171,7 @@ impl<'a> StageAsk<'a> {
         StageKey {
             function: (*library, index),
             constants: self.fd.constants.clone(),
-            links: self.links,
+            links: StageLinks::of(self.fd),
             depth: self.depth,
             open_cl_mode: self.open_cl_mode,
         }

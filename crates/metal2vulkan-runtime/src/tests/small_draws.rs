@@ -18,7 +18,7 @@
 //!     none of its encoder's read declarations while no copy of theirs can be owed.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{
         each_device, each_device_in_both_forms, on_each_device, open_each_device,
@@ -1010,7 +1010,7 @@ mod on_device {
     }
 
     /// Whether `device`'s type is a CPU's, whose counts the bars hold.
-    fn a_cpu(instance: &crate::Instance, device: &Device) -> bool {
+    pub(crate) fn a_cpu(instance: &crate::Instance, device: &Device) -> bool {
         let (_, vk_instance) = instance.raw();
         // SAFETY: the device's physical device is one of the instance's.
         let properties =

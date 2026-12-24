@@ -13,9 +13,10 @@ use crate::error::{DescriptorError, Error, Feature, InternalKind, Needs};
 use crate::library::{FunctionConstantValue, FunctionConstantValues, FunctionStage, Library};
 use crate::metal;
 use crate::pipeline::descriptor::{
-    ColorAttachmentDescriptor, ComputePipelineDescriptor, FunctionDescriptor,
-    RenderPipelineDescriptor, StageInputDescriptor, StageSource, TessellationDescriptor,
-    VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
+    ColorAttachmentDescriptor, ComputePipelineDescriptor, DynamicLibraries, FunctionDescriptor,
+    LinkedFunction, LinkedFunctions, RenderPipelineDescriptor, StageInputDescriptor, StageSource,
+    TessellationDescriptor, VertexAttributeDescriptor, VertexBufferLayoutDescriptor,
+    VertexDescriptor,
 };
 use crate::pipeline::lower_inputs::{LoweringInputs, VertexFetchProjection};
 use crate::pipeline::testing::{
@@ -486,13 +487,33 @@ fn a_stage_s_key_covers_what_specializes_it() {
         constants: consts,
         ..base()
     };
-    let mut linked = base();
-    linked.linked = linked.linked.with_private_function(base().function);
+    let given_libraries = |libraries| FunctionDescriptor {
+        libraries,
+        ..base()
+    };
+    let add = |k| crate::tests::engine_dynamic_libraries::dylib("add", 1, k);
+    let linking = |linked| base().with_linked(linked);
+    let (none, own) = (LinkedFunctions::new, LinkedFunction::new(base().function));
+    let grouped = LinkedFunctions {
+        groups: [("g".to_owned(), vec![own.clone()])].into(),
+        ..none()
+    };
     let stages = [
         base(),
         given(has_tint(true)),
         given(has_tint(false)),
-        linked,
+        linking(none().with_private_function(own.clone())),
+        linking(none().with_function(own.clone())),
+        linking(none().with_function(own.clone()).with_function(own.clone())),
+        linking(none().with_function(own.clone().with_specialized(true))),
+        linking(none().with_function(own.clone().with_constants(has_tint(true)))),
+        linking(none().with_function(own.clone().with_specialized_name("other"))),
+        linking(none().with_function(stage(&other, "branch_k").function)),
+        linking(grouped),
+        given_libraries(DynamicLibraries::new().with_preloaded(add(3))),
+        given_libraries(DynamicLibraries::new().with_preloaded(add(4))),
+        given_libraries(DynamicLibraries::new().with_loaded("a", add(3))),
+        given_libraries(DynamicLibraries::new().with_loaded("b", add(3))),
         stage(&other, "branch_k"),
         stage(&other, "break_k"),
     ];
@@ -508,6 +529,8 @@ fn a_stage_s_key_covers_what_specializes_it() {
     }
     let again = base();
     assert!(StageAsk::of(&again, 0, false).is(&keys[0]), "loaded again");
+    let again = linking(none().with_private_function(base().function));
+    assert!(StageAsk::of(&again, 1, false).is(&keys[3]), "linked again");
 }
 
 /// The key covers the constants, the profile, and the lowering inputs, and needs no decode; an
