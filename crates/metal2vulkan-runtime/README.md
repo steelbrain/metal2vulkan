@@ -7645,6 +7645,13 @@ cache is answered compile-required on both.
   own, grew the process by 316 MiB in 3.8 s on ANV (Mesa 26.2.6, the Iris Xe of RPL-P), 180 MiB in
   2.5 s on NVIDIA's driver (620.70.06, an RTX 3090) and 58 MiB in 0.6 s on RADV (Mesa 26.2.6, a
   Radeon 780M).
+- A vertex or fragment function that repeats a large stretch of code, as one that applies the same
+  large function several times does, has the repeats written once, as a loop, where its stage weighs
+  more than 24,576 with them written out: the same bound as a kernel's, on every device. Frames that
+  draw mostly with such a fragment function take somewhat more GPU time on an Iris Xe (ANV) than
+  with the repeats written out. The loop stays because it saves a large part of the making of such
+  a pipeline there, and most of the driver's compile of the function on an Apple M3 Max (KosmicKrisp),
+  where the repeats written out pass the 5 seconds a creation may take.
 - A point of a negative or a NaN size draws nothing. Metal documents no answer. An Apple M3 Max
   under macOS 27.0.1 drew a vertex function's of a negative size as a fixed four by four pixels
   and of a NaN size over the whole target, wherever the point lay, and a mesh function's of size
