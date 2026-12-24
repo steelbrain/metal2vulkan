@@ -209,6 +209,7 @@ fragment_discard.ll b05aa3c6f31a6129
 fragment_discard_counts.ll d8619176bad5d529
 fragment_discard_hoist.ll 1a08cda8bddf2d10
 fragment_discard_msl22.ll 933955d91af89a28
+fragment_discarded_effects.ll 0c67e7b3321e3fa7
 fragment_fetch.ll 33972a3611b51bc7
 fragment_float_atomics.ll 5ed3603c6a751ba0
 fragment_half_derivatives.ll 55960936c394b504
@@ -337,6 +338,7 @@ kernel_integer_median3.ll 5d80c080270dc3be
 kernel_mix_an_infinite_endpoint.ll 3a9275a0c4963213
 kernel_nested_loop_constant_weight_walk.ll 5eda53f99402000b
 kernel_pixel_types_narrow_wide.ll 350de1e6b2b017e0
+kernel_private_and_static_memory.ll b6f9f481d00dab28
 kernel_program_scope_buffers.ll c2f06b81a0e2e0bd
 kernel_read_through.ll c7f6c3723102c30a
 kernel_read_through_constant.ll 00d68dc47d56cd55
@@ -365,6 +367,7 @@ mesh_depth_bias.ll 27952abdbb4fa4ab
 mesh_draws.ll 4fde6d3053279c92
 mesh_gated.ll 0bfb675db1dacaa2
 mesh_ids_and_indices.ll 8479d10e285a8877
+mesh_layers.ll 0a067703f40f835c
 mesh_lines.ll a9fdf18c6298368e
 mesh_narrower_inputs.ll 2f30357370b2e9e2
 mesh_object_grid.ll 8cb737581520b8d5
@@ -376,7 +379,9 @@ mesh_pipeline_limits.ll 95887f501dc23aa7
 mesh_point_sizes.ll 760648839a7bfdb7
 mesh_resources.ll 03f8d29c3260c59f
 mesh_simd.ll 105b20cd6913d3a7
+mesh_specialized_members.ll 3c76fb6a5dd1fca7
 mip_level_sampling.ll b65b1cd3ed7e0d26
+mixed_pointers.ll dfaa473eaad527f9
 mli_memoryless_step.ll d012c68f5d7a2216
 mlo_half_trig_inf.ll acba39b10bfcd902
 mlo_half_trig_inf_fast.ll 8066af2285e71b51
@@ -545,6 +550,7 @@ snapshot_discard.ll 0a0e06f48775e88b
 snapshot_select.ll cb748be22ef4a0b8
 spc_bool_index.ll 5a64e7bd04859452
 spc_num_samples.ll cdb87ba4cecbd4cf
+specialized_stages.ll 1c285b5140076d2e
 split_store_tail.ll c9529eeac4b6ae11
 sps2_residency_probes.ll b0b1d13015484707
 spse_address_probes.ll 127827f20c22667a
@@ -581,6 +587,7 @@ tessellation.ll c958a78d77e3a066
 texture_ops.ll 620d94e346277073
 tgp_composite.ll 81aa18f2c92cf575
 tgz_reads.ll b0af357344f462f9
+thread_pointer_bits.ll d5a6fd23db257fa8
 threadgroup_32k.ll aa8f051e915d15be
 threadgroup_integer_address.ll 391765207f5b6f83
 tib_clamped_lod_mixed_filters.ll d98f22f904af3b09
