@@ -101,13 +101,10 @@ pub mod worker;
 // The build's own fingerprint functions (this crate's `build.rs`), so tests can show which files
 // feed each fingerprint.
 #[cfg(test)]
-#[path = "../build_support.rs"]
-mod build_support;
-#[cfg(test)]
-mod build_support_tests;
-#[cfg(test)]
 #[path = "../product_fingerprint.rs"]
 mod product_fingerprint;
+#[cfg(test)]
+mod product_fingerprint_tests;
 
 use std::fs;
 use std::path::{Path, PathBuf};

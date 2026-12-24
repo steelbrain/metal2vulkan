@@ -24,7 +24,7 @@ fn the_runtime_sources_are_the_committed_ones() {
         .map(|path| product.join(path))
         .collect::<Vec<_>>();
     let mut hash = Sha256::new();
-    crate::build_support::hash_files(&mut hash, &product, &files);
+    crate::product_fingerprint::hash_files(&mut hash, &product, &files);
     let now = crate::hash::hex_encode(hash.finalize());
     assert_eq!(
         now,

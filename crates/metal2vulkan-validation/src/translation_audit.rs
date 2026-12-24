@@ -17,9 +17,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::OnceLock;
 
-/// The product's source fingerprint (`validation/product_fingerprint.rs`): the translator's
-/// manifest, build inputs, and exactly the files it can compile or read (`build_support::
-/// product_hash`; a test-only module is not one), then the dev-tools crate's sources, whose `llvm-as` assembler gives a public row its bitcode. No file
+/// The product's source fingerprint (`product_fingerprint.rs`): the workspace's manifest, the
+/// translator's and the AIR front end's sources but their tests, then the dev-tools crate's
+/// sources, whose `llvm-as` assembler gives a public row its bitcode. No file
 /// under `validation/` feeds it.
 const PRODUCT_FINGERPRINT: &str = env!("METAL2VULKAN_PRODUCT_FINGERPRINT");
 
@@ -752,15 +752,16 @@ mod tests {
     #[test]
     fn census_keys_follow_their_inputs_and_no_validation_source() {
         let scratch = ScratchDir::new("census-key-scope").unwrap();
-        let root = scratch.path();
+        let root = &scratch.path().join("crates");
         let write = |path: &str, text: &str| {
             let path = root.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         };
         write("metal2vulkan/Cargo.toml", "[package]\nname = \"product\"\n");
-        write("metal2vulkan/build.rs", "fn main() {}\n");
-        write("metal2vulkan/build_support.rs", "// fingerprint inputs\n");
+        write("../Cargo.toml", "[workspace]\n");
+        write("metal2vulkan-air/Cargo.toml", "[package]\nname = \"air\"\n");
+        write("metal2vulkan-air/src/lib.rs", "pub fn read() {}\n");
         write("metal2vulkan/src/lib.rs", "pub fn translate() {}\n");
         write(
             "metal2vulkan-devtools/Cargo.toml",
@@ -855,6 +856,19 @@ mod tests {
             before.fingerprint(),
             "a product edit is an input"
         );
+
+        // So is an edit to the front end or to the workspace's manifest, and one to a test is none.
+        for (path, input) in [
+            ("metal2vulkan-air/src/lib.rs", true),
+            ("../Cargo.toml", true),
+            ("metal2vulkan/src/tests/mod.rs", false),
+            ("metal2vulkan/src/lower/tests.rs", false),
+            ("metal2vulkan-air/src/read_tests.rs", false),
+        ] {
+            let before = product();
+            write(path, "// edited\n");
+            assert_eq!(product() != before, input, "{path}");
+        }
 
         // This build's keys take the product fingerprint.
         let floor = crate::engine::load_profile("runtime-floor").unwrap();

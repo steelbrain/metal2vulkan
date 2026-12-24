@@ -1120,7 +1120,10 @@ mod tests {
                 [ToolingRequirement::UnreadInterface],
                 "{stage}"
             );
-            let error = unread.unread_interface.clone().expect("why it does not read");
+            let error = unread
+                .unread_interface
+                .clone()
+                .expect("why it does not read");
             let scratch = ScratchDir::new("unread-interface").unwrap();
             let index = scratch.path().join("index.sqlite");
             Connection::open(&index)
@@ -1962,7 +1965,7 @@ entry:
                 .map(|path| validation.join(path))
                 .collect::<Vec<_>>();
             let mut hash = Sha256::new();
-            crate::build_support::hash_files(&mut hash, validation, &files);
+            crate::product_fingerprint::hash_files(&mut hash, validation, &files);
             crate::hash::hex_encode(hash.finalize())
         };
         assert_eq!(
@@ -2091,15 +2094,16 @@ entry:
 
         // A synthetic crates/ directory, fingerprinted the way this crate's build.rs fingerprints it.
         let scratch = ScratchDir::new("analyzer-key").unwrap();
-        let root = scratch.path();
+        let root = &scratch.path().join("crates");
         let write = |path: &str, text: &str| {
             let path = root.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         };
+        write("../Cargo.toml", "[workspace]\n");
         write("metal2vulkan/Cargo.toml", "[package]\n");
-        write("metal2vulkan/build.rs", "fn main() {}\n");
-        write("metal2vulkan/build_support.rs", "\n");
+        write("metal2vulkan-air/Cargo.toml", "[package]\n");
+        write("metal2vulkan-air/src/lib.rs", "pub fn read() {}\n");
         write("metal2vulkan/src/lib.rs", "pub fn translate() {}\n");
         write("metal2vulkan-devtools/Cargo.toml", "[package]\n");
         write("metal2vulkan-devtools/src/lib.rs", "pub fn assemble() {}\n");
@@ -2511,7 +2515,9 @@ define void @{name}(ptr addrspace(2) %ab, ptr addrspace(1) %out) {{
         };
         let requirements = |row: &StructuralTriage, expected: &[ToolingRequirement]| {
             assert_eq!(row.tooling_requirements, expected);
-            assert!(!expected.iter().any(|requirement| requirement.blocks_closure()));
+            assert!(!expected
+                .iter()
+                .any(|requirement| requirement.blocks_closure()));
         };
         let imageblock = row("fragment_custom_imageblock.ll");
         requirements(&imageblock, &[R::FragmentImageblock]);

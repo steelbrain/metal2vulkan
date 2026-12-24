@@ -1,14 +1,14 @@
 use sha2::{Digest, Sha256};
-use std::fs;
 use std::path::{Path, PathBuf};
-mod build_support;
 mod product_fingerprint;
-use build_support::hash_files;
-use product_fingerprint::{collect_files, product_fingerprint};
+use product_fingerprint::{
+    collect_files, crate_sources, hash_files, hex, is_test, product_fingerprint,
+};
 
 fn main() {
-    // The product fingerprint (`product_fingerprint.rs`): the translator's and the dev-tools
-    // crate's sources beside this crate in the workspace's crates/, and nothing of this crate.
+    // The product fingerprint (`product_fingerprint.rs`): the translator's, the AIR front end's and
+    // the dev-tools crate's sources beside this crate in the workspace's crates/, and nothing of
+    // this crate.
     println!(
         "cargo:rustc-env=METAL2VULKAN_PRODUCT_FINGERPRINT={}",
         product_fingerprint(Path::new(".."))
@@ -27,18 +27,10 @@ fn main() {
         hex(&validation_hash.finalize())
     );
 
-    // The runtime crate's sources (`metal2vulkan-runtime`: its manifest and the files its module
-    // tree compiles, `build_support::product_files`), through which the engine candidate runs a
-    // case: a row it ran is current only for this build of them
+    // The runtime crate's sources (`metal2vulkan-runtime`), through which the engine candidate runs
+    // a case: a row it ran is current only for this build of them
     // (`candidate::engine::runtime_fingerprint`).
-    let runtime_crate = Path::new("../metal2vulkan-runtime");
-    println!(
-        "cargo:rerun-if-changed={}",
-        runtime_crate.join("src").display()
-    );
-    let mut runtime_crate_files = vec![runtime_crate.join("Cargo.toml")];
-    runtime_crate_files.extend(build_support::product_files(runtime_crate));
-    runtime_crate_files.sort();
+    let runtime_crate_files = crate_sources(Path::new("../metal2vulkan-runtime"));
     let mut runtime_crate_hash = Sha256::new();
     hash_files(
         &mut runtime_crate_hash,
@@ -206,48 +198,35 @@ fn main() {
     );
 }
 
-/// This crate's manifest, build script and its fingerprint modules (`product_fingerprint.rs`, its
-/// copy of `build_support.rs`), and every file under its `src/`, sorted.
+/// This crate's manifest, build script and its fingerprint module, and every file under its `src/`,
+/// sorted. Cargo reruns this script when anything under `src/` changes.
 fn crate_files(root: &Path) -> Vec<PathBuf> {
     let mut files = vec![
         root.join("Cargo.toml"),
         root.join("build.rs"),
         root.join("product_fingerprint.rs"),
-        root.join("build_support.rs"),
     ];
+    println!("cargo:rerun-if-changed={}", root.join("src").display());
     collect_files(&root.join("src"), &mut files);
     files.sort();
     files
 }
 
-/// Every Rust source below `relative` under `product` but test modules (a `tests` directory, a
-/// `tests.rs` or `*_tests.rs` file) and hidden files, pushed as paths relative to `product` with
-/// `/` separators: those of `metal2vulkan/src/bind/`, whose non-test code reads no data file
-/// (its `.txt` files are its tests' measured answers). Cargo reruns this script when anything
-/// under the directory changes, so a file added there joins the runtime's inputs.
+/// Every Rust source below `relative` under `product` but tests ([`is_test`]), pushed as paths
+/// relative to `product` with `/` separators: those of `metal2vulkan/src/bind/`, whose non-test
+/// code reads no data file (its `.txt` files are its tests' measured answers). Cargo reruns this
+/// script when anything under the directory changes, so a file added there joins the runtime's
+/// inputs.
 fn runtime_files(product: &Path, relative: &Path, output: &mut Vec<String>) {
     let directory = product.join(relative);
     println!("cargo:rerun-if-changed={}", directory.display());
-    let entries = fs::read_dir(&directory)
-        .unwrap_or_else(|error| panic!("read {}: {error}", directory.display()));
-    for entry in entries {
-        let entry = entry.expect("directory entry");
-        let name = entry.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') {
-            continue;
-        }
-        let path = relative.join(&name);
-        if entry.path().is_dir() {
-            if name != "tests" {
-                runtime_files(product, &path, output);
-            }
-        } else if name != "tests.rs" && !name.ends_with("_tests.rs") && name.ends_with(".rs") {
+    let mut files = Vec::new();
+    collect_files(&directory, &mut files);
+    for file in files {
+        let path = file.strip_prefix(product).expect("a file of the product");
+        let tests = (path.components()).any(|part| is_test(&part.as_os_str().to_string_lossy()));
+        if !tests && path.extension().is_some_and(|extension| extension == "rs") {
             output.push(path.to_string_lossy().replace('\\', "/"));
         }
     }
-}
-
-/// `bytes` as lowercase hex, two digits a byte: the form of every digest string here.
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }

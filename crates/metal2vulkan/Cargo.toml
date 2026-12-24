@@ -14,7 +14,7 @@ keywords = ["metal", "air", "spir-v", "vulkan", "gpu"]
 categories = ["compilers", "graphics", "encoding"]
 # Every binary has its own [[bin]] table and no build script runs: no crate root can appear
 # unannounced, so validation's build script watches only the files its product fingerprint hashes
-# (crates/metal2vulkan-validation/build_support.rs).
+# (crates/metal2vulkan-validation/product_fingerprint.rs).
 autobins = false
 build = false
 # crates.io ships only this product crate's lib, bin, examples, and unit and integration tests
@@ -49,8 +49,7 @@ path = "src/lib.rs"
 [dependencies]
 # The AIR front end: the container, bitcode, typed IR, ABI, intrinsics,
 # canonicalization, CFG algorithms and the per-attempt budget. Pinned exactly: the two crates move
-# in lockstep, one version. Named here, not through the workspace: validation's product
-# fingerprint reads this path to hash the front end's sources (its `build_support.rs`).
+# in lockstep, one version.
 metal2vulkan-air = { version = "=0.2.0", path = "../metal2vulkan-air" }
 # Optional: the new API's plain-data values.
 serde = { workspace = true, optional = true }

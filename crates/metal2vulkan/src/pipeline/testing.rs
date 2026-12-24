@@ -1325,6 +1325,7 @@ pub fn moltenvk_msl_compile(words: &[u32]) -> Result<(), AssembleError> {
     msl_tool("xcrun", &compile)
 }
 
+#[cfg(test)]
 mod tests;
 
 /// The number of `op` instructions in module `words`.
