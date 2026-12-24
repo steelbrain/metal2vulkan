@@ -3065,10 +3065,27 @@ impl Accesses<'_> {
         &'b self,
         interface: &'b Interface,
     ) -> impl Iterator<Item = ([u32; 2], Access)> + 'b {
-        let slots = interface.buffers.iter().filter_map(move |&(slot, access)| {
+        self.buffers(interface).chain(self.others(interface))
+    }
+
+    /// The buffer slots' of [`each`](Self::each), which a dispatch walks in a loop of their own:
+    /// they are most of what it touches.
+    #[inline(always)]
+    fn buffers<'b>(
+        &'b self,
+        interface: &'b Interface,
+    ) -> impl Iterator<Item = ([u32; 2], Access)> + 'b {
+        (interface.buffers.iter()).filter_map(move |&(slot, access)| {
             let buffer = self.table.buffer(slot)?;
             Some(([buffer.tracked_id(), buffer.id()], access))
-        });
+        })
+    }
+
+    /// The rest of [`each`](Self::each).
+    fn others<'b>(
+        &'b self,
+        interface: &'b Interface,
+    ) -> impl Iterator<Item = ([u32; 2], Access)> + 'b {
         let textures = interface
             .textures
             .iter()
@@ -3079,8 +3096,7 @@ impl Accesses<'_> {
                     _ => Some(([texture.tracked_id(), texture.hazard_id()], access)),
                 }
             });
-        slots
-            .chain(textures)
+        textures
             .chain(
                 self.declared
                     .iter()
@@ -3258,6 +3274,35 @@ impl Accesses<'_> {
     }
 }
 
+/// What a dispatch's marks in the hazard sets say of it ([`Building::mark_dispatch`]).
+#[derive(Default)]
+struct Marks {
+    /// It writes a resource by an id of its own.
+    writes: bool,
+    /// It writes one that takes a shared id.
+    shares: bool,
+    /// It touches one that takes a shared id.
+    shared: bool,
+}
+
+impl Marks {
+    /// Marks `access` of a resource in `hazards`, by its ids there ([`Accesses::each`]).
+    #[inline(always)]
+    fn add(&mut self, hazards: &mut Hazards, [tracked, own]: [u32; 2], access: Access) {
+        if own == tracked {
+            self.writes |= access.writes();
+        } else if own == OVER {
+            // The buffer that names it is among the accesses itself.
+            hazards.mark_over(tracked, access);
+            return;
+        } else {
+            self.shared = true;
+            self.shares |= access.writes();
+        }
+        hazards.mark(tracked, access);
+    }
+}
+
 /// What a dispatch depends on in the hazard sets, where Metal orders it after what they hold.
 #[derive(Default)]
 struct Depends {
@@ -3278,6 +3323,29 @@ impl Depends {
             Some(Dependency::Write) => self.write = true,
             Some(Dependency::Read) => self.read = true,
             None => {}
+        }
+    }
+
+    /// Adds what `access` of a resource depends on in `hazards`, by its ids there
+    /// ([`Accesses::each`]); `overlaid` is [`Hazards::overlaid`].
+    #[inline(always)]
+    fn on_access(
+        &mut self,
+        hazards: &Hazards,
+        overlaid: bool,
+        [tracked, own]: [u32; 2],
+        access: Access,
+    ) {
+        let found = hazards.dependency(tracked, access);
+        if own == tracked || own == OVER {
+            self.on(found);
+        } else {
+            self.shared |= found.is_some();
+        }
+        // What was done to its bytes through a buffer over them that a dispatch used later, which
+        // names it too.
+        if overlaid && own != OVER {
+            self.on(hazards.over_dependency(tracked, access));
         }
     }
 
@@ -3389,19 +3457,13 @@ impl Building {
         // Sets nothing was marked in since their last barrier hold nothing to depend on.
         if ordered && hazards.touched() {
             let overlaid = hazards.overlaid();
-            for ([tracked, own], access) in accesses.each(interface) {
+            for (ids, access) in accesses.buffers(interface) {
                 writes |= access.writes();
-                let found = hazards.dependency(tracked, access);
-                if own == tracked || own == OVER {
-                    depends.on(found);
-                } else {
-                    depends.shared |= found.is_some();
-                }
-                // What was done to its bytes through a buffer over them that a dispatch used
-                // later, which names it too.
-                if overlaid && own != OVER {
-                    depends.on(hazards.over_dependency(tracked, access));
-                }
+                depends.on_access(hazards, overlaid, ids, access);
+            }
+            for (ids, access) in accesses.others(interface) {
+                writes |= access.writes();
+                depends.on_access(hazards, overlaid, ids, access);
             }
             if accesses.over {
                 accesses.depend_on_older(interface, hazards, &mut depends);
@@ -3431,20 +3493,18 @@ impl Building {
         let hazards = self.hazards();
         // An indirect dispatch marks its arguments too, which the next need not read.
         let alone = !hazards.touched() && accesses.indirect.is_none();
-        let (mut writes, mut shares, mut shared) = (false, false, false);
-        for ([tracked, own], access) in accesses.each(interface) {
-            if own == tracked {
-                writes |= access.writes();
-            } else if own == OVER {
-                // The buffer that names it is among the accesses itself.
-                hazards.mark_over(tracked, access);
-                continue;
-            } else {
-                shared = true;
-                shares |= access.writes();
-            }
-            hazards.mark(tracked, access);
+        let mut marks = Marks::default();
+        for (ids, access) in accesses.buffers(interface) {
+            marks.add(hazards, ids, access);
         }
+        for (ids, access) in accesses.others(interface) {
+            marks.add(hazards, ids, access);
+        }
+        let Marks {
+            writes,
+            shares,
+            shared,
+        } = marks;
         if accesses.over {
             accesses.mark_older(interface, hazards);
         }
