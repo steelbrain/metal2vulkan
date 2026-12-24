@@ -614,7 +614,7 @@ impl Case for ComputeOrders {
                     };
                     side.heap_buffer(heap, &HeapBufferSpec::at(offset, length))
                 }
-                Buffer::Pointer(to) => pointer(side, library, row.entries[0], held.buffers[to]),
+                Buffer::Pointer(to) => side.buffer_of_address(held.buffers[to]),
             };
             held.buffers.push(made(sites, &site, answered)?);
         }
@@ -624,7 +624,7 @@ impl Case for ComputeOrders {
             steps: &steps,
         };
         let outcome = made(sites, "pass", side.compute_pass(&pass))?;
-        sites.push(outcome.node("outcome", &steps));
+        sites.push(outcome.work("outcome", &steps));
         if let Some((at, failure)) = outcome.first_refusal() {
             return Err(Abort {
                 at: format!("outcome/step/{at}/{}", steps[at].call()),
@@ -643,26 +643,6 @@ impl Case for ComputeOrders {
         }
         Ok(())
     }
-}
-
-/// The argument buffer of `entry`'s buffer 0, whose one pointer names `to`.
-fn pointer(
-    side: &mut dyn Side,
-    library: Handle,
-    entry: &str,
-    to: Handle,
-) -> crate::case::Answer<Handle> {
-    use crate::argument_encoders::ArgumentWrite;
-    let encoder = side.argument_encoder(library, entry, 0)?;
-    let arguments = side.zeroed_buffer(8)?;
-    side.set_argument_buffer(encoder, arguments, 0, None)?;
-    let write = ArgumentWrite::Buffer {
-        buffer: Some(to),
-        offset: 0,
-        index: 0,
-    };
-    side.encode_argument(encoder, &write)?;
-    Ok(arguments)
 }
 
 #[cfg(test)]

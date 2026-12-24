@@ -926,6 +926,10 @@ side! { pub trait Side {
     /// `newBufferWithLength:options:` of shared storage, zeroed.
     required fn zeroed_buffer(&mut self, length: usize) -> Answer<Handle>;
 
+    /// A buffer of shared storage whose 8 bytes are `of`'s `gpuAddress`: an argument buffer of one
+    /// pointer, as a program writes one with no argument encoder.
+    fn buffer_of_address(&mut self, of: Handle) -> Answer<Handle>;
+
     /// `newBufferWithBytesNoCopy:length:options:deallocator:` over pages **the side maps**, every
     /// byte the spec's pattern ([`crate::host_pages::HostBufferSpec`]).
     ///

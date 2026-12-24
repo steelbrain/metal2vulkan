@@ -294,11 +294,22 @@ impl ComputePassOutcome {
     /// call are two sites rather than one name twice: siblings sharing a name is how a comparison
     /// once reported six cases divergent having compared no bytes of either side.
     pub fn node(&self, name: impl Into<NodeName>, steps: &[ComputeStep]) -> Node {
-        let mut node = Node::branch(name, Vec::new())
-            .with(Node::leaf(
-                "dispatch_type",
-                Observed::value(self.dispatch_type.clone()),
-            ))
+        let dispatch_type = Observed::value(self.dispatch_type.clone());
+        let named = Node::branch(name, Vec::new());
+        self.ran(
+            named.with(Node::leaf("dispatch_type", dispatch_type)),
+            steps,
+        )
+    }
+
+    /// The same without the encoder's `dispatchType`, for a case that asks what the pass did.
+    pub fn work(&self, name: impl Into<NodeName>, steps: &[ComputeStep]) -> Node {
+        self.ran(Node::branch(name, Vec::new()), steps)
+    }
+
+    /// `node` with the command buffer's end and what each step answered.
+    fn ran(&self, node: Node, steps: &[ComputeStep]) -> Node {
+        let mut node = node
             .with(Node::leaf("status", Observed::value(self.status.clone())))
             .with(Node::leaf(
                 "error",

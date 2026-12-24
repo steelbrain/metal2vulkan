@@ -3011,6 +3011,11 @@ impl Side for MetalSide {
         Ok(keep(&mut self.buffers, buffer))
     }
 
+    fn buffer_of_address(&mut self, of: Handle) -> Answer<Handle> {
+        let address: u64 = self.held(of)?.gpuAddress();
+        self.buffer(&address.to_le_bytes())
+    }
+
     fn host_buffer(&mut self, spec: &crate::host_pages::HostBufferSpec) -> Answer<Handle> {
         if let Some(why) = spec.unmappable() {
             return Err(Failure::named("UnmappableHostBuffer", why));

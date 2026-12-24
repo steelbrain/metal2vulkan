@@ -70,14 +70,17 @@ impl Case for QueueOrders {
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let millis = |bound: std::time::Duration| (bound.as_millis() as u64).to_le_bytes();
         let values: Vec<u8> = FAR_VALUES.iter().flat_map(|v| v.to_le_bytes()).collect();
-        let running = RUNNING_BYTES * u64::from(RUNNING_FILLS);
-        Ok(vec![
-            Input::bytes("running-bytes", &running.to_le_bytes()),
+        let mut inputs = vec![
             Input::bytes("fill-bytes", &FILL.to_le_bytes()),
             Input::bytes("event-values", &values),
             Input::bytes("wait-bound-millis", &millis(BOUND)),
             Input::bytes("held-for-millis", &millis(HELD_FOR)),
-        ])
+        ];
+        if self.name == HELD_TIMES {
+            let running = RUNNING_BYTES * u64::from(RUNNING_FILLS);
+            inputs.push(Input::bytes("running-bytes", &running.to_le_bytes()));
+        }
+        Ok(inputs)
     }
 
     fn answers_vary(&self) -> bool {

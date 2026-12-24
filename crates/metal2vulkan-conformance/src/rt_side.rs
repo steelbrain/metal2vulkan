@@ -814,6 +814,11 @@ impl Side for RtSide<'_> {
         Ok(keep(&mut self.buffers, (buffer, block)))
     }
 
+    fn buffer_of_address(&mut self, of: Handle) -> Answer<Handle> {
+        let address: u64 = self.held(of)?.gpu_address();
+        self.buffer(&address.to_le_bytes())
+    }
+
     /// `newBufferWithBytesNoCopy:length:options:deallocator:` of writable pages: the runtime's
     /// import of them (`Device::import_host_memory`), whose release unmaps them once the runtime
     /// frees the memory, and a buffer over the whole block, its bytes the pages' own. Metal's
