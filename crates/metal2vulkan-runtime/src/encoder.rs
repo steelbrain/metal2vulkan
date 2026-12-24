@@ -310,8 +310,9 @@ pub struct ComputeCommandEncoder {
     /// The words twin of the last dispatch's variant (`pipeline::Twins`), whichever of the two it
     /// ran.
     twin: vk::Pipeline,
-    /// The parameters being filled, kept to reuse their bytes.
-    parameters: Parameters,
+    /// The parameters being filled, in the room the command buffer's encoders before took for
+    /// theirs.
+    parameters: Loan<Parameters>,
     /// Whether a dispatch of the encoder wrote anything.
     wrote: bool,
     /// A buffer bound, or an indirect dispatch's, lies over bytes of one a dispatch used before it
@@ -610,7 +611,9 @@ impl CommandBuffer {
             // or wrote is ordered before its first dispatch.
             building.owe_if_touched();
         }
-        let tables = Loan::new(building.gpu_kept().tables.take().unwrap_or_default());
+        let kept = building.gpu_kept();
+        let tables = Loan::new(kept.tables.take().unwrap_or_default());
+        let parameters = Loan::new(kept.parameters.take().unwrap_or_default());
         Ok(ComputeCommandEncoder {
             command_buffer: self.clone(),
             core,
@@ -625,7 +628,7 @@ impl CommandBuffer {
             heaps: false,
             last: None,
             twin: vk::Pipeline::null(),
-            parameters: Parameters::default(),
+            parameters,
             wrote: false,
             over: false,
             facts: DispatchFacts::default(),
@@ -1321,8 +1324,11 @@ impl ComputeCommandEncoder {
             let back: Vec<_> = self.away.back().collect();
             let _ = building.move_images(&back);
             self.tables[0].clear();
-            // SAFETY: an encoder ends once, `building` taken above, and uses none after it.
-            building.gpu_kept().tables = Some(unsafe { self.tables.give_back() });
+            // SAFETY: an encoder ends once, `building` taken above, and uses neither after it.
+            let (tables, parameters) =
+                unsafe { (self.tables.give_back(), self.parameters.give_back()) };
+            let kept = building.gpu_kept();
+            (kept.tables, kept.parameters) = (Some(tables), Some(parameters));
             self.command_buffer.close_encoder(building);
         }
     }
@@ -2693,9 +2699,11 @@ impl ComputeCommandEncoder {
 /// A dispatch's parameters: the push window's bytes, the ring block's with where its address
 /// goes in the window, and the descriptors of set 0's bindings (`crate::bound`). They stay for the
 /// next dispatch, which fills them again only where the encoder changed what they are of
-/// ([`DispatchFacts::filled`]).
+/// ([`DispatchFacts::filled`]), and their room for the command buffer's next encoder, and from a
+/// retired command buffer to the queue's next (`crate::kept::ByKind::parameters`), whose first
+/// dispatch fills them anew.
 #[derive(Default)]
-struct Parameters {
+pub(crate) struct Parameters {
     push: Vec<u8>,
     block: Vec<u8>,
     /// Where the block's address goes in the window, while the ring does not hold the block's

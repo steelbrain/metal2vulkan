@@ -17,6 +17,7 @@
 //! buffers, so a command buffer allocates and frees none of it.
 
 use crate::buffer::Buffer;
+use crate::encoder::Parameters;
 use crate::handed::Noted;
 use crate::memory::Block;
 use crate::pass::Pass;
@@ -160,10 +161,11 @@ impl<T> Deref for Uncounted<T> {
 /// eleven lists at the bound, each 128 handles (1 KiB) and an address set of 256 places (2 KiB), the
 /// set of blocks written ([`ByKind::wrote_blocks`]) of 256 places (2 KiB) and the notes of memory
 /// another API shares ([`ByKind::handed`]), 128 of 24 bytes (3 KiB): 38 KiB; however many encoders
-/// it had, one's argument tables ([`ByKind::tables`], at most 12 KiB), vertex buffers and push
-/// bytes ([`ByKind::draw_lists`], at most 2 KiB) and checked pass with its lists' room
-/// ([`ByKind::pass`], at most 8 KiB); and the record's own lists
-/// (`crate::command::Gpu::clear`, at most 10 KiB): 70 KiB, so 4.4 MiB for the 64 records a queue
+/// it had, one's argument tables ([`ByKind::tables`], at most 12 KiB), dispatch parameters
+/// ([`ByKind::parameters`], at most 14 KiB: the fields of every slot, twice for the lists' growth),
+/// vertex buffers and push bytes ([`ByKind::draw_lists`], at most 2 KiB) and checked pass with its
+/// lists' room ([`ByKind::pass`], at most 8 KiB); and the record's own lists
+/// (`crate::command::Gpu::clear`, at most 10 KiB): 84 KiB, so 5.3 MiB for the 64 records a queue
 /// keeps at most (`crate::queue`).
 pub(crate) const KEPT_BOUND: usize = 128;
 
@@ -349,7 +351,8 @@ impl<T: Handle> Kept<T> {
 }
 
 /// An allocation an encoder holds from its making to its end, where it goes back to the lists its
-/// command buffer keeps for the next encoder ([`ByKind::tables`], [`ByKind::pass`]).
+/// command buffer keeps for the next encoder ([`ByKind::tables`], [`ByKind::parameters`],
+/// [`ByKind::pass`]).
 pub(crate) struct Loan<T>(ManuallyDrop<Box<T>>);
 
 impl<T> Loan<T> {
@@ -428,6 +431,9 @@ pub(crate) struct ByKind {
     /// The argument tables the recording's compute and render encoders took in turn, binding
     /// nothing while they lie here; `None` before the first and while one holds them.
     pub(crate) tables: Option<ArgumentTables>,
+    /// The parameters the dispatches of the recording's compute encoders filled in turn, whose room
+    /// the next encoder's take, likewise.
+    pub(crate) parameters: Option<Box<Parameters>>,
     /// The room the draws of the recording's render encoders in turn took for their vertex buffers
     /// and push bytes, likewise.
     pub(crate) draw_lists: Option<DrawLists>,
