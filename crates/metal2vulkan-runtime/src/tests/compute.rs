@@ -876,6 +876,15 @@ entry:
     /// LLVM 23.1.1, 128 bits, on an AMD Zen 4), plus a tenth, rounded up.
     const MOVED_OFFSET_INSTRUCTIONS: u64 = 1_458;
 
+    /// The same of one after another buffer was bound at a slot, the bind and the dispatch together:
+    /// what a kernel that reaches textures finds again of its slots. The most measured on lavapipe,
+    /// 3 512 (llvmpipe, LLVM 23.1.4, 128 bits, on an Intel i9-13900H), plus a tenth, rounded up.
+    const OTHER_BUFFER_INSTRUCTIONS: u64 = 3_864;
+
+    /// And of one after another texture was: the most measured there, 3 528, plus a tenth, rounded
+    /// up.
+    const OTHER_TEXTURE_INSTRUCTIONS: u64 = 3_881;
+
     /// The user-space instructions a dispatch retires on the encoding thread, 512 dispatches in
     /// one encoder after its slots are set once, of a kernel of four textures and eight buffers and
     /// of a kernel of one buffer, on the same device in the same run: the first at most
@@ -890,7 +899,11 @@ entry:
     /// Then 512 more of the first kernel, each after its first buffer's bind offset moved, which
     /// looks at that slot again and writes the parameters: at most [`MOVED_OFFSET_INSTRUCTIONS`]
     /// past the first count where the device reaches a kernel's buffers at their addresses, and
-    /// printed alone where it binds them, whose driver takes the push.
+    /// printed alone where it binds them, whose driver takes the push. And 512 after another buffer
+    /// was bound at a slot, and 512 after another texture was, held likewise to
+    /// [`OTHER_BUFFER_INSTRUCTIONS`] and [`OTHER_TEXTURE_INSTRUCTIONS`]: the dispatch asks each
+    /// slot again what the kernel's content depends on, and a texture no more than its ID where
+    /// nothing else depends on it.
     /// Printed per dispatch, and held, in an optimised build where the kernel offers the counter
     /// (Linux; `crate::tests::budget`).
     ///
@@ -937,7 +950,7 @@ entry:
                 .map(|index| (device.new_texture(&d, Some(index))).expect("a texture"))
                 .collect();
             let queue = device.new_command_queue(4).expect("a queue");
-            let (mut per_dispatch, mut moved) = (Vec::new(), 0);
+            let (mut per_dispatch, mut moved, mut rebound) = (Vec::new(), 0, [0; 2]);
             for (texture_count, buffer_count, library) in &libraries {
                 let function = library.function("slots").expect("the kernel");
                 let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
@@ -979,6 +992,24 @@ entry:
                     }))
                     .expect("a count");
                     moved = counted / u64::from(DISPATCHES);
+                    let ((), counted) = (counter.measure(|| {
+                        for k in 1..=DISPATCHES {
+                            let other = &buffers[1 + (k % 2) as usize];
+                            (encoder.set_buffer(Some(other), 0, 1)).expect("a buffer");
+                            dispatch(&mut encoder);
+                        }
+                    }))
+                    .expect("a count");
+                    rebound[0] = counted / u64::from(DISPATCHES);
+                    let ((), counted) = (counter.measure(|| {
+                        for k in 1..=DISPATCHES {
+                            let other = &textures[(k % 2) as usize];
+                            (encoder.set_texture(Some(other), 0)).expect("a texture");
+                            dispatch(&mut encoder);
+                        }
+                    }))
+                    .expect("a count");
+                    rebound[1] = counted / u64::from(DISPATCHES);
                 }
                 encoder.end_encoding();
                 run(name, &command_buffer);
@@ -1000,6 +1031,13 @@ entry:
                  {moved} of the first after an offset moved (the bar in the address form {twelve} \
                  and {MOVED_OFFSET_INSTRUCTIONS})"
             );
+            let [buffer, texture] = rebound;
+            println!(
+                "{name}: user-space instructions a dispatch of those twelve slots, another buffer \
+                 bound before it: {buffer} (the bar in the address form {twelve} and \
+                 {OTHER_BUFFER_INSTRUCTIONS}); another texture: {texture} (the bar {twelve} and \
+                 {OTHER_TEXTURE_INSTRUCTIONS})"
+            );
             crate::tests::budget::measured(name);
             assert!(
                 more <= bar,
@@ -1014,6 +1052,16 @@ entry:
                 form == "bound" || moved <= twelve + MOVED_OFFSET_INSTRUCTIONS,
                 "{name}: a dispatch after an offset moved {moved} instructions, over \
                  {MOVED_OFFSET_INSTRUCTIONS} past the {twelve} after no change"
+            );
+            assert!(
+                form == "bound" || buffer <= twelve + OTHER_BUFFER_INSTRUCTIONS,
+                "{name}: a dispatch after another buffer was bound {buffer} instructions, over \
+                 {OTHER_BUFFER_INSTRUCTIONS} past the {twelve} after no change"
+            );
+            assert!(
+                form == "bound" || texture <= twelve + OTHER_TEXTURE_INSTRUCTIONS,
+                "{name}: a dispatch after another texture was bound {texture} instructions, over \
+                 {OTHER_TEXTURE_INSTRUCTIONS} past the {twelve} after no change"
             );
             drop((queue, textures, buffers));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
