@@ -112,8 +112,7 @@ fn main() {
     );
 
     // The product's runtime: the modules that act on a compiled pipeline after the compile, whose
-    // behaviour C3's currency holds to `metal2vulkan::cache::RUNTIME_VERSION` beside an artifact's
-    // content digest. That is `src/bind` (argument-buffer layouts, the texel decoders, rate maps,
+    // behaviour `metal2vulkan::cache::RUNTIME_VERSION` versions. That is `src/bind` (argument-buffer layouts, the texel decoders, rate maps,
     // the heap classes and status words),
     // the device a run opens and what it enables (`src/device`,
     // `src/ash_interop`), the Vulkan and Metal vocabularies the runtime maps (`src/vk`,
@@ -130,10 +129,10 @@ fn main() {
     // path is a product file below the workspace's crates/ directory, this crate's parent: those
     // listed here and the Rust sources under `metal2vulkan/src/bind/`, test modules aside
     // (`runtime_files`, so a file added there joins), all sorted as strings. The guard test in
-    // `candidate::engine::artifact` requires this hash to be the one validation pins
+    // `candidate::engine::runtime_sources` requires this hash to be the one validation pins
     // (`runtime-sources.sha256`), and the inputs to be closed over the module files their non-test
     // code reaches (each is an input, or listed there with why a run does not depend on it beyond
-    // the artifact digest).
+    // the compiled pipeline).
     let listed = [
         "metal2vulkan-air/src/canon/function_table.rs",
         "metal2vulkan-air/src/canon/rate_map_data.rs",

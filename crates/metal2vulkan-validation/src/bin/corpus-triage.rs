@@ -510,9 +510,6 @@ fn audit_authored_compile(
     let absolute = |path: &std::path::Path| {
         std::path::absolute(path).map_err(|error| format!("resolve {}: {error}", path.display()))
     };
-    // The census profiles: a bless-additions run adds the file's missing ones, and every
-    // run keeps their cells' artifact digests.
-    let census = census_profiles();
     let compiler = CaseWorkers {
         root: absolute(root)?,
         index: absolute(&index)?,
@@ -529,10 +526,9 @@ fn audit_authored_compile(
             jobs,
             mode,
             required: match mode {
-                Mode::BlessAdditions => census.clone(),
+                Mode::BlessAdditions => census_profiles(),
                 Mode::Check | Mode::Bless => Vec::new(),
             },
-            artifacts: census,
         },
         &compiler,
     )?;
@@ -2519,7 +2515,7 @@ mod tests {
     /// is transient `tooling`.
     #[test]
     fn engine_worker_translates_retained_bitcode_and_assembles_public_text() {
-        use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+        use metal2vulkan_devtools::{engine_dir, llvm_assemble};
         let profile = engine::load_profile("runtime-floor").unwrap();
         let text = fs::read_to_string(engine_dir().join("store_const.ll")).unwrap();
         let mut source = metal2vulkan_validation::source::SourceRow {
@@ -2543,14 +2539,7 @@ mod tests {
             }
             result
         };
-        let bitcode = match llvm_assemble(&engine_dir().join("store_const.ll")) {
-            Ok(bytes) => bytes,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected store_const.ll: {why}"),
-        };
+        let bitcode = llvm_assemble(&engine_dir().join("store_const.ll"));
         let result = run(&source);
         assert_eq!(result.air_sha256, source.air_sha256);
         assert_eq!(result.attempt.outcome.key(), "no_bitcode", "{result:?}");

@@ -108,7 +108,7 @@ each device in its own and, where its floor took a clock calibration extension, 
 the view without one (`DeviceOptions`'s test-only `without`, the extensions the view leaves out;
 `tests::command::on_device::each_device_in_both_time_forms`), which places GPU times by its
 completions. No device the tests run on lacks clock calibration, so that view is the second form's
-only venue. Each device test prints the form it ran in: `M2V-TIMES <label> <device>: GPU times by
+only venue. Each device test prints the form it ran in: `M2V-TIMES <test> <device>: GPU times by
 <extension or completion pairings>: <n> calibrations, <n> completion pairings`. The visibility
 result test of `tests::stencil_export` runs the same way in the two forms of a fragment function's
 `[[stencil]]` output: each device in its own and, where it lists `VK_EXT_shader_stencil_export`,
@@ -287,9 +287,6 @@ scripts/device-lane/device-lane --profile release \
   to compile and its time is the tests' alone; a sibling cargo on the same target directory can
   invalidate a build between two shards. The lane assumes the GPU is its own for the run: on a
   shared host, run it under the host's exclusive GPU hold.
-- Each run sets `METAL2VULKAN_TEST_REQUIRE_PINNED_LLVM=1`, under which a test that assembles its
-  input fails where `llvm-as` is missing. Without the variable such a test prints `SKIPPED` and
-  passes, which the lane, showing no passing test's output, would count as a test run.
 - The cfg and plain legs keep separate target directories (`--cfg-target`, `--plain-target`),
   since `RUSTFLAGS` is part of a build's fingerprint. `--help` lists every option.
 
@@ -396,7 +393,7 @@ A test records a value by printing one line on its standard output; the matrix c
 of passing and failing tests alike:
 
 ```text
-M2V-MATRIX <kind> <test>/<name> <value>
+M2V-MATRIX <kind> <row>/<name> <value>
 ```
 
 nextest prints a passing test's output only when asked, so each suite's nextest run takes
@@ -409,14 +406,10 @@ line counts the tests that skipped and names those that did not at its base. It 
 
 The value is an unsigned integer (`time`: microseconds, decimals allowed), and a key appears once
 per leg. A line that opens with `M2V-MATRIX ` and is not a record (a key with a space in it, or no
-`/`) fails its leg, as a key recorded twice does. The runtime's device tests print under the labels
-of one table (`crates/metal2vulkan-runtime/src/tests/labels.rs`): each name is lower-case letters,
-digits and `_`, each row is named by one test, and a both-forms test's second run, through the
-two-copy view, prints under its label with `_two_copies` after it, a both-time-forms test's,
-through the view without clock calibration, with `_uncalibrated`, and a stencil export test's,
-through the view without `VK_EXT_shader_stencil_export`, with `_without_stencil_export`; the
-table's own tests fail where two tests could print one key, and a test that runs one label twice
-on a device fails.
+`/`) fails its leg, as a key recorded twice does. The runtime's device tests print no record but the
+lock budget's: each asserts what it counts, and each device it opens must end with every gauge at 0,
+no pair of timestamps read as not available and no wait of the completion thread behind the counter
+(`tests::command::on_device::run_settled`), so a leak fails the test itself.
 
 Each suite of a leg is judged against its base: the same suite's records at the nearest first-parent
 ancestor of this commit, among the last 20 commits whose records the round keeps, that holds the
@@ -440,8 +433,8 @@ for the next.
 
 Every round judges: `metric` against the base, equal replay totals, idle-row counts and first-use
 counts (`EQUAL_METRICS`), the slow-reuse row's counts at 3, 0 and 0 on every card (`SLOW_REUSE`),
-`instructions` against the base's 1% band, the `gauge` rule on the device tests', the plays' and
-the harness rows' records (`@200` against `@100`, `@drop` at 0), the lock budget's records and the
+`instructions` against the base's 1% band, the `gauge` rule on the plays' and the harness rows'
+records (`@200` against `@100`, `@drop` at 0), the lock budget's records and the
 harness rows' own checks (a row whose check fails prints `M2V-FAILED harness-<runtime>/<row>` and
 fails its leg: the idle rows' is that, with no commits, the first free began within 25 ms past
 the quiet second after the last take, none before it, and, with a commit every 2 ms, that each
@@ -921,9 +914,9 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   line, the cases noted now whose run `BASE` did not note or whose output differs from `BASE`'s,
   and a `batch-noted-change` line, with its outcome and output digest on each side and the words
   that differ, for each case noted in either batch whose outcome or output differs.
-- **What counts.** An observation is current only for the product, executor and runtime versions
-  it was made with: a row records the product fingerprint, the executor ABI and `RUNTIME_VERSION`,
-  and a change of any makes it stale until it is rerun. A stored observation, a valid module or a
+- **What counts.** An observation is current only for the product and executor it was made with: a
+  row records the product fingerprint and the executor ABI, and a change of either makes it stale
+  until it is rerun. A stored observation, a valid module or a
   manifest alone is not evidence.
 - **No-effect declarations and reference gaps.** A case may declare that an output equals its
   authored bytes, and a Metal pipeline creation that fails naming one feature is recorded as a

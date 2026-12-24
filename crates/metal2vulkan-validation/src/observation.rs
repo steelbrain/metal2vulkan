@@ -136,8 +136,7 @@ pub enum MetalStatus {
     Qualified,
     /// The reference device cannot run the case, by Metal's own answer: its pipeline creation
     /// failed naming a GPU family the device does not support. The row records no output, so no
-    /// candidate compares against it; C3 and coverage count it apart, and it stands only with the
-    /// user's sign-off.
+    /// candidate compares against it, and it stands only with the user's sign-off.
     ReferenceGap(ReferenceGap),
 }
 

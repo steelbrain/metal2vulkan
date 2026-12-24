@@ -1,75 +1,9 @@
-//! The case artifact digest and the runtime guard.
+//! The runtime guard: the product's runtime sources hash to the committed hash.
 
 use std::collections::BTreeMap;
 
-use super::*;
-
-/// The hash of the runtime's sources this build pins (the runtime guard): 64 lowercase hex digits
-/// and a newline, which the orchestrator's merge tooling rewrites after a merge that leaves it
-/// stale.
-const RUNTIME_SOURCES: &str = include_str!("../../../../runtime-sources.sha256");
-
-fn digest(byte: u8) -> Hash256 {
-    [byte; 32]
-}
-
-/// The artifact names its parts by subject: the order a run recorded them in does not enter, a
-/// subject recorded twice must agree with itself, and nothing recorded is no artifact.
-#[test]
-fn a_case_artifact_is_its_parts_by_subject() {
-    let empty = CaseArtifact::default();
-    assert_eq!(empty.sha256(), None);
-
-    let other = "another".to_owned();
-    let mut a = CaseArtifact::default();
-    a.insert("case".into(), digest(1)).unwrap();
-    a.insert(other.clone(), digest(2)).unwrap();
-    let mut b = CaseArtifact::default();
-    b.insert(other.clone(), digest(2)).unwrap();
-    b.insert("case".into(), digest(1)).unwrap();
-    assert_eq!(a.sha256(), b.sha256());
-    assert_eq!(a.sha256().unwrap().len(), 64);
-
-    // The same subject again with the same digest is one part; with another, a failure.
-    b.insert("case".into(), digest(1)).unwrap();
-    assert_eq!(a.sha256(), b.sha256());
-    assert!(b.insert("case".into(), digest(9)).is_err());
-
-    let mut c = CaseArtifact::default();
-    c.insert("case".into(), digest(1)).unwrap();
-    assert_ne!(a.sha256(), c.sha256(), "a missing part moves the artifact");
-    c.insert(other, digest(3)).unwrap();
-    assert_ne!(a.sha256(), c.sha256(), "a moved part moves the artifact");
-}
-
-/// The record's JSON: the runtime version always, the digest when there is one, nothing else.
-#[test]
-fn an_executed_artifact_round_trips() {
-    for executed in [
-        ExecutedArtifact {
-            runtime_version: 1,
-            sha256: Some("ab".repeat(32)),
-        },
-        ExecutedArtifact {
-            runtime_version: 1,
-            sha256: None,
-        },
-    ] {
-        let json = serde_json::to_value(&executed).unwrap();
-        assert_eq!(
-            serde_json::from_value::<ExecutedArtifact>(json.clone()).unwrap(),
-            executed
-        );
-        assert_eq!(json.get("sha256").is_some(), executed.sha256.is_some());
-    }
-    assert!(
-        serde_json::from_value::<ExecutedArtifact>(serde_json::json!({
-            "runtime_version": 1,
-            "extra": true
-        }))
-        .is_err()
-    );
-}
+/// The hash of the runtime's sources this build pins: 64 lowercase hex digits and a newline.
+const RUNTIME_SOURCES: &str = include_str!("../../../runtime-sources.sha256");
 
 /// The runtime guard. Validation pins the hash of the product's runtime sources
 /// (`crates/metal2vulkan-validation/runtime-sources.sha256`) beside the product's `RUNTIME_VERSION`; this fails when
@@ -77,7 +11,7 @@ fn an_executed_artifact_round_trips() {
 /// behaviour (the hash alone moves) or bumps the version. The build's hash is the one computed
 /// here, and the inputs are closed over the module files their non-test code reaches: each such
 /// file is an input, or is listed below with why a run's behaviour does not depend on it beyond
-/// what the artifact digest already covers.
+/// what the compiled pipeline already says.
 #[test]
 fn the_runtime_sources_are_the_committed_ones() {
     use sha2::{Digest, Sha256};
@@ -107,9 +41,9 @@ fn the_runtime_sources_are_the_committed_ones() {
          guard\"."
     );
 
-    let compile = "compile-time translation, reached only from the compile-time parts of mixed runtime files; what it produces is in the pipeline the artifact digests";
-    let values = "the compiled pipeline's value types; the artifact digests their values";
-    let spirv = "the SPIR-V builder, reached only from the compile-time parts of mixed runtime files; what they emit is in the pipeline the artifact digests";
+    let compile = "compile-time translation, reached only from the compile-time parts of mixed runtime files; what it produces is in the compiled pipeline";
+    let values = "the compiled pipeline's value types, which its content digest covers";
+    let spirv = "the SPIR-V builder, reached only from the compile-time parts of mixed runtime files; what they emit is in the compiled pipeline";
     let packed = "compile-time translation, reached only through lower/arith/pack.rs's pack and unpack intrinsics, which the compile emits; the runtime's YCbCr write takes that file's sRGB encode (srgb_encode), which reaches none of it";
     let not_runtime = BTreeMap::from([
         ("metal2vulkan-air/src/abi/mod.rs", compile),
@@ -122,18 +56,18 @@ fn the_runtime_sources_are_the_committed_ones() {
         ("metal2vulkan/src/cache/mod.rs", "the `Hash256` re-export device/derive.rs names a profile's fingerprint with, and RUNTIME_VERSION itself, which cannot be among the sources it versions"),
         ("metal2vulkan/src/error/mod.rs", "the error vocabulary: the runtime's code decides which error a run reports, and a record keeps the error as reported"),
         ("metal2vulkan/src/lower/access/imageblock.rs", compile),
-        ("metal2vulkan/src/lower/access/tile.rs", "compile-time translation, reached only from the compile-time parts of mixed runtime files; what it produces is in the pipeline the artifact digests"),
+        ("metal2vulkan/src/lower/access/tile.rs", "compile-time translation, reached only from the compile-time parts of mixed runtime files; what it produces is in the compiled pipeline"),
         // The block decode (`bind/block_decode.rs`) and its exact division
         // (`lower/arith/exact_division.rs`) reach the numeric forms and the constant emission at
         // run time.
-        ("metal2vulkan/src/lower/arith/legal.rs", "the numeric forms (`Form`, `Held`, `FloatFmt`) every compiled pipeline's arithmetic is emitted in; the runtime's block decode and its exact division name their forms with them, so a change to what a form is is a translation change (SEMANTICS_VERSION) that moves the artifact digests"),
+        ("metal2vulkan/src/lower/arith/legal.rs", "the numeric forms (`Form`, `Held`, `FloatFmt`) every compiled pipeline's arithmetic is emitted in; the runtime's block decode and its exact division name their forms with them, so a change to what a form is is a translation change (SEMANTICS_VERSION) that moves the content digests"),
         ("metal2vulkan/src/lower/arith/math.rs", packed),
         ("metal2vulkan/src/lower/arith/mod.rs", compile),
         ("metal2vulkan/src/lower/arith/narrow.rs", packed),
-        ("metal2vulkan/src/lower/arith/ops.rs", "the constant and type emission (`splat`, `ty`, `elem_ty`, `ones`) every compiled pipeline's arithmetic is made through; the runtime's exact division makes its constants with it, so a change to what it emits is a translation change (SEMANTICS_VERSION) that moves the artifact digests"),
+        ("metal2vulkan/src/lower/arith/ops.rs", "the constant and type emission (`splat`, `ty`, `elem_ty`, `ones`) every compiled pipeline's arithmetic is made through; the runtime's exact division makes its constants with it, so a change to what it emits is a translation change (SEMANTICS_VERSION) that moves the content digests"),
         ("metal2vulkan/src/lower/emit.rs", compile),
-        ("metal2vulkan/src/lower/mesh/mod.rs", "compile-time translation, reached only from the compile-time part of lower/dispatch.rs (plan_kernel's mesh wrapper builtins) and as the parent of its work-buffer layout (lower/mesh/work.rs, an input); what it produces is in the pipeline the artifact digests"),
-        ("metal2vulkan/src/lower/push.rs", "the push window's lowering, reached only from device/derive.rs, which reads `LEAST_BYTES`, Vulkan's least maxPushConstantsSize, to refuse a description below it before any pipeline exists, and from device/profile.rs, whose `push_window` reads `MOST_BYTES` to cap the device's window; what the lowering makes of the window is in the pipeline the artifact digests"),
+        ("metal2vulkan/src/lower/mesh/mod.rs", "compile-time translation, reached only from the compile-time part of lower/dispatch.rs (plan_kernel's mesh wrapper builtins) and as the parent of its work-buffer layout (lower/mesh/work.rs, an input); what it produces is in the compiled pipeline"),
+        ("metal2vulkan/src/lower/push.rs", "the push window's lowering, reached only from device/derive.rs, which reads `LEAST_BYTES`, Vulkan's least maxPushConstantsSize, to refuse a description below it before any pipeline exists, and from device/profile.rs, whose `push_window` reads `MOST_BYTES` to cap the device's window; what the lowering makes of the window is in the compiled pipeline"),
         ("metal2vulkan/src/lower/select.rs", compile),
         // memory/arena.rs's declare_threadgroup takes the emulated simdgroups' scratch bytes
         // (`scratch_bytes`) to cap the arena's array.
@@ -149,16 +83,16 @@ fn the_runtime_sources_are_the_committed_ones() {
         ("metal2vulkan/src/memory/views.rs", compile),
         ("metal2vulkan/src/metal/resource_word.rs", "the gpuResourceID texture word of the runtime's ID spec (docs/RESOURCE-ID.md); the product's run-time files reach it only as a child of metal/mod.rs and call none of it"),
         ("metal2vulkan/src/pipeline/compile.rs", compile),
-        ("metal2vulkan/src/pipeline/compile/key.rs", "the compile's cache key, which the artifact digest excludes"),
-        ("metal2vulkan/src/pipeline/compile/partition.rs", "compile-time translation, reached only from the compile-time part of lower/dispatch.rs (plan_kernel's grid edge: whether a kernel observes its threadgroup partition, decided from its AIR); what it produces is in the pipeline the artifact digests"),
-        ("metal2vulkan/src/pipeline/descriptor.rs", "compile-time translation, reached only from the compile-time parts of mixed runtime files; what it produces is in the pipeline the artifact digests (the pipeline descriptors)"),
+        ("metal2vulkan/src/pipeline/compile/key.rs", "the compile's cache key, which the content digest excludes"),
+        ("metal2vulkan/src/pipeline/compile/partition.rs", "compile-time translation, reached only from the compile-time part of lower/dispatch.rs (plan_kernel's grid edge: whether a kernel observes its threadgroup partition, decided from its AIR); what it produces is in the compiled pipeline"),
+        ("metal2vulkan/src/pipeline/descriptor.rs", "compile-time translation, reached only from the compile-time parts of mixed runtime files; what it produces is in the compiled pipeline (the pipeline descriptors)"),
         ("metal2vulkan/src/pipeline/facts.rs", values),
-        ("metal2vulkan/src/pipeline/graphics.rs", "the compiled pipeline's value types; the artifact digests their values (the graphics state)"),
+        ("metal2vulkan/src/pipeline/graphics.rs", "the compiled pipeline's value types, which its content digest covers (the graphics state)"),
         ("metal2vulkan/src/pipeline/interface.rs", values),
-        ("metal2vulkan/src/pipeline/link.rs", "the identity arrays' sizes, which every compiled pipeline's layout carries (the artifact digests it) and device/profile.rs reads to decide whether the device's limits hold the second-plane array; a change to a size is a translation change (SEMANTICS_VERSION) that moves the artifact digests"),
-        ("metal2vulkan/src/pipeline/lower_inputs.rs", "the compiled pipeline's value types; the artifact digests their values (the storage image classes)"),
+        ("metal2vulkan/src/pipeline/link.rs", "the identity arrays' sizes, which every compiled pipeline's layout carries and device/profile.rs reads to decide whether the device's limits hold the second-plane array; a change to a size is a translation change (SEMANTICS_VERSION) that moves the content digests"),
+        ("metal2vulkan/src/pipeline/lower_inputs.rs", "the compiled pipeline's value types, which its content digest covers (the storage image classes)"),
         ("metal2vulkan/src/pipeline/mod.rs", values),
-        ("metal2vulkan/src/pipeline/sym.rs", "the compiled pipeline's value types; the artifact digests their values (slots, push fields, handle classes)"),
+        ("metal2vulkan/src/pipeline/sym.rs", "the compiled pipeline's value types, which its content digest covers (slots, push fields, handle classes)"),
         ("metal2vulkan/src/spirv/builder/constructs.rs", spirv),
         ("metal2vulkan/src/spirv/builder/mod.rs", spirv),
         ("metal2vulkan/src/spirv/error.rs", spirv),

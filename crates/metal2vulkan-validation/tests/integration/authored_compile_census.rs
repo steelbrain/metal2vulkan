@@ -5,10 +5,9 @@
 //! refuses to write; a worker that stops is a failed cell. The case is copied into an owned scratch
 //! corpus; nothing is read from the developer's private corpus or index.
 
-use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
 use metal2vulkan_validation::authored_compile::{
-    census_profiles, expectations_path, run, ArtifactBuild, Cell, CellOutcome, Expectations,
-    FailureClass, Mode, Options, ProfileStem, Row, WorkerCompiler,
+    census_profiles, expectations_path, run, CellOutcome, Expectations, FailureClass, Mode,
+    Options, ProfileStem, Row, WorkerCompiler,
 };
 use metal2vulkan_validation::store::CorpusStore;
 use metal2vulkan_validation::worker::compile::CompileWorker;
@@ -18,19 +17,6 @@ use std::process::Command;
 
 /// The committed public kernel case the census compiles.
 const CASE: &str = "single-thread-invert-word";
-
-/// Whether `llvm-as` assembles the public fixtures here (a public row is assembled from its
-/// text); without it the test is skipped, as the other fixture tests are.
-fn llvm_as_available() -> bool {
-    match llvm_assemble(&engine_dir().join("men2_eight_bit_points.ll")) {
-        Ok(_) => true,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            false
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected a public fixture: {why}"),
-    }
-}
 
 /// A scratch corpus holding the committed case [`CASE`].
 fn corpus() -> ScratchDir {
@@ -76,9 +62,6 @@ fn summary<'a>(output: &'a str, field: &str) -> &'a str {
 
 #[test]
 fn the_census_compiles_blesses_reruns_warm_and_fails_on_a_difference() {
-    if !llvm_as_available() {
-        return;
-    }
     let scratch = corpus();
     let root = scratch.path();
     let (ok, output) = triage(root, &["--bless", "--profile", "lavapipe"]);
@@ -98,13 +81,10 @@ fn the_census_compiles_blesses_reruns_warm_and_fails_on_a_difference() {
     assert_eq!(
         expected.cases.into_iter().collect::<Vec<_>>(),
         vec![
-            (
-                Row::case(case_id.clone()),
-                vec![Cell::bare(CellOutcome::Compiled)]
-            ),
+            (Row::case(case_id.clone()), vec![CellOutcome::Compiled]),
             (
                 Row::partial_threadgroups(case_id),
-                vec![Cell::bare(CellOutcome::Compiled)]
+                vec![CellOutcome::Compiled]
             ),
         ]
     );
@@ -136,27 +116,11 @@ fn the_census_compiles_blesses_reruns_warm_and_fails_on_a_difference() {
         .unwrap()
         .unwrap();
     assert_eq!(expected.profiles, profiles);
-    // Each census profile's compiled cell holds the digest of what a run executes there, at this build; the
-    // file's own other profile holds none.
-    assert_eq!(expected.build, Some(ArtifactBuild::this()));
-    for (profile, cell) in profiles.iter().zip(expected.cases.values().next().unwrap()) {
-        let census = profile.label() != "lavapipe";
-        if cell.outcome == CellOutcome::Compiled {
-            assert_eq!(cell.artifact.is_some(), census, "{}", profile.label());
-        } else {
-            assert_eq!(cell.artifact, None, "{}", profile.label());
-        }
-    }
-    assert!(expected
-        .cases
-        .values()
-        .flatten()
-        .any(|cell| cell.artifact.is_some()));
     let (ok, output) = triage(root, &["--bless-additions"]);
     assert!(ok, "{output}");
     assert_eq!(summary(&output, "compiles"), "0", "{output}");
     assert_eq!(summary(&output, "written"), "false", "{output}");
-    // Compiled again from nothing, every digest is the same: a check at this build passes.
+    // Compiled again from nothing, every outcome is the same: a check passes.
     let output = Command::new(bin_exe!("corpus-triage"))
         .arg("--corpus")
         .arg(root)
@@ -168,8 +132,6 @@ fn the_census_compiles_blesses_reruns_warm_and_fails_on_a_difference() {
     let text = String::from_utf8_lossy(&output.stdout).into_owned()
         + &String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{text}");
-    assert_eq!(summary(&text, "artifacts_at_this_build"), "true", "{text}");
-    assert_eq!(summary(&text, "moved_artifacts"), "0", "{text}");
     assert_ne!(summary(&text, "compiles"), "0", "{text}");
 
     // An expectation the run does not meet fails, naming the cell.
@@ -180,10 +142,7 @@ fn the_census_compiles_blesses_reruns_warm_and_fails_on_a_difference() {
             .map(|id| {
                 (
                     id.clone(),
-                    vec![
-                        Cell::bare(CellOutcome::Refused("not_supported{bind}".into()));
-                        profiles.len()
-                    ],
+                    vec![CellOutcome::Refused("not_supported{bind}".into()); profiles.len()],
                 )
             })
             .collect(),
@@ -210,15 +169,9 @@ fn the_census_compiles_blesses_reruns_warm_and_fails_on_a_difference() {
 /// A kernel case's partial-threadgroups variant, which the runtime makes with every state of a
 /// kernel and runs for a `dispatchThreads` grid that is not a whole number of threadgroups, is
 /// compiled beside the case's own pipeline on each profile and recorded on a row of its own, the
-/// case's id then `/partial_threadgroups`: its own outcome, and on a census profile its own
-/// digest. The case's kernel (`invert_word`) does not observe its threadgroup partition, so the
-/// runtime runs that variant alone for every dispatch: the case's own row compiles it too, and
-/// the two rows hold one digest.
+/// case's id then `/partial_threadgroups`: its own outcome.
 #[test]
 fn the_census_records_a_kernels_partial_threadgroups_variant_on_its_own_row() {
-    if !llvm_as_available() {
-        return;
-    }
     let scratch = corpus();
     let root = scratch.path();
     let case_id = CorpusStore::new(root).read_all_cases().unwrap()[0]
@@ -246,22 +199,13 @@ fn the_census_records_a_kernels_partial_threadgroups_variant_on_its_own_row() {
     };
     let own = cells(&case_id);
     let variant = cells(&format!("{case_id}/partial_threadgroups"));
-    assert_eq!(own[0], "compiled", "{text}");
-    assert_eq!(variant[0], "compiled", "{text}");
-    let digest = |cell: &str| {
-        cell.strip_prefix("compiled artifact=")
-            .unwrap_or_else(|| panic!("{cell:?} holds no digest"))
-            .to_owned()
-    };
-    assert_eq!(digest(&own[1]), digest(&variant[1]), "{text}");
+    assert_eq!(own, ["compiled", "compiled"], "{text}");
+    assert_eq!(variant, ["compiled", "compiled"], "{text}");
 }
 
 /// A compile worker that stops fails the cell it compiles: the case's own, and its variant's.
 #[test]
 fn a_stopped_compile_worker_fails_its_cell() {
-    if !llvm_as_available() {
-        return;
-    }
     let scratch = corpus();
     let root = scratch.path();
     let index = root.join("census.sqlite");
@@ -281,7 +225,6 @@ fn a_stopped_compile_worker_fails_its_cell() {
             jobs: 1,
             mode: Mode::Bless,
             required: Vec::new(),
-            artifacts: Vec::new(),
         },
         &compiler,
     )
@@ -343,13 +286,10 @@ fn corpus_with_templates(name: &str) -> (ScratchDir, metal2vulkan_validation::ca
 
 /// A case over an indirect command buffer, which no candidate runs (here the runtime's limits on
 /// compute commands and on commands the host encodes), is refused in the census by those
-/// requirements, as a run's preparation refuses it: one cell per device, no compile, no digest.
+/// requirements, as a run's preparation refuses it: one cell per device, no compile.
 #[test]
 fn the_census_refuses_command_buffer_cases_by_their_requirements() {
     use metal2vulkan_validation::authored_compile::compile_case;
-    if !llvm_as_available() {
-        return;
-    }
     let worker = {
         let program = bin_exe!("corpus-triage");
         let _ = Command::new(&program).arg("--help").output();
@@ -373,7 +313,6 @@ fn the_census_refuses_command_buffer_cases_by_their_requirements() {
         "{cells:?}"
     );
     assert_eq!(cells[0].compiles, 0, "{cells:?}");
-    assert_eq!(cells[0].artifact, None, "{cells:?}");
     assert_eq!(cells[0].variant, None, "{cells:?}");
 }
 
@@ -392,9 +331,6 @@ fn the_census_compiles_the_mesh_pipelines() {
     };
     use metal2vulkan_validation::gpu::DeviceType;
     use metal2vulkan_validation::requirement::ToolingRequirement;
-    if !llvm_as_available() {
-        return;
-    }
     let worker = {
         let program = bin_exe!("corpus-triage");
         let _ = Command::new(&program).arg("--help").output();
@@ -461,9 +397,6 @@ fn the_census_compiles_the_mesh_pipelines() {
 fn the_census_compiles_a_texture_buffer_an_argument_buffer_holds() {
     use metal2vulkan_validation::authored_compile::compile_case;
     use metal2vulkan_validation::case::TextureType;
-    if !llvm_as_available() {
-        return;
-    }
     let worker = {
         let program = bin_exe!("corpus-triage");
         let _ = Command::new(&program).arg("--help").output();

@@ -8,7 +8,7 @@
 //! input or be listed with why classification does not depend on it. Items under `#[cfg(test)]`
 //! are skipped: tests do not change what classification computes. The product's runtime guard
 //! holds its runtime inputs closed over the product's module files the same way
-//! (`candidate::engine::artifact`), across the workspace's crates: an input below another
+//! (`candidate::engine::runtime_sources`), across the workspace's crates: an input below another
 //! crate's directory (`metal2vulkan-air/src/...`) is that crate's module file, a path through that
 //! crate's name (`metal2vulkan_air::...`) reaches its files, and so does one through a name a crate
 //! root imports from it (`use metal2vulkan_air as air;`, then `crate::air::...`).

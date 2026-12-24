@@ -127,8 +127,6 @@ impl Corpus {
                 jobs: 3,
                 mode,
                 required: parse(required),
-                // The first profile keeps its cells' artifact digests, as a census profile's does.
-                artifacts: parse(&PROFILES[..1]),
             },
             compiler,
         )
@@ -138,9 +136,6 @@ impl Corpus {
 /// Two committed profiles the census compiles for.
 const PROFILES: [&str; 2] = ["lavapipe", "gate-lavapipe"];
 
-/// A scripted partial-threadgroups variant: its outcome and digest.
-type ScriptedVariant = (Result<CellOutcome, CellFailure>, Option<String>);
-
 /// A compiler that compiles nothing: each cell is its scripted outcome (compiled when it has
 /// none), with the partial-threadgroups variant, the refusal's handle cause and the probe scripted
 /// for it where one is, each case in the layoutless family where it is scripted so, and every cell
@@ -148,8 +143,7 @@ type ScriptedVariant = (Result<CellOutcome, CellFailure>, Option<String>);
 #[derive(Default)]
 struct Scripted {
     outcomes: Mutex<BTreeMap<(String, String), Result<CellOutcome, CellFailure>>>,
-    artifacts: Mutex<BTreeMap<(String, String), String>>,
-    variants: Mutex<BTreeMap<(String, String), ScriptedVariant>>,
+    variants: Mutex<BTreeMap<(String, String), Result<CellOutcome, CellFailure>>>,
     families: Mutex<BTreeSet<String>>,
     causes: Mutex<BTreeMap<(String, String), String>>,
     probes: Mutex<BTreeMap<(String, String), bool>>,
@@ -178,27 +172,13 @@ impl Scripted {
             .insert((name.into(), label.into()), compiled);
     }
 
-    /// Script the partial-threadgroups variant a compile of `name` on `label` reports: its
-    /// outcome and digest.
-    fn variant(
-        &self,
-        name: &str,
-        label: &str,
-        outcome: Result<CellOutcome, CellFailure>,
-        digest: Option<String>,
-    ) {
+    /// Script the outcome of the partial-threadgroups variant a compile of `name` on `label`
+    /// reports.
+    fn variant(&self, name: &str, label: &str, outcome: Result<CellOutcome, CellFailure>) {
         self.variants
             .lock()
             .unwrap()
-            .insert((name.into(), label.into()), (outcome, digest));
-    }
-
-    /// Script the artifact digest a compile of `name` on `label` reports.
-    fn digest(&self, name: &str, label: &str, digest: &str) {
-        self.artifacts
-            .lock()
-            .unwrap()
-            .insert((name.into(), label.into()), digest.into());
+            .insert((name.into(), label.into()), outcome);
     }
 
     fn set(&self, name: &str, label: &str, outcome: Result<CellOutcome, CellFailure>) {
@@ -226,12 +206,6 @@ impl CaseCompiler for Scripted {
                     .lock()
                     .unwrap()
                     .push((case.name.clone(), label.clone()));
-                let artifact = self
-                    .artifacts
-                    .lock()
-                    .unwrap()
-                    .get(&(case.name.clone(), label.clone()))
-                    .cloned();
                 let cost = Cost {
                     elapsed: Duration::from_millis(7),
                     slowest: Duration::from_millis(7),
@@ -250,13 +224,11 @@ impl CaseCompiler for Scripted {
                         .unwrap_or(Ok(CellOutcome::Compiled)),
                     compiles: 1,
                     cost,
-                    artifact,
-                    variant: variant.map(|(outcome, artifact)| {
+                    variant: variant.map(|outcome| {
                         Box::new(CellResult {
                             outcome,
                             compiles: 1,
                             cost,
-                            artifact,
                             variant: None,
                             handle_cause: None,
                             probe: None,
@@ -478,8 +450,8 @@ fn a_compiled_case_that_is_refused_now_fails_as_a_regression() {
         vec![Difference::Changed {
             row: Row::case(beta.clone()),
             profile: PROFILES[1].into(),
-            was: Cell::bare(CellOutcome::Compiled),
-            now: Cell::bare(CellOutcome::Refused(label.into())),
+            was: CellOutcome::Compiled,
+            now: CellOutcome::Refused(label.into()),
         }]
     );
     assert!(report.differences[0].is_regression());
@@ -555,8 +527,8 @@ fn a_family_case_refused_as_the_trace_predicts_fails_as_an_under_raise() {
     let changed = |name: &str, profile: &str, label: &str| Difference::Changed {
         row: Row::case(case(name).case_id),
         profile: profile.into(),
-        was: Cell::bare(CellOutcome::Compiled),
-        now: Cell::bare(CellOutcome::Refused(label.into())),
+        was: CellOutcome::Compiled,
+        now: CellOutcome::Refused(label.into()),
     };
     let mut differences = report.differences.clone();
     differences.sort();
@@ -699,34 +671,28 @@ fn the_expectation_file_round_trips_and_refuses_malformed_lines() {
             (
                 Row::case("a".repeat(64)),
                 vec![
-                    Cell::bare(CellOutcome::Compiled),
-                    Cell::bare(CellOutcome::Refused("not_supported{bind}".into())),
+                    CellOutcome::Compiled,
+                    CellOutcome::Refused("not_supported{bind}".into()),
                 ],
             ),
             (
                 Row::partial_threadgroups("a".repeat(64)),
                 vec![
-                    Cell::bare(CellOutcome::Refused(
+                    CellOutcome::Refused(
                         "not_supported{product:unsupported/PartialThreadgroups}".into(),
-                    )),
-                    Cell::bare(CellOutcome::Compiled),
+                    ),
+                    CellOutcome::Compiled,
                 ],
             ),
             (
                 Row::case("b".repeat(64)),
                 vec![
-                    Cell::bare(CellOutcome::Compiled),
-                    Cell::bare(CellOutcome::Refused(
-                        "not_supported{a label} with spaces".into(),
-                    )),
+                    CellOutcome::Compiled,
+                    CellOutcome::Refused("not_supported{a label} with spaces".into()),
                 ],
             ),
-            (
-                Row::case("c".repeat(64)),
-                vec![Cell::bare(CellOutcome::Compiled); 2],
-            ),
+            (Row::case("c".repeat(64)), vec![CellOutcome::Compiled; 2]),
         ]),
-        build: None,
     };
     let text = expectations.render().unwrap();
     assert!(
@@ -962,7 +928,6 @@ fn a_stopped_case_worker_fails_every_cell_of_its_case() {
             jobs: 1,
             mode: Mode::Bless,
             required: Vec::new(),
-            artifacts: Vec::new(),
         },
         &compiler,
     )
@@ -1093,7 +1058,7 @@ fn every_outcome_kind_round_trips_through_a_bless() {
         }
         wanted.insert(
             Row::case(case(name).case_id),
-            cells.map(|cell| Cell::bare(cell.clone().unwrap())).to_vec(),
+            cells.map(|cell| cell.clone().unwrap()).to_vec(),
         );
     }
     let blessed = corpus.run(&compiler, Some(&PROFILES), true, None).unwrap();
@@ -1131,9 +1096,8 @@ fn every_outcome_kind_round_trips_through_a_bless() {
             profiles: vec![ProfileStem::parse(PROFILES[0]).unwrap()],
             cases: BTreeMap::from([(
                 Row::case("a".repeat(64)),
-                vec![Cell::bare(CellOutcome::Refused(label.into()))],
+                vec![CellOutcome::Refused(label.into())],
             )]),
-            build: None,
         };
         assert!(unholdable.render().is_err(), "{label:?}");
     }
@@ -1201,13 +1165,13 @@ fn an_additions_bless_adds_new_cases_and_drops_removed_ones() {
         BTreeMap::from([
             (
                 Row::case(case("alpha").case_id),
-                vec![Cell::bare(CellOutcome::Compiled); 2]
+                vec![CellOutcome::Compiled; 2]
             ),
             (
                 Row::case(case("gamma").case_id),
                 vec![
-                    Cell::bare(CellOutcome::Compiled),
-                    Cell::bare(CellOutcome::Refused("not_supported{bind}".into()))
+                    CellOutcome::Compiled,
+                    CellOutcome::Refused("not_supported{bind}".into())
                 ]
             ),
         ])
@@ -1308,13 +1272,13 @@ fn an_added_profile_leg_records_its_cells() {
         BTreeMap::from([
             (
                 Row::case(case("alpha").case_id),
-                vec![Cell::bare(CellOutcome::Compiled); 2]
+                vec![CellOutcome::Compiled; 2]
             ),
             (
                 Row::case(beta),
                 vec![
-                    Cell::bare(CellOutcome::Compiled),
-                    Cell::bare(CellOutcome::Refused("not_supported{bind}".into())),
+                    CellOutcome::Compiled,
+                    CellOutcome::Refused("not_supported{bind}".into()),
                 ]
             ),
         ])
@@ -1431,222 +1395,53 @@ fn an_added_profile_leg_keeps_its_place_in_later_runs() {
     );
 }
 
-/// A digest the scripted compiler reports: `byte` repeated.
-fn digest(byte: char) -> String {
-    byte.to_string().repeat(64)
+/// A cell is an outcome alone: a compiled cell of the older file, which a digest follows, is
+/// neither read nor taken for a refusal, and a file an older build blessed is refused at its
+/// first such line.
+#[test]
+fn a_compiled_cell_holds_nothing_else() {
+    let old = format!("compiled artifact={}", "a".repeat(64));
+    assert!(CellOutcome::parse(&old).is_err());
+    assert!(CellOutcome::refused(old.clone()).is_err());
+    let text = format!("case_id\tlavapipe\n{}\t{old}\n", "a".repeat(64));
+    let error = Expectations::parse(&text).unwrap_err();
+    assert!(error.starts_with("line 2: "), "{error}");
 }
 
-/// A cell holds an artifact digest only after `compiled`; a refusal label
-/// cannot end in a word a digest starts with; and a file with a digest names the build it is at.
+/// A build whose outcomes are the committed ones leaves the expectation file byte for byte as it
+/// is: a run under another cache, which compiles every cell again, writes nothing.
 #[test]
-fn a_cell_holds_its_artifact_digest_at_a_named_build() {
-    let digested = Cell {
-        outcome: CellOutcome::Compiled,
-        artifact: Some(digest('a')),
-    };
-    assert_eq!(
-        digested.text(),
-        format!("compiled artifact={}", digest('a'))
-    );
-    assert_eq!(Cell::parse(&digested.text()).unwrap(), digested);
-    for (text, why) in [
-        (
-            format!("not_supported{{bind}} artifact={}", digest('a')),
-            "no compiled case",
-        ),
-        ("compiled artifact=ab".to_string(), "64 hexadecimal"),
-        (format!("compiled artifact={}", digest('A')), "lowercase"),
-    ] {
-        let error = Cell::parse(&text).unwrap_err();
-        assert!(error.contains(why), "{text}: {error}");
-    }
-    assert!(CellOutcome::refused(format!("a label artifact={}", digest('a'))).is_err());
-    // A digest on a refusal is not a cell the file can hold.
-    let refused_digest = Cell {
-        outcome: CellOutcome::Refused("not_supported{bind}".into()),
-        ..digested.clone()
-    };
-    let expectations = Expectations {
-        build: Some(ArtifactBuild::this()),
-        profiles: vec![ProfileStem::parse(PROFILES[0]).unwrap()],
-        cases: BTreeMap::from([(Row::case("a".repeat(64)), vec![refused_digest])]),
-    };
-    assert!(expectations.render().is_err());
-
-    let expectations = Expectations {
-        build: Some(ArtifactBuild::this()),
-        profiles: PROFILES
-            .map(|label| ProfileStem::parse(label).unwrap())
-            .to_vec(),
-        cases: BTreeMap::from([(
-            Row::case("a".repeat(64)),
-            vec![digested.clone(), Cell::bare(CellOutcome::Compiled)],
-        )]),
-    };
-    let text = expectations.render().unwrap();
+fn a_bless_with_unchanged_outcomes_writes_nothing() {
+    let corpus = Corpus::new(&["alpha", "beta"]);
+    let compiler = Scripted::default();
+    compiler.set("beta", PROFILES[0], refused("not_supported{bind}"));
+    compiler.variant("alpha", PROFILES[0], Ok(CellOutcome::Compiled));
+    compiler.variant("alpha", PROFILES[1], Ok(CellOutcome::Compiled));
     assert!(
-        text.contains(&format!(
-            "\nartifacts_at\tproduct={}\texecutor={}\ncase_id\t",
-            crate::observation::TRANSLATOR_FINGERPRINT,
-            ENGINE_EXECUTOR_ABI
-        )),
-        "{text}"
-    );
-    assert_eq!(Expectations::parse(&text).unwrap(), expectations);
-    // A digest needs its build: neither written nor read without it.
-    let unbuilt = Expectations {
-        build: None,
-        ..expectations.clone()
-    };
-    assert!(unbuilt.render().is_err());
-    let without_line = text
-        .lines()
-        .filter(|line| !line.starts_with("artifacts_at"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(Expectations::parse(&without_line)
-        .unwrap_err()
-        .contains("no `artifacts_at` line"));
-    for line in [
-        "artifacts_at\tproduct=ab\texecutor=v1",
-        "artifacts_at\texecutor=v1",
-        "artifacts_at\tproduct=",
-    ] {
-        let malformed = text.replacen(
-            text.lines()
-                .find(|l| l.starts_with("artifacts_at"))
-                .unwrap(),
-            line,
-            1,
-        );
-        assert!(Expectations::parse(&malformed).is_err(), "{line}");
-    }
-}
-
-/// The census keeps a digest only on the profiles that record them, and writes
-/// the build it computed them at.
-#[test]
-fn a_bless_records_digests_on_the_named_profiles_only() {
-    let corpus = Corpus::new(&["alpha", "beta"]);
-    let compiler = Scripted::default();
-    for name in ["alpha", "beta"] {
-        for label in PROFILES {
-            compiler.digest(name, label, &digest('1'));
-        }
-    }
-    compiler.set("beta", PROFILES[0], refused("not_supported{bind}"));
-    let blessed = corpus.run(&compiler, Some(&PROFILES), true, None).unwrap();
-    assert!(blessed.passed(), "{:#?}", blessed.lines());
-    let written = Expectations::load(&corpus.expectations()).unwrap().unwrap();
-    assert_eq!(written.build, Some(ArtifactBuild::this()));
-    let alpha = &written.cases[&Row::case(case("alpha").case_id)];
-    assert_eq!(
-        alpha[0].artifact,
-        Some(digest('1')),
-        "the named profile keeps it"
-    );
-    assert_eq!(alpha[1].artifact, None, "another profile does not");
-    let beta = &written.cases[&Row::case(case("beta").case_id)];
-    assert_eq!(
-        beta[0],
-        Cell::bare(CellOutcome::Refused("not_supported{bind}".into()))
-    );
-
-    // Warm, the cache gives the digests back: no compile, no difference.
-    let warm = corpus.run(&compiler, None, false, None).unwrap();
-    assert!(warm.passed() && warm.compiles == 0, "{:#?}", warm.lines());
-    assert!(warm.artifacts_at_this_build);
-    assert_eq!(warm.moved_artifacts, 0);
-}
-
-/// At the build the file's digests were computed at, a moved digest is a difference (the census is
-/// not deterministic, or the file was edited); at another, it is no difference, and an additions
-/// bless records it with this build, while a changed outcome still refuses the bless.
-#[test]
-fn a_moved_digest_differs_only_at_the_files_own_build() {
-    let corpus = Corpus::new(&["alpha", "beta"]);
-    let compiler = Scripted::default();
-    compiler.digest("alpha", PROFILES[0], &digest('1'));
-    compiler.digest("beta", PROFILES[0], &digest('2'));
-    corpus.run(&compiler, Some(&PROFILES), true, None).unwrap();
-
-    // Same build, another digest: a difference that fails the check and refuses an additions bless.
-    compiler.digest("alpha", PROFILES[0], &digest('3'));
-    let cold = corpus.root().join("cold.sqlite");
-    let check = corpus.run(&compiler, None, false, Some(&cold)).unwrap();
-    assert!(!check.passed(), "{:#?}", check.lines());
-    assert!(check.artifacts_at_this_build);
-    assert_eq!(check.moved_artifacts, 1);
-    assert!(check.lines().iter().any(|line| line.starts_with(&format!(
-        "authored-compile-difference\tartifact-changed\t{}\tprofile={}",
-        case("alpha").case_id,
-        PROFILES[0]
-    ))));
-    let before = std::fs::read_to_string(corpus.expectations()).unwrap();
-    let not_blessed = corpus.additions(&compiler, &[], Some(&cold)).unwrap();
-    assert!(!not_blessed.blessed && !not_blessed.written);
-    assert_eq!(
-        std::fs::read_to_string(corpus.expectations()).unwrap(),
-        before
-    );
-
-    // The file at another build: the moved digest is no difference.
-    let other = ArtifactBuild {
-        product: "f".repeat(64),
-        executor: "vulkan-engine-v1".into(),
-    };
-    let at_other = before.replacen(&ArtifactBuild::this().line(), &other.line(), 1);
-    std::fs::write(corpus.expectations(), &at_other).unwrap();
-    let check = corpus.run(&compiler, None, false, Some(&cold)).unwrap();
-    assert!(check.passed(), "{:#?}", check.lines());
-    assert!(!check.artifacts_at_this_build);
-    assert_eq!(check.moved_artifacts, 1);
-    assert!(check
-        .lines()
-        .iter()
-        .any(|line| line.contains("\tartifacts_at_this_build=false\tmoved_artifacts=1\t")));
-
-    // An additions bless records it at this build; a later check at this build passes.
-    let blessed = corpus.additions(&compiler, &[], Some(&cold)).unwrap();
-    assert!(blessed.blessed && blessed.written, "{:#?}", blessed.lines());
-    let written = Expectations::load(&corpus.expectations()).unwrap().unwrap();
-    assert_eq!(written.build, Some(ArtifactBuild::this()));
-    assert_eq!(
-        written.cases[&Row::case(case("alpha").case_id)][0].artifact,
-        Some(digest('3'))
-    );
-    assert_eq!(
-        written.cases[&Row::case(case("beta").case_id)][0].artifact,
-        Some(digest('2'))
-    );
-    assert!(corpus
-        .run(&compiler, None, false, Some(&cold))
-        .unwrap()
-        .passed());
-
-    // At another build again, an outcome that changed still refuses the additions bless.
-    std::fs::write(
-        corpus.expectations(),
-        std::fs::read_to_string(corpus.expectations())
+        corpus
+            .run(&compiler, Some(&PROFILES), true, None)
             .unwrap()
-            .replacen(&ArtifactBuild::this().line(), &other.line(), 1),
-    )
-    .unwrap();
-    let written = std::fs::read_to_string(corpus.expectations()).unwrap();
-    // (A new product: the cache holds nothing under its key.)
-    compiler.set("beta", PROFILES[0], refused("not_supported{bind}"));
-    let fresh = corpus.root().join("fresh.sqlite");
-    let regressed = corpus.additions(&compiler, &[], Some(&fresh)).unwrap();
-    assert!(!regressed.blessed && !regressed.written);
-    assert!(regressed.differences.iter().any(Difference::is_regression));
-    assert_eq!(
-        std::fs::read_to_string(corpus.expectations()).unwrap(),
-        written
+            .written
     );
+    let before = std::fs::read_to_string(corpus.expectations()).unwrap();
+    for bless in [true, false] {
+        let fresh = corpus.root().join(format!("fresh-{bless}.sqlite"));
+        let again = match bless {
+            true => corpus.run(&compiler, None, true, Some(&fresh)).unwrap(),
+            false => corpus.additions(&compiler, &[], Some(&fresh)).unwrap(),
+        };
+        assert!(again.blessed && !again.written, "{:#?}", again.lines());
+        assert_eq!(again.selected_cells, 4);
+        assert_eq!(
+            std::fs::read_to_string(corpus.expectations()).unwrap(),
+            before
+        );
+    }
 }
 
-/// A table of census version 11 or older (no variant's cell; at 6 and older, an uncovered count
-/// per cell too) is made again, and its cells, under older keys, are compiled again.
+/// A table of census version 17 or older (a digest per cell; at 11 and older, no variant's cell;
+/// at 6 and older, an uncovered count per cell too) is made again, and its cells, under older
+/// keys, are compiled again.
 #[test]
 fn an_older_cache_table_is_made_again() {
     let alpha = case("alpha").case_id;
@@ -1667,15 +1462,23 @@ fn an_older_cache_table_is_made_again() {
                allocator_peak_bytes INTEGER, artifact TEXT, PRIMARY KEY(case_id, profile));
              INSERT INTO {TABLE} VALUES ('{alpha}', 'lavapipe', 'old-key', 'compiled', 1, 1, NULL, NULL, NULL);"
         ),
+        format!(
+            "CREATE TABLE {TABLE} (
+               case_id TEXT NOT NULL, profile TEXT NOT NULL, key TEXT NOT NULL,
+               outcome TEXT NOT NULL, compiles INTEGER NOT NULL,
+               elapsed_ms INTEGER NOT NULL, peak_resident_bytes INTEGER,
+               allocator_peak_bytes INTEGER, artifact TEXT, variant_outcome TEXT,
+               variant_artifact TEXT, probe INTEGER, PRIMARY KEY(case_id, profile));
+             INSERT INTO {TABLE} VALUES ('{alpha}', 'lavapipe', 'old-key', 'compiled', 1, 1, NULL, NULL, NULL, NULL, NULL, NULL);"
+        ),
     ] {
         let corpus = Corpus::new(&["alpha"]);
         let connection = Connection::open(corpus.index()).unwrap();
         connection.execute_batch(&table).unwrap();
         drop(connection);
         let compiler = Scripted::default();
-        compiler.digest("alpha", PROFILES[0], &digest('4'));
-        compiler.variant("alpha", PROFILES[0], Ok(CellOutcome::Compiled), None);
-        compiler.variant("alpha", PROFILES[1], Ok(CellOutcome::Compiled), None);
+        compiler.variant("alpha", PROFILES[0], Ok(CellOutcome::Compiled));
+        compiler.variant("alpha", PROFILES[1], Ok(CellOutcome::Compiled));
         let report = corpus.run(&compiler, Some(&PROFILES), true, None).unwrap();
         assert!(report.passed(), "{:#?}", report.lines());
         assert_eq!(report.cached_cells, 0);
@@ -1687,17 +1490,15 @@ fn an_older_cache_table_is_made_again() {
 }
 
 /// A kernel case's partial-threadgroups variant is a row of its own, after the case's own: a
-/// bless writes its cells, the variant's digest on the profiles that record digests, which C3's
-/// currency never reads; a warm rerun reads it from the cache with the case's cell; and a refused
+/// bless writes its cells; a warm rerun reads it from the cache with the case's cell; and a refused
 /// variant changes the variant's row alone, a regression of that row while the case's own cell
 /// holds.
 #[test]
 fn a_kernels_variant_is_a_row_of_its_own() {
     let corpus = Corpus::new(&["alpha", "beta"]);
     let compiler = Scripted::default();
-    compiler.digest("alpha", PROFILES[0], &digest('1'));
     for label in PROFILES {
-        compiler.variant("alpha", label, Ok(CellOutcome::Compiled), Some(digest('5')));
+        compiler.variant("alpha", label, Ok(CellOutcome::Compiled));
     }
     let blessed = corpus.run(&compiler, Some(&PROFILES), true, None).unwrap();
     assert!(
@@ -1723,10 +1524,8 @@ fn a_kernels_variant_is_a_row_of_its_own() {
     let text = std::fs::read_to_string(corpus.expectations()).unwrap();
     assert!(
         text.contains(&format!(
-            "\n{alpha}\tcompiled artifact={}\tcompiled\n\
-             {alpha}/partial_threadgroups\tcompiled artifact={}\tcompiled\n",
-            digest('1'),
-            digest('5')
+            "\n{alpha}\tcompiled\tcompiled\n\
+             {alpha}/partial_threadgroups\tcompiled\tcompiled\n"
         )),
         "{text}"
     );
@@ -1739,10 +1538,6 @@ fn a_kernels_variant_is_a_row_of_its_own() {
             Row::case(beta.clone()),
         ])
     );
-    let current = CurrentArtifacts::of(&written, &ArtifactBuild::this());
-    let named = ProfileStem::parse(PROFILES[0]).unwrap();
-    assert_eq!(current.get(&alpha, &named), Some(digest('1').as_str()));
-
     let warm = corpus.run(&compiler, None, false, None).unwrap();
     assert!(
         warm.passed() && warm.compiles == 0 && warm.differences.is_empty(),
@@ -1753,7 +1548,7 @@ fn a_kernels_variant_is_a_row_of_its_own() {
 
     // A new product refuses alpha's variant on the second profile.
     let label = "not_supported{product:unsupported/PartialThreadgroups}";
-    compiler.variant("alpha", PROFILES[1], refused(label), None);
+    compiler.variant("alpha", PROFILES[1], refused(label));
     let fresh = corpus.root().join("fresh.sqlite");
     let report = corpus.run(&compiler, None, false, Some(&fresh)).unwrap();
     assert!(!report.passed() && report.failures.is_empty());
@@ -1762,8 +1557,8 @@ fn a_kernels_variant_is_a_row_of_its_own() {
         vec![Difference::Changed {
             row: Row::partial_threadgroups(alpha.clone()),
             profile: PROFILES[1].into(),
-            was: Cell::bare(CellOutcome::Compiled),
-            now: Cell::bare(CellOutcome::Refused(label.into())),
+            was: CellOutcome::Compiled,
+            now: CellOutcome::Refused(label.into()),
         }]
     );
     assert!(report.differences[0].is_regression());
@@ -1789,9 +1584,9 @@ fn a_kernels_variant_is_a_row_of_its_own() {
 fn a_failed_or_missing_variant_fails_and_is_not_cached() {
     let corpus = Corpus::new(&["alpha", "beta"]);
     let compiler = Scripted::default();
-    compiler.variant("alpha", PROFILES[0], internal(), None);
-    compiler.variant("alpha", PROFILES[1], Ok(CellOutcome::Compiled), None);
-    compiler.variant("beta", PROFILES[0], Ok(CellOutcome::Compiled), None);
+    compiler.variant("alpha", PROFILES[0], internal());
+    compiler.variant("alpha", PROFILES[1], Ok(CellOutcome::Compiled));
+    compiler.variant("beta", PROFILES[0], Ok(CellOutcome::Compiled));
     let report = corpus.run(&compiler, Some(&PROFILES), true, None).unwrap();
     assert!(!report.passed() && !report.blessed);
     let (alpha, beta) = (case("alpha").case_id, case("beta").case_id);

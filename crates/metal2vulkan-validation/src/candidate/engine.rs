@@ -79,19 +79,20 @@ use std::path::Path;
 use std::time::Duration;
 
 pub mod argument_buffers;
-pub mod artifact;
 pub mod graphics;
 pub mod guards;
 pub mod mesh;
 pub mod resources;
+#[cfg(test)]
+mod runtime_sources;
 #[cfg(test)]
 pub(crate) mod tests;
 pub mod variants;
 
 use variants::KernelGrid;
 
-/// The executor ABI of engine candidate observations. Every recorded candidate row, the
-/// authored compile census and the C3 records key on it, so a bump makes every recorded row stale.
+/// The executor ABI of engine candidate observations. Every recorded candidate row and
+/// the authored compile census key on it, so a bump makes every recorded row stale.
 ///
 /// Bump it whenever what the executor enables, binds, submits, reads back, or records changes, or
 /// how it decides a match. A change no recorded row can observe (a case kind no earlier executor
@@ -1240,8 +1241,6 @@ pub enum CompileFailure {
     /// The worker compiled nothing: the product's typed outcome, or inputs the tool does not
     /// build.
     NotCompiled(NotCompiled),
-    /// The compile's digest could not be made ([`artifact::CaseArtifact::record`]).
-    Artifact(ExecutorError),
 }
 
 impl From<CompileFailure> for ExecutorError {
@@ -1249,7 +1248,6 @@ impl From<CompileFailure> for ExecutorError {
         match failure {
             CompileFailure::Stopped(failure) => worker_stopped(failure),
             CompileFailure::NotCompiled(refusal) => not_compiled(refusal),
-            CompileFailure::Artifact(error) => error,
         }
     }
 }
@@ -1483,30 +1481,21 @@ enum PlannedPipeline<'a> {
 }
 
 impl CaseCompile<'_> {
-    /// Compile in `worker` for `device` as the runtime compiles it and record it in `artifact` as
-    /// the executor's run records it (the pipeline's content), keeping only whether it compiled
-    /// and what the worker measured: the pipeline is dropped here.
+    /// Compile in `worker` for `device` as the runtime compiles it, keeping only whether it
+    /// compiled and what the worker measured: the pipeline is dropped here.
     pub fn compile(
         &self,
         worker: &CompileWorker,
         device: &WorkerDevice,
-        artifact: &mut artifact::CaseArtifact,
     ) -> (Result<(), CompileFailure>, Option<crate::worker::Measured>) {
-        let mut record = |content| artifact.record(content).map_err(CompileFailure::Artifact);
         match &self.pipeline {
             PlannedPipeline::Compute { request, libraries } => {
                 let attempt = compute_attempt(worker, device, libraries, request);
-                let result = attempt
-                    .result
-                    .and_then(|pipeline| record(pipeline.content_digest()));
-                (result, attempt.measured)
+                (attempt.result.map(drop), attempt.measured)
             }
             PlannedPipeline::Render { request, libraries } => {
                 let attempt = render_attempt(worker, device, request, libraries);
-                let result = attempt
-                    .result
-                    .and_then(|pipeline| record(pipeline.content_digest()));
-                (result, attempt.measured)
+                (attempt.result.map(drop), attempt.measured)
             }
         }
     }
@@ -1519,14 +1508,12 @@ impl CaseCompile<'_> {
     /// a kernel that observes its partition on emulated simdgroups where the case's threadgroup
     /// ends in a partial simdgroup of the variant (the module the runtime lowers at the first such
     /// dispatch), and for one that does not, or a case whose own dispatch is a ragged grid, the
-    /// module [`CaseCompile::compile`] compiles too, compiled again: two compiles of one module,
-    /// recorded in `artifact` as [`CaseCompile::compile`] records the case's own. `None` for a
-    /// draw, which has no such variant.
+    /// module [`CaseCompile::compile`] compiles too, compiled again: two compiles of one module.
+    /// `None` for a draw, which has no such variant.
     pub fn compile_partial_threadgroups(
         &self,
         worker: &CompileWorker,
         device: &WorkerDevice,
-        artifact: &mut artifact::CaseArtifact,
     ) -> Option<(Result<(), CompileFailure>, Option<crate::worker::Measured>)> {
         let PlannedPipeline::Compute { request, libraries } = &self.pipeline else {
             return None;
@@ -1547,10 +1534,7 @@ impl CaseCompile<'_> {
             grid: KernelGrid::Ragged,
         };
         let attempt = compute_attempt(worker, device, libraries, &ragged);
-        let result = attempt.result.and_then(|pipeline| {
-            (artifact.record(pipeline.content_digest())).map_err(CompileFailure::Artifact)
-        });
-        Some((result, attempt.measured))
+        Some((attempt.result.map(drop), attempt.measured))
     }
 }
 

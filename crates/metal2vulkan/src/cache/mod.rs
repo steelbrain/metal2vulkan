@@ -85,9 +85,8 @@ pub const ARTIFACT_FORMAT_VERSION: u32 = 648;
 /// artifact whose zero value would change what existing pipelines do needs the same bump (or the
 /// executor's), since its digest omits it.
 ///
-/// This workspace's validation holds every recorded run to it beside the run's artifact content
-/// digest (`cache::digest`), and its runtime guard fails when the runtime's sources no longer hash
-/// to the hash it pins (`runtime-sources.sha256` in the validation crate). An edit there either
+/// The validation crate's runtime guard fails when the runtime's sources no longer hash to the hash
+/// it pins (`runtime-sources.sha256`). An edit there either
 /// changes no behaviour, and then updates that hash alone with the commit saying why, or changes
 /// behaviour and also bumps this version. The commit that bumps it says what changed; this comment
 /// keeps no history.
