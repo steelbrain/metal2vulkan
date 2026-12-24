@@ -279,6 +279,7 @@ fixture mesh_depth_bias: metal: Apple metal version 32023.928 (metalfe-32023.928
 fixture mesh_draws: metal: Apple metal version 32023.921 (metalfe-32023.921.6); macosx-sdk: 27.0 (26A425)
 fixture mesh_gated: metal: Apple metal version 32023.921 (metalfe-32023.921.6); macosx-sdk: 27.0 (26A425)
 fixture mesh_ids_and_indices: metal: Apple metal version 32023.928 (metalfe-32023.928.1); macosx-sdk: 27.3 (26C57)
+fixture mesh_layers: metal: Apple metal version 32023.928 (metalfe-32023.928.1); macosx-sdk: 27.3 (26C57)
 fixture mesh_lines: metal: Apple metal version 32023.928 (metalfe-32023.928.1); macosx-sdk: 27.3 (26C57)
 fixture mesh_narrower_inputs: metal: Apple metal version 32023.928 (metalfe-32023.928.1); macosx-sdk: 27.3 (26C57)
 fixture mesh_object_grid: metal: Apple metal version 32023.921 (metalfe-32023.921.6); macosx-sdk: 27.0 (26A425)

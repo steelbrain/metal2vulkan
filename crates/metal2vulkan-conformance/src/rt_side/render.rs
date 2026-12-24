@@ -599,6 +599,9 @@ impl RtSide<'_> {
                 encoder.set_line_width(f32::from_bits(*bits));
                 Ok(())
             }
+            RenderStep::DrawMeshThreadgroups { groups, mesh } => {
+                (encoder.draw_mesh_threadgroups(*groups, [1; 3], *mesh)).map_err(of_rt)
+            }
             RenderStep::AlphaTestReference { bits } => {
                 encoder.set_alpha_test_reference_value(f32::from_bits(*bits));
                 Ok(())

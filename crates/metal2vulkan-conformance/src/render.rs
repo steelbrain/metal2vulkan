@@ -2242,6 +2242,9 @@ pub enum RenderStep {
     /// `setAlphaTestReferenceValue:`, Apple SPI: what a state of [`PrivateState::alpha_test`]
     /// compares color 0's alpha with, by its `f32` bits.
     AlphaTestReference { bits: u32 } => "setAlphaTestReferenceValue",
+    /// `drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:` of a state of
+    /// [`Side::mesh_pipeline`](crate::case::Side::mesh_pipeline) without an object function.
+    DrawMeshThreadgroups { groups: [u32; 3], mesh: [u32; 3] } => "drawMeshThreadgroups",
 }
 }
 

@@ -10256,6 +10256,12 @@ impl MetalSide {
                 // nothing.
                 let () = unsafe { objc2::msg_send![encoder, setLineWidth: width] };
             }
+            RenderStep::DrawMeshThreadgroups { groups, mesh } => encoder
+                .drawMeshThreadgroups_threadsPerObjectThreadgroup_threadsPerMeshThreadgroup(
+                    size(*groups),
+                    size([1; 3]),
+                    size(*mesh),
+                ),
             RenderStep::AlphaTestReference { bits } => {
                 require_selector(
                     encoder,

@@ -15,6 +15,8 @@
 //! - `draw-facts-raster-order`: a buffer's word read and written by every overlapping fragment of one
 //!   draw, in the primitives' order.
 //! - `draw-facts-covered-line`: a line of a 4-sample state that covers by its fragments' alpha.
+//! - `draw-facts-mesh-layers`: the layer each primitive of a mesh function names, in a pass of
+//!   four, which every device's `maxMeshOutputLayers` holds.
 //! - `draw-facts-indirect-commands`: an indirect command buffer whose commands each draw their own
 //!   primitive type, whose indexed strips restart at their own index type's largest value alone, and
 //!   whose commands of no vertices, indices or instances draw nothing; and the execution's
@@ -25,13 +27,13 @@
 //! compared as a count of 32nds, which every weight here is. Nothing here can fault a GPU: small
 //! targets, no loop, every fetch inside its buffer.
 
-use crate::case::{Abort, Case, Handle};
+use crate::case::{Abort, Case, Handle, MeshFunctions};
 use crate::degradation::Degradation;
 use crate::indirect_commands::{EncodedCommand, IcbDescriptor, RenderCommandStep};
 use crate::render::{
-    ColorState, PassColor, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, ScissorBox,
-    StageFunction, TargetSpec, TessellationState, VertexAttribute, VertexBufferLayout,
-    VertexLayout, VertexStride, ViewportRect,
+    ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
+    ScissorBox, StageFunction, TargetShape, TargetSpec, TessellationState, VertexAttribute,
+    VertexBufferLayout, VertexLayout, VertexStride, ViewportRect,
 };
 use crate::scene::{draw, Bench, Scene};
 use crate::transcript::Element;
@@ -64,6 +66,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         ])),
         Box::new(Scene::new("draw-facts-raster-order", raster_order)),
         Box::new(Scene::new("draw-facts-covered-line", covered_line)),
+        Box::new(Scene::new("draw-facts-mesh-layers", mesh_layers)),
         Box::new(Scene::new(
             "draw-facts-indirect-commands",
             indirect_commands,
@@ -491,6 +494,47 @@ fn covered_line(b: &mut Bench<'_>) {
                 .drawing(steps),
             )])?;
             b.shows_texels("resolved", resolve, SIZE, Element::U8, 4)
+        });
+    }
+}
+
+// ---- A mesh function's layers --------------------------------------------------------------------
+
+fn mesh_layers(b: &mut Bench<'_>) {
+    const LAYERS: u32 = 4;
+    const SIZE: [u32; 2] = [2, 2];
+    // The grid's threadgroups draw into all four layers from the last, or into the first two.
+    for (name, groups) in [("each-layer", LAYERS), ("two-of-four", 2)] {
+        b.row(name, |b| {
+            let functions = MeshFunctions {
+                object: None,
+                mesh: "mesh_layers",
+                fragment: "mesh_layers_fragment",
+                attachments: 1,
+                depth: false,
+                constants: None,
+            };
+            let pipeline = b.mesh_pipeline("mesh_layers", &functions)?;
+            let target =
+                TargetSpec::plain(PixelFormat::RGBA32Uint, SIZE).shaped(TargetShape::array(LAYERS));
+            let target = b.target(&target)?;
+            b.render(&[RenderWork::Pass(
+                RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])])
+                    .layered(LAYERS)
+                    .drawing(vec![
+                        RenderStep::Pipeline(pipeline),
+                        RenderStep::DrawMeshThreadgroups {
+                            groups: [groups, 1, 1],
+                            mesh: [3, 1, 1],
+                        },
+                    ]),
+            )])?;
+            for layer in 0..LAYERS {
+                let at = (ReadAt::new(0, layer), Plane::Whole);
+                let texels = b.texels_at(target, at, SIZE, Element::U32, 4)?;
+                b.shows(&format!("layer-{layer}"), texels, Element::U32, SIZE[0] * 4);
+            }
+            Ok(())
         });
     }
 }

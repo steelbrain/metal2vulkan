@@ -11,7 +11,7 @@
 //! fingerprint.
 
 use crate::allowance::Allowance;
-use crate::case::{Abort, Answer, Case, Handle, Input, MetalSource, Side};
+use crate::case::{Abort, Answer, Case, Handle, Input, MeshFunctions, MetalSource, Side};
 use crate::degradation::Degradation;
 use crate::fixture::Fixture;
 use crate::indirect_commands::{EncodedCommand, IcbDescriptor};
@@ -239,6 +239,36 @@ impl Bench<'_> {
         }
         self.make("render-pipeline", &spec.words(), Handle(0), |side| {
             side.render_pipeline(library, spec)
+        })
+    }
+
+    /// The mesh render pipeline of `fixture`'s `functions`.
+    pub fn mesh_pipeline(
+        &mut self,
+        fixture: &'static str,
+        functions: &MeshFunctions<'_>,
+    ) -> Result<Handle, Abort> {
+        let library = self.library(fixture)?;
+        let MeshFunctions {
+            object,
+            mesh,
+            fragment,
+            attachments,
+            depth,
+            constants,
+        } = *functions;
+        let mut words = attachments.to_le_bytes().to_vec();
+        words.push(u8::from(depth));
+        for entry in [object, Some(mesh), Some(fragment)].into_iter().flatten() {
+            self.runs(fixture, entry.to_owned());
+            words.extend(entry.as_bytes());
+            words.push(0);
+        }
+        for value in constants.unwrap_or_default() {
+            words.extend(value.words());
+        }
+        self.make("mesh-pipeline", &words, Handle(0), |side| {
+            side.mesh_pipeline(library, functions)
         })
     }
 
