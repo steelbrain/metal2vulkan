@@ -98,6 +98,7 @@ mod on_device {
         idle_clock_held, pass_events, stocked, within, PATIENCE,
     };
     use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         Device, DeviceOptions, Gauges, IndexClass, MemoryClass, PixelFormat, TextureDescriptor,
@@ -448,7 +449,7 @@ mod on_device {
                 });
             }
             let Some((long, held)) = found else {
-                println!("places: {name}: no long texture leaves room past it in its block");
+                skipped(name, "no long texture leaves room past it in its block");
                 continue;
             };
             // The shapes' long blocks freed once passed over.

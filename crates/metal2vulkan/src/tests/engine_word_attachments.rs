@@ -212,6 +212,54 @@ fn fragment_outputs_to_word_attachments_write_the_word() {
     }
 }
 
+/// Which formats each committed profile's device renders through a word: what the runtime's device
+/// tests of word targets run there. A format a device stops holding so is a row they no longer run,
+/// and no failure of theirs.
+#[test]
+fn each_committed_profile_holds_its_formats_as_words() {
+    use PixelFormat::{A1BGR5Unorm, ABGR4Unorm, BGRA4Unorm, R8UnormSRGB, RGB9E5Float};
+    let held = |stem: &str| -> &[PixelFormat] {
+        match stem {
+            "amd-780m-hawkpoint-radv" | "amd-780m-radv" | "amd-rdna2-apu-radv" => &[],
+            "gate-lavapipe" | "gate-lavapipe-x86_64" | "lavapipe" | "runtime-floor" => {
+                &[RGB9E5Float]
+            }
+            "intel-arl-anv"
+            | "intel-irisxe-anv"
+            | "intel-irisxe-rplp-anv"
+            | "intel-uhd770-rpls-anv" => &[RGB9E5Float, R8UnormSRGB],
+            "moltenvk-m3" => &[BGRA4Unorm],
+            "nvidia-pascal-linux" | "nvidia-rtx50-linux" => {
+                &[RGB9E5Float, A1BGR5Unorm, ABGR4Unorm, R8UnormSRGB]
+            }
+            "nvidia-rtx5080-laptop" => &[
+                RGB9E5Float,
+                A1BGR5Unorm,
+                ABGR4Unorm,
+                BGRA4Unorm,
+                R8UnormSRGB,
+            ],
+            _ => panic!("{stem}: a profile this table does not name"),
+        }
+    };
+    for (stem, p) in crate::spirv::testing::committed_profiles().expect("the profiles") {
+        let words: Vec<PixelFormat> = [
+            RGB9E5Float,
+            A1BGR5Unorm,
+            ABGR4Unorm,
+            BGRA4Unorm,
+            PixelFormat::B5G6R5Unorm,
+            PixelFormat::BGR5A1Unorm,
+            R8UnormSRGB,
+            PixelFormat::RG8UnormSRGB,
+        ]
+        .into_iter()
+        .filter(|&pf| WordAttachment::of(pf, &p).is_some())
+        .collect();
+        assert_eq!(words, held(&stem), "{stem}");
+    }
+}
+
 /// A word attachment written under a mask of some of its channels, or blended, is the device's
 /// lack of the format in the whole pipeline on the 5080's device, which does not order fetch (the
 /// module docs).

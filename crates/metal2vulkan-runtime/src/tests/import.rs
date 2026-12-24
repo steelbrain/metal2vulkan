@@ -319,6 +319,7 @@ pub(crate) mod on_device {
     };
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::draw::on_device::{fixture, put};
+    use crate::tests::export::on_device::buffers_answer;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
@@ -674,9 +675,16 @@ pub(crate) mod on_device {
     /// release. A device that does not import host memory refuses it typed.
     #[test]
     fn every_device_imports_host_memory_and_releases_it_after_the_free() {
-        each_device(|name, _, device| {
+        each_device(|name, instance, device| {
             let counters = device.counters();
             let Some((_, alignment)) = device.core().imports.host.as_ref() else {
+                let extensions = &[ash::ext::external_memory_host::NAME];
+                let handle = vk::ExternalMemoryHandleTypeFlags::HOST_ALLOCATION_EXT;
+                let feature = vk::ExternalMemoryFeatureFlags::IMPORTABLE;
+                assert!(
+                    !buffers_answer(instance, &device, extensions, handle, feature),
+                    "{name}: the driver imports host memory, and the runtime says it does not"
+                );
                 let (pointer, mapping) = host_memory(64 << 10, 4096);
                 let (release, _) = releasing();
                 // SAFETY: the memory is the test's, mapped until it unmaps it below.
@@ -1119,7 +1127,7 @@ pub(crate) mod on_device {
             .unwrap_or_else(|error| panic!("{name}: {error}"));
             let counters = device.counters();
             let Some((_, alignment)) = device.core().imports.host.as_ref() else {
-                println!("import: {name}: imports no host memory");
+                skipped(name, "imports no host memory");
                 continue;
             };
             let alignment = *alignment;

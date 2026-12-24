@@ -16,8 +16,8 @@ use crate::tests::import::on_device::HostImport;
 use crate::tests::skips::skipped;
 use crate::texture::TextureObject;
 use crate::{
-    CommandBuffer, CommandBufferStatus, CommandQueue, Device, IndexClass, Metrics, OverCause,
-    PixelFormat, TextureDescriptor, TextureType, TextureUsage,
+    CommandBuffer, CommandBufferStatus, CommandQueue, Device, Error, IndexClass, Metrics,
+    OverCause, PixelFormat, Refusal, TextureDescriptor, TextureType, TextureUsage,
 };
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{mpsc, Arc};
@@ -148,11 +148,12 @@ fn a_failed_restore_wait_is_made_again() {
         d.usage = TextureUsage::SHADER_READ;
         match buffer.new_texture_in_place(&d, Some(first), 0, pitch) {
             Ok(texture) => drop(texture),
-            Err(error) => {
-                skipped(name, format_args!("no texture in place ({error})"));
+            Err(Error::Refused(Refusal::TextureNotInPlace { cause })) => {
+                skipped(name, format_args!("no texture in place, for {cause:?}"));
                 host.end(&device);
                 return;
             }
+            Err(error) => panic!("{name}: the texture in place: {error}"),
         }
         let busy = Busy::new(&device);
         let counters = device.counters();

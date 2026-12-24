@@ -8,8 +8,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::skips::skipped;
-    use crate::tests::surface::on_device::exports;
+    use crate::tests::surface::on_device::exports_for;
     use crate::{
         ExportHandle, IndexClass, Metrics, PixelFormat, PlaneSpec, SurfaceForm, SurfaceSpec,
         TextureDescriptor, TextureType, TextureUsage,
@@ -65,8 +64,7 @@ mod on_device {
     fn every_device_times_an_exported_surfaces_make_by_part() {
         each_device(|name, _, device| {
             for handle in ExportHandle::ALL {
-                if !exports(&device, handle) {
-                    skipped(name, format_args!("{handle:?} not exported"));
+                if !exports_for(name, &device, "a surface as", handle) {
                     continue;
                 }
                 let mut descriptor =

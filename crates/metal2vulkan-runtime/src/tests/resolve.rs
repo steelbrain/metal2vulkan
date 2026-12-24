@@ -109,7 +109,6 @@ pub(crate) mod on_device {
         descriptor, examples, floats, pass, state, target, Buffers, SIDE,
     };
     use crate::tests::layouts::{global_barriers, Recording};
-    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         BlitOption, Buffer, BufferLayout, ClearColor, CullMode, DepthStencilDescriptor, Device,
@@ -666,10 +665,8 @@ pub(crate) mod on_device {
     fn every_device_keeps_the_aspect_of_a_resolve_texture_its_pass_does_not_resolve() {
         const FORMAT: PixelFormat = PixelFormat::Depth32FloatStencil8;
         each_device_and_without(Without::FeedbackLoop, |name, _, device| {
-            let Ok(samples) = four(name, &device, FORMAT) else {
-                skipped(name, "makes no 4-sample depth and stencil texture");
-                return;
-            };
+            let samples = four(name, &device, FORMAT)
+                .unwrap_or_else(|error| panic!("{name}: Vulkan requires 4 samples: {error}"));
             let objects = !device.core().capabilities.feedback_loop;
             // A pass that clears each aspect it attaches and resolves it into `into`.
             let resolving = |[depth, stencil]: [bool; 2], to: (f64, u32), into: &Texture| {
@@ -1079,10 +1076,8 @@ pub(crate) mod on_device {
         let body = |name: &str, _: &Instance, device: Device| {
             let color = four_of(name, &device, PixelFormat::BGRA8UnormSRGB, WALK)
                 .unwrap_or_else(|error| panic!("{name}: Vulkan requires 4 samples: {error}"));
-            let Ok(depth) = four_of(name, &device, PixelFormat::Depth32FloatStencil8, WALK) else {
-                println!("{name}: no 4-sample Depth32Float_Stencil8");
-                return;
-            };
+            let depth = four_of(name, &device, PixelFormat::Depth32FloatStencil8, WALK)
+                .unwrap_or_else(|error| panic!("{name}: Vulkan requires 4 samples: {error}"));
             let into = one(
                 name,
                 &device,
@@ -1168,10 +1163,8 @@ pub(crate) mod on_device {
             let format = PixelFormat::BGRA8UnormSRGB;
             let color = four_of(name, &device, format, WALK)
                 .unwrap_or_else(|error| panic!("{name}: Vulkan requires 4 samples: {error}"));
-            let Ok(depth) = four_of(name, &device, PixelFormat::Depth32FloatStencil8, WALK) else {
-                println!("{name}: no 4-sample Depth32Float_Stencil8");
-                return;
-            };
+            let depth = four_of(name, &device, PixelFormat::Depth32FloatStencil8, WALK)
+                .unwrap_or_else(|error| panic!("{name}: Vulkan requires 4 samples: {error}"));
             let attached = |load: LoadAction| {
                 let mut p = pass(&color, None);
                 p.color_attachments[0].load_action = load;

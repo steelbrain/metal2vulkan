@@ -1120,17 +1120,16 @@ mod on_device {
                 skipped(name, "no custom positions");
                 return;
             }
-            let made = device.new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers);
-            let state = match made {
-                Ok(state) => state,
-                Err(error) => {
-                    skipped(
-                        name,
-                        format_args!("makes no state that reads the sample: {error}"),
-                    );
-                    return;
-                }
-            };
+            let needs = (device.core().translator.profile()).interpolation_function_needs();
+            if !needs.is_empty() {
+                skipped(
+                    name,
+                    format_args!("lacks {needs:?}, which pm_sample_id needs"),
+                );
+                return;
+            }
+            let state = (device.new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers))
+                .unwrap_or_else(|error| panic!("{name}: pm_sample_id: {error}"));
             let targets = [0, 1].map(|_| target(&device, PixelFormat::RGBA32Float, 4));
             let queue = device.new_command_queue(1).expect("a queue");
             let gap = Outcome::Gap(Gap::Draw {

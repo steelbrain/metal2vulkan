@@ -15,11 +15,11 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, ran};
-    use crate::tests::skips::skipped;
+    use crate::tests::failed_records::exported;
     use crate::{
         Block, Buffer, BufferLayout, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
-        Device, DispatchType, ExportHandle, FunctionDescriptor, IndexClass, Library, MemoryClass,
-        PixelFormat, Resource, ResourceUsage, StageSource, StorageMode, Texture, TextureDescriptor,
+        Device, DispatchType, FunctionDescriptor, IndexClass, Library, MemoryClass, PixelFormat,
+        Resource, ResourceUsage, StageSource, StorageMode, Texture, TextureDescriptor,
         TexturePlace, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::llvm_assemble_text;
@@ -222,10 +222,7 @@ entry:
     fn an_exported_blocks_texture_is_copied_in_once_a_change() {
         let library = Library::from_air(&llvm_assemble_text(STORE_THROUGH)).expect("the library");
         each_device(|name, _, device| {
-            let Some(handle) = (ExportHandle::ALL.into_iter())
-                .find(|&handle| device.new_exported_block(handle, LEN).is_ok())
-            else {
-                skipped(name, "exports no handle");
+            let Some(handle) = exported(name, &device) else {
                 return;
             };
             let addressed = || device.counters().metrics().exported_blocks_addressed;

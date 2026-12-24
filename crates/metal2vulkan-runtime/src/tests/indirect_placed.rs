@@ -540,7 +540,7 @@ fn encoded(name: &str, physical: &PhysicalDevice, indexed: &Library) -> Option<K
     let device = ok(name, Device::new(physical, DeviceOptions::default()));
     let d = descriptor(3, 1);
     if device.core().indirect.is_none() {
-        println!("icb_replay: {name}: no form of indirect command buffers");
+        skipped(name, "no form of indirect command buffers");
         return None;
     }
     if !device.buffer_device_address_capture_replay() {
@@ -551,7 +551,7 @@ fn encoded(name: &str, physical: &PhysicalDevice, indexed: &Library) -> Option<K
             ),
             "{name}: zeros without capture and replay"
         );
-        println!("icb_replay: {name}: no capture and replay, nothing taken again");
+        skipped(name, "no capture and replay");
         return None;
     }
     {

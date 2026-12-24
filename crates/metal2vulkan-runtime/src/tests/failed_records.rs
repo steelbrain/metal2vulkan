@@ -174,7 +174,7 @@ fn owe_nothing(name: &str, device: &Device) {
 pub(crate) fn exported(name: &str, device: &Device) -> Option<ExportHandle> {
     let handle = (ExportHandle::ALL.into_iter()).find(|&handle| exports(device, handle));
     if handle.is_none() {
-        skipped(name, "exports no handle, so makes no hand-over");
+        skipped(name, "exports no handle");
     }
     handle
 }

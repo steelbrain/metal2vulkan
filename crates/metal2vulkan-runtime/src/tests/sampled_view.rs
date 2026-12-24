@@ -803,8 +803,13 @@ mod on_device {
             "linear samples: {name}: {taken} images of {placed} in place sampled without the \
              loop's usage"
         );
-        if cfg!(m2v_cpu_icd) && !core.capabilities.feedback_loop {
+        let (linear, _) = core.format_features(vk::Format::R8G8B8A8_UNORM);
+        if linear.contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT) {
             assert!(placed > 0, "{name}: none in place");
+        } else if placed == 0 {
+            skipped(name, "renders no linear image, so none lies in place");
+        }
+        if cfg!(m2v_cpu_icd) && !core.capabilities.feedback_loop {
             assert_eq!(taken, placed, "{name}: every one in place");
         }
     }

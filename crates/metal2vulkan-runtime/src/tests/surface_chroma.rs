@@ -41,7 +41,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, ran};
-    use crate::tests::surface::on_device::{bytes_of, exports, fill, shared, Other, OPAQUE};
+    use crate::tests::surface::on_device::{bytes_of, exports_for, fill, shared, Other, OPAQUE};
     use crate::texture::TextureObject;
     use crate::{
         BufferLayout, CommandQueue, ComputePipelineDescriptor, ComputePipelineState, Device,
@@ -555,8 +555,7 @@ mod on_device {
             let luma = &PLANES[0];
             let (_out_block, out) = shared(&device, u64::from(luma.width * luma.height) * 8);
             for (row, handle, pitch_multiple, start_multiple) in ROWS {
-                if !exports(&device, handle) {
-                    println!("M2V-SURFCHROMA {name} {handle:?} not exported");
+                if !exports_for(name, &device, row, handle) {
                     continue;
                 }
                 let label = format!("{name}: {row} {handle:?}");

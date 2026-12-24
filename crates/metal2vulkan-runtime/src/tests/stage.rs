@@ -1295,7 +1295,7 @@ pub(crate) mod on_device {
                 .iter()
                 .all(|&asked| enabled.iter().any(|name| name.as_c_str() == asked))
             {
-                println!("{name}: offers no pair of presenting extensions, digest held alone");
+                skipped(name, "offers no pair of presenting extensions");
                 continue;
             }
             assert_eq!(
@@ -1304,7 +1304,7 @@ pub(crate) mod on_device {
                 "{name}: the digest with the presenting extensions"
             );
             if !crate::tests::keeps_a_blob(name, &without) {
-                println!("{name}: writes no pipeline cache header, digest held alone");
+                skipped(name, "keeps no blob, so the digest is held alone");
                 continue;
             }
             let unfilled = |device: &Device| match make(device) {
@@ -1377,6 +1377,7 @@ pub(crate) mod on_device {
             let scratch = Scratch::new("stage-time-lives");
             let device = on(name, physical, Some(&scratch.0), 0);
             if !keeps || !crate::tests::keeps_a_blob(name, &device) {
+                skipped(name, "its pipeline cache keeps nothing of a creation");
                 continue;
             }
             let request = match make(&device) {
@@ -1479,6 +1480,7 @@ pub(crate) mod on_device {
             let scratch = Scratch::new("stage-unwritten");
             let device = on(name, physical, Some(&scratch.0), 0);
             if !keeps || !crate::tests::keeps_a_blob(name, &device) {
+                skipped(name, "its pipeline cache keeps nothing of a creation");
                 continue;
             }
             // A file where the directory of the entries would be, so no entry is written.
@@ -1560,6 +1562,7 @@ pub(crate) mod on_device {
             let scratch = Scratch::new("stage-ended-device");
             let device = on(name, physical, Some(&scratch.0), 0);
             if !crate::tests::keeps_a_blob(name, &device) {
+                skipped(name, "its pipeline cache keeps nothing of a creation");
                 continue;
             }
             let request = match make(&device) {
@@ -1625,6 +1628,7 @@ pub(crate) mod on_device {
                 let scratch = Scratch::new("stage-compile-result");
                 let device = on(name, physical, Some(&scratch.0), 0);
                 if !crate::tests::keeps_a_blob(name, &device) {
+                    skipped(name, "its pipeline cache keeps nothing of a creation");
                     break;
                 }
                 let request = match make(&device) {
@@ -1710,6 +1714,7 @@ pub(crate) mod on_device {
                 let scratch = Scratch::new("stage-killed");
                 let device = on(name, physical, Some(&scratch.0), 0);
                 if !crate::tests::keeps_a_blob(name, &device) {
+                    skipped(name, "its pipeline cache keeps nothing of a creation");
                     break;
                 }
                 let request = match bounded(name, &device) {

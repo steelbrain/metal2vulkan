@@ -21,7 +21,7 @@ pub(crate) mod on_device {
     };
     use crate::tests::indirect::on_device::{commands, each_form, ok};
     use crate::tests::skips::skipped;
-    use crate::tests::surface::on_device::OPAQUE;
+    use crate::tests::surface::on_device::{exports_for, OPAQUE};
     use crate::texture::TextureObject;
     use crate::{
         BufferLayout, ClearColor, CommandQueue, Device, DeviceOptions, DrawKind, Error,
@@ -1721,8 +1721,7 @@ pub(crate) mod on_device {
                 alpha: 1.0,
             };
             for handle in HANDLES {
-                if !device.core().exports.offers(handle) {
-                    println!("fetch-surface: {name}: {handle:?} not exported");
+                if !exports_for(name, &device, "a surface as", handle) {
                     continue;
                 }
                 for format in [

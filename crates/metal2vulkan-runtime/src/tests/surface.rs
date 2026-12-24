@@ -185,6 +185,21 @@ pub(crate) mod on_device {
         exports.offers(handle) && (!handle.foreign() || exports.foreign)
     }
 
+    /// [`exports`], asked for `what` of the test: a handle of this host's that is not exported is
+    /// said as its skip.
+    pub(crate) fn exports_for(
+        name: &str,
+        device: &Device,
+        what: &str,
+        handle: ExportHandle,
+    ) -> bool {
+        let exported = exports(device, handle);
+        if !exported && (handle == ExportHandle::OpaqueWin32) == cfg!(windows) {
+            skipped(name, format_args!("{what} {handle:?} not exported"));
+        }
+        exported
+    }
+
     /// The opaque handle of this host.
     pub(crate) const OPAQUE: ExportHandle = match cfg!(windows) {
         true => ExportHandle::OpaqueWin32,
@@ -614,8 +629,7 @@ pub(crate) mod on_device {
             let _grant = (device.grant_indices(IndexClass::Texture, first, 2)).expect("a grant");
             for row in &ROWS {
                 let handle = row.handle;
-                if !exports(&device, handle) {
-                    println!("surface: {name}: {} {handle:?} not exported", row.name);
+                if !exports_for(name, &device, row.name, handle) {
                     continue;
                 }
                 for (at, (picture, planes)) in PICTURES.iter().enumerate() {
@@ -956,8 +970,7 @@ pub(crate) mod on_device {
             };
             for row in &ROWS {
                 let handle = row.handle;
-                if !exports(&device, handle) {
-                    println!("surface-loop: {name}: {} {handle:?} not exported", row.name);
+                if !exports_for(name, &device, row.name, handle) {
                     continue;
                 }
                 let label = format!("{name}: {} {handle:?}", row.name);
@@ -1172,6 +1185,55 @@ pub(crate) mod on_device {
         });
     }
 
+    /// Whether the device exports a linear image of `format`, of a plane in place's usage, as the
+    /// opaque handle in an allocation it may share: its own answer
+    /// (`vkGetPhysicalDeviceImageFormatProperties2`), asked apart from the runtime's
+    /// (`crate::surface`).
+    fn exports_linear(device: &Device, format: vk::Format) -> bool {
+        type F = vk::ExternalMemoryFeatureFlags;
+        type U = vk::ImageUsageFlags;
+        let core = device.core();
+        let mut external =
+            vk::PhysicalDeviceExternalImageFormatInfo::default().handle_type(OPAQUE.vk());
+        let info = vk::PhysicalDeviceImageFormatInfo2::default()
+            .format(format)
+            .ty(vk::ImageType::TYPE_2D)
+            .tiling(vk::ImageTiling::LINEAR)
+            .usage(U::SAMPLED | U::COLOR_ATTACHMENT | U::TRANSFER_SRC | U::TRANSFER_DST)
+            .push_next(&mut external);
+        let mut answer = vk::ExternalImageFormatProperties::default();
+        let mut properties = vk::ImageFormatProperties2::default().push_next(&mut answer);
+        // SAFETY: the physical device is the instance's, of Vulkan 1.3, and the device enabled the
+        // handle's extensions, as it exports it.
+        let made = unsafe {
+            (core.instance.vk()).get_physical_device_image_format_properties2(
+                core.physical,
+                &info,
+                &mut properties,
+            )
+        };
+        let features = (answer.external_memory_properties).external_memory_features;
+        made.is_ok()
+            && features.contains(F::EXPORTABLE | F::IMPORTABLE)
+            && !features.contains(F::DEDICATED_ONLY)
+    }
+
+    /// Holds that a test which reads planes in place met one, `in_place` of them, on a device that
+    /// exports linear images of the planes' formats ([`exports_linear`]); on another says that the
+    /// test is skipped.
+    fn hold_in_place(name: &str, device: &Device, in_place: usize) {
+        if in_place > 0 {
+            return;
+        }
+        let formats = [vk::Format::R8_UNORM, vk::Format::R8G8_UNORM];
+        assert!(
+            !(device.core().exports.offers(OPAQUE)
+                && formats.iter().all(|&format| exports_linear(device, format))),
+            "{name}: no plane in place, though the device exports linear images of the planes' formats"
+        );
+        skipped(name, "no plane in place");
+    }
+
     /// No command names an exported surface's plane in place in the preinitialized layout
     /// (`crate::tests::layouts::no_external_preinitialized`): each plane's image is made with
     /// external memory info, undefined, its making moves it to the general layout, and every
@@ -1192,8 +1254,7 @@ pub(crate) mod on_device {
             for row in &ROWS {
                 let handle = row.handle;
                 let label = format!("{name}: {} {handle:?}", row.name);
-                if !exports(&device, handle) {
-                    println!("surface-layouts: {label}: not exported");
+                if !exports_for(name, &device, row.name, handle) {
                     continue;
                 }
                 let specs = row.planes(
@@ -1234,6 +1295,7 @@ pub(crate) mod on_device {
                 // Held to the check: a handle of a dropped plane's image may name another's.
                 surfaces.push(surface);
             }
+            hold_in_place(name, &device, in_place);
             let named = no_external_preinitialized(name, vk_device);
             assert_eq!(
                 named, in_place,
@@ -1372,8 +1434,7 @@ pub(crate) mod on_device {
         for row in &ROWS {
             let handle = row.handle;
             let label = format!("{name}: {} {handle:?}", row.name);
-            if !exports(device, handle) {
-                println!("surface-hand-overs: {label}: not exported");
+            if !exports_for(name, device, row.name, handle) {
                 continue;
             }
             let specs = row.planes(
@@ -1408,6 +1469,7 @@ pub(crate) mod on_device {
             });
             surfaces.push(surface);
         }
+        hold_in_place(name, device, rows.len());
         (rows, surfaces)
     }
 
@@ -2209,8 +2271,7 @@ pub(crate) mod on_device {
             for row in &ROWS {
                 let handle = row.handle;
                 let label = format!("{name}: {} {handle:?} {picture}", row.name);
-                if !exports(&device, handle) {
-                    println!("surface-drop: {label}: not exported");
+                if !exports_for(name, &device, row.name, handle) {
                     continue;
                 }
                 let specs = row.planes(
@@ -2330,8 +2391,7 @@ pub(crate) mod on_device {
             for row in &ROWS {
                 let handle = row.handle;
                 let label = format!("{name}: {} {handle:?}", row.name);
-                if !exports(&device, handle) {
-                    println!("surface-order: {label}: not exported");
+                if !exports_for(name, &device, row.name, handle) {
                     continue;
                 }
                 let specs = row.planes(
@@ -2422,8 +2482,7 @@ pub(crate) mod on_device {
             for row in &ROWS {
                 let handle = row.handle;
                 let label = format!("{name}: {} {handle:?} {picture}", row.name);
-                if !exports(&device, handle) {
-                    println!("surface-views: {label}: not exported");
+                if !exports_for(name, &device, row.name, handle) {
                     continue;
                 }
                 let mut specs = row.planes(
@@ -2543,8 +2602,7 @@ pub(crate) mod on_device {
             for row in &ROWS {
                 let handle = row.handle;
                 let label = format!("{name}: {} {handle:?} {picture}", row.name);
-                if !exports(&device, handle) {
-                    println!("surface-storage: {label}: not exported");
+                if !exports_for(name, &device, row.name, handle) {
                     continue;
                 }
                 let mut specs = row.planes(
@@ -2665,8 +2723,7 @@ pub(crate) mod on_device {
             let counters = device.counters();
             for (handle, pitch_multiple, start_multiple) in BUSY_ROWS {
                 let label = format!("{name}: {handle:?} x{pitch_multiple}");
-                if !device.core().exports.offers(handle) {
-                    println!("surface-busy: {label}: not exported");
+                if !exports_for(name, &device, "a surface as", handle) {
                     continue;
                 }
                 let fills: Vec<_> = (0..count).map(|at| fill(at as u8)).collect();

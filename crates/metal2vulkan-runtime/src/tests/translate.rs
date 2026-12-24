@@ -3736,6 +3736,7 @@ attributes #1 = { convergent nounwind willreturn }
             // nothing to bound.
             let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, &first)));
             if !keeps_a_blob(name, &device) || !keeps() {
+                skipped(name, "its pipeline cache keeps nothing of a creation");
                 drop(device);
                 let _ = std::fs::remove_dir_all(&dir);
                 continue;
@@ -3877,6 +3878,7 @@ attributes #1 = { convergent nounwind willreturn }
             let device = on_directory(name, physical, &dir);
             let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, &kernel)));
             if !keeps_a_blob(name, &device) || !keeps() {
+                skipped(name, "its pipeline cache keeps nothing of a creation");
                 drop(device);
                 let _ = std::fs::remove_dir_all(&dir);
                 continue;
@@ -3952,6 +3954,7 @@ attributes #1 = { convergent nounwind willreturn }
             let device = on_directory(name, physical, &dir);
             let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, &kernel)));
             if !keeps_a_blob(name, &device) || !keeps() {
+                skipped(name, "its pipeline cache keeps nothing of a creation");
                 drop(device);
                 let _ = std::fs::remove_dir_all(&dir);
                 continue;
@@ -4000,6 +4003,7 @@ attributes #1 = { convergent nounwind willreturn }
             let device = on_directory(name, physical, &dir);
             let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, &kernel)));
             if !keeps_a_blob(name, &device) || !keeps() {
+                skipped(name, "its pipeline cache keeps nothing of a creation");
                 drop(device);
                 let _ = std::fs::remove_dir_all(&dir);
                 continue;
@@ -4078,6 +4082,7 @@ attributes #1 = { convergent nounwind willreturn }
             let keeps =
                 || keeps_creations(name, physical, |d| drop(state(name, d, &descriptors[0])));
             if !keeps_a_blob(name, &device) || !keeps() {
+                skipped(name, "its pipeline cache keeps nothing of a creation");
                 drop(device);
                 let _ = std::fs::remove_dir_all(&dir);
                 continue;
@@ -4154,6 +4159,7 @@ attributes #1 = { convergent nounwind willreturn }
             let device = on_directory(name, physical, &own);
             let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, last)));
             if !keeps_a_blob(name, &device) || !keeps() {
+                skipped(name, "its pipeline cache keeps nothing of a creation");
                 drop(device);
                 let _ = std::fs::remove_dir_all(&own);
                 continue;
@@ -4341,6 +4347,7 @@ attributes #1 = { convergent nounwind willreturn }
                 let _ = std::fs::remove_dir_all(&dir);
                 let device = on_directory(name, physical, &dir);
                 if !keeps_a_blob(name, &device) || !keeps {
+                    skipped(name, "its pipeline cache keeps nothing of a creation");
                     drop(device);
                     let _ = std::fs::remove_dir_all(&dir);
                     break;
@@ -4448,6 +4455,7 @@ attributes #1 = { convergent nounwind willreturn }
             // With no blob there is no seed to take.
             let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, &first)));
             if !keeps_a_blob(name, &device) || !keeps() {
+                skipped(name, "its pipeline cache keeps nothing of a creation");
                 drop(device);
                 let _ = std::fs::remove_dir_all(&dir);
                 continue;

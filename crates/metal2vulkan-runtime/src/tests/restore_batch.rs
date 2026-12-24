@@ -18,12 +18,13 @@
 mod on_device {
     use crate::device::Core;
     use crate::tests::command::on_device::each_device;
+    use crate::tests::failed_records::exported;
     use crate::tests::import::on_device::HostImport;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
-        CommandBufferStatus, Device, ExportHandle, IndexClass, MemoryClass, PixelFormat,
-        TextureDescriptor, TextureType, TextureUsage,
+        CommandBufferStatus, Device, IndexClass, MemoryClass, PixelFormat, TextureDescriptor,
+        TextureType, TextureUsage,
     };
     use ash::vk;
     use std::sync::mpsc;
@@ -94,10 +95,7 @@ mod on_device {
         let export = match shared {
             false => None,
             true => {
-                let Some(handle) = (ExportHandle::ALL.into_iter())
-                    .find(|&handle| device.new_exported_block(handle, EXPORT).is_ok())
-                else {
-                    skipped(name, "exports no handle");
+                let Some(handle) = exported(name, device) else {
                     return;
                 };
                 let (export, _handle) = (device.new_exported_block(handle, EXPORT))

@@ -22,7 +22,7 @@ mod on_device {
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{floats, library, pass, put, read, target, Buffers, SIDE};
     use crate::tests::skips::skipped;
-    use crate::tests::surface::on_device::exports;
+    use crate::tests::surface::on_device::exports_for;
     use crate::texture::live_padded_plane;
     use crate::{
         BufferLayout, ColorAttachmentDescriptor, ComputePipelineDescriptor, ComputePipelineState,
@@ -504,7 +504,7 @@ mod on_device {
             let live = || live_padded_plane(&device.core().counters);
             let (mut in_place, mut wrong) = (0, Vec::new());
             for handle in ExportHandle::ALL {
-                if !exports(&device, handle) {
+                if !exports_for(name, &device, "a surface as", handle) {
                     continue;
                 }
                 for format in [PixelFormat::R10UnormX6, PixelFormat::RG10UnormX12] {
@@ -518,13 +518,8 @@ mod on_device {
                         rows_below: 0,
                     }];
                     let spec = SurfaceSpec::new(handle, &planes);
-                    let (surface, export) = match device.new_exported_surface(&spec) {
-                        Ok(made) => made,
-                        Err(error) => {
-                            println!("padded surface: {what}: no surface: {error}");
-                            continue;
-                        }
-                    };
+                    let (surface, export) = (device.new_exported_surface(&spec))
+                        .unwrap_or_else(|error| panic!("{what}: the surface: {error}"));
                     (surface.wait_until_ready()).unwrap_or_else(|error| panic!("{what}: {error}"));
                     let alive = live();
                     drop(surface);

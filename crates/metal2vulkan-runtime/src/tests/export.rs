@@ -15,21 +15,62 @@
 //! (`crate::tests::validation`).
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::buffer::BufferObject;
     use crate::tests::command::on_device::{each_device, ran, within};
     use crate::tests::failed_records::exported;
-    use crate::tests::skips::skipped;
     use crate::tests::surface::on_device::{bytes_of, exports, fill, shared, Other};
     use crate::texture::TextureObject;
     use crate::{
-        BufferLayout, Error, ExportHandle, Gap, HeapRange, IndexClass, Limit, MemoryClass, Metrics,
-        PixelFormat, Refusal, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+        BufferLayout, Device, Error, ExportHandle, Gap, HeapRange, IndexClass, Instance, Limit,
+        MemoryClass, Metrics, PixelFormat, Refusal, TextureDescriptor, TexturePlace, TextureType,
+        TextureUsage,
     };
     use ash::vk;
+    use vk::ExternalMemoryFeatureFlags as F;
 
     /// The length of each export the tests make.
     const LEN: u64 = 1 << 20;
+
+    /// Whether `device`'s physical device lists `extensions` and says a buffer of the runtime's
+    /// usage has `feature` for `handle` (`vkGetPhysicalDeviceExternalBufferProperties`): the
+    /// driver's own answer, asked apart from the runtime's (`crate::export::Exports`,
+    /// `crate::import::Imports`).
+    pub(crate) fn buffers_answer(
+        instance: &Instance,
+        device: &Device,
+        extensions: &[&std::ffi::CStr],
+        handle: vk::ExternalMemoryHandleTypeFlags,
+        feature: F,
+    ) -> bool {
+        let physical = device.core().physical;
+        // SAFETY: `physical` is a physical device of this instance.
+        let listed = unsafe {
+            instance
+                .vk()
+                .enumerate_device_extension_properties(physical)
+        }
+        .expect("the device extensions");
+        let lists = |name| (listed.iter()).any(|p| p.extension_name_as_c_str() == Ok(name));
+        if !extensions.iter().all(|&name| lists(name)) {
+            return false;
+        }
+        let info = vk::PhysicalDeviceExternalBufferInfo::default()
+            .usage(crate::floor::BUFFER_USAGE)
+            .handle_type(handle);
+        let mut properties = vk::ExternalBufferProperties::default();
+        // SAFETY: as above, on a device of Vulkan 1.1 or later, and the structures live through the
+        // call.
+        unsafe {
+            instance
+                .vk()
+                .get_physical_device_external_buffer_properties(physical, &info, &mut properties)
+        };
+        (properties
+            .external_memory_properties
+            .external_memory_features)
+            .contains(feature)
+    }
 
     /// Each handle the device exports gives a Private block of its own, counted live in
     /// `Gauges::exports`, whose making releases it to the other API's queue family once: the
@@ -42,7 +83,8 @@ mod on_device {
     /// `Block::external_writes_done` records nothing (no count), and the blit that reads the
     /// other API's bytes acquires and releases the block in its own submission. The gauge is back
     /// once the block is given back. The mark and the wait of a taken block are
-    /// `Refusal::NotExported`. Each handle it does not export is `Limit::NoExport`, and a dma-buf
+    /// `Refusal::NotExported`. The handles it exports are those its driver says it does
+    /// ([`buffers_answer`]). Each handle it does not export is `Limit::NoExport`, and a dma-buf
     /// on a device without the foreign queue family `Limit::ExportType`.
     #[test]
     fn every_device_exports_each_offered_handle_and_refuses_the_rest() {
@@ -60,6 +102,21 @@ mod on_device {
             }
             drop(taken);
             for handle in ExportHandle::ALL {
+                // Every other test asks the runtime's answer, so it is held to the driver's here.
+                let extensions: &[&std::ffi::CStr] = match handle {
+                    ExportHandle::OpaqueFd => &[c"VK_KHR_external_memory_fd"],
+                    ExportHandle::DmaBuf => &[
+                        c"VK_KHR_external_memory_fd",
+                        c"VK_EXT_external_memory_dma_buf",
+                    ],
+                    ExportHandle::OpaqueWin32 => &[c"VK_KHR_external_memory_win32"],
+                };
+                assert_eq!(
+                    device.core().exports.offers(handle),
+                    buffers_answer(instance, &device, extensions, handle.vk(), F::EXPORTABLE),
+                    "{name}: {handle:?}: whether the device exports it, by the runtime and by \
+                     its driver"
+                );
                 if !exports(&device, handle) {
                     match device.new_exported_block(handle, LEN) {
                         Err(Error::Limit(Limit::NoExport { handle: refused }))
@@ -200,10 +257,7 @@ mod on_device {
     #[test]
     fn an_exported_block_holds_no_image() {
         each_device(|name, _, device| {
-            let Some(handle) = (ExportHandle::ALL.into_iter())
-                .find(|&handle| device.new_exported_block(handle, LEN).is_ok())
-            else {
-                skipped(name, "exports no handle");
+            let Some(handle) = exported(name, &device) else {
                 return;
             };
             let (block, _export) = (device.new_exported_block(handle, LEN))

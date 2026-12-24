@@ -46,6 +46,10 @@
 //! Metal's clear, then each output's word, and colour 1 keeps its clear. Each device prints the
 //! form and the copies counted.
 //!
+//! Each test runs every format the device's queries hold as a word, and is a skip on a device that
+//! holds none; which formats each committed profile holds is the translator's test
+//! (`tests::engine_word_attachments`).
+//!
 //! The 8-bit codes of a clear's sRGB transfer are checked on the host against codes computed apart.
 
 use crate::pass::{srgb_code, word_clear};
@@ -103,6 +107,7 @@ mod on_device {
         descriptor, examples, floats, library, read, state, Buffers, BLUE, SIDE,
     };
     use crate::tests::linear_view_atomics::on_device::lacks;
+    use crate::tests::skips::skipped;
     use crate::texture::{linear_losses, TextureObject};
     use crate::{
         BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue,
@@ -197,6 +202,19 @@ mod on_device {
             "{name}: targets the word's form serves are refused:\n{}",
             refused.join("\n")
         );
+    }
+
+    /// The rows of [`FORMATS`] `device`'s format queries hold as words, each with its word: every one
+    /// a row a test here runs, or reports refused ([`refused`]). None of them is the test's skip.
+    fn held_as_words(name: &str, device: &Device) -> Vec<(PixelFormat, usize, WordAttachment)> {
+        let profile = device.core().translator.profile();
+        let rows: Vec<_> = (FORMATS.into_iter())
+            .filter_map(|(pf, unit)| Some((pf, unit, WordAttachment::of(pf, profile)?)))
+            .collect();
+        if rows.is_empty() {
+            skipped(name, "holds no format as a word");
+        }
+        rows
     }
 
     /// A 2D target of `pf`, `SIDE` a side, of `TARGET` usage and Shared storage, at texture index
@@ -442,9 +460,15 @@ mod on_device {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let queue = device.new_command_queue(4).expect("a queue");
-            let mut words_rendered = 0;
-            for (pf, unit) in FORMATS {
-                let Some((target, Some(word))) = target(name, &device, pf, 1) else {
+            let held = held_as_words(name, &device);
+            for (pf, _) in FORMATS {
+                // Its own form or its gap, which `target` holds to the format query and prints.
+                if !held.iter().any(|row| row.0 == pf) {
+                    target(name, &device, pf, 1);
+                }
+            }
+            for (pf, unit, word) in held {
+                let Some((target, _)) = target(name, &device, pf, 1) else {
                     continue;
                 };
                 let what = format!("{name}: {pf:?}");
@@ -522,13 +546,11 @@ mod on_device {
                         decoded(word, w)
                     );
                 }
-                words_rendered += 1;
                 println!(
                     "word targets: {what}: clears, draws and reads through the texture are \
                      Metal's"
                 );
             }
-            println!("word targets: {name}: {words_rendered} formats through their words");
         });
         served("word targets");
     }
@@ -550,8 +572,8 @@ mod on_device {
             let colors = buffers.of(&device, &floats(&[BLUE; 3].concat()));
             let queue = device.new_command_queue(4).expect("a queue");
             let counters = device.counters();
-            for (pf, unit) in FORMATS {
-                let Some((target, Some(word))) = target(name, &device, pf, 1) else {
+            for (pf, unit, word) in held_as_words(name, &device) {
+                let Some((target, _)) = target(name, &device, pf, 1) else {
                     continue;
                 };
                 let what = format!("{name}: {pf:?}");
@@ -617,11 +639,7 @@ mod on_device {
             ))
         };
         each_device(|name, _, device| {
-            let profile = device.core().translator.profile();
-            for (pf, _) in FORMATS {
-                let Some(word) = WordAttachment::of(pf, profile) else {
-                    continue;
-                };
+            for (pf, _, word) in held_as_words(name, &device) {
                 let what = format!("{name}: {pf:?}");
                 let channels = word.fields().iter().flatten().count();
                 let mut cases = vec![("blended", true, ColorWriteMask::ALL)];
@@ -703,12 +721,8 @@ mod on_device {
     fn every_device_places_a_word_target_by_its_heap_answer() {
         const CLEAR: [f64; 4] = [0.25, 0.5, 0.75, 1.0];
         each_device(|name, _, device| {
-            let profile = device.core().translator.profile();
             let queue = device.new_command_queue(4).expect("a queue");
-            for (pf, unit) in FORMATS {
-                let Some(word) = WordAttachment::of(pf, profile) else {
-                    continue;
-                };
+            for (pf, unit, word) in held_as_words(name, &device) {
                 let what = format!("{name}: {pf:?}");
                 let mut d = TextureDescriptor::new(TextureType::Type2D, pf, SIDE, SIDE);
                 d.usage = TextureUsage::RENDER_TARGET;
@@ -802,12 +816,8 @@ mod on_device {
                 .store(true, std::sync::atomic::Ordering::Relaxed);
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
-            let profile = device.core().translator.profile();
             let queue = device.new_command_queue(4).expect("a queue");
-            for (pf, unit) in FORMATS {
-                let Some(word) = WordAttachment::of(pf, profile) else {
-                    continue;
-                };
+            for (pf, unit, word) in held_as_words(name, &device) {
                 let what = format!("{name}: {pf:?}");
                 let Some((texture, made)) = target(name, &device, pf, 1) else {
                     continue;
@@ -866,7 +876,7 @@ mod on_device {
         };
         each_device(|name, _, device| {
             let core = device.core();
-            let profile = core.translator.profile();
+            let rows = held_as_words(name, &device);
             let queue = device.new_command_queue(4).expect("a queue");
             let counters = device.counters();
             // The target's index, and the optimal colour's.
@@ -882,10 +892,7 @@ mod on_device {
                     true => "the stand-in's linear tiling",
                     false => "its own linear tiling",
                 };
-                for (pf, unit) in FORMATS {
-                    let Some(word) = WordAttachment::of(pf, profile) else {
-                        continue;
-                    };
+                for &(pf, unit, word) in &rows {
                     let what = format!("{name}: {pf:?}, {tiling}");
                     let word_format: ash::vk::Format = word.word_format().into();
                     let (linear, optimal) = core.format_features(word_format);

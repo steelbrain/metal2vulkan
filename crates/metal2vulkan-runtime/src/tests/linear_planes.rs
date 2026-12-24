@@ -33,7 +33,7 @@ mod on_device {
     use crate::tests::draw::on_device::{descriptor, examples, state, vertices, Buffers};
     use crate::tests::layouts::{followed, named, Recording};
     use crate::tests::skips::skipped;
-    use crate::tests::surface::on_device::{exports, OPAQUE};
+    use crate::tests::surface::on_device::{exports_for, OPAQUE};
     use crate::texture::TextureObject;
     use crate::{
         BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue, CompareFunction,
@@ -258,8 +258,7 @@ mod on_device {
                 (core.capabilities.features.linear_attachment).linear_color_attachment == vk::TRUE;
             println!("plane census: {name}: linearColorAttachment enabled {enabled}");
             for handle in [OPAQUE, ExportHandle::DmaBuf] {
-                if !exports(&device, handle) {
-                    println!("plane census: {name}: {handle:?} not exported");
+                if !exports_for(name, &device, "a plane as", handle) {
                     continue;
                 }
                 let (pitch_multiple, start_multiple) = match handle {

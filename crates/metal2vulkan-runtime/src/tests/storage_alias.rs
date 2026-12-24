@@ -776,11 +776,15 @@ mod on_device {
             let mut buffers = Buffers::new(device);
             let width = buffers.of(device, &WIDTH.to_le_bytes());
             let argument = buffers.of(device, &[0; 8]);
+            // The device described stores no `B8G8R8A8_UNORM`, so both take the one twin.
             let unorm = Some(vk::Format::R8G8B8A8_UNORM);
             let cases = (CASES
                 .iter()
                 .map(|&(format, len, _, alias)| (format, len, alias)))
-            .chain([(PixelFormat::RGBA8UnormSRGB, 4, unorm)]);
+            .chain([
+                (PixelFormat::RGBA8UnormSRGB, 4, unorm),
+                (PixelFormat::BGRA8UnormSRGB, 4, unorm),
+            ]);
             let mut absent = Vec::new();
             for (format, len, alias) in cases {
                 let usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
