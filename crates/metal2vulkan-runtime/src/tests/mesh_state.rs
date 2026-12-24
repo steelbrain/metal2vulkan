@@ -386,6 +386,105 @@ mod on_device {
         });
     }
 
+    /// A mesh draw reads what the command buffer committed before its own copied, behind fills
+    /// large enough that the copy is still to come as the draw's command buffer starts: its object
+    /// function's grid out of a buffer (`mesh_draws_object`), and an indirect draw's counts, which
+    /// the launcher reads. Both command buffers wait for a shared event's value, which the host
+    /// signals once both are committed, so the queue has the draw while the fills run. A read ahead
+    /// of the copy finds zeros and draws nothing. Red on Mesa's RADV without the barrier the test
+    /// above counts.
+    #[test]
+    fn a_mesh_draw_reads_what_the_command_buffer_before_it_wrote() {
+        let draws = library(&engine_dir().join("mesh_draws.ll"));
+        each_device(|name, _, device| {
+            let listed = (device.extensions().iter())
+                .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
+            let state = |object: Option<&str>, mesh: &str| {
+                let mut d = MeshPipelineDescriptor::new(stage(&draws, mesh));
+                d.object = object.map(|o| stage(&draws, o));
+                d.fragment = Some(stage(&draws, "mesh_draws_fragment"));
+                for color in d.color_attachments.iter_mut().take(2) {
+                    *color = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
+                }
+                made(name, &device, &d, listed)
+            };
+            let object = state(Some("mesh_draws_object"), "mesh_draws_mesh");
+            let (Some(object), Some(launched)) = (object, state(None, "mesh_draws_grid")) else {
+                skipped(name, "no mesh set");
+                return;
+            };
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let len = MemoryClass::Private.block_len();
+            let block = (device.take_block(MemoryClass::Private, len))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let private = |at: u64, bytes: u64| {
+                (device.new_buffer(block.id, at, bytes, None))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let large = (len - (1 << 16)).min(1 << 24);
+            let (words, filled) = (private(0, 256), private(1 << 16, large));
+            let mut buffers = Buffers::new(&device);
+            // The object function's grid of 1 by 2 and 2 by 2 mesh threadgroups, and an indirect
+            // draw's counts of 3.
+            let source = buffers.of(
+                &device,
+                &[1u32, 2, 0, 0, 3, 1, 1, 0].map(u32::to_le_bytes).concat(),
+            );
+            let queue = device.new_command_queue(8).expect("a queue");
+            let pixels = |colors: &[Texture; 2]| {
+                (read(&colors[1], 16).chunks(16))
+                    .filter(|texel| texel.iter().any(|&byte| byte != 0))
+                    .count()
+            };
+            let event = device.new_shared_event().expect("a shared event");
+            let mut seen = Vec::new();
+            for turn in 1..=8 {
+                let clear = queue.command_buffer().expect("a command buffer");
+                let mut blit = clear.blit_command_encoder().expect("a blit encoder");
+                ok(blit.fill_buffer(&words, 0..256, 0));
+                blit.end_encoding();
+                ran(name, &clear);
+                let write = queue.command_buffer().expect("a command buffer");
+                ok(write.encode_wait_for_event(event.as_event(), turn));
+                let mut blit = write.blit_command_encoder().expect("a blit encoder");
+                // The words go through the filled bytes, so each copy waits for the fills.
+                for byte in 0..8 {
+                    ok(blit.fill_buffer(&filled, 0..large, byte));
+                }
+                ok(blit.copy_from_buffer_to_buffer(&source, 0, &filled, 0, 32));
+                ok(blit.copy_from_buffer_to_buffer(&filled, 0, &words, 0, 32));
+                blit.end_encoding();
+                ok(write.commit());
+                let draw = queue.command_buffer().expect("a command buffer");
+                let usage = TextureUsage::RENDER_TARGET;
+                let targets =
+                    [0; 2].map(|_| [0; 2].map(|_| target(&device, PixelFormat::RGBA32Uint, usage)));
+                for (at, colors) in targets.iter().enumerate() {
+                    let mut encoder = (draw.render_command_encoder(&two_colors(colors)))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    if at == 0 {
+                        ok(encoder.set_render_pipeline_state(&object));
+                        ok(encoder.set_object_buffer(Some(&words), 0, 0));
+                        ok(encoder.draw_mesh_threadgroups([2, 1, 1], [2, 1, 1], [1; 3]));
+                    } else {
+                        ok(encoder.set_render_pipeline_state(&launched));
+                        let size = [4, 1, 1];
+                        ok(encoder.draw_mesh_threadgroups_indirect(&words, 16, [1; 3], size));
+                    }
+                    encoder.end_encoding();
+                }
+                ok(draw.commit());
+                event.set_signaled_value(turn);
+                ok(draw.wait_until_completed());
+                assert_eq!(draw.error(), None, "{name}");
+                seen.push(targets.each_ref().map(pixels));
+            }
+            println!("mesh task reads: {name}: pixels a turn {seen:?}");
+            let want = under(2, (4, 2), [1; 3], [1, 2]).len();
+            assert_eq!(seen, [[want, 3]; 8], "{name}: pixels drawn");
+        });
+    }
+
     /// A pass of two `RGBA32Uint` colours, cleared to zeros.
     fn two_colors(colors: &[Texture; 2]) -> RenderPassDescriptor {
         let mut d = RenderPassDescriptor::default();
