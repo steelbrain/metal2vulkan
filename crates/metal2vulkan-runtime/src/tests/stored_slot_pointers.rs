@@ -8,10 +8,10 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::command::on_device::{dispatched, each_device};
     use crate::{
-        Buffer, ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
-        Resource, ResourceUsage, StageSource,
+        Buffer, ComputePipelineDescriptor, FunctionDescriptor, Library, MemoryClass, Resource,
+        ResourceUsage, StageSource,
     };
     use metal2vulkan_devtools::llvm_assemble_text;
 
@@ -120,25 +120,15 @@ define void @sp_open_cell(ptr addrspace(1) noundef %out, ptr addrspace(1) nounde
             write(&holder, &cells.gpu_address().to_le_bytes());
             write(&cells, &vec![FILL; cells_len as usize]);
             write(&out, &vec![FILL; cells_len as usize]);
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder =
-                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-            encoder
-                .set_compute_pipeline_state(&loaded)
-                .expect("a state");
-            encoder.set_buffer(Some(&holder), 0, 0).expect("a buffer");
-            encoder.set_buffer(Some(&buf), BIND, 1).expect("a buffer");
-            (encoder.use_resource(Resource::Buffer(&cells), ResourceUsage::WRITE))
-                .expect("the cells");
-            (encoder.dispatch_threads([THREADS as u32, 1, 1], [THREADS as u32, 1, 1]))
-                .expect("a dispatch");
-            encoder.set_compute_pipeline_state(&open).expect("a state");
-            encoder.set_buffer(Some(&out), 0, 0).expect("a buffer");
-            (encoder.dispatch_threads([THREADS as u32, 1, 1], [THREADS as u32, 1, 1]))
-                .expect("a dispatch");
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &loaded, |encoder| {
+                encoder.set_buffer(Some(&holder), 0, 0)?;
+                encoder.set_buffer(Some(&buf), BIND, 1)?;
+                encoder.use_resource(Resource::Buffer(&cells), ResourceUsage::WRITE)?;
+                encoder.dispatch_threads([THREADS as u32, 1, 1], [THREADS as u32, 1, 1])?;
+                encoder.set_compute_pipeline_state(&open)?;
+                encoder.set_buffer(Some(&out), 0, 0)?;
+                encoder.dispatch_threads([THREADS as u32, 1, 1], [THREADS as u32, 1, 1])
+            });
             let element = |k: u64| buf.gpu_address() + BIND + 4 * k;
             let spare = u64::from_le_bytes([FILL; 8]);
             let mut want: Vec<u64> = (0..THREADS).map(element).collect();

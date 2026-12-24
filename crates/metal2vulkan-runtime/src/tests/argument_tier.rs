@@ -29,7 +29,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
-    use crate::tests::command::on_device::{each_device, finished, ran};
+    use crate::tests::command::on_device::{dispatched, dispatched_on, each_device, finished, ran};
     use crate::tests::draw::on_device::{fixture, put, texels_of};
     use crate::{
         ArgumentBuffersTier, Block, Buffer, CommandBuffer, CommandBufferStatus, CommandQueue,
@@ -253,18 +253,12 @@ pub(crate) mod on_device {
             let out = shared.of(&device, &[0; 16]);
             let queue = device.new_command_queue(1).expect("a queue");
             let texel = |view: &Texture| {
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
-                    .expect("an encoder");
-                encoder.set_compute_pipeline_state(&read).expect("a state");
-                encoder.set_buffer(Some(&held), 0, 0).expect("held");
-                encoder.set_buffer(Some(&out), 0, 1).expect("out");
-                (encoder.use_resource(Resource::Texture(view), ResourceUsage::READ))
-                    .expect("a texture");
-                (encoder.dispatch_threadgroups([1, 1, 1], [1, 1, 1]))
-                    .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
-                encoder.end_encoding();
-                ran(name, &command_buffer);
+                dispatched_on(name, &queue, &read, |encoder| {
+                    encoder.set_buffer(Some(&held), 0, 0)?;
+                    encoder.set_buffer(Some(&out), 0, 1)?;
+                    encoder.use_resource(Resource::Texture(view), ResourceUsage::READ)?;
+                    encoder.dispatch_threadgroups([1, 1, 1], [1, 1, 1])
+                });
                 float4s(&out, 1)
             };
             assert_eq!(texel(&view), [TEXELS[0]], "{name}: the view as made");
@@ -394,24 +388,15 @@ pub(crate) mod on_device {
         bound: [&Buffer; 2],
         used: &[&Buffer],
     ) {
-        let queue = device.new_command_queue(1).expect("a queue");
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder =
-            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-        encoder.set_compute_pipeline_state(state).expect("a state");
-        for (index, buffer) in (0..).zip(bound) {
-            encoder
-                .set_buffer(Some(buffer), 0, index)
-                .expect("a buffer");
-        }
-        for buffer in used {
-            (encoder.use_resource(Resource::Buffer(buffer), ResourceUsage::READ))
-                .expect("a buffer");
-        }
-        (encoder.dispatch_threadgroups([2, 1, 1], [THREADS / 2, 1, 1]))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        encoder.end_encoding();
-        ran(name, &command_buffer);
+        dispatched(name, device, state, |encoder| {
+            for (index, buffer) in (0..).zip(bound) {
+                encoder.set_buffer(Some(buffer), 0, index)?;
+            }
+            for buffer in used {
+                encoder.use_resource(Resource::Buffer(buffer), ResourceUsage::READ)?;
+            }
+            encoder.dispatch_threadgroups([2, 1, 1], [THREADS / 2, 1, 1])
+        });
     }
 
     /// An argument buffer whose two pointer members, as an argument encoder writes them at index
@@ -1042,19 +1027,11 @@ pub(crate) mod on_device {
             let elements: Vec<u32> = (0..THREADS + 4).map(|k| 0x500 + 7 * k).collect();
             let buf = shared.of(&device, &u32_bytes(elements.iter().copied()));
             let out = shared.of(&device, &vec![0; 8 * THREADS as usize]);
-            let queue = device.new_command_queue(1).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder =
-                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-            encoder
-                .set_compute_pipeline_state(&convert)
-                .expect("a state");
-            encoder.set_buffer(Some(&buf), 16, 0).expect("buf");
-            encoder.set_buffer(Some(&out), 0, 1).expect("out");
-            (encoder.dispatch_threadgroups([2, 1, 1], [THREADS / 2, 1, 1]))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &convert, |encoder| {
+                encoder.set_buffer(Some(&buf), 16, 0)?;
+                encoder.set_buffer(Some(&out), 0, 1)?;
+                encoder.dispatch_threadgroups([2, 1, 1], [THREADS / 2, 1, 1])
+            });
             let want: Vec<u64> = (0..u64::from(THREADS))
                 .map(|i| buf.gpu_address() + 16 + 4 * i)
                 .collect();

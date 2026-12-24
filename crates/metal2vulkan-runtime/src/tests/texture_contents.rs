@@ -5,14 +5,14 @@
 
 #![cfg(any(m2v_gpu, m2v_cpu_icd))]
 
-use crate::tests::command::on_device::each_device;
+use crate::tests::command::on_device::{each_device, private_heap_of};
 use crate::tests::draw::on_device::bytes_of;
 use crate::tests::skips::skipped;
 use crate::{
-    BlitOption, BufferLayout, Device, DispatchType, Error, HeapRange, IndexClass, Limit,
-    LoadAction, MemoryClass, PixelFormat, Refusal, Region, RenderPassDescriptor, StorageMode,
-    StoreAction, Texture, TextureContentsCause, TextureContentsDiffers, TextureContentsInfo,
-    TextureDescriptor, TexturePlace, TextureType, TextureUsage,
+    BlitOption, BufferLayout, Device, DispatchType, Error, IndexClass, Limit, LoadAction,
+    MemoryClass, PixelFormat, Refusal, Region, RenderPassDescriptor, StorageMode, StoreAction,
+    Texture, TextureContentsCause, TextureContentsDiffers, TextureContentsInfo, TextureDescriptor,
+    TexturePlace, TextureType, TextureUsage,
 };
 use metal2vulkan::metal::format::is_depth_stencil;
 use std::collections::BTreeMap;
@@ -1008,14 +1008,7 @@ fn every_device_saves_the_last_written_of_two_textures_over_the_same_heap_bytes(
             idle(name, &device);
         };
         let pair = || {
-            let block = device
-                .take_block(MemoryClass::Private, len)
-                .expect("a block");
-            let heap = HeapRange {
-                block: block.id,
-                offset: 0,
-                len,
-            };
+            let (block, heap) = private_heap_of(name, &device, len);
             let of = || {
                 (device.new_heap_texture_for_views(&d, heap, 0))
                     .unwrap_or_else(|error| panic!("{name}: {error}"))
@@ -1099,14 +1092,7 @@ fn every_device_finds_the_same_textures_of_a_heap_empty_after_a_restore() {
         for (case, places, over, released) in cases {
             let what = format!("{name}: {case}");
             let make = |over: bool| {
-                let block = device
-                    .take_block(MemoryClass::Private, len)
-                    .expect("a block");
-                let heap = HeapRange {
-                    block: block.id,
-                    offset: 0,
-                    len,
-                };
+                let (block, heap) = private_heap_of(name, &device, len);
                 let textures: Vec<Texture> = (places.iter())
                     .map(|&at| {
                         (device.new_heap_texture_for_views(&d, heap, at))

@@ -23,14 +23,16 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, each_device_in_both_forms, finished, ran};
+    use crate::tests::command::on_device::{
+        dispatched_on, each_device, each_device_in_both_forms, finished, ran,
+    };
     use crate::tests::exported_overs::on_device::STORE_THROUGH;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, BufferLayout, ClearColor, CommandQueue, ComputePipelineDescriptor, Device,
-        DispatchType, FunctionDescriptor, HeapRange, IndexClass, Library, LoadAction, MemoryClass,
-        PixelFormat, Region, RenderPassDescriptor, StageSource, StorageMode, StoreAction, Texture,
+        FunctionDescriptor, HeapRange, IndexClass, Library, LoadAction, MemoryClass, PixelFormat,
+        Region, RenderPassDescriptor, StageSource, StorageMode, StoreAction, Texture,
         TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::llvm_assemble_text;
@@ -205,15 +207,10 @@ mod on_device {
         // SAFETY: the buffer holds 8 bytes, and no command reaches them.
         unsafe { std::ptr::copy_nonoverlapping(address.as_ptr(), contents.as_ptr(), 8) };
         let words = (target.length() / 4) as u32;
-        let command_buffer = at.queue.command_buffer().expect("a command buffer");
-        let mut compute =
-            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-        (compute.set_compute_pipeline_state(&state)).expect("a state");
-        (compute.set_buffer(Some(&held), 0, 0)).expect("the argument buffer");
-        (compute.dispatch_threadgroups([words / 64, 1, 1], [64, 1, 1]))
-            .unwrap_or_else(|error| panic!("{name}: the write: {error}"));
-        compute.end_encoding();
-        ran(name, &command_buffer);
+        dispatched_on(name, at.queue, &state, |compute| {
+            compute.set_buffer(Some(&held), 0, 0)?;
+            compute.dispatch_threadgroups([words / 64, 1, 1], [64, 1, 1])
+        });
     }
 
     #[test]

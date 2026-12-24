@@ -402,7 +402,9 @@ fn every_write_outside_a_rendering_is_noted_for_the_next_barrier() {
 mod on_device {
     use ash::vk;
 
-    use crate::tests::command::on_device::{each_device, each_device_in_both_forms, ran};
+    use crate::tests::command::on_device::{
+        each_device, each_device_in_both_forms, private_heap, ran,
+    };
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, read, readable, stage, state, target, texels,
         vertices, Buffers, BLUE, GREEN, SIDE,
@@ -410,10 +412,10 @@ mod on_device {
     use crate::tests::layouts::{global_barriers, image_barriers, Recording};
     use crate::tests::managed::on_device::new_managed;
     use crate::{
-        ColorAttachmentDescriptor, CommandBuffer, CullMode, Error, HeapRange, IndexBuffer,
-        IndexClass, IndexType, LoadAction, MemoryClass, PixelFormat, PrimitiveType,
-        RenderPassDescriptor, RenderPipelineDescriptor, StorageMode, StoreAction, Texture,
-        TextureDescriptor, TextureType, TextureUsage, VisibilityResultMode, VisibilityResultType,
+        ColorAttachmentDescriptor, CommandBuffer, CullMode, Error, IndexBuffer, IndexClass,
+        IndexType, LoadAction, MemoryClass, PixelFormat, PrimitiveType, RenderPassDescriptor,
+        RenderPipelineDescriptor, StorageMode, StoreAction, Texture, TextureDescriptor,
+        TextureType, TextureUsage, VisibilityResultMode, VisibilityResultType,
     };
     use metal2vulkan::metal::ColorWriteMask;
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
@@ -958,14 +960,7 @@ mod on_device {
     #[test]
     fn every_device_ends_a_copy_into_an_image_with_a_barrier_of_images() {
         each_device(|name, _, device| {
-            let len = MemoryClass::Private.block_len();
-            let block = (device.take_block(MemoryClass::Private, len))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let heap = HeapRange {
-                block: block.id,
-                offset: 0,
-                len,
-            };
+            let (block, heap) = private_heap(name, &device);
             const WIDE: u32 = 64;
             let mut d =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDE, WIDE);
@@ -1032,14 +1027,7 @@ mod on_device {
         let _recording = Recording::start();
         each_device(|name, _, device| {
             let handle = device.core().device.handle();
-            let len = MemoryClass::Private.block_len();
-            let block = (device.take_block(MemoryClass::Private, len))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let heap = HeapRange {
-                block: block.id,
-                offset: 0,
-                len,
-            };
+            let (block, heap) = private_heap(name, &device);
             const WIDE: u32 = 256;
             let mut d =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDE, WIDE);

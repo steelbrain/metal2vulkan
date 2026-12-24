@@ -14,11 +14,11 @@
 //! `maxStorageBufferRange` raised to `u32::MAX`, so that a device whose own range alone keeps it
 //! from binding a kernel's buffers (lavapipe's 128 MiB) binds them.
 
-use crate::tests::command::on_device::{each_device_with, ran};
+use crate::tests::command::on_device::{dispatched, each_device_with};
 use crate::tests::no_constexpr_samplers;
 use crate::tests::skips::skipped;
 use crate::{
-    Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DeviceOptions, DispatchType,
+    Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DeviceOptions,
     FunctionDescriptor, Library, MemoryClass, StageSource,
 };
 use metal2vulkan_devtools::llvm_assemble_text;
@@ -141,18 +141,12 @@ fn moved(
     let buffer = shared(name, device, before);
     let args: Vec<u8> = args.iter().flat_map(|a| a.to_le_bytes()).collect();
     let args = shared(name, device, &args);
-    let queue = device.new_command_queue(1).expect("a queue");
-    let command_buffer = queue.command_buffer().expect("a command buffer");
-    let mut encoder =
-        (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-    encoder.set_compute_pipeline_state(state).expect("a state");
-    (encoder.set_buffer(Some(&buffer), BOUND as u64, 0)).expect("the bytes");
-    (encoder.set_buffer(Some(&args), 0, 1)).expect("the arguments");
-    (encoder.set_buffer(Some(&buffer), BOUND_TOO as u64, 2)).expect("the bytes again");
-    (encoder.dispatch_threads([1, 1, 1], [1, 1, 1]))
-        .unwrap_or_else(|error| panic!("{name}: {error}"));
-    encoder.end_encoding();
-    ran(name, &command_buffer);
+    dispatched(name, device, state, |encoder| {
+        encoder.set_buffer(Some(&buffer), BOUND as u64, 0)?;
+        encoder.set_buffer(Some(&args), 0, 1)?;
+        encoder.set_buffer(Some(&buffer), BOUND_TOO as u64, 2)?;
+        encoder.dispatch_threads([1, 1, 1], [1, 1, 1])
+    });
     let contents = (buffer.contents()).expect("a Shared buffer").cast::<u8>();
     (0..before.len())
         // SAFETY: the buffer is alive and holds the byte, and its work completed.

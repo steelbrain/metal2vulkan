@@ -19,13 +19,13 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device_with, ran};
+    use crate::tests::command::on_device::{dispatched, each_device_with};
     use crate::tests::compute::on_device::{storage_range_raised, storage_views_alone};
     use crate::tests::no_constexpr_samplers;
     use crate::tests::skips::skipped;
     use crate::{
-        Buffer, ComputePipelineDescriptor, Device, DispatchType, FunctionDescriptor, Library,
-        MemoryClass, StageSource,
+        Buffer, ComputePipelineDescriptor, Device, FunctionDescriptor, Library, MemoryClass,
+        StageSource,
     };
     use metal2vulkan::device::KERNEL_BUFFER_BINDINGS;
     use metal2vulkan_devtools::llvm_assemble_text;
@@ -91,22 +91,17 @@ entry:
         let arguments = ARGUMENTS.map(|word| shared(name, device, word));
         let out = shared(name, device, 0);
         core.buffer_sets.watch();
-        let queue = device.new_command_queue(1).expect("a queue");
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder =
-            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-        encoder.set_compute_pipeline_state(&state).expect("a state");
-        for subset in 0..SUBSETS {
-            for (slot, argument) in arguments.iter().enumerate() {
-                let bound = ((subset >> slot) & 1 == 1).then_some(argument);
-                (encoder.set_buffer(bound, 0, slot as u32)).expect("an argument");
+        dispatched(name, device, &state, |encoder| {
+            for subset in 0..SUBSETS {
+                for (slot, argument) in arguments.iter().enumerate() {
+                    let bound = ((subset >> slot) & 1 == 1).then_some(argument);
+                    encoder.set_buffer(bound, 0, slot as u32)?;
+                }
+                encoder.set_buffer(Some(&out), 16 * u64::from(subset), 3)?;
+                encoder.dispatch_threads([1, 1, 1], [1, 1, 1])?;
             }
-            (encoder.set_buffer(Some(&out), 16 * u64::from(subset), 3)).expect("out");
-            (encoder.dispatch_threads([1, 1, 1], [1, 1, 1]))
-                .unwrap_or_else(|error| panic!("{name}: subset {subset}: {error}"));
-        }
-        encoder.end_encoding();
-        ran(name, &command_buffer);
+            Ok(())
+        });
         let calls: Vec<_> = (core.buffer_sets.calls().into_iter())
             .map(|(_, call)| call)
             .collect();

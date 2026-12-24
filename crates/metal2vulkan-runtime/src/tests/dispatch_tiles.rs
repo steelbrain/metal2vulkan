@@ -12,12 +12,12 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::pipeline::Form;
-    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::command::on_device::{dispatched, each_device};
     use crate::tests::draw::on_device::{put, texels_of};
     use crate::{
         Buffer, ComputeCommandEncoder, ComputePipelineDescriptor, ComputePipelineState, Device,
-        DispatchType, FunctionDescriptor, IndexClass, Library, MemoryClass, PixelFormat,
-        StageSource, Texture, TextureDescriptor, TextureType, TextureUsage,
+        FunctionDescriptor, IndexClass, Library, MemoryClass, PixelFormat, StageSource, Texture,
+        TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{fixtures_dir, llvm_assemble};
 
@@ -81,18 +81,10 @@ mod on_device {
         (groups, size): ([u32; 3], [u32; 3]),
         bind: impl FnOnce(&mut ComputeCommandEncoder),
     ) {
-        let queue = device.new_command_queue(1).expect("a queue");
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder =
-            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-        encoder
-            .set_compute_pipeline_state(state)
-            .expect("the state");
-        bind(&mut encoder);
-        (encoder.dispatch_threadgroups(groups, size))
-            .unwrap_or_else(|error| panic!("{name}: {groups:?} of {size:?}: {error}"));
-        encoder.end_encoding();
-        ran(name, &command_buffer);
+        dispatched(name, device, state, |encoder| {
+            bind(encoder);
+            encoder.dispatch_threadgroups(groups, size)
+        });
     }
 
     /// A Shared RGBA8Unorm texture of `sides` at `index` (3D where it is more than one deep),

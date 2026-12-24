@@ -20,7 +20,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
-    use crate::tests::command::on_device::{each_device, finished, ran};
+    use crate::tests::command::on_device::{each_device, finished, private_heap, ran};
     use crate::tests::draw::on_device::{examples, library, pass, SIDE};
     use crate::{
         Block, Buffer, CommandBuffer, ComputePipelineDescriptor, ComputePipelineState, Device,
@@ -329,14 +329,7 @@ pub(crate) mod on_device {
     /// itself in turn: in one command buffer where `one`, else each write and each read in a
     /// command buffer of its own. A line for each texture whose read is not its write.
     fn six(name: &str, device: &Device, kernels: &Kernels, one: bool) -> Vec<String> {
-        let len = MemoryClass::Private.block_len();
-        let block = (device.take_block(MemoryClass::Private, len))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        let heap = HeapRange {
-            block: block.id,
-            offset: 0,
-            len,
-        };
+        let (block, heap) = private_heap(name, device);
         let first = 4200;
         let _grant = (device.grant_indices(IndexClass::Texture, first, 12))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -512,14 +505,7 @@ pub(crate) mod on_device {
     /// `one`, else the arrays' steps in one and the last array's in a second. A line for each
     /// read that is not its write.
     fn arrays(name: &str, device: &Device, kernels: &Kernels, one: bool) -> Vec<String> {
-        let len = MemoryClass::Private.block_len();
-        let block = (device.take_block(MemoryClass::Private, len))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        let heap = HeapRange {
-            block: block.id,
-            offset: 0,
-            len,
-        };
+        let (block, heap) = private_heap(name, device);
         let first = 4400;
         let count = ARRAYS.len() as u32 + 1;
         let _grant = (device.grant_indices(IndexClass::Texture, first, 3 * count))
@@ -711,14 +697,7 @@ pub(crate) mod on_device {
     /// wrote. A line for each read that is not its write, naming its run, the first 16; and a
     /// printed count of the runs that read one.
     fn hand_overs(name: &str, device: &Device, kernels: &Kernels, how: HandOver) -> Vec<String> {
-        let len = MemoryClass::Private.block_len();
-        let block = (device.take_block(MemoryClass::Private, len))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        let heap = HeapRange {
-            block: block.id,
-            offset: 0,
-            len,
-        };
+        let (block, heap) = private_heap(name, device);
         let first = 4500;
         let _grant = (device.grant_indices(IndexClass::Texture, first, 4))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -886,14 +865,7 @@ pub(crate) mod on_device {
     /// second command buffer reads A, then writes B. A line for each read of A that is not A's
     /// write, and a printed line for each pair.
     fn moved_over(name: &str, device: &Device, kernels: &Kernels) -> Vec<String> {
-        let len = MemoryClass::Private.block_len();
-        let block = (device.take_block(MemoryClass::Private, len))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        let heap = HeapRange {
-            block: block.id,
-            offset: 0,
-            len,
-        };
+        let (block, heap) = private_heap(name, device);
         let first = 4520;
         let _grant = (device.grant_indices(IndexClass::Texture, first, 4))
             .unwrap_or_else(|error| panic!("{name}: {error}"));

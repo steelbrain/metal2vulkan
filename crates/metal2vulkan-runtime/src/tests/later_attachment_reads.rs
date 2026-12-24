@@ -27,17 +27,15 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device, each_device_and_without, Without};
+    use crate::tests::command::on_device::{private_heap, ran};
     use crate::tests::draw::on_device::{
         descriptor, examples, pass, texels_of, vertices, Buffers, BLUE, CONSTEXPR, GREEN,
     };
-    use crate::texture::TextureObject;
     use crate::{
-        AttachmentReadCause, ColorAttachmentDescriptor, DrawKind, Error, Gap, HeapRange,
-        IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType, RenderPassDescriptor,
-        RenderPipelineDescriptor, RenderPipelineState, StorageMode, TextureDescriptor, TextureType,
-        TextureUsage,
+        AttachmentReadCause, ColorAttachmentDescriptor, DrawKind, Error, Gap, IndexClass,
+        LoadAction, PixelFormat, PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor,
+        RenderPipelineState, StorageMode, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::metal::ColorWriteMask;
 
@@ -264,13 +262,7 @@ mod on_device {
                 (device.new_render_pipeline_state(d, |_| Ok(vec![CONSTEXPR]))).expect("a pipeline")
             };
             let (alone, beside) = (make(&alone), make(&beside));
-            let len = MemoryClass::Private.block_len();
-            let block = (device.take_block(MemoryClass::Private, len)).expect("a block");
-            let heap = HeapRange {
-                block: block.id,
-                offset: 0,
-                len,
-            };
+            let (block, heap) = private_heap(name, &device);
             let mut td = TextureDescriptor::new(TextureType::Type2D, format, WIDTH, WIDTH);
             td.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
             td.storage_mode = StorageMode::Private;

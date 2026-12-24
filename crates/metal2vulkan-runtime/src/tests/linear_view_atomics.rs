@@ -29,14 +29,14 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::counters::OverCause;
-    use crate::tests::command::on_device::{each_device, ran, Arena};
+    use crate::tests::command::on_device::{dispatched, each_device, Arena};
     use crate::tests::draw::on_device::kernel_state;
     use crate::tests::storage_element::on_device::place_id;
     use crate::tests::texture_buffers::on_device::library;
     use crate::texture::{linear_losses, TextureObject};
     use crate::{
-        Buffer, ComputePipelineState, Device, DispatchType, IndexClass, MemoryClass, PixelFormat,
-        Resource, ResourceUsage, Texture, TextureDescriptor, TextureType, TextureUsage,
+        Buffer, ComputePipelineState, Device, IndexClass, MemoryClass, PixelFormat, Resource,
+        ResourceUsage, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
     use ash::vk;
     use metal2vulkan_devtools::llvm_assemble_text;
@@ -249,27 +249,19 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
         view: &Texture,
         (argument, out): (&Buffer, &Buffer),
     ) {
-        let queue = device.new_command_queue(1).expect("a queue");
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder =
-            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-        encoder
-            .set_compute_pipeline_state(state)
-            .expect("the state");
-        if slot {
-            encoder.set_texture(Some(view), 0).expect("a texture");
-            encoder.set_buffer(Some(out), 0, 0).expect("a buffer");
-        } else {
-            place_id(argument, view);
-            let usage = ResourceUsage::READ | ResourceUsage::WRITE;
-            (encoder.use_resource(Resource::Texture(view), usage)).expect("a use");
-            encoder.set_buffer(Some(argument), 0, 0).expect("a buffer");
-            encoder.set_buffer(Some(out), 0, 1).expect("a buffer");
-        }
-        (encoder.dispatch_threadgroups([1, 1, 1], [THREADS, 1, 1]))
-            .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
-        encoder.end_encoding();
-        ran(name, &command_buffer);
+        dispatched(name, device, state, |encoder| {
+            if slot {
+                encoder.set_texture(Some(view), 0)?;
+                encoder.set_buffer(Some(out), 0, 0)?;
+            } else {
+                place_id(argument, view);
+                let usage = ResourceUsage::READ | ResourceUsage::WRITE;
+                encoder.use_resource(Resource::Texture(view), usage)?;
+                encoder.set_buffer(Some(argument), 0, 0)?;
+                encoder.set_buffer(Some(out), 0, 1)?;
+            }
+            encoder.dispatch_threadgroups([1, 1, 1], [THREADS, 1, 1])
+        });
     }
 
     /// The copies `device` has counted under `LinearFeatures`.

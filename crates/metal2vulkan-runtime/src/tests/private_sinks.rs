@@ -28,11 +28,11 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::command::on_device::{dispatched, each_device};
     use crate::tests::draw::on_device::first_words;
     use crate::{
-        Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
-        FunctionDescriptor, Library, MemoryClass, StageSource,
+        Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, FunctionDescriptor,
+        Library, MemoryClass, StageSource,
     };
     use metal2vulkan_devtools::llvm_assemble_text;
 
@@ -191,17 +191,11 @@ source_filename = "private_sinks.metal"
     ) -> Vec<u32> {
         fill(input, ins);
         fill(out, &vec![0xeeee_eeee; count]);
-        let queue = device.new_command_queue(1).expect("a queue");
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder =
-            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-        encoder.set_compute_pipeline_state(kernel).expect("a state");
-        encoder.set_buffer(Some(out), 0, 0).expect("out");
-        encoder.set_buffer(Some(input), 0, 1).expect("in");
-        (encoder.dispatch_threadgroups([GROUPS, 1, 1], [THREADS, 1, 1]))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        encoder.end_encoding();
-        ran(name, &command_buffer);
+        dispatched(name, device, kernel, |encoder| {
+            encoder.set_buffer(Some(out), 0, 0)?;
+            encoder.set_buffer(Some(input), 0, 1)?;
+            encoder.dispatch_threadgroups([GROUPS, 1, 1], [THREADS, 1, 1])
+        });
         first_words(out, count)
     }
 

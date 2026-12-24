@@ -24,8 +24,8 @@
 mod on_device {
     use crate::encoder::{decide, Module};
     use crate::pipeline::Need;
-    use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
+    use crate::tests::command::on_device::{dispatched_on, each_device};
     use crate::tests::draw::on_device::{first_words, stage, state as render_state, Buffers};
 
     use crate::{
@@ -403,19 +403,15 @@ define void @chosen(ptr addrspace(1) %b0, ptr addrspace(1) %b1, i32 %at) {{
             let kernel = (device
                 .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let commands = queue.command_buffer().expect("a command buffer");
-            let mut encoder =
-                (commands.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-            encoder.set_compute_pipeline_state(&kernel).expect("state");
-            (encoder.use_resource(Resource::Buffer(&given), ResourceUsage::READ)).expect("given");
-            for (arguments, out) in [&null, &named].into_iter().zip(&outs) {
-                encoder.set_buffer(Some(out), 0, 0).expect("b0");
-                encoder.set_buffer(Some(arguments), 0, 1).expect("b1");
-                (encoder.dispatch_threads([256, 1, 1], [64, 1, 1]))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-            }
-            encoder.end_encoding();
-            ran(name, &commands);
+            dispatched_on(name, &queue, &kernel, |encoder| {
+                encoder.use_resource(Resource::Buffer(&given), ResourceUsage::READ)?;
+                for (arguments, out) in [&null, &named].into_iter().zip(&outs) {
+                    encoder.set_buffer(Some(out), 0, 0)?;
+                    encoder.set_buffer(Some(arguments), 0, 1)?;
+                    encoder.dispatch_threads([256, 1, 1], [64, 1, 1])?;
+                }
+                Ok(())
+            });
             assert!(first_words(&outs[0], 256) == table, "{name}: the table");
             assert!(first_words(&outs[1], 256) == own, "{name}: the buffer");
             println!("{name}: a table and a loaded address through one pointer");

@@ -45,7 +45,7 @@
 mod on_device {
     use crate::counters::Gauge;
     use crate::tests::blit::on_device::settled;
-    use crate::tests::command::on_device::{each_device, each_device_with, ran};
+    use crate::tests::command::on_device::{each_device, each_device_with, private_heap, ran};
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, read, state, Buffers, SIDE,
     };
@@ -54,12 +54,12 @@ mod on_device {
     use crate::tests::slot_usage::on_device::kernel;
     use crate::texture::TextureObject;
     use crate::{
-        AttachmentUsageCause, Block, Buffer, ClearColor, ColorAttachmentDescriptor, CommandBuffer,
+        AttachmentUsageCause, Buffer, ClearColor, ColorAttachmentDescriptor, CommandBuffer,
         ComputePipelineState, Device, DeviceOptions, DispatchType, Error, FunctionDescriptor,
-        HeapRange, IndexClass, LoadAction, MemoryClass, PixelFormat, PrimitiveType, Refusal,
-        Region, RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor,
-        RenderPipelineState, Resource, ResourceUsage, SamplerDescriptor, StageSource, StorageMode,
-        Texture, TextureDescriptor, TextureType, TextureUsage, VisibilityResultMode,
+        HeapRange, IndexClass, LoadAction, PixelFormat, PrimitiveType, Refusal, Region,
+        RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState,
+        Resource, ResourceUsage, SamplerDescriptor, StageSource, StorageMode, Texture,
+        TextureDescriptor, TextureType, TextureUsage, VisibilityResultMode,
     };
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
     use std::cell::Cell;
@@ -418,18 +418,6 @@ mod on_device {
         });
     }
 
-    /// A Private block, and a heap over all of it.
-    fn heap(device: &Device) -> (Block, HeapRange) {
-        let len = MemoryClass::Private.block_len();
-        let block = ok(device.take_block(MemoryClass::Private, len));
-        let heap = HeapRange {
-            block: block.id,
-            offset: 0,
-            len,
-        };
-        (block, heap)
-    }
-
     /// A drawable's descriptor: `SIDE` a side, of `RenderTarget` usage alone.
     fn drawable() -> TextureDescriptor {
         drawable_of(FORMAT)
@@ -448,7 +436,7 @@ mod on_device {
         each_device(|name, _, device| {
             let mut tools = Tools::new(name, &device, &libraries);
             let under = tools.zeros(&device, 16384);
-            let (_block, heap) = heap(&device);
+            let (_block, heap) = private_heap(name, &device);
             let index = || tools.index();
             let shapes = shapes(name, &device, &drawable(), (&under, heap), &index);
             let blank = tools.made(&device, FORMAT, READ, true);
@@ -536,7 +524,7 @@ mod on_device {
             let readers = Readers::new(name, &device, &readers, false);
             // One heap's textures are placed over each other's bytes one after the other: each
             // goes before the next is made.
-            let (_block, heap) = heap(&device);
+            let (_block, heap) = private_heap(name, &device);
             let under = tools.zeros(&device, 16384);
             // A colour a row, its three vertices' alike.
             let colors: Vec<f32> = (0..SIDE)
@@ -654,7 +642,7 @@ mod on_device {
         let libraries = libraries();
         each_device(|name, _, device| {
             let mut tools = Tools::new(name, &device, &libraries);
-            let (_block, heap) = heap(&device);
+            let (_block, heap) = private_heap(name, &device);
             let target = ok(device.new_heap_texture(&drawable(), Some(tools.index()), heap, 0));
             let blank = tools.made(&device, FORMAT, READ, true);
             let bytes = (SIDE * SIDE * 16) as usize;

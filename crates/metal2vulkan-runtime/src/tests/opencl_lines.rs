@@ -15,14 +15,14 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::command::on_device::{dispatched, each_device};
     use crate::tests::draw::on_device::{put, texels_of};
     use crate::tests::opencl_mode::{
         floats, floats_buffer, kernel_list, library, state, words_buffer,
     };
     use crate::{
-        ComputePipelineState, Device, DispatchType, Error, Gap, IndexClass, PixelFormat,
-        StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage,
+        ComputePipelineState, Device, Error, Gap, IndexClass, PixelFormat, StorageMode, Texture,
+        TextureDescriptor, TextureType, TextureUsage,
     };
 
     /// The images' width, and the threads: thread `x` takes texel `x`.
@@ -129,29 +129,19 @@ declare void @air.write_texture_1d.v4f32(ptr addrspace(1), i32, <4 x float>, i32
             words_buffer(device, &[0; 16]),
             words_buffer(device, &[0; 64]),
         ];
-        let queue = device.new_command_queue(1).expect("a queue");
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder =
-            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-        encoder
-            .set_compute_pipeline_state(state)
-            .expect("the state");
-        encoder
-            .set_bytes(&first, 0)
-            .expect("the first hidden buffer");
-        for (index, b) in (1u32..).zip(&hidden) {
-            (encoder.set_buffer(Some(b), 0, index)).expect("a hidden buffer");
-        }
-        encoder
-            .set_buffer(Some(out), 0, 3)
-            .expect("the kernel's buffer");
-        for (index, t) in (0u32..).zip(textures) {
-            (encoder.set_texture(Some(t), index))
-                .unwrap_or_else(|error| panic!("{name}: texture {index}: {error}"));
-        }
-        let answer = encoder.dispatch_threads([W, 1, 1], [W, 1, 1]);
-        encoder.end_encoding();
-        ran(name, &command_buffer);
+        let mut answer = Ok(());
+        dispatched(name, device, state, |encoder| {
+            encoder.set_bytes(&first, 0)?;
+            for (index, b) in (1u32..).zip(&hidden) {
+                encoder.set_buffer(Some(b), 0, index)?;
+            }
+            encoder.set_buffer(Some(out), 0, 3)?;
+            for (index, t) in (0u32..).zip(textures) {
+                encoder.set_texture(Some(t), index)?;
+            }
+            answer = encoder.dispatch_threads([W, 1, 1], [W, 1, 1]);
+            Ok(())
+        });
         answer
     }
 

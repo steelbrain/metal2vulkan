@@ -13,7 +13,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished, ran, within};
+    use crate::tests::command::on_device::{each_device, finished, private_heap, ran, within};
     use crate::tests::draw::on_device::put;
     use crate::{
         Block, Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
@@ -227,7 +227,6 @@ mod on_device {
         use crate::tests::command::on_device::shared_event;
         use crate::tests::compute::on_device::step;
         use crate::tests::gpu_span::on_device::{dispatches_for, long, words, WORDS};
-        use crate::HeapRange;
         let library = library("examples/heap_samples.ll");
         each_device(|name, _, device| {
             let _grants = [
@@ -251,13 +250,7 @@ mod on_device {
             let sampler = (device.new_sampler_state(&SamplerDescriptor::new(), SLOT_SAMPLER))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let len = MemoryClass::Private.block_len();
-            let heap_block = (device.take_block(MemoryClass::Private, len))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let heap = HeapRange {
-                block: heap_block.id,
-                offset: 0,
-                len,
-            };
+            let (heap_block, heap) = private_heap(name, &device);
             println!(
                 "{name}: the heap's block at {:#x}..{:#x}",
                 heap_block.gpu_address.expect("a taken block's address"),

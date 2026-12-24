@@ -67,14 +67,14 @@ fn a_whole_copy_pairs_the_first_level_of_one_texture_with_its_size_in_the_other(
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::blit::on_device::settled;
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, finished, private_heap_of};
     use crate::tests::draw::on_device::{bytes_of, Buffers};
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         BlitCommandEncoder, BlitOption, Buffer, BufferLayout, CommandBufferError, CommandQueue,
-        Device, Error, Gap, HeapRange, IndexClass, MemoryClass, PixelFormat, Refusal, StorageMode,
-        Texture, TextureDescriptor, TexturePlace, TextureType,
+        Device, Error, Gap, IndexClass, PixelFormat, Refusal, StorageMode, Texture,
+        TextureDescriptor, TexturePlace, TextureType,
     };
     use std::ops::Range;
 
@@ -706,13 +706,7 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let second = fit.size.next_multiple_of(fit.align);
             let len = second + fit.size;
-            let block = (device.take_block(MemoryClass::Private, len))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let heap = HeapRange {
-                block: block.id,
-                offset: 0,
-                len,
-            };
+            let (_block, heap) = private_heap_of(name, &device, len);
             let texture = |offset| {
                 (device.new_heap_texture_for_views(&d, heap, offset))
                     .unwrap_or_else(|error| panic!("{name}: at {offset}: {error}"))

@@ -634,17 +634,11 @@ mod on_device {
     /// refused by name of the device, of a heap and by the heap's size query, as Metal has it.
     #[test]
     fn every_device_refuses_a_depth_or_stencil_texture_of_a_1d_or_3d_type() {
-        use crate::tests::command::on_device::each_device;
-        use crate::HeapRange;
+        use crate::tests::command::on_device::{each_device, private_heap_of};
         use TextureType as T;
         const LEN: u64 = 1 << 20;
         each_device(|name, _, device| {
-            let block = (device.take_block(MemoryClass::Private, LEN)).expect("a block");
-            let heap = HeapRange {
-                block: block.id,
-                offset: 0,
-                len: LEN,
-            };
+            let (block, heap) = private_heap_of(name, &device, LEN);
             let mut refusals = 0;
             for pixel_format in [
                 PixelFormat::Depth16Unorm,

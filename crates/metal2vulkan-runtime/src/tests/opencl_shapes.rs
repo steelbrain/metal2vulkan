@@ -40,16 +40,15 @@
 //! Under a device cfg, on every device of the cfg's kind. The modules are LLVM text written here;
 //! `llvm-as` assembles them.
 
-use crate::tests::command::on_device::{each_device, ran};
+use crate::tests::command::on_device::{dispatched, each_device};
 use crate::tests::draw::on_device::{put, texels_of};
 use crate::tests::opencl_mode::{
     buffer, floats, floats_buffer, kernel_list, library, state, words, words_buffer,
 };
 use crate::{
-    Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
-    FunctionDescriptor, IndexClass, Library, NumberedSampler, PixelFormat, StageSource,
-    StorageMode, Texture, TextureDescriptor, TextureSwizzle, TextureSwizzleChannels, TextureType,
-    TextureUsage,
+    Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, FunctionDescriptor,
+    IndexClass, Library, NumberedSampler, PixelFormat, StageSource, StorageMode, Texture,
+    TextureDescriptor, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
 };
 
 /// The images' size, and the work-items that use them: work-item `i` takes texel
@@ -95,35 +94,22 @@ fn run(
         words_buffer(device, &[0; 16]),
         words_buffer(device, &[0; 16]),
     ];
-    let queue = device.new_command_queue(1).expect("a queue");
-    let command_buffer = queue.command_buffer().expect("a command buffer");
-    let mut encoder =
-        (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-    encoder
-        .set_compute_pipeline_state(state)
-        .expect("the state");
-    encoder
-        .set_bytes(&first, 0)
-        .expect("the first hidden buffer");
-    for (index, b) in (1u32..).zip(&hidden) {
-        (encoder.set_buffer(Some(b), 0, index)).expect("a hidden buffer");
-    }
-    for (index, b) in (3u32..).zip(bound.buffers) {
-        (encoder.set_buffer(Some(b), 0, index))
-            .unwrap_or_else(|error| panic!("{name}: buffer {index}: {error}"));
-    }
-    for (index, t) in (0u32..).zip(bound.textures) {
-        (encoder.set_texture(Some(t), index))
-            .unwrap_or_else(|error| panic!("{name}: texture {index}: {error}"));
-    }
-    for (index, &length) in (0u32..).zip(bound.local) {
-        (encoder.set_threadgroup_memory_length(length, index))
-            .unwrap_or_else(|error| panic!("{name}: __local {index}: {error}"));
-    }
-    (encoder.dispatch_threads([threads, 1, 1], [group, 1, 1]))
-        .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
-    encoder.end_encoding();
-    ran(name, &command_buffer);
+    dispatched(name, device, state, |encoder| {
+        encoder.set_bytes(&first, 0)?;
+        for (index, b) in (1u32..).zip(&hidden) {
+            encoder.set_buffer(Some(b), 0, index)?;
+        }
+        for (index, b) in (3u32..).zip(bound.buffers) {
+            encoder.set_buffer(Some(b), 0, index)?;
+        }
+        for (index, t) in (0u32..).zip(bound.textures) {
+            encoder.set_texture(Some(t), index)?;
+        }
+        for (index, &length) in (0u32..).zip(bound.local) {
+            encoder.set_threadgroup_memory_length(length, index)?;
+        }
+        encoder.dispatch_threads([threads, 1, 1], [group, 1, 1])
+    });
 }
 
 /// A Shared 4 by 2 texture of `format` at texture index 1, usable as a view of another format,

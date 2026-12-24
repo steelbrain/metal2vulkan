@@ -6,13 +6,10 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::command::on_device::{dispatched, each_device};
     use crate::tests::compute::on_device::words;
     use crate::tests::no_constexpr_samplers;
-    use crate::{
-        ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
-        StageSource,
-    };
+    use crate::{ComputePipelineDescriptor, FunctionDescriptor, Library, MemoryClass, StageSource};
     use metal2vulkan_devtools::llvm_assemble_text;
 
     /// The threads, each writing the word of its index.
@@ -56,15 +53,10 @@ entry:
             let length = u64::from(THREADS) * 4;
             let block = (device.take_block(MemoryClass::Shared, length)).expect("a Shared block");
             let out = (device.new_buffer(block.id, 0, length, None)).expect("the output");
-            let queue = device.new_command_queue(1).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder =
-                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            encoder.set_buffer(Some(&out), 0, 0).expect("the output");
-            (encoder.dispatch_threads([THREADS, 1, 1], [THREADS, 1, 1])).expect("a dispatch");
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                encoder.set_buffer(Some(&out), 0, 0)?;
+                encoder.dispatch_threads([THREADS, 1, 1], [THREADS, 1, 1])
+            });
             assert_eq!(words(&out), [32; THREADS as usize], "{name}: the width");
         });
     }

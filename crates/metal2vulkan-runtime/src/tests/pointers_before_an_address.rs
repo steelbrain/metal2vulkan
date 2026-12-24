@@ -14,11 +14,11 @@
 //! `maxStorageBufferRange` raised to `u32::MAX`, so that a device whose own range alone keeps it
 //! from binding a kernel's buffers (lavapipe's 128 MiB) binds them.
 
-use crate::tests::command::on_device::{each_device_with, ran};
+use crate::tests::command::on_device::{dispatched, each_device_with};
 use crate::tests::no_constexpr_samplers;
 use crate::tests::skips::skipped;
 use crate::{
-    Buffer, ComputeCommandEncoder, ComputePipelineDescriptor, Device, DeviceOptions, DispatchType,
+    Buffer, ComputeCommandEncoder, ComputePipelineDescriptor, Device, DeviceOptions,
     FunctionDescriptor, Library, MemoryClass, Resource, ResourceUsage, StageSource,
 };
 use metal2vulkan_devtools::llvm_assemble_text;
@@ -129,16 +129,10 @@ fn dispatch(
         ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(function)));
     let state = (device.new_compute_pipeline_state(&descriptor, no_constexpr_samplers))
         .unwrap_or_else(|error| panic!("{name}: {kernel}: {error}"));
-    let queue = device.new_command_queue(1).expect("a queue");
-    let command_buffer = queue.command_buffer().expect("a command buffer");
-    let mut encoder =
-        (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-    encoder.set_compute_pipeline_state(&state).expect("a state");
-    bind(&mut encoder);
-    (encoder.dispatch_threads([1, 1, 1], [1, 1, 1]))
-        .unwrap_or_else(|error| panic!("{name}: {kernel}: {error}"));
-    encoder.end_encoding();
-    ran(&format!("{name}: {kernel}"), &command_buffer);
+    dispatched(&format!("{name}: {kernel}"), device, &state, |encoder| {
+        bind(encoder);
+        encoder.dispatch_threads([1, 1, 1], [1, 1, 1])
+    });
 }
 
 /// Every case of [`CASES`] on `device`: the cases that are wrong fail together.

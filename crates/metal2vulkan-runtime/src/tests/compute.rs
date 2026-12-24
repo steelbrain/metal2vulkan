@@ -21,7 +21,8 @@ pub(crate) mod on_device {
     use crate::pipeline::{Constant, Field, FieldValue, Interface, Memory, OwnMemory, Place};
     use crate::tests::budget::DriverBars;
     use crate::tests::command::on_device::{
-        each_device, each_device_with, finished, ran, shared_event, Arena, PATIENCE,
+        dispatched, dispatched_on, each_device, each_device_with, finished, ran, shared_event,
+        Arena, PATIENCE,
     };
     use crate::tests::kernels;
     use crate::tests::skips::skipped;
@@ -199,10 +200,6 @@ pub(crate) mod on_device {
             .collect()
     }
 
-    fn run(name: &str, command_buffer: &CommandBuffer) {
-        ran(name, command_buffer);
-    }
-
     /// The dispatches' barriers by source grown from `before` to `after`, in their order: after
     /// a write, a write after a read, an encoder's end, a render pass's end, an indirect
     /// dispatch, an access outside every resource, a Private-arena piece, a heap's one id and
@@ -274,7 +271,7 @@ pub(crate) mod on_device {
                 .dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1])
                 .expect("a dispatch");
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let expected: Vec<u32> = (0..WORDS as u32).map(|index| 2 * index + 100).collect();
             assert_eq!(words(&o), expected, "{name}");
         });
@@ -460,7 +457,7 @@ entry:
             (encoder.set_bytes(&fill, 0)).unwrap_or_else(|error| panic!("{name}: {error}"));
         }
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let mut arena = Arena::new(device);
         let outs: Vec<Buffer> = reads.iter().map(|_| arena.buffer()).collect();
         let command_buffer = queue.command_buffer().expect("a command buffer");
@@ -476,7 +473,7 @@ entry:
             (encoder.dispatch_threads(threads, threads)).expect("a dispatch");
         }
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let hex = |words: &[u32]| {
             let words: Vec<String> = words.iter().map(|word| format!("{word:#010x}")).collect();
             words.join(" ")
@@ -805,7 +802,7 @@ entry:
             encoder.set_bytes(&7u32.to_le_bytes(), 1).expect("bytes");
             (encoder.dispatch_threads([1, 1, 1], [1, 1, 1])).expect("a dispatch");
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let contents = o.contents().expect("a Shared buffer").cast::<u32>();
             // SAFETY: the buffer is alive and `LONG` words long, and its work completed.
             let got: Vec<u32> = (0..LONG)
@@ -850,33 +847,29 @@ entry:
             let mut per_dispatch = Vec::new();
             // No region, a region set before each dispatch, and the setter with no dispatch.
             for (set, dispatched) in [(false, true), (true, true), (true, false)] {
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = command_buffer
-                    .compute_command_encoder(DispatchType::Serial)
-                    .expect("an encoder");
-                encoder.set_compute_pipeline_state(&state).expect("a state");
-                for (slot, buffer) in [&a, &b, &o].into_iter().enumerate() {
-                    (encoder.set_buffer(Some(buffer), 0, slot as u32)).expect("a buffer");
-                }
-                let dispatch = |encoder: &mut ComputeCommandEncoder| {
-                    (encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1]))
-                        .unwrap_or_else(|error| panic!("{name}: {error}"))
-                };
-                // One dispatch first, so the counted ones find their facts made.
-                dispatch(&mut encoder);
-                let ((), counted) = (counter.measure(|| {
-                    for _ in 0..DISPATCHES {
-                        if set {
-                            encoder.set_stage_in_region(region);
-                        }
-                        if dispatched {
-                            dispatch(&mut encoder);
-                        }
+                dispatched_on(name, &queue, &state, |encoder| {
+                    for (slot, buffer) in [&a, &b, &o].into_iter().enumerate() {
+                        encoder.set_buffer(Some(buffer), 0, slot as u32)?;
                     }
-                }))
-                .expect("a count");
-                encoder.end_encoding();
-                run(name, &command_buffer);
+                    let dispatch = |encoder: &mut ComputeCommandEncoder| {
+                        (encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1]))
+                            .unwrap_or_else(|error| panic!("{name}: {error}"))
+                    };
+                    // One dispatch first, so the counted ones find their facts made.
+                    dispatch(encoder);
+                    let ((), counted) = (counter.measure(|| {
+                        for _ in 0..DISPATCHES {
+                            if set {
+                                encoder.set_stage_in_region(region);
+                            }
+                            if dispatched {
+                                dispatch(encoder);
+                            }
+                        }
+                    }))
+                    .expect("a count");
+                    Ok(())
+                });
                 per_dispatch.push(counted / u64::from(DISPATCHES));
             }
             let [plain, with_region, setter] = per_dispatch[..] else {
@@ -1134,7 +1127,7 @@ entry:
                     rebound[1] = counted / u64::from(DISPATCHES);
                 }
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 per_dispatch.push(counted / u64::from(DISPATCHES));
             }
             let [twelve, one] = per_dispatch[..] else {
@@ -1299,7 +1292,7 @@ entry:
                 }))
                 .expect("a count");
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 least = least.min(counted / u64::from(DISPATCHES));
             }
             let expected: Vec<u32> = (0..WORDS as u32)
@@ -1474,7 +1467,7 @@ entry:
                 }))
                 .expect("a count");
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 least = least.min(counted / u64::from(LAYERS));
             }
             let mut expected: Vec<Vec<u32>> = (0..BUFFERS)
@@ -1623,7 +1616,7 @@ entry:
                     }
                 }))
                 .expect("a count");
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 least = least.min(counted / u64::from(ENCODERS));
             }
             let binds = device.translator().profile().binds_kernel_buffers();
@@ -1790,7 +1783,7 @@ entry:
                     .expect("a count");
                     dispatched.unwrap_or_else(|error| panic!("{name}: {error}"));
                     encoder.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                     if round >= 16 {
                         least[at] = least[at].min(counted);
                     }
@@ -1891,20 +1884,13 @@ entry:
                     refusals += 1;
                 }
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let unchanged: Vec<u32> = (0..WORDS as u32).collect();
                 assert_eq!(words(&x), unchanged, "{name}: alignment {align}, refused");
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = command_buffer
-                    .compute_command_encoder(DispatchType::Serial)
-                    .expect("an encoder");
-                encoder.set_compute_pipeline_state(&state).expect("a state");
-                encoder.set_buffer(Some(&x), 48, 0).expect("a buffer");
-                encoder
-                    .dispatch_threadgroups([1, 1, 1], [16, 1, 1])
-                    .expect("an aligned dispatch");
-                encoder.end_encoding();
-                run(name, &command_buffer);
+                dispatched_on(name, &queue, &state, |encoder| {
+                    encoder.set_buffer(Some(&x), 48, 0)?;
+                    encoder.dispatch_threadgroups([1, 1, 1], [16, 1, 1])
+                });
                 let expected: Vec<u32> = (0..WORDS as u32)
                     .map(|index| match (12..28).contains(&index) {
                         true => index * 2 + 1,
@@ -1950,7 +1936,7 @@ entry:
                     .expect("a dispatch");
             }
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = device.counters().metrics();
             // A barrier before each dispatch but the first, and the segment's end.
             assert_eq!(after.barriers - before.barriers, count, "{name}: dependent");
@@ -1986,7 +1972,7 @@ entry:
                     .expect("a dispatch");
             }
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = device.counters().metrics();
             assert_eq!(after.barriers - before.barriers, 1, "{name}: independent");
             assert_eq!(causes(&after, &before), [0, 1], "{name}: independent");
@@ -2018,7 +2004,7 @@ entry:
                     .expect("a dispatch");
             }
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = device.counters().metrics();
             assert_eq!(
                 after.barriers - before.barriers,
@@ -2084,7 +2070,7 @@ entry:
                         .expect("a dispatch");
                 }
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let after = device.counters().metrics();
                 (after.barriers - before.barriers, sources(&after, &before))
             };
@@ -2196,7 +2182,7 @@ entry:
                 let before = counters.metrics();
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 record(&command_buffer);
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let after = counters.metrics();
                 (sources(&after, &before), after.barriers - before.barriers)
             };
@@ -2339,7 +2325,7 @@ entry:
             dispatch(&mut encoder, &wild, &[&x]);
             dispatch(&mut encoder, &step, &[&x]);
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = device.counters().metrics();
             let split = sources(&after, &before);
             assert_eq!(
@@ -2380,7 +2366,7 @@ entry:
             dispatch(&mut encoder, &wild, &[&y]);
             dispatch(&mut encoder, &step, &[&x]);
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = device.counters().metrics();
             let split = sources(&after, &before);
             assert_eq!(
@@ -2423,7 +2409,7 @@ entry:
             dispatch(&mut encoder, &wild, &[&y]);
             dispatch(&mut encoder, &reader, &[&x]);
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = device.counters().metrics();
             assert_eq!(
                 sources(&after, &before),
@@ -2486,7 +2472,7 @@ entry:
                 (1, count - 1, 1, count - 1),
                 "{name}: passes, barriers, pushes and pushes held of the encoder"
             );
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let chained = |start: u32| (0..count).fold(start, |x, _| x.wrapping_mul(2) + 1);
             let expected: Vec<u32> = (0..WORDS as u32).map(chained).collect();
             assert_eq!(words(&x), expected, "{name}");
@@ -2510,19 +2496,13 @@ entry:
             let queue = device.new_command_queue(4).expect("a queue");
             let x = arena.buffer();
             locks.per_added(name, ("dispatch", "dispatch"), 2_000, |count| {
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = command_buffer
-                    .compute_command_encoder(DispatchType::Serial)
-                    .expect("an encoder");
-                encoder.set_compute_pipeline_state(&state).expect("a state");
-                encoder.set_buffer(Some(&x), 0, 0).expect("a buffer");
-                for _ in 0..count {
-                    encoder
-                        .dispatch_threadgroups([4, 1, 1], [16, 1, 1])
-                        .expect("a dispatch");
-                }
-                encoder.end_encoding();
-                run(name, &command_buffer);
+                dispatched_on(name, &queue, &state, |encoder| {
+                    encoder.set_buffer(Some(&x), 0, 0)?;
+                    for _ in 0..count {
+                        encoder.dispatch_threadgroups([4, 1, 1], [16, 1, 1])?;
+                    }
+                    Ok(())
+                });
             });
         });
     }
@@ -2553,22 +2533,12 @@ entry:
                 write_words(buffer, |index| index * (k as u32 + 1));
             }
             let out = arena.buffer();
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            for (slot, buffer) in inputs.iter().chain([&out]).enumerate() {
-                encoder
-                    .set_buffer(Some(buffer), 0, slot as u32)
-                    .expect("a buffer");
-            }
-            encoder
-                .dispatch_threads([WORDS as u32, 1, 1], [32, 1, 1])
-                .expect("a dispatch");
-            encoder.end_encoding();
-            run(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                for (slot, buffer) in inputs.iter().chain([&out]).enumerate() {
+                    encoder.set_buffer(Some(buffer), 0, slot as u32)?;
+                }
+                encoder.dispatch_threads([WORDS as u32, 1, 1], [32, 1, 1])
+            });
             // The sum of index * k for k in 1..=15.
             let expected: Vec<u32> = (0..WORDS as u32).map(|index| index * 120).collect();
             assert_eq!(words(&out), expected, "{name}");
@@ -2625,7 +2595,7 @@ entry:
             let before = counters.host_reaches();
             let command_buffer = queue.command_buffer().expect("a command buffer");
             encode_step(&command_buffer, &private);
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(counters.host_reaches(), before, "{name}: Private only");
 
             // A later command buffer adds the Private words into Shared memory: the host reads
@@ -2634,7 +2604,7 @@ entry:
             let before = counters.host_reaches();
             let command_buffer = queue.command_buffer().expect("a command buffer");
             encode_add(&command_buffer, &o);
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(counters.host_reaches(), before + 1, "{name}: Shared write");
             let expected: Vec<u32> = (0..WORDS as u32).map(|index| 101 + index).collect();
             assert_eq!(words(&o), expected, "{name}: after Private only");
@@ -2649,7 +2619,7 @@ entry:
                 .encode_signal_event(signaled.as_event(), 1)
                 .expect("a signal");
             encode_add(&command_buffer, &o);
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert!(
                 signaled
                     .wait_until_signaled_value(1, PATIENCE)
@@ -2714,22 +2684,12 @@ entry:
                 _ => 0,
             });
             let state = add(&device);
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            for (slot, buffer) in [&a, &b, &o].into_iter().enumerate() {
-                encoder
-                    .set_buffer(Some(buffer), 0, slot as u32)
-                    .expect("a buffer");
-            }
-            encoder
-                .dispatch_threadgroups_with_indirect_buffer(&arguments, 16, [16, 1, 1])
-                .expect("an indirect dispatch");
-            encoder.end_encoding();
-            run(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                for (slot, buffer) in [&a, &b, &o].into_iter().enumerate() {
+                    encoder.set_buffer(Some(buffer), 0, slot as u32)?;
+                }
+                encoder.dispatch_threadgroups_with_indirect_buffer(&arguments, 16, [16, 1, 1])
+            });
             let expected: Vec<u32> = (0..WORDS as u32).map(|index| 1001 * index).collect();
             assert_eq!(words(&o), expected, "{name}");
         });
@@ -2756,34 +2716,28 @@ entry:
                 _ => 0,
             });
             let state = add(&device);
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            for (slot, buffer) in [&a, &b, &o].into_iter().enumerate() {
-                encoder
-                    .set_buffer(Some(buffer), 0, slot as u32)
-                    .expect("a buffer");
-            }
-            for offset in [0, 16] {
-                match encoder.dispatch_threadgroups_with_indirect_buffer(&off, offset, [16, 1, 1]) {
-                    Err(Error::Refused(Refusal::ArgumentPlace { place, alignment })) => {
-                        assert_eq!(
-                            (place, alignment),
-                            (block.offset + 2 + offset, 4),
-                            "{name}: at {offset}"
-                        );
-                    }
-                    other => panic!("{name}: arguments at {offset}: {other:?}"),
+            dispatched(name, &device, &state, |encoder| {
+                for (slot, buffer) in [&a, &b, &o].into_iter().enumerate() {
+                    encoder.set_buffer(Some(buffer), 0, slot as u32)?;
                 }
-            }
-            encoder
-                .dispatch_threadgroups_with_indirect_buffer(&on, 16, [16, 1, 1])
-                .expect("an indirect dispatch");
-            encoder.end_encoding();
-            run(name, &command_buffer);
+                for offset in [0, 16] {
+                    match encoder.dispatch_threadgroups_with_indirect_buffer(
+                        &off,
+                        offset,
+                        [16, 1, 1],
+                    ) {
+                        Err(Error::Refused(Refusal::ArgumentPlace { place, alignment })) => {
+                            assert_eq!(
+                                (place, alignment),
+                                (block.offset + 2 + offset, 4),
+                                "{name}: at {offset}"
+                            );
+                        }
+                        other => panic!("{name}: arguments at {offset}: {other:?}"),
+                    }
+                }
+                encoder.dispatch_threadgroups_with_indirect_buffer(&on, 16, [16, 1, 1])
+            });
             let expected: Vec<u32> = (0..WORDS as u32).map(|index| 1001 * index).collect();
             assert_eq!(words(&o), expected, "{name}");
         });
@@ -2857,7 +2811,7 @@ entry:
                 .dispatch_threadgroups_with_indirect_buffer(&arguments, 244, [16, 1, 1])
                 .expect("an indirect dispatch of the buffer's last 12 bytes");
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let expected: Vec<u32> = (0..WORDS as u32).map(|index| 1001 * index).collect();
             assert_eq!(words(&o), expected, "{name}");
             println!(
@@ -2882,24 +2836,12 @@ entry:
             });
             let state = quiet_step(&device);
             let before = device.counters().metrics().dispatches_without_effects;
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            encoder
-                .dispatch_threadgroups([1, 1, 1], [16, 1, 1])
-                .expect("an unbound dispatch");
-            encoder.set_buffer(Some(&x), 0, 0).expect("a buffer");
-            encoder
-                .dispatch_threadgroups([4, 1, 1], [16, 1, 1])
-                .expect("a dispatch");
-            encoder
-                .dispatch_threadgroups_with_indirect_buffer(&arguments, 0, [16, 1, 1])
-                .expect("an indirect dispatch");
-            encoder.end_encoding();
-            run(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                encoder.dispatch_threadgroups([1, 1, 1], [16, 1, 1])?;
+                encoder.set_buffer(Some(&x), 0, 0)?;
+                encoder.dispatch_threadgroups([4, 1, 1], [16, 1, 1])?;
+                encoder.dispatch_threadgroups_with_indirect_buffer(&arguments, 0, [16, 1, 1])
+            });
             let expected: Vec<u32> = (0..WORDS as u32).collect();
             assert_eq!(words(&x), expected, "{name}: the words");
             assert_eq!(
@@ -2936,35 +2878,24 @@ entry:
             let state = add(&device);
             let queue = device.new_command_queue(4).expect("a queue");
             let before = device.counters().metrics();
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            let bind = |encoder: &mut ComputeCommandEncoder, buffers: [&Buffer; 3]| {
-                for (slot, buffer) in buffers.into_iter().enumerate() {
-                    encoder
-                        .set_buffer(Some(buffer), 0, slot as u32)
-                        .expect("a buffer");
-                }
-            };
-            // The arguments, a + b: (4, 1, 1) threadgroups at words 4 to 6.
-            bind(&mut encoder, [&a, &b, &arguments]);
-            encoder
-                .dispatch_threadgroups([4, 1, 1], [16, 1, 1])
-                .expect("a dispatch");
-            // A direct dispatch that reads them, after a barrier for shader accesses alone.
-            bind(&mut encoder, [&arguments, &b, &c]);
-            encoder
-                .dispatch_threadgroups([4, 1, 1], [16, 1, 1])
-                .expect("a dispatch");
-            // The indirect dispatch: a barrier that reaches its argument read.
-            bind(&mut encoder, [&a, &b, &o]);
-            encoder
-                .dispatch_threadgroups_with_indirect_buffer(&arguments, 16, [16, 1, 1])
-                .expect("an indirect dispatch");
-            encoder.end_encoding();
-            run(name, &command_buffer);
+            dispatched_on(name, &queue, &state, |encoder| {
+                let bind = |encoder: &mut ComputeCommandEncoder, buffers: [&Buffer; 3]| {
+                    for (slot, buffer) in buffers.into_iter().enumerate() {
+                        encoder
+                            .set_buffer(Some(buffer), 0, slot as u32)
+                            .expect("a buffer");
+                    }
+                };
+                // The arguments, a + b: (4, 1, 1) threadgroups at words 4 to 6.
+                bind(encoder, [&a, &b, &arguments]);
+                encoder.dispatch_threadgroups([4, 1, 1], [16, 1, 1])?;
+                // A direct dispatch that reads them, after a barrier for shader accesses alone.
+                bind(encoder, [&arguments, &b, &c]);
+                encoder.dispatch_threadgroups([4, 1, 1], [16, 1, 1])?;
+                // The indirect dispatch: a barrier that reaches its argument read.
+                bind(encoder, [&a, &b, &o]);
+                encoder.dispatch_threadgroups_with_indirect_buffer(&arguments, 16, [16, 1, 1])
+            });
             let after = device.counters().metrics();
             // The direct dispatch's, the indirect dispatch's, and the segment's end.
             assert_eq!(after.barriers - before.barriers, 3, "{name}");
@@ -3017,7 +2948,7 @@ entry:
                 .expect("an indirect dispatch");
             }
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = device.counters().metrics();
             let sum = |index: u32| match at(index) < 12 {
                 true => argument(index),
@@ -3114,7 +3045,7 @@ entry:
                 (encoder.dispatch_threadgroups_with_indirect_buffer(arguments, 16, [16, 1, 1]))
                     .expect("an indirect dispatch");
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let after = device.counters().metrics();
                 assert_eq!(words(&o), sum, "{name}: {what}");
                 let mut split = only(cause, 1);
@@ -3225,7 +3156,7 @@ entry:
                     dispatch(&mut encoder, &state, &[read, added.get(), written]);
                 }
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let after = device.counters().metrics();
                 let mut split = only(0, barriers[0]);
                 split[1] = barriers[1];
@@ -3351,7 +3282,7 @@ entry:
             dispatch(&mut encoder, &state, &[&c, &b, &second]);
             dispatch(&mut encoder, &state, &[&first, &b, &o]);
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(since(&before), [2, 0], "{name}: bound");
             assert_eq!(words(&o), sum(1000, 2), "{name}: bound");
             drop((first, second));
@@ -3367,7 +3298,7 @@ entry:
             dispatch(&mut encoder, &state, &[&c, &b, &second]);
             dispatch(&mut encoder, &state, &[&a, &b, &q]);
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(since(&before), [1, 1], "{name}: declared");
             drop((first, second));
 
@@ -3399,7 +3330,7 @@ entry:
                 };
                 one.commit()
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
-                run(name, other);
+                ran(name, other);
                 assert_eq!(since(&before), [2, 1], "{name}: round {round}");
                 let what = format!("{name}: round {round}, the writer first: {writes_first}");
                 assert_eq!(words(&o), sum(0, 2), "{what}");
@@ -3437,7 +3368,7 @@ entry:
             let mut encoder = serial(&first);
             dispatch(&mut encoder, &state, &[&a, &b, &old]);
             encoder.end_encoding();
-            run(name, &first);
+            ran(name, &first);
             let before = device.counters().metrics();
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut encoder = serial(&command_buffer);
@@ -3448,7 +3379,7 @@ entry:
             dispatch(&mut encoder, &state, &[&a, &b, &old]);
             dispatch(&mut encoder, &state, &[&a, &b, &o]);
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = device.counters().metrics();
             assert_eq!(sources(&after, &before), only(0, 1), "{name}: the barriers");
             drop((old, near, nearer, others));
@@ -3529,7 +3460,7 @@ entry:
                 .dispatch_threadgroups([0, 4, 1], [16, 1, 1])
                 .expect("an empty dispatch");
             drop(encoder);
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
         });
     }
 }

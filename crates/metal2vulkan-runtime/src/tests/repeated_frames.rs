@@ -44,7 +44,7 @@
 
 #[cfg(m2v_gpu)]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::{each_device, finished, private_heap};
     use crate::tests::draw::on_device::{first_words, library, pass_of, stage, state, Buffers};
     use crate::texture::TextureObject;
     use crate::{
@@ -399,13 +399,7 @@ mod on_device {
                 color.destination_rgb_blend_factor = BlendFactor::OneMinusSourceAlpha;
             });
             let stir = kernel(device, &library, "rf_stir");
-            let len = MemoryClass::Private.block_len();
-            let block = ok(device.take_block(MemoryClass::Private, len));
-            let heap = HeapRange {
-                block: block.id,
-                offset: 0,
-                len,
-            };
+            let (_block, heap) = private_heap(name, device);
             let mut textures = Textures::new(device, side);
             let one = target_descriptor(side, PixelFormat::RGBA8Unorm, 1);
             let mut written = one;

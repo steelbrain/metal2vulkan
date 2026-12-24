@@ -8,12 +8,9 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::each_device;
-    use crate::tests::command::on_device::ran;
+    use crate::tests::command::on_device::{dispatched, each_device};
     use crate::tests::draw::on_device::Buffers;
-    use crate::{
-        ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, StageSource,
-    };
+    use crate::{ComputePipelineDescriptor, FunctionDescriptor, Library, StageSource};
     use metal2vulkan_devtools::llvm_assemble_text;
 
     const HALVES: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
@@ -87,18 +84,11 @@ declare void @llvm.memset.p1.i64(ptr addrspace(1), i8, i64, i1)
             let mut buffers = Buffers::new(&device);
             let out = buffers.of(&device, &before);
             let from = buffers.of(&device, &source);
-            let queue = device.new_command_queue(1).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder =
-                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            encoder.set_buffer(Some(&out), 0, 0).expect("the buffer");
-            encoder.set_buffer(Some(&from), 0, 1).expect("the source");
-            encoder
-                .dispatch_threads([1, 1, 1], [1, 1, 1])
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                encoder.set_buffer(Some(&out), 0, 0)?;
+                encoder.set_buffer(Some(&from), 0, 1)?;
+                encoder.dispatch_threads([1, 1, 1], [1, 1, 1])
+            });
             let contents = out.contents().expect("a Shared buffer");
             // SAFETY: the buffer is alive and holds `want.len()` bytes, and its work completed.
             let got = unsafe { std::slice::from_raw_parts(contents.as_ptr(), want.len()) };

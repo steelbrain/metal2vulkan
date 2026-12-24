@@ -12,17 +12,16 @@ use crate::submit::IN_FLIGHT;
 use crate::tests::allocation_retries::{beside_a_late_maker, holds, idle};
 use crate::tests::command::on_device::{
     behind_busy, each_device, each_device_in_both_forms, each_device_with, fill, finished,
-    shared_event, stocked, within, word, Arena, Busy, BODY_RUN, PATIENCE,
+    private_heap, shared_event, stocked, within, word, Arena, Busy, BODY_RUN, PATIENCE,
 };
 use crate::tests::draw::on_device::{put, texels_of};
 use crate::tests::skips::other_form;
 use crate::texture::TextureObject;
 use crate::{
     AllocationId, AllocationInfo, BlockMappings, Buffer, BufferLayout, ClearColor, CommandBuffer,
-    CommandBufferError, CommandBufferStatus, CommandQueue, Device, DeviceOptions, HeapRange,
-    IndexClass, LoadAction, MemoryClass, Metrics, PixelFormat, Region, RenderPassDescriptor,
-    SharedEvent, StorageMode, StoreAction, TextureDescriptor, TexturePlace, TextureType,
-    TextureUsage,
+    CommandBufferError, CommandBufferStatus, CommandQueue, Device, DeviceOptions, IndexClass,
+    LoadAction, MemoryClass, Metrics, PixelFormat, Region, RenderPassDescriptor, SharedEvent,
+    StorageMode, StoreAction, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
 };
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Arc;
@@ -484,14 +483,7 @@ fn a_heap_texture_the_failed_command_buffer_moved_in_place_is_moved_for_its_next
     each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let (source, out) = (arena.buffer(), arena.buffer());
-        let len = MemoryClass::Private.block_len();
-        let block = (device.take_block(MemoryClass::Private, len))
-            .unwrap_or_else(|e| panic!("{name}: {e}"));
-        let heap = HeapRange {
-            block: block.id,
-            offset: 0,
-            len,
-        };
+        let (block, heap) = private_heap(name, &device);
         let side = 8;
         let mut d =
             TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, side, side);

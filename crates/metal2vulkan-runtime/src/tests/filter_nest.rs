@@ -13,13 +13,15 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::floor::MAINTENANCE8;
-    use crate::tests::command::on_device::{each_device, each_device_with, ran, within, Arena};
+    use crate::tests::command::on_device::{
+        dispatched, each_device, each_device_with, within, Arena,
+    };
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::draw::on_device::put;
     use crate::{
-        ComputePipelineDescriptor, Device, DeviceOptions, DispatchType, FunctionDescriptor, Gauges,
-        IndexClass, Library, NumberedSampler, PixelFormat, StageSource, TextureDescriptor,
-        TextureType, TextureUsage,
+        ComputePipelineDescriptor, Device, DeviceOptions, FunctionDescriptor, Gauges, IndexClass,
+        Library, NumberedSampler, PixelFormat, StageSource, TextureDescriptor, TextureType,
+        TextureUsage,
     };
     use metal2vulkan::device::{DeviceDescription, VkFeature};
     use metal2vulkan::Budget;
@@ -153,20 +155,12 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
             end.as_ptr()
                 .copy_to_nonoverlapping(contents.as_ptr(), end.len())
         };
-        let queue = device.new_command_queue(1).expect("a queue");
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder =
-            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-        encoder
-            .set_compute_pipeline_state(&state)
-            .expect("the state");
-        encoder.set_texture(Some(&texture), 0).expect("the texture");
-        encoder.set_buffer(Some(&offs), 0, 0).expect("offs");
-        encoder.set_buffer(Some(&out), 0, 1).expect("out");
-        (encoder.dispatch_threads([SIDE * SIDE, 1, 1], [SIDE, 1, 1]))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        encoder.end_encoding();
-        ran(name, &command_buffer);
+        dispatched(name, device, &state, |encoder| {
+            encoder.set_texture(Some(&texture), 0)?;
+            encoder.set_buffer(Some(&offs), 0, 0)?;
+            encoder.set_buffer(Some(&out), 0, 1)?;
+            encoder.dispatch_threads([SIDE * SIDE, 1, 1], [SIDE, 1, 1])
+        });
         let contents = out.contents().expect("a Shared buffer");
         // SAFETY: the dispatch that wrote the buffer completed, and its writes reach the host.
         let words = unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<u32>(), 64) };

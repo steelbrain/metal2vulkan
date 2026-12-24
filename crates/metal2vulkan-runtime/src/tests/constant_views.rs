@@ -133,8 +133,8 @@ fn a_copy_past_the_uniform_range_changes_the_dispatch_facts() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, each_device_in_both_forms_with, each_device_with,
-        ran,
+        dispatched, dispatched_on, each_device, each_device_in_both_forms,
+        each_device_in_both_forms_with, each_device_with, ran,
     };
     use crate::tests::draw::on_device::library;
     use crate::tests::no_constexpr_samplers;
@@ -226,22 +226,17 @@ mod on_device {
         (table, offsets): (&Buffer, &[u64]),
     ) -> Vec<u32> {
         let destination = shared(name, device, u64::from(THREADS) * 4);
-        let queue = device.new_command_queue(1).expect("a queue");
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder =
-            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-        encoder.set_compute_pipeline_state(state).expect("a state");
-        (encoder.set_buffer(Some(table), offsets[0], 0)).expect("the table");
-        (encoder.set_buffer(Some(&destination), 0, 1)).expect("the destination");
-        for (i, &offset) in offsets.iter().enumerate() {
-            if i > 0 {
-                (encoder.set_buffer_offset(offset, 0)).expect("the table's offset");
+        dispatched(name, device, state, |encoder| {
+            encoder.set_buffer(Some(table), offsets[0], 0)?;
+            encoder.set_buffer(Some(&destination), 0, 1)?;
+            for (i, &offset) in offsets.iter().enumerate() {
+                if i > 0 {
+                    encoder.set_buffer_offset(offset, 0)?;
+                }
+                encoder.dispatch_threads([THREADS, 1, 1], [64, 1, 1])?;
             }
-            (encoder.dispatch_threads([THREADS, 1, 1], [64, 1, 1]))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-        }
-        encoder.end_encoding();
-        ran(name, &command_buffer);
+            Ok(())
+        });
         let contents = (destination.contents())
             .expect("a Shared buffer")
             .cast::<u32>();
@@ -664,17 +659,12 @@ entry:
         let queue = device.new_command_queue(1).expect("a queue");
         let out = shared(name, device, 16 * PARTS.len() as u64);
         let dispatch = |head: (&Buffer, u64), params: (&Buffer, u64), at: u64| {
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder =
-                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-            encoder.set_compute_pipeline_state(state).expect("a state");
-            (encoder.set_buffer(Some(head.0), head.1, 0)).expect("head");
-            (encoder.set_buffer(Some(params.0), params.1, 1)).expect("params");
-            (encoder.set_buffer(Some(&out), at, 2)).expect("out");
-            (encoder.dispatch_threads([1, 1, 1], [1, 1, 1]))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched_on(name, &queue, state, |encoder| {
+                encoder.set_buffer(Some(head.0), head.1, 0)?;
+                encoder.set_buffer(Some(params.0), params.1, 1)?;
+                encoder.set_buffer(Some(&out), at, 2)?;
+                encoder.dispatch_threads([1, 1, 1], [1, 1, 1])
+            });
         };
         // A commit before the puts that names another buffer: it takes the make's copy of the
         // chunk's first bytes, zeros.

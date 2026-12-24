@@ -51,7 +51,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::counters::OverCause;
-    use crate::tests::command::on_device::{each_device, ran, Arena};
+    use crate::tests::command::on_device::{dispatched, each_device, private_heap, ran, Arena};
     use crate::tests::draw::on_device::{
         descriptor as render_descriptor, examples, kernel_state, pass, put, state as render_state,
         target, texels_of, vertices, Buffers,
@@ -61,8 +61,8 @@ pub(crate) mod on_device {
     use crate::texture::{kept_features, TextureObject};
     use crate::{
         Buffer, ColorAttachmentDescriptor, ComputeCommandEncoder, ComputePipelineState, Device,
-        DispatchType, Error, FunctionDescriptor, Gap, HeapRange, IndexClass, Library, MemoryClass,
-        Metrics, PixelFormat, PrimitiveType, Refusal, Region, RenderCommandEncoder,
+        DispatchType, Error, FunctionDescriptor, Gap, IndexClass, Library, MemoryClass, Metrics,
+        PixelFormat, PrimitiveType, Refusal, Region, RenderCommandEncoder,
         RenderPipelineDescriptor, Resource, ResourceUsage, RestoreFence, StageSource,
         StorageElementCase, StorageMode, Texture, TextureBacking, TextureDescriptor, TextureType,
         TextureUsage,
@@ -87,23 +87,16 @@ pub(crate) mod on_device {
         texture: &Texture,
         buffer: &crate::Buffer,
     ) -> Result<(), Error> {
-        let queue = device.new_command_queue(1).expect("a queue");
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder =
-            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-        encoder
-            .set_compute_pipeline_state(state)
-            .expect("the state");
-        encoder.set_texture(Some(texture), 0).expect("a texture");
-        for index in [0, 1] {
-            encoder
-                .set_buffer(Some(buffer), 0, index)
-                .expect("a buffer");
-        }
-        let dispatched = encoder.dispatch_threadgroups([1, 1, 1], [2, 2, 1]);
-        encoder.end_encoding();
-        ran("storage elements", &command_buffer);
-        dispatched
+        let mut answer = Ok(());
+        dispatched("storage elements", device, state, |encoder| {
+            encoder.set_texture(Some(texture), 0)?;
+            for index in [0, 1] {
+                encoder.set_buffer(Some(buffer), 0, index)?;
+            }
+            answer = encoder.dispatch_threadgroups([1, 1, 1], [2, 2, 1]);
+            Ok(())
+        });
+        answer
     }
 
     #[test]
@@ -462,13 +455,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
             }
 
             // A heap's textures, declared by `use_heap` alone.
-            let block = (device.take_block(MemoryClass::Private, MemoryClass::Private.block_len()))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let heap = HeapRange {
-                block: block.id,
-                offset: 0,
-                len: MemoryClass::Private.block_len(),
-            };
+            let (block, heap) = private_heap(name, &device);
             let mut offset = 0;
             for format in [
                 PixelFormat::RGBA8UnormSRGB,

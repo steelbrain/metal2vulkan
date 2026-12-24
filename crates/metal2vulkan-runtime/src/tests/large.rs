@@ -14,7 +14,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished, ran, Arena};
+    use crate::tests::command::on_device::{dispatched_on, each_device, finished, ran, Arena};
     use crate::tests::compute::on_device::{add, step, WORDS};
     use crate::{Buffer, CommandQueue, ComputePipelineState, Device, DispatchType, MemoryClass};
     use std::thread;
@@ -88,23 +88,18 @@ mod on_device {
 
         /// `x = x * 2 + 1` over the words at each offset of `big`, in one command buffer.
         fn write(&self, name: &str, queue: &CommandQueue, big: &Buffer) {
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder
-                .set_compute_pipeline_state(&self.twice)
-                .expect("a state");
-            for offset in offsets(big.length()) {
-                encoder
-                    .set_buffer(Some(big), offset, 0)
-                    .expect("the big buffer");
-                encoder
-                    .dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1])
-                    .expect("a write");
-            }
-            encoder.end_encoding();
-            ran(&format!("{name}: the writes"), &command_buffer);
+            dispatched_on(
+                &format!("{name}: the writes"),
+                queue,
+                &self.twice,
+                |encoder| {
+                    for offset in offsets(big.length()) {
+                        encoder.set_buffer(Some(big), offset, 0)?;
+                        encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1])?;
+                    }
+                    Ok(())
+                },
+            );
         }
 
         /// Reads `big`'s pages as `before`, steps them, and reads them as `before * 2 + 1`, on

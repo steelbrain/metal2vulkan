@@ -5,7 +5,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, ran, Arena};
+    use crate::tests::command::on_device::{dispatched, each_device, Arena};
     use crate::{
         Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, Dispatch, DispatchType,
         Error, FunctionDescriptor, Gap, NumberedSampler, Refusal, StageSource,
@@ -62,18 +62,10 @@ mod on_device {
             let state = extent_state(&device);
             let mut arena = Arena::new(&device);
             let out = arena.buffer();
-            let queue = device.new_command_queue(1).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder =
-                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-            encoder
-                .set_compute_pipeline_state(&state)
-                .expect("the state");
-            encoder.set_buffer(Some(&out), 0, 0).expect("the buffer");
-            (encoder.dispatch_threadgroups([1, 1, 1], [1, 1, 1]))
-                .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                encoder.set_buffer(Some(&out), 0, 0)?;
+                encoder.dispatch_threadgroups([1, 1, 1], [1, 1, 1])
+            });
             assert_eq!(
                 words(&out, 4),
                 expected(1, 1),
@@ -120,23 +112,14 @@ mod on_device {
             let before = device.counters().metrics();
             let mut arena = Arena::new(&device);
             let (first, second) = (arena.buffer(), arena.buffer());
-            let queue = device.new_command_queue(1).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder =
-                (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-            encoder
-                .set_compute_pipeline_state(&state)
-                .expect("the state");
-            for (size, out) in [([4, 2], &first), ([4, 4], &second)] {
-                encoder.set_buffer(Some(out), 0, 0).expect("the buffer");
-                encoder
-                    .set_imageblock_size(size[0], size[1])
-                    .expect("a size");
-                (encoder.dispatch_threadgroups([1, 1, 1], [size[0], size[1], 1]))
-                    .unwrap_or_else(|error| panic!("{name}: the dispatch at {size:?}: {error}"));
-            }
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                for (size, out) in [([4, 2], &first), ([4, 4], &second)] {
+                    encoder.set_buffer(Some(out), 0, 0)?;
+                    encoder.set_imageblock_size(size[0], size[1])?;
+                    encoder.dispatch_threadgroups([1, 1, 1], [size[0], size[1], 1])?;
+                }
+                Ok(())
+            });
             assert_eq!(
                 words(&first, 32),
                 expected(4, 2),

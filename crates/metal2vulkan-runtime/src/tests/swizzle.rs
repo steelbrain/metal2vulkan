@@ -11,10 +11,10 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, ran, Arena};
+    use crate::tests::command::on_device::{dispatched, each_device, Arena};
     use crate::{
-        ComputePipelineState, Device, DispatchType, Error, Gap, IndexClass, Library, PixelFormat,
-        Region, StorageMode, Texture, TextureDescriptor, TextureSwizzle, TextureSwizzleChannels,
+        ComputePipelineState, Device, Error, Gap, IndexClass, Library, PixelFormat, Region,
+        StorageMode, Texture, TextureDescriptor, TextureSwizzle, TextureSwizzleChannels,
         TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{engine_dir, llvm_assemble};
@@ -38,23 +38,16 @@ mod on_device {
         texture: &Texture,
         buffer: &crate::Buffer,
     ) -> Result<(), Error> {
-        let queue = device.new_command_queue(1).expect("a queue");
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder =
-            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-        encoder
-            .set_compute_pipeline_state(state)
-            .expect("the state");
-        encoder.set_texture(Some(texture), 0).expect("a texture");
-        for index in [0, 1] {
-            encoder
-                .set_buffer(Some(buffer), 0, index)
-                .expect("a buffer");
-        }
-        let dispatched = encoder.dispatch_threadgroups([1, 1, 1], [2, 2, 1]);
-        encoder.end_encoding();
-        ran("swizzled kernels", &command_buffer);
-        dispatched
+        let mut answer = Ok(());
+        dispatched("swizzled kernels", device, state, |encoder| {
+            encoder.set_texture(Some(texture), 0)?;
+            for index in [0, 1] {
+                encoder.set_buffer(Some(buffer), 0, index)?;
+            }
+            answer = encoder.dispatch_threadgroups([1, 1, 1], [2, 2, 1]);
+            Ok(())
+        });
+        answer
     }
 
     /// The first four floats of `buffer`, as bytes (x 255).

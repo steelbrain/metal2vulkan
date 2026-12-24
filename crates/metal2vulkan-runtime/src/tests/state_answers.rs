@@ -15,14 +15,14 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, ran, Arena};
+    use crate::tests::command::on_device::{dispatched, each_device, Arena};
     use crate::tests::compute::on_device::words;
     use crate::tests::draw::on_device::{descriptor, examples, library, state};
     use crate::tests::extended_range::on_device::coded;
     use crate::tests::no_constexpr_samplers;
     use crate::{
-        ColorAttachmentDescriptor, ComputePipelineDescriptor, DispatchType, FunctionDescriptor,
-        PixelFormat, RenderPipelineState, StageSource,
+        ColorAttachmentDescriptor, ComputePipelineDescriptor, FunctionDescriptor, PixelFormat,
+        RenderPipelineState, StageSource,
     };
     use metal2vulkan::Budget;
     use metal2vulkan_devtools::fixtures_dir;
@@ -140,18 +140,12 @@ mod on_device {
             assert_eq!(translations(), plain, "{name}: one content");
             let mut arena = Arena::new(&device);
             let (zeros, out) = (arena.buffer(), arena.buffer());
-            let queue = device.new_command_queue(1).expect("a queue");
-            let commands = queue.command_buffer().expect("a command buffer");
-            let mut e = (commands.compute_command_encoder(DispatchType::Serial))
-                .expect("a compute encoder");
-            e.set_compute_pipeline_state(&state).expect("the state");
-            e.set_buffer(Some(&zeros), 0, 0).expect("the input");
-            e.set_buffer(Some(&out), 0, 1).expect("the output");
-            e.set_bytes(&1f32.to_le_bytes(), 2).expect("the scale");
-            (e.dispatch_threads([4, 1, 1], [4, 1, 1]))
-                .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
-            e.end_encoding();
-            ran(name, &commands);
+            dispatched(name, &device, &state, |e| {
+                e.set_buffer(Some(&zeros), 0, 0)?;
+                e.set_buffer(Some(&out), 0, 1)?;
+                e.set_bytes(&1f32.to_le_bytes(), 2)?;
+                e.dispatch_threads([4, 1, 1], [4, 1, 1])
+            });
             let want = [0f32, 1.0, 2.0, 3.0, 0.0].map(f32::to_bits);
             assert_eq!(words(&out)[..5], want, "{name}: its index in each float");
             println!("{name}: a state made for indirect command buffers dispatched");

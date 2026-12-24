@@ -142,16 +142,16 @@ mod on_device {
     use crate::own_buffer::{OwnBuffer, OwnKind};
     use crate::ring::{Writes, CHUNK, SPARE};
     use crate::tests::command::on_device::{
-        idle_clock_held, pass_events, ran, stocked, within, Stocked, PATIENCE,
+        dispatched_on, idle_clock_held, pass_events, stocked, within, Stocked, PATIENCE,
     };
     use crate::tests::compute::on_device::{add, WORDS};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::skips::skipped;
     use crate::{
         AllocationId, AllocationInfo, Block, BlockId, BlockInfo, BlockMappings, Buffer,
-        CommandBufferStatus, ComputePipelineState, Device, DeviceOptions, DispatchType, Error,
-        ExportHandle, Gauges, Limit, MemoryClass, Metrics, PixelFormat, Refusal, TextureDescriptor,
-        TextureType, MAX_BUFFER_LENGTH,
+        CommandBufferStatus, ComputePipelineState, Device, DeviceOptions, Error, ExportHandle,
+        Gauges, Limit, MemoryClass, Metrics, PixelFormat, Refusal, TextureDescriptor, TextureType,
+        MAX_BUFFER_LENGTH,
     };
     use ash::vk;
     use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -2674,16 +2674,12 @@ mod on_device {
         state: &ComputePipelineState,
         [a, b, out]: [&Buffer; 3],
     ) {
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder =
-            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-        encoder.set_compute_pipeline_state(state).expect("a state");
-        encoder.set_buffer(Some(a), 0, 0).expect("a buffer");
-        encoder.set_buffer(Some(b), 0, 1).expect("a buffer");
-        encoder.set_buffer(Some(out), 0, 2).expect("a buffer");
-        (encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1])).expect("a dispatch");
-        encoder.end_encoding();
-        ran(name, &command_buffer);
+        dispatched_on(name, queue, state, |encoder| {
+            encoder.set_buffer(Some(a), 0, 0)?;
+            encoder.set_buffer(Some(b), 0, 1)?;
+            encoder.set_buffer(Some(out), 0, 2)?;
+            encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1])
+        });
     }
 
     /// A Shared buffer's words.

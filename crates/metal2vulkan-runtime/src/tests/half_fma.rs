@@ -7,10 +7,10 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::command::on_device::{dispatched, each_device};
     use crate::{
-        ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
-        PrecisionNote, StageSource,
+        ComputePipelineDescriptor, FunctionDescriptor, Library, MemoryClass, PrecisionNote,
+        StageSource,
     };
     use metal2vulkan_devtools::llvm_assemble_text;
 
@@ -111,18 +111,10 @@ declare half @air.fma.f16(half, half, half)
             let output = device
                 .new_buffer(block.id, 0, out_len, Some(0))
                 .expect("the output");
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            encoder.set_buffer(Some(&output), 0, 0).expect("a buffer");
-            encoder
-                .dispatch_threads([N, 1, 1], [64, 1, 1])
-                .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                encoder.set_buffer(Some(&output), 0, 0)?;
+                encoder.dispatch_threads([N, 1, 1], [64, 1, 1])
+            });
             let contents = output.contents().expect("a Shared buffer");
             let (mut told_apart, mut metal, mut wrong) = (0, 0, Vec::new());
             for t in 0..N {

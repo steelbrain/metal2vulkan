@@ -24,13 +24,13 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::command::on_device::{dispatched, each_device, ran};
     use crate::tests::draw::on_device::{pass, state, target, Buffers};
     use crate::tests::spirv_instructions;
     use crate::{
-        ColorAttachmentDescriptor, ComputePipelineDescriptor, DispatchType, Error,
-        FunctionDescriptor, Library, MemoryClass, PixelFormat, PrimitiveType,
-        RenderPipelineDescriptor, StageSource, TextureUsage,
+        ColorAttachmentDescriptor, ComputePipelineDescriptor, Error, FunctionDescriptor, Library,
+        MemoryClass, PixelFormat, PrimitiveType, RenderPipelineDescriptor, StageSource,
+        TextureUsage,
     };
     use metal2vulkan::metal::VertexFormat;
     use metal2vulkan::pipeline::{
@@ -218,19 +218,11 @@ entry:
             unsafe {
                 std::ptr::copy_nonoverlapping(edges.as_ptr(), contents.as_ptr(), edges.len())
             };
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            encoder.set_buffer(Some(&input), 0, 0).expect("a buffer");
-            encoder.set_buffer(Some(&output), 0, 1).expect("a buffer");
-            encoder
-                .dispatch_threads([THREADS, 1, 1], [64, 1, 1])
-                .expect("a dispatch");
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                encoder.set_buffer(Some(&input), 0, 0)?;
+                encoder.set_buffer(Some(&output), 0, 1)?;
+                encoder.dispatch_threads([THREADS, 1, 1], [64, 1, 1])
+            });
             let contents = output.contents().expect("a Shared buffer");
             let mut wrong = 0;
             let mut first = None;
@@ -438,19 +430,11 @@ entry:
             let bytes: Vec<u8> = FLOATS.iter().flat_map(|x| x.to_le_bytes()).collect();
             let input = buffers.of(&device, &bytes);
             let output = buffers.of(&device, &vec![0u8; len as usize]);
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            encoder.set_buffer(Some(&input), 0, 0).expect("a buffer");
-            encoder.set_buffer(Some(&output), 0, 1).expect("a buffer");
-            encoder
-                .dispatch_threads([threads, 1, 1], [threads, 1, 1])
-                .expect("a dispatch");
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                encoder.set_buffer(Some(&input), 0, 0)?;
+                encoder.set_buffer(Some(&output), 0, 1)?;
+                encoder.dispatch_threads([threads, 1, 1], [threads, 1, 1])
+            });
             let contents = output.contents().expect("a Shared buffer");
             // SAFETY: the buffer holds two words per value, which the finished dispatch wrote.
             let words = unsafe {
@@ -674,19 +658,11 @@ entry:
             let bytes: Vec<u8> = WIDE.iter().flat_map(|w| w.to_le_bytes()).collect();
             let input = buffers.of(&device, &bytes);
             let output = buffers.of(&device, &vec![0u8; out_len]);
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            encoder.set_buffer(Some(&input), 0, 0).expect("a buffer");
-            encoder.set_buffer(Some(&output), 0, 1).expect("a buffer");
-            encoder
-                .dispatch_threads([THREADS, 1, 1], [64, 1, 1])
-                .expect("a dispatch");
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                encoder.set_buffer(Some(&input), 0, 0)?;
+                encoder.set_buffer(Some(&output), 0, 1)?;
+                encoder.dispatch_threads([THREADS, 1, 1], [64, 1, 1])
+            });
             let contents = output.contents().expect("a Shared buffer");
             // SAFETY: the buffer holds twelve words per thread, which the finished dispatch wrote.
             let words =

@@ -8,12 +8,9 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::command::on_device::{dispatched, each_device};
     use crate::tests::spirv_instructions;
-    use crate::{
-        ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
-        StageSource,
-    };
+    use crate::{ComputePipelineDescriptor, FunctionDescriptor, Library, MemoryClass, StageSource};
     use metal2vulkan::Budget;
     use metal2vulkan_devtools::llvm_assemble_text;
     use std::collections::BTreeSet;
@@ -168,19 +165,11 @@ entry:
             unsafe {
                 std::ptr::copy_nonoverlapping(bytes.as_ptr(), contents.as_ptr(), bytes.len())
             };
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            encoder.set_buffer(Some(&input), 0, 0).expect("a buffer");
-            encoder.set_buffer(Some(&output), 0, 1).expect("a buffer");
-            encoder
-                .dispatch_threads([threads, 1, 1], [16, 1, 1])
-                .expect("a dispatch");
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                encoder.set_buffer(Some(&input), 0, 0)?;
+                encoder.set_buffer(Some(&output), 0, 1)?;
+                encoder.dispatch_threads([threads, 1, 1], [16, 1, 1])
+            });
             let contents = output.contents().expect("a Shared buffer");
             let mut wrong = Vec::new();
             for (gid, x) in INPUTS.into_iter().enumerate() {

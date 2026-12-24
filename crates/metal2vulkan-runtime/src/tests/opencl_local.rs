@@ -32,10 +32,10 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::command::on_device::{dispatched, each_device};
     use crate::{
-        Block, Buffer, ComputePipelineDescriptor, Device, DispatchType, FunctionDescriptor,
-        Library, MemoryClass, StageSource,
+        Block, Buffer, ComputePipelineDescriptor, Device, FunctionDescriptor, Library, MemoryClass,
+        StageSource,
     };
     use metal2vulkan_devtools::llvm_assemble_text;
 
@@ -438,21 +438,13 @@ exit:
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let (_input_block, input) = shared(&device, &bytes_of(&input));
             let (_out_block, out) = shared(&device, &vec![0xff; groups as usize * 4]);
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            (encoder.set_bytes(&offset_and_dims(1), 0)).expect("the offset");
-            encoder.set_buffer(Some(&input), 0, 3).expect("in");
-            encoder.set_buffer(Some(&out), 0, 4).expect("out");
-            (encoder.set_threadgroup_memory_length(group * 4, 0)).expect("tmp");
-            encoder
-                .dispatch_threads([group * groups, 1, 1], [group, 1, 1])
-                .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                encoder.set_bytes(&offset_and_dims(1), 0)?;
+                encoder.set_buffer(Some(&input), 0, 3)?;
+                encoder.set_buffer(Some(&out), 0, 4)?;
+                encoder.set_threadgroup_memory_length(group * 4, 0)?;
+                encoder.dispatch_threads([group * groups, 1, 1], [group, 1, 1])
+            });
             check(name, &floats(&out));
         });
     }
@@ -617,41 +609,34 @@ exit:
             let unwritten = vec![0xff; (M * N * 4) as usize];
             let outputs: Vec<(Block, Buffer)> =
                 (0..REPEATS).map(|_| shared(&device, &unwritten)).collect();
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            (encoder.set_bytes(&offset_and_dims(2), 0)).expect("the offset");
-            encoder.set_buffer(Some(&a), 0, 3).expect("a");
-            encoder.set_buffer(Some(&b), 0, 4).expect("b");
-            encoder.set_bytes(&N.to_le_bytes(), 6).expect("n");
-            encoder.set_bytes(&K.to_le_bytes(), 7).expect("k");
-            // Held until the work is done.
-            let _scratch = match tiles {
-                Tiles::Local => {
-                    (encoder.set_threadgroup_memory_length(tile, 0)).expect("at");
-                    (encoder.set_threadgroup_memory_length(tile, 1)).expect("bt");
-                    None
+            dispatched(name, &device, &state, |encoder| {
+                encoder.set_bytes(&offset_and_dims(2), 0)?;
+                encoder.set_buffer(Some(&a), 0, 3)?;
+                encoder.set_buffer(Some(&b), 0, 4)?;
+                encoder.set_bytes(&N.to_le_bytes(), 6)?;
+                encoder.set_bytes(&K.to_le_bytes(), 7)?;
+                // Held until the work is done.
+                let _scratch = match tiles {
+                    Tiles::Local => {
+                        (encoder.set_threadgroup_memory_length(tile, 0)).expect("at");
+                        (encoder.set_threadgroup_memory_length(tile, 1)).expect("bt");
+                        None
+                    }
+                    Tiles::Global => {
+                        let block = (device.take_block(MemoryClass::Shared, scratch_len))
+                            .expect("a Shared block");
+                        let buffer = (device.new_buffer(block.id, 0, scratch_len, Some(0)))
+                            .expect("the scratch");
+                        encoder.set_buffer(Some(&buffer), 0, 8).expect("scratch");
+                        Some((block, buffer))
+                    }
+                };
+                for (_, c) in &outputs {
+                    encoder.set_buffer(Some(c), 0, 5)?;
+                    encoder.dispatch_threads([N, M / WORK, 1], [32, 4, 1])?;
                 }
-                Tiles::Global => {
-                    let block = (device.take_block(MemoryClass::Shared, scratch_len))
-                        .expect("a Shared block");
-                    let buffer = (device.new_buffer(block.id, 0, scratch_len, Some(0)))
-                        .expect("the scratch");
-                    encoder.set_buffer(Some(&buffer), 0, 8).expect("scratch");
-                    Some((block, buffer))
-                }
-            };
-            for (_, c) in &outputs {
-                encoder.set_buffer(Some(c), 0, 5).expect("c");
-                encoder
-                    .dispatch_threads([N, M / WORK, 1], [32, 4, 1])
-                    .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
-            }
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+                Ok(())
+            });
             let mut wrong = Vec::new();
             for (repeat, (_, c)) in outputs.iter().enumerate() {
                 let found = differences(&floats(c), &want);

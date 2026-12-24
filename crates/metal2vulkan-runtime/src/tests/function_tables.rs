@@ -33,7 +33,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, ran, Arena};
+    use crate::tests::command::on_device::{dispatched, each_device, ran, Arena};
     use crate::tests::draw::on_device::fixture;
     use crate::{
         Buffer, ColorAttachmentDescriptor, ComputeCommandEncoder, ComputePipelineDescriptor,
@@ -385,16 +385,10 @@ mod on_device {
             let called = |table: &VisibleFunctionTable| {
                 let mut arena = Arena::new(&device);
                 let out = arena.buffer();
-                let queue = device.new_command_queue(1).expect("a queue");
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
-                    .expect("an encoder");
-                encoder
-                    .set_compute_pipeline_state(&state)
-                    .expect("the state");
-                dispatch(&mut encoder, &out, Some(table));
-                encoder.end_encoding();
-                ran(name, &command_buffer);
+                dispatched(name, &device, &state, |encoder| {
+                    dispatch(encoder, &out, Some(table));
+                    Ok(())
+                });
                 words(&out)
             };
             assert_eq!(

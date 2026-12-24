@@ -33,11 +33,11 @@
 //!
 //! The modules are LLVM text written here; `llvm-as` assembles them.
 
-use crate::tests::command::on_device::{each_device, ran};
+use crate::tests::command::on_device::{dispatched, each_device};
 use crate::tests::draw::on_device::bytes_of;
 use crate::{
-    Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
-    FunctionDescriptor, Library, MemoryClass, StageSource,
+    Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, FunctionDescriptor, Library,
+    MemoryClass, StageSource,
 };
 use metal2vulkan_devtools::llvm_assemble_text;
 
@@ -462,30 +462,20 @@ pub(super) fn run(
         words_buffer(device, &[0; 16]),
         words_buffer(device, &[0; 16]),
     ];
-    let queue = device.new_command_queue(1).expect("a queue");
-    let command_buffer = queue.command_buffer().expect("a command buffer");
-    let mut encoder =
-        (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-    encoder
-        .set_compute_pipeline_state(state)
-        .expect("the state");
-    encoder
-        .set_bytes(&first, 0)
-        .expect("the first hidden buffer");
-    for (index, b) in (1u32..).zip(&hidden) {
-        (encoder.set_buffer(Some(b), 0, index)).expect("a hidden buffer");
-    }
-    for (index, arg) in (3u32..).zip(args) {
-        match *arg {
-            Arg::Buffer(b, offset) => encoder.set_buffer(Some(b), offset, index),
-            Arg::Bytes(bytes) => encoder.set_bytes(bytes, index),
+    dispatched(name, device, state, |encoder| {
+        encoder.set_bytes(&first, 0)?;
+        for (index, b) in (1u32..).zip(&hidden) {
+            encoder.set_buffer(Some(b), 0, index)?;
         }
-        .unwrap_or_else(|error| panic!("{name}: argument {index}: {error}"));
-    }
-    (encoder.dispatch_threads(grid, group))
-        .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
-    encoder.end_encoding();
-    ran(name, &command_buffer);
+        for (index, arg) in (3u32..).zip(args) {
+            match *arg {
+                Arg::Buffer(b, offset) => encoder.set_buffer(Some(b), offset, index),
+                Arg::Bytes(bytes) => encoder.set_bytes(bytes, index),
+            }
+            .unwrap_or_else(|error| panic!("{name}: argument {index}: {error}"));
+        }
+        encoder.dispatch_threads(grid, group)
+    });
 }
 
 /// One dimension's grid.

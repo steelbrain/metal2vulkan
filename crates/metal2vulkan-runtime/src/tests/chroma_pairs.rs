@@ -30,12 +30,12 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
-    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::command::on_device::{dispatched, each_device, ran};
     use crate::tests::draw::on_device::kernel_state;
     use crate::texture::TextureObject;
     use crate::{
-        Buffer, ChromaPairsGap, ChromaPairsRule, ComputePipelineState, Device, DispatchType, Error,
-        Gap, IndexClass, Library, MemoryClass, PixelFormat, Refusal, SamplerDescriptor,
+        Buffer, ChromaPairsGap, ChromaPairsRule, ComputePipelineState, Device, Error, Gap,
+        IndexClass, Library, MemoryClass, PixelFormat, Refusal, SamplerDescriptor,
         SamplerMinMagFilter, SamplerState, Texture, TextureDescriptor, TextureSwizzle, TextureType,
         TextureUsage,
     };
@@ -161,20 +161,13 @@ pub(crate) mod on_device {
             MemoryClass::Shared,
             &vec![0xab; 16 * n as usize],
         );
-        let queue = device.new_command_queue(1).expect("a queue");
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder =
-            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-        encoder
-            .set_compute_pipeline_state(state)
-            .expect("the state");
-        encoder.set_texture(Some(texture), 0).expect("the texture");
-        (encoder.set_sampler_state(Some(sampler), 0)).expect("the sampler");
-        encoder.set_buffer(Some(&out), 0, 0).expect("the output");
-        encoder.set_buffer(Some(&at), 0, 1).expect("the positions");
-        (encoder.dispatch_threads([n, 1, 1], [GROUP.min(n), 1, 1])).expect("the dispatch");
-        encoder.end_encoding();
-        ran(name, &command_buffer);
+        dispatched(name, device, state, |encoder| {
+            encoder.set_texture(Some(texture), 0)?;
+            encoder.set_sampler_state(Some(sampler), 0)?;
+            encoder.set_buffer(Some(&out), 0, 0)?;
+            encoder.set_buffer(Some(&at), 0, 1)?;
+            encoder.dispatch_threads([n, 1, 1], [GROUP.min(n), 1, 1])
+        });
         let contents = out.contents().expect("a Shared buffer");
         // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host; the
         // buffer holds `16 n` bytes.
@@ -220,19 +213,14 @@ pub(crate) mod on_device {
             .collect();
         let at = buffer_of(name, device, MemoryClass::Shared, &bytes);
         let out = buffer_of(name, device, MemoryClass::Shared, &[0xab; 16 * 11]);
-        let queue = device.new_command_queue(1).expect("a queue");
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder =
-            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-        (encoder.set_compute_pipeline_state(&state)).expect("the state");
-        for slot in 0..3 {
-            (encoder.set_texture(Some(texture), slot)).expect("the texture");
-        }
-        encoder.set_buffer(Some(&at), 0, 0).expect("the positions");
-        encoder.set_buffer(Some(&out), 0, 1).expect("the output");
-        (encoder.dispatch_threads([1, 1, 1], [1, 1, 1])).expect("the dispatch");
-        encoder.end_encoding();
-        ran(name, &command_buffer);
+        dispatched(name, device, &state, |encoder| {
+            for slot in 0..3 {
+                encoder.set_texture(Some(texture), slot)?;
+            }
+            encoder.set_buffer(Some(&at), 0, 0)?;
+            encoder.set_buffer(Some(&out), 0, 1)?;
+            encoder.dispatch_threads([1, 1, 1], [1, 1, 1])
+        });
         let contents = out.contents().expect("a Shared buffer");
         // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host; the
         // buffer holds eleven `float4`s.

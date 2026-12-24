@@ -25,7 +25,8 @@
 mod on_device {
     use crate::device::lock;
     use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, finished, ran, shared_event, within, PATIENCE,
+        dispatched_on, each_device, each_device_in_both_forms, finished, private_heap_of, ran,
+        shared_event, within, PATIENCE,
     };
     use crate::tests::draw::on_device::{half_bits, put, texels_of};
     use crate::tests::skips::skipped;
@@ -222,18 +223,11 @@ mod on_device {
         up: &ComputePipelineState,
         [middle, output]: [&Texture; 2],
     ) -> Vec<f32> {
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder = command_buffer
-            .compute_command_encoder(DispatchType::Serial)
-            .expect("an encoder");
-        encoder.set_compute_pipeline_state(up).expect("up");
-        encoder.set_texture(Some(middle), 0).expect("middle");
-        encoder.set_texture(Some(output), 1).expect("output");
-        encoder
-            .dispatch_threads([SIDE, SIDE, 1], [4, 4, 1])
-            .unwrap_or_else(|error| panic!("{name}: sample_up: {error}"));
-        encoder.end_encoding();
-        ran(name, &command_buffer);
+        dispatched_on(name, queue, up, |encoder| {
+            encoder.set_texture(Some(middle), 0)?;
+            encoder.set_texture(Some(output), 1)?;
+            encoder.dispatch_threads([SIDE, SIDE, 1], [4, 4, 1])
+        });
         texels(output, SIDE)
     }
 
@@ -766,13 +760,7 @@ mod on_device {
                 Err(error) => panic!("{name}: BC1: {error}"),
             };
             let queue = device.new_command_queue(4).expect("a queue");
-            let block = (device.take_block(MemoryClass::Private, 1 << 20))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let heap = HeapRange {
-                block: block.id,
-                offset: 0,
-                len: 1 << 20,
-            };
+            let (block, heap) = private_heap_of(name, &device, 1 << 20);
             let under = (device.new_heap_buffer(heap, 0, heap.len))
                 .unwrap_or_else(|error| panic!("{name}: the heap's bytes: {error}"));
             let dirty = queue.command_buffer().expect("a command buffer");
@@ -1303,21 +1291,12 @@ mod on_device {
                     );
                 }
                 let before = counters.metrics();
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = command_buffer
-                    .compute_command_encoder(DispatchType::Serial)
-                    .expect("an encoder");
-                encoder.set_compute_pipeline_state(&down).expect("down");
-                encoder.set_texture(Some(&source), 0).expect("source");
-                encoder.set_texture(Some(&output), 1).expect("output");
-                encoder
-                    .set_sampler_state(Some(&sampler), 0)
-                    .expect("sampler");
-                encoder
-                    .dispatch_threads([grid[0], grid[1], depth], [4, 4, 1])
-                    .unwrap_or_else(|error| panic!("{name}: {depth} deep: {error}"));
-                encoder.end_encoding();
-                ran(&format!("{name}: {depth} deep"), &command_buffer);
+                dispatched_on(&format!("{name}: {depth} deep"), &queue, &down, |encoder| {
+                    encoder.set_texture(Some(&source), 0)?;
+                    encoder.set_texture(Some(&output), 1)?;
+                    encoder.set_sampler_state(Some(&sampler), 0)?;
+                    encoder.dispatch_threads([grid[0], grid[1], depth], [4, 4, 1])
+                });
                 let after = counters.metrics();
                 assert_eq!(
                     after.first_use_waits - before.first_use_waits,

@@ -1441,7 +1441,7 @@ fn a_fill_takes_any_range_inside_the_buffer() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, finished, ran, stocked, within,
+        each_device, each_device_in_both_forms, finished, private_heap_of, ran, stocked, within,
     };
     use crate::tests::draw::on_device::bytes_of;
     use crate::{
@@ -2559,13 +2559,7 @@ pub(crate) mod on_device {
             let second = fit.size.next_multiple_of(fit.align);
             let after = (second + fit.size).next_multiple_of(256);
             let heap_len = after + bytes;
-            let block = (device.take_block(MemoryClass::Private, heap_len))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let heap = HeapRange {
-                block: block.id,
-                offset: 0,
-                len: heap_len,
-            };
+            let (_block, heap) = private_heap_of(name, &device, heap_len);
             let texture = |offset| {
                 (device.new_heap_texture_for_views(&d, heap, offset))
                     .unwrap_or_else(|error| panic!("{name}: at {offset}: {error}"))

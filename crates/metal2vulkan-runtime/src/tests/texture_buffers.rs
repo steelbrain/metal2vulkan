@@ -40,7 +40,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, each_device_with, ran,
+        dispatched, each_device, each_device_in_both_forms, each_device_with, private_heap_of, ran,
     };
     use crate::tests::draw::on_device::kernel_state;
     use crate::tests::skips::skipped;
@@ -117,23 +117,18 @@ pub(crate) mod on_device {
         buffers: &[&Buffer],
         threads: u32,
     ) -> Result<(), Error> {
-        let queue = device.new_command_queue(1).expect("a queue");
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder =
-            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-        encoder
-            .set_compute_pipeline_state(state)
-            .expect("the state");
-        for (slot, texture) in (0..).zip(textures) {
-            encoder.set_texture(Some(texture), slot).expect("a texture");
-        }
-        for (slot, buffer) in (0..).zip(buffers) {
-            encoder.set_buffer(Some(buffer), 0, slot).expect("a buffer");
-        }
-        let dispatched = encoder.dispatch_threadgroups([1, 1, 1], [threads, 1, 1]);
-        encoder.end_encoding();
-        ran("texture buffers", &command_buffer);
-        dispatched
+        let mut answer = Ok(());
+        dispatched("texture buffers", device, state, |encoder| {
+            for (slot, texture) in (0..).zip(textures) {
+                encoder.set_texture(Some(texture), slot)?;
+            }
+            for (slot, buffer) in (0..).zip(buffers) {
+                encoder.set_buffer(Some(buffer), 0, slot)?;
+            }
+            answer = encoder.dispatch_threadgroups([1, 1, 1], [threads, 1, 1]);
+            Ok(())
+        });
+        answer
     }
 
     #[test]
@@ -546,12 +541,7 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             const LEN: u64 = 4096;
             const AT: u64 = 256;
-            let private = (device.take_block(MemoryClass::Private, BLOCK)).expect("a block");
-            let heap = HeapRange {
-                block: private.id,
-                offset: 0,
-                len: BLOCK,
-            };
+            let (_private, heap) = private_heap_of(name, &device, BLOCK);
             let held = (device.new_heap_buffer(heap, 0, LEN))
                 .unwrap_or_else(|error| panic!("{name}: the heap buffer: {error}"));
             let shared = (device.take_block(MemoryClass::Shared, BLOCK)).expect("a block");

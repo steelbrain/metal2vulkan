@@ -24,14 +24,16 @@
 //!   the pass that lost the device was the submit thread's last too.
 
 use crate::tests::allocation_retries::{beside_a_late_maker, holds, idle};
-use crate::tests::command::on_device::{each_device, fill, finished, stocked, Arena, PATIENCE};
+use crate::tests::command::on_device::{
+    each_device, fill, finished, private_heap, stocked, Arena, PATIENCE,
+};
 use crate::tests::draw::on_device::put;
 use crate::tests::skips::skipped;
 use crate::tests::surface::on_device::exports;
 use crate::texture::TextureObject;
 use crate::{
     Block, Buffer, BufferLayout, CommandBuffer, CommandBufferError, CommandQueue, Device, Error,
-    ExportHandle, HeapRange, IndexClass, MemoryClass, Metrics, PixelFormat, PlaneSpec, StorageMode,
+    ExportHandle, IndexClass, MemoryClass, Metrics, PixelFormat, PlaneSpec, StorageMode,
     SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
 };
 use ash::vk;
@@ -326,14 +328,7 @@ struct Placed {
 }
 
 fn placed(name: &str, device: &Device, arena: &mut Arena) -> Placed {
-    let len = MemoryClass::Private.block_len();
-    let block = (device.take_block(MemoryClass::Private, len))
-        .unwrap_or_else(|error| panic!("{name}: {error}"));
-    let heap = HeapRange {
-        block: block.id,
-        offset: 0,
-        len,
-    };
+    let (block, heap) = private_heap(name, device);
     let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, SIDE, SIDE);
     d.storage_mode = StorageMode::Private;
     let fit =

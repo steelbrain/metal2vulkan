@@ -10,11 +10,11 @@
 //! Under a device cfg, on every device of the cfg's kind. The modules are LLVM text written here;
 //! `llvm-as` assembles them.
 
-use crate::tests::command::on_device::{each_device, ran};
+use crate::tests::command::on_device::{dispatched, each_device};
 use crate::tests::opencl_mode::{bytes_buffer, words};
 use crate::{
-    ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, FunctionDescriptor,
-    Library, StageSource,
+    ComputePipelineDescriptor, ComputePipelineState, Device, FunctionDescriptor, Library,
+    StageSource,
 };
 use metal2vulkan_devtools::llvm_assemble_text;
 
@@ -59,18 +59,10 @@ fn run(
 ) -> Vec<u32> {
     let bytes: Vec<u8> = init.iter().flat_map(|w| w.to_le_bytes()).collect();
     let x = bytes_buffer(device, &bytes);
-    let queue = device.new_command_queue(1).expect("a queue");
-    let command_buffer = queue.command_buffer().expect("a command buffer");
-    let mut encoder =
-        (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-    encoder
-        .set_compute_pipeline_state(state)
-        .expect("the state");
-    encoder.set_buffer(Some(&x), 0, 0).expect("x");
-    (encoder.dispatch_threads([WORDS, 1, 1], [group, 1, 1]))
-        .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
-    encoder.end_encoding();
-    ran(name, &command_buffer);
+    dispatched(name, device, state, |encoder| {
+        encoder.set_buffer(Some(&x), 0, 0)?;
+        encoder.dispatch_threads([WORDS, 1, 1], [group, 1, 1])
+    });
     words(&x)
 }
 

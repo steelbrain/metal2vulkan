@@ -109,10 +109,6 @@ mod on_device {
         unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), pointer.as_ptr(), bytes.len()) };
     }
 
-    fn run(name: &str, command_buffer: &crate::CommandBuffer) {
-        ran(name, command_buffer);
-    }
-
     /// Dma-bufs of `memfd`'s consecutive ranges of `lens`, with their lengths; `None` where the
     /// kernel offers no `/dev/udmabuf`.
     fn chunks(memfd: &OwnedFd, lens: &[u64]) -> Option<Vec<(OwnedFd, u64)>> {
@@ -151,7 +147,7 @@ mod on_device {
         encoder.set_buffer(Some(buffer), o_at, 2).expect("o");
         (encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1])).expect("a dispatch");
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
 
         let (_read_block, read) = shared(device, 512);
         let (_source_block, source) = shared(device, 512);
@@ -163,7 +159,7 @@ mod on_device {
         (encoder.copy_from_buffer_to_buffer(&source, 0, buffer, first - 256, 512))
             .unwrap_or_else(|error| panic!("{name}: the write: {error}"));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
 
         let mut expected: Vec<u32> = (0..total / 4).map(word).collect();
         for i in 0..WORDS as u64 {
@@ -221,7 +217,7 @@ mod on_device {
         (encoder.copy_from_buffer_to_buffer(&buffer, 0, &read, 0, len))
             .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let mut expected = vec![0u8; len as usize];
         for (page, &(from, _)) in expected.chunks_mut(PAGE as usize).zip(&runs) {
             file.read_exact_at(page, from).expect("the memfd's bytes");

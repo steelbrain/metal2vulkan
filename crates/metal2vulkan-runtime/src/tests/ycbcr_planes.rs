@@ -25,15 +25,16 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::chroma_pairs::on_device::byte;
-    use crate::tests::command::on_device::{each_device, each_device_in_both_forms, ran};
+    use crate::tests::command::on_device::{
+        dispatched, dispatched_on, each_device, each_device_in_both_forms, ran,
+    };
     use crate::tests::draw::on_device::{kernel_state, put, texels_of};
     use crate::tests::skips::{other_form, skipped};
     use crate::texture::TextureObject;
     use crate::{
         Buffer, CommandQueue, ComputePipelineDescriptor, ComputePipelineState, Device,
-        DispatchType, FunctionDescriptor, IndexClass, Library, MemoryClass, NumberedSampler,
-        PixelFormat, Region, SamplerState, StageSource, Texture, TextureDescriptor, TextureType,
-        TextureUsage,
+        FunctionDescriptor, IndexClass, Library, MemoryClass, NumberedSampler, PixelFormat, Region,
+        SamplerState, StageSource, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{fixtures_dir, llvm_assemble};
 
@@ -206,16 +207,11 @@ mod on_device {
         out: &Texture,
         (width, height): (u32, u32),
     ) -> Vec<f32> {
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder =
-            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-        encoder.set_compute_pipeline_state(up).expect("up");
-        encoder.set_texture(Some(plane), 0).expect("the plane");
-        encoder.set_texture(Some(out), 1).expect("the output");
-        (encoder.dispatch_threads([width, height, 1], [4, 4, 1]))
-            .unwrap_or_else(|error| panic!("{name}: sample_up: {error}"));
-        encoder.end_encoding();
-        ran(name, &command_buffer);
+        dispatched_on(name, queue, up, |encoder| {
+            encoder.set_texture(Some(plane), 0)?;
+            encoder.set_texture(Some(out), 1)?;
+            encoder.dispatch_threads([width, height, 1], [4, 4, 1])
+        });
         texels_of(out, 0, 0, (width * height * 16) as usize)
             .as_chunks::<4>()
             .0
@@ -1294,24 +1290,13 @@ mod on_device {
         let out = buffer_of(name, device, MemoryClass::Shared, &vec![0xab; 16 * n]);
         let launches = || device.counters().metrics().two_plane_launches;
         let before = launches();
-        let queue = device.new_command_queue(1).expect("a queue");
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder =
-            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-        encoder
-            .set_compute_pipeline_state(&state)
-            .expect("the state");
-        (encoder.use_resource(Resource::Texture(texture), ResourceUsage::READ))
-            .expect("the texture");
-        encoder.set_buffer(Some(&at), 0, 0).expect("the positions");
-        encoder.set_buffer(Some(&out), 0, 1).expect("the output");
-        encoder
-            .set_buffer(Some(&arguments), 0, 3)
-            .expect("the arguments");
-        (encoder.dispatch_threads([n as u32, 1, 1], [n as u32, 1, 1]))
-            .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
-        encoder.end_encoding();
-        ran(name, &command_buffer);
+        dispatched(name, device, &state, |encoder| {
+            encoder.use_resource(Resource::Texture(texture), ResourceUsage::READ)?;
+            encoder.set_buffer(Some(&at), 0, 0)?;
+            encoder.set_buffer(Some(&out), 0, 1)?;
+            encoder.set_buffer(Some(&arguments), 0, 3)?;
+            encoder.dispatch_threads([n as u32, 1, 1], [n as u32, 1, 1])
+        });
         assert_eq!(
             launches() - before,
             1,

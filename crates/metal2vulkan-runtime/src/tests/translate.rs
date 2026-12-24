@@ -30,17 +30,19 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, each_device_with, finished, ran, within};
+    use crate::tests::command::on_device::{
+        dispatched, dispatched_on, each_device, each_device_with, finished, ran, within,
+    };
     use crate::tests::draw::on_device::put;
     use crate::tests::skips::skipped;
     use crate::tests::{devices_of_the_cfgs_kind, keeps_creations, keeps_parts};
-    use crate::StageInKind;
     use crate::{
-        host_time, Block, Buffer, ComputeCommandEncoder, ComputePipelineDescriptor,
-        ComputePipelineState, Device, DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap,
-        Gauges, Instance, Library, Limit, MemoryClass, PartialThreadgroupsSite, PrecisionNote,
-        Refusal, Region, StageSource, MAX_BUFFER_LENGTH,
+        host_time, Block, Buffer, ComputePipelineDescriptor, ComputePipelineState, Device,
+        DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, Gauges, Instance, Library,
+        Limit, MemoryClass, PartialThreadgroupsSite, PrecisionNote, Refusal, Region, StageSource,
+        MAX_BUFFER_LENGTH,
     };
+    use crate::{ComputeCommandEncoder, StageInKind};
     use metal2vulkan::device::{DeviceDescription, VkFeature};
     use metal2vulkan::metal::{AttributeFormat, IndexType, StepFunction};
     use metal2vulkan::pipeline::{
@@ -286,38 +288,16 @@ mod on_device {
                 "{name}: the tiles' pipeline, made by finish_pipeline"
             );
             assert_eq!(created.first_use_waits, made.first_use_waits, "{name}");
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            encoder
-                .set_buffer(Some(&a), OFFSETS[0], 0)
-                .expect("a buffer");
-            encoder
-                .set_buffer(Some(&b), OFFSETS[1], 1)
-                .expect("a buffer");
-            encoder
-                .set_buffer(Some(&outs[0]), OFFSETS[2], 2)
-                .expect("a buffer");
-            encoder
-                .dispatch_threads([WIDE, 1, 1], [GROUP, 1, 1])
-                .expect("a wide dispatch");
-            encoder
-                .set_buffer(Some(&outs[1]), OFFSETS[2], 2)
-                .expect("a buffer");
-            encoder
-                .dispatch_threadgroups([GROUPS, 1, 1], [GROUP, 1, 1])
-                .expect("a narrow dispatch");
-            encoder
-                .set_buffer(Some(&outs[2]), OFFSETS[2], 2)
-                .expect("a buffer");
-            encoder
-                .dispatch_threadgroups_with_indirect_buffer(&arguments, 0, [GROUP, 1, 1])
-                .expect("an indirect dispatch");
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                encoder.set_buffer(Some(&a), OFFSETS[0], 0)?;
+                encoder.set_buffer(Some(&b), OFFSETS[1], 1)?;
+                encoder.set_buffer(Some(&outs[0]), OFFSETS[2], 2)?;
+                encoder.dispatch_threads([WIDE, 1, 1], [GROUP, 1, 1])?;
+                encoder.set_buffer(Some(&outs[1]), OFFSETS[2], 2)?;
+                encoder.dispatch_threadgroups([GROUPS, 1, 1], [GROUP, 1, 1])?;
+                encoder.set_buffer(Some(&outs[2]), OFFSETS[2], 2)?;
+                encoder.dispatch_threadgroups_with_indirect_buffer(&arguments, 0, [GROUP, 1, 1])
+            });
             // The word before the offset and the ones past the last thread stay 0.
             for (out, threads) in outs.iter().zip([WIDE, GROUP * GROUPS, GROUP * GROUPS]) {
                 let mut expected = vec![0];
@@ -485,32 +465,23 @@ mod on_device {
                 1,
                 "{name}: the plain module alone at creation"
             );
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            for (&(grid, size, how), (out, want)) in runs.iter().zip(&outs) {
-                let n = size.iter().product::<u32>();
-                encoder
-                    .set_threadgroup_memory_length((4 * n).next_multiple_of(16), 0)
-                    .expect("a length");
-                encoder
-                    .set_bytes(&le_bytes(&[1000, want.len() as u32]), 0)
-                    .expect("the parameters");
-                encoder.set_buffer(Some(out), 0, 1).expect("a buffer");
-                match how {
-                    How::Threads => encoder.dispatch_threads(grid, size),
-                    How::Groups => encoder.dispatch_threadgroups(grid, size),
-                    How::Indirect => {
-                        encoder.dispatch_threadgroups_with_indirect_buffer(&arguments, 0, size)
+            dispatched(name, &device, &state, |encoder| {
+                for (&(grid, size, how), (out, want)) in runs.iter().zip(&outs) {
+                    let n = size.iter().product::<u32>();
+                    encoder.set_threadgroup_memory_length((4 * n).next_multiple_of(16), 0)?;
+                    encoder.set_bytes(&le_bytes(&[1000, want.len() as u32]), 0)?;
+                    encoder.set_buffer(Some(out), 0, 1)?;
+                    match how {
+                        How::Threads => encoder.dispatch_threads(grid, size),
+                        How::Groups => encoder.dispatch_threadgroups(grid, size),
+                        How::Indirect => {
+                            encoder.dispatch_threadgroups_with_indirect_buffer(&arguments, 0, size)
+                        }
                     }
+                    .unwrap_or_else(|error| panic!("{name}: {grid:?} by {size:?}: {error}"));
                 }
-                .unwrap_or_else(|error| panic!("{name}: {grid:?} by {size:?}: {error}"));
-            }
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+                Ok(())
+            });
             for (&(grid, size, _), (out, want)) in runs.iter().zip(&outs) {
                 let got = words(out, 0, want.len());
                 let first = got.iter().zip(want).position(|(got, want)| got != want);
@@ -617,28 +588,19 @@ mod on_device {
         let out = buffers.buffer(4 * u64::from(slots));
         let arguments = buffers.buffer(16);
         write(&arguments, 0, &le_bytes(&grid));
-        let queue = device.new_command_queue(4).expect("a queue");
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder = command_buffer
-            .compute_command_encoder(DispatchType::Serial)
-            .expect("an encoder");
-        encoder.set_compute_pipeline_state(state).expect("a state");
-        encoder
-            .set_threadgroup_memory_length(length, 0)
-            .expect("a length");
-        encoder
-            .set_bytes(&le_bytes(&[1000, slots]), 0)
-            .expect("the parameters");
-        encoder.set_buffer(Some(&out), 0, 1).expect("a buffer");
-        let dispatched = match how {
-            How::Threads => encoder.dispatch_threads(grid, size),
-            How::Groups => encoder.dispatch_threadgroups(grid, size),
-            How::Indirect => {
-                encoder.dispatch_threadgroups_with_indirect_buffer(&arguments, 0, size)
-            }
-        };
-        encoder.end_encoding();
-        ran(name, &command_buffer);
+        dispatched(name, device, state, |encoder| {
+            encoder.set_threadgroup_memory_length(length, 0)?;
+            encoder.set_bytes(&le_bytes(&[1000, slots]), 0)?;
+            encoder.set_buffer(Some(&out), 0, 1)?;
+            let dispatched = match how {
+                How::Threads => encoder.dispatch_threads(grid, size),
+                How::Groups => encoder.dispatch_threadgroups(grid, size),
+                How::Indirect => {
+                    encoder.dispatch_threadgroups_with_indirect_buffer(&arguments, 0, size)
+                }
+            };
+            Ok(())
+        });
         if dispatched.is_ok() && slots > 1 {
             assert_eq!(
                 words(&out, 0, want.len()),
@@ -1037,19 +999,12 @@ mod on_device {
             let slots: Vec<Buffer> = (0..3).map(|_| buffers.buffer(8 * 1024)).collect();
             let queue = device.new_command_queue(4).expect("a queue");
             let dispatch = |state: &ComputePipelineState| {
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = command_buffer
-                    .compute_command_encoder(DispatchType::Serial)
-                    .expect("an encoder");
-                encoder.set_compute_pipeline_state(state).expect("a state");
-                for (index, slot) in (0..).zip(&slots) {
-                    encoder.set_buffer(Some(slot), 0, index).expect("a buffer");
-                }
-                encoder
-                    .dispatch_threads([WIDE, 1, 1], [GROUP, 1, 1])
-                    .expect("a dispatch");
-                encoder.end_encoding();
-                ran(name, &command_buffer);
+                dispatched_on(name, &queue, state, |encoder| {
+                    for (index, slot) in (0..).zip(&slots) {
+                        encoder.set_buffer(Some(slot), 0, index)?;
+                    }
+                    encoder.dispatch_threads([WIDE, 1, 1], [GROUP, 1, 1])
+                });
             };
             // The pipelines made, finished, failed to finish and waited for unfinished.
             let moved = |before: &Metrics, after: &Metrics| {
@@ -1579,19 +1534,11 @@ mod on_device {
             let mut buffers = Buffers::new(&device, 1 << 16);
             let a = buffers.buffer(u64::from(threads) * 4);
             let out = buffers.buffer(u64::from(threads) * 16);
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            encoder.set_buffer(Some(&a), 0, 0).expect("a buffer");
-            encoder.set_buffer(Some(&out), 0, 1).expect("a buffer");
-            encoder
-                .dispatch_threadgroups(groups, size)
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                encoder.set_buffer(Some(&a), 0, 0)?;
+                encoder.set_buffer(Some(&out), 0, 1)?;
+                encoder.dispatch_threadgroups(groups, size)
+            });
             let after = counters.metrics();
             assert_eq!(
                 (
@@ -1925,27 +1872,15 @@ mod on_device {
             let outs = [buffers.buffer(16 * 4096), buffers.buffer(16 * 4096)];
             let arguments = buffers.buffer(16);
             write(&arguments, 0, &le_bytes(&[THREADS / SHAPE, 1, 1]));
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            for (index, buffer) in bound.iter().enumerate() {
-                encoder
-                    .set_buffer(Some(buffer), 0, index as u32)
-                    .expect("a buffer");
-            }
-            encoder.set_buffer(Some(&outs[0]), 0, 3).expect("a buffer");
-            encoder
-                .dispatch_threads([THREADS, 1, 1], [SHAPE, 1, 1])
-                .expect("a tiled dispatch");
-            encoder.set_buffer(Some(&outs[1]), 0, 3).expect("a buffer");
-            encoder
-                .dispatch_threadgroups_with_indirect_buffer(&arguments, 0, [SHAPE, 1, 1])
-                .expect("a dispatch at the app's shape");
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                for (index, buffer) in bound.iter().enumerate() {
+                    encoder.set_buffer(Some(buffer), 0, index as u32)?;
+                }
+                encoder.set_buffer(Some(&outs[0]), 0, 3)?;
+                encoder.dispatch_threads([THREADS, 1, 1], [SHAPE, 1, 1])?;
+                encoder.set_buffer(Some(&outs[1]), 0, 3)?;
+                encoder.dispatch_threadgroups_with_indirect_buffer(&arguments, 0, [SHAPE, 1, 1])
+            });
             let (tiled, shaped) = (
                 words(&outs[0], 0, 4 * threads),
                 words(&outs[1], 0, 4 * threads),
@@ -2403,19 +2338,11 @@ attributes #1 = { convergent nounwind willreturn }
         (source, out): (&Buffer, &Buffer),
         threads: u32,
     ) {
-        let queue = device.new_command_queue(4).expect("a queue");
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder = command_buffer
-            .compute_command_encoder(DispatchType::Serial)
-            .expect("an encoder");
-        encoder.set_compute_pipeline_state(state).expect("a state");
-        encoder.set_buffer(Some(source), 0, 0).expect("a buffer");
-        encoder.set_buffer(Some(out), 0, 1).expect("a buffer");
-        encoder
-            .dispatch_threads([threads, 1, 1], [PARTIAL_SIZE, 1, 1])
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        encoder.end_encoding();
-        ran(name, &command_buffer);
+        dispatched(name, device, state, |encoder| {
+            encoder.set_buffer(Some(source), 0, 0)?;
+            encoder.set_buffer(Some(out), 0, 1)?;
+            encoder.dispatch_threads([threads, 1, 1], [PARTIAL_SIZE, 1, 1])
+        });
     }
 
     /// The words of a `wps_shuffles` kernel's input of `words` words.
@@ -2835,17 +2762,10 @@ attributes #1 = { convergent nounwind willreturn }
                 let threads = GROUPS * size;
                 let mut buffers = Buffers::new(&device, 1 << 16);
                 let out = buffers.buffer(u64::from(threads) * 16);
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = command_buffer
-                    .compute_command_encoder(DispatchType::Serial)
-                    .expect("an encoder");
-                encoder.set_compute_pipeline_state(&state).expect("a state");
-                encoder.set_buffer(Some(&out), 0, 0).expect("a buffer");
-                encoder
-                    .dispatch_threadgroups([GROUPS, 1, 1], [size, 1, 1])
-                    .unwrap_or_else(|error| panic!("{name}: threadgroups of {size}: {error}"));
-                encoder.end_encoding();
-                ran(name, &command_buffer);
+                dispatched_on(name, &queue, &state, |encoder| {
+                    encoder.set_buffer(Some(&out), 0, 0)?;
+                    encoder.dispatch_threadgroups([GROUPS, 1, 1], [size, 1, 1])
+                });
                 let want: Vec<u32> = (0..threads)
                     .flat_map(|t| {
                         let i = t % size;
@@ -2893,17 +2813,10 @@ attributes #1 = { convergent nounwind willreturn }
                 let size = 8 * rows;
                 let mut buffers = Buffers::new(&device, 1 << 16);
                 let out = buffers.buffer(u64::from(size) * 4);
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = command_buffer
-                    .compute_command_encoder(DispatchType::Serial)
-                    .expect("an encoder");
-                encoder.set_compute_pipeline_state(&state).expect("a state");
-                encoder.set_buffer(Some(&out), 0, 0).expect("a buffer");
-                encoder
-                    .dispatch_threadgroups([1, 1, 1], [8, rows, 1])
-                    .unwrap_or_else(|error| panic!("{name}: a threadgroup of 8 x {rows}: {error}"));
-                encoder.end_encoding();
-                ran(name, &command_buffer);
+                dispatched_on(name, &queue, &state, |encoder| {
+                    encoder.set_buffer(Some(&out), 0, 0)?;
+                    encoder.dispatch_threadgroups([1, 1, 1], [8, rows, 1])
+                });
                 let trip = |u: u32| ((u / 8) & 3) + 1;
                 let want: Vec<u32> = (0..size)
                     .map(|t| {
@@ -4921,20 +4834,17 @@ attributes #1 = { convergent nounwind willreturn }
             let queue = device.new_command_queue(4).expect("a queue");
             let vec16 = state(name, &device, &aligned);
             let run = |binds: [u64; 2]| {
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = command_buffer
-                    .compute_command_encoder(DispatchType::Serial)
-                    .expect("an encoder");
-                encoder.set_compute_pipeline_state(&vec16).expect("a state");
-                for (index, (buffer, at)) in [&a, &b].into_iter().zip(binds).enumerate() {
-                    encoder
-                        .set_buffer(Some(buffer), at, index as u32)
-                        .expect("a buffer");
-                }
-                (encoder.dispatch_threadgroups([1, 1, 1], [THREADS, 1, 1]))
-                    .unwrap_or_else(|error| panic!("{name}: binds {binds:?}: {error}"));
-                encoder.end_encoding();
-                ran(&format!("{name}: binds {binds:?}"), &command_buffer);
+                dispatched_on(
+                    &format!("{name}: binds {binds:?}"),
+                    &queue,
+                    &vec16,
+                    |encoder| {
+                        for (index, (buffer, at)) in [&a, &b].into_iter().zip(binds).enumerate() {
+                            encoder.set_buffer(Some(buffer), at, index as u32)?;
+                        }
+                        encoder.dispatch_threadgroups([1, 1, 1], [THREADS, 1, 1])
+                    },
+                );
             };
             let start = lowered();
             let encoded = at_encode();
@@ -5107,18 +5017,10 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
             let mut buffers = Buffers::new(&device, 4096);
             let out = buffers.buffer(128 * 4);
             write(&out, 0, &le_bytes(&[u32::MAX; 128]));
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            encoder.set_buffer(Some(&out), 0, 1).expect("a buffer");
-            encoder
-                .dispatch_threadgroups([1, 1, 1], [64, 1, 1])
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                encoder.set_buffer(Some(&out), 0, 1)?;
+                encoder.dispatch_threadgroups([1, 1, 1], [64, 1, 1])
+            });
             assert_eq!(
                 words(&out, 0, 128),
                 [0; 128],
@@ -5154,26 +5056,19 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
             let outs: Vec<Buffer> = (0..2)
                 .map(|_| buffers.buffer(8 * u64::from(THREADS + 1)))
                 .collect();
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            encoder.set_buffer(Some(&outs[0]), 0, 0).expect("a buffer");
-            match encoder.dispatch_threads([THREADS, 1, 1], [4, 1, 1]) {
-                Err(Error::Unsupported(Gap::NoStageInRegion)) => {}
-                other => panic!("{name}: a dispatch before any region: {other:?}"),
-            }
-            for (out, &region) in outs.iter().zip(&regions) {
-                encoder.set_buffer(Some(out), 0, 0).expect("a buffer");
-                encoder.set_stage_in_region(region);
-                encoder
-                    .dispatch_threads([THREADS, 1, 1], [4, 1, 1])
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-            }
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                encoder.set_buffer(Some(&outs[0]), 0, 0)?;
+                match encoder.dispatch_threads([THREADS, 1, 1], [4, 1, 1]) {
+                    Err(Error::Unsupported(Gap::NoStageInRegion)) => {}
+                    other => panic!("{name}: a dispatch before any region: {other:?}"),
+                }
+                for (out, &region) in outs.iter().zip(&regions) {
+                    encoder.set_buffer(Some(out), 0, 0)?;
+                    encoder.set_stage_in_region(region);
+                    encoder.dispatch_threads([THREADS, 1, 1], [4, 1, 1])?;
+                }
+                Ok(())
+            });
             for (out, region) in outs.iter().zip(&regions) {
                 let pair = |a: u32, b: u32| a | b << 16;
                 let element = [
@@ -5285,25 +5180,16 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
                 let state = state(&label, &device, &descriptor);
                 // Three `uint4`s a thread, and a spare thread's past the grid.
                 let out = buffers.buffer(48 * u64::from(THREADS + 1));
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = command_buffer
-                    .compute_command_encoder(DispatchType::Serial)
-                    .expect("an encoder");
-                encoder.set_compute_pipeline_state(&state).expect("a state");
-                encoder.set_buffer(Some(&out), 0, 0).expect("a buffer");
-                encoder
-                    .set_buffer(Some(&source), OFFSET, 1)
-                    .expect("a buffer");
-                encoder.set_buffer(Some(&indices), 0, 2).expect("a buffer");
-                encoder.set_stage_in_region(Region {
-                    origin: [origin, 0, 0],
-                    size: [size, 1, 1],
+                dispatched_on(&label, &queue, &state, |encoder| {
+                    encoder.set_buffer(Some(&out), 0, 0)?;
+                    encoder.set_buffer(Some(&source), OFFSET, 1)?;
+                    encoder.set_buffer(Some(&indices), 0, 2)?;
+                    encoder.set_stage_in_region(Region {
+                        origin: [origin, 0, 0],
+                        size: [size, 1, 1],
+                    });
+                    encoder.dispatch_threads([THREADS, 1, 1], [4, 1, 1])
                 });
-                encoder
-                    .dispatch_threads([THREADS, 1, 1], [4, 1, 1])
-                    .unwrap_or_else(|error| panic!("{label}: {error}"));
-                encoder.end_encoding();
-                ran(&label, &command_buffer);
                 // Per thread: the `float4`'s bits, the `uint4`, then the `int`'s bits, each `half`'s
                 // and the thread's index.
                 let mut expected: Vec<u32> = (0..THREADS)
@@ -5360,23 +5246,15 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
             write(&source, 0, &bytes);
             let state = state(name, &device, &descriptor);
             let out = buffers.buffer(48 * u64::from(CODES));
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            encoder.set_buffer(Some(&out), 0, 0).expect("a buffer");
-            encoder.set_buffer(Some(&source), 0, 1).expect("a buffer");
-            encoder.set_stage_in_region(Region {
-                origin: [0; 3],
-                size: [CODES, 1, 1],
+            dispatched(name, &device, &state, |encoder| {
+                encoder.set_buffer(Some(&out), 0, 0)?;
+                encoder.set_buffer(Some(&source), 0, 1)?;
+                encoder.set_stage_in_region(Region {
+                    origin: [0; 3],
+                    size: [CODES, 1, 1],
+                });
+                encoder.dispatch_threads([CODES, 1, 1], [64, 1, 1])
             });
-            encoder
-                .dispatch_threads([CODES, 1, 1], [64, 1, 1])
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            encoder.end_encoding();
-            ran(name, &command_buffer);
             let got = words(&out, 0, 12 * CODES as usize);
             for (c, got) in (0..CODES).zip(got.chunks(12)) {
                 let [r, g, b, a] = codes(c);
@@ -5498,25 +5376,18 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
             let outs: Vec<Buffer> = (0..rows.len())
                 .map(|_| buffers.buffer(48 * u64::from(THREADS + 1)))
                 .collect();
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            encoder.set_stage_in_region(Region {
-                origin: [0; 3],
-                size: [THREADS, 1, 1],
+            dispatched(name, &device, &state, |encoder| {
+                encoder.set_stage_in_region(Region {
+                    origin: [0; 3],
+                    size: [THREADS, 1, 1],
+                });
+                for ((what, bind, _), out) in rows.iter().zip(&outs) {
+                    encoder.set_buffer(Some(out), 0, 0)?;
+                    bind(encoder).unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
+                    encoder.dispatch_threads([THREADS, 1, 1], [4, 1, 1])?;
+                }
+                Ok(())
             });
-            for ((what, bind, _), out) in rows.iter().zip(&outs) {
-                encoder.set_buffer(Some(out), 0, 0).expect("a buffer");
-                bind(&mut encoder).unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
-                encoder
-                    .dispatch_threads([THREADS, 1, 1], [4, 1, 1])
-                    .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
-            }
-            encoder.end_encoding();
-            ran(name, &command_buffer);
             for ((what, _, element), out) in rows.iter().zip(&outs) {
                 // Per thread: the `float4`'s bits, the `uint4`, then the `int`'s bits, each
                 // `half`'s and the thread's index; zeros for an element past the reach.
@@ -5961,18 +5832,12 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
                         let held = (w - col).min(4) as usize;
                         want[at..at + held].copy_from_slice(&lanes(g)[..held]);
                     }
-                    let command_buffer = queue.command_buffer().expect("a command buffer");
-                    let mut encoder = command_buffer
-                        .compute_command_encoder(DispatchType::Serial)
-                        .expect("an encoder");
-                    encoder.set_compute_pipeline_state(&state).expect("a state");
-                    encoder.set_buffer(Some(&source), 0, 0).expect("a buffer");
-                    encoder.set_buffer(Some(&out), offset, 1).expect("a buffer");
-                    (encoder.set_bytes(&le_bytes(&[w, d]), 2)).expect("the shape");
-                    (encoder.dispatch_threads([threads, 1, 1], [64, 1, 1]))
-                        .unwrap_or_else(|error| panic!("{label}: {error}"));
-                    encoder.end_encoding();
-                    ran(&label, &command_buffer);
+                    dispatched_on(&label, &queue, &state, |encoder| {
+                        encoder.set_buffer(Some(&source), 0, 0)?;
+                        encoder.set_buffer(Some(&out), offset, 1)?;
+                        encoder.set_bytes(&le_bytes(&[w, d]), 2)?;
+                        encoder.dispatch_threads([threads, 1, 1], [64, 1, 1])
+                    });
                     let got = words(&out, 0, count);
                     let wrong: Vec<usize> = (got.iter().zip(&want).enumerate())
                         .filter(|(_, (got, want))| got != want)
@@ -6034,17 +5899,11 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
                 let seen = buffers.buffer(4 * u64::from(count));
                 write(&cells, 0, &le_bytes(&vec![0; count as usize]));
                 write(&seen, 0, &le_bytes(&vec![FILL; count as usize]));
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = command_buffer
-                    .compute_command_encoder(DispatchType::Serial)
-                    .expect("an encoder");
-                encoder.set_compute_pipeline_state(state).expect("a state");
-                encoder.set_buffer(Some(&cells), 0, 0).expect("a buffer");
-                encoder.set_buffer(Some(&seen), 0, 1).expect("a buffer");
-                (encoder.dispatch_threads(grid, size))
-                    .unwrap_or_else(|error| panic!("{name}: {grid:?} in {size:?}: {error}"));
-                encoder.end_encoding();
-                ran(name, &command_buffer);
+                dispatched_on(name, &queue, state, |encoder| {
+                    encoder.set_buffer(Some(&cells), 0, 0)?;
+                    encoder.set_buffer(Some(&seen), 0, 1)?;
+                    encoder.dispatch_threads(grid, size)
+                });
                 let want: Vec<u32> = (0..grid[1])
                     .flat_map(|y| {
                         (0..grid[0]).map(move |x| match y ^ 1 {
@@ -6168,17 +6027,11 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
                 let seen = buffers.buffer(4 * u64::from(count));
                 write(&cells, 0, &le_bytes(&vec![0; count as usize]));
                 write(&seen, 0, &le_bytes(&vec![FILL; count as usize]));
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = command_buffer
-                    .compute_command_encoder(DispatchType::Serial)
-                    .expect("an encoder");
-                encoder.set_compute_pipeline_state(&state).expect("a state");
-                encoder.set_buffer(Some(&cells), 0, 0).expect("a buffer");
-                encoder.set_buffer(Some(&seen), 0, 1).expect("a buffer");
-                (encoder.dispatch_threads(grid, size))
-                    .unwrap_or_else(|error| panic!("{name}: {grid:?} in {size:?}: {error}"));
-                encoder.end_encoding();
-                ran(name, &command_buffer);
+                dispatched_on(name, &queue, &state, |encoder| {
+                    encoder.set_buffer(Some(&cells), 0, 0)?;
+                    encoder.set_buffer(Some(&seen), 0, 1)?;
+                    encoder.dispatch_threads(grid, size)
+                });
                 let want: Vec<u32> = (0..grid[1])
                     .flat_map(|y| {
                         (0..grid[0]).map(move |x| match y ^ 1 {
@@ -6240,16 +6093,10 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
                 let mut buffers = Buffers::new(&device, 4096);
                 let out = buffers.buffer(16);
                 write(&out, 0, &le_bytes(&[0; 4]));
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = command_buffer
-                    .compute_command_encoder(DispatchType::Serial)
-                    .expect("an encoder");
-                encoder.set_compute_pipeline_state(&state).expect("a state");
-                encoder.set_buffer(Some(&out), 0, 0).expect("a buffer");
-                (encoder.dispatch_threads([threads, 1, 1], [64, 1, 1]))
-                    .unwrap_or_else(|error| panic!("{name}: {threads} threads: {error}"));
-                encoder.end_encoding();
-                ran(name, &command_buffer);
+                dispatched_on(name, &queue, &state, |encoder| {
+                    encoder.set_buffer(Some(&out), 0, 0)?;
+                    encoder.dispatch_threads([threads, 1, 1], [64, 1, 1])
+                });
                 assert_eq!(
                     words(&out, 0, 4),
                     [threads, 64, 1, 1],
@@ -6298,18 +6145,10 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
             let mut buffers = Buffers::new(&device, 4096);
             let out = buffers.buffer(32);
             write(&out, 0, &le_bytes(&[u32::MAX; 8]));
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            encoder.set_buffer(Some(&out), 0, 0).expect("a buffer");
-            encoder
-                .dispatch_threadgroups([1, 1, 1], [1, 1, 1])
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                encoder.set_buffer(Some(&out), 0, 0)?;
+                encoder.dispatch_threadgroups([1, 1, 1], [1, 1, 1])
+            });
             let want = [0, 0, 0, 0, 0, u32::MAX, u32::MAX, u32::MAX];
             assert_eq!(
                 words(&out, 0, 8),
@@ -6473,22 +6312,12 @@ define void @nil_read_kernel(ptr addrspace(1) %in, ptr addrspace(1) %out, i32 %t
                     &(0x5000_0000 | t as u32).to_le_bytes(),
                 );
             }
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder
-                .set_compute_pipeline_state(&kernel)
-                .expect("a state");
-            encoder.set_buffer(Some(&idx), 0, 0).expect("a buffer");
-            encoder.set_buffer(Some(&big), 0, 1).expect("a buffer");
-            encoder.set_buffer(Some(&big), 0, 2).expect("a buffer");
-            encoder
-                .dispatch_threadgroups([1, 1, 1], [8, 1, 1])
-                .expect("a dispatch");
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &kernel, |encoder| {
+                encoder.set_buffer(Some(&idx), 0, 0)?;
+                encoder.set_buffer(Some(&big), 0, 1)?;
+                encoder.set_buffer(Some(&big), 0, 2)?;
+                encoder.dispatch_threadgroups([1, 1, 1], [8, 1, 1])
+            });
             let loaded: Vec<u32> = (0..8).map(|t| 0x5000_0000 | t).collect();
             assert_eq!(words(&big, 0, 8), loaded, "{name}: the loads at {loads:x?}");
             for (t, &word) in stores.iter().enumerate() {
@@ -6629,24 +6458,12 @@ declare void @air.wg.barrier(i32, i32)
             let state = state(name, &device, &descriptor);
             let mut buffers = Buffers::new(&device, 1 << 20);
             let out = buffers.buffer(5 * u64::from(limit) / 4);
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            encoder
-                .set_threadgroup_memory_length(limit, 0)
-                .expect("a length");
-            encoder.set_buffer(Some(&out), 0, 0).expect("a buffer");
-            encoder
-                .set_bytes(&le_bytes(&[n]), 1)
-                .expect("the parameters");
-            encoder
-                .dispatch_threadgroups([1, 1, 1], [256, 1, 1])
-                .unwrap_or_else(|error| panic!("{name}: a region of {limit} bytes: {error}"));
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                encoder.set_threadgroup_memory_length(limit, 0)?;
+                encoder.set_buffer(Some(&out), 0, 0)?;
+                encoder.set_bytes(&le_bytes(&[n]), 1)?;
+                encoder.dispatch_threadgroups([1, 1, 1], [256, 1, 1])
+            });
             let want: Vec<u32> = (0..n)
                 .map(|k| n - 1 - k)
                 .chain((0..n / 4).map(|j| 16 * j + 6))
@@ -6707,24 +6524,12 @@ declare void @air.wg.barrier(i32, i32)
             let state = state(name, &device, &descriptor);
             let mut buffers = Buffers::new(&device, 1 << 20);
             let out = buffers.buffer(5 * u64::from(limit) / 4);
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            encoder
-                .set_threadgroup_memory_length(limit, 0)
-                .expect("a length");
-            encoder.set_buffer(Some(&out), 0, 0).expect("a buffer");
-            encoder
-                .set_bytes(&le_bytes(&[n]), 1)
-                .expect("the parameters");
-            encoder
-                .dispatch_threadgroups([1, 1, 1], [256, 1, 1])
-                .unwrap_or_else(|error| panic!("{name}: a region of {limit} bytes: {error}"));
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched(name, &device, &state, |encoder| {
+                encoder.set_threadgroup_memory_length(limit, 0)?;
+                encoder.set_buffer(Some(&out), 0, 0)?;
+                encoder.set_bytes(&le_bytes(&[n]), 1)?;
+                encoder.dispatch_threadgroups([1, 1, 1], [256, 1, 1])
+            });
             let want: Vec<u32> = (0..n)
                 .map(|k| n - 1 - k)
                 .chain((0..n / 4).map(|j| 4 * n - 16 * j - 10))
@@ -6862,18 +6667,11 @@ declare void @air.wg.barrier(i32, i32)
                 let mut buffers = Buffers::new(&device, 1 << 20);
                 let dev = buffers.buffer(4 * u64::from(threads));
                 let out = buffers.buffer(8 * u64::from(threads));
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = command_buffer
-                    .compute_command_encoder(DispatchType::Serial)
-                    .expect("an encoder");
-                encoder.set_compute_pipeline_state(&state).expect("a state");
-                encoder.set_buffer(Some(&dev), 0, 0).expect("a buffer");
-                encoder.set_buffer(Some(&out), 0, 1).expect("a buffer");
-                encoder
-                    .dispatch_threadgroups([groups, 1, 1], [size, 1, 1])
-                    .unwrap_or_else(|error| panic!("{name}: {groups} of {size}: {error}"));
-                encoder.end_encoding();
-                ran(name, &command_buffer);
+                dispatched_on(name, &queue, &state, |encoder| {
+                    encoder.set_buffer(Some(&dev), 0, 0)?;
+                    encoder.set_buffer(Some(&out), 0, 1)?;
+                    encoder.dispatch_threadgroups([groups, 1, 1], [size, 1, 1])
+                });
                 let want = both_flags_answers(groups, size);
                 let got = words(&out, 0, want.len());
                 let first = got.iter().zip(&want).position(|(got, want)| got != want);
@@ -7012,19 +6810,12 @@ declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i32, i
                 let out = buffers.buffer(4 * u64::from(threads));
                 write(&count, 0, &le_bytes(&[0; GROUPS as usize]));
                 write(&out, 0, &le_bytes(&vec![FILL; threads as usize]));
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = command_buffer
-                    .compute_command_encoder(DispatchType::Serial)
-                    .expect("an encoder");
-                encoder.set_compute_pipeline_state(&state).expect("a state");
-                encoder.set_buffer(Some(&data), 0, 0).expect("a buffer");
-                encoder.set_buffer(Some(&count), 0, 1).expect("a buffer");
-                encoder.set_buffer(Some(&out), 0, 2).expect("a buffer");
-                encoder
-                    .dispatch_threadgroups([GROUPS, 1, 1], [SIZE, 1, 1])
-                    .unwrap_or_else(|error| panic!("{name}: {entry}: {error}"));
-                encoder.end_encoding();
-                ran(&format!("{name}: {entry}"), &command_buffer);
+                dispatched_on(&format!("{name}: {entry}"), &queue, &state, |encoder| {
+                    encoder.set_buffer(Some(&data), 0, 0)?;
+                    encoder.set_buffer(Some(&count), 0, 1)?;
+                    encoder.set_buffer(Some(&out), 0, 2)?;
+                    encoder.dispatch_threadgroups([GROUPS, 1, 1], [SIZE, 1, 1])
+                });
                 assert_eq!(
                     words(&count, 0, GROUPS as usize),
                     [SIZE; GROUPS as usize],
@@ -7176,20 +6967,11 @@ declare i32 @air.atomic.global.add.u.i32(ptr addrspace(1), i32, i32, i32, i1)
             let mut fill = vec![FILL; count];
             fill[0] = 0;
             write(&words_buffer, 0, &le_bytes(&fill));
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = command_buffer
-                .compute_command_encoder(DispatchType::Serial)
-                .expect("an encoder");
-            encoder.set_compute_pipeline_state(&state).expect("a state");
-            encoder.set_buffer(Some(&wide), 0, 0).expect("a buffer");
-            encoder
-                .set_buffer(Some(&words_buffer), 0, 1)
-                .expect("a buffer");
-            encoder
-                .dispatch_threadgroups([1, 1, 1], [SIZE, 1, 1])
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            encoder.end_encoding();
-            ran(name, &command_buffer);
+            dispatched_on(name, &queue, &state, |encoder| {
+                encoder.set_buffer(Some(&wide), 0, 0)?;
+                encoder.set_buffer(Some(&words_buffer), 0, 1)?;
+                encoder.dispatch_threadgroups([1, 1, 1], [SIZE, 1, 1])
+            });
             let w = words(&wide, 0, 2);
             assert_eq!(
                 u64::from(w[0]) | (u64::from(w[1]) << 32),
@@ -7787,18 +7569,16 @@ declare void @air.wg.barrier(i32, i32)
                 let want: Vec<u32> = (0..grid).map(|t| (t + 1) % grid + 1).collect();
                 let out = buffers.buffer(4 * 1024);
                 write(&out, 0, &le_bytes(&[0xEEEE_EEEE; 1024]));
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = command_buffer
-                    .compute_command_encoder(DispatchType::Serial)
-                    .expect("an encoder");
-                encoder.set_compute_pipeline_state(&state).expect("a state");
-                (encoder.set_threadgroup_memory_length(length, 0)).expect("a length");
-                encoder.set_buffer(Some(&out), 0, 0).expect("a buffer");
-                (encoder.dispatch_threads([grid, 1, 1], [1024, 1, 1])).unwrap_or_else(|error| {
-                    panic!("{name}: a length of {length} past the answer {answer}: {error}")
+                dispatched_on(name, &queue, &state, |encoder| {
+                    encoder.set_threadgroup_memory_length(length, 0)?;
+                    encoder.set_buffer(Some(&out), 0, 0)?;
+                    (encoder.dispatch_threads([grid, 1, 1], [1024, 1, 1])).unwrap_or_else(
+                        |error| {
+                            panic!("{name}: a length of {length} past the answer {answer}: {error}")
+                        },
+                    );
+                    Ok(())
                 });
-                encoder.end_encoding();
-                ran(name, &command_buffer);
                 let got = words(&out, 0, grid as usize);
                 let first = got.iter().zip(&want).position(|(got, want)| got != want);
                 assert_eq!(
@@ -7908,21 +7688,12 @@ declare i32 @air.get_height_texture_2d(ptr addrspace(1), i32)
                     &(u64::from(index) | u64::from(id.word) << 32).to_le_bytes(),
                 );
                 let out = buffers.buffer(16);
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = command_buffer
-                    .compute_command_encoder(DispatchType::Serial)
-                    .expect("an encoder");
-                encoder.set_compute_pipeline_state(&state).expect("a state");
-                encoder.set_buffer(Some(&argument), 0, 0).expect("a buffer");
-                encoder.set_buffer(Some(&out), 0, 1).expect("a buffer");
-                encoder
-                    .use_resource(Resource::Texture(&texture), ResourceUsage::READ)
-                    .expect("a resident texture");
-                encoder
-                    .dispatch_threadgroups([1, 1, 1], [1, 1, 1])
-                    .expect("a dispatch");
-                encoder.end_encoding();
-                ran(name, &command_buffer);
+                dispatched_on(name, &queue, &state, |encoder| {
+                    encoder.set_buffer(Some(&argument), 0, 0)?;
+                    encoder.set_buffer(Some(&out), 0, 1)?;
+                    encoder.use_resource(Resource::Texture(&texture), ResourceUsage::READ)?;
+                    encoder.dispatch_threadgroups([1, 1, 1], [1, 1, 1])
+                });
                 assert_eq!(
                     words(&out, 0, 3),
                     [width, height, 0.75f32.to_bits()],
@@ -7957,22 +7728,14 @@ declare i32 @air.get_height_texture_2d(ptr addrspace(1), i32)
             for size in SIZES {
                 let mut buffers = Buffers::new(&device, 1 << 12);
                 let outs: Vec<Buffer> = (0..DISPATCHES).map(|_| buffers.buffer(16)).collect();
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = command_buffer
-                    .compute_command_encoder(DispatchType::Serial)
-                    .expect("an encoder");
-                encoder.set_compute_pipeline_state(&state).expect("a state");
-                encoder
-                    .set_threadgroup_memory_length(REGION_BYTES, 0)
-                    .expect("a length");
-                for out in &outs {
-                    encoder.set_buffer(Some(out), 0, 0).expect("a buffer");
-                    encoder
-                        .dispatch_threadgroups([GROUPS, 1, 1], [size, 1, 1])
-                        .unwrap_or_else(|error| panic!("{name}: threadgroups of {size}: {error}"));
-                }
-                encoder.end_encoding();
-                ran(name, &command_buffer);
+                dispatched_on(name, &queue, &state, |encoder| {
+                    encoder.set_threadgroup_memory_length(REGION_BYTES, 0)?;
+                    for out in &outs {
+                        encoder.set_buffer(Some(out), 0, 0)?;
+                        encoder.dispatch_threadgroups([GROUPS, 1, 1], [size, 1, 1])?;
+                    }
+                    Ok(())
+                });
                 let want = answer(GROUPS, size);
                 for (dispatch, out) in outs.iter().enumerate() {
                     assert_eq!(

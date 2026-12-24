@@ -141,7 +141,7 @@ pub(crate) mod on_device {
     use crate::command::LoopEvent;
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{
-        each_device, each_device_and_without, each_device_with, ran, within, Without,
+        each_device, each_device_and_without, each_device_with, private_heap, ran, within, Without,
     };
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
@@ -5240,7 +5240,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     #[test]
     fn every_device_reads_a_heap_pyramid_across_passes_and_after_an_alias_write() {
         use crate::texture::TextureObject;
-        use crate::{HeapRange, MemoryClass, Resource, ResourceUsage};
+        use crate::{MemoryClass, Resource, ResourceUsage};
 
         let library = examples();
         const LEVELS: u32 = 8;
@@ -5254,14 +5254,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
             let state = device
                 .new_render_pipeline_state(&d, |_| Ok(vec![CONSTEXPR]))
                 .expect("a pipeline");
-            let len = MemoryClass::Private.block_len();
-            let block = (device.take_block(MemoryClass::Private, len))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let heap = HeapRange {
-                block: block.id,
-                offset: 0,
-                len,
-            };
+            let (block, heap) = private_heap(name, &device);
             let mut td = TextureDescriptor::new(TextureType::Type2D, format, WIDTH, WIDTH);
             td.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
             td.mipmap_level_count = LEVELS;

@@ -76,8 +76,8 @@
 mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{
-        each_device, each_device_under_the_view, finished, on_each_device, ran, shared_event,
-        within, PATIENCE,
+        dispatched_on, each_device, each_device_under_the_view, finished, on_each_device, ran,
+        shared_event, within, PATIENCE,
     };
     use crate::tests::copy_over::on_device::FILL;
     use crate::tests::draw::on_device as draw;
@@ -686,17 +686,12 @@ mod on_device {
     ) -> [u64; 9] {
         let counters = Seen { name, device };
         let before = counters.metrics();
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder =
-            (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-        encoder.set_compute_pipeline_state(state).expect("a state");
-        encoder.set_buffer(Some(held), 0, 0).expect("held");
-        encoder.set_buffer(Some(out), 0, 1).expect("out");
-        declare(&mut encoder);
-        (encoder.dispatch_threadgroups([2, 1, 1], [THREADS / 2, 1, 1]))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        encoder.end_encoding();
-        ran(name, &command_buffer);
+        dispatched_on(name, queue, state, |encoder| {
+            encoder.set_buffer(Some(held), 0, 0)?;
+            encoder.set_buffer(Some(out), 0, 1)?;
+            declare(encoder);
+            encoder.dispatch_threadgroups([2, 1, 1], [THREADS / 2, 1, 1])
+        });
         calls(&before, &counters.metrics())
     }
 
@@ -911,16 +906,11 @@ mod on_device {
             let dispatch = |entries: &[Option<FunctionHandle>]| {
                 (table.set_functions(entries, 0)).unwrap_or_else(|error| panic!("{name}: {error}"));
                 let before = counters.metrics();
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = (command_buffer.compute_command_encoder(DispatchType::Serial))
-                    .expect("an encoder");
-                encoder.set_compute_pipeline_state(&state).expect("a state");
-                encoder.set_buffer(Some(&out), 0, 0).expect("out");
-                (encoder.set_visible_function_table(Some(&table), 1)).expect("the table");
-                (encoder.dispatch_threads([CALLS, 1, 1], [CALLS, 1, 1]))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-                encoder.end_encoding();
-                ran(name, &command_buffer);
+                dispatched_on(name, &queue, &state, |encoder| {
+                    encoder.set_buffer(Some(&out), 0, 0)?;
+                    encoder.set_visible_function_table(Some(&table), 1)?;
+                    encoder.dispatch_threads([CALLS, 1, 1], [CALLS, 1, 1])
+                });
                 calls(&before, &counters.metrics())
             };
             // The first dispatch takes the first uses; the second, its entries swapped by the
@@ -1370,16 +1360,10 @@ mod on_device {
                 let dispatch = |host: &[u8]| {
                     write(&buffer, host);
                     let before = counters.metrics();
-                    let command_buffer = queue.command_buffer().expect("a command buffer");
-                    let mut encoder = (command_buffer
-                        .compute_command_encoder(DispatchType::Serial))
-                    .expect("an encoder");
-                    encoder.set_compute_pipeline_state(&fill).expect("a state");
-                    encoder.set_texture(Some(&texture), 0).expect("a texture");
-                    (encoder.dispatch_threads([width, HEIGHT, 1], [16, 1, 1]))
-                        .unwrap_or_else(|error| panic!("{name}: {form}: {error}"));
-                    encoder.end_encoding();
-                    ran(name, &command_buffer);
+                    dispatched_on(name, &queue, &fill, |encoder| {
+                        encoder.set_texture(Some(&texture), 0)?;
+                        encoder.dispatch_threads([width, HEIGHT, 1], [16, 1, 1])
+                    });
                     calls(&before, &counters.metrics())
                 };
                 // The first dispatch takes the texture's first use; the second is counted.
