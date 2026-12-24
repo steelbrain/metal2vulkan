@@ -1,0 +1,275 @@
+{
+  "format": 1,
+  "case": "mesh-narrower-inputs",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "mesh_narrower_inputs.ll",
+      "entry": "mesh_narrower_inputs",
+      "source_sha256": "86a34b3dc0bedafa6fb1c47c73e6c1c2e88a22576556d5d55929313295fca716"
+    },
+    {
+      "fixture": "mesh_narrower_inputs.air.ll",
+      "entry": "mesh_narrower_inputs",
+      "source_sha256": "34e3904cd74fcabee09fde5098d74a1476e62c951fc37056ea60d1ba10c4e815"
+    },
+    {
+      "fixture": "mesh_narrower_inputs.ll",
+      "entry": "mesh_narrower_inputs_fragment",
+      "source_sha256": "86a34b3dc0bedafa6fb1c47c73e6c1c2e88a22576556d5d55929313295fca716"
+    },
+    {
+      "fixture": "mesh_narrower_inputs.air.ll",
+      "entry": "mesh_narrower_inputs_fragment",
+      "source_sha256": "34e3904cd74fcabee09fde5098d74a1476e62c951fc37056ea60d1ba10c4e815"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "mesh:air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "86a34b3dc0bedafa6fb1c47c73e6c1c2e88a22576556d5d55929313295fca716"
+                        }
+                      }
+                    },
+                    {
+                      "name": "mesh:air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "34e3904cd74fcabee09fde5098d74a1476e62c951fc37056ea60d1ba10c4e815"
+                        }
+                      }
+                    },
+                    {
+                      "name": "render-target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8a39e601f1b6f80b1dbee8a8af536a0c0fdd6ff4eda8f0f845f2d08405fc0a8a"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer/read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pass",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "program",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "0-setRenderPipelineState",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "1-drawMeshThreadgroups",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Ok",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "copy",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "read-back",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "flat-x-and-y",
+                  "observed": {
+                    "value": {
+                      "set": [
+                        "33"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "flat-z",
+                  "observed": {
+                    "value": {
+                      "set": [
+                        "3"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "interpolated",
+                  "observed": {
+                    "value": {
+                      "set": [
+                        "5"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "primitive",
+                  "observed": {
+                    "value": {
+                      "set": [
+                        "7"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

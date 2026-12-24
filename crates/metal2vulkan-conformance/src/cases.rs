@@ -150,10 +150,13 @@ pub mod mesh_clip_distances;
 pub mod mesh_commands;
 pub mod mesh_depth_bias;
 pub mod mesh_draws;
+pub mod mesh_ids_and_indices;
 pub mod mesh_lines;
+pub mod mesh_narrower_inputs;
 pub mod mesh_partial_barriers;
 pub mod mesh_pipeline_descriptors;
 pub mod mesh_pipeline_reflection;
+pub mod mesh_point_sizes;
 pub mod mesh_resources;
 pub mod nan_integer_conversions;
 pub mod nearest_positions;
@@ -566,8 +569,11 @@ pub fn all() -> Vec<Box<dyn Case>> {
     }
     cases.push(Box::new(mesh_lines::MeshLines));
     cases.push(Box::new(mesh_depth_bias::MeshDepthBias));
+    cases.push(Box::new(mesh_point_sizes::MeshPointSizes));
     cases.push(Box::new(mesh_resources::MeshResources));
     cases.push(Box::new(mesh_clip_distances::MeshClipDistances));
+    cases.push(Box::new(mesh_ids_and_indices::MeshIdsAndIndices));
+    cases.push(Box::new(mesh_narrower_inputs::MeshNarrowerInputs));
     for case in mesh_barriers::all() {
         cases.push(Box::new(case));
     }
