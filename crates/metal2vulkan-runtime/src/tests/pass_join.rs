@@ -11,13 +11,16 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::command::LoopEvent;
+    use crate::device::lock;
+    use crate::readback::timestamps;
     use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, each_device_with, finished, ran,
+        each_device, each_device_in_both_forms, each_device_with, finished, ran, PATIENCE,
     };
     use crate::tests::draw::on_device::{
         bytes_of, fixture, floats, library, loop_events, stage, state, texels_of, write,
     };
     use crate::tests::managed::on_device::new_managed;
+    use crate::times::Stamped;
     use crate::{
         Buffer, ClearColor, ColorAttachmentDescriptor, CommandBuffer, CommandBufferError,
         CommandQueue, CompareFunction, DepthStencilDescriptor, Device, DeviceOptions, Error,
@@ -34,6 +37,8 @@ mod on_device {
     };
     use metal2vulkan_devtools::fixtures_dir;
     use std::sync::atomic::Ordering::Relaxed;
+    use std::sync::mpsc::channel;
+    use std::sync::Arc;
     use std::time::Instant;
 
     /// The side of the cases' target, a cell a texel.
@@ -1051,51 +1056,70 @@ mod on_device {
         }
     }
 
-    /// A command buffer's GPU times span the copies that go ahead of its first segment as they span
-    /// a copy that is its first command: at least half that time.
+    /// A command buffer's GPU times span the copies that go ahead of its first segment: its start is
+    /// the timestamp at the head of those copies, which is no later than the segment's own, nor that
+    /// than its end; with the copy its first command, no copy goes ahead and its start is the
+    /// segment's. The timestamps are compared by their order alone, which holds on a loaded machine
+    /// too, so a stamp recorded behind the copies in their own command buffer is not seen here.
     #[test]
     fn every_device_times_a_copy_ahead_with_its_command_buffer() {
         each_device(|name, _, device| {
             const BYTES: u64 = 32 << 20;
+            let core = Arc::clone(device.core());
             let scene = Scene::new(name, &device);
             let (from, to) = (private(&device, BYTES), private(&device, BYTES));
-            let copied = |cb: &CommandBuffer| copy(cb, &from, 0, &to, 0, BYTES);
-            let drawn = |cb: &CommandBuffer, first| {
-                scene.draw(cb, first, &scene.staging, if first { 0 } else { APART });
-            };
-            let least = |encode: &dyn Fn(&CommandBuffer)| {
-                (0..5)
-                    .map(|_| {
-                        let cb = scene.command_buffer();
-                        encode(&cb);
-                        ran(name, &cb);
-                        cb.gpu_end_time() - cb.gpu_start_time()
-                    })
-                    .min()
-                    .expect("a run")
-            };
-            let ahead = || device.counters().metrics().copies_ahead;
-            let before = ahead();
-            let first = least(&|cb| {
-                copied(cb);
-                drawn(cb, true);
-                drawn(cb, false);
-            });
-            let between = ahead();
-            let went = least(&|cb| {
-                drawn(cb, true);
-                copied(cb);
-                drawn(cb, false);
-            });
-            assert_eq!((between - before, ahead() - between), (0, 5), "{name}");
-            let none = least(&|cb| [true, false].into_iter().for_each(|first| drawn(cb, first)));
-            println!(
-                "{name}: {went} ns with the copy ahead, {first} with it first, {none} without"
-            );
-            assert!(
-                2 * went > first,
-                "{name}: {went} ns, {first} with the copy the first command"
-            );
+            for copy_first in [false, true] {
+                let before = device.counters().metrics().copies_ahead;
+                let cb = scene.command_buffer();
+                if copy_first {
+                    copy(&cb, &from, 0, &to, 0, BYTES);
+                }
+                scene.draw(&cb, true, &scene.staging, 0);
+                if !copy_first {
+                    copy(&cb, &from, 0, &to, 0, BYTES);
+                }
+                scene.draw(&cb, false, &scene.staging, APART);
+                let pair = cb.stamps_for_test().expect("a pair of timestamps");
+                assert_eq!(pair.ahead, !copy_first, "{name}: copy first {copy_first}");
+                // Read before its retirement resets the queries, which its handlers come before.
+                let (send, receive) = channel();
+                let reader = Arc::clone(&core);
+                (cb.add_completed_handler(move |_| {
+                    let read = |ahead| {
+                        // SAFETY: the pair is the device's, and its retirement, which this handler
+                        // is a step of, resets its queries after it.
+                        unsafe { timestamps(&reader.device, pair.pool, pair.first, ahead) }
+                    };
+                    let copies = pair.ahead.then(|| pair.ahead_query());
+                    send.send((read(None), read(copies)))
+                        .expect("the test waits");
+                }))
+                .expect("a handler");
+                lock(&core.stands.stamped).clear();
+                ran(name, &cb);
+                let (segment, whole) = receive.recv_timeout(PATIENCE).expect("the handler ran");
+                let (begun, _) = segment.expect("the segment's timestamps");
+                let (start, end) = whole.expect("the command buffer's timestamps");
+                let taken = lock(&core.stands.stamped).clone();
+                assert_eq!(
+                    taken,
+                    [Stamped { start, end }],
+                    "{name}: the times it reports"
+                );
+                let ordered = |from, to| core.ticks.nanos(from, to) >= 0.0;
+                assert!(
+                    ordered(start, begun) && ordered(begun, end),
+                    "{name}: copy first {copy_first}: {start}, its segment {begun}, end {end}"
+                );
+                let ahead = device.counters().metrics().copies_ahead - before;
+                assert_eq!(ahead, u64::from(!copy_first), "{name}: the copies ahead");
+                println!(
+                    "{name}: copy first {copy_first}: {} ns before the segment's first command, {} \
+                     ns in all",
+                    core.ticks.span(start, begun),
+                    core.ticks.span(start, end)
+                );
+            }
         });
     }
 

@@ -1842,6 +1842,13 @@ impl CommandBuffer {
         self.state().queries_reset
     }
 
+    /// For the device tests: the timestamp queries of a command buffer still recorded into; `None`
+    /// before its first command, or where the device has none free.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) fn stamps_for_test(&self) -> Option<Pair> {
+        self.state().open().expect("an open command buffer").stamps
+    }
+
     /// For the device tests: the address of each buffer a commit now would look up among the
     /// Managed ranges named (`crate::capture::Names::addresses`), in the order it looks them up.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
