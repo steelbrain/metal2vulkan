@@ -1258,36 +1258,25 @@ fn a_render_encoder_s_residency_declarations_play_through_the_runtime() {
     none_skipped(&report);
 }
 
-/// `setLineWidth:` plays: at width 1 the triangle and the line after it play, nothing skipped; at
-/// width 2 the triangle draws and the line is the runtime's gap, skipped and counted, and the
-/// report says the play is no verdict past it.
+/// `setLineWidth:` plays: at width 1 and at width 2 the triangle and the line after it play, and
+/// nothing is skipped, on a device with `wideLines` or without.
 #[test]
-fn a_line_width_plays_and_a_line_drawn_at_another_width_is_skipped() {
-    // The triangle (call 18), the width (19), the triangle again (20) and the line (21).
-    let drawn = |dir: &ScratchDir, width: f32| {
-        green_draw(dir, nothing, |w| {
+fn a_line_plays_at_the_width_the_encoder_sets() {
+    for (name, width) in [("line-width-1", 1.0), ("line-width-2", 2.0)] {
+        let dir = ScratchDir::new(&format!("rt-replay-{name}")).unwrap();
+        // The triangle (call 18), the width (19), the triangle again (20) and the line (21).
+        let path = green_draw(&dir, nothing, |w| {
             triangle(w)?;
             w.call("setLineWidth:", 13, 0, &[Value::F32(width)], &[])?;
             w.call(DRAW, 13, 0, &TRIANGLE, &[])?;
             // MTLPrimitiveTypeLine, vertices 0 and 1, along the target's bottom edge.
             let line = [Value::Uint(1), Value::Uint(0), Value::Uint(2)];
             w.call(DRAW, 13, 0, &line, &[])
-        })
-    };
-    let dir = ScratchDir::new("rt-replay-line-width-1").unwrap();
-    let (report, _) = play("line-width-1", &drawn(&dir, 1.0));
-    matched(&report);
-    none_skipped(&report);
-    let dir = ScratchDir::new("rt-replay-line-width-2").unwrap();
-    let (report, lines) = play("line-width-2", &drawn(&dir, 2.0));
-    matched(&report);
-    let executed = &report.total.executed;
-    assert_eq!(executed["skipped_render_commands"], 1, "{executed:?}");
-    assert_eq!(report.first_skip, Some((0, 21)));
-    let note = report.verdict_note();
-    assert_eq!(note.as_deref(), Some("not a verdict past frame 0, call 21"));
-    let line = "skipped render commands Draw { kind: LineWidth } 1, the first at frame 0, call 21";
-    assert!(lines.iter().any(|l| l == line), "{lines:?}");
+        });
+        let (report, _) = play(name, &path);
+        matched(&report);
+        none_skipped(&report);
+    }
 }
 
 /// `setSamplePositions:count:` plays through the runtime's descriptor: on a device that answers

@@ -1148,8 +1148,8 @@ impl NewRuntime {
                 let mode = metal(call, uint(call, 0)?)?;
                 self.render(id).encoder.set_depth_clip_mode(mode)
             }
-            // Apple's private line width: kept by the encoder, whose draw of lines at another
-            // width than 1 is the runtime's gap, skipped and counted.
+            // Apple's private line width: kept by the encoder, whose lines draw at it, or 1 pixel
+            // wide on a device without `wideLines`.
             "setLineWidth:" => {
                 let width = match arg(call, 0)?.as_f64() {
                     Some(value) => value as f32,
