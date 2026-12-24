@@ -1511,6 +1511,61 @@ entry:
         });
     }
 
+    /// What the encoders of a command buffer count reaches the device's counters once, as the
+    /// command buffer commits, or as it drops uncommitted: none of it while the command buffer
+    /// takes encoders.
+    #[test]
+    fn every_device_adds_what_a_command_buffer_counts_as_it_commits_or_drops() {
+        use crate::{ComputePipelineDescriptor, FunctionDescriptor, Library, StageSource};
+        use metal2vulkan_devtools::llvm_assemble_text;
+        let library =
+            Library::from_air(&llvm_assemble_text(&slots_kernel(0, 1))).expect("the library");
+        crate::tests::command::on_device::each_device(|name, _, device| {
+            let mut arena = Arena::new(&device);
+            let buffer = arena.buffer();
+            let function = library.function("slots").expect("the kernel");
+            let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                FunctionDescriptor::new(function),
+            ));
+            let state = device
+                .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let counted = || {
+                let metrics = device.counters().metrics();
+                [
+                    metrics.passes,
+                    metrics.address_dispatches + metrics.bound_dispatches,
+                ]
+            };
+            for commits in [true, false] {
+                let before = counted();
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                for _ in 0..3 {
+                    let mut encoder = (command_buffer
+                        .compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                    encoder.set_compute_pipeline_state(&state).expect("a state");
+                    (encoder.set_buffer(Some(&buffer), 0, 0)).expect("a buffer");
+                    (encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1]))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    encoder.end_encoding();
+                    assert_eq!(counted(), before, "{name}: counted before the commit");
+                }
+                match commits {
+                    true => run(name, &command_buffer),
+                    false => drop(command_buffer),
+                }
+                assert_eq!(
+                    counted(),
+                    before.map(|count| count + 3),
+                    "{name}: counted once it {}",
+                    if commits { "commits" } else { "drops" }
+                );
+            }
+        });
+    }
+
     /// The most user-space instructions a compute encoder of one dispatch may retire on the
     /// encoding thread, open to end, on a device that reaches a kernel's buffers at their
     /// addresses, opened without the validation layer, its count the runtime's and the driver's, in
