@@ -121,7 +121,7 @@ impl ObjectLayouts {
                 .count();
         }
         let mut edges: Vec<(u32, u32, bool)> = Vec::new();
-        m.reserve(&mut edges, count)?;
+        m.reserve_exact(&mut edges, count)?;
         for (s, info) in (0u32..).zip(structs) {
             edges.extend(
                 info.members
@@ -139,14 +139,14 @@ impl ObjectLayouts {
         };
 
         let mut holds: Vec<bool> = Vec::new();
-        m.reserve(&mut holds, n)?;
+        m.reserve_exact(&mut holds, n)?;
         holds.extend(structs.iter().map(|info| {
             info.members
                 .iter()
                 .any(|mem| mem.handle().is_some_and(opaque))
         }));
         let mut queue: Vec<u32> = Vec::new();
-        m.reserve(&mut queue, n)?;
+        m.reserve_exact(&mut queue, n)?;
         queue.extend((0u32..).zip(&holds).filter(|(_, h)| **h).map(|(s, _)| s));
         while let Some(t) = queue.pop() {
             let up = parents(t);
@@ -160,7 +160,7 @@ impl ObjectLayouts {
         }
 
         let mut behind: Vec<bool> = Vec::new();
-        m.reserve(&mut behind, n)?;
+        m.reserve_exact(&mut behind, n)?;
         behind.resize(n, false);
         for t in (0u32..).zip(&holds).filter(|(_, h)| **h).map(|(t, _)| t) {
             let up = parents(t);

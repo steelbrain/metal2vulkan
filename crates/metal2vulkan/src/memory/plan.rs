@@ -633,7 +633,7 @@ fn too_large() -> Error {
 /// the first slot is kept, which a scan of the slots would find. One work unit per slot.
 fn slot_roots(slots: &[SlotPlan], m: &mut Meter) -> Result<Vec<(Root, u32)>, Error> {
     let mut out = Vec::new();
-    m.reserve(&mut out, slots.len())?;
+    m.reserve_exact(&mut out, slots.len())?;
     for (i, s) in slots.iter().enumerate() {
         m.tick(1)?;
         let root = match s.element {
@@ -658,7 +658,7 @@ fn const_index(
     m: &mut Meter,
 ) -> Result<Vec<(GlobalId, u32)>, Error> {
     let mut out = Vec::new();
-    m.reserve(&mut out, const_globals.len())?;
+    m.reserve_exact(&mut out, const_globals.len())?;
     for (i, c) in const_globals.iter().enumerate() {
         m.tick(1)?;
         let i = u32::try_from(i).map_err(|_| invariant("more constants than u32"))?;
@@ -2278,7 +2278,7 @@ impl Planner<'_> {
     ) -> Result<Reprs, Error> {
         let values = self.prov.values;
         let mut repr: Vec<Option<Repr>> = Vec::new();
-        m.reserve(&mut repr, values.len())?;
+        m.reserve_exact(&mut repr, values.len())?;
         repr.resize(values.len(), None);
         let mut offsets = Vec::new();
         m.reserve(

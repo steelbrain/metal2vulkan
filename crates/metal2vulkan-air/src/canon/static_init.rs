@@ -1347,7 +1347,7 @@ impl<'a> Eval<'a> {
             _ => None,
         };
         let mut elems = Vec::new();
-        m.reserve(&mut elems, lanes)?;
+        m.reserve_exact(&mut elems, lanes)?;
         for lane in bytes.chunks_exact(size) {
             let mut word = [0u8; 8];
             if let Some(dst) = word.get_mut(..size) {

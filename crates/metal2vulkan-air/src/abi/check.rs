@@ -682,7 +682,7 @@ pub(super) fn container(
     // The declarations sorted by index (decode refused duplicate indices), so each `CNST`
     // entry is one binary search: (index, position, value type, `MTLDataType` so far).
     let mut by_index: Vec<(u32, usize, TypeId, Option<DataType>)> = Vec::new();
-    meter.reserve(&mut by_index, abi.function_constants.len())?;
+    meter.reserve_exact(&mut by_index, abi.function_constants.len())?;
     for (i, d) in abi.function_constants.iter().enumerate() {
         meter.tick(1)?;
         by_index.push((d.index, i, d.ty, d.data_type));

@@ -442,7 +442,7 @@ pub(super) fn plan(cx: &Cx<'_>, m: &mut Meter, held: &mut usize) -> Result<Optio
     *held = held.saturating_add(g.flow.capacity() * std::mem::size_of::<(u32, u32)>());
     g.flow.sort_unstable();
     let mut stack: Vec<u32> = Vec::new();
-    m.reserve(&mut stack, nodes)?;
+    m.reserve_exact(&mut stack, nodes)?;
     *held = held.saturating_add(nodes * std::mem::size_of::<u32>());
     for (k, &z) in g.null.iter().enumerate() {
         if z {

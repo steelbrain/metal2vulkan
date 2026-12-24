@@ -557,7 +557,7 @@ impl FnDecoder {
             return Ok(None);
         }
         let mut ranges = Vec::new();
-        m.reserve(&mut ranges, ops.len() / 2)?;
+        m.reserve_exact(&mut ranges, ops.len() / 2)?;
         let int = |op: &Option<MdId>| -> Option<u64> {
             let Some(Md::Value(c)) = self.md(cx, (*op)?) else {
                 return None;
@@ -1104,7 +1104,7 @@ impl FnDecoder {
                     return Err(bad());
                 }
                 let mut cases = Vec::new();
-                m.reserve(&mut cases, r.left() / 2)?;
+                m.reserve_exact(&mut cases, r.left() / 2)?;
                 while r.left() > 0 {
                     m.tick(1)?;
                     let c = self.absolute(s, cx, r.next(s)?, opty)?;
@@ -1344,7 +1344,7 @@ impl FnDecoder {
                     ),
                 };
                 let mut idx = Vec::new();
-                m.reserve(&mut idx, r.left())?;
+                m.reserve_exact(&mut idx, r.left())?;
                 while r.left() > 0 {
                     m.tick(1)?;
                     let (v, t) = self.pair(s, cx, &mut r, m)?;
@@ -1432,7 +1432,7 @@ impl FnDecoder {
             FastMath::NONE
         };
         let mut incoming = Vec::new();
-        m.reserve(&mut incoming, n)?;
+        m.reserve_exact(&mut incoming, n)?;
         let mut seen: HashMap<BlockId, Value> = HashMap::new();
         for _ in 0..n {
             m.tick(1)?;
@@ -1520,21 +1520,28 @@ impl FnDecoder {
             }
         };
         let fn_ty = bc_ty(s, cx, fn_bc)?;
-        let (ret, params, vararg) = match cx.types.get(fn_ty) {
+        let target = self.callee(cx, callee, fn_ty);
+        let (ret, arity, vararg, nothing) = match cx.types.get(fn_ty) {
             Some(Type::Function {
                 ret,
                 params,
                 vararg,
-            }) => (*ret, params.clone(), *vararg),
+            }) => {
+                let nothing =
+                    executes_nothing(cx.consts, callee, (*ret, params, *vararg), cx.types);
+                (*ret, params.len(), *vararg, nothing)
+            }
             _ => return Err(s.err(BitcodeError::BadType)),
         };
-        let target = self.callee(cx, callee, fn_ty);
-        let dropped = matches!(target, Target::Intrinsic(_, DeclClass::Drop(_)))
-            || executes_nothing(cx.consts, callee, (ret, &params, vararg), cx.types);
+        let dropped = nothing || matches!(target, Target::Intrinsic(_, DeclClass::Drop(_)));
         let mut args = Vec::new();
-        m.reserve(&mut args, params.len())?;
-        for &p in params.iter() {
+        m.reserve_exact(&mut args, arity)?;
+        for i in 0..arity {
             m.tick(1)?;
+            let p = cx
+                .types
+                .param(fn_ty, i)
+                .ok_or_else(|| s.err(BitcodeError::BadType))?;
             match cx.types.get(p) {
                 // A dropped marker's metadata operand (`noalias.scope.decl`'s scope, a debug
                 // marker's location, variable and expression) is checked to name metadata and
@@ -1933,7 +1940,7 @@ fn indices(s: &Stream<'_>, r: &mut Ops<'_>, m: &mut Meter) -> Result<Box<[u32]>,
         return Err(s.malformed(B, r.code));
     }
     let mut out = Vec::new();
-    m.reserve(&mut out, r.left())?;
+    m.reserve_exact(&mut out, r.left())?;
     while r.left() > 0 {
         out.push(r.next32(s)?);
     }
@@ -2010,7 +2017,7 @@ fn shuffle_mask(
         return Ok(None);
     };
     let mut out = Vec::new();
-    m.reserve(&mut out, lanes as usize)?;
+    m.reserve_exact(&mut out, lanes as usize)?;
     match &c.value {
         Const::Null => out.resize(lanes as usize, Some(0)),
         Const::Undef | Const::Poison => out.resize(lanes as usize, None),

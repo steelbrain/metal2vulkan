@@ -78,7 +78,7 @@ pub(super) fn kernel(m: &Module, id: MdId, meter: &mut Meter) -> Result<CoreImag
     };
 
     let mut params = Vec::new();
-    meter.reserve(&mut params, head.inputs.len())?;
+    meter.reserve_exact(&mut params, head.inputs.len())?;
     for &op in head.inputs {
         let (param, mut i) = head.input(m, op, key, meter)?;
         let role_key = key_of(&mut i)?;

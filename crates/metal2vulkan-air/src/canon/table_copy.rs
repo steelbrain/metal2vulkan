@@ -65,7 +65,7 @@ pub(super) fn expand<'a>(
         return Ok(());
     }
     let mut handles = Vec::new();
-    m.reserve(&mut handles, found.len())?;
+    m.reserve_exact(&mut handles, found.len())?;
     for &(_, space, _) in &found {
         handles.push(parts.types.intern(Type::Ptr { space }, m)?);
     }
@@ -113,7 +113,7 @@ fn copies(
             continue;
         };
         let mut pieces = Vec::new();
-        m.reserve(&mut pieces, usize::try_from(n).unwrap_or(usize::MAX))?;
+        m.reserve_exact(&mut pieces, usize::try_from(n).unwrap_or(usize::MAX))?;
         for k in 0..n {
             pieces.push(Piece {
                 at: k * HANDLE_BYTES,

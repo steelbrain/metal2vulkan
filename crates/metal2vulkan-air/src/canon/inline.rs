@@ -414,7 +414,7 @@ impl Tables {
         held: &mut usize,
     ) -> Result<Tables, Error> {
         let mut of: Vec<Option<Table>> = Vec::new();
-        m.reserve(&mut of, sizes.of.len())?;
+        m.reserve_exact(&mut of, sizes.of.len())?;
         *held = held.saturating_add(sizes.of.len() * std::mem::size_of::<Option<Table>>());
         for (index, size) in sizes.of.iter().enumerate() {
             let (Some(_), Some(f)) = (size, FuncId::from_index(index)) else {
@@ -626,7 +626,7 @@ impl<'a> Emit<'a> {
             _ => return Err(invariant("the entry's type is not a function")),
         };
         let mut args = Vec::new();
-        m.reserve(&mut args, params)?;
+        m.reserve_exact(&mut args, params)?;
         *held = held.saturating_add(params.saturating_mul(std::mem::size_of::<Value>()));
         for k in 0..params {
             let k = u32::try_from(k).map_err(|_| invariant("parameters"))?;
@@ -735,7 +735,7 @@ impl<'a> Emit<'a> {
                 return Err(invariant("a call that is not a call"));
             };
             let mut args = Vec::new();
-            m.reserve(&mut args, call.args.len())?;
+            m.reserve_exact(&mut args, call.args.len())?;
             *held = held.saturating_add(std::mem::size_of_val::<[Value]>(&call.args));
             for &a in call.args.iter() {
                 args.push(self.map(top, a, m)?);

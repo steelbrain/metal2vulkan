@@ -454,7 +454,7 @@ fn decide(
     let len = usize::try_from(bytes).map_err(|_| past_index())?;
     // The one write covering each byte: `NONE` for none, `MANY` for more than one.
     let mut owner: Vec<u32> = Vec::new();
-    m.reserve(&mut owner, len)?;
+    m.reserve_exact(&mut owner, len)?;
     owner.resize(len, NONE);
     let r = (|| -> Result<bool, Error> {
         let mut read_left = o.copied;

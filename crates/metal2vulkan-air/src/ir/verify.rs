@@ -506,7 +506,7 @@ impl<'a> Verifier<'a> {
         };
         // Everything charged here is returned once the body is checked, pass or fail.
         let mut block_of = Vec::new();
-        meter.reserve(&mut block_of, body.insts.len())?;
+        meter.reserve_exact(&mut block_of, body.insts.len())?;
         let block_of_bytes = body
             .insts
             .len()

@@ -2280,9 +2280,9 @@ pub fn analyze(e: &Entry, layouts: &TypeLayouts, m: &mut Meter) -> Result<Proven
     let count = param_tys.iter().filter(|&&t| is_ptr(t)).count()
         + body.insts.values().filter(|i| is_ptr(i.ty)).count();
     let mut slot: Vec<u32> = Vec::new();
-    m.reserve(&mut slot, local)?;
+    m.reserve_exact(&mut slot, local)?;
     let mut ptr_values: Vec<crate::air::ir::ValueId> = Vec::new();
-    m.reserve(&mut ptr_values, count)?;
+    m.reserve_exact(&mut ptr_values, count)?;
     let locals = param_tys
         .iter()
         .map(|&t| is_ptr(t))
@@ -2299,10 +2299,10 @@ pub fn analyze(e: &Entry, layouts: &TypeLayouts, m: &mut Meter) -> Result<Proven
     }
     let n = ptr_values.len();
     let mut facts = Vec::new();
-    m.reserve(&mut facts, n)?;
+    m.reserve_exact(&mut facts, n)?;
     facts.resize(n, PtrFact::BOTTOM);
     let mut changes = Vec::new();
-    m.reserve(&mut changes, n)?;
+    m.reserve_exact(&mut changes, n)?;
     changes.resize(n, 0u8);
     let mut cx = Cx {
         e,
@@ -2326,7 +2326,7 @@ pub fn analyze(e: &Entry, layouts: &TypeLayouts, m: &mut Meter) -> Result<Proven
 
     // Flow edges: pointer operand -> the pointer instructions that merge or offset it (CSR).
     let mut out_deg: Vec<u32> = Vec::new();
-    m.reserve(&mut out_deg, n + 1)?;
+    m.reserve_exact(&mut out_deg, n + 1)?;
     out_deg.resize(n + 1, 0);
     // Pointers read out of aggregates: their sources, found once (SSA structure is static),
     // pushed in instruction order so the table is sorted.
@@ -2410,17 +2410,17 @@ pub fn analyze(e: &Entry, layouts: &TypeLayouts, m: &mut Meter) -> Result<Proven
         });
     }
     let mut start: Vec<u32> = Vec::new();
-    m.reserve(&mut start, n + 1)?;
+    m.reserve_exact(&mut start, n + 1)?;
     let mut acc = 0u32;
     for d in &out_deg {
         start.push(acc);
         acc = acc.saturating_add(*d);
     }
     let mut users: Vec<u32> = Vec::new();
-    m.reserve(&mut users, acc as usize)?;
+    m.reserve_exact(&mut users, acc as usize)?;
     users.resize(acc as usize, 0);
     let mut fill: Vec<u32> = Vec::new();
-    m.reserve(&mut fill, start.len())?;
+    m.reserve_exact(&mut fill, start.len())?;
     fill.extend_from_slice(&start);
     for (id, inst) in body.insts.iter() {
         if cx.space_of(inst.ty).is_none() {
@@ -2552,7 +2552,7 @@ fn classify(
     // Which word webs hold handles, read once from the final facts.
     let webs = cx.words.count();
     let mut handle_webs: Vec<bool> = Vec::new();
-    m.reserve(&mut handle_webs, webs as usize)?;
+    m.reserve_exact(&mut handle_webs, webs as usize)?;
     for web in 0..webs {
         handle_webs.push(cx.web_holds_handles(web, m)?);
     }
@@ -2640,12 +2640,12 @@ fn classify(
         });
     }
     let mut resolved: Vec<Class> = Vec::new();
-    m.reserve(&mut resolved, n)?;
+    m.reserve_exact(&mut resolved, n)?;
     for i in 0..n {
         resolved.push(classes.class_of(i, m)?);
     }
     let mut facts = Vec::new();
-    m.reserve(&mut facts, n)?;
+    m.reserve_exact(&mut facts, n)?;
     facts.extend(cx.ptr_values.iter().copied().zip(cx.facts.iter().copied()));
     Ok(Provenance {
         values,
@@ -2696,7 +2696,7 @@ fn fixpoint(
     }
     let n = cx.ptr_values.len();
     let mut queued: Vec<bool> = Vec::new();
-    m.reserve(&mut queued, n).map_err(metered)?;
+    m.reserve_exact(&mut queued, n).map_err(metered)?;
     queued.resize(n, false);
     // Each pointer index is queued at most once at a time, so `n` entries never grow.
     let mut work: std::collections::VecDeque<u32> = std::collections::VecDeque::new();

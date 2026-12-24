@@ -256,7 +256,7 @@ pub(crate) fn decode(
     let at = s.location();
     let erased = intern_all(&raw, types, m, &at)?;
     let mut entries = Vec::new();
-    m.reserve(&mut entries, raw.len())?;
+    m.reserve_exact(&mut entries, raw.len())?;
     let mut contained = Vec::new();
     for (i, (r, ty)) in raw.iter().zip(erased).enumerate() {
         let children: Option<Box<[u32]>> = match r {
@@ -370,10 +370,10 @@ fn intern_all(
     const DONE: u8 = 2;
     let n = raw.len();
     let mut state: Vec<u8> = Vec::new();
-    m.reserve(&mut state, n)?;
+    m.reserve_exact(&mut state, n)?;
     state.resize(n, NEW);
     let mut out: Vec<Option<TypeId>> = Vec::new();
-    m.reserve(&mut out, n)?;
+    m.reserve_exact(&mut out, n)?;
     out.resize(n, None);
     let mut stack: Vec<(u32, bool)> = Vec::new();
     for root in 0..n {
@@ -422,7 +422,7 @@ fn intern_all(
         }
     }
     let mut ids = Vec::new();
-    m.reserve(&mut ids, n)?;
+    m.reserve_exact(&mut ids, n)?;
     for t in out {
         ids.push(t.ok_or_else(|| bad_type(at.clone()))?);
     }
@@ -478,7 +478,7 @@ fn space(s: &Stream<'_>, code: u32, raw: u64) -> Result<AddrSpace, Error> {
 fn indices(s: &Stream<'_>, m: &mut Meter, code: u32, start: usize) -> Result<Box<[u32]>, Error> {
     let ops = s.ops().get(start..).unwrap_or(&[]);
     let mut out = Vec::new();
-    m.reserve(&mut out, ops.len())?;
+    m.reserve_exact(&mut out, ops.len())?;
     for &o in ops {
         out.push(u32::try_from(o).map_err(|_| s.malformed(TYPE_BLOCK, code))?);
     }

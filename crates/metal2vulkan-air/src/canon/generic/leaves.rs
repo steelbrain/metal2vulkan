@@ -265,7 +265,7 @@ impl Retyped<'_> {
             } => {
                 let mut lo = 0usize;
                 let mut out = Vec::new();
-                m.reserve(&mut out, fields.len())?;
+                m.reserve_exact(&mut out, fields.len())?;
                 for &f in fields.iter() {
                     let n = self.leaves.counted(parts, f).unwrap_or(0) as usize;
                     let part = spaces

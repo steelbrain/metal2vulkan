@@ -617,7 +617,7 @@ fn entry(
         return Err(site.err(AbiError::SignatureMismatch, None));
     }
     let mut outputs = Vec::new();
-    cx.meter.reserve(&mut outputs, output_ids.len())?;
+    cx.meter.reserve_exact(&mut outputs, output_ids.len())?;
     for (field, &op) in output_ids.iter().enumerate() {
         let op = op.ok_or_else(|| site.err(AbiError::BadValue, None))?;
         let field = u32::try_from(field).map_err(|_| site.err(AbiError::BadValue, None))?;
@@ -630,7 +630,7 @@ fn entry(
         _ => &[],
     };
     let mut params = Vec::new();
-    cx.meter.reserve(&mut params, input_ids.len())?;
+    cx.meter.reserve_exact(&mut params, input_ids.len())?;
     for &op in input_ids {
         let op = op.ok_or_else(|| site.err(AbiError::BadValue, None))?;
         params.push(cx.param(op, &name, &stage, types, func)?);

@@ -400,7 +400,7 @@ impl TypeLayouts {
         meter: &mut Meter,
     ) -> Result<TypeLayouts, Error> {
         let mut layouts: Vec<Option<Layout>> = Vec::new();
-        meter.reserve(&mut layouts, types.len())?;
+        meter.reserve_exact(&mut layouts, types.len())?;
         let mut offsets = BTreeMap::new();
         for (id, ty) in types.iter() {
             meter.tick(1)?;
@@ -443,7 +443,7 @@ impl TypeLayouts {
                         bytes_of(dl.aggregate.abi_bits)
                     };
                     let mut field_offsets = Vec::new();
-                    meter.reserve(&mut field_offsets, fields.len())?;
+                    meter.reserve_exact(&mut field_offsets, fields.len())?;
                     let mut ok = true;
                     for &f in fields.iter() {
                         let Some(fl) = get(f) else {

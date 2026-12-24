@@ -454,7 +454,7 @@ impl<'p> Out<'p> {
         };
         let i = self.push(ty, phi(start), m)?;
         let mut phis = Vec::new();
-        m.reserve(&mut phis, carried.len())?;
+        m.reserve_exact(&mut phis, carried.len())?;
         for &(ty, init) in carried {
             phis.push(self.push(ty, phi(init), m)?);
         }

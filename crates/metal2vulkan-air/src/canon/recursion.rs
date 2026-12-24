@@ -2027,7 +2027,7 @@ impl Recursion {
         held: &mut usize,
     ) -> Result<Body, Error> {
         let mut insts = Vec::new();
-        m.reserve(&mut insts, body.insts.len())?;
+        m.reserve_exact(&mut insts, body.insts.len())?;
         *held += body.insts.len() * std::mem::size_of::<Inst>();
         for inst in body.insts.values() {
             hold(m, held, inst.kind.heap_bytes())?;

@@ -73,7 +73,7 @@ impl AbiIndex {
             _ => 0,
         };
         let mut params = Vec::new();
-        m.reserve(&mut params, count)?;
+        m.reserve_exact(&mut params, count)?;
         params.resize(count, ParamFact::NONE);
         for (i, b) in e.ep.params.iter().enumerate() {
             m.tick(1)?;
@@ -112,14 +112,14 @@ impl AbiIndex {
     /// Index the layouts `structs` alone (no parameter has a binding).
     pub(crate) fn layouts(structs: &[StructInfo], m: &mut Meter) -> Result<AbiIndex, Error> {
         let mut starts = Vec::new();
-        m.reserve(&mut starts, structs.len().saturating_add(1))?;
+        m.reserve_exact(&mut starts, structs.len().saturating_add(1))?;
         starts.push(0);
         let members = structs
             .iter()
             .map(|s| s.members.len())
             .fold(0usize, usize::saturating_add);
         let mut pieces = Vec::new();
-        m.reserve(&mut pieces, members.saturating_mul(2))?;
+        m.reserve_exact(&mut pieces, members.saturating_mul(2))?;
         for info in structs {
             cut(&info.members, &mut pieces, m)?;
             starts.push(u32::try_from(pieces.len()).map_err(|_| invariant("pieces past u32"))?);

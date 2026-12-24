@@ -141,7 +141,7 @@ impl<'a> Stream<'a> {
 /// Record operands as bytes, if every one is below 256. The copy is charged to the meter first.
 pub(crate) fn chars(ops: &[u64], m: &mut Meter) -> Result<Option<Vec<u8>>, Error> {
     let mut out = Vec::new();
-    m.reserve(&mut out, ops.len())?;
+    m.reserve_exact(&mut out, ops.len())?;
     for &c in ops {
         match u8::try_from(c) {
             Ok(b) => out.push(b),

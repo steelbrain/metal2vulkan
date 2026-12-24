@@ -145,7 +145,7 @@ pub(super) fn function(
         attrs(&mut o, &[RESULT_NAMES, &[Key::ArgName]], meter)?;
     }
     let mut params = Vec::new();
-    meter.reserve(&mut params, head.inputs.len())?;
+    meter.reserve_exact(&mut params, head.inputs.len())?;
     for &op in head.inputs {
         let (param, mut i) = head.input(m, op, key, meter)?;
         let role = i.string(key)?;

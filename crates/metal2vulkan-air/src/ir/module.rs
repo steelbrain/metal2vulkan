@@ -217,7 +217,7 @@ impl Function {
         m: &mut Meter,
     ) -> Result<Function, Error> {
         let mut ps = Vec::new();
-        m.reserve(&mut ps, params)?;
+        m.reserve_exact(&mut ps, params)?;
         ps.resize(params, Param::default());
         Ok(Function {
             name,

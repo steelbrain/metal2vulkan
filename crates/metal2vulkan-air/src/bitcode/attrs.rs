@@ -211,6 +211,15 @@ impl AttrList {
         m: &mut Meter,
     ) -> Result<Option<ResolvedAttrs>, Error> {
         let mut out = ResolvedAttrs::default();
+        // The positions are in order, the function's last: the last parameter's is the length.
+        let params = (self.positions.iter().rev())
+            .map(|&(idx, _)| idx)
+            .find(|&idx| idx != FUNCTION_INDEX)
+            .map_or(0, |last| usize::try_from(last).unwrap_or(usize::MAX));
+        if params > arity {
+            return Ok(None);
+        }
+        m.reserve_exact(&mut out.params, params)?;
         for (idx, d) in &self.positions {
             match *idx {
                 FUNCTION_INDEX => {
@@ -238,8 +247,6 @@ impl AttrList {
                     };
                     let attrs = attrs?;
                     if out.params.len() <= p {
-                        let more = p + 1 - out.params.len();
-                        m.reserve(&mut out.params, more)?;
                         out.params.resize(p + 1, ParamAttrs::default());
                     }
                     if let Some(slot) = out.params.get_mut(p) {
@@ -349,7 +356,7 @@ pub(crate) fn decode_lists(
         // read before this one ([`Groups`]).
         let ops = s.ops();
         let mut refs: Vec<(u64, &Decoded)> = Vec::new();
-        m.reserve(&mut refs, ops.len())?;
+        m.reserve_exact(&mut refs, ops.len())?;
         for &gid in ops {
             m.tick(1)?;
             let gid = u32_op(s, B, code, gid)?;
@@ -591,7 +598,7 @@ fn meet(prev: Option<ModRef>, new: ModRef) -> ModRef {
 
 fn boxed(v: &[(Sym, Sym)], m: &mut Meter) -> Result<Box<[(Sym, Sym)]>, Error> {
     let mut out = Vec::new();
-    m.reserve(&mut out, v.len())?;
+    m.reserve_exact(&mut out, v.len())?;
     out.extend_from_slice(v);
     Ok(out.into_boxed_slice())
 }

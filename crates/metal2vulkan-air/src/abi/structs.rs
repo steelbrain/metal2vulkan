@@ -191,7 +191,7 @@ fn finish(cx: &mut Cx<'_, '_>, frame: Frame) -> Result<(StructRef, u32), Error> 
             + std::mem::size_of::<(LayoutKey, Site)>().saturating_mul(frame.nested.len()),
     );
     let mut members = Vec::new();
-    cx.meter.reserve(&mut members, frame.members.len())?;
+    cx.meter.reserve_exact(&mut members, frame.members.len())?;
     for read in frame.members {
         let decoded = |cx: &Cx<'_, '_>, id: LayoutKey| {
             cx.structs

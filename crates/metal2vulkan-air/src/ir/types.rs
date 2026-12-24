@@ -324,6 +324,14 @@ impl TypeTable {
         self.types.get(id)
     }
 
+    /// The type of parameter `i` of function type `id`.
+    pub(crate) fn param(&self, id: TypeId, i: usize) -> Option<TypeId> {
+        match self.get(id)? {
+            Type::Function { params, .. } => params.get(i).copied(),
+            _ => None,
+        }
+    }
+
     /// Whether `id` is in range.
     pub fn contains(&self, id: TypeId) -> bool {
         self.types.contains(id)

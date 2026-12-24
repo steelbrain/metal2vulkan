@@ -193,7 +193,7 @@ pub(crate) fn decode(
                         .ok_or_else(|| s.malformed(B, code))?,
                 );
                 let mut refs = Vec::new();
-                m.reserve(&mut refs, ops.len() / 2)?;
+                m.reserve_exact(&mut refs, ops.len() / 2)?;
                 for (pos, &[ty, v]) in ops.as_chunks::<2>().0.iter().enumerate() {
                     m.tick(1)?;
                     refs.push(
@@ -243,7 +243,7 @@ pub(crate) fn decode(
                 let name = pending_name.take().ok_or_else(|| s.malformed(B, code))?;
                 let ops = s.ops();
                 let mut nodes = Vec::new();
-                m.reserve(&mut nodes, ops.len())?;
+                m.reserve_exact(&mut nodes, ops.len())?;
                 for &op in ops {
                     nodes.push(md_id(s, code, op)?);
                 }
@@ -257,7 +257,7 @@ pub(crate) fn decode(
             METADATA_NODE | METADATA_DISTINCT_NODE => {
                 let ops = s.ops();
                 let mut refs = Vec::new();
-                m.reserve(&mut refs, ops.len())?;
+                m.reserve_exact(&mut refs, ops.len())?;
                 for &op in ops {
                     // Operand ids are `id + 1`; 0 is null.
                     refs.push(match op.checked_sub(1) {

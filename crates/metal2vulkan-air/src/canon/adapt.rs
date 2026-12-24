@@ -136,7 +136,7 @@ fn plan(
         },
     };
     let mut params = Vec::new();
-    m.reserve(&mut params, got_params.len())?;
+    m.reserve_exact(&mut params, got_params.len())?;
     for (i, &to) in got_params.iter().enumerate() {
         m.tick(1)?;
         let arg = match want_params.get(i) {
@@ -176,7 +176,7 @@ pub(super) fn adapter(
         consts,
     };
     let mut args = Vec::new();
-    m.reserve(&mut args, plan.params.len())?;
+    m.reserve_exact(&mut args, plan.params.len())?;
     for (i, &(to, arg)) in plan.params.iter().enumerate() {
         let value = match arg {
             Some((from, p)) => {

@@ -383,7 +383,7 @@ impl<'a> Reader<'a> {
             return Err(self.error(BitstreamError::UnexpectedEnd));
         }
         let mut ops = Vec::new();
-        m.reserve(&mut ops, count(numops)?)?;
+        m.reserve_exact(&mut ops, count(numops)?)?;
         self.stream(|c| abbrev::read_definition(c, numops, ops))
     }
 

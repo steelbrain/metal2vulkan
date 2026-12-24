@@ -117,7 +117,7 @@ impl PointeeTable {
 
     fn build(t: &ModuleTables, m: &mut Meter) -> Result<PointeeTable, Error> {
         let mut funcs = Vec::new();
-        m.reserve(&mut funcs, t.parts.funcs.len())?;
+        m.reserve_exact(&mut funcs, t.parts.funcs.len())?;
         funcs.resize(t.parts.funcs.len(), FnPointees::default());
         let erased = |idx: u32| -> Option<TypeId> {
             let pointee = t.types.pointee(u64::from(idx))?;
@@ -136,7 +136,7 @@ impl PointeeTable {
             };
             let bc_params = t.types.params(u64::from(fn_bc)).unwrap_or(&[]);
             let mut params = Vec::new();
-            m.reserve(&mut params, bc_params.len())?;
+            m.reserve_exact(&mut params, bc_params.len())?;
             params.extend(bc_params.iter().map(|&p| erased(p)));
             *slot = FnPointees {
                 ret: t.types.ret(u64::from(fn_bc)).and_then(erased),

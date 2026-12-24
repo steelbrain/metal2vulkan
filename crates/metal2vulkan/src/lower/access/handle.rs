@@ -903,7 +903,7 @@ fn plan_webs(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<(), Error> {
     }
     // By web: the class every member read so far agrees on, `Err` once one does not.
     let mut class: Vec<Result<Option<HandleClass>, ()>> = Vec::new();
-    m.reserve(&mut class, n)?;
+    m.reserve_exact(&mut class, n)?;
     class.resize(n, Ok(None));
     let bytes = class.capacity() * std::mem::size_of::<Result<Option<HandleClass>, ()>>();
     let mut constants: Vec<(u32, crate::air::ir::ConstId, u32)> = Vec::new();

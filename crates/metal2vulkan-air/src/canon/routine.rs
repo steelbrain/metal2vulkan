@@ -456,7 +456,7 @@ pub(super) fn expand(body: Body, parts: &mut ModuleParts, m: &mut Meter) -> Resu
                 return Ok(Becomes::Itself);
             };
             let mut args = Vec::new();
-            m.reserve(&mut args, call.args.len())?;
+            m.reserve_exact(&mut args, call.args.len())?;
             for a in call.args.iter() {
                 args.push(renamed.value(*a));
             }

@@ -153,7 +153,7 @@ pub(super) fn filled<T: Clone>(
     v: T,
 ) -> Result<Vec<T>, Error> {
     let mut out = Vec::new();
-    m.reserve(&mut out, n)?;
+    m.reserve_exact(&mut out, n)?;
     *held = held.saturating_add(n.saturating_mul(std::mem::size_of::<T>()));
     out.resize(n, v);
     Ok(out)

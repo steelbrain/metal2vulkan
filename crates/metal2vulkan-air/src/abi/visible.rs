@@ -47,7 +47,7 @@ pub(super) fn function(m: &Module, id: MdId, meter: &mut Meter) -> Result<Visibl
     let site = &head.site;
 
     let mut outputs = Vec::new();
-    meter.reserve(&mut outputs, head.outputs.len())?;
+    meter.reserve_exact(&mut outputs, head.outputs.len())?;
     for &op in head.outputs {
         meter.tick(1)?;
         let op = op.ok_or_else(|| site.err(AbiError::BadValue, key))?;
@@ -61,7 +61,7 @@ pub(super) fn function(m: &Module, id: MdId, meter: &mut Meter) -> Result<Visibl
     }
 
     let mut params = Vec::new();
-    meter.reserve(&mut params, head.inputs.len())?;
+    meter.reserve_exact(&mut params, head.inputs.len())?;
     for &op in head.inputs {
         let (param, mut i) = head.input(m, op, key, meter)?;
         let kind = match key_of(&mut i)? {
@@ -104,7 +104,7 @@ fn stitching(m: &Module, id: MdId, site: &Site, meter: &mut Meter) -> Result<Sti
         _ => return Err(site.err(AbiError::BadValue, key)),
     };
     let mut arguments = Vec::new();
-    meter.reserve(&mut arguments, n.len().saturating_sub(2))?;
+    meter.reserve_exact(&mut arguments, n.len().saturating_sub(2))?;
     while !n.is_done() {
         meter.tick(1)?;
         let arg_key = Some(STITCHING_ARGUMENT);

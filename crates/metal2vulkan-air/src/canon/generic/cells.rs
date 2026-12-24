@@ -630,7 +630,7 @@ fn cells(
     }
     // Slot nodes: each cell's distinct offsets, then one for an access at an unknown offset.
     let mut first: Vec<u32> = Vec::new();
-    m.reserve(&mut first, table.len())?;
+    m.reserve_exact(&mut first, table.len())?;
     *held = held.saturating_add(table.len() * std::mem::size_of::<u32>());
     let mut slots = 0u32;
     let mut links = Vec::new();
@@ -652,7 +652,7 @@ fn cells(
             .ok_or_else(|| invariant("slots past u32"))?;
     }
     let mut reach = Vec::new();
-    m.reserve(&mut reach, generic.len())?;
+    m.reserve_exact(&mut reach, generic.len())?;
     *held = held.saturating_add(generic.len() * std::mem::size_of::<(InstId, Option<u32>)>());
     for &(i, c, off) in &generic {
         let cell = table

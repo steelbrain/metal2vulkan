@@ -1984,7 +1984,7 @@ fn emit(
 ) -> Result<Body, Error> {
     // Per old block: its first output block and the one that holds its terminator.
     let mut ends = Vec::new();
-    m.reserve(&mut ends, body.blocks.len())?;
+    m.reserve_exact(&mut ends, body.blocks.len())?;
     *held = held.saturating_add(std::mem::size_of::<(BlockId, BlockId)>() * body.blocks.len());
     let words = Words::new(parts, m)?;
     let void = parts

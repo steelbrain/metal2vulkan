@@ -78,7 +78,7 @@ pub(super) fn name(parts: &mut ModuleParts, m: &mut Meter) -> Result<(), Error> 
     let tag = parts.metadata.push(Md::String(tag), m)?;
     let symbol = parts.symbols.intern(b"__air_sampler_state", m)?;
     let mut listed = Vec::new();
-    m.reserve(&mut listed, literals.len())?;
+    m.reserve_exact(&mut listed, literals.len())?;
     for (id, word_ty, word) in literals {
         let value = Const::Int(word);
         let init = parts.consts.intern(Constant { ty: word_ty, value }, m)?;

@@ -54,7 +54,7 @@ pub(super) fn check<'r>(
         );
     }
     let mut pending = Vec::new();
-    m.reserve(&mut pending, values.len())?;
+    m.reserve_exact(&mut pending, values.len())?;
     for (&index, value) in values {
         m.tick(1)?;
         let decl = abi
@@ -89,7 +89,7 @@ pub(super) fn bind(
     m: &mut Meter,
 ) -> Result<(), Error> {
     let mut values = Vec::new();
-    m.reserve(&mut values, pending.len())?;
+    m.reserve_exact(&mut values, pending.len())?;
     for p in pending {
         let c = constant(types, consts, p.ty, p.value, m)?.ok_or(type_error(p.index))?;
         values.push((p.global, c));
@@ -143,7 +143,7 @@ fn constant(
         return Ok(None);
     }
     let mut elems = Vec::new();
-    m.reserve(&mut elems, n)?;
+    m.reserve_exact(&mut elems, n)?;
     for chunk in value.bytes.chunks_exact(width).take(n) {
         let mut word = [0u8; 8];
         if let Some(dst) = word.get_mut(..width) {

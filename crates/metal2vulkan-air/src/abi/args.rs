@@ -1010,7 +1010,7 @@ impl<'m> Cx<'m, '_> {
         };
         f.finish()?;
         let mut fields = Vec::new();
-        self.meter.reserve(&mut fields, rest.len())?;
+        self.meter.reserve_exact(&mut fields, rest.len())?;
         for &id in rest {
             self.meter.tick(1)?;
             let mut ops = Ops::node(self.m, id, n.site.clone())?;
@@ -1071,7 +1071,7 @@ impl<'m> Cx<'m, '_> {
         let ids =
             super::md::node_ops(self.m, list).ok_or_else(|| site.err(AbiError::BadValue, key))?;
         let mut fields = Vec::new();
-        self.meter.reserve(&mut fields, ids.len())?;
+        self.meter.reserve_exact(&mut fields, ids.len())?;
         for &id in ids {
             self.meter.tick(1)?;
             let id = id.ok_or_else(|| site.err(AbiError::BadValue, key))?;

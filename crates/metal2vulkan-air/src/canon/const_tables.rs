@@ -131,7 +131,7 @@ fn find(
             continue;
         }
         let mut elems = Vec::new();
-        m.reserve(&mut elems, len as usize)?;
+        m.reserve_exact(&mut elems, len as usize)?;
         for k in 0..len {
             m.tick(1)?;
             *path.get_mut(at).ok_or_else(|| invariant("index"))? = k;
@@ -272,7 +272,7 @@ fn rebuild(
                 return Err(invariant("a table without elements"));
             };
             let mut compares = Vec::new();
-            m.reserve(&mut compares, rest.len())?;
+            m.reserve_exact(&mut compares, rest.len())?;
             for k in 0..rest.len() {
                 let at = parts.consts.intern(
                     Constant {

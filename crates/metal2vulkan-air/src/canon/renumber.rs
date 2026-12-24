@@ -78,7 +78,7 @@ impl<I: Idx> Kept<I> {
     fn new(n: usize, m: &mut Meter, held: &mut usize) -> Result<Kept<I>, Error> {
         // An item is pushed at most once, so the order never grows past `n`.
         let mut order = Vec::new();
-        m.reserve(&mut order, n)?;
+        m.reserve_exact(&mut order, n)?;
         *held = held.saturating_add(n.saturating_mul(std::mem::size_of::<I>()));
         let keep = filled(m, held, n, false)?;
         Ok(Kept { keep, order })

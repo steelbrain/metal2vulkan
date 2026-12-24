@@ -463,7 +463,7 @@ fn moved(body: &Body, moves: &[(InstId, [BlockId; 2])], m: &mut Meter) -> Result
     };
     // Each old instruction's id in the output: `None` for a moved store, which nothing reads.
     let mut map: Vec<Option<InstId>> = Vec::new();
-    m.reserve(&mut map, body.insts.len())?;
+    m.reserve_exact(&mut map, body.insts.len())?;
     let mut next = 0u32;
     let bump = |next: &mut u32, by: usize| -> Result<u32, Error> {
         let at = *next;
@@ -742,7 +742,7 @@ fn reached(
 ) -> Result<Vec<bool>, Error> {
     let n = cfg.node_count();
     let mut seen = Vec::new();
-    m.reserve(&mut seen, n)?;
+    m.reserve_exact(&mut seen, n)?;
     seen.resize(n, false);
     let mut stack: Vec<BlockId> = Vec::new();
     let next = |b: BlockId, stack: &mut Vec<BlockId>, m: &mut Meter| -> Result<(), Error> {

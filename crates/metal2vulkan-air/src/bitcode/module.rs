@@ -735,20 +735,17 @@ impl<'a> ModuleDecoder<'a> {
                 Some(r.ok_or_else(|| s.malformed(MODULE_BLOCK, C))?)
             }
         };
-        let (attrs, ret_attrs, mut param_attrs, enums) = match resolved {
+        let (attrs, ret_attrs, param_attrs, enums) = match resolved {
             Some(r) => (r.func, r.ret, r.params, r.enums),
             None => Default::default(),
         };
         let mut params = Vec::new();
-        m.reserve(&mut params, arity)?;
-        let missing = arity.saturating_sub(param_attrs.len());
-        m.reserve(&mut param_attrs, missing)?;
-        param_attrs.resize(arity, Default::default());
-        params.extend(
-            param_attrs
-                .into_iter()
-                .map(|attrs| Param { attrs, name: None }),
-        );
+        m.reserve_exact(&mut params, arity)?;
+        let mut given = param_attrs.into_iter();
+        params.resize_with(arity, || Param {
+            attrs: given.next().unwrap_or_default(),
+            name: None,
+        });
         let f = self.parts.funcs.push(
             Function {
                 name,
@@ -936,7 +933,7 @@ impl<'a> ModuleDecoder<'a> {
         }
         // Sorted copies keep the check O(n log n) in the number of functions.
         let mut entries = Vec::new();
-        m.reserve(&mut entries, self.fn_entries.len())?;
+        m.reserve_exact(&mut entries, self.fn_entries.len())?;
         entries.extend_from_slice(&self.fn_entries);
         entries.sort_unstable();
         if entries

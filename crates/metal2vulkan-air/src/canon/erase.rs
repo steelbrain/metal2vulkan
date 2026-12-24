@@ -24,7 +24,7 @@ use super::rewrite::{invariant, rebuilt, scoped, BodyEdit};
 pub(super) fn erase_consts(consts: &mut ConstTable, m: &mut Meter) -> Result<Vec<ConstId>, Error> {
     let n = consts.len();
     let mut map = Vec::new();
-    m.reserve(&mut map, n)?;
+    m.reserve_exact(&mut map, n)?;
     for index in 0..n {
         m.tick(1)?;
         let id = ConstId::from_index(index).ok_or_else(|| invariant("constant id space"))?;
