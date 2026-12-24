@@ -3098,6 +3098,23 @@ impl Side for MetalSide {
         Ok(keep(&mut self.buffers, buffer))
     }
 
+    fn host_buffer_again(&mut self, of: Handle) -> Answer<Handle> {
+        let of = self.held(of)?;
+        // SAFETY: the bytes are the pages `host_buffer` mapped for `of`, as long as it is, and they
+        // stay mapped until every buffer of this side is released. The deallocator is nil.
+        let buffer = unsafe {
+            self.device
+                .newBufferWithBytesNoCopy_length_options_deallocator(
+                    of.contents(),
+                    of.length(),
+                    MTLResourceOptions::StorageModeShared,
+                    None,
+                )
+        }
+        .ok_or_else(|| Failure::named("NewBufferWithBytesNoCopy", "returned nil"))?;
+        Ok(keep(&mut self.buffers, buffer))
+    }
+
     fn texture_2d_in_role(&mut self, spec: &TextureSpec, bytes: &[u8]) -> Answer<Handle> {
         // SAFETY: the descriptor constructor reads only the format and the size it is given.
         let descriptor = unsafe {

@@ -14,7 +14,7 @@ The suite reaches Metal through `objc2-metal`, whose Rust name for a binding is 
 
 Its limits, measured rather than asserted:
 
-- **1893 of 1957 call sites** in the Metal leg resolve to an item of the SDK. 22 of those resolve because only one type in `objc2-metal` binds the name at all, so no typing was needed.
+- **1896 of 1960 call sites** in the Metal leg resolve to an item of the SDK. 22 of those resolve because only one type in `objc2-metal` binds the name at all, so no typing was needed.
 - **2 call sites send a selector `objc2-metal` binds on no Metal type at all**, so they are an item of no Metal container and there is no count for them to cost: `alloc`, `class`, which are `NSObject`'s.
 - **6 call sites send a selector by hand that `objc2-metal` binds no name for**, which is why they are sent with `msg_send!` rather than called. The crate names no container for such a selector, so no receiver typing can reach one and no item here is credited: `detachBacking`, `fillTexture:level:slice:region:bytes:length:`, `newFunctionWithPluginData:bitcodeType:`, `setFramebufferOnly:`, `setOpenCLModeEnabled:`, `setRotation:`. None of them is an implemented row of the coverage map — the generator fails rather than writing this document if one is, because that would be an item the suite exercises and nothing counts.
 - **7 call sites resolve to no item although some Metal type binds the selector**: an instance send whose receiver this could not type, a message to a class that does not bind the name sent to it, or a selector sent by hand to a receiver whose Rust type is a **supertype** of the one that binds it — which is often why it is sent by hand, since `objc2` casts between two protocol objects nowhere. Each sent its selector to exactly one receiver, so each exercised one item; which one is what the typing could not say. **Every one of their selectors is bound by at least one item some other call site credits**, so none of these sites proves an item is missing from the count. That is not a proof that the count is complete: such a site may have sent its selector to a type other than the credited one, and this cannot tell. To rule it out, spell the receiver's type at the call site — a `let` with a type, rather than a `let` with none — and this re-derives with the item credited to the case that calls it. A pattern binding is not one of the shapes that costs a site: a tuple, a `for`, a `match` arm and a closure parameter are each typed from what made them.
@@ -407,11 +407,11 @@ An implemented container no case's Metal leg touches. These are the families of 
 | loosenings used | `Unchecked`, `AnyOf`, `Nonzero`, `Absolute` |
 | justifications named | `AcceptedDifference`, `Degradation`, `WithoutCompression`, `metal_validation` |
 | modules forbidding a re-record | 10 |
-| `Side` methods (the suite's whole device vocabulary) | 152 |
-| `Side` methods the Metal leg reaches an SDK item through | 144 |
+| `Side` methods (the suite's whole device vocabulary) | 153 |
+| `Side` methods the Metal leg reaches an SDK item through | 145 |
 | SDK items a case's Metal leg reaches, median | 61 |
 | the same, least and most | 0 and 209 |
-| Metal call sites in the leg | 1957 |
+| Metal call sites in the leg | 1960 |
 | distinct selectors the leg sends | 687 |
 | of those, resolved to an item of the coverage map | 678 |
 | oracles the recordings name | `apple-m3-max` ×1800 |
@@ -460,7 +460,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `compressed_views` | 14 | 14 | 6 | every field | 40 |
 | `compute_encoder_commands` | 8 | 8 | 0 | every field | 62 |
 | `compute_heap_residency` | 1 | 1 | 0 | every field | 27 |
-| `compute_orders` | 8 | 8 | 0 | every field | 32 |
+| `compute_orders` | 8 | 8 | 0 | every field | 33 |
 | `compute_pipeline_descriptors` | 3 | 3 | 0 | 1 tolerance(s): `AcceptedDifference` | 21 |
 | `compute_render_chains` | 3 | 3 | 0 | every field | 147 |
 | `compute_threadgroups` | 2 | 1 | 0 | every field | 28 |
@@ -1023,7 +1023,7 @@ One row per implemented item of the SDK, in the coverage map's order. *exercised
 | `heapTextureSizeAndAlignWithDescriptor:` | yes | `compressed_moves`, `format_footprints`, `heap_metal_sizes`, `host_writes`, `texture_descriptor_pairs`, `texture_programs`, `two_plane_copies`, `ycbcr_textures` | 49 |
 | `heapBufferSizeAndAlignWithLength:options:` | yes | `device_queries` | 5 |
 | `newBufferWithLength:options:` | yes | 218: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1374 |
-| `newBufferWithBytesNoCopy:length:options:deallocator:` | yes | `host_detach`, `host_page_writes`, `texture_uses` | 14 |
+| `newBufferWithBytesNoCopy:length:options:deallocator:` | yes | `compute_orders`, `host_detach`, `host_page_writes`, `texture_uses` | 22 |
 | `newDepthStencilStateWithDescriptor:` | yes | 14: `attached_depth_reads`, `depth_past_range`, `depth_qualifiers`, `depth_resolve_pairs`… | 57 |
 | `newTextureWithDescriptor:` | yes | 176: `alpha_coverage_pairs`, `alpha_to_one_formats`, `argument_encoder_crossings`, `argument_encoders`… | 1294 |
 | `newSamplerStateWithDescriptor:` | yes | 36: `argument_encoder_crossings`, `argument_encoders`, `border_swizzles`, `chroma_pairs`… | 279 |

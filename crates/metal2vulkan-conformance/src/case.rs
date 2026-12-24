@@ -959,6 +959,10 @@ side! { pub trait Side {
     fn host_buffer(&mut self, spec: &crate::host_pages::HostBufferSpec) -> Answer<Handle>
         = "newBufferWithBytesNoCopy";
 
+    /// `newBufferWithBytesNoCopy:length:options:deallocator:` once more over the pages of `of`,
+    /// which [`host_buffer`](Self::host_buffer) made: a second buffer of the same bytes.
+    fn host_buffer_again(&mut self, of: Handle) -> Answer<Handle>;
+
     /// [`Side::texture_2d_in_role`] of a texture shaders read and write.
     ///
     /// Every case states its own row pitch, because that pitch is part of what the case means and

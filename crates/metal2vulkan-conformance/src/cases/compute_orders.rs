@@ -10,6 +10,7 @@
 //! | [`GRID_BEHIND_A_BARRIER`] | the same in a concurrent encoder, where `memoryBarrierWithScope:` stands between them and a direct dispatch comes first after it |
 //! | [`READ_THROUGH_AN_ADDRESS`] | a serial encoder's dispatch that reads a buffer through an argument buffer's pointer, before the next dispatch writes that buffer |
 //! | [`OVERLAPPING_BUFFERS`] | two buffers of a tracked placement heap that share half their bytes, written and read in turn in a serial encoder |
+//! | [`BUFFERS_OVER_ONE_RANGE`] | two buffers made over one range of the program's own pages (`newBufferWithBytesNoCopy:`), written through each and read through the other in a serial encoder |
 //! | [`LONG_INLINE_BYTES`] | `setBytes:length:atIndex:` of 16 KiB, past the 4 KB it is documented for, twice |
 //!
 //! Each order row repeats its pair of dispatches, so a side that ran two of them at once has several
@@ -33,6 +34,7 @@ use crate::compute_pass::{
 };
 use crate::fixture::Fixture;
 use crate::heap_query::{HeapBufferSpec, HeapSpec};
+use crate::host_pages::{HostBufferSpec, PAGE_MULTIPLE};
 use crate::recording::ShaderRef;
 use crate::texture_query::Storage;
 use crate::transcript::{ByteLayout, Element, Node, Observed, Sites, Value};
@@ -86,6 +88,10 @@ enum Buffer {
     Bytes(Vec<u8>),
     /// A buffer of a placement heap at an offset, nothing written yet.
     Placed { offset: u64, length: u64 },
+    /// `newBufferWithBytesNoCopy:length:options:deallocator:` over 16 KiB of the side's own pages.
+    Pages,
+    /// The same over the pages of the row's buffer of this number.
+    SamePages(usize),
     /// The argument buffer of `copy_held`, whose pointer names the row's buffer of this number.
     Pointer(usize),
 }
@@ -453,6 +459,9 @@ static THROUGH_AN_ADDRESS: Row = Row {
 /// Two buffers of one heap that share half their bytes.
 pub const OVERLAPPING_BUFFERS: &str = "compute-overlapping-heap-buffers";
 
+/// The pages of [`BUFFERS_OVER_ONE_RANGE`].
+const PAGES: HostBufferSpec = HostBufferSpec::writable(PAGE_MULTIPLE, 0xa5);
+
 /// The heap's bytes.
 const HEAP_BYTES: u64 = 65_536;
 
@@ -475,29 +484,54 @@ static OVERLAPPING: Row = Row {
     },
     pass: |made| {
         // The first buffer whole, whose second half is the second buffer's first.
-        let mut steps = vec![
-            made.pipeline(0),
-            made.buffer(0, 0, 0),
-            made.buffer(1, 0, 1),
-            threads(2 * COPIED),
-        ];
-        for round in 0..ROUNDS {
-            // Raise the shared bytes through one buffer and read them through the other.
-            let (raised, at) = match round % 2 {
-                0 => ((1, COPIED_BYTES), (2, 0)),
-                _ => ((2, 0), (1, COPIED_BYTES)),
-            };
-            steps.push(made.pipeline(1));
-            steps.push(made.buffer(raised.0, raised.1, 0));
-            steps.push(bytes(&[round + 1], 1));
-            steps.push(threads(COPIED));
-            steps.push(made.pipeline(0));
-            steps.push(made.buffer(at.0, at.1, 0));
-            steps.push(made.buffer(3, u64::from(round) * COPIED_BYTES, 1));
-            steps.push(threads(COPIED));
-        }
-        (Dispatching::Serial, steps)
+        (Dispatching::Serial, in_turn(made, 2 * COPIED, COPIED_BYTES))
     },
+    reads: || copies(3),
+};
+
+/// The steps that copy buffer 0's first `count` words into buffer 1 and then, each round, raise
+/// [`COPIED`] words through one of buffers 1 and 2 and copy them into buffer 3 through the other.
+/// The two share those words, which lie at `at` in buffer 1 and at the start of buffer 2.
+fn in_turn(made: &Made, count: u32, at: u64) -> Vec<ComputeStep> {
+    let mut steps = vec![
+        made.pipeline(0),
+        made.buffer(0, 0, 0),
+        made.buffer(1, 0, 1),
+        threads(count),
+    ];
+    for round in 0..ROUNDS {
+        let (raised, read) = match round % 2 {
+            0 => ((1, at), (2, 0)),
+            _ => ((2, 0), (1, at)),
+        };
+        steps.push(made.pipeline(1));
+        steps.push(made.buffer(raised.0, raised.1, 0));
+        steps.push(bytes(&[round + 1], 1));
+        steps.push(threads(COPIED));
+        steps.push(made.pipeline(0));
+        steps.push(made.buffer(read.0, read.1, 0));
+        steps.push(made.buffer(3, u64::from(round) * COPIED_BYTES, 1));
+        steps.push(threads(COPIED));
+    }
+    steps
+}
+
+/// Two buffers over one range of the program's own pages, which name the same bytes though each is
+/// a resource of its own.
+pub const BUFFERS_OVER_ONE_RANGE: &str = "compute-buffers-over-one-range";
+
+static OVER_ONE_RANGE: Row = Row {
+    name: BUFFERS_OVER_ONE_RANGE,
+    entries: &["copy_words", "raise_words"],
+    buffers: || {
+        vec![
+            filled(COPIED),
+            Buffer::Pages,
+            Buffer::SamePages(1),
+            zeroed(u64::from(ROUNDS) * COPIED_BYTES),
+        ]
+    },
+    pass: |made| (Dispatching::Serial, in_turn(made, COPIED, 0)),
     reads: || copies(3),
 };
 
@@ -543,6 +577,7 @@ static ROWS: [&Row; 8] = [
     &BEHIND_A_BARRIER,
     &THROUGH_AN_ADDRESS,
     &OVERLAPPING,
+    &OVER_ONE_RANGE,
     &LONG_BYTES,
 ];
 
@@ -578,7 +613,8 @@ impl Case for ComputeOrders {
                     .iter()
                     .flat_map(|w| w.to_le_bytes())
                     .collect(),
-                Buffer::Pointer(to) => (to as u64).to_le_bytes().to_vec(),
+                Buffer::Pages => PAGES.words(),
+                Buffer::Pointer(to) | Buffer::SamePages(to) => (to as u64).to_le_bytes().to_vec(),
             };
             inputs.push(Input::bytes(format!("buffer:{at}"), &words));
         }
@@ -619,6 +655,8 @@ impl Case for ComputeOrders {
                     };
                     side.heap_buffer(heap, &HeapBufferSpec::at(offset, length))
                 }
+                Buffer::Pages => side.host_buffer(&PAGES),
+                Buffer::SamePages(of) => side.host_buffer_again(held.buffers[of]),
                 Buffer::Pointer(to) => side.buffer_of_address(held.buffers[to]),
             };
             held.buffers.push(made(sites, &site, answered)?);
@@ -743,6 +781,10 @@ mod tests {
             }
             OVERLAPPING_BUFFERS => {
                 let shared = words(2 * COPIED).split_off(COPIED as usize);
+                (1..=ROUNDS).map(|round| raised(&shared, round)).collect()
+            }
+            BUFFERS_OVER_ONE_RANGE => {
+                let shared = words(COPIED);
                 (1..=ROUNDS).map(|round| raised(&shared, round)).collect()
             }
             LONG_INLINE_BYTES => {
