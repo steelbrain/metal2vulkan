@@ -11,7 +11,7 @@ feature	Type	none	LLVM types AIR does not emit
 feature	CallingConvention	none	LLVM calling conventions AIR does not use
 feature	UnknownIntrinsic	rare	AIR from a newer compiler (macOS 27 AIR 2.9), Metal 4.1 block reads of 1D, buffer, cube and depth array textures among it
 feature	AgxUnmodeled	rare	Apple's own libraries' AGX intrinsics
-feature	StaticInitializer	rare	a program-scope constant computed from function constants by float vector arithmetic, a maths function, a conversion from a float, a division by zero, or a subnormal or overflowing value
+feature	StaticInitializer	rare	a program-scope constant computed from function constants by float vector arithmetic, a maths function, a conversion from a float, `frem`, or a comparison of a subnormal float
 feature	Recursion	rare	recursion through visible functions
 feature	DynamicCall	rare	a function pointer stored to a buffer or merged with a data pointer, a table or function pointer that changes between a recursion's activations
 feature	InlineAsm	none	inline assembly other than the empty asm("") decode drops, which MSL refuses to compile

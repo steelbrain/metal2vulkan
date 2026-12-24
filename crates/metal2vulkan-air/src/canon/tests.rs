@@ -2199,7 +2199,7 @@ fn float_static_init(ty: Type, op: BinOp, k: u64, swap: bool, n: u32) -> Result<
 }
 
 #[test]
-fn static_initializer_float_arithmetic_folds_where_every_ieee_evaluation_agrees() {
+fn static_initializer_float_arithmetic_folds_as_ieee_754_answers_it() {
     // MPSHistogram's `kMaxBinIndex = float(kNumBins) - 1`: 2^2 - 1, and the exact cancellation 1 -
     // 1, which is +0 under round to nearest even.
     let minus_one = u64::from(f32::to_bits(-1.0));
@@ -2253,24 +2253,36 @@ fn static_initializer_float_arithmetic_folds_where_every_ieee_evaluation_agrees(
         "store float 0xBF800000, %a0, align 4"
     );
 
-    // Where evaluations can disagree, the initializer stays refused: an infinite operand
-    // (`half(65535)` overflows), a subnormal result (flushed or not), an overflowing result, and
-    // `frem`.
-    let refused = |ty, op, k, swap, n| {
-        let err = float_static_init(ty, op, k, swap, n).unwrap_err();
-        assert!(
-            matches!(&err, Error::Unsupported(u) if u.feature == Feature::StaticInitializer),
-            "{err:?}"
+    // `1 / half(2^n - 1)`: the least normal half, a subnormal one, and past the half range, whose
+    // conversion is an infinity, zero.
+    for (n, want) in [
+        (16383, "0x400"),
+        (32767, "0x200"),
+        (65535, "0x0"),
+        (0, "0x7C00"),
+    ] {
+        assert_eq!(
+            fold(Type::Half, BinOp::FDiv, 0x3c00, true, n),
+            format!("store half {want}, %a0, align 4"),
+            "{n}"
         );
-    };
-    refused(Type::Half, BinOp::FDiv, 0x3c00, true, 65535);
-    refused(Type::Half, BinOp::FDiv, 0x3c00, true, 32768);
-    refused(Type::Float, BinOp::FMul, 0x7f00_0000, false, 4);
-    refused(Type::Float, BinOp::FRem, minus_one, false, 4);
+    }
+    // A product past the range.
+    assert_eq!(
+        fold(Type::Float, BinOp::FMul, 0x7f00_0000, false, 4),
+        "store float 0x7F800000, %a0, align 4"
+    );
+    // `frem` has no evaluation here.
+    let err = float_static_init(Type::Float, BinOp::FRem, minus_one, false, 4).unwrap_err();
+    assert!(
+        matches!(&err, Error::Unsupported(u) if u.feature == Feature::StaticInitializer),
+        "{err:?}"
+    );
 }
 
 /// A zero operand beside a zero or a normal one has one IEEE 754 answer: the other operand, its
-/// negation, or a zero of the sign IEEE 754 gives it. A division by zero stays refused.
+/// negation, or a zero of the sign IEEE 754 gives it. A division by zero is an infinity, and of a
+/// zero the canonical NaN.
 #[test]
 fn static_initializer_float_arithmetic_folds_a_zero_operand() {
     let bits = |v: f32| u64::from(v.to_bits());
@@ -2291,6 +2303,19 @@ fn static_initializer_float_arithmetic_folds_a_zero_operand() {
         (BinOp::FMul, -0.0, true, -0.0),
         (BinOp::FDiv, 255.0, false, 0.0),
         (BinOp::FDiv, -255.0, false, -0.0),
+        // By zero, and beside a subnormal operand or an infinite one.
+        (BinOp::FDiv, 1.0, true, f32::INFINITY),
+        (BinOp::FDiv, -1.0, true, f32::NEG_INFINITY),
+        (BinOp::FDiv, 0.0, true, f32::from_bits(0x7fc0_0000)),
+        (BinOp::FDiv, 0.0, false, f32::from_bits(0x7fc0_0000)),
+        (BinOp::FAdd, f32::from_bits(1), false, f32::from_bits(1)),
+        (BinOp::FAdd, f32::INFINITY, false, f32::INFINITY),
+        (
+            BinOp::FMul,
+            f32::INFINITY,
+            false,
+            f32::from_bits(0x7fc0_0000),
+        ),
     ] {
         assert_eq!(
             float(op, k, swap),
@@ -2305,26 +2330,24 @@ fn static_initializer_float_arithmetic_folds_a_zero_operand() {
         double.unwrap(),
         format!("store double 0x{:X}, %a0, align 4", (-1.5f64).to_bits())
     );
-    // By zero, of a zero by zero, and beside a subnormal operand or an infinite one.
-    for (op, k, swap) in [
-        (BinOp::FDiv, 1.0, true),
-        (BinOp::FDiv, 0.0, true),
-        (BinOp::FDiv, 0.0, false),
-        (BinOp::FAdd, f32::from_bits(1), false),
-        (BinOp::FMul, f32::INFINITY, false),
-    ] {
-        let err = float(op, k, swap).unwrap_err();
-        assert!(
-            matches!(&err, Error::Unsupported(u) if u.feature == Feature::StaticInitializer),
-            "{op:?} {k:?}: {err:?}"
-        );
-    }
+    let nan = |ty| float_static_init(ty, BinOp::FDiv, 0, false, 0).unwrap();
+    assert_eq!(nan(Type::Half), "store half 0x7E00, %a0, align 4");
+    assert_eq!(
+        nan(Type::Double),
+        "store double 0x7FF8000000000000, %a0, align 4"
+    );
 }
 
-/// A static initializer's `fneg` of a zero is the zero of the other sign.
+/// A static initializer's `fneg` flips the sign of whatever it negates.
 #[test]
-fn a_static_initializers_negation_of_a_zero_flips_its_sign() {
-    for (x, want) in [(0.0f32, -0.0f32), (-0.0, 0.0), (1.5, -1.5)] {
+fn a_static_initializers_negation_flips_the_sign() {
+    for (x, want) in [
+        (0.0f32, -0.0f32),
+        (-0.0, 0.0),
+        (1.5, -1.5),
+        (f32::INFINITY, f32::NEG_INFINITY),
+        (f32::from_bits(1), f32::from_bits(0x8000_0001)),
+    ] {
         let mut m = ModuleBuilder::new();
         let void = m.void();
         let f32t = m.float();

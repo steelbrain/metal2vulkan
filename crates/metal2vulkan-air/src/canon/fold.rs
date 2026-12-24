@@ -16,8 +16,7 @@
 //!
 //! The static-initializer interpreter alone also evaluates the integer operations, comparisons
 //! and casts over each lane of a constant vector ([`Folder::lanewise`]), and the basic float
-//! operations where every IEEE 754 evaluation agrees ([`Folder::static_float_binop`]): a static
-//! initializer is the
+//! operations as IEEE 754 answers them ([`Folder::static_float_binop`]): a static initializer is the
 //! deferred form of an MSL constant expression, which the pipeline build evaluates once, before any
 //! entry runs, not the device's per-invocation arithmetic.
 
@@ -148,36 +147,32 @@ impl FloatFormat {
         1 << (self.width - 1)
     }
 
-    /// Whether `x` (a value of this format) is a zero, or finite and normal.
-    fn plain(self, x: f64) -> bool {
-        x == 0.0 || (x.is_finite() && x.abs() >= self.min_normal())
+    /// The canonical NaN, which Metal's arithmetic answers: positive, quiet, no payload.
+    fn nan(self) -> u64 {
+        (mask(self.exponent() + 1)) << (self.mantissa - 1)
     }
 }
 
-/// The bits of the half nearest to `x` (ties to even), for `|x|` at least the least normal half;
-/// `None` when it rounds past the largest finite half. Exact integer arithmetic on `x`'s bits.
-fn round_to_half(x: f64) -> Option<u16> {
+/// The bits of the half nearest to `x`, no NaN (ties to even): a subnormal half, a zero or an
+/// infinity of `x`'s sign where that is the nearest.
+fn round_to_half(x: f64) -> u16 {
+    let sign = u16::from(x.is_sign_negative()) << 15;
+    let x = x.abs();
+    if x >= 65520.0 {
+        return sign | 0x7C00;
+    }
+    if x < 2f64.powi(-14) {
+        // In units of the least subnormal; a carry into 1024 is the least normal's bits.
+        return sign | (x * 2f64.powi(24)).round_ties_even() as u16;
+    }
     let bits = x.to_bits();
-    let sign = ((bits >> 63) as u16) << 15;
-    let mut exp = ((bits >> 52) & 0x7ff) as i64 - 1023;
-    if !(-14..=15).contains(&exp) {
-        return None;
-    }
-    let frac = bits & ((1u64 << 52) - 1);
-    let (shift, half) = (42u32, 1u64 << 41);
-    let mut m = frac >> shift;
-    let rem = frac & ((1u64 << shift) - 1);
-    if rem > half || (rem == half && m & 1 == 1) {
-        m += 1;
-    }
-    if m == 1 << 10 {
-        m = 0;
-        exp += 1;
-    }
-    if exp > 15 {
-        return None;
-    }
-    Some(sign | (((exp + 15) as u16) << 10) | m as u16)
+    // At least 1: `x` is no less than 2^-14.
+    let exp = (bits >> 52) + 15 - 1023;
+    let frac = bits & mask(52);
+    let (m, rem, half) = (frac >> 42, frac & mask(42), 1u64 << 41);
+    let up = u64::from(rem > half || (rem == half && m & 1 == 1));
+    // A carry out of the mantissa steps the exponent.
+    sign | (((exp << 10) | m) + up) as u16
 }
 
 /// The bits of the float (`mant` stored mantissa bits, `exp` exponent bits) nearest to the
@@ -464,15 +459,16 @@ impl Folder<'_> {
     /// or `double` constants, typed `ty`. Only the static-initializer interpreter calls it; SCCP
     /// never folds float arithmetic.
     ///
-    /// Evaluated only where every IEEE 754 evaluation agrees, up to the sign of a zero, whatever
-    /// the operation's fast-math flags and the evaluator's denormal mode: each operand is a zero,
-    /// or finite and normal, and no divisor is a zero. The exact result is then a zero (of a zero
-    /// operand, or an exact cancellation, `+0` under round to nearest even), an operand or its
-    /// negation (a sum with a zero), or has to be finite and above the least normal value before
-    /// rounding. A zero has the sign IEEE 754 gives it, which `nsz` allows beside the other. The
-    /// result is the exact value rounded to nearest even: `float` and `double` in host IEEE arithmetic, `half` by rounding
-    /// the `double` result once more, which is innocuous for these operations (53 ≥ 2·11 + 2
-    /// significand bits). Anything else is `None`.
+    /// The IEEE 754 result, rounded to nearest even. A nonzero number over zero is an infinity and
+    /// zero over zero a NaN: "Division by zero for floating-point types results in ±∞ or NaN, as
+    /// prescribed by IEEE-754" (MSL section 3.1). A result past the range is an infinity too. Under
+    /// fast math MSL leaves both undefined (section 8.1), and this value, the same at every use, is
+    /// one they may have. A subnormal operand or result is kept, where Metal has the choice:
+    /// "Denormalized [...] numbers passed as input to or produced as the output of [...] arithmetic
+    /// operations may be flushed to zero" (section 8.1). A NaN is the canonical one, which Metal's
+    /// arithmetic answers, not the one of the CPU that translates. The result is computed in
+    /// `double` and, for `half` and `float`, rounded once more, which is innocuous for these
+    /// operations (53 ≥ 2·24 + 2 significand bits). Any other operation or type is `None`.
     pub fn static_float_binop(
         &mut self,
         op: BinOp,
@@ -490,57 +486,24 @@ impl Folder<'_> {
         if self.ty(a) != Some(ty) || self.ty(b) != Some(ty) {
             return Ok(None);
         }
-        if !format.plain(x) || !format.plain(y) {
-            return Ok(None);
-        }
-        let exact = match op {
+        let r = match op {
             BinOp::FAdd => x + y,
             BinOp::FSub => x - y,
             BinOp::FMul => x * y,
             BinOp::FDiv => x / y,
             _ => return Ok(None),
         };
-        // Beside a zero, the result is a zero or the other operand's magnitude, exact, unless it
-        // divides. Of two nonzero operands only a sum or difference is exactly zero; a zero
-        // product or quotient is an underflow.
-        let beside_zero = x == 0.0 || y == 0.0;
-        let cancels = matches!(op, BinOp::FAdd | BinOp::FSub);
-        let bits = if op == BinOp::FDiv && y == 0.0 {
-            return Ok(None);
-        } else if exact == 0.0 && (beside_zero || cancels) {
-            match exact.is_sign_negative() {
-                true => format.sign(),
-                false => 0,
-            }
-        } else if !beside_zero && (!exact.is_finite() || exact.abs() <= format.min_normal()) {
-            return Ok(None);
-        } else {
-            match format.width {
-                64 => exact.to_bits(),
-                32 => {
-                    let (x, y) = (x as f32, y as f32);
-                    let r = match op {
-                        BinOp::FAdd => x + y,
-                        BinOp::FSub => x - y,
-                        BinOp::FMul => x * y,
-                        _ => x / y,
-                    };
-                    if !r.is_finite() {
-                        return Ok(None);
-                    }
-                    u64::from(r.to_bits())
-                }
-                _ => match round_to_half(exact) {
-                    Some(h) => u64::from(h),
-                    None => return Ok(None),
-                },
-            }
+        let bits = match format.width {
+            _ if r.is_nan() => format.nan(),
+            64 => r.to_bits(),
+            32 => u64::from((r as f32).to_bits()),
+            _ => u64::from(round_to_half(r)),
         };
         self.mk(ty, Const::Float(bits), m).map(Some)
     }
 
-    /// A static initializer's `fneg` of a scalar `half`, `float`, or `double` constant that is a
-    /// zero, or finite and normal: its sign flipped. Anything else is `None`.
+    /// A static initializer's `fneg` of a scalar `half`, `float`, or `double` constant: its sign
+    /// flipped, whatever it holds.
     pub fn static_float_neg(
         &mut self,
         ty: TypeId,
@@ -550,15 +513,13 @@ impl Folder<'_> {
         let Some(format) = self.evaluated(ty) else {
             return Ok(None);
         };
-        let Some(x) = self.float(a) else {
-            return Ok(None);
-        };
-        if self.ty(a) != Some(ty) || !format.plain(x) {
+        if self.ty(a) != Some(ty) {
             return Ok(None);
         }
         let bits = match self.value(a) {
             Some(Const::Float(bits)) => *bits,
-            _ => 0,
+            Some(Const::Null) => 0,
+            _ => return Ok(None),
         } ^ format.sign();
         self.mk(ty, Const::Float(bits), m).map(Some)
     }
@@ -1304,24 +1265,33 @@ mod tests {
     }
 
     #[test]
-    fn doubles_round_to_the_nearest_even_normal_half() {
-        assert_eq!(round_to_half(1.0), Some(0x3c00));
-        assert_eq!(round_to_half(-2.0), Some(0xc000));
-        assert_eq!(round_to_half(2f64.powi(-14)), Some(0x0400));
-        assert_eq!(round_to_half(65504.0), Some(0x7bff));
-        // Ties: 1 + 2^-11 is halfway to the odd neighbour and rounds down; 1 + 3·2^-11 rounds up
-        // to the even one; just above a tie rounds up.
-        assert_eq!(round_to_half(1.0 + 2f64.powi(-11)), Some(0x3c00));
-        assert_eq!(round_to_half(1.0 + 3.0 * 2f64.powi(-11)), Some(0x3c02));
-        assert_eq!(
-            round_to_half(1.0 + 2f64.powi(-11) + 2f64.powi(-40)),
-            Some(0x3c01)
-        );
-        // A carry into the exponent, and past the largest finite half.
-        assert_eq!(round_to_half(2.0 - 2f64.powi(-12)), Some(0x4000));
-        assert_eq!(round_to_half(65519.0), Some(0x7bff));
-        assert_eq!(round_to_half(65520.0), None);
-        assert_eq!(round_to_half(2f64.powi(-15)), None);
+    fn doubles_round_to_the_nearest_even_half() {
+        for (x, want) in [
+            (1.0, 0x3c00),
+            (-2.0, 0xc000),
+            (2f64.powi(-14), 0x0400),
+            (65504.0, 0x7bff),
+            // Ties: 1 + 2^-11 is halfway to the odd neighbour and rounds down; 1 + 3·2^-11 rounds
+            // up to the even one; just above a tie rounds up.
+            (1.0 + 2f64.powi(-11), 0x3c00),
+            (1.0 + 3.0 * 2f64.powi(-11), 0x3c02),
+            (1.0 + 2f64.powi(-11) + 2f64.powi(-40), 0x3c01),
+            // A carry into the exponent, and past the largest finite half.
+            (2.0 - 2f64.powi(-12), 0x4000),
+            (65519.0, 0x7bff),
+            (65520.0, 0x7c00),
+            (f64::NEG_INFINITY, 0xfc00),
+            // Subnormal: exact, a carry into the least normal, a tie to the even zero, the least
+            // one, and zeros of both signs.
+            (2f64.powi(-15), 0x0200),
+            (-(2f64.powi(-14) - 2f64.powi(-26)), 0x8400),
+            (2f64.powi(-25), 0x0000),
+            (3.0 * 2f64.powi(-26), 0x0001),
+            (0.0, 0x0000),
+            (-0.0, 0x8000),
+        ] {
+            assert_eq!(round_to_half(x), want, "{x:e}");
+        }
     }
 
     #[test]

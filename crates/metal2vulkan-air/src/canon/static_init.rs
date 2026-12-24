@@ -22,9 +22,9 @@
 //! integer (as C++ converts it) or to `bool` (`x != 0`), and of a scalar one to a float (rounded
 //! to nearest even, as `sitofp` and `uitofp` are), unless it names `.sat` or a rounding to a float
 //! other than `rte` (a compute pipeline of OpenCL mode honors those), scalar `fadd`, `fsub`, `fmul`,
-//! `fdiv`, and `fneg` where every IEEE 754 evaluation agrees up to a zero's sign (zero or normal
-//! operands, no division by zero, and a result that is an exact zero or normal:
-//! [`Folder::static_float_binop`]), GEPs with constant indices,
+//! `fdiv`, and `fneg` as IEEE 754 answers them, an infinity, a NaN and a subnormal included
+//! ([`Folder::static_float_binop`]), as Metal does in safe maths (an Apple M3 Max under macOS
+//! 27.0.1, `static_init_float_division.m`), GEPs with constant indices,
 //! non-volatile loads and stores of globals, `llvm.{s,u}{max,min}` and `llvm.ctpop`, and the two
 //! function-constant intrinsics (`air.normalize_function_constant_predicate` maps an undefined
 //! operand to 0). Anything else (a loop, a load of an externally initialized global, a store
@@ -40,7 +40,7 @@
 //! under macOS 27.0.1, `static_init_division.m`).
 //!
 //! [`super::static_values`] evaluates under [`Unevaluable::Opaque`]: a pure operation the
-//! interpreter does not evaluate (float arithmetic outside the agreement, a conversion from a
+//! interpreter does not evaluate (`frem`, float arithmetic of vectors, a conversion from a
 //! float or of a vector to floats) yields an opaque value instead of refusing, which taints what it flows into
 //! like an undefined value and leaves the globals it reaches unknown. Everything else still
 //! refuses, as does a branch on, an address from, or a store through an opaque value.
