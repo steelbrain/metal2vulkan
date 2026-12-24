@@ -16,6 +16,10 @@ pub enum RemainderSign {
     Divisor,
 }
 
+/// The 64-bit constants a 32-bit immediate holds and a driver may read as negative there
+/// ([`FunctionBuilder::sum_by_words`]).
+const MISREAD: std::ops::Range<u64> = 1 << 31..1 << 32;
+
 impl FunctionBuilder<'_> {
     /// A unary operation. Result types: `IsNan`/`IsInf` give `bool` of the operand's component
     /// count, `Any`/`All` a `bool`, everything else the operand's type.
@@ -205,12 +209,98 @@ impl FunctionBuilder<'_> {
         {
             return self.mul_extended_from_halves(op, a, b, ty);
         }
+        if matches!(op, BinOp::IAdd | BinOp::ISub) {
+            if let Some(r) = self.sum_by_words(op, a, b)? {
+                return Ok(r);
+            }
+        }
         if matches!(op, BinOp::FMul | BinOp::VectorTimesScalar) {
             if let Some(r) = self.product_by_positive_zeros(op, a, b, contract)? {
                 return Ok(r);
             }
         }
         self.emit(Inst::Binary { op, a, b, contract }, ty)
+    }
+
+    /// The sum or difference `op` of 64-bit integers `a` and `b` where a lane adds a constant in
+    /// `[2^31, 2^32)`, or subtracts one or its negative: each lane by its words
+    /// ([`add_words`](Self::add_words)), on every device. `None` for any other operands.
+    ///
+    /// Such a constant fits in 32 bits, and AMD's driver for Windows reads the 32-bit immediate of a
+    /// 64-bit add as signed, so an address it added 2^31 to was 4 GiB low.
+    fn sum_by_words(&mut self, op: BinOp, a: Value, b: Value) -> BResult<Option<Value>> {
+        let x = self.want(op.to_spirv(), 0, a, Num::is_int)?;
+        if x.width != 64 {
+            return Ok(None);
+        }
+        let (v, mut lanes) = match (self.const_lanes(b)?, self.const_lanes(a)?) {
+            (Some(lanes), _) => (a, lanes),
+            (None, Some(lanes)) if op == BinOp::IAdd => (b, lanes),
+            _ => return Ok(None),
+        };
+        let mut misread = lanes.iter().any(|k| MISREAD.contains(k));
+        if op == BinOp::ISub {
+            lanes.iter_mut().for_each(|k| *k = k.wrapping_neg());
+            misread |= lanes.iter().any(|k| MISREAD.contains(k));
+        }
+        if !misread {
+            return Ok(None);
+        }
+        let u32_ = self.uint_ty(32)?;
+        let uvec2 = self.vec_of(u32_, 2)?;
+        let mut sums = Vec::with_capacity(lanes.len());
+        for (i, k) in (0u32..).zip(&lanes) {
+            let lane = match x.is_vector() {
+                true => self.composite_extract(v, &[i])?,
+                false => v,
+            };
+            let words = self.convert(ConvOp::Bitcast, lane, uvec2)?;
+            let lo = self.composite_extract(words, &[0])?;
+            let hi = self.composite_extract(words, &[1])?;
+            let hi = match (k >> 32) as u32 {
+                0 => hi,
+                high => {
+                    let high = self.u32_value(high)?;
+                    self.binary(BinOp::IAdd, hi, high)?
+                }
+            };
+            let low = self.u32_value(*k as u32)?;
+            let sum = self.add_words([lo, hi], low)?;
+            sums.push(self.convert(ConvOp::Bitcast, sum, x.elem)?);
+        }
+        match x.is_vector() {
+            true => self.composite_construct(x.ty, &sums).map(Some),
+            false => Ok(sums.pop()),
+        }
+    }
+
+    /// The words (a `uvec2`, low word first) of the 64-bit integer whose words are the `u32`s `lo`
+    /// and `hi` plus the `u32` `offset` read as unsigned: the offset added to the low word and the
+    /// carry to the high word, so no 64-bit add takes a constant. One `OpIAddCarry`, its two
+    /// words, one add of the carry, and the words joined.
+    pub(crate) fn add_words(&mut self, [lo, hi]: [Value; 2], offset: Value) -> BResult<Value> {
+        let sum = self.binary(BinOp::IAddCarry, lo, offset)?;
+        let lo = self.composite_extract(sum, &[0])?;
+        let carry = self.composite_extract(sum, &[1])?;
+        let hi = self.binary(BinOp::IAdd, hi, carry)?;
+        let u32_ = self.uint_ty(32)?;
+        let uvec2 = self.vec_of(u32_, 2)?;
+        self.composite_construct(uvec2, &[lo, hi])
+    }
+
+    /// The bits of each lane of `v`, when it is a plain integer scalar or vector constant.
+    fn const_lanes(&self, v: Value) -> BResult<Option<Vec<u64>>> {
+        let ValueOrigin::Const(c) = self.origin(v)? else {
+            return Ok(None);
+        };
+        let consts = self.mb().consts();
+        Ok(match &consts.get(c)?.kind {
+            ConstKind::Plain(Constant::Scalar { bits, .. }) => Some(vec![bits.0]),
+            ConstKind::Plain(Constant::Composite { parts, .. }) => (parts.iter())
+                .map(|p| consts.scalar_bits(*p).map(|b| b.0))
+                .collect(),
+            _ => None,
+        })
     }
 
     /// `OpUMulExtended` or `OpSMulExtended` (`op`) of the 64-bit lanes `a` and `b`, of the struct

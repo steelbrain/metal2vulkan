@@ -915,6 +915,88 @@ fn integer_operators_on_vectors_work_per_lane() {
     }
 }
 
+/// A 64-bit add of a constant in `[2^31, 2^32)`, or a subtraction of one or of its negative, goes
+/// by words with one carry a lane, and answers LLVM's result with and without a carry out of the
+/// low word; with any other constant it stays one add. No 64-bit add takes such a constant:
+/// [`check`]'s validation refuses the module (`spirv::testing::check_words_valid`).
+#[test]
+fn a_64_bit_sum_with_a_constant_that_reads_negative_in_32_bits_goes_by_words() {
+    const BIT: u64 = 1 << 31;
+    const TOP: u64 = 1 << 32;
+    let edges = [
+        0,
+        1,
+        BIT - 1,
+        BIT,
+        BIT + 1,
+        TOP - 1,
+        TOP,
+        TOP + BIT - 1,
+        TOP + BIT,
+    ];
+    let mut vals: Vec<u64> = (edges.iter())
+        .flat_map(|&e| [e, e.wrapping_neg(), e ^ (1 << 63)])
+        .collect();
+    vals.sort_unstable();
+    vals.dedup();
+    let constant = |fb: &mut FunctionBuilder<'_>, f: Form, lanes: &[u64]| -> BResult<Value> {
+        let elem = fb.uint_ty(64)?;
+        let parts = (lanes.iter())
+            .map(|&k| fb.module().scalar_const(elem, k))
+            .collect::<BResult<Vec<_>>>()?;
+        let c = match parts.as_slice() {
+            [c] => *c,
+            _ => {
+                let ty = ops::ty(fb, f)?;
+                let parts = parts.into();
+                fb.module().constant(Constant::Composite { ty, parts })?
+            }
+        };
+        fb.module().const_value(c)
+    };
+    // Each constant, and whether an add and a subtraction of it go by words.
+    let table: [(&[u64], bool, bool); 10] = [
+        (&[BIT - 1], false, false),
+        (&[BIT], true, true),
+        (&[BIT + 0x1234], true, true),
+        (&[TOP - 1], true, true),
+        (&[TOP], false, false),
+        (&[TOP + BIT], false, false),
+        (&[BIT.wrapping_neg()], false, true),
+        (&[(TOP - 1).wrapping_neg()], false, true),
+        (&[BIT, 5], true, true),
+        (&[TOP, BIT - 1], false, false),
+    ];
+    for (k, added, subtracted) in table {
+        let n = k.len();
+        let f = if n == 1 {
+            int(64)
+        } else {
+            vec(int(64), n as u8)
+        };
+        let cases: Vec<Case> = (0..vals.len())
+            .map(|i| vec![(0..n).map(|l| vals[(i + l) % vals.len()]).collect()])
+            .collect();
+        for (op, first, words) in [
+            (AirBin::Add, false, added),
+            (AirBin::Add, true, added),
+            (AirBin::Sub, false, subtracted),
+        ] {
+            let what = format!("{op:?} of {k:#x?}, the constant first: {first}");
+            let body = |fb: &mut FunctionBuilder<'_>, x: &[Value]| -> BResult<Value> {
+                let c = constant(fb, f, k)?;
+                let (a, b) = if first { (c, x[0]) } else { (x[0], c) };
+                ops::int_binary(fb, op, IntFlags::NONE, f, true, a, b)
+            };
+            let m = kernel_with(&[f], f, &body, true, false).expect("the kernel");
+            let carries = if words { n } else { 0 };
+            assert_eq!(count(&m, BinOp::IAddCarry), carries, "{what}");
+            let want = |c: &Case| (0..n).map(|l| llvm_int(op, 64, c[0][l], k[l])).collect();
+            check(&what, &[f], f, &body, &cases, &want, false);
+        }
+    }
+}
+
 fn llvm_icmp(pred: IntPredicate, bits: u8, a: u64, b: u64) -> bool {
     use IntPredicate as P;
     let (sa, sb) = (sext(a, bits), sext(b, bits));

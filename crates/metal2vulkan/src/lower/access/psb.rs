@@ -63,20 +63,13 @@ pub fn split(fb: &mut FunctionBuilder<'_>, x: Value) -> BResult<Pair> {
 }
 
 /// A device address as a `u64`: `base` (its low and high words) plus the `u32` `offset` read as
-/// unsigned, added to the low word with the carry into the high word, so no 64-bit add takes a
-/// constant. One `OpIAddCarry`, its two words, one add of the carry, and the words joined.
+/// unsigned ([`FunctionBuilder::add_words`]).
 pub(super) fn add_slot_offset(
     fb: &mut FunctionBuilder<'_>,
     base: Pair,
     offset: Value,
 ) -> BResult<Value> {
-    let sum = fb.binary(BinOp::IAddCarry, base.lo, offset)?;
-    let lo = fb.composite_extract(sum, &[0])?;
-    let carry = fb.composite_extract(sum, &[1])?;
-    let hi = fb.binary(BinOp::IAdd, base.hi, carry)?;
-    let u32_ = fb.uint_ty(32)?;
-    let uvec2 = fb.module().ty(Type::Vector { elem: u32_, len: 2 })?;
-    let words = fb.composite_construct(uvec2, &[lo, hi])?;
+    let words = fb.add_words([base.lo, base.hi], offset)?;
     let address = fb.uint_ty(64)?;
     fb.convert(ConvOp::Bitcast, words, address)
 }
