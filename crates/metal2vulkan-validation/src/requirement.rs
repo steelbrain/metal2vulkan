@@ -267,6 +267,10 @@ pub enum ToolingRequirement {
     /// bound buffer's own bytes at a constant offset is placed. Classification and the checker
     /// raise it from the same text, and no case of it is authored: both executors stop.
     LayoutlessBufferHandle,
+    /// The entry's declared interface does not read (`triage`'s `unread_interface` says why): the
+    /// checker takes no case of an entry it cannot reflect, and no fact classification reads from
+    /// an interface is known of it.
+    UnreadInterface,
 }
 
 /// Every executor (the requirement leaves no case to author, or none to observe).
@@ -274,7 +278,7 @@ const AUTHORING: &[Executor] = &Executor::ALL;
 const ENGINE: &[Executor] = &[Executor::EngineCandidate];
 
 impl ToolingRequirement {
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 38] = [
         Self::FunctionConstantLiteral,
         Self::VertexAttributeLiteral,
         Self::TessellationAttributeLiteral,
@@ -312,6 +316,7 @@ impl ToolingRequirement {
         Self::ArgumentBufferPipelineState,
         Self::BicubicTexels,
         Self::LayoutlessBufferHandle,
+        Self::UnreadInterface,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -355,6 +360,7 @@ impl ToolingRequirement {
             Self::ArgumentBufferPipelineState => "argument_buffer_pipeline_state",
             Self::BicubicTexels => "bicubic_texels",
             Self::LayoutlessBufferHandle => "layoutless_buffer_handle",
+            Self::UnreadInterface => "unread_interface",
         }
     }
 
@@ -397,7 +403,8 @@ impl ToolingRequirement {
             | Self::FragmentOutputObservationType
             | Self::KernelMinLodClamp
             | Self::MeshCompanion
-            | Self::LayoutlessBufferHandle => AUTHORING,
+            | Self::LayoutlessBufferHandle
+            | Self::UnreadInterface => AUTHORING,
             Self::ArgumentBufferIntersectionFunctionTable
             | Self::LinkedIntersectionFunction
             | Self::RenderDeviceBufferArray

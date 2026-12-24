@@ -136,6 +136,11 @@ pub struct StructuralTriage {
     /// Descriptive, like `uses_indirect_commands`: kept apart from `tooling_requirements`, and
     /// left out of symbol coverage so no report counts these calls as verified.
     pub unobserved_calls: BTreeMap<String, UnobservedEffect>,
+    /// Why the entry's declared interface could not be read ([`reflect`]), whose requirement is
+    /// [`ToolingRequirement::UnreadInterface`]; `None` for an entry that reflects. The facts above
+    /// that come from the interface are then absent, not answered.
+    #[serde(default)]
+    pub unread_interface: Option<String>,
     pub tooling_requirements: Vec<ToolingRequirement>,
 }
 
@@ -200,6 +205,9 @@ pub struct AuthoringCapabilitySummary {
     /// sources are authorable, but their cases do not evidence these effects.
     pub unobserved_effects: BTreeMap<UnobservedEffect, usize>,
     pub unrecognized_air_intrinsics: BTreeMap<String, usize>,
+    /// The classified sources whose interface could not be read, by why
+    /// ([`StructuralTriage::unread_interface`]).
+    pub unread_interfaces: BTreeMap<String, usize>,
 }
 
 /// The classified sources one executor cannot run.
@@ -502,6 +510,21 @@ pub fn authoring_capability_summary(index: &Path) -> Result<AuthoringCapabilityS
         .map_err(|error| format!("query unrecognized AIR intrinsic summary: {error}"))?
         .collect::<Result<BTreeMap<_, _>, _>>()
         .map_err(|error| format!("read unrecognized AIR intrinsic summary: {error}"))?;
+    let mut statement = connection
+        .prepare(
+            "SELECT json_extract(t.result_json, '$.unread_interface') error, count(*) \
+             FROM sources s JOIN triage_analysis t USING (air_sha256) \
+             WHERE t.analyzer_abi=?1 AND error IS NOT NULL \
+             GROUP BY error ORDER BY error",
+        )
+        .map_err(|error| format!("prepare the unread interfaces: {error}"))?;
+    let unread_interfaces = statement
+        .query_map([ANALYZER_ABI], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, usize>(1)?))
+        })
+        .map_err(|error| format!("query the unread interfaces: {error}"))?
+        .collect::<Result<BTreeMap<_, _>, _>>()
+        .map_err(|error| format!("read the unread interfaces: {error}"))?;
     Ok(AuthoringCapabilitySummary {
         total_sources,
         classified_sources,
@@ -512,6 +535,7 @@ pub fn authoring_capability_summary(index: &Path) -> Result<AuthoringCapabilityS
         executor_stops,
         unobserved_effects,
         unrecognized_air_intrinsics,
+        unread_interfaces,
     })
 }
 
@@ -697,7 +721,7 @@ pub fn layoutless_handles(
     source: &SourceRow,
 ) -> Result<Option<crate::executor_contract::layoutless_handles::LayoutlessHandles>, String> {
     let row = entry_row(source)?;
-    Ok(reflect(&row).map(|(_, reflection)| {
+    Ok(reflect(&row).ok().map(|(_, reflection)| {
         crate::executor_contract::layoutless_handles::layoutless_handles(&row.air_ll, &reflection)
     }))
 }
@@ -732,7 +756,10 @@ fn classify_inner(source: &SourceRow, include_signature: bool) -> StructuralTria
         String::new()
     };
     let unrecognized_air_intrinsics = crate::executor_contract::unrecognized_air_intrinsics(&calls);
-    let reflection = reflect(source);
+    let (reflection, unread_interface) = match reflect(source) {
+        Ok(reflection) => (Some(reflection), None),
+        Err(error) => (None, Some(error)),
+    };
     let tooling_requirements = tooling_requirements(source, &calls, reflection.as_ref());
     let fragment_imageblock = reflection
         .as_ref()
@@ -786,6 +813,7 @@ fn classify_inner(source: &SourceRow, include_signature: bool) -> StructuralTria
         layoutless_buffer_handles,
         fragment_varyings,
         linked_functions,
+        unread_interface,
         tooling_requirements,
     };
     finalize_requirements(&mut result);
@@ -821,13 +849,13 @@ fn finalize_requirements(result: &mut StructuralTriage) {
 
 /// The declared interface of `source`'s entry ([`crate::air::reflect::inspect`], with no
 /// function constants, as the old engine's `inspect` reflected a bare request) and the authored
-/// stage it is, or `None` when the stage is unknown or the entry does not reflect.
+/// stage it is, or why neither is known: the stage's name or the error of the read.
 fn reflect(
     source: &SourceRow,
-) -> Option<(crate::case::Stage, crate::air::reflect::ShaderInterface)> {
-    let stage = crate::case::Stage::from_metadata_label(&source.stage)?;
+) -> Result<(crate::case::Stage, crate::air::reflect::ShaderInterface), String> {
+    let stage = crate::case::Stage::from_metadata_label(&source.stage)
+        .ok_or_else(|| format!("no authored stage {}", source.stage))?;
     crate::air::reflect::inspect(&source.air_ll, stage, &source.entry, &[])
-        .ok()
         .map(|reflection| (stage, reflection))
 }
 
@@ -839,19 +867,14 @@ fn tooling_requirements(
     let mut requirements = crate::executor_contract::unsupported_air_requirements(calls)
         .into_iter()
         .collect::<Vec<_>>();
-    // A mesh render pipeline's draw, from the entry's reflected structure with no partner named
-    // (a row names none). An object or mesh row whose interface does not reflect has no stage a
-    // case could be checked against, so every stage it needs is one nothing supplies.
     match reflection {
+        // A mesh render pipeline's draw, from the entry's reflected structure with no partner
+        // named (a row names none).
         Some((_, reflection)) => requirements.extend(
             crate::executor_contract::mesh::mesh_requirements(&source.air_ll, reflection, None),
         ),
-        None if crate::case::Stage::from_metadata_label(&source.stage)
-            .is_some_and(crate::case::Stage::is_mesh_pipeline_stage) =>
-        {
-            requirements.push(ToolingRequirement::MeshCompanion)
-        }
-        None => {}
+        // Nothing below that asks the interface can answer, and the checker takes no case of it.
+        None => requirements.push(ToolingRequirement::UnreadInterface),
     }
     // Outside the inspection gate: a module that only encodes commands is not resolved because the
     // product could not reflect it.
@@ -946,7 +969,7 @@ fn rasterization_rate_map(source: &SourceRow) -> Option<RateMapAudit> {
     if !maps_coordinates(&crate::executor_contract::air_call_counts(&source.air_ll)) {
         return None;
     }
-    let Some((_, reflection)) = reflect(source) else {
+    let Ok((_, reflection)) = reflect(source) else {
         return Some(RateMapAudit {
             places: Vec::new(),
             unplaced: true,
@@ -1015,6 +1038,7 @@ mod tests {
             executor_stops: BTreeMap::new(),
             unobserved_effects: BTreeMap::new(),
             unrecognized_air_intrinsics: BTreeMap::new(),
+            unread_interfaces: BTreeMap::new(),
         };
         // Closed when every row is classified and resolved.
         assert_eq!(summary(10, 10, 0).closure_gap(), None);
@@ -1026,12 +1050,23 @@ mod tests {
         assert_eq!(summary(10, 9, 3).closure_gap(), None);
     }
 
+    /// The row of `ll`'s first function, a kernel: declared one of no arguments where the text
+    /// declares no entry.
     fn source(ll: &str) -> SourceRow {
+        let entry = (ll.split_once("define "))
+            .and_then(|(_, define)| define.split_once('@')?.1.split_once('('))
+            .map_or("main", |(name, _)| name);
+        let declared = match ll.contains("!air.") {
+            true => String::new(),
+            false => format!(
+                "\n!air.kernel = !{{!900}}\n!900 = !{{ptr @{entry}, !901, !901}}\n!901 = !{{}}\n"
+            ),
+        };
         SourceRow {
             air_sha256: "11".repeat(32),
             stage: "Kernel".into(),
-            entry: "main".into(),
-            air_ll: ll.into(),
+            entry: entry.into(),
+            air_ll: format!("{ll}{declared}"),
             blob_b64: None,
             lib_sha256s: vec!["22".repeat(32)],
             label: "local/test.ll".into(),
@@ -1062,6 +1097,43 @@ mod tests {
             BTreeMap::from([("air.future_tensor_op.i32".into(), 2)])
         );
         assert!(result.tooling_requirements.is_empty());
+    }
+
+    /// An entry whose interface does not read is no resolved row: it carries its own requirement,
+    /// which keeps the census open, and the summary names why.
+    #[test]
+    fn a_row_whose_interface_does_not_read_is_unresolved_with_its_error() {
+        let read = classify(&source("define void @main() { ret void }")).unwrap();
+        assert_eq!(read.tooling_requirements, []);
+        assert_eq!(read.unread_interface, None);
+        for stage in ["Kernel", "Vertex", "Object", "Mesh"] {
+            // Its text declares no entry `main`.
+            let unread = classify(&SourceRow {
+                stage: stage.into(),
+                air_ll: "define void @main() { ret void }".into(),
+                ..source("define void @main() { ret void }")
+            })
+            .unwrap();
+            assert_eq!(
+                unread.tooling_requirements,
+                [ToolingRequirement::UnreadInterface],
+                "{stage}"
+            );
+            let error = unread.unread_interface.clone().expect("why it does not read");
+            let scratch = ScratchDir::new("unread-interface").unwrap();
+            let index = scratch.path().join("index.sqlite");
+            Connection::open(&index)
+                .unwrap()
+                .execute_batch(
+                    "CREATE TABLE sources (air_sha256 TEXT PRIMARY KEY, stage TEXT NOT NULL);\n\
+                     INSERT INTO sources VALUES ('read', 'Kernel'), ('unread', 'Kernel');",
+                )
+                .unwrap();
+            write_cached(&index, [("read", &read), ("unread", &unread)]).unwrap();
+            let summary = authoring_capability_summary(&index).unwrap();
+            assert_eq!(summary.unresolved_sources, 1, "{stage}");
+            assert_eq!(summary.unread_interfaces, BTreeMap::from([(error, 1)]));
+        }
     }
 
     #[test]
@@ -1600,7 +1672,7 @@ entry:
             crate::executor_contract::commands_only(
                 &row.air_ll,
                 &crate::executor_contract::air_call_counts(&row.air_ll),
-                reflect(row).as_ref().map(|(_, reflection)| reflection),
+                reflect(row).as_ref().ok().map(|(_, reflection)| reflection),
             )
         };
         use crate::executor_contract::CommandsOnly;
@@ -2277,7 +2349,7 @@ define void @{name}(ptr addrspace(2) %ab, ptr addrspace(1) %out) {{
         let (stage, entry) = crate::air::stage_entry_from_ll(&plain.air_ll).expect("an entry");
         plain.stage = stage.into();
         plain.entry = entry;
-        assert!(reflect(&plain).is_some());
+        assert!(reflect(&plain).is_ok());
         assert!(!classify(&plain).unwrap().pipeline_state_members);
     }
 
@@ -2672,8 +2744,8 @@ entry:
                 let projected = entry_row(&row).unwrap();
                 assert!(matches!(projected, Cow::Owned(_)), "{module}");
                 let (whole, own) = (reflect(&row), reflect(&projected));
-                assert_eq!(whole.is_some(), own.is_some(), "{module} {}", entry.name);
-                let (Some((_, whole)), Some((_, own))) = (whole, own) else {
+                assert_eq!(whole.is_ok(), own.is_ok(), "{module} {}", entry.name);
+                let (Ok((_, whole)), Ok((_, own))) = (whole, own) else {
                     continue;
                 };
                 reflected += 1;

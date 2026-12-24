@@ -637,6 +637,12 @@ fn audit_authoring_capabilities(
     for (intrinsic, count) in &summary.unrecognized_air_intrinsics {
         println!("unrecognized-air-intrinsic\t{intrinsic}\t{count}");
     }
+    for (error, count) in &summary.unread_interfaces {
+        println!(
+            "authoring-unread-interface\t{}\t{count}",
+            single_line(error)
+        );
+    }
     for line in public.report_lines() {
         println!("{line}");
     }
@@ -1993,6 +1999,7 @@ mod tests {
             fragment_varyings: Vec::new(),
             linked_functions: Vec::new(),
             unobserved_calls: BTreeMap::new(),
+            unread_interface: None,
             tooling_requirements: Vec::new(),
         };
         let prefix = format!("actionable\t{}\tKernel\tsig\tmain", "11".repeat(32));

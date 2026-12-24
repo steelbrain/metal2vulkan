@@ -94,6 +94,14 @@ fn corpus_index_and_the_census_cover_every_entry_of_every_public_module() {
     assert!(!summary.contains("excluded"), "{summary}");
     assert!(!stderr.contains("outside the census"), "{stderr}");
     assert_eq!(public_source_lines(&stdout), report, "{stdout}");
+    // Every public entry's interface reads, but for the one that needs its function constants.
+    let unread = (stdout.lines())
+        .filter(|line| line.starts_with("authoring-unread-interface"))
+        .collect::<Vec<_>>();
+    assert!(
+        matches!(unread[..], [one] if one.contains("supply the required function constants\t1")),
+        "{unread:?}"
+    );
     // The census is closed exactly when no row is unresolved, and otherwise fails naming only
     // the unresolved rows.
     let unresolved = summary
