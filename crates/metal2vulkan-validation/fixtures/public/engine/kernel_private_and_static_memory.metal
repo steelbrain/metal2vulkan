@@ -6,10 +6,10 @@
 // on every word of its own array in an order no other thread's array reproduces. Both loops run
 // 9,216 times.
 //
-// `static_5` and `static_257`: a threadgroup array of 5 words, and one of 256 words beside a single
-// word, whose bytes (20 and 1,028) are no multiple of 16, for what the pipeline state answers of its
-// static threadgroup memory. Each thread writes its own word, waits, and reads the next thread's;
-// `static_257` also reads the word thread 0 wrote.
+// `static_5` and `static_257`: threadgroup arrays of 5 and of 257 words, whose bytes (20 and 1,028)
+// are no multiple of 16, for what the pipeline state answers of its static threadgroup memory. In a
+// threadgroup of five threads, each writes a word, waits, and reads the next thread's;
+// `static_257`'s lie 50 words apart.
 #include <metal_stdlib>
 using namespace metal;
 
@@ -36,11 +36,8 @@ kernel void static_5(device uint *out [[buffer(0)]],
 
 kernel void static_257(device uint *out [[buffer(0)]],
                        uint l [[thread_index_in_threadgroup]]) {
-    threadgroup uint a[256];
-    threadgroup uint b;
-    a[l] = 100u + l;
-    if (l == 0u)
-        b = 7000u;
+    threadgroup uint a[257];
+    a[(50u * l) % 257u] = 100u + l;
     threadgroup_barrier(mem_flags::mem_threadgroup);
-    out[l] = a[(l + 1u) % 5u] + b;
+    out[l] = a[50u * ((l + 1u) % 5u)];
 }
