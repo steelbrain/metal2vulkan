@@ -8806,6 +8806,9 @@ cache is answered compile-required on both.
   of the last leaving the second instance's two drawn patches missing and the first instance's
   positions 5 and 6 drawn in their place. The second and the third pass on RADV on the RX 7900 XTX
   and the Radeon 780M and on lavapipe, the last on RADV on the same two, and the first on lavapipe.
+  The conformance case `tessellation-factor-steps-indirect` makes such draws too: on the Mac host its
+  two sites of two instances match Metal in most replays and differ in some, so the ledger, whose
+  rows hold one answer each, has no row for them.
 - Refused by `Gap::Draw`, naming its `DrawKind`: the triangle fill mode `Lines` on a device without
   `fillModeNonSolid` (KosmicKrisp on the M3 Max, of the venues dumped) (`FillMode`,
   `set_triangle_fill_mode`), and no viewport or scissor rectangle, or more than 16 (`Viewports`,
