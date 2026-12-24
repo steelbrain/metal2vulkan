@@ -122,7 +122,6 @@ mod on_device {
         commands, descriptor, direct, drawn, each_form, encode, encode_on_cpu, first, flagged,
         generates, kernel, marks, ok, quad, want, words, Scene, N,
     };
-    use crate::tests::labels::Label;
     use crate::{
         Buffer, ColorAttachmentDescriptor, CullMode, Device, DispatchType, Error, Gap, IndexBuffer,
         IndexType, IndirectCommandBuffer, IndirectCommandBufferDescriptor, IndirectCommandType,
@@ -198,7 +197,7 @@ mod on_device {
     #[test]
     fn every_device_draws_commands_with_their_own_states() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_form(Label::IcbOwnStates, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(commands) = commands(name, &device, &own(), N) else {
                 return;
             };
@@ -317,7 +316,7 @@ mod on_device {
     fn every_device_keeps_a_command_s_state_past_the_gpu_s_encoding() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
         let extras = library(&engine_dir().join("icb_indexed_extras.ll"));
-        each_form(Label::IcbOwnStatesKept, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(commands) = commands(name, &device, &own(), N) else {
                 return;
             };
@@ -406,7 +405,7 @@ mod on_device {
     #[test]
     fn every_device_keeps_the_states_of_an_execution_until_it_completes() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_form(Label::IcbOwnStatesHeld, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(commands) = commands(name, &device, &own(), N) else {
                 return;
             };
@@ -470,7 +469,7 @@ mod on_device {
     fn every_device_refuses_a_command_s_state_by_its_cause() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
         let copier = library(&engine_dir().join("icb_command_copies.ll"));
-        each_form(Label::IcbOwnStatesRefused, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(commands) = commands(name, &device, &own(), N) else {
                 return;
             };
@@ -598,7 +597,7 @@ mod on_device {
     #[test]
     fn every_device_copies_commands_with_their_states() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_form(Label::IcbOwnStatesCopied, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(from) = commands(name, &device, &own(), N) else {
                 return;
             };
@@ -728,7 +727,7 @@ mod on_device {
     #[test]
     fn every_device_draws_commands_of_several_primitive_types() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_form(Label::IcbPrimitiveTypes, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(commands) = commands(name, &device, &typed(), N) else {
                 return;
             };
@@ -873,7 +872,7 @@ mod on_device {
     #[test]
     fn every_device_restarts_a_command_s_strip_at_its_own_indices() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_form(Label::IcbStripRestarts, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -1005,7 +1004,7 @@ mod on_device {
     #[test]
     fn every_device_refuses_a_command_s_primitive_type_by_its_cause() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_form(Label::IcbPrimitiveTypesRefused, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(commands) = commands(name, &device, &typed(), N) else {
                 return;
             };
@@ -1106,7 +1105,7 @@ mod on_device {
     #[test]
     fn every_device_reads_commands_back() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_form(Label::IcbReadBack, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(commands) = commands(name, &device, &typed(), N) else {
                 return;
             };

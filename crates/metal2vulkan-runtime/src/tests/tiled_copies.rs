@@ -51,7 +51,6 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished, ran};
     use crate::tests::draw::on_device::{bytes_of, write};
-    use crate::tests::labels::Label;
     use crate::tests::layouts::{submit_thread_global_barriers, Recording};
     use crate::texture::TextureObject;
     use crate::{
@@ -140,7 +139,7 @@ mod on_device {
 
     #[test]
     fn every_device_takes_a_tiled_texture_at_its_first_use_and_again_only_when_told() {
-        each_device(Label::TiledCopies, |name, _, device| {
+        each_device(|name, _, device| {
             let align = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let own = ROW.next_multiple_of(align);
@@ -249,7 +248,7 @@ mod on_device {
 
     #[test]
     fn every_device_keeps_a_tiled_textures_gpu_writes_from_its_buffer() {
-        each_device(Label::TiledWrites, |name, _, device| {
+        each_device(|name, _, device| {
             (device.grant_indices(IndexClass::Texture, INDEX, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let queue = device.new_command_queue(4).expect("a queue");
@@ -317,7 +316,7 @@ mod on_device {
     #[test]
     fn every_device_takes_a_tiled_texture_as_its_first_use_runs() {
         let _recording = Recording::start();
-        each_device(Label::TiledAtRun, |name, _, device| {
+        each_device(|name, _, device| {
             (device.grant_indices(IndexClass::Texture, INDEX, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let queue = device.new_command_queue(4).expect("a queue");
@@ -464,7 +463,7 @@ mod on_device {
 
     #[test]
     fn every_device_makes_a_tiled_textures_levels_past_the_first_at_each_take() {
-        each_device(Label::TiledLevels, |name, _, device| {
+        each_device(|name, _, device| {
             (device.grant_indices(IndexClass::Texture, INDEX, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let queue = device.new_command_queue(4).expect("a queue");
@@ -630,7 +629,7 @@ mod on_device {
 
     #[test]
     fn every_device_makes_the_levels_metal_leaves_to_the_gpu_at_each_take() {
-        each_device(Label::TiledGpuLevels, |name, _, device| {
+        each_device(|name, _, device| {
             const FORMATS: [PixelFormat; 3] = [
                 PixelFormat::RGBA8Uint,
                 PixelFormat::R32Uint,
@@ -772,7 +771,7 @@ mod on_device {
 
     #[test]
     fn every_device_takes_a_tiled_texture_ahead_of_its_segment_after_its_waits() {
-        each_device(Label::TiledSegments, |name, _, device| {
+        each_device(|name, _, device| {
             (device.grant_indices(IndexClass::Texture, INDEX, 5))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let queue = device.new_command_queue(4).expect("a queue");
@@ -922,8 +921,7 @@ mod on_device {
     fn every_device_keeps_a_tiled_texture_owing_nothing_at_no_cost() {
         const ROUNDS: usize = 4;
         const BUFFERS: usize = 64;
-        let test = Label::TiledKeptInstructions;
-        each_device(test, |name, _, device| {
+        each_device(|name, _, device| {
             let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
@@ -978,7 +976,7 @@ mod on_device {
                  keeps one texture, by a blit, and its commit: {kept_plain} keeping a plain \
                  texture, {kept_tiled} keeping a tiled texture that owes no fill; {fills} fills"
             );
-            crate::tests::budget::measured(test.name(), name);
+            crate::tests::budget::measured(name);
             assert_eq!(
                 fills, 0,
                 "{name}: a tiled texture owing nothing took a fill"
@@ -1013,7 +1011,7 @@ mod on_device {
 
     #[test]
     fn every_device_refuses_a_tiled_texture_over_a_buffer_not_shared() {
-        each_device(Label::TiledNotShared, |name, _, device: Device| {
+        each_device(|name, _, device: Device| {
             (device.grant_indices(IndexClass::Texture, INDEX, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut misses = Vec::new();

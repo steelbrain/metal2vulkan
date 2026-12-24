@@ -86,8 +86,8 @@ fn gap(result: Result<Option<BufferCopy>, Error>) -> Gap {
 
 #[test]
 fn a_plane_option_copies_the_aspect_it_names_where_the_format_has_it() {
+    use crate::BlitOption::{DepthFromDepthStencil as Depth, StencilFromDepthStencil as Stencil};
     use vk::ImageAspectFlags as A;
-    use BlitOption::{DepthFromDepthStencil as Depth, StencilFromDepthStencil as Stencil};
     let both = PixelFormat::Depth32FloatStencil8;
     let d32s8 = vk::Format::D32_SFLOAT_S8_UINT;
     for into_image in [false, true] {
@@ -144,7 +144,6 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{bytes_of, target, Buffers, SIDE};
-    use crate::tests::labels::Label;
     use crate::{
         BufferLayout, LoadAction, PixelFormat, RenderPassDescriptor, StorageMode, StoreAction,
         TextureDescriptor, TexturePlace, TextureType, TextureUsage,
@@ -174,8 +173,10 @@ mod on_device {
 
     #[test]
     fn every_device_copies_each_plane_of_a_depth_and_stencil_texture() {
-        each_device(Label::BlitOptions, |name, _, device| {
-            use BlitOption::{DepthFromDepthStencil as Depth, StencilFromDepthStencil as Stencil};
+        each_device(|name, _, device| {
+            use crate::BlitOption::{
+                DepthFromDepthStencil as Depth, StencilFromDepthStencil as Stencil,
+            };
             let render = TextureUsage::RENDER_TARGET;
             let both = target(&device, PixelFormat::Depth32FloatStencil8, render);
             let d16 = target(&device, PixelFormat::Depth16Unorm, render);
@@ -306,8 +307,10 @@ mod on_device {
 
     #[test]
     fn every_device_zeroes_and_copies_each_plane_of_a_texture_that_is_no_render_target() {
-        each_device(Label::BlitPlanesUnrendered, |name, _, device| {
-            use BlitOption::{DepthFromDepthStencil as Depth, StencilFromDepthStencil as Stencil};
+        each_device(|name, _, device| {
+            use crate::BlitOption::{
+                DepthFromDepthStencil as Depth, StencilFromDepthStencil as Stencil,
+            };
             // More than a tile of 8 x 8 texels, which every layout holds alike.
             let (width, height) = (WIDE as usize, HIGH as usize);
             let texels = width * height;

@@ -26,7 +26,6 @@
 use crate::tests::allocation_retries::{beside_a_late_maker, holds, idle};
 use crate::tests::command::on_device::{each_device, fill, finished, stocked, Arena, PATIENCE};
 use crate::tests::draw::on_device::put;
-use crate::tests::labels::Label;
 use crate::tests::skips::skipped;
 use crate::tests::surface::on_device::exports;
 use crate::texture::TextureObject;
@@ -450,8 +449,8 @@ fn staged(name: &str, device: &Device, _: u32, armed: Option<(Call, u32)>) -> Op
 /// Each of `calls` failing once at `scenario`'s site, each in a run of its own: the run completes,
 /// the device lives, one retry is counted, and every other count is the one a run with no failure
 /// counted.
-fn once(test: Label, scenario: Scenario, calls: &[Call]) {
-    each_device(test, |name, _, device| {
+fn once(scenario: Scenario, calls: &[Call]) {
+    each_device(|name, _, device| {
         let Some(clean) = scenario(name, &device, 0, None) else {
             return;
         };
@@ -468,7 +467,7 @@ fn once(test: Label, scenario: Scenario, calls: &[Call]) {
                 "{name}: {call:?}: the counts of {COUNTED:?} with no failure"
             );
             println!(
-                "failed record: {test}: {name}: {call:?} failed once and was recorded again: \
+                "failed record: {name}: {call:?} failed once and was recorded again: \
                  record_retries +{}, {COUNTED:?} +{:?} as with no failure",
                 ran.retries, ran.counts
             );
@@ -480,8 +479,8 @@ fn once(test: Label, scenario: Scenario, calls: &[Call]) {
 /// Where the site records again, its retry takes the second failure, and is not retried: one
 /// retry at most. Where it does not, the first failure is the loss, and the second is left or
 /// taken by a later recording of the same submission (a release after a failed acquire).
-fn twice(test: Label, scenario: Scenario, call: Call) {
-    each_device(test, |name, _, device| {
+fn twice(scenario: Scenario, call: Call) {
+    each_device(|name, _, device| {
         let Some(ran) = scenario(name, &device, 0, Some((call, 2))) else {
             return;
         };
@@ -504,7 +503,7 @@ fn twice(test: Label, scenario: Scenario, call: Call) {
             "{name}: {call:?}: the loss"
         );
         println!(
-            "failed record: {test}: {name}: {call:?} failed twice: lost at {} {:?}, \
+            "failed record: {name}: {call:?} failed twice: lost at {} {:?}, \
              record_retries +{}",
             loss.call, loss.result, ran.retries
         );
@@ -513,8 +512,8 @@ fn twice(test: Label, scenario: Scenario, call: Call) {
 
 /// `call` failing once at `scenario`'s site, which does not record again: the device is lost,
 /// its loss naming the call, with no retry counted.
-fn lost(test: Label, scenario: Scenario, call: Call) {
-    each_device(test, |name, _, device| {
+fn lost(scenario: Scenario, call: Call) {
+    each_device(|name, _, device| {
         let Some(ran) = scenario(name, &device, 0, Some((call, 1))) else {
             return;
         };
@@ -533,7 +532,7 @@ fn lost(test: Label, scenario: Scenario, call: Call) {
             "{name}: {call:?}: the loss"
         );
         println!(
-            "failed record: {test}: {name}: {call:?} failed once: lost at {} {:?}, \
+            "failed record: {name}: {call:?} failed once: lost at {} {:?}, \
              record_retries +{}",
             loss.call, loss.result, ran.retries
         );
@@ -542,30 +541,22 @@ fn lost(test: Label, scenario: Scenario, call: Call) {
 
 #[test]
 fn a_making_whose_recording_failed_once_records_again() {
-    once(Label::FailedRecordMaking, making, &[Call::Begin, Call::End]);
+    once(making, &[Call::Begin, Call::End]);
 }
 
 #[test]
 fn a_surface_s_making_whose_recording_failed_once_records_again() {
-    once(
-        Label::FailedRecordMakingSurface,
-        making_surface,
-        &[Call::Begin, Call::End],
-    );
+    once(making_surface, &[Call::Begin, Call::End]);
 }
 
 #[test]
 fn hand_overs_whose_recording_failed_once_record_again() {
-    once(
-        Label::FailedRecordWritten,
-        written,
-        &[Call::Begin, Call::End],
-    );
+    once(written, &[Call::Begin, Call::End]);
 }
 
 #[test]
 fn a_side_upload_whose_begin_failed_once_begins_again() {
-    once(Label::FailedRecordSide, side, &[Call::Begin]);
+    once(side, &[Call::Begin]);
 }
 
 /// A side upload whose begin fails once while the block-maker thread is late past any wait for it
@@ -573,7 +564,7 @@ fn a_side_upload_whose_begin_failed_once_begins_again() {
 /// time the recording made again completed.
 #[test]
 fn a_recording_made_again_frees_idle_memory_while_the_block_maker_is_late() {
-    each_device(Label::FailedRecordSideLateMaker, |name, _, device| {
+    each_device(|name, _, device| {
         let _stocked = stocked(device.core());
         let class = MemoryClass::Shared;
         let allocation = idle(name, &device, class, 2 * class.block_len());
@@ -597,67 +588,59 @@ fn a_recording_made_again_frees_idle_memory_while_the_block_maker_is_late() {
 
 #[test]
 fn withdrawn_moves_whose_recording_failed_once_record_again() {
-    once(
-        Label::FailedRecordWithdrawn,
-        withdrawn,
-        &[Call::Begin, Call::End],
-    );
+    once(withdrawn, &[Call::Begin, Call::End]);
 }
 
 #[test]
 fn staged_moves_whose_begin_failed_once_lose_the_device() {
-    lost(Label::FailedRecordStagedBegin, staged, Call::Begin);
+    lost(staged, Call::Begin);
 }
 
 #[test]
 fn staged_moves_whose_end_failed_once_lose_the_device() {
-    lost(Label::FailedRecordStagedEnd, staged, Call::End);
+    lost(staged, Call::End);
 }
 
 #[test]
 fn a_making_whose_begin_failed_twice_loses_the_device() {
-    twice(Label::FailedRecordMakingBeginTwice, making, Call::Begin);
+    twice(making, Call::Begin);
 }
 
 #[test]
 fn a_making_whose_end_failed_twice_loses_the_device() {
-    twice(Label::FailedRecordMakingEndTwice, making, Call::End);
+    twice(making, Call::End);
 }
 
 #[test]
 fn a_hand_over_whose_begin_failed_twice_loses_the_device() {
-    twice(Label::FailedRecordWrittenBeginTwice, written, Call::Begin);
+    twice(written, Call::Begin);
 }
 
 #[test]
 fn a_hand_over_whose_end_failed_twice_loses_the_device() {
-    twice(Label::FailedRecordWrittenEndTwice, written, Call::End);
+    twice(written, Call::End);
 }
 
 #[test]
 fn a_side_upload_whose_begin_failed_twice_loses_the_device() {
-    twice(Label::FailedRecordSideBeginTwice, side, Call::Begin);
+    twice(side, Call::Begin);
 }
 
 #[test]
 fn withdrawn_moves_whose_begin_failed_twice_lose_the_device() {
-    twice(
-        Label::FailedRecordWithdrawnBeginTwice,
-        withdrawn,
-        Call::Begin,
-    );
+    twice(withdrawn, Call::Begin);
 }
 
 #[test]
 fn withdrawn_moves_whose_end_failed_twice_lose_the_device() {
-    twice(Label::FailedRecordWithdrawnEndTwice, withdrawn, Call::End);
+    twice(withdrawn, Call::End);
 }
 
 /// An upload of a host write into a texture, whose end fails once: it is not recorded again, so
 /// the device is lost, its loss naming `vkEndCommandBuffer`, with no retry counted.
 #[test]
 fn an_upload_whose_end_failed_once_loses_the_device() {
-    each_device(Label::FailedRecordUploadEnd, |name, _, device| {
+    each_device(|name, _, device| {
         let queue = queue(&device);
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
@@ -723,7 +706,7 @@ fn assert_ended(name: &str, device: &Device, began: Instant) {
 
 #[test]
 fn an_idle_wait_ends_at_a_loss_the_driver_knows_nothing_of() {
-    each_device(Label::FailedRecordUploadEndWaitIdle, |name, _, device| {
+    each_device(|name, _, device| {
         let texture = an_upload_whose_end_fails(name, &device);
         let began = Instant::now();
         let answer = device.wait_idle(GIVEN);
@@ -744,7 +727,7 @@ fn an_idle_wait_ends_at_a_loss_the_driver_knows_nothing_of() {
 
 #[test]
 fn a_quiesce_ends_at_a_loss_the_driver_knows_nothing_of() {
-    each_device(Label::FailedRecordUploadEndQuiesce, |name, _, device| {
+    each_device(|name, _, device| {
         let texture = an_upload_whose_end_fails(name, &device);
         device.core().work.flush();
         let began = Instant::now();
@@ -758,7 +741,7 @@ fn a_quiesce_ends_at_a_loss_the_driver_knows_nothing_of() {
 /// loses the device.
 #[test]
 fn a_wait_ends_at_a_loss_the_submit_threads_last_pass_met() {
-    each_device(Label::FailedRecordUploadEndStopping, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         core.work.pause();
         let texture = an_upload_whose_end_fails(name, &device);

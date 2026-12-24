@@ -32,7 +32,6 @@ mod on_device {
     use crate::tests::command::on_device::{
         each_device, fill, finished, shared_event, within, Arena, Busy, PATIENCE,
     };
-    use crate::tests::labels::Label;
     use crate::{CommandBufferError, CommandBufferStatus};
     use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
     use std::sync::{mpsc, Arc};
@@ -45,8 +44,8 @@ mod on_device {
     /// gate still shut no command buffer completed and the event has none of their values. Past
     /// the gate each ends `DeviceLost` in flight, and a host wait for their progress answers the
     /// loss.
-    fn ends_lost(label: Label, count: u32, signals: bool) {
-        each_device(label, |name, _, device| {
+    fn ends_lost(count: u32, signals: bool) {
+        each_device(|name, _, device| {
             let core = device.core();
             let mut arena = Arena::new(&device);
             let (event, waker) = (shared_event(&device), shared_event(&device));
@@ -124,19 +123,19 @@ mod on_device {
     /// buffer's missing timestamps have the counter read.
     #[test]
     fn a_command_buffer_a_lost_device_reports_complete_ends_lost() {
-        ends_lost(Label::LostProgressOne, 1, false);
+        ends_lost(1, false);
     }
 
     /// One that signals an event too, whose count is the lost device's as well.
     #[test]
     fn an_event_s_signal_a_lost_device_reports_reached_is_not() {
-        ends_lost(Label::LostProgressEvent, 1, true);
+        ends_lost(1, true);
     }
 
     /// Two progress values in flight: the round reads the counter first.
     #[test]
     fn command_buffers_a_lost_device_reports_complete_end_lost() {
-        ends_lost(Label::LostProgressTwo, 2, false);
+        ends_lost(2, false);
     }
 
     /// A shared event's value a GPU signal raised, which the host has read before the completion
@@ -144,8 +143,8 @@ mod on_device {
     /// semaphores' answers (`answered`). The thread is held in a completed handler from before the
     /// signal until past the loss. Then a host wait for that value answers true and its listener
     /// has run with it, and neither for the signal still behind a gate.
-    fn keeps_a_value_seen(label: Label, answered: bool) {
-        each_device(label, |name, _, device| {
+    fn keeps_a_value_seen(answered: bool) {
+        each_device(|name, _, device| {
             let core = device.core();
             let mut arena = Arena::new(&device);
             let filled = arena.buffer();
@@ -209,11 +208,11 @@ mod on_device {
 
     #[test]
     fn a_value_the_host_saw_stays_at_a_loss_the_consumer_reports() {
-        keeps_a_value_seen(Label::LostProgressSeenReported, false);
+        keeps_a_value_seen(false);
     }
 
     #[test]
     fn a_value_the_host_saw_stays_at_a_loss_the_semaphores_answer() {
-        keeps_a_value_seen(Label::LostProgressSeenAnswered, true);
+        keeps_a_value_seen(true);
     }
 }

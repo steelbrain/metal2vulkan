@@ -61,7 +61,6 @@ mod on_device {
     use crate::tests::command::on_device::{
         each_device, each_device_with, pass_events, stocked, within, Release, PATIENCE,
     };
-    use crate::tests::labels::Label;
     use crate::DeviceOptions;
     use std::sync::{mpsc, Arc, Barrier};
     use std::thread;
@@ -131,7 +130,7 @@ mod on_device {
 
     #[test]
     fn the_block_maker_thread_makes_the_ring_s_next_block_ahead_of_the_takes() {
-        each_device(Label::RingAhead, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let ring = &core.ring;
             let counters = device.counters();
@@ -199,7 +198,7 @@ mod on_device {
 
     #[test]
     fn where_the_block_maker_thread_makes_none_a_take_makes_the_block_off_the_lock() {
-        each_device_with(Label::RingOffTheLock, making_none, |name, _, device| {
+        each_device_with(making_none, |name, _, device| {
             let core = device.core();
             let ring = &core.ring;
             // The idle clock held: the block past does not go idle past the idle age before its
@@ -268,7 +267,7 @@ mod on_device {
 
     #[test]
     fn an_ask_made_once_the_ring_has_the_block_maker_thread_s_answer_is_answered() {
-        each_device_with(Label::RingAskInAnswer, making_none, |name, _, device| {
+        each_device_with(making_none, |name, _, device| {
             let core = device.core();
             let ring = &core.ring;
             // The device is never quiet, however late this thread runs.
@@ -316,7 +315,7 @@ mod on_device {
     /// The ring blocks gauge reads the ring's blocks at each step.
     #[test]
     fn the_ring_frees_a_burst_s_blocks_past_the_first_once_passed_over() {
-        each_device(Label::RingIdleFree, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let counters = device.counters();
             core.pool.await_internals();
@@ -392,7 +391,7 @@ mod on_device {
     /// burst makes them again.
     #[test]
     fn the_ring_taken_again_each_slow_frame_frees_and_makes_no_block() {
-        each_device(Label::RingSteady, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let counters = device.counters();
             core.pool.await_internals();
@@ -434,7 +433,7 @@ mod on_device {
         use crate::tests::allocation_retries::{holds, idle, HeldFrees};
         use crate::MemoryClass;
         use std::time::Instant;
-        each_device(Label::RingClaim, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let pool = &core.pool;
             let counters = device.counters();

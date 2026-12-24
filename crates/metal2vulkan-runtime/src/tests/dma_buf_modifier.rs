@@ -18,7 +18,6 @@ mod on_device {
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{descriptor, examples, floats, state, Buffers};
     use crate::tests::import::on_device::{import_memfd, memfd, releasing, udmabuf, wait_until};
-    use crate::tests::labels::Label;
     use crate::tests::real_size::on_device::{kernel_read, Pack, Readers};
     use crate::tests::skips::skipped;
     use crate::texture::{misread_pitch, TextureObject};
@@ -369,7 +368,7 @@ mod on_device {
     /// bytes, in place with no copy counted.
     #[test]
     fn every_device_lays_a_texture_over_a_dma_buf_in_the_form_its_queries_give() {
-        each_device(Label::DmaBufModifierForms, |name, _, device| {
+        each_device(|name, _, device| {
             let pitches: Vec<u64> = (SHAPES.iter())
                 .map(|shape| {
                     let answer = (device.minimum_linear_texture_alignment(shape.pixel_format))
@@ -629,7 +628,7 @@ mod on_device {
                 (format, own_pixel, centre)
             })
             .collect();
-        each_device(Label::DmaBufModifierPitches, |name, _, device| {
+        each_device(|name, _, device| {
             let test = "dma_buf_modifier pitches";
             let span = (WIDE.iter())
                 .flat_map(|&shape| {
@@ -945,7 +944,7 @@ mod on_device {
     /// way.
     #[test]
     fn a_texture_over_a_dma_buf_off_its_drivers_plane_layout_is_copied_under_its_cause() {
-        each_device(Label::DmaBufModifierPlaneLayout, |name, _, device| {
+        each_device(|name, _, device| {
             let shape = SHAPES[0];
             let test = "dma_buf_modifier plane layout";
             let answer = (device.minimum_linear_texture_alignment(shape.pixel_format))
@@ -1142,7 +1141,7 @@ mod on_device {
     /// byte).
     #[test]
     fn a_texture_over_a_dma_buf_at_a_pitch_its_driver_misreads_is_copied_under_misread() {
-        each_device(Label::DmaBufModifierMisread, |name, _, device| {
+        each_device(|name, _, device| {
             let test = "dma_buf_modifier misread";
             let len = (MISREAD.iter())
                 .flat_map(|(shape, pitches)| {
@@ -1277,7 +1276,7 @@ mod on_device {
     /// every form.
     #[test]
     fn a_texture_over_a_dma_buf_with_no_fd_to_spare_is_copied_under_allocations() {
-        each_device(Label::DmaBufModifierNoSpareFd, |name, _, device| {
+        each_device(|name, _, device| {
             let shape = SHAPES[2];
             let test = "dma_buf_modifier no spare fd";
             let pitch = shape.row().next_multiple_of(256);
@@ -1386,7 +1385,7 @@ mod on_device {
     #[test]
     fn a_texture_over_a_dma_buf_takes_its_own_import_below_the_allocation_bound_and_the_copy_past_it(
     ) {
-        each_device(Label::DmaBufModifierAllocations, |name, _, device| {
+        each_device(|name, _, device| {
             let shape = SHAPES[0];
             let test = "dma_buf_modifier allocations";
             let answer = (device.minimum_linear_texture_alignment(shape.pixel_format))
@@ -1605,7 +1604,7 @@ mod on_device {
     /// place. A `BGRA8Unorm` 64x16 at the dma-buf's first byte, its rows 256 bytes apart.
     #[test]
     fn a_texture_whose_own_dma_buf_import_fails_closes_only_its_own_fd() {
-        each_device(Label::DmaBufModifierImportFailure, |name, _, device| {
+        each_device(|name, _, device| {
             use std::os::fd::{FromRawFd, OwnedFd};
             use std::os::unix::fs::MetadataExt;
             let shape = SHAPES[2];
@@ -1738,7 +1737,7 @@ mod on_device {
     /// One `BGRA8Unorm` plane of 64x16.
     #[test]
     fn a_surface_whose_own_dma_buf_import_fails_closes_only_its_own_fd() {
-        each_device(Label::DmaBufSurfaceImportFailure, |name, _, device| {
+        each_device(|name, _, device| {
             use std::os::fd::{FromRawFd, OwnedFd};
             use std::os::unix::fs::MetadataExt;
             let test = "dma_buf surface import failure";
@@ -1849,7 +1848,7 @@ mod on_device {
     /// their drops, the process's open fds are as many after the 100th as after the 200th.
     #[test]
     fn a_dma_buf_import_holds_one_fd_of_its_own_while_it_or_a_texture_over_it_lives() {
-        each_device(Label::DmaBufModifierFds, |name, _, device| {
+        each_device(|name, _, device| {
             use std::os::fd::AsRawFd;
             let shape = SHAPES[0];
             let test = "dma_buf_modifier fds";

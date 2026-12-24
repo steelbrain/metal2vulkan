@@ -45,7 +45,6 @@ mod on_device {
         descriptor, examples, floats, library, pass, put, read, texels_of, without_dual_source,
         Buffers, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::{
         ClearColor, ColorAttachmentDescriptor, Device, FunctionDescriptor, IndexClass, Library,
@@ -429,7 +428,7 @@ mod on_device {
     #[test]
     fn every_device_blends_bgr10_xr_by_the_source_color_through_a_second_output() {
         let library = fills();
-        each_device(Label::ExtendedRangeSourceColorBlend, |name, _, device| {
+        each_device(|name, _, device| {
             let form = match dual_source(&device) {
                 true => Form::DualSource,
                 false => Form::Function,
@@ -445,14 +444,10 @@ mod on_device {
             reported: Some(without_dual_source),
             ..crate::DeviceOptions::default()
         };
-        each_device_with(
-            Label::ExtendedRangeSourceColorFunction,
-            options,
-            |name, _, device| {
-                assert!(!dual_source(&device), "{name}: dualSrcBlend");
-                blend_all(name, &device, &library, BLENDS.map(|b| (b, Form::Function)));
-            },
-        );
+        each_device_with(options, |name, _, device| {
+            assert!(!dual_source(&device), "{name}: dualSrcBlend");
+            blend_all(name, &device, &library, BLENDS.map(|b| (b, Form::Function)));
+        });
     }
 
     #[test]
@@ -464,35 +459,27 @@ mod on_device {
             reported: Some(without_dual_source),
             ..crate::DeviceOptions::default()
         };
-        each_device_with(
-            Label::ExtendedRangeSourceColorInput,
-            options,
-            |name, _, device| {
-                assert!(
-                    !device.core().capabilities.feedback_loop,
-                    "{name}: the loop"
-                );
-                assert!(!dual_source(&device), "{name}: dualSrcBlend");
-                blend_all(name, &device, &library, BLENDS.map(|b| (b, Form::Function)));
-            },
-        );
+        each_device_with(options, |name, _, device| {
+            assert!(
+                !device.core().capabilities.feedback_loop,
+                "{name}: the loop"
+            );
+            assert!(!dual_source(&device), "{name}: dualSrcBlend");
+            blend_all(name, &device, &library, BLENDS.map(|b| (b, Form::Function)));
+        });
     }
 
     #[test]
     fn bgr10_xr_blends_with_destination_color_and_reverse_subtraction() {
         use crate::tests::command::on_device::{each_device_and_without, Without};
         let library = fills();
-        each_device_and_without(
-            Label::ExtendedRangeBgrDestination,
-            Without::FeedbackLoop,
-            |name, _, device| {
-                let blends = DECODED
-                    .into_iter()
-                    .map(|b| (b, Form::Function))
-                    .chain(SOURCE_ONLY.map(|b| (b, Form::Source)));
-                blend_all(name, &device, &library, blends);
-            },
-        );
+        each_device_and_without(Without::FeedbackLoop, |name, _, device| {
+            let blends = DECODED
+                .into_iter()
+                .map(|b| (b, Form::Function))
+                .chain(SOURCE_ONLY.map(|b| (b, Form::Source)));
+            blend_all(name, &device, &library, blends);
+        });
     }
 
     type Equation = (F, F, O);
@@ -746,7 +733,7 @@ mod on_device {
             reported: Some(without_dual_source),
             ..Default::default()
         };
-        each_device_with(Label::ExtendedRangeBgraBlend, options, |name, _, device| {
+        each_device_with(options, |name, _, device| {
             assert!(!dual_source(&device));
             bgra_blends(name, &device, &library, SECOND.iter().chain(DESTINATION));
         });
@@ -760,7 +747,7 @@ mod on_device {
             reported: Some(without_dual_source),
             ..Default::default()
         };
-        each_device_with(Label::ExtendedRangeBgraInput, options, |name, _, device| {
+        each_device_with(options, |name, _, device| {
             assert!(!device.core().capabilities.feedback_loop);
             assert!(!dual_source(&device));
             bgra_blends(name, &device, &library, SECOND.iter().chain(DESTINATION));
@@ -770,7 +757,7 @@ mod on_device {
     #[test]
     fn bgra10_xr_blends_with_destination_factors() {
         let library = fills();
-        each_device(Label::ExtendedRangeBgraDestination, |name, _, device| {
+        each_device(|name, _, device| {
             bgra_blends(name, &device, &library, DESTINATION);
         });
     }
@@ -883,7 +870,7 @@ mod on_device {
     #[test]
     fn bgra10_xr_blends_each_sample_over_its_own() {
         let library = examples();
-        each_device(Label::ExtendedRangeBgraSamples, |name, _, device| {
+        each_device(|name, _, device| {
             bgra_samples(name, &device, &library);
         });
     }
@@ -895,13 +882,9 @@ mod on_device {
             without: crate::floor::ATTACHMENT_READ_EXTENSIONS,
             ..Default::default()
         };
-        each_device_with(
-            Label::ExtendedRangeBgraSamplesInput,
-            options,
-            |name, _, device| {
-                assert!(!device.core().capabilities.feedback_loop);
-                bgra_samples(name, &device, &library);
-            },
-        );
+        each_device_with(options, |name, _, device| {
+            assert!(!device.core().capabilities.feedback_loop);
+            bgra_samples(name, &device, &library);
+        });
     }
 }

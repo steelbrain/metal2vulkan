@@ -17,7 +17,6 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::draw::on_device::{put, texels_of};
-    use crate::tests::labels::Label;
     use crate::tests::opencl_mode::{
         floats, floats_buffer, kernel_list, library, state, words_buffer,
     };
@@ -162,7 +161,7 @@ declare void @air.write_texture_1d.v4f32(ptr addrspace(1), i32, <4 x float>, i32
     #[test]
     fn every_device_reads_an_opencl_1d_image_as_its_2d_texture() {
         let library = library(&lines());
-        each_device(Label::OpenclLines, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 6))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let state = state(&device, &library, "__entry_ol");

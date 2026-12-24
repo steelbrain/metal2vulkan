@@ -31,7 +31,6 @@ pub(crate) mod on_device {
     use crate::counters::OverCause;
     use crate::tests::command::on_device::{each_device, ran, Arena};
     use crate::tests::draw::on_device::kernel_state;
-    use crate::tests::labels::Label;
     use crate::tests::storage_element::on_device::place_id;
     use crate::tests::texture_buffers::on_device::library;
     use crate::texture::{linear_losses, TextureObject};
@@ -270,7 +269,7 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
         (encoder.dispatch_threadgroups([1, 1, 1], [THREADS, 1, 1]))
             .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
         encoder.end_encoding();
-        ran(&format!("{name}"), &command_buffer);
+        ran(name, &command_buffer);
     }
 
     /// The copies `device` has counted under `LinearFeatures`.
@@ -368,8 +367,8 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
 
     #[test]
     fn every_device_copies_a_texture_whose_listed_format_s_linear_tiling_lacks_the_atomic() {
-        let library = library("linear view atomics", llvm_assemble_text(KERNELS));
-        each_device(Label::LinearViewAtomics, |name, _, device| {
+        let library = library(llvm_assemble_text(KERNELS));
+        each_device(|name, _, device| {
             let (slot, handle) = states(&device, &library);
             (device.core().stands.linear_atomics_dropped).store(true, Ordering::Relaxed);
             let before = linear_features(&device);
@@ -401,8 +400,8 @@ declare <4 x i32> @air.atomic_fetch_min_explicit_texture_2d.u.v4i32(ptr addrspac
 
     #[test]
     fn every_device_updates_a_texture_over_a_buffer_through_its_r32uint_view_in_its_form() {
-        let library = library("linear view atomics", llvm_assemble_text(KERNELS));
-        each_device(Label::LinearViewAtomicsR32uintView, |name, _, device| {
+        let library = library(llvm_assemble_text(KERNELS));
+        each_device(|name, _, device| {
             let (slot, handle) = states(&device, &library);
             let found = case(name, &device, (&slot, &handle));
             let line = match found.cause {

@@ -37,7 +37,6 @@ mod on_device {
     use crate::tests::command::on_device::{each_device_with, within};
     use crate::tests::draw::on_device::{descriptor, examples, forms, state};
     use crate::tests::fetch::on_device::offers_raster_order;
-    use crate::tests::labels::Label;
     use crate::{Device, DeviceOptions, Gauges, Metrics, PixelFormat, RenderPipelineDescriptor};
     use ash::vk;
 
@@ -117,18 +116,14 @@ mod on_device {
     fn every_device_links_a_content_s_pipelines_from_libraries_that_live_as_long_as_it() {
         let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device_with(
-            Label::PipelineLibraries,
-            DeviceOptions::default,
-            |name, _, device| {
-                #[cfg(m2v_cpu_icd)]
-                assert!(
-                    device.core().capabilities.pipeline_libraries,
-                    "{name}: lavapipe offers the libraries"
-                );
-                makes(name, device, &plain);
-            },
-        );
+        each_device_with(DeviceOptions::default, |name, _, device| {
+            #[cfg(m2v_cpu_icd)]
+            assert!(
+                device.core().capabilities.pipeline_libraries,
+                "{name}: lavapipe offers the libraries"
+            );
+            makes(name, device, &plain);
+        });
     }
 
     #[test]
@@ -139,7 +134,7 @@ mod on_device {
             without: PIPELINE_LIBRARY_EXTENSIONS,
             ..DeviceOptions::default()
         };
-        each_device_with(Label::PipelineLibrariesWhole, options, |name, _, device| {
+        each_device_with(options, |name, _, device| {
             assert!(
                 !device.core().capabilities.pipeline_libraries,
                 "{name}: the view without the extensions links"
@@ -156,33 +151,27 @@ mod on_device {
             without: ATTACHMENT_READ_EXTENSIONS,
             ..DeviceOptions::default()
         };
-        each_device_with(
-            Label::PipelineLibrariesNoLoop,
-            options,
-            |name, _, device| {
-                assert!(
-                    !device.core().capabilities.feedback_loop,
-                    "{name}: the view without the loop's extensions has the loop"
-                );
-                #[cfg(m2v_cpu_icd)]
-                assert!(
-                    device.core().capabilities.pipeline_libraries,
-                    "{name}: lavapipe offers the libraries"
-                );
-                makes(name, device, &own);
-            },
-        );
+        each_device_with(options, |name, _, device| {
+            assert!(
+                !device.core().capabilities.feedback_loop,
+                "{name}: the view without the loop's extensions has the loop"
+            );
+            #[cfg(m2v_cpu_icd)]
+            assert!(
+                device.core().capabilities.pipeline_libraries,
+                "{name}: lavapipe offers the libraries"
+            );
+            makes(name, device, &own);
+        });
     }
 
     #[test]
     fn every_device_names_its_form_s_render_pass_at_each_pipeline_and_link() {
         let library = examples();
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
-        each_device_with(
-            Label::PipelineLibrariesPasses,
-            DeviceOptions::default,
-            |name, _, device| names(name, &device, &own),
-        );
+        each_device_with(DeviceOptions::default, |name, _, device| {
+            names(name, &device, &own)
+        });
     }
 
     #[test]
@@ -193,17 +182,13 @@ mod on_device {
             without: ATTACHMENT_READ_EXTENSIONS,
             ..DeviceOptions::default()
         };
-        each_device_with(
-            Label::PipelineLibrariesNoLoopPasses,
-            options,
-            |name, _, device| {
-                assert!(
-                    !device.core().capabilities.feedback_loop,
-                    "{name}: the view without the loop's extensions has the loop"
-                );
-                names(name, &device, &own);
-            },
-        );
+        each_device_with(options, |name, _, device| {
+            assert!(
+                !device.core().capabilities.feedback_loop,
+                "{name}: the view without the loop's extensions has the loop"
+            );
+            names(name, &device, &own);
+        });
     }
 
     #[test]
@@ -215,27 +200,23 @@ mod on_device {
             without: ATTACHMENT_READ_EXTENSIONS,
             ..DeviceOptions::default()
         };
-        each_device_with(
-            Label::PipelineLibrariesNoLoopOrder,
-            options,
-            |name, instance, device| {
-                assert!(
-                    !device.core().capabilities.feedback_loop,
-                    "{name}: the view without the loop's extensions has the loop"
-                );
-                assert_eq!(
-                    device.core().capabilities.raster_order,
-                    offers_raster_order(instance, &device),
-                    "{name}: raster order where the device offers it, and nowhere else"
-                );
-                #[cfg(m2v_cpu_icd)]
-                assert!(
-                    device.core().capabilities.raster_order,
-                    "{name}: lavapipe offers raster order"
-                );
-                orders(name, &device, &own, &plain);
-            },
-        );
+        each_device_with(options, |name, instance, device| {
+            assert!(
+                !device.core().capabilities.feedback_loop,
+                "{name}: the view without the loop's extensions has the loop"
+            );
+            assert_eq!(
+                device.core().capabilities.raster_order,
+                offers_raster_order(instance, &device),
+                "{name}: raster order where the device offers it, and nowhere else"
+            );
+            #[cfg(m2v_cpu_icd)]
+            assert!(
+                device.core().capabilities.raster_order,
+                "{name}: lavapipe offers raster order"
+            );
+            orders(name, &device, &own, &plain);
+        });
     }
 
     /// The subpass order and the colour blend flags each `vkCreateGraphicsPipelines` call

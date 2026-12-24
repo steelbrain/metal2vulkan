@@ -21,7 +21,6 @@ mod on_device {
         stocked, within, Stocked, PATIENCE,
     };
     use crate::tests::draw::on_device::put;
-    use crate::tests::labels::Label;
     use crate::{
         Block, BlockId, Device, Gauges, MemoryClass, Metrics, PixelFormat, Region, StorageMode,
         Texture, TextureDescriptor, TextureType, TextureUsage,
@@ -69,7 +68,7 @@ mod on_device {
     /// next take makes it again.
     #[test]
     fn every_device_keeps_a_long_allocation_taken_again_each_slow_frame() {
-        each_device(Label::IdleLongSlowReuse, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let counters = device.counters();
             let clock = core.pool.hold_idle_clock();
@@ -97,7 +96,7 @@ mod on_device {
     /// frame the long allocation is never passed over, so it is made once and never freed.
     #[test]
     fn every_device_keeps_a_long_allocation_taken_again_each_2_s_with_work_in_flight() {
-        each_device(Label::IdleLongInFlight, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let counters = device.counters();
             let queue = device.new_command_queue(1).expect("a queue");
@@ -132,7 +131,7 @@ mod on_device {
     /// turn comes again.
     #[test]
     fn every_device_keeps_eight_long_lengths_taken_again_in_rotation() {
-        each_device(Label::IdleLongRotation, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let counters = device.counters();
             let clock = core.pool.hold_idle_clock();
@@ -164,7 +163,7 @@ mod on_device {
     #[test]
     fn every_device_holds_idle_long_allocations_of_stepping_lengths_under_their_bound() {
         use crate::memory::{ALLOCATION_LEN, IDLE_LONG_BYTES};
-        each_device_with(Label::IdleLongBound, idle_clock_held, |name, _, device| {
+        each_device_with(idle_clock_held, |name, _, device| {
             let core = device.core();
             let pool = &core.pool;
             let counters = device.counters();
@@ -246,7 +245,7 @@ mod on_device {
     /// frees it the moment the events come, sooner than the idle age alone would.
     #[test]
     fn every_device_keeps_an_idle_allocation_through_more_than_the_idle_events_in_the_idle_age() {
-        each_device(Label::IdleManyEventsYoung, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let counters = device.counters();
             let clock = core.pool.hold_idle_clock();
@@ -285,7 +284,7 @@ mod on_device {
     /// passed over.
     #[test]
     fn every_device_frees_an_idle_allocation_at_the_event_that_completes_the_idle_events() {
-        each_device(Label::IdleEventsCount, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let counters = device.counters();
             let queue = device.new_command_queue(1).expect("a queue");
@@ -351,7 +350,7 @@ mod on_device {
     /// each class's reserve again before any take, on its own thread.
     #[test]
     fn every_device_quiet_for_a_second_gives_back_everything_idle() {
-        each_device(Label::IdleQuiet, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let counters = device.counters();
             let queue = device.new_command_queue(1).expect("a queue");
@@ -471,7 +470,7 @@ mod on_device {
     /// next Shared unit that failed.
     #[test]
     fn every_device_is_stocked_again_once_quiet_and_past_a_failed_make() {
-        each_device(Label::IdleStocked, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let pool = &core.pool;
             let clock = pool.hold_idle_clock();
@@ -523,7 +522,7 @@ mod on_device {
     /// its last event, as where a pass saw that event before the clock moved.
     #[test]
     fn every_device_quiet_at_the_quiet_time_from_an_event_the_block_maker_saw_late() {
-        each_device(Label::IdleQuietSeenLate, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let pool = &core.pool;
             let queue = device.new_command_queue(1).expect("a queue");
@@ -567,7 +566,7 @@ mod on_device {
     /// clock's move asks for.
     #[test]
     fn every_device_quiet_at_the_quiet_time_from_a_read_through_the_staging_region() {
-        each_device(Label::IdleQuietAfterRead, |name, _, device| {
+        each_device(|name, _, device| {
             let pool = &device.core().pool;
             let clock = pool.hold_idle_clock();
             let read = texture(
@@ -644,7 +643,7 @@ mod on_device {
     /// makes none again, and each take makes its own.
     #[test]
     fn every_device_quiet_keeps_the_reserve_of_a_class_that_holds_a_block() {
-        each_device(Label::IdleQuietKeepsReserve, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let pool = &core.pool;
             let counters = device.counters();
@@ -708,7 +707,7 @@ mod on_device {
     #[test]
     fn every_device_quiet_keeps_one_unit_per_class_that_holds_a_block_and_none_once_it_holds_none()
     {
-        each_device(Label::IdleQuietReserveBound, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let pool = &core.pool;
             let counters = device.counters();
@@ -786,7 +785,7 @@ mod on_device {
     #[test]
     fn every_device_quiet_keeps_the_first_staging_region_while_it_holds_a_block() {
         use crate::staging::REGION_LEN;
-        each_device(Label::IdleQuietKeepsFirstRegion, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let pool = &core.pool;
             let counters = device.counters();

@@ -221,7 +221,6 @@ mod on_device {
     use crate::own_buffer::OwnKind;
     use crate::staging::{REGIONS, REGION_LEN};
     use crate::tests::command::on_device::{each_device, within, Release, Resume};
-    use crate::tests::labels::Label;
     use crate::{
         Device, HostBytes, PixelFormat, Region, StorageMode, Texture, TextureDescriptor,
         TextureType, TextureUsage,
@@ -264,7 +263,7 @@ mod on_device {
     /// region; a second is a make the first call's already covered, on a consumer's thread.
     #[test]
     fn every_device_makes_one_staging_region_for_two_first_copies() {
-        each_device(Label::StagingFirstCopies, |name, _, device| {
+        each_device(|name, _, device| {
             let core = Arc::clone(device.core());
             let (first, second) = (texture(name, &device), texture(name, &device));
             let park = Arc::new(Barrier::new(2));
@@ -448,7 +447,7 @@ mod on_device {
     /// takes one submission a band, seventeen: sixteen of 256 rows and one of 128.
     #[test]
     fn every_device_stages_a_copy_past_the_regions_in_bands() {
-        each_device(Label::StagingBands, |name, _, device| {
+        each_device(|name, _, device| {
             // The staging region made, and the texture moved home, before the calls counted.
             replace(name, &texture(name, &device));
             let size = [4096, 4224, 1];
@@ -488,7 +487,7 @@ mod on_device {
     /// gauge zero (`each_device`), the staging bytes among them.
     #[test]
     fn every_device_gives_back_a_further_region_with_the_first_in_use() {
-        each_device(Label::StagingFurtherGone, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let counters = device.counters();
             let clock = core.pool.hold_idle_clock();
@@ -550,7 +549,7 @@ mod on_device {
     /// device's drop then reads every gauge zero (`each_device`), the staging bytes among them.
     #[test]
     fn every_device_waits_past_four_regions_and_makes_no_fifth() {
-        each_device(Label::StagingFill, |name, _, device| {
+        each_device(|name, _, device| {
             // Held, so the device does not go quiet and give the first region back meanwhile.
             let clock = device.core().pool.hold_idle_clock();
             // The first region made, and the texture moved home, before the call counted.
@@ -624,7 +623,7 @@ mod on_device {
     /// read back as written, by a read that meets the same.
     #[test]
     fn every_device_copies_through_one_region_where_no_other_can_be_made() {
-        each_device(Label::StagingFurtherRefused, |name, _, device| {
+        each_device(|name, _, device| {
             // Held, so the device does not go quiet and give the first region back meanwhile.
             let clock = device.core().pool.hold_idle_clock();
             replace(name, &texture(name, &device));
@@ -672,7 +671,7 @@ mod on_device {
     /// written.
     #[test]
     fn every_device_stages_a_copy_the_regions_hold_without_a_wait() {
-        each_device(Label::StagingNoWait, |name, _, device| {
+        each_device(|name, _, device| {
             // The staging region made, and the texture moved home, before the call counted.
             replace(name, &texture(name, &device));
             let size = [3840, 2160, 1];
@@ -759,7 +758,7 @@ mod on_device {
     /// thread but a staging region, and the read takes one submission a band.
     #[test]
     fn every_device_stages_copies_at_a_band_s_edges() {
-        each_device(Label::StagingBandEdges, |name, _, device| {
+        each_device(|name, _, device| {
             replace(name, &texture(name, &device));
             let cases = [
                 Edge::flat(PixelFormat::RGBA8Unorm, 4, [1024, 1024], 4096, 1),
@@ -809,7 +808,7 @@ mod on_device {
     /// (`waits::takes`).
     #[test]
     fn every_device_s_copy_takes_the_work_lock_once_a_band() {
-        each_device(Label::StagingBandTakes, |name, _, device| {
+        each_device(|name, _, device| {
             // Held, so the device does not go quiet and give the first region back meanwhile.
             let clock = device.core().pool.hold_idle_clock();
             // The staging region made, and the texture moved home, before the call counted.
@@ -850,7 +849,7 @@ mod on_device {
     #[test]
     fn every_device_takes_the_staging_lock_from_copies_and_idle_passes_at_once() {
         use crate::memory::Pass;
-        each_device(Label::StagingLockOrder, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let size = [4096, 768, 1];
             let row: u64 = 4096 * 4;

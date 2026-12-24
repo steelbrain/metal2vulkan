@@ -24,11 +24,10 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, put, read, readable, state, Buffers, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, FunctionDescriptor, IndexClass, PixelFormat, PrimitiveType,
-        Region, RenderCommandEncoder, RenderPipelineDescriptor, Resource, ResourceUsage,
-        SamplerDescriptor, StageSource,
+        RenderCommandEncoder, RenderPipelineDescriptor, Resource, ResourceUsage, SamplerDescriptor,
+        StageSource,
     };
     use ash::vk;
     use metal2vulkan_devtools::engine_dir;
@@ -62,7 +61,7 @@ mod on_device {
         let mut held = RenderPipelineDescriptor::new(function("rd_entry_vertex"));
         held.fragment = Some(function("rd_entry_fragment"));
         held.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device(Label::HeldLoopReads, |name, _, device| {
+        each_device(|name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
             println!("{name}: feedback loop {looped}");
             let _grants = [
@@ -83,10 +82,6 @@ mod on_device {
             let color = readable(&device, PixelFormat::RGBA8Unorm, 1, TEXTURE);
             let green = readable(&device, PixelFormat::RGBA8Unorm, 1, TEXTURE + 1);
             let texel = [0u8, 255, 0, 255];
-            let whole = Region {
-                origin: [0; 3],
-                size: [SIDE, SIDE, 1],
-            };
             let bytes = texel.repeat((SIDE * SIDE) as usize);
             put(&green, 0, 0, &bytes);
             let sampler = (device.new_sampler_state(&SamplerDescriptor::new(), SAMPLER))
@@ -225,7 +220,7 @@ mod on_device {
         let mut held = RenderPipelineDescriptor::new(function("rd_entry_vertex"));
         held.fragment = Some(function("rd_entry_fragment"));
         held.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device(Label::HeldReadWalks, |name, _, device| {
+        each_device(|name, _, device| {
             let _grants = [
                 (IndexClass::Texture, TEXTURE, 1),
                 (IndexClass::Sampler, SAMPLER, 1),

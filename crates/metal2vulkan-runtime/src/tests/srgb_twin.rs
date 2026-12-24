@@ -45,7 +45,6 @@
 pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::draw::on_device::{fixture, texels_of, Buffers};
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
@@ -195,19 +194,17 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_writes_an_8_bit_srgb_texture_through_its_unorm_twin_encoded() {
         let library = library();
-        each_device(Label::SrgbTwins, |name, _, device| {
+        each_device(|name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             // A slot read and written is written through the alias as well, so its state notes
             // the encode from its creation as a write-only slot's does.
-            {
-                let scout = fixture("format_scout");
-                assert!(
-                    (state(&device, &scout, "scout_read_write_f").precision_notes())
-                        .contains(&PrecisionNote::DevicePackConversion),
-                    "{name}: scout_read_write_f: the note"
-                );
-            }
+            let scout = fixture("format_scout");
+            assert!(
+                (state(&device, &scout, "scout_read_write_f").precision_notes())
+                    .contains(&PrecisionNote::DevicePackConversion),
+                "{name}: scout_read_write_f: the note"
+            );
             let mut buffers = Buffers::new(&device);
             let width = buffers.of(&device, &WIDTH.to_le_bytes());
             let mut off = 0.0f64;
@@ -274,7 +271,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_keeps_a_kernels_srgb_variant_in_the_bounded_map_of_contents() {
         let library = library();
-        each_device(Label::SrgbVariants, |name, _, device| {
+        each_device(|name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let [rgba, bgra] =
@@ -435,7 +432,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_draws_an_8_bit_srgb_texture_through_its_unorm_twin_encoded() {
         let library = fixture("fpv_srgb_draw_storage");
-        each_device(Label::SrgbDraws, |name, _, device| {
+        each_device(|name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let textures: Vec<Texture> = (FORMATS.iter().enumerate())
@@ -488,7 +485,7 @@ pub(crate) mod on_device {
                             panic!("{name}: {format:?}: {writer}, a twin {alias:?}: {other:?}")
                         }
                     }
-                    let stored = texels_of(&texture, 0, 0, WIDTH as usize * 4);
+                    let stored = texels_of(texture, 0, 0, WIDTH as usize * 4);
                     for (i, value) in taken.iter().enumerate() {
                         for (channel, &byte) in order.iter().enumerate() {
                             let want = code(value[channel], channel == 3);
@@ -575,7 +572,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_draws_a_vertex_write_of_a_twin_before_a_fragment_function_that_pushes() {
         let library = covering_writer();
-        each_device(Label::SrgbDrawPushes, |name, _, device| {
+        each_device(|name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let srgb = texture(name, &device, PixelFormat::RGBA8UnormSRGB, 1);
@@ -641,7 +638,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_keeps_a_render_states_srgb_variant_in_the_bounded_map_of_contents() {
         let library = fixture("fpv_srgb_draw_storage");
-        each_device(Label::SrgbDrawVariants, |name, _, device| {
+        each_device(|name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let [rgba, bgra] =

@@ -102,7 +102,6 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, read, state, Buffers, BLUE, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::tests::linear_view_atomics::on_device::lacks;
     use crate::texture::{linear_losses, TextureObject};
     use crate::{
@@ -439,7 +438,7 @@ mod on_device {
                 fills.function(name).expect("the function"),
             ))
         };
-        each_device(Label::WordTargets, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let queue = device.new_command_queue(4).expect("a queue");
@@ -541,7 +540,7 @@ mod on_device {
     fn a_draw_reads_its_word_target_through_the_loop_or_its_shadow() {
         let library = examples();
         const CLEAR: [f64; 4] = [0.25, 0.5, 0.125, 0.5];
-        each_device(Label::WordTargetReads, |name, _, device| {
+        each_device(|name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -617,7 +616,7 @@ mod on_device {
                 fills.function(name).expect("the function"),
             ))
         };
-        each_device(Label::WordTargetRefusals, |name, _, device| {
+        each_device(|name, _, device| {
             let profile = device.core().translator.profile();
             for (pf, _) in FORMATS {
                 let Some(word) = WordAttachment::of(pf, profile) else {
@@ -703,7 +702,7 @@ mod on_device {
     #[test]
     fn every_device_places_a_word_target_by_its_heap_answer() {
         const CLEAR: [f64; 4] = [0.25, 0.5, 0.75, 1.0];
-        each_device(Label::WordHeapTargets, |name, _, device| {
+        each_device(|name, _, device| {
             let profile = device.core().translator.profile();
             let queue = device.new_command_queue(4).expect("a queue");
             for (pf, unit) in FORMATS {
@@ -798,8 +797,7 @@ mod on_device {
     #[test]
     fn every_device_makes_a_word_target_where_the_extended_attachment_image_is_refused() {
         const CLEAR: [f64; 4] = [0.25, 0.5, 0.75, 1.0];
-        let label = Label::WordTargetsWithoutTheExtendedImage;
-        each_device(label, |name, _, device| {
+        each_device(|name, _, device| {
             (device.core().stands.extended_attachment_refused)
                 .store(true, std::sync::atomic::Ordering::Relaxed);
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
@@ -828,10 +826,10 @@ mod on_device {
                     got.iter().all(|&w| w == want),
                     "{what}: the clear: {got:x?}, Metal's {want:#x}"
                 );
-                println!("{label}: {what}: made through {word:?}, cleared to Metal's word");
+                println!("{what}: made through {word:?}, cleared to Metal's word");
             }
         });
-        served(label.name());
+        served("word_targets_without_the_extended_image");
     }
 
     /// The bytes of the `SIDE` by `SIDE` texture of `unit` bytes a texel that `buffer` holds from
@@ -866,8 +864,7 @@ mod on_device {
                 fills.function(name).expect("the function"),
             ))
         };
-        let label = Label::WordTargetsOverABuffer;
-        each_device(label, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let profile = core.translator.profile();
             let queue = device.new_command_queue(4).expect("a queue");
@@ -1028,7 +1025,7 @@ mod on_device {
                         );
                     }
                     println!(
-                        "{label}: {what}: word {:?}, {form}; cleared and drawn as Metal stores \
+                        "{what}: word {:?}, {form}; cleared and drawn as Metal stores \
                          them beside an optimal colour, which keeps its clear",
                         word.word_format()
                     );
@@ -1038,6 +1035,6 @@ mod on_device {
             }
             (core.stands.linear_attachments_dropped).store(false, Relaxed);
         });
-        served(label.name());
+        served("word_targets_over_a_buffer");
     }
 }

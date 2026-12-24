@@ -52,7 +52,6 @@ mod on_device {
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{library, read, state, Buffers, SIDE};
     use crate::tests::extended_range::on_device::Readers;
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
@@ -207,12 +206,7 @@ mod on_device {
 
     #[test]
     fn every_device_renders_two_plane_targets_at_colours_0_and_2_under_source_over() {
-        render_targets(
-            Label::TwoPlaneTargets,
-            BlendFactor::One,
-            BlendFactor::OneMinusSourceAlpha,
-            over,
-        );
+        render_targets(BlendFactor::One, BlendFactor::OneMinusSourceAlpha, over);
     }
 
     /// A pass renders the alpha plane of each two-plane target as a colour attachment of its own
@@ -221,10 +215,8 @@ mod on_device {
     /// draw's state is there to refuse the ninth where the pass only clears.
     #[test]
     fn every_device_refuses_a_clear_of_a_two_plane_target_past_its_colour_attachments() {
-        let Some(reads) = library(&engine_dir().join("fpv_swizzled_reads.ll")) else {
-            return;
-        };
-        each_device(Label::TwoPlaneCount, |name, _, device| {
+        let reads = library(&engine_dir().join("fpv_swizzled_reads.ll"));
+        each_device(|name, _, device| {
             (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let target = target(&device, 1);
@@ -237,7 +229,7 @@ mod on_device {
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let encoder = command_buffer.render_command_encoder(&clears(6));
             (encoder.unwrap_or_else(|e| panic!("{name}: eight attachments: {e}"))).end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let alpha = plane_bytes(name, &device, &reads, &target);
             assert_eq!(
                 alpha,
@@ -262,7 +254,6 @@ mod on_device {
     #[test]
     fn every_device_multiplies_two_plane_targets() {
         render_targets(
-            Label::TwoPlaneMultiply,
             BlendFactor::DestinationColor,
             BlendFactor::Zero,
             |s, (d, da)| {
@@ -274,7 +265,6 @@ mod on_device {
     }
 
     fn render_targets(
-        label: Label,
         src: BlendFactor,
         dst: BlendFactor,
         blend: impl Fn([f32; 4], ([u32; 3], u32)) -> ([u32; 3], u32),
@@ -302,7 +292,7 @@ mod on_device {
         d.color_attachments[2] = Some(attachment());
         // The clear's codes: each value through `half`.
         let cleared = codes(CLEAR.map(|v| through_half(v as f32)));
-        each_device(label, |name, _, device| {
+        each_device(|name, _, device| {
             let state = state(name, &device, &d);
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 4))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -417,7 +407,7 @@ mod on_device {
     #[test]
     fn every_device_refuses_a_read_two_plane_texture_of_another_type_or_swizzle() {
         use crate::{Gap, Refusal, TwoPlaneGap};
-        each_device(Label::TwoPlaneRefusals, |name, _, device| {
+        each_device(|name, _, device| {
             let refused = |d: &TextureDescriptor, want: Gap| {
                 let gap = |r: &Result<(), crate::Error>| matches!(r, Err(crate::Error::Unsupported(g)) if *g == want);
                 let made = device.new_texture_for_views(d).map(|_| ());
@@ -466,7 +456,7 @@ mod on_device {
             (TWO, PixelFormat::RGB10A82PXR10SRGB),
             (PixelFormat::BGRA10XR, PixelFormat::BGRA10XRSRGB),
         ];
-        each_device(Label::ExtendedRangeSrgbTwins, |name, _, device| {
+        each_device(|name, _, device| {
             for (own, srgb) in twins {
                 let mut d = TextureDescriptor::new(TextureType::Type2D, srgb, SIDE, SIDE);
                 d.usage = TextureUsage::SHADER_READ;
@@ -498,7 +488,7 @@ mod on_device {
     #[test]
     fn every_device_answers_a_two_plane_copy_at_metal_s_texel_pitch_with_its_gap() {
         use crate::{Error, Gap, Refusal, TwoPlaneGap};
-        each_device(Label::TwoPlaneTexelPitch, |name, _, device| {
+        each_device(|name, _, device| {
             let (w, h) = (7u32, 3u32);
             let mut d = TextureDescriptor::new(TextureType::Type2D, TWO, w, h);
             d.usage = TextureUsage::SHADER_READ;
@@ -557,7 +547,7 @@ mod on_device {
                 groups.function(name).expect("the function"),
             ))
         };
-        each_device(Label::TwoPlaneOddTarget, |name, _, device| {
+        each_device(|name, _, device| {
             let mut d = TextureDescriptor::new(TextureType::Type2D, TWO, 71, 110);
             d.usage = TARGET;
             d.storage_mode = StorageMode::Private;
@@ -600,7 +590,7 @@ mod on_device {
     #[test]
     fn every_device_places_a_two_plane_target_s_alpha_plane_in_its_heap_answer() {
         let reads = library(&engine_dir().join("fpv_swizzled_reads.ll"));
-        each_device(Label::TwoPlaneHeapTarget, |name, _, device| {
+        each_device(|name, _, device| {
             let block = (device.take_block(MemoryClass::Private, MemoryClass::Private.block_len()))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
@@ -692,7 +682,7 @@ mod on_device {
     #[test]
     fn every_device_moves_a_two_plane_heap_target_s_planes_each_to_its_own_home() {
         let reads = library(&engine_dir().join("fpv_swizzled_reads.ll"));
-        each_device(Label::TwoPlaneHeapAlias, |name, _, device| {
+        each_device(|name, _, device| {
             let block = (device.take_block(MemoryClass::Private, MemoryClass::Private.block_len()))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
@@ -811,7 +801,7 @@ mod on_device {
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(TWO));
         d.color_attachments[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
         let (color, alpha) = codes(CLEAR.map(|v| through_half(v as f32)));
-        each_device(Label::TwoPlaneReadHome, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().capabilities.feedback_loop {
                 skipped(name, "no attachment feedback loop");
                 return;
@@ -944,7 +934,7 @@ mod on_device {
         d.color_attachments[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
         d.color_attachments[2] = Some(over_attachment());
         let cleared = codes(CLEAR.map(|v| through_half(v as f32)));
-        each_device(Label::TwoPlaneSurface, |name, _, device| {
+        each_device(|name, _, device| {
             let state = state(name, &device, &d);
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1154,7 +1144,7 @@ mod on_device {
             .flat_map(|y| (0..SIDE).map(move |x| surface_texel(x, y).1))
             .collect();
         let cleared = codes(CLEAR.map(|v| through_half(v as f32)));
-        each_device(Label::TwoPlaneSurfaceView, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 12))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let queue = device.new_command_queue(1).expect("a queue");
@@ -1209,7 +1199,7 @@ mod on_device {
     #[test]
     fn every_device_refuses_a_surface_s_two_plane_view_in_another_format() {
         use crate::TextureViewKind;
-        each_device(Label::TwoPlaneSurfaceViewFormat, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 6))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             for (index, apart) in FORMS {
@@ -1258,7 +1248,7 @@ mod on_device {
     fn every_device_reads_both_planes_of_a_surface_s_target_made_without_shader_reads() {
         let reads = library(&engine_dir().join("fpv_swizzled_reads.ll"));
         let libraries = Readers::libraries();
-        each_device(Label::TwoPlaneSurfaceUnread, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 2))
@@ -1321,7 +1311,7 @@ mod on_device {
         let mut d = RenderPipelineDescriptor::new(function(&groups, "cg_cover"));
         d.fragment = Some(function(&blend, "exf_fetch_blend"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(TWO));
-        each_device(Label::TwoPlaneSurfaceFetch, |name, _, device| {
+        each_device(|name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1414,7 +1404,7 @@ mod on_device {
             vk::ImageView::null(),
             vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
         );
-        each_device(Label::TwoPlaneSurfaceFetchElements, |name, _, device| {
+        each_device(|name, _, device| {
             let (core, all) = (device.core(), PLANE_FETCHES as usize);
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));

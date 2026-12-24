@@ -32,7 +32,6 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, pass, texels_of, vertices, Buffers, BLUE, CONSTEXPR, GREEN,
     };
-    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         AttachmentReadCause, ColorAttachmentDescriptor, DrawKind, Error, Gap, HeapRange,
@@ -56,7 +55,7 @@ mod on_device {
         let mut masked = ColorAttachmentDescriptor::new(format);
         masked.write_mask = ColorWriteMask::NONE;
         beside.color_attachments[1] = Some(masked);
-        each_device(Label::LaterAttachmentReads, |name, _, device| {
+        each_device(|name, _, device| {
             for (class, first) in [(IndexClass::Texture, 4096), (IndexClass::Sampler, 1)] {
                 device.grant_indices(class, first, 4).expect("a grant");
             }
@@ -162,87 +161,82 @@ mod on_device {
         let mut masked = ColorAttachmentDescriptor::new(format);
         masked.write_mask = ColorWriteMask::NONE;
         beside.color_attachments[1] = Some(masked);
-        each_device_and_without(
-            Label::LaterAttachmentCleared,
-            Without::FeedbackLoop,
-            |name, _, device| {
-                for (class, first) in [(IndexClass::Texture, 4096), (IndexClass::Sampler, 1)] {
-                    device.grant_indices(class, first, 4).expect("a grant");
-                }
-                let make = |d: &RenderPipelineDescriptor| {
-                    (device.new_render_pipeline_state(d, |_| Ok(vec![CONSTEXPR])))
-                        .expect("a pipeline")
-                };
-                let (alone, beside) = (make(&alone), make(&beside));
-                let mut td = TextureDescriptor::new(TextureType::Type2D, format, WIDTH, WIDTH);
-                td.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
-                td.storage_mode = StorageMode::Shared;
-                td.mipmap_level_count = LEVELS;
-                let chain = device.new_texture(&td, Some(4096)).expect("a pyramid");
-                let mut buffers = Buffers::new(&device);
-                let (positions, colors) = vertices(&device, &mut buffers);
-                let queue = device.new_command_queue(4).expect("a queue");
-                let cb = queue.command_buffer().expect("a command buffer");
-                let cleared = |level: u32, color: [f32; 4]| {
-                    let mut at = pass(&chain, None);
-                    let [r, g, b, a] = color.map(f64::from);
-                    at.color_attachments[0].level = level;
-                    at.color_attachments[0].clear_color = crate::ClearColor::new(r, g, b, a);
-                    at
-                };
-                for level in 0..LEVELS {
-                    cb.render_command_encoder(&cleared(level, BLUE))
-                        .expect("a clear")
-                        .end_encoding();
-                }
-                // A pass of one draw over the whole target, sampling level 0 of the pyramid.
-                let draw = |at: &RenderPassDescriptor, pipeline: &RenderPipelineState| {
-                    let mut e = cb.render_command_encoder(at).expect("a pass");
-                    e.set_render_pipeline_state(pipeline).expect("pipeline");
-                    e.set_vertex_buffer(Some(&positions), 0, 0)
-                        .expect("positions");
-                    e.set_vertex_buffer(Some(&colors), 0, 1).expect("colours");
-                    e.set_fragment_texture(Some(&chain), 0)
-                        .expect("the pyramid");
-                    let drawn = e.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0);
-                    e.end_encoding();
-                    drawn
-                };
-                let before = draw(&cleared(1, [0.0; 4]), &alone);
-                // Level 1 as colour 0 and level 0 as colour 1. The pass renders level 1's 4 by 4
-                // pixels, which hold every texel of level 0 the third pass's draw samples.
-                let mut both = cleared(1, [0.0; 4]);
-                both.color_attachments[1] = cleared(0, GREEN).color_attachments[0].clone();
-                let shared = draw(&both, &beside);
-                let after = draw(&cleared(2, [0.0; 4]), &alone);
-                ran(name, &cb);
-                println!(
-                    "{name}: feedback loop {}: the draw beside level 0's attachment {shared:?}",
-                    device.core().capabilities.feedback_loop
-                );
-                before.unwrap_or_else(|error| panic!("{name}: the draw before: {error}"));
-                after.unwrap_or_else(|error| panic!("{name}: the draw after: {error}"));
-                let side = WIDTH >> 2;
-                let got = texels_of(&chain, 2, 0, (side * side * 4) as usize);
-                assert!(
-                    (got.as_chunks::<4>().0.iter()).all(|&texel| texel == [0, 255, 0, 255]),
-                    "{name}: level 0 as the pass before cleared it, sampled into level 2: {got:?}"
-                );
-                assert!(
-                    (chain.looped() && shared.is_ok())
-                        || matches!(
-                            shared,
-                            Err(Error::Unsupported(Gap::Draw {
-                                kind: DrawKind::AttachmentRead {
-                                    cause: AttachmentReadCause::SharedImage
-                                }
-                            }))
-                        ),
-                    "{name}: a draw that samples the pyramid while the pass renders two of its \
+        each_device_and_without(Without::FeedbackLoop, |name, _, device| {
+            for (class, first) in [(IndexClass::Texture, 4096), (IndexClass::Sampler, 1)] {
+                device.grant_indices(class, first, 4).expect("a grant");
+            }
+            let make = |d: &RenderPipelineDescriptor| {
+                (device.new_render_pipeline_state(d, |_| Ok(vec![CONSTEXPR]))).expect("a pipeline")
+            };
+            let (alone, beside) = (make(&alone), make(&beside));
+            let mut td = TextureDescriptor::new(TextureType::Type2D, format, WIDTH, WIDTH);
+            td.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+            td.storage_mode = StorageMode::Shared;
+            td.mipmap_level_count = LEVELS;
+            let chain = device.new_texture(&td, Some(4096)).expect("a pyramid");
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let cb = queue.command_buffer().expect("a command buffer");
+            let cleared = |level: u32, color: [f32; 4]| {
+                let mut at = pass(&chain, None);
+                let [r, g, b, a] = color.map(f64::from);
+                at.color_attachments[0].level = level;
+                at.color_attachments[0].clear_color = crate::ClearColor::new(r, g, b, a);
+                at
+            };
+            for level in 0..LEVELS {
+                cb.render_command_encoder(&cleared(level, BLUE))
+                    .expect("a clear")
+                    .end_encoding();
+            }
+            // A pass of one draw over the whole target, sampling level 0 of the pyramid.
+            let draw = |at: &RenderPassDescriptor, pipeline: &RenderPipelineState| {
+                let mut e = cb.render_command_encoder(at).expect("a pass");
+                e.set_render_pipeline_state(pipeline).expect("pipeline");
+                e.set_vertex_buffer(Some(&positions), 0, 0)
+                    .expect("positions");
+                e.set_vertex_buffer(Some(&colors), 0, 1).expect("colours");
+                e.set_fragment_texture(Some(&chain), 0)
+                    .expect("the pyramid");
+                let drawn = e.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0);
+                e.end_encoding();
+                drawn
+            };
+            let before = draw(&cleared(1, [0.0; 4]), &alone);
+            // Level 1 as colour 0 and level 0 as colour 1. The pass renders level 1's 4 by 4
+            // pixels, which hold every texel of level 0 the third pass's draw samples.
+            let mut both = cleared(1, [0.0; 4]);
+            both.color_attachments[1] = cleared(0, GREEN).color_attachments[0].clone();
+            let shared = draw(&both, &beside);
+            let after = draw(&cleared(2, [0.0; 4]), &alone);
+            ran(name, &cb);
+            println!(
+                "{name}: feedback loop {}: the draw beside level 0's attachment {shared:?}",
+                device.core().capabilities.feedback_loop
+            );
+            before.unwrap_or_else(|error| panic!("{name}: the draw before: {error}"));
+            after.unwrap_or_else(|error| panic!("{name}: the draw after: {error}"));
+            let side = WIDTH >> 2;
+            let got = texels_of(&chain, 2, 0, (side * side * 4) as usize);
+            assert!(
+                (got.as_chunks::<4>().0.iter()).all(|&texel| texel == [0, 255, 0, 255]),
+                "{name}: level 0 as the pass before cleared it, sampled into level 2: {got:?}"
+            );
+            assert!(
+                (chain.looped() && shared.is_ok())
+                    || matches!(
+                        shared,
+                        Err(Error::Unsupported(Gap::Draw {
+                            kind: DrawKind::AttachmentRead {
+                                cause: AttachmentReadCause::SharedImage
+                            }
+                        }))
+                    ),
+                "{name}: a draw that samples the pyramid while the pass renders two of its \
                      levels: {shared:?}"
-                );
-            },
-        );
+            );
+        });
     }
     /// A pass that renders over the bytes of the pyramid its draw samples keeps no level for the
     /// next pass, whichever attachment it is: the one placed over the bytes is colour attachment 0,
@@ -258,76 +252,71 @@ mod on_device {
         let mut masked = ColorAttachmentDescriptor::new(format);
         masked.write_mask = ColorWriteMask::NONE;
         beside.color_attachments[1] = Some(masked);
-        each_device_and_without(
-            Label::LaterAttachmentOverHeap,
-            Without::FeedbackLoop,
-            |name, _, device| {
-                for (class, first) in [(IndexClass::Texture, 4096), (IndexClass::Sampler, 1)] {
-                    device.grant_indices(class, first, 4).expect("a grant");
-                }
-                let make = |d: &RenderPipelineDescriptor| {
-                    (device.new_render_pipeline_state(d, |_| Ok(vec![CONSTEXPR])))
-                        .expect("a pipeline")
-                };
-                let (alone, beside) = (make(&alone), make(&beside));
-                let len = MemoryClass::Private.block_len();
-                let block = (device.take_block(MemoryClass::Private, len)).expect("a block");
-                let heap = HeapRange {
-                    block: block.id,
-                    offset: 0,
-                    len,
-                };
-                let mut td = TextureDescriptor::new(TextureType::Type2D, format, WIDTH, WIDTH);
-                td.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
-                td.storage_mode = StorageMode::Private;
-                td.mipmap_level_count = LEVELS;
-                let chain = (device.new_heap_texture(&td, Some(4096), heap, 0)).expect("a pyramid");
-                td.mipmap_level_count = 1;
-                let over = (device.new_heap_texture(&td, Some(4097), heap, 0))
-                    .expect("a texture over its bytes");
-                let mut buffers = Buffers::new(&device);
-                let (positions, colors) = vertices(&device, &mut buffers);
-                let queue = device.new_command_queue(4).expect("a queue");
-                let cb = queue.command_buffer().expect("a command buffer");
-                let counters = device.counters();
-                // One draw over the whole target, sampling the pyramid; its copies into a shadow.
-                let copies = |at: &RenderPassDescriptor, pipeline: &RenderPipelineState| {
-                    let before = counters.metrics().attachment_read_copies;
-                    let mut e = cb.render_command_encoder(at).expect("a pass");
-                    e.set_render_pipeline_state(pipeline).expect("pipeline");
-                    e.set_vertex_buffer(Some(&positions), 0, 0)
-                        .expect("positions");
-                    e.set_vertex_buffer(Some(&colors), 0, 1).expect("colours");
-                    e.set_fragment_texture(Some(&chain), 0)
-                        .expect("the pyramid");
-                    (e.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0)).expect("a draw");
-                    e.end_encoding();
-                    counters.metrics().attachment_read_copies - before
-                };
-                let level = |level: u32| {
-                    let mut at = pass(&chain, None);
-                    at.color_attachments[0].level = level;
-                    at
-                };
-                let mut both = pass(&over, None);
-                both.color_attachments[1] = level(1).color_attachments[0].clone();
-                // The rendered level is cleared in the shadow, not copied, so a full copy is of the
-                // three others; one that kept the levels is of the level the pass before rendered.
-                let kept = [copies(&level(1), &alone), copies(&level(2), &alone)];
-                let over_it = [copies(&both, &beside), copies(&level(2), &alone)];
-                ran(name, &cb);
-                println!(
-                    "{name}: copies into the shadow, two passes over the pyramid {kept:?}, the \
+        each_device_and_without(Without::FeedbackLoop, |name, _, device| {
+            for (class, first) in [(IndexClass::Texture, 4096), (IndexClass::Sampler, 1)] {
+                device.grant_indices(class, first, 4).expect("a grant");
+            }
+            let make = |d: &RenderPipelineDescriptor| {
+                (device.new_render_pipeline_state(d, |_| Ok(vec![CONSTEXPR]))).expect("a pipeline")
+            };
+            let (alone, beside) = (make(&alone), make(&beside));
+            let len = MemoryClass::Private.block_len();
+            let block = (device.take_block(MemoryClass::Private, len)).expect("a block");
+            let heap = HeapRange {
+                block: block.id,
+                offset: 0,
+                len,
+            };
+            let mut td = TextureDescriptor::new(TextureType::Type2D, format, WIDTH, WIDTH);
+            td.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
+            td.storage_mode = StorageMode::Private;
+            td.mipmap_level_count = LEVELS;
+            let chain = (device.new_heap_texture(&td, Some(4096), heap, 0)).expect("a pyramid");
+            td.mipmap_level_count = 1;
+            let over = (device.new_heap_texture(&td, Some(4097), heap, 0))
+                .expect("a texture over its bytes");
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let cb = queue.command_buffer().expect("a command buffer");
+            let counters = device.counters();
+            // One draw over the whole target, sampling the pyramid; its copies into a shadow.
+            let copies = |at: &RenderPassDescriptor, pipeline: &RenderPipelineState| {
+                let before = counters.metrics().attachment_read_copies;
+                let mut e = cb.render_command_encoder(at).expect("a pass");
+                e.set_render_pipeline_state(pipeline).expect("pipeline");
+                e.set_vertex_buffer(Some(&positions), 0, 0)
+                    .expect("positions");
+                e.set_vertex_buffer(Some(&colors), 0, 1).expect("colours");
+                e.set_fragment_texture(Some(&chain), 0)
+                    .expect("the pyramid");
+                (e.draw_primitives(PrimitiveType::Triangle, 6, 3, 1, 0)).expect("a draw");
+                e.end_encoding();
+                counters.metrics().attachment_read_copies - before
+            };
+            let level = |level: u32| {
+                let mut at = pass(&chain, None);
+                at.color_attachments[0].level = level;
+                at
+            };
+            let mut both = pass(&over, None);
+            both.color_attachments[1] = level(1).color_attachments[0].clone();
+            // The rendered level is cleared in the shadow, not copied, so a full copy is of the
+            // three others; one that kept the levels is of the level the pass before rendered.
+            let kept = [copies(&level(1), &alone), copies(&level(2), &alone)];
+            let over_it = [copies(&both, &beside), copies(&level(2), &alone)];
+            ran(name, &cb);
+            println!(
+                "{name}: copies into the shadow, two passes over the pyramid {kept:?}, the \
                      first rendering over its bytes {over_it:?}"
-                );
-                let want = match device.core().capabilities.feedback_loop {
-                    true => [[0, 0], [0, 0]],
-                    false => [[3, 1], [3, 3]],
-                };
-                assert_eq!([kept, over_it], want, "{name}: the copies of each pass");
-                drop((chain, over, buffers, queue));
-                (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
-            },
-        );
+            );
+            let want = match device.core().capabilities.feedback_loop {
+                true => [[0, 0], [0, 0]],
+                false => [[3, 1], [3, 3]],
+            };
+            assert_eq!([kept, over_it], want, "{name}: the copies of each pass");
+            drop((chain, over, buffers, queue));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
     }
 }

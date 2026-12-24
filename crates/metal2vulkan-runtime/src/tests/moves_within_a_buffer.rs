@@ -15,7 +15,6 @@
 //! from binding a kernel's buffers (lavapipe's 128 MiB) binds them.
 
 use crate::tests::command::on_device::{each_device_with, ran};
-use crate::tests::labels::Label;
 use crate::tests::no_constexpr_samplers;
 use crate::tests::skips::skipped;
 use crate::{
@@ -201,8 +200,7 @@ fn check(name: &str, device: &Device, library: &Library) {
 #[test]
 fn every_device_moves_overlapping_bytes_from_before_a_bound_address() {
     let library = moves();
-    let test = Label::MovesWithinABuffer;
-    each_device_with(test, DeviceOptions::default, |name, _, device| {
+    each_device_with(DeviceOptions::default, |name, _, device| {
         check(name, &device, &library);
     });
 }
@@ -219,7 +217,7 @@ fn every_device_moves_overlapping_bytes_from_before_a_bound_view_s_address() {
         }),
         ..DeviceOptions::default()
     };
-    each_device_with(Label::MovesWithinABoundView, raised, |name, _, device| {
+    each_device_with(raised, |name, _, device| {
         if !device.translator().profile().binds_kernel_buffers() {
             skipped(name, "binds no kernel buffer");
             return;

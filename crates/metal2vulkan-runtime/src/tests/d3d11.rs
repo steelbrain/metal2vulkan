@@ -46,7 +46,6 @@
 mod on_device {
     use crate::d3d11::import_query;
     use crate::tests::command::on_device::each_device;
-    use crate::tests::labels::Label;
     use crate::{
         D3d11Plane, Error, ImportHandle, Limit, PixelFormat, Refusal, TextureDescriptor,
         TextureType,
@@ -60,7 +59,7 @@ mod on_device {
 
     #[test]
     fn every_device_refuses_a_d3d11_surface_typed() {
-        each_device(Label::ImportD3d11SurfaceRefusals, |name, _, device| {
+        each_device(|name, _, device| {
             // A handle the calls borrow and never read: the test's own executable's.
             let file = std::env::current_exe()
                 .and_then(std::fs::File::open)
@@ -165,8 +164,7 @@ mod on_device {
         use super::{RENDER_TARGET, SHADER_RESOURCE};
         use crate::device::lock;
         use crate::submit::IN_FLIGHT;
-        use crate::tests::command::on_device::{behind_busy, each_device, finished, within};
-        use crate::tests::labels::Label;
+        use crate::tests::command::on_device::{behind_busy, each_device, finished, ran, within};
         use crate::texture::TextureObject;
         use crate::{
             Buffer, BufferLayout, CommandBuffer, CommandBufferStatus, D3d11Plane, Device, Error,
@@ -406,9 +404,7 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: the write: {error}"));
             }
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
         }
 
         /// Direct3D 11 draws picture `n` into the textures, one triangle over each, and waits for
@@ -431,7 +427,7 @@ mod on_device {
 
         #[test]
         fn every_device_reads_and_writes_direct3d_11_planes_in_place() {
-            each_device(Label::ImportD3d11Surface, |name, _, device| {
+            each_device(|name, _, device| {
                 let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
                 let d3d = D3d::on_luid(luid)
                     .unwrap_or_else(|| panic!("{name}: no DXGI adapter of LUID {luid:02x?}"));
@@ -541,7 +537,7 @@ mod on_device {
         /// other does.
         #[test]
         fn every_device_reads_direct3d_11_planes_twice_back_to_back() {
-            each_device(Label::ImportD3d11SurfaceBackToBack, |name, _, device| {
+            each_device(|name, _, device| {
                 let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
                 let d3d = D3d::on_luid(luid)
                     .unwrap_or_else(|| panic!("{name}: no DXGI adapter of LUID {luid:02x?}"));
@@ -596,7 +592,7 @@ mod on_device {
         /// builder's (`plane_parts`).
         #[test]
         fn every_device_hands_direct3d_11_planes_over_in_each_part_of_a_group_sent_apart() {
-            each_device(Label::ImportD3d11SurfaceApart, |name, _, device| {
+            each_device(|name, _, device| {
                 let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
                 let d3d = D3d::on_luid(luid)
                     .unwrap_or_else(|| panic!("{name}: no DXGI adapter of LUID {luid:02x?}"));
@@ -713,11 +709,11 @@ mod on_device {
         /// (`Work::acquired`, undefined 0, general 1), are printed. The old layouts are the check
         /// that holds on every driver: an acquire from the undefined layout need not keep the
         /// bytes (section 12.5.1), and a driver may keep them anyway, as the UHD 630's did through
-        /// such an acquire (job 77834), so the bytes alone do not show the discard.
+        /// such an acquire, so the bytes alone do not show the discard.
         #[test]
         fn every_device_reads_what_direct3d_11_drew_through_a_commit_ahead_of_external_writes_done()
         {
-            each_device(Label::ImportD3d11SurfaceCommitFirst, |name, _, device| {
+            each_device(|name, _, device| {
                 let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
                 let d3d = D3d::on_luid(luid)
                     .unwrap_or_else(|| panic!("{name}: no DXGI adapter of LUID {luid:02x?}"));
@@ -776,10 +772,10 @@ mod on_device {
         /// from the record the hand-over keeps for the device tests (`Work::acquired`). The
         /// Khronos validation layer does not track this import's layout, so it is no check here:
         /// on the UHD 630 its 1.4.363.0 reported neither a first acquire from the general layout
-        /// (job 76170) nor one from the undefined layout (job 76174).
+        /// nor one from the undefined layout.
         #[test]
         fn every_device_acquires_a_direct3d_11_plane_from_the_general_layout_first_included() {
-            each_device(Label::ImportD3d11SurfaceFirstUse, |name, _, device| {
+            each_device(|name, _, device| {
                 let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
                 let d3d = D3d::on_luid(luid)
                     .unwrap_or_else(|| panic!("{name}: no DXGI adapter of LUID {luid:02x?}"));
@@ -885,7 +881,7 @@ mod on_device {
         /// `SurfacePixelFormat`. The lists are printed.
         #[test]
         fn every_device_lists_a_direct3d_11_plane_s_formats_and_no_third() {
-            each_device(Label::ImportD3d11SurfaceViews, |name, _, device| {
+            each_device(|name, _, device| {
                 let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
                 let d3d = D3d::on_luid(luid)
                     .unwrap_or_else(|| panic!("{name}: no DXGI adapter of LUID {luid:02x?}"));
@@ -1015,7 +1011,7 @@ mod on_device {
         /// does not, the uses ask no storage and the import is made.
         #[test]
         fn every_device_makes_a_direct3d_11_plane_of_the_usage_its_bind_flags_give() {
-            each_device(Label::ImportD3d11SurfaceUsage, |name, _, device| {
+            each_device(|name, _, device| {
                 let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
                 let d3d = D3d::on_luid(luid)
                     .unwrap_or_else(|| panic!("{name}: no DXGI adapter of LUID {luid:02x?}"));
@@ -1141,7 +1137,7 @@ mod on_device {
         /// the next, the gauges the same at rounds 100 and 200.
         #[test]
         fn every_device_frees_direct3d_11_planes_at_the_surface_drop() {
-            each_device(Label::ImportD3d11SurfaceDrop, |name, _, device| {
+            each_device(|name, _, device| {
                 let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
                 let d3d = D3d::on_luid(luid)
                     .unwrap_or_else(|| panic!("{name}: no DXGI adapter of LUID {luid:02x?}"));
@@ -1278,7 +1274,6 @@ mod on_device {
         use crate::d3d11::import_query;
         use crate::hazard::HeapId;
         use crate::tests::command::on_device::each_device;
-        use crate::tests::labels::Label;
         use crate::tests::real_size::on_device::{
             copy_out, differs, library, read, sampled, Cells, Plane, Readers, PICTURES,
         };
@@ -1475,10 +1470,8 @@ mod on_device {
         /// know they alias the import.
         #[test]
         fn every_device_reads_real_size_direct3d_11_planes_every_texel() {
-            let Some(library) = library() else {
-                return;
-            };
-            each_device(Label::RealSizeD3d11, |name, _, device| {
+            let library = library();
+            each_device(|name, _, device| {
                 let luid = luid(&device).unwrap_or_else(|| panic!("{name}: no valid LUID"));
                 let d3d = D3d::on_luid(luid)
                     .unwrap_or_else(|| panic!("{name}: no DXGI adapter of LUID {luid:02x?}"));

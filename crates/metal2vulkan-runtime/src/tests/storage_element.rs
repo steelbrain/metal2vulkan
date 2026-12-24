@@ -57,7 +57,6 @@ pub(crate) mod on_device {
         target, texels_of, vertices, Buffers,
     };
     use crate::tests::import::on_device::HostImport;
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::texture::{kept_features, TextureObject};
     use crate::{
@@ -110,7 +109,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_refuses_a_stored_slot_bound_to_a_texture_with_no_storage_element() {
         let library = library();
-        each_device(Label::StorageElements, |name, _, device| {
+        each_device(|name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut d =
@@ -321,7 +320,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
     #[test]
     fn every_device_reads_and_writes_padded_planes_by_resource_id() {
         let library = argument_kernels();
-        each_device(Label::PaddedPhotoStorage, |name, _, device| {
+        each_device(|name, _, device| {
             let _grant = device.grant_indices(IndexClass::Texture, 1, 4).unwrap();
             let read = kernel_state(&device, &library, "argument_read");
             let write = kernel_state(&device, &library, "argument_write");
@@ -389,7 +388,7 @@ declare { <4 x float>, i8 } @air.read_texture_2d.v4f32(ptr addrspace(1), ptr add
     #[test]
     fn every_device_refuses_a_declared_write_of_a_texture_with_no_storage_element() {
         let library = argument_kernels();
-        each_device(Label::DeclaredStorageElements, |name, _, device| {
+        each_device(|name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 16))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let write = kernel_state(&device, &library, "argument_write");
@@ -566,7 +565,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         writing.color_attachments[0] =
             Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         let plain = render_descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::DeclaredStorageElementsInDraws, |name, _, device| {
+        each_device(|name, _, device| {
             let writing = render_state(name, &device, &writing);
             let plain = render_state(name, &device, &plain);
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 16))
@@ -735,7 +734,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     #[test]
     fn every_device_writes_an_srgb_texture_through_its_unorm_view() {
         let library = library();
-        each_device(Label::SrgbUnormViews, |name, _, device| {
+        each_device(|name, _, device| {
             type F = vk::FormatFeatureFlags2;
             let flags = vk::ImageCreateFlags::MUTABLE_FORMAT | vk::ImageCreateFlags::EXTENDED_USAGE;
             let formats = [vk::Format::R8G8B8A8_SRGB, vk::Format::R8G8B8A8_UNORM];
@@ -1063,7 +1062,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     #[test]
     fn every_device_lands_a_write_through_a_view_of_a_texture_over_a_buffer() {
         let library = library();
-        each_device(Label::ViewStorage, |name, _, device| {
+        each_device(|name, _, device| {
             let write = kernel_state(&device, &library, "rrp_sw_rwwrite_f");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 32))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1192,7 +1191,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     /// never extended.
     #[test]
     fn every_device_keeps_in_place_a_texture_over_a_buffer_that_shaders_do_not_write() {
-        each_device(Label::ViewStorageKept, |name, _, device| {
+        each_device(|name, _, device| {
             let read = srgb(TextureUsage::SHADER_READ | TextureUsage::PIXEL_FORMAT_VIEW);
             let align = (device.minimum_linear_texture_alignment(read.pixel_format))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1238,7 +1237,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     /// device), making no texture, counting no copy and calling no fence.
     #[test]
     fn every_device_refuses_in_place_alone_a_texture_whose_linear_image_stores_no_view() {
-        each_device(Label::ViewStorageInPlace, |name, _, device| {
+        each_device(|name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let align = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8UnormSRGB))

@@ -1,20 +1,20 @@
 //! Kernels of OpenCL mode (`ComputePipelineDescriptor::open_cl_mode_enabled`) in the shapes Apple's
 //! OpenCL compiler writes for OpenCL C, each kernel our own and its module the text that compiler
 //! made of it (Metal's OpenCL mode, `newLibraryWithSource` with `sourceLanguage` 1: the probe
-//! `crates/metal2vulkan-conformance/probes/opencl_operand_encodings.m`, M3 Max, macOS 27.0.1, job
-//! 76861), its attributes and type-based alias nodes left out. Each runs with the three
-//! hidden buffers bound as Metal's OpenCL dispatcher binds them (the dispatch's global offset and
-//! dimension count by `setBytes` at index 0, the second and third as buffers at 1 and 2, the
-//! kernel's own buffers from 3), and each answer is computed here:
+//! `crates/metal2vulkan-conformance/probes/opencl_operand_encodings.m`, M3 Max, macOS 27.0.1), its
+//! attributes and type-based alias nodes left out. Each runs with the three hidden buffers bound as
+//! Metal's OpenCL dispatcher binds them (the dispatch's global offset and dimension count by
+//! `setBytes` at index 0, the second and third as buffers at 1 and 2, the kernel's own buffers from
+//! 3), and each answer is computed here:
 //!
 //! - **write**: `write_imagef` on a write-only image, `air.write_texture_2d` of access 2 through
 //!   `_Z12write_imagef14ocl_image2d_woDv2_iDv4_f`, through an identity view of a 4 by 2
 //!   texture filled with `0xee`: work-item `i` writes `((17, 81, 145, 209) + i) / 255` to texel
 //!   `(i & 3, i >> 2)`, and the texture's bytes read back are the written ones. Over the two
-//!   identity views the probe `opencl_swizzled_images.m` measured (job 16336): an
-//!   `RGBA8Unorm` view of an `RGBA8Unorm` texture made with the identity swizzle, whose writes the
-//!   M3 Max stores as written, and an `RGBA8Unorm` view of an `RGBA8Uint` texture, the texture
-//!   Apple's OpenCL binds for a `CL_RGBA`, `CL_UNORM_INT8` image.
+//!   identity views the probe `opencl_swizzled_images.m` measured: an `RGBA8Unorm` view of an
+//!   `RGBA8Unorm` texture made with the identity swizzle, whose writes the M3 Max stores as
+//!   written, and an `RGBA8Unorm` view of an `RGBA8Uint` texture, the texture Apple's OpenCL binds
+//!   for a `CL_RGBA`, `CL_UNORM_INT8` image.
 //! - **atomics**: OpenCL 1.2's `atomic_add` and `atomic_cmpxchg` on `__local` and `__global`
 //!   memory, `air.atomic.{local,global}.{add.s,cmpxchg.weak}.i32` in the AIR 2.9 form, order 0,
 //!   scope 1 on `__local` and 2 on `__global`, `mem_flags` 0, volatile; the exchange through
@@ -38,16 +38,16 @@
 //!   is even, so each mean is a whole byte.
 //!
 //! Under a device cfg, on every device of the cfg's kind. The modules are LLVM text written here;
-//! `llvm-as` assembles them, and without it the tests skip visibly.
+//! `llvm-as` assembles them.
 
-use crate::tests::command::on_device::{each_device, finished};
-use crate::tests::labels::Label;
+use crate::tests::command::on_device::{each_device, ran};
+use crate::tests::draw::on_device::{put, texels_of};
 use crate::tests::opencl_mode::{
     buffer, floats, floats_buffer, kernel_list, library, state, words, words_buffer,
 };
 use crate::{
     Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
-    FunctionDescriptor, IndexClass, Library, NumberedSampler, PixelFormat, Region, StageSource,
+    FunctionDescriptor, IndexClass, Library, NumberedSampler, PixelFormat, StageSource,
     StorageMode, Texture, TextureDescriptor, TextureSwizzle, TextureSwizzleChannels, TextureType,
     TextureUsage,
 };
@@ -123,17 +123,7 @@ fn run(
     (encoder.dispatch_threads([threads, 1, 1], [group, 1, 1]))
         .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
     encoder.end_encoding();
-    command_buffer.commit().expect("a commit");
-    finished(name, &command_buffer);
-    assert_eq!(command_buffer.error(), None, "{name}");
-}
-
-/// The images' whole region.
-fn region() -> Region {
-    Region {
-        origin: [0; 3],
-        size: [W, H, 1],
-    }
+    ran(name, &command_buffer);
 }
 
 /// A Shared 4 by 2 texture of `format` at texture index 1, usable as a view of another format,
@@ -145,26 +135,14 @@ fn texture(name: &str, device: &Device, format: PixelFormat, bytes: &[u8]) -> Te
     descriptor.storage_mode = StorageMode::Shared;
     let texture = (device.new_texture(&descriptor, Some(1)))
         .unwrap_or_else(|error| panic!("{name}: {error}"));
-    let row = u64::from(W) * 4;
-    (texture.replace_region(
-        region(),
-        0,
-        0,
-        crate::HostBytes::from(bytes),
-        row,
-        row * u64::from(H),
-    ))
-    .unwrap_or_else(|error| panic!("{name}: {error}"));
+    put(&texture, 0, 0, bytes);
     texture
 }
 
 /// The bytes of the 4 by 2 texture `texture`, four a texel.
-fn texels(name: &str, texture: &Texture) -> Vec<u8> {
+fn texels(texture: &Texture) -> Vec<u8> {
     let row = u64::from(W) * 4;
-    let mut out = vec![0u8; (row * u64::from(H)) as usize];
-    (texture.get_bytes(&mut out, row, row * u64::from(H), region(), 0, 0))
-        .unwrap_or_else(|error| panic!("{name}: {error}"));
-    out
+    texels_of(texture, 0, 0, (row * u64::from(H)) as usize)
 }
 
 /// `__kernel void ocl_write(__write_only image2d_t img)`: work-item `i` writes
@@ -201,9 +179,7 @@ declare float @air.convert.f.f32.s.i32(i32) #3\n\
 
 #[test]
 fn opencl_mode_writes_through_an_identity_view_store_the_written_texels() {
-    let Some(write) = library(&write()) else {
-        return;
-    };
+    let write = library(&write());
     use TextureSwizzle::{Alpha, Blue, Green, Red};
     let identity = TextureSwizzleChannels {
         red: Red,
@@ -215,7 +191,7 @@ fn opencl_mode_writes_through_an_identity_view_store_the_written_texels() {
     let want: Vec<u8> = (0..N as usize)
         .flat_map(|i| (0..4).map(move |c| (0x11 + 0x40 * c + i) as u8))
         .collect();
-    each_device(Label::OpenclShapesWrite, |name, _, device| {
+    each_device(|name, _, device| {
         let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let write = state(&device, &write, "__entry_ocl_write");
@@ -240,7 +216,7 @@ fn opencl_mode_writes_through_an_identity_view_store_the_written_texels() {
                 local: &[],
             };
             run(&at, &device, &write, (N, N), &bound);
-            assert_eq!(texels(&at, &parent), want, "{at}");
+            assert_eq!(texels(&parent), want, "{at}");
         }
         println!("{name}: writes through each identity view store the written texels");
     });
@@ -354,12 +330,10 @@ declare i32 @air.atomic.local.add.s.i32(ptr addrspace(3), i32, i32, i32, i32, i1
 
 #[test]
 fn opencl_mode_atomics_on_local_and_global_memory_lose_no_update() {
-    let Some(atomics) = library(&atomics()) else {
-        return;
-    };
+    let atomics = library(&atomics());
     let threads = GROUPS * GROUP;
     let sum = |ids: std::ops::Range<u32>| ids.fold(0u32, u32::wrapping_add);
-    each_device(Label::OpenclShapesAtomics, |name, _, device| {
+    each_device(|name, _, device| {
         let atomics = state(&device, &atomics, "__entry_ocl_atomics");
         let g = words_buffer(&device, &[0; 2]);
         let per = words_buffer(&device, &vec![0xeeee_eeee; 2 * GROUPS as usize]);
@@ -503,15 +477,13 @@ fn sampled(x: u32, y: u32, c: usize) -> u8 {
 
 #[test]
 fn opencl_mode_constant_samplers_read_through_metals_words() {
-    let Some(sampler) = library(&sampler()) else {
-        return;
-    };
+    let sampler = library(&sampler());
     let texel = |x: u32, y: u32| -> [u8; 4] { std::array::from_fn(|c| sampled(x, y, c)) };
     let mean = |a: [u8; 4], b: [u8; 4]| -> [u8; 4] {
         std::array::from_fn(|c| ((u16::from(a[c]) + u16::from(b[c])) / 2) as u8)
     };
     let image: Vec<u8> = (0..N).flat_map(|i| texel(i % W, i / W)).collect();
-    each_device(Label::OpenclShapesSampler, |name, _, device| {
+    each_device(|name, _, device| {
         let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 2))

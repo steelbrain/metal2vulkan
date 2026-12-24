@@ -20,7 +20,6 @@ mod on_device {
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::draw::on_device::examples;
     use crate::tests::import::on_device::{memfd, releasing, udmabuf, wait_until};
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::{
         Block, BlockCaptureInfo, ComputePipelineDescriptor, Device, DeviceOptions, DispatchType,
@@ -460,7 +459,7 @@ mod on_device {
     #[test]
     fn every_device_keeps_an_imports_padding_from_its_shaders() {
         let library = examples();
-        each_device(Label::ImportPadding, |name, _, device| {
+        each_device(|name, _, device| {
             let Some(granule) = device.dma_buf_granule() else {
                 skipped(name, "no granule, so no padding");
                 return;

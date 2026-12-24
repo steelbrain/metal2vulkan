@@ -25,7 +25,6 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, pass, read, target, vertices, Buffers, CONSTEXPR, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, BufferLayout, CommandQueue, Device, Error, IndexClass, MemoryClass, PixelFormat,
@@ -165,7 +164,7 @@ mod on_device {
     fn every_device_views_retargets_and_copies_a_texture_made_in_place_with_no_index() {
         let library = examples();
         let sd = descriptor(&library, "sampled_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::InPlaceViews, |name, _, device| {
+        each_device(|name, _, device| {
             (device.grant_indices(IndexClass::Texture, FIRST, 8))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             (device.grant_indices(IndexClass::Sampler, 1, 4))

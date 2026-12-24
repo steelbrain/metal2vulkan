@@ -19,7 +19,6 @@ mod on_device {
     use crate::device::Core;
     use crate::tests::command::on_device::each_device;
     use crate::tests::import::on_device::HostImport;
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
@@ -68,14 +67,14 @@ mod on_device {
 
     #[test]
     fn each_device_returns_from_a_restoring_make_ahead_of_a_groups_command_buffers() {
-        each_device(Label::RestoreBatch, |name, _, device| {
+        each_device(|name, _, device| {
             beside_a_held_group("restore_batch", name, &device, false);
         });
     }
 
     #[test]
     fn each_device_returns_from_a_restoring_make_whose_uploads_share_memory_ahead_of_a_group() {
-        each_device(Label::RestoreBatchShared, |name, _, device| {
+        each_device(|name, _, device| {
             beside_a_held_group("restore_batch_shared", name, &device, true);
         });
     }

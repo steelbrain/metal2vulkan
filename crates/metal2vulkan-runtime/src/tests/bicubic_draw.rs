@@ -18,7 +18,6 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, put, read, target, Buffers, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, Device, Error, FunctionDescriptor, Gap, IndexClass,
         NumberedSampler, PixelFormat, PrimitiveType, RenderCommandEncoder,
@@ -110,7 +109,7 @@ mod on_device {
                 coordinates: vec![0.25, 0.25, 0.5, 0.75, 0.875, 0.125],
             },
         ];
-        each_device(Label::BicubicDraw, |name, _, device| {
+        each_device(|name, _, device| {
             let _grants = [
                 (IndexClass::Texture, FIRST, FORMATS.len() as u32 + 2),
                 (IndexClass::Sampler, CONSTEXPR, 1),

@@ -19,7 +19,6 @@ mod on_device {
         descriptor, examples, pass, state, texels, texels_of, vertices, Buffers, BLACK, GREEN, SIDE,
     };
     use crate::tests::import::on_device::{import_memfd, wait_until};
-    use crate::tests::labels::Label;
     use crate::tests::layouts::{moves, no_external_preinitialized, Recording};
     use crate::texture::TextureObject;
     use crate::{
@@ -137,7 +136,7 @@ mod on_device {
     #[test]
     fn every_device_reads_a_texture_over_a_dma_buf_and_the_buffer_under_it_exact() {
         let library = examples();
-        each_device(Label::ImportOvers, |name, _, device| {
+        each_device(|name, _, device| {
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
             let whole = texture_over(name, &device, &library, 1, first);
@@ -261,7 +260,7 @@ mod on_device {
     #[test]
     fn every_device_names_a_texture_over_a_dma_buf_in_no_preinitialized_layout() {
         let _recording = Recording::start();
-        each_device(Label::ImportOversLayouts, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -357,7 +356,7 @@ mod on_device {
         const SENTINEL: u8 = 0xC3;
         let library = examples();
         let draw = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::ImportOversDraw, |name, _, device| {
+        each_device(|name, _, device| {
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let row = u64::from(SIDE) * 4;

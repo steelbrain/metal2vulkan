@@ -19,7 +19,6 @@ mod on_device {
     use crate::counters::OverCause;
     use crate::tests::command::on_device::each_device_in_both_forms;
     use crate::tests::import::on_device::{free, host_memory, HostImport};
-    use crate::tests::labels::Label;
     use crate::{
         BlockId, Device, Error, PixelFormat, PlannedBuffer, PlannedMemory, Refusal,
         TextureDescriptor, TextureType, TextureUsage,
@@ -306,7 +305,7 @@ mod on_device {
 
     #[test]
     fn every_device_answers_before_the_import_what_it_answers_over_it() {
-        each_device_in_both_forms(Label::PlannedCopyCause, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             let shapes = shapes();
             let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
                 let place = places(&shapes[0])[0];

@@ -46,7 +46,6 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::draw::on_device::{first_words, library, pass_of, stage, state, Buffers};
-    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         BufferLayout, ColorAttachmentDescriptor, CommandBuffer, CompareFunction,
@@ -329,9 +328,9 @@ mod on_device {
     }
 
     /// Depth and colour of `count` samples, written, then read.
-    fn depth_scene(label: Label, frames: u32, count: u32) {
+    fn depth_scene(frames: u32, count: u32) {
         let library = fixture();
-        each_device(label, |name, _, device| {
+        each_device(|name, _, device| {
             let device = &device;
             let format = PixelFormat::RGBA8Unorm;
             let scene_state = draws(
@@ -383,9 +382,9 @@ mod on_device {
 
     /// Two render targets and a kernel's texture over one memory, each read before the next is
     /// written.
-    fn one_memory(label: Label, frames: u32, side: u32) {
+    fn one_memory(frames: u32, side: u32) {
         let library = fixture();
-        each_device(label, |name, _, device| {
+        each_device(|name, _, device| {
             let device = &device;
             let scene_of = ["rf_scene_vertex", "rf_scene_fragment"];
             let over = ["rf_full_vertex", "rf_over"];
@@ -440,9 +439,9 @@ mod on_device {
 
     /// Vertices, indirect arguments and a mipmapped texture a kernel wrote, fetched and sampled by
     /// the draw of the same command buffer.
-    fn made_draws(label: Label, frames: u32, side: u32) {
+    fn made_draws(frames: u32, side: u32) {
         let library = fixture();
-        each_device(label, |name, _, device| {
+        each_device(|name, _, device| {
             let device = &device;
             let made = ["rf_made_vertex", "rf_made_fragment"];
             let draw_state = draws(name, device, &library, made, |d, _| {
@@ -528,34 +527,34 @@ mod on_device {
 
     #[test]
     fn every_card_draws_a_depth_scene_the_same_every_time() {
-        depth_scene(Label::RepeatedDepthFrames, FRAMES, 2);
+        depth_scene(FRAMES, 2);
     }
 
     #[test]
     fn every_card_draws_through_one_memory_the_same_every_time() {
-        one_memory(Label::RepeatedHeapFrames, FRAMES, PLAIN);
+        one_memory(FRAMES, PLAIN);
     }
 
     #[test]
     fn every_card_draws_what_its_kernels_made_the_same_every_time() {
-        made_draws(Label::RepeatedMadeFrames, FRAMES, PLAIN);
+        made_draws(FRAMES, PLAIN);
     }
 
     #[test]
     #[ignore = "6,000 frames, which a 4-sample depth read fails on RDNA3 under RADV (the README's known gaps of textures); run it by name with --run-ignored only"]
     fn every_card_draws_a_depth_scene_the_same_six_thousand_times() {
-        depth_scene(Label::RepeatedDepthFramesLong, LONG, 4);
+        depth_scene(LONG, 4);
     }
 
     #[test]
     #[ignore = "6,000 frames, which RADV's lost colour writes fail on RDNA3 (the README's known gaps of textures); run it by name with --run-ignored only"]
     fn every_card_draws_through_one_memory_the_same_six_thousand_times() {
-        one_memory(Label::RepeatedHeapFramesLong, LONG, SIDE);
+        one_memory(LONG, SIDE);
     }
 
     #[test]
     #[ignore = "6,000 frames, which RADV's lost colour writes fail on RDNA3 (the README's known gaps of textures); run it by name with --run-ignored only"]
     fn every_card_draws_what_its_kernels_made_the_same_six_thousand_times() {
-        made_draws(Label::RepeatedMadeFramesLong, LONG, SIDE);
+        made_draws(LONG, SIDE);
     }
 }

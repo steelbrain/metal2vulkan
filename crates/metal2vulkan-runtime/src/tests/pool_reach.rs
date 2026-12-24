@@ -27,7 +27,6 @@ mod on_device {
     use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device, Arena};
     use crate::tests::draw::on_device::library;
-    use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::{Buffer, ComputePipelineDescriptor, DispatchType, FunctionDescriptor, StageSource};
     use metal2vulkan_devtools::fixtures_dir;
@@ -87,7 +86,7 @@ mod on_device {
             ),
             (16, &[(0, Some(4)), (59, Some(63)), (-5, None), (60, None)]),
         ];
-        each_device(Label::PoolReach, |name, _, device| {
+        each_device(|name, _, device| {
             let state = (device.new_compute_pipeline_state(&descriptor, no_constexpr_samplers))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let bound = device.translator().profile().binds_kernel_buffers();

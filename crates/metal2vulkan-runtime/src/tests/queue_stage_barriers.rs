@@ -9,7 +9,6 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::compute::on_device::{step, words, WORDS};
     use crate::tests::draw::on_device::pass;
-    use crate::tests::labels::Label;
     use crate::{
         BufferLayout, ClearColor, DispatchType, MemoryClass, Metrics, PixelFormat,
         TextureDescriptor, TexturePlace, TextureType, TextureUsage,
@@ -45,7 +44,7 @@ mod on_device {
     /// is the clear's.
     #[test]
     fn every_device_records_nothing_for_a_queue_stage_barrier_and_keeps_each_encoder_s_order() {
-        each_device(Label::QueueStageBarriers, |name, _, device| {
+        each_device(|name, _, device| {
             let block = (device.take_block(MemoryClass::Shared, 4096)).expect("a Shared block");
             let length = (WORDS * 4) as u64;
             let x = (device.new_buffer(block.id, 0, length, None)).expect("a buffer");

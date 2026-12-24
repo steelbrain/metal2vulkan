@@ -22,7 +22,6 @@ mod on_device {
     use crate::tests::draw::on_device::{
         examples, library, read, state, target, vertices, Buffers, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, Device, DrawKind, Error, FunctionDescriptor, Gap, Library,
         LoadAction, PixelFormat, PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor,
@@ -125,7 +124,7 @@ mod on_device {
         storing.rasterization_enabled = false;
         storing.input_primitive_topology = PrimitiveTopologyClass::Point;
         let rasterized = colored(&examples, own, None, 1);
-        each_device(Label::UnrasterizedAnyPass, |name, _, device| {
+        each_device(|name, _, device| {
             let [storing, rasterized] = [&storing, &rasterized].map(|d| state(name, &device, d));
             let beside = PASSES.map(|(_, colors, depth, samples)| {
                 (!colors.is_empty())

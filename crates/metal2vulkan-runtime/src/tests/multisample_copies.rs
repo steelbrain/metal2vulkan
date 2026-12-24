@@ -12,7 +12,6 @@
 use crate::floor::DriverBug;
 use crate::tests::command::on_device::{each_device, ran};
 use crate::tests::draw::on_device::Buffers;
-use crate::tests::labels::Label;
 use crate::tests::texture_contents::{made, refused_by_the_row, restore, save};
 use crate::{
     BlitCommandEncoder, ComputePipelineDescriptor, Device, DispatchType, Error, FunctionDescriptor,
@@ -131,7 +130,7 @@ fn assert_contents(what: &str, texture: &Texture, want: &[u8]) {
 /// texture into itself beside it.
 #[test]
 fn every_device_copies_each_sample_between_multisample_textures() {
-    each_device(Label::MultisampleCopies, |name, _, device| {
+    each_device(|name, _, device| {
         for (format, aspects) in FORMATS {
             let what = &format!("{name}: {format:?}");
             let (source, destination) = (
@@ -171,7 +170,7 @@ fn every_device_copies_each_sample_between_multisample_textures() {
 /// Two slices of a multisample array into the slices past the first of another, one command.
 #[test]
 fn every_device_copies_slices_of_a_multisample_array() {
-    each_device(Label::MultisampleCopiesSlices, |name, _, device| {
+    each_device(|name, _, device| {
         for (format, aspects) in [FORMATS[0], FORMATS[3]] {
             let what = &format!("{name}: {format:?}");
             let (source, destination) = (
@@ -198,7 +197,7 @@ fn every_device_copies_slices_of_a_multisample_array() {
 /// on any device, a copy between two textures with a stencil is refused, and no other's is.
 #[test]
 fn every_device_refuses_a_multisample_stencil_s_copy_under_the_driver_bug_row() {
-    each_device(Label::MultisampleCopiesRow, |name, _, device| {
+    each_device(|name, _, device| {
         crate::device::lock(&device.core().stands.driver_bugs)
             .push(DriverBug::MultisampleStencilCopy);
         for (format, _) in FORMATS {
@@ -227,7 +226,7 @@ fn every_device_refuses_a_multisample_stencil_s_copy_under_the_driver_bug_row() 
 fn every_device_views_some_slices_of_a_multisample_array() {
     let fixture = engine_dir().join("unk_read_depth_ms_array.ll");
     let library = Library::from_air(&llvm_assemble(&fixture)).expect("the library");
-    each_device(Label::MultisampleArrayView, |name, _, device| {
+    each_device(|name, _, device| {
         let format = PixelFormat::Depth32Float;
         let array = target(name, &device, format, 4);
         let held = filled(name, &array);

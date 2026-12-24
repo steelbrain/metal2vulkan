@@ -18,7 +18,6 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{floats, library, pass, read, state, target, SIDE};
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::{
         ColorAttachmentDescriptor, DrawKind, Error, FunctionDescriptor, Gap, PixelFormat,
@@ -49,7 +48,7 @@ mod on_device {
         let mut d = RenderPipelineDescriptor::new(function("rt6_select"));
         d.fragment = Some(function("rt6_viewport_read"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device(Label::Viewports, |name, _, device| {
+        each_device(|name, _, device| {
             let state = state(name, &device, &d);
             let color = target(
                 &device,
@@ -139,7 +138,7 @@ mod on_device {
         d.fragment = Some(function("rt6_viewport_read"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         d.depth_format = Some(PixelFormat::Depth32Float);
-        each_device(Label::ViewportDepths, |name, _, device| {
+        each_device(|name, _, device| {
             let state = state(name, &device, &d);
             let color = target(
                 &device,
@@ -220,9 +219,7 @@ mod on_device {
         use crate::render::Fold;
         use std::time::Duration;
 
-        let Some(library) = library(&engine_dir().join("rt6_viewports.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("rt6_viewports.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 library.function(name).expect("the function"),
@@ -232,7 +229,7 @@ mod on_device {
         d.fragment = Some(function("rt6_viewport_read"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         d.depth_format = Some(PixelFormat::Depth32Float);
-        each_device(Label::ViewportFoldsAtOnce, |name, _, device| {
+        each_device(|name, _, device| {
             let state = state(name, &device, &d);
             let counters = device.counters();
             let before = counters.metrics();
@@ -291,7 +288,7 @@ mod on_device {
         let mut d = RenderPipelineDescriptor::new(function(&clips, "fan_clip_triangle"));
         d.fragment = Some(function(&maps, "rfb_position"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
-        each_device(Label::ViewportClipsRefused, |name, _, device| {
+        each_device(|name, _, device| {
             let limits = device.core().translator.profile().limits();
             if limits.max_clip_distances > 8 {
                 skipped(
@@ -368,7 +365,7 @@ mod on_device {
             "rt6_viewport_read",
             PixelFormat::RGBA8Unorm,
         );
-        each_device(Label::ViewportMaps, |name, _, device| {
+        each_device(|name, _, device| {
             let position = state(name, &device, &position);
             let select = state(name, &device, &select);
             let format = |format| target(&device, format, TextureUsage::RENDER_TARGET);

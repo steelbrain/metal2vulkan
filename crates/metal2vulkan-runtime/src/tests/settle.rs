@@ -10,7 +10,7 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, finished, within, Busy};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::import::on_device::{free, host_memory, releasing};
-    use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::{
         Block, Buffer, CommandBuffer, CommandQueue, Device, DeviceLoss, DeviceOptions, MemoryClass,
     };
@@ -30,9 +30,9 @@ mod on_device {
 
     /// The length of the tests' imports on `device`: 64 KiB, or the device's alignment where that
     /// is longer. None, printed, where it imports no host memory.
-    fn length(test: &str, name: &str, device: &Device) -> Option<(u64, u64)> {
+    fn length(name: &str, device: &Device) -> Option<(u64, u64)> {
         let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
-            println!("{test}: {name}: imports no host memory; not run");
+            skipped(name, "imports no host memory");
             return None;
         };
         Some(((64u64 << 10).next_multiple_of(alignment), alignment))
@@ -71,8 +71,8 @@ mod on_device {
     /// on the block-maker thread, no later than the tests' patience, with nothing else submitted.
     #[test]
     fn every_device_settles_an_unused_import_at_its_give_back() {
-        each_device(Label::SettleOwn, |name, _, device| {
-            let Some(shape) = length("settle", name, &device) else {
+        each_device(|name, _, device| {
+            let Some(shape) = length(name, &device) else {
                 return;
             };
             let before = device.counters().metrics();
@@ -119,8 +119,8 @@ mod on_device {
     /// is let go, though nothing of it uses the imports.
     #[test]
     fn every_device_holds_an_unused_import_until_a_submission_after_its_making_completed() {
-        each_device(Label::SettleHeldWork, |name, _, device| {
-            let Some(shape) = length("settle behind work", name, &device) else {
+        each_device(|name, _, device| {
+            let Some(shape) = length(name, &device) else {
                 return;
             };
             let other = (device.take_block(MemoryClass::Shared, 4096)).expect("a Shared block");
@@ -186,8 +186,8 @@ mod on_device {
     /// it. The runtime makes no submission of its own, and the release waits for that one.
     #[test]
     fn every_device_judges_a_submission_after_an_import_by_its_call_not_its_commit() {
-        each_device(Label::SettleByCall, |name, _, device| {
-            let Some(shape) = length("settle by call", name, &device) else {
+        each_device(|name, _, device| {
+            let Some(shape) = length(name, &device) else {
                 return;
             };
             let other = (device.take_block(MemoryClass::Shared, 4096)).expect("a Shared block");
@@ -233,9 +233,9 @@ mod on_device {
     /// command buffer that completes, then given back, all released with none made.
     #[test]
     fn every_device_makes_no_submission_for_imports_its_work_used() {
-        each_device(Label::SettleUsed, |name, _, device| {
+        each_device(|name, _, device| {
             const IMPORTS: u64 = 50;
-            let Some(shape) = length("settle used", name, &device) else {
+            let Some(shape) = length(name, &device) else {
                 return;
             };
             let queue = device.new_command_queue(4).expect("a queue");
@@ -271,10 +271,10 @@ mod on_device {
     /// most held, of the imports and of their bytes, is printed.
     #[test]
     fn every_device_shares_a_submission_among_unused_imports_and_bounds_what_waits() {
-        each_device(Label::SettleBurst, |name, _, device| {
+        each_device(|name, _, device| {
             const SHARED: u64 = 64;
             const BURST: u64 = 4_000;
-            let Some(shape) = length("settle burst", name, &device) else {
+            let Some(shape) = length(name, &device) else {
                 return;
             };
             let counters = device.counters();
@@ -348,8 +348,8 @@ mod on_device {
     /// block-maker thread makes the submission again: the release runs once that one completed.
     #[test]
     fn every_device_settles_an_unused_import_again_after_a_submission_short_of_memory() {
-        each_device(Label::SettleRefused, |name, _, device| {
-            let Some(shape) = length("settle refused", name, &device) else {
+        each_device(|name, _, device| {
+            let Some(shape) = length(name, &device) else {
                 return;
             };
             let fails = &device.core().stands.fail_submits;
@@ -373,8 +373,8 @@ mod on_device {
     /// submission fails so, the release runs all the same.
     #[test]
     fn every_device_ends_with_its_imports_settled_again_where_memory_was_short() {
-        each_device(Label::SettleRefusedAtTheEnd, |name, instance, device| {
-            let Some(shape) = length("settle refused at the end", name, &device) else {
+        each_device(|name, instance, device| {
+            let Some(shape) = length(name, &device) else {
                 return;
             };
             let (ran, mappings) = left_waiting(name, &device, shape);
@@ -412,8 +412,8 @@ mod on_device {
     /// though work it never finished is on the queue.
     #[test]
     fn every_device_releases_an_unused_import_of_a_lost_device_at_once() {
-        each_device(Label::SettleLost, |name, _, device| {
-            let Some(shape) = length("settle lost", name, &device) else {
+        each_device(|name, _, device| {
+            let Some(shape) = length(name, &device) else {
                 return;
             };
             let (release, ran) = releasing();
@@ -461,8 +461,8 @@ mod on_device {
     /// calling thread, while the device's handle is still out.
     #[test]
     fn every_device_quiesces_with_every_unused_import_released() {
-        each_device(Label::SettleQuiesce, |name, _, device| {
-            let Some(shape) = length("settle quiesce", name, &device) else {
+        each_device(|name, _, device| {
+            let Some(shape) = length(name, &device) else {
                 return;
             };
             let (ran, mappings) = left_waiting(name, &device, shape);
@@ -489,8 +489,8 @@ mod on_device {
     /// The drop of the device's last handle returns with every unused import's release run.
     #[test]
     fn every_device_drops_with_every_unused_import_released() {
-        each_device(Label::SettleDrop, |name, _, device| {
-            let Some(shape) = length("settle drop", name, &device) else {
+        each_device(|name, _, device| {
+            let Some(shape) = length(name, &device) else {
                 return;
             };
             let (ran, mappings) = left_waiting(name, &device, shape);
@@ -626,8 +626,8 @@ mod on_device {
     /// 64 KiB and 40 of 48 MiB, no loss.
     #[test]
     fn every_device_survives_unused_imports_whose_pages_go_in_the_release() {
-        each_device(Label::SettleUnmapped, |name, _, device| {
-            if length("settle unmapped", name, &device).is_none() {
+        each_device(|name, _, device| {
+            if length(name, &device).is_none() {
                 return;
             }
             unmapped(name, &device, 200, 64 << 10, None);
@@ -641,9 +641,9 @@ mod on_device {
     /// release runs as soon as `vkFreeMemory` returned.
     #[test]
     fn every_device_survives_unused_imports_whose_pages_go_behind_work_in_flight() {
-        each_device(Label::SettleUnmappedBusy, |name, _, device| {
+        each_device(|name, _, device| {
             const LOAD: u64 = 16 << 20;
-            if length("settle unmapped behind work", name, &device).is_none() {
+            if length(name, &device).is_none() {
                 return;
             }
             let block = (device.take_block(MemoryClass::Private, LOAD)).expect("a Private block");

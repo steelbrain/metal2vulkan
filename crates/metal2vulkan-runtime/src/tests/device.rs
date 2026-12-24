@@ -305,26 +305,6 @@ fn every_device_of_the_cfgs_kind_opens_presents_and_tears_down_to_zero() {
 
         drop(device);
         let gauges = counters.gauges();
-        for (kind, value) in [
-            ("buffers", gauges.buffers),
-            ("textures", gauges.textures),
-            ("samplers", gauges.samplers),
-            ("pipelines", gauges.pipelines),
-            ("libraries", gauges.libraries),
-            ("command_buffers", gauges.command_buffers),
-            ("descriptor_slots", gauges.descriptor_slots),
-            ("blocks", gauges.blocks),
-            ("events", gauges.events),
-            ("device_samplers", gauges.device_samplers),
-            ("lod_clamp_variants", gauges.lod_clamp_variants),
-            ("level_elements", gauges.level_elements),
-            ("kernel_variants", gauges.kernel_variants),
-        ] {
-            println!(
-                "M2V-MATRIX gauge {}/{kind}@drop {value}",
-                crate::tests::labels::Label::DeviceTeardown
-            );
-        }
         assert_eq!(gauges, Gauges::default(), "{name}: gauges after teardown");
         println!(
             "device: {name} opened; presenting on the runtime's queue, the first of {} in its \
@@ -377,33 +357,28 @@ fn sixteen_queues_a_family() -> DeviceOptions {
 #[test]
 fn every_device_is_made_with_one_queue_however_many_its_family_offers() {
     use crate::tests::command::on_device::each_device_with;
-    use crate::tests::labels::Label;
     use crate::tests::layouts::{queues_asked, QueueAsked, Recording};
     let _recording = Recording::start();
-    each_device_with(
-        Label::OneQueueMade,
-        sixteen_queues_a_family,
-        |name, _, device| {
-            let raw = device.raw();
-            // SAFETY: the physical device is the instance's.
-            let families = unsafe {
-                (raw.instance).get_physical_device_queue_family_properties(raw.physical_device)
-            };
-            let own = families[raw.queue_family_index as usize].queue_count;
-            let offered = own.max(16);
-            let asked = queues_asked(raw.device.handle())
-                .unwrap_or_else(|| panic!("{name}: the device was made while recording"));
-            let family = raw.queue_family_index;
-            println!("{name}: queue family {family} offers {own} queues, {offered} under the view");
-            println!("{name}: the device was made with {asked:?}");
-            let one = QueueAsked {
-                family,
-                count: 1,
-                flags: 0,
-            };
-            assert_eq!(asked, [one], "{name}: one queue, of the {offered} offered");
-        },
-    );
+    each_device_with(sixteen_queues_a_family, |name, _, device| {
+        let raw = device.raw();
+        // SAFETY: the physical device is the instance's.
+        let families = unsafe {
+            (raw.instance).get_physical_device_queue_family_properties(raw.physical_device)
+        };
+        let own = families[raw.queue_family_index as usize].queue_count;
+        let offered = own.max(16);
+        let asked = queues_asked(raw.device.handle())
+            .unwrap_or_else(|| panic!("{name}: the device was made while recording"));
+        let family = raw.queue_family_index;
+        println!("{name}: queue family {family} offers {own} queues, {offered} under the view");
+        println!("{name}: the device was made with {asked:?}");
+        let one = QueueAsked {
+            family,
+            count: 1,
+            flags: 0,
+        };
+        assert_eq!(asked, [one], "{name}: one queue, of the {offered} offered");
+    });
 }
 
 /// Every device of the cfg's kind gets its one queue once, and presents and submits on it, opened
@@ -416,53 +391,48 @@ fn every_device_is_made_with_one_queue_however_many_its_family_offers() {
 #[test]
 fn every_device_gets_one_queue_and_presents_and_submits_on_it() {
     use crate::tests::command::on_device::{each_device_with, fill, ran, word, Arena};
-    use crate::tests::labels::Label;
     use crate::tests::layouts::{queues_gotten, submitted_on, Recording};
     let _recording = Recording::start();
-    each_device_with(
-        Label::OneQueueUsed,
-        sixteen_queues_a_family,
-        |name, _, device| {
-            let raw = device.raw();
-            let handle = raw.device.handle();
-            // Read before the test gets a queue of its own.
-            let gotten = queues_gotten(handle);
-            println!("{name}: the device's making got {gotten:?}");
-            assert_eq!(
-                gotten.len(),
-                1,
-                "{name}: the device's making gets one queue: {gotten:?}"
-            );
-            let queue = gotten[0].queue;
-            assert_eq!(
-                (gotten[0].family, gotten[0].index, gotten[0].flags),
-                (raw.queue_family_index, 0, 0),
-                "{name}: the queue the device gets is its family's first"
-            );
-            let presenting = device.with_present_queue(|presenting| presenting);
-            assert_eq!(
-                presenting, queue,
-                "{name}: the presenting queue is the queue the device got"
-            );
-            let mut arena = Arena::new(&device);
-            let buffer = arena.buffer();
-            let command_queue = device.new_command_queue(1).expect("a queue");
-            let command_buffer = command_queue.command_buffer().expect("a command buffer");
-            fill(&command_buffer, &buffer, 7);
-            ran(name, &command_buffer);
-            assert_eq!(word(&buffer), 7, "{name}: the fill");
-            assert_eq!(
-                submitted_on(handle),
-                [queue],
-                "{name}: every vkQueueSubmit2 call of the device names its one queue"
-            );
-            assert_eq!(
-                queues_gotten(handle),
-                gotten,
-                "{name}: the device gets no queue after its making"
-            );
-        },
-    );
+    each_device_with(sixteen_queues_a_family, |name, _, device| {
+        let raw = device.raw();
+        let handle = raw.device.handle();
+        // Read before the test gets a queue of its own.
+        let gotten = queues_gotten(handle);
+        println!("{name}: the device's making got {gotten:?}");
+        assert_eq!(
+            gotten.len(),
+            1,
+            "{name}: the device's making gets one queue: {gotten:?}"
+        );
+        let queue = gotten[0].queue;
+        assert_eq!(
+            (gotten[0].family, gotten[0].index, gotten[0].flags),
+            (raw.queue_family_index, 0, 0),
+            "{name}: the queue the device gets is its family's first"
+        );
+        let presenting = device.with_present_queue(|presenting| presenting);
+        assert_eq!(
+            presenting, queue,
+            "{name}: the presenting queue is the queue the device got"
+        );
+        let mut arena = Arena::new(&device);
+        let buffer = arena.buffer();
+        let command_queue = device.new_command_queue(1).expect("a queue");
+        let command_buffer = command_queue.command_buffer().expect("a command buffer");
+        fill(&command_buffer, &buffer, 7);
+        ran(name, &command_buffer);
+        assert_eq!(word(&buffer), 7, "{name}: the fill");
+        assert_eq!(
+            submitted_on(handle),
+            [queue],
+            "{name}: every vkQueueSubmit2 call of the device names its one queue"
+        );
+        assert_eq!(
+            queues_gotten(handle),
+            gotten,
+            "{name}: the device gets no queue after its making"
+        );
+    });
 }
 
 /// A device that places the pool's allocations off a multiple of 16 (4 bytes past the address
@@ -474,13 +444,12 @@ fn every_device_gets_one_queue_and_presents_and_submits_on_it() {
 #[test]
 fn every_device_hands_out_no_block_at_an_address_off_16() {
     use crate::tests::command::on_device::each_device_with;
-    use crate::tests::labels::Label;
     use crate::{Error, Limit, MemoryClass};
     let placed_off = || DeviceOptions {
         placed_past: 4,
         ..DeviceOptions::default()
     };
-    each_device_with(Label::PlacedOff16, placed_off, |name, _, device| {
+    each_device_with(placed_off, |name, _, device| {
         for class in [MemoryClass::Private, MemoryClass::Shared] {
             match device.take_block(class, 64 << 10) {
                 Ok(block) => {

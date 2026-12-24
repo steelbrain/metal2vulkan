@@ -21,7 +21,6 @@ mod on_device {
         self as draw, examples, floats, library, stage, state, Buffers, BLUE, GREEN,
     };
     use crate::tests::indirect::on_device as indirect;
-    use crate::tests::labels::Label;
     use crate::tests::layouts::{fragment_barriers, Recording};
     use crate::{
         Buffer, BufferLayout, ColorAttachmentDescriptor, CommandBuffer, CullMode, Device,
@@ -214,7 +213,7 @@ mod on_device {
         let solid = pipeline(&library, ["var_rect", "var_solid"], (1, 1), true);
         let reading = pipeline(&library, ["var_probe_read", "var_seen"], (2, 1), true);
         let _recording = Recording::start();
-        each_device(Label::EarlyStagesReads, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             done(name, device.grant_indices(IndexClass::Texture, 4096, 1));
             let solid = state(name, &device, &solid);
@@ -263,7 +262,7 @@ mod on_device {
     fn every_device_ends_a_rendering_once_for_a_later_draw_that_reads_before_the_fragments() {
         let library = library(&engine_dir().join("var_reads.ll"));
         let _recording = Recording::start();
-        each_device(Label::EarlyStagesLate, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             done(name, device.grant_indices(IndexClass::Texture, 4096, 1));
             let long_state = pipeline(&library, ["var_rect", "var_solid"], (1, 1), true);
@@ -368,7 +367,7 @@ mod on_device {
             true,
         );
         let _recording = Recording::start();
-        each_device(Label::EarlyStagesMemory, |name, _, device| {
+        each_device(|name, _, device| {
             done(name, device.grant_indices(IndexClass::Texture, 4096, 1));
             let solid = state(name, &device, &solid);
             let counting = state(name, &device, &counting);
@@ -460,7 +459,7 @@ mod on_device {
         writing.color_attachments[0] = Some(ColorAttachmentDescriptor::new(FORMAT));
         writing.rasterization_enabled = false;
         let _recording = Recording::start();
-        each_device(Label::EarlyStagesWrites, |name, _, device| {
+        each_device(|name, _, device| {
             let solid = state(name, &device, &solid);
             let writing = state(name, &device, &writing);
             assert!(early(&writing), "{name}: the state writes early");
@@ -516,7 +515,7 @@ mod on_device {
         let library = library(&engine_dir().join("var_reads.ll"));
         let solid = pipeline(&library, ["var_rect", "var_solid"], (1, 1), true);
         let _recording = Recording::start();
-        each_device(Label::EarlyStagesCopies, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             let solid = state(name, &device, &solid);
             let colors = [0; 3].map(|_: i32| target(&device, LONG, None));
@@ -576,7 +575,7 @@ mod on_device {
             ..Default::default()
         };
         let _recording = Recording::start();
-        each_device_with(Label::EarlyStagesResolve, direct, |name, _, device| {
+        each_device_with(direct, |name, _, device| {
             let handle = device.core().device.handle();
             let solid = state(name, &device, &solid);
             let mut d = TextureDescriptor::new(TextureType::Type2DMultisample, FORMAT, LONG, LONG);
@@ -620,17 +619,10 @@ mod on_device {
         let files = ["var_reads", "rvc_draw_bases", "tess_primitive_ids"];
         let more = ["tess_draw_bases", "mesh_barrier"];
         let open = |file| library(&engine_dir().join(format!("{file}.ll")));
-        let ([Some(reads), Some(bases), Some(ids)], [Some(patches), Some(meshes)]) =
-            (files.map(open), more.map(open))
-        else {
-            return;
-        };
-        let (Some(heap), Some(sets)) = (
-            library(&fixtures_dir().join("examples/heap_draws.ll")),
-            open("abt_descriptor_sets"),
-        ) else {
-            return;
-        };
+        let [reads, bases, ids] = files.map(open);
+        let [patches, meshes] = more.map(open);
+        let heap = library(&fixtures_dir().join("examples/heap_draws.ll"));
+        let sets = open("abt_descriptor_sets");
         let plain = || pipeline(&reads, ["var_rect", "var_solid"], (1, 1), true);
         let mut commands = plain();
         commands.support_indirect_command_buffers = true;
@@ -682,7 +674,7 @@ mod on_device {
                 true,
             ),
         ];
-        each_device(Label::EarlyStagesStates, |name, _, device| {
+        each_device(|name, _, device| {
             for (what, d, waits) in &rows {
                 let made = state(name, &device, d);
                 assert_eq!(early(&made), *waits, "{name}: {what}");
@@ -715,7 +707,7 @@ mod on_device {
         );
         let solid = pipeline(&reads, ["var_rect", "var_solid"], (1, 1), true);
         let _recording = Recording::start();
-        indirect::each_form(Label::EarlyStagesExecutions, |name, _, device| {
+        indirect::each_form(|name, _, device| {
             let d = indirect::descriptor(3, 1);
             let Some(commands) = indirect::commands(name, &device, &d, indirect::N) else {
                 return;
@@ -782,7 +774,7 @@ mod on_device {
         let solid = pipeline(&library, ["var_rect", "var_solid"], (1, 1), true);
         let reading = pipeline(&library, ["var_probe_read", "var_seen"], (2, 1), true);
         let _recording = Recording::start();
-        each_device(Label::EarlyStagesFences, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             done(name, device.grant_indices(IndexClass::Texture, 4096, 1));
             let solid = state(name, &device, &solid);

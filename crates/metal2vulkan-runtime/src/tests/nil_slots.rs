@@ -25,7 +25,6 @@ mod on_device {
     use crate::tests::draw::on_device::{
         floats, library, pass, put, stage, state, target, Buffers,
     };
-    use crate::tests::labels::Label;
     use crate::{
         Buffer, ColorAttachmentDescriptor, Device, IndexClass, Library, PixelFormat, PrimitiveType,
         RenderPipelineDescriptor, SamplerDescriptor, SamplerState, Texture, TextureDescriptor,
@@ -189,7 +188,7 @@ mod on_device {
         let library = fixture();
         let plain = descriptor(&library, "nil_vertex");
         let patch = descriptor(&library, "nil_post_tess");
-        each_device(Label::NilSlots, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 8))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 1))

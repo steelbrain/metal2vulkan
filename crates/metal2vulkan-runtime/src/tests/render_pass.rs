@@ -7,22 +7,14 @@
 //!   second planes, as the input attachment of its index. Of the no inputs
 //!   form, none.
 //! - One depth and stencil attachment, of the depth format where it is set, else the stencil's.
-//! - The begin again loads every attachment but a resolve's; of a pass that loads every
-//!   attachment it is the pass's own object.
 //!
 //! Under a device cfg, on every device of the cfg's kind (lavapipe through the driver shim that
 //! hides the loop for the form without it; a device with the loop holds no render pass object or
 //! framebuffer):
 //!
-//! - A device without the loop keeps a pass's framebuffer for its views: 200 passes over the same
-//!   target make one, the gauge 1 at the 100th and the 200th, 0 at the device's drop.
-//! - A target dropped and its views freed, a new one of the same descriptor makes a framebuffer of
-//!   its own, whether or not Vulkan gave its view the freed one's handle, and renders right.
 //! - Past 256 targets the least recently used framebuffer goes from the device's list, but one a
 //!   command buffer in flight began through lives until that command buffer retires; once the
 //!   targets go, the next pass's miss drops every framebuffer of theirs.
-//! - The begin's twin that loads every attachment is made at the encoder's first early end of its
-//!   rendering, not as the pass begins.
 //! - While one thread's pass waits for the driver to make its render pass object or its
 //!   framebuffer, another thread's pass whose own are kept begins, runs and completes.
 
@@ -167,12 +159,13 @@ mod on_device {
     use crate::device::{lock, Core};
     use crate::reaper::Job;
     use crate::render_pass::KEPT;
-    use crate::tests::command::on_device::{each_device, finished, shared_event, within, PATIENCE};
-    use crate::tests::draw::on_device::{
-        descriptor, examples, library, pass, read, run, state, target, texels, vertices, Buffers,
-        BLACK, BLUE, GREEN, SIDE,
+    use crate::tests::command::on_device::{
+        each_device, finished, ran, shared_event, within, PATIENCE,
     };
-    use crate::tests::labels::Label;
+    use crate::tests::draw::on_device::{
+        descriptor, examples, library, pass, read, state, target, texels, vertices, Buffers, BLACK,
+        BLUE, GREEN, SIDE,
+    };
     use crate::texture::TextureObject;
     use crate::{
         ClearColor, CommandBuffer, CommandBufferStatus, CommandQueue, CullMode, Device, Error,
@@ -204,7 +197,7 @@ mod on_device {
     fn cleared(name: &str, queue: &CommandQueue, texture: &Texture, color: [f32; 4]) {
         let command_buffer = queue.command_buffer().expect("a command buffer");
         clear(name, &command_buffer, texture, color);
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
     }
 
     /// Holds `device`'s reaper at a job of the test's until the sender this returns drops, at the
@@ -247,8 +240,7 @@ mod on_device {
     fn every_device_renders_through_render_pass_objects_only_without_the_loop() {
         let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        let test = Label::RenderPassObjects;
-        each_device(test, |name, _, device| {
+        each_device(|name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
             let counters = device.counters();
             let drawn = state(name, &device, &d);
@@ -286,7 +278,7 @@ mod on_device {
                     assert_eq!(encoded.framebuffers, 1, "{name}: the pass's framebuffer");
                 }
             }
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(read(&color, 4), texels(|_, _| BLUE), "{name}");
             drop(command_buffer);
             // The device keeps the pass's framebuffer past its command buffer, for its views.
@@ -300,12 +292,6 @@ mod on_device {
             drop((drawn, buffers, positions, colors, color, queue));
             drop(device);
             let dropped = counters.gauges();
-            for (kind, value) in [
-                ("render_passes", dropped.render_passes),
-                ("framebuffers", dropped.framebuffers),
-            ] {
-                println!("M2V-MATRIX gauge {test}/{kind}@drop {value}");
-            }
             assert_eq!(
                 (dropped.render_passes, dropped.framebuffers),
                 (0, 0),
@@ -321,7 +307,7 @@ mod on_device {
     #[test]
     fn every_device_without_the_loop_makes_one_framebuffer_for_two_hundred_passes_over_one_target()
     {
-        each_device(Label::FramebuffersKept, |name, _, device| {
+        each_device(|name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
             let counters = device.counters();
             let queue = device.new_command_queue(4).expect("a queue");
@@ -360,7 +346,7 @@ mod on_device {
     /// Vulkan gave the new view the freed one's handle is printed, and gates nothing.
     #[test]
     fn every_device_without_the_loop_makes_a_framebuffer_for_a_new_view_on_a_freed_handle() {
-        each_device(Label::FramebuffersFreedHandles, |name, _, device| {
+        each_device(|name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
             let counters = device.counters();
             let queue = device.new_command_queue(4).expect("a queue");
@@ -411,7 +397,7 @@ mod on_device {
     /// given it before one of the test's.
     #[test]
     fn every_device_without_the_loop_keeps_256_framebuffers_and_one_in_flight_past_them() {
-        each_device(Label::FramebuffersPastBound, |name, _, device| {
+        each_device(|name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
             let counters = device.counters();
             let gauge = || counters.gauges().framebuffers;
@@ -508,8 +494,7 @@ mod on_device {
         use crate::tests::command::on_device::{each_device_and_without, Without};
         /// How long the kept pass has while the other's make is held.
         const HELD: std::time::Duration = std::time::Duration::from_secs(5);
-        let test = Label::RenderPassMakes;
-        each_device_and_without(test, Without::FeedbackLoop, |name, _, device| {
+        each_device_and_without(Without::FeedbackLoop, |name, _, device| {
             let queue = device.new_command_queue(4).expect("a queue");
             let before = made();
             let kept = color(&device);
@@ -587,7 +572,7 @@ mod on_device {
         storing.color_attachments[0] =
             Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         storing.rasterization_enabled = false;
-        each_device(Label::RenderPassTwin, |name, _, device| {
+        each_device(|name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
             let counters = device.counters();
             let plain = state(name, &device, &plain);
@@ -625,7 +610,7 @@ mod on_device {
                     stores,
                     "{name}: a pass without input reads keeps one subpass"
                 );
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let want = texels(|_, y| if y < SIDE / 2 { GREEN } else { BLACK });
                 assert_eq!(read(&target, 4), want, "{name}: interrupted {interrupted}");
                 let ended = counters.metrics().rendering_interrupts - interrupts;

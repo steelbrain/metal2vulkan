@@ -25,7 +25,6 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, ran, Arena};
     use crate::tests::draw::on_device::{fixture, put};
-    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, FunctionDescriptor,
         IndexClass, Library, PixelFormat, PrecisionNote, SamplerAddressMode, SamplerBorderColor,
@@ -92,7 +91,7 @@ mod on_device {
     #[test]
     fn every_device_samples_an_opaque_black_border_through_a_swizzled_view() {
         let (library, constexprs) = (fixture("a2_clamp_to_zero"), fixture("a2_border_color"));
-        each_device(Label::BorderSwizzle, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 8))
@@ -198,7 +197,7 @@ mod on_device {
             (encoder.dispatch_threads([1, 1, 1], [1, 1, 1]))
                 .unwrap_or_else(|error| panic!("{name}: the border dispatch: {error}"));
             encoder.end_encoding();
-            ran(&format!("{name}"), &command_buffer);
+            ran(name, &command_buffer);
 
             let contents = out.contents().expect("a Shared buffer");
             // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host;

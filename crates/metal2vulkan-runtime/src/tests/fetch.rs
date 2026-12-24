@@ -12,34 +12,29 @@
 pub(crate) mod on_device {
     use crate::floor::{DriverBug, ATTACHMENT_READ_EXTENSIONS};
     use crate::tests::blit::on_device::settled;
+    use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{
         each_device, each_device_and_without, each_device_with, Without,
     };
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, read, readable, run, state, Buffers, SIDE,
+        descriptor, examples, floats, library, put, read, readable, state, texels_of, Buffers, SIDE,
     };
     use crate::tests::indirect::on_device::{commands, each_form, ok};
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
+    use crate::tests::surface::on_device::OPAQUE;
     use crate::texture::TextureObject;
     use crate::{
         BufferLayout, ClearColor, CommandQueue, Device, DeviceOptions, DrawKind, Error,
         ExportHandle, FunctionDescriptor, Gap, IndexClass, IndirectCommandBufferDescriptor,
         IndirectCommandType, Instance, Library, LoadAction, MemoryClass, PixelFormat, PlaneSpec,
-        PrimitiveType, Refusal, Region, RenderPassDescriptor, RenderPipelineDescriptor,
-        StageSource, SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace,
-        TextureType, TextureUsage,
+        PrimitiveType, Refusal, RenderPassDescriptor, RenderPipelineDescriptor, StageSource,
+        SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace, TextureType,
+        TextureUsage,
     };
     use metal2vulkan_devtools::engine_dir;
 
     /// The draw counts of the passes, each over a target of its own.
     const DRAWS: [u32; 2] = [1, 4];
-
-    /// The opaque handle of this host.
-    const OPAQUE: ExportHandle = match cfg!(windows) {
-        true => ExportHandle::OpaqueWin32,
-        false => ExportHandle::OpaqueFd,
-    };
 
     /// The handles a surface plane is made over, where the device exports them.
     #[cfg(unix)]
@@ -47,20 +42,16 @@ pub(crate) mod on_device {
     #[cfg(not(unix))]
     const HANDLES: [ExportHandle; 1] = [OPAQUE];
 
-    /// `colored_vertex` with `fragment` of the owned fixture `engine/<fixture>.ll`, into one
-    /// colour attachment of `format`; `None` where `llvm-as` is missing.
-    fn fetching(
-        fixture: &str,
-        fragment: &str,
-        format: PixelFormat,
-    ) -> Option<RenderPipelineDescriptor> {
-        let vertex: Library = examples()?;
-        let engine = library(&engine_dir().join(format!("{fixture}.ll")))?;
+    /// `colored_vertex` with `fragment` of the owned fixture `engine/<fixture>.ll`, into one colour
+    /// attachment of `format`.
+    fn fetching(fixture: &str, fragment: &str, format: PixelFormat) -> RenderPipelineDescriptor {
+        let vertex: Library = examples();
+        let engine = library(&engine_dir().join(format!("{fixture}.ll")));
         let mut d = descriptor(&vertex, "colored_fragment", format);
         d.fragment = Some(StageSource::Function(FunctionDescriptor::new(
             (engine.function(fragment)).expect("the function"),
         )));
-        Some(d)
+        d
     }
 
     /// What a pass of draws changed: barriers, draws through the loop, copies into shadows and
@@ -187,7 +178,7 @@ pub(crate) mod on_device {
         let colors = buffers.of(device, &floats(values.as_flattened()));
         let upload = queue.command_buffer().expect("a command buffer");
         (upload.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
-        run(name, &upload);
+        ran(name, &upload);
         let counters = device.counters();
         settled(device);
         let before = counters.metrics();
@@ -217,7 +208,7 @@ pub(crate) mod on_device {
             }
         }
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let after = counters.metrics();
         let counted = Counted {
             barriers: after.barriers - before.barriers,
@@ -319,7 +310,7 @@ pub(crate) mod on_device {
         ))
         .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let contents = out.contents().expect("a Shared buffer");
         // SAFETY: the buffer is alive, `len` bytes long, and no GPU work uses it.
         unsafe { std::slice::from_raw_parts(contents.as_ptr(), len as usize) }.to_vec()
@@ -352,14 +343,12 @@ pub(crate) mod on_device {
     /// barriers, the rendering ended and begun again around each.
     #[test]
     fn every_device_orders_each_fetching_draw_after_the_draws_before_it() {
-        let Some(d) = fetching(
+        let d = fetching(
             "exf_fetch_count",
             "exf_fetch_count",
             PixelFormat::RGBA32Uint,
-        ) else {
-            return;
-        };
-        each_device_and_without(Label::Fetch, Without::FeedbackLoop, |name, _, device| {
+        );
+        each_device_and_without(Without::FeedbackLoop, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, DRAWS.len() as u32))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let looped = device.core().capabilities.feedback_loop;
@@ -451,18 +440,16 @@ pub(crate) mod on_device {
     /// attachment usage, skips visibly.
     #[test]
     fn ordered_input_attachments_fetch_earlier_instances_of_the_same_draw() {
-        let Some(d) = fetching(
+        let d = fetching(
             "exf_fetch_count",
             "exf_fetch_count",
             PixelFormat::RGBA32Uint,
-        ) else {
-            return;
-        };
+        );
         let options = || DeviceOptions {
             without: ATTACHMENT_READ_EXTENSIONS,
             ..DeviceOptions::default()
         };
-        each_device_with(Label::FetchOrdered, options, |name, instance, device| {
+        each_device_with(options, |name, instance, device| {
             assert!(
                 !device.core().capabilities.feedback_loop,
                 "{name}: the view without the loop's extensions has the loop"
@@ -528,15 +515,13 @@ pub(crate) mod on_device {
     #[test]
     fn an_execution_of_a_held_range_fetches_what_the_draw_before_it_drew() {
         let fragment = "exf_fetch_count";
-        let Some(mut d) = fetching(fragment, fragment, PixelFormat::RGBA32Uint) else {
-            return;
-        };
+        let mut d = fetching(fragment, fragment, PixelFormat::RGBA32Uint);
         d.support_indirect_command_buffers = true;
         let options = || DeviceOptions {
             without: ATTACHMENT_READ_EXTENSIONS,
             ..DeviceOptions::default()
         };
-        each_device_with(Label::FetchHeldRange, options, |name, _, device| {
+        each_device_with(options, |name, _, device| {
             let mut one = IndirectCommandBufferDescriptor::new();
             one.command_types = IndirectCommandType::DRAW;
             one.inherit_pipeline_state = true;
@@ -589,7 +574,7 @@ pub(crate) mod on_device {
                 );
                 ok(name, e.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                 e.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let copies = device.counters().metrics().attachment_read_copies - before;
                 assert!(copies > 0, "{name}: no fetch read a copy");
                 read(&color, 16)
@@ -642,13 +627,11 @@ pub(crate) mod on_device {
 
         let fragment = "exf_fetch_count";
         let format = PixelFormat::RGBA32Uint;
-        let (Some(d), Some(sampling), Some(storing)) = (
+        let (d, sampling, storing) = (
             fetching(fragment, fragment, format),
             library(&engine_dir().join("var_reads.ll")),
             library(&engine_dir().join("fpv_srgb_draw_storage.ll")),
-        ) else {
-            return;
-        };
+        );
         let behind = |library: &Library, vertex| {
             let mut d = d.clone();
             d.vertex = StageSource::Function(FunctionDescriptor::new(
@@ -698,7 +681,7 @@ pub(crate) mod on_device {
             without: ATTACHMENT_READ_EXTENSIONS,
             ..DeviceOptions::default()
         };
-        each_device_with(Label::FetchVertexOnce, options, |name, _, device| {
+        each_device_with(options, |name, _, device| {
             let core = device.core();
             assert!(
                 !core.capabilities.feedback_loop,
@@ -774,7 +757,7 @@ pub(crate) mod on_device {
                 }
                 e.end_encoding();
                 assert_eq!(lowerings() - start, made, "{name}: lowerings at the draws");
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let after = device.counters().metrics();
                 let copies = after.attachment_read_copies - before.attachment_read_copies;
                 let reads = after.attachment_in_place_reads - before.attachment_in_place_reads;
@@ -872,7 +855,7 @@ pub(crate) mod on_device {
                     ),
                 }
                 e.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let after = device.counters().metrics();
                 let ordering = [
                     after.in_pass_barriers - before.in_pass_barriers,
@@ -913,20 +896,18 @@ pub(crate) mod on_device {
     }
 
     /// The state of [`check_commands`]: `exf_fetch_count`, which execution of commands takes.
-    fn fetching_commands() -> Option<RenderPipelineDescriptor> {
+    fn fetching_commands() -> RenderPipelineDescriptor {
         let fragment = "exf_fetch_count";
-        let mut d = fetching(fragment, fragment, PixelFormat::RGBA32Uint)?;
+        let mut d = fetching(fragment, fragment, PixelFormat::RGBA32Uint);
         d.support_indirect_command_buffers = true;
-        Some(d)
+        d
     }
 
     /// [`check_commands`] in each device's own form, and with its commands drawn from their records.
     #[test]
     fn every_device_orders_the_fetching_commands_of_an_execution() {
-        let Some(d) = fetching_commands() else {
-            return;
-        };
-        each_form(Label::FetchCommands, |name, _, device| {
+        let d = fetching_commands();
+        each_form(|name, _, device| {
             check_commands(name, &device, &d);
         });
     }
@@ -934,14 +915,12 @@ pub(crate) mod on_device {
     /// [`check_commands`] in the view of a device without the feedback loop's extensions.
     #[test]
     fn every_device_without_the_loop_orders_the_fetching_commands_of_an_execution() {
-        let Some(d) = fetching_commands() else {
-            return;
-        };
+        let d = fetching_commands();
         let options = || DeviceOptions {
             without: ATTACHMENT_READ_EXTENSIONS,
             ..DeviceOptions::default()
         };
-        each_device_with(Label::FetchCommandsNoLoop, options, |name, _, device| {
+        each_device_with(options, |name, _, device| {
             check_commands(name, &device, &d);
         });
     }
@@ -956,18 +935,12 @@ pub(crate) mod on_device {
             ATTACHMENT_READ_EXTENSIONS[2],
             crate::dgc::NAME,
         ];
-        let Some(d) = fetching_commands() else {
-            return;
-        };
+        let d = fetching_commands();
         let options = || DeviceOptions {
             without: WITHOUT,
             ..DeviceOptions::default()
         };
-        each_device_with(
-            Label::FetchCommandsNoLoopRecords,
-            options,
-            |name, _, device| check_commands(name, &device, &d),
-        );
+        each_device_with(options, |name, _, device| check_commands(name, &device, &d));
     }
 
     /// Overlapping instances accumulate exactly, including terms too small to change
@@ -1066,8 +1039,8 @@ pub(crate) mod on_device {
 
     #[test]
     fn a_device_that_blends_r32_keeps_the_native_addition() {
-        let Some(library) = examples() else { return };
-        each_device(Label::FetchNativeAdd, |name, _, device| {
+        let library = examples();
+        each_device(|name, _, device| {
             if !device.core().translator.profile().supports_format(
                 metal2vulkan::vk::Format::R32_SFLOAT,
                 metal2vulkan::device::FormatUsage::ColorAttachmentBlend,
@@ -1114,22 +1087,20 @@ pub(crate) mod on_device {
     fn ordered_inputs_blend_each_fragments_own_slice_of_a_2d_array() {
         use metal2vulkan::metal::{BlendFactor as F, ColorWriteMask as M, PrimitiveTopologyClass};
         let of = |stem: &str| library(&engine_dir().join(format!("{stem}.ll")));
-        let (Some(plain), Some(layered), Some(solid)) = (
+        let (plain, layered, solid) = (
             of("cfb_rate_layers"),
             of("rt6_layered"),
             of("var_slot_reads"),
-        ) else {
-            return;
-        };
+        );
         let options = no_native_float_blend;
-        each_device_with(Label::FetchOrderedSlices, options, |name, _, device| {
+        each_device_with(options, |name, _, device| {
             #[cfg(m2v_cpu_icd)]
             assert!(
                 device.core().capabilities.raster_order,
                 "{name}: lavapipe offers raster order"
             );
             if !device.core().capabilities.raster_order {
-                println!("SKIPPED: {name}: no rasterization-order colour attachment reads");
+                skipped(name, "no rasterization-order colour attachment reads");
                 return;
             }
             device.grant_indices(IndexClass::Texture, 4096, 64).unwrap();
@@ -1169,7 +1140,7 @@ pub(crate) mod on_device {
                 };
                 let texels = |color: &Texture, slice: u32| {
                     let row = u64::from(SIDE) * unit;
-                    let whole = Region {
+                    let whole = crate::Region {
                         origin: [0; 3],
                         size: [SIDE, SIDE, 1],
                     };
@@ -1205,7 +1176,7 @@ pub(crate) mod on_device {
                     (e.draw_primitives(PrimitiveType::Triangle, 0, 3, to.len() as u32, 0))
                         .unwrap_or_else(|error| panic!("{what}: the draw: {error}"));
                     e.end_encoding();
-                    run(name, &commands);
+                    ran(name, &commands);
                     let reads = counters.metrics().attachment_in_place_reads - before;
                     assert_eq!(reads, 1, "{what}: the draw reads in place");
                 };
@@ -1213,7 +1184,10 @@ pub(crate) mod on_device {
                 #[cfg(m2v_cpu_icd)]
                 assert!(takes, "{what}: lavapipe takes such an input");
                 if !takes {
-                    println!("SKIPPED: {what} takes no input attachment usage");
+                    skipped(
+                        name,
+                        format_args!("{format:?} takes no input attachment usage"),
+                    );
                     continue;
                 }
                 let whole = made(&plain, "cfb_rl_full");
@@ -1261,9 +1235,9 @@ pub(crate) mod on_device {
     #[test]
     fn ordered_inputs_accumulate_r32_when_its_format_cannot_blend() {
         use metal2vulkan::metal::{BlendFactor as F, BlendOperation as O, ColorWriteMask as M};
-        let Some(library) = examples() else { return };
+        let library = examples();
         let options = no_native_float_blend;
-        each_device_with(Label::FetchOrderedAdd, options, |name, _, device| {
+        each_device_with(options, |name, _, device| {
             assert!(!device.core().capabilities.feedback_loop, "{name}");
             #[cfg(m2v_cpu_icd)]
             assert!(
@@ -1451,15 +1425,12 @@ pub(crate) mod on_device {
     /// renders.
     #[test]
     fn every_device_fetches_the_first_slice_of_a_2d_array_rendering_one_layer() {
-        let Some(d) = fetching(
+        let d = fetching(
             "exf_fetch_count",
             "exf_fetch_count",
             PixelFormat::RGBA32Uint,
-        ) else {
-            return;
-        };
-        let test = Label::FetchArray;
-        each_device_and_without(test, Without::FeedbackLoop, |name, _, device| {
+        );
+        each_device_and_without(Without::FeedbackLoop, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 8))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             device.core().kernels.set_cap(1);
@@ -1548,21 +1519,8 @@ pub(crate) mod on_device {
 
             // Slice 0 of two in a pass of one layer; slice 1 keeps the bytes written to it.
             let two = array(2);
-            let row = u64::from(SIDE) * 16;
-            let whole = Region {
-                origin: [0; 3],
-                size: [SIDE, SIDE, 1],
-            };
-            let kept: Vec<u8> = (0..row * u64::from(SIDE)).map(|at| at as u8).collect();
-            (two.replace_region(
-                whole,
-                0,
-                1,
-                crate::HostBytes::from(&kept[..]),
-                row,
-                row * u64::from(SIDE),
-            ))
-            .unwrap_or_else(|error| panic!("{name}: slice 1's bytes: {error}"));
+            let kept: Vec<u8> = (0..SIDE * SIDE * 16).map(|at| at as u8).collect();
+            put(&two, 0, 1, &kept);
             let (drew, _) = pass_at(
                 (name, &device, &queue),
                 &state,
@@ -1577,9 +1535,7 @@ pub(crate) mod on_device {
                 counted_texels(draws),
                 "{name}: slice 0 of two, {draws} draws, every texel"
             );
-            let mut second = vec![0; kept.len()];
-            (two.get_bytes(&mut second, row, row * u64::from(SIDE), whole, 0, 1))
-                .unwrap_or_else(|error| panic!("{name}: slice 1: {error}"));
+            let second = texels_of(&two, 0, 1, kept.len());
             assert_eq!(second, kept, "{name}: slice 1 of two keeps its bytes");
             assert_eq!(
                 lowered() - start,
@@ -1610,10 +1566,8 @@ pub(crate) mod on_device {
                 counted_texels(draws),
                 "{name}: both slices of two, {draws} draws, slice 0"
             );
-            (two.get_bytes(&mut second, row, row * u64::from(SIDE), whole, 0, 1))
-                .unwrap_or_else(|error| panic!("{name}: slice 1: {error}"));
             assert_eq!(
-                second,
+                texels_of(&two, 0, 1, kept.len()),
                 counted_texels(0),
                 "{name}: both slices of two, slice 1 as cleared"
             );
@@ -1623,10 +1577,8 @@ pub(crate) mod on_device {
             let (drew, _) = pass_at(at, &state, (&two, [1, 0]), clear, draws, 1);
             if in_place {
                 drew.unwrap_or_else(|error| panic!("{name}: slice 1 of two: {error}"));
-                (two.get_bytes(&mut second, row, row * u64::from(SIDE), whole, 0, 1))
-                    .unwrap_or_else(|error| panic!("{name}: slice 1: {error}"));
                 assert_eq!(
-                    second,
+                    texels_of(&two, 0, 1, kept.len()),
                     counted_texels(draws),
                     "{name}: slice 1 of two alone"
                 );
@@ -1656,14 +1608,12 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_fetches_a_target_over_a_buffer_in_place() {
         const AT: u64 = 65_536;
-        let Some(d) = fetching(
+        let d = fetching(
             "exf_fetch_count",
             "exf_fetch_count",
             PixelFormat::RGBA32Uint,
-        ) else {
-            return;
-        };
-        each_device(Label::FetchOver, |name, _, device| {
+        );
+        each_device(|name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, DRAWS.len() as u32))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let state = state(name, &device, &d);
@@ -1757,10 +1707,8 @@ pub(crate) mod on_device {
     /// texture of its own image.
     #[test]
     fn every_device_fetches_a_surface_plane_through_the_loop_or_its_shadow() {
-        let Some(d) = fetching("fragment_fetch", "fetch_ordered", PixelFormat::RGBA16Float) else {
-            return;
-        };
-        each_device(Label::FetchSurface, |name, _, device| {
+        let d = fetching("fragment_fetch", "fetch_ordered", PixelFormat::RGBA16Float);
+        each_device(|name, _, device| {
             let first = IndexClass::Texture.range().start;
             let _grant = (device.grant_indices(IndexClass::Texture, first, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1903,10 +1851,8 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_fetches_a_modifier_plane_through_the_loop_or_its_shadow() {
         use crate::tests::surface_modifiers::on_device::{asked, listed, offers};
-        let Some(d) = fetching("fragment_fetch", "fetch_ordered", PixelFormat::RGBA16Float) else {
-            return;
-        };
-        each_device(Label::FetchModifierPlane, |name, _, device| {
+        let d = fetching("fragment_fetch", "fetch_ordered", PixelFormat::RGBA16Float);
+        each_device(|name, _, device| {
             if !offers(&device) {
                 skipped(name, "no dma-buf of a modifier");
                 return;
@@ -2014,14 +1960,12 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_fetches_a_target_made_for_rendering_alone() {
         use ash::vk;
-        let Some(d) = fetching(
+        let d = fetching(
             "exf_fetch_count",
             "exf_fetch_count",
             PixelFormat::RGBA32Uint,
-        ) else {
-            return;
-        };
-        each_device(Label::FetchRenderTarget, |name, _, device| {
+        );
+        each_device(|name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, DRAWS.len() as u32))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let feedback = device.core().capabilities.feedback_loop;
@@ -2143,13 +2087,11 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_fetches_a_target_made_for_shader_writes() {
         use ash::vk;
-        let Some(d) = fetching(
+        let d = fetching(
             "exf_fetch_count",
             "exf_fetch_count",
             PixelFormat::RGBA32Uint,
-        ) else {
-            return;
-        };
+        );
         let usages = [
             (
                 "shader writes",
@@ -2159,7 +2101,7 @@ pub(crate) mod on_device {
             ),
             ("an unknown usage", TextureUsage::empty()),
         ];
-        each_device(Label::FetchStorage, |name, _, device| {
+        each_device(|name, _, device| {
             let count = (usages.len() * DRAWS.len()) as u32;
             (device.grant_indices(IndexClass::Texture, 4096, count))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -2308,9 +2250,7 @@ pub(crate) mod on_device {
     fn every_device_fetches_an_a8unorm_attachment_as_metals_alpha() {
         use crate::ColorAttachmentDescriptor;
         use metal2vulkan::metal::format as formats;
-        let Some(library) = library(&engine_dir().join("a8r_targets.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("a8r_targets.ll"));
         let function = |name: &str| {
             StageSource::Function(FunctionDescriptor::new(
                 library.function(name).expect("the function"),
@@ -2327,7 +2267,7 @@ pub(crate) mod on_device {
             pipeline("a8r_vertex", "a8r_fetch"),
         );
         let (cleared, filled) = (51u32, 204u32);
-        each_device(Label::FetchA8, |name, _, device| {
+        each_device(|name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
@@ -2368,7 +2308,7 @@ pub(crate) mod on_device {
             set(encoder.set_fragment_buffer(Some(&out), 0, 1));
             let drew = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             drew.unwrap_or_else(|error| panic!("{name}: the fetching draw: {error}"));
             let contents = out.contents().expect("a Shared buffer");
             // SAFETY: the buffer is alive, `16 * texels` bytes long, and no GPU work uses it.

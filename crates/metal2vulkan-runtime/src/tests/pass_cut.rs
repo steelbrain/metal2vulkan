@@ -42,7 +42,6 @@ mod on_device {
         descriptor, examples, floats, library, pass, read, readable, state, target, texels,
         vertices, Buffers, BLUE, GREEN, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::tests::managed::on_device::new_managed;
     use crate::texture::TextureObject;
     use crate::{
@@ -387,7 +386,7 @@ mod on_device {
     fn every_device_draws_a_cut_pass_as_the_uncut_one() {
         let library = examples();
         let d = descriptors(&library, 1);
-        each_device(Label::PassCut, |name, _, device| {
+        each_device(|name, _, device| {
             cuts_draw_the_same(name, &device, &d);
         });
     }
@@ -396,7 +395,7 @@ mod on_device {
     fn every_device_resolves_a_cut_pass_as_the_uncut_one() {
         let library = examples();
         let d = descriptors(&library, 4);
-        each_device(Label::PassCutResolved, |name, _, device| {
+        each_device(|name, _, device| {
             cuts_draw_the_same(name, &device, &d);
         });
     }
@@ -407,7 +406,7 @@ mod on_device {
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let reading = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
         let without = Without::FeedbackLoop;
-        each_device_and_without(Label::PassCutReads, without, |name, _, device| {
+        each_device_and_without(without, |name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let (plain, reading) = (state(name, &device, &plain), state(name, &device, &reading));
@@ -466,7 +465,7 @@ mod on_device {
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let mut two = plain.clone();
         two.color_attachments[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device(Label::PassKeptWhole, |name, instance, device| {
+        each_device(|name, instance, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let (plain, two) = (state(name, &device, &plain), state(name, &device, &two));
@@ -648,7 +647,7 @@ mod on_device {
     fn every_device_keeps_a_visibility_offset_taken_across_a_cut() {
         let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::PassCutVisibility, |name, _, device| {
+        each_device(|name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -702,7 +701,7 @@ mod on_device {
 
     #[test]
     fn every_device_waits_on_a_cut_pass_s_fence_until_its_last_piece() {
-        each_device(Label::PassCutFences, |name, _, device| {
+        each_device(|name, _, device| {
             let color = target(
                 &device,
                 PixelFormat::RGBA8Unorm,
@@ -787,7 +786,7 @@ mod on_device {
     fn every_device_reads_the_inline_bytes_of_two_passes_that_go_on_in_one_buffer() {
         let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::PassCutBytesOfTwo, |name, _, device| {
+        each_device(|name, _, device| {
             let state = state(name, &device, &d);
             let color = [(); 3].map(|()| {
                 target(
@@ -863,7 +862,7 @@ mod on_device {
     fn every_device_reads_inline_bytes_after_the_first_piece_went() {
         let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::PassCutBytes, |name, _, device| {
+        each_device(|name, _, device| {
             let state = state(name, &device, &d);
             let color = target(
                 &device,
@@ -935,7 +934,7 @@ mod on_device {
     fn every_device_takes_a_managed_range_at_each_piece_s_commit() {
         let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device_in_both_forms(Label::PassCutManaged, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let (positions, _) = vertices(&device, &mut buffers);
@@ -998,7 +997,7 @@ mod on_device {
         reading.fragment = Some(function("read_argument_fragment"));
         reading.color_attachments[0] =
             Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device(Label::PassCutReach, |name, _, device| {
+        each_device(|name, _, device| {
             let (plain, reading) = (state(name, &device, &plain), state(name, &device, &reading));
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -1097,9 +1096,8 @@ mod on_device {
     /// where the kernel offers the counter (Linux; `crate::tests::budget`).
     #[test]
     fn every_device_cuts_a_pass_within_the_instruction_budget() {
-        let test = Label::PassCutInstructions;
-        let instance = crate::tests::validation::unlayered(test.name());
-        on_each_device(test, &instance, |name, instance, device| {
+        let instance = crate::tests::validation::unlayered();
+        on_each_device(&instance, |name, instance, device| {
             if crate::tests::budget::counter(name).is_none() {
                 return;
             }
@@ -1117,7 +1115,7 @@ mod on_device {
                 crate::tests::budget::CHILDREN,
                 if held { "" } else { "; no bar on this device" }
             );
-            crate::tests::budget::measured(test.name(), name);
+            crate::tests::budget::measured(name);
             assert!(
                 !held || cut <= CUT_INSTRUCTIONS,
                 "{name}: a cut {cut} instructions, over {CUT_INSTRUCTIONS}"
@@ -1136,7 +1134,7 @@ mod on_device {
         let wanted = std::env::var(CUT_DEVICE).expect("the device");
         let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        let instance = crate::tests::validation::unlayered("cut_child");
+        let instance = crate::tests::validation::unlayered();
         let devices = devices_of_the_cfgs_kind(&instance);
         let (name, physical) = (devices.iter())
             .find(|(name, _)| *name == wanted)

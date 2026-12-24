@@ -69,7 +69,6 @@ mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::draw::on_device::{bytes_of, Buffers};
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
@@ -306,7 +305,7 @@ mod on_device {
     /// copied.
     #[test]
     fn every_device_copies_a_cube_s_levels_between_two_barriers() {
-        each_device(Label::WholeSurfacesCounted, |name, _, device| {
+        each_device(|name, _, device| {
             let d = of(
                 TextureType::Cube,
                 PixelFormat::R8Unorm,
@@ -358,7 +357,7 @@ mod on_device {
     fn every_device_copies_whole_surfaces_where_metal_does() {
         use PixelFormat::{Depth32FloatStencil8, R32Uint, R8Unorm, RGBA8Unorm, BC1RGBA};
         use TextureType::{Cube, CubeArray, Type1DArray, Type2D, Type2DArray, Type3D};
-        each_device(Label::WholeSurfacesValues, |name, _, device| {
+        each_device(|name, _, device| {
             let queue = device.new_command_queue(4).expect("a queue");
             let mut ran = 0;
             // Some slices and levels, from and to places of their own.
@@ -495,7 +494,7 @@ mod on_device {
     /// between two barriers.
     #[test]
     fn every_device_copies_a_texture_s_slices_onto_its_own() {
-        each_device(Label::WholeSurfacesWithin, |name, _, device| {
+        each_device(|name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
             let queue = device.new_command_queue(4).expect("a queue");
             let array = TextureType::Type2DArray;
@@ -558,7 +557,7 @@ mod on_device {
     fn every_device_refuses_whole_surfaces_that_do_not_match() {
         use PixelFormat::{R32Sint, R32Uint, RGBA8Unorm};
         use TextureType::{Cube, Type2D, Type2DArray, Type2DMultisample};
-        each_device(Label::WholeSurfacesRefused, |name, _, device| {
+        each_device(|name, _, device| {
             let queue = device.new_command_queue(4).expect("a queue");
             let make = |d: &TextureDescriptor| made(name, &device, d).expect("a texture");
             let array = make(&of(Type2DArray, R32Uint, [8, 8, 1], 2, 3));
@@ -695,7 +694,7 @@ mod on_device {
     /// of its own; between two textures of no heap, whatever a heap's do, one copy is all.
     #[test]
     fn every_device_copies_whole_surfaces_of_a_heap_whose_memory_does_not_meet() {
-        each_device(Label::WholeSurfacesHeap, |name, _, device| {
+        each_device(|name, _, device| {
             let d = of(
                 TextureType::Type2DArray,
                 PixelFormat::RGBA8Unorm,

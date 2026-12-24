@@ -32,7 +32,6 @@ pub(crate) mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, pass, read, target, vertices, Buffers, CONSTEXPR, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::tests::surface::on_device::{bytes_of, fill, shared};
     use crate::{
@@ -378,7 +377,7 @@ pub(crate) mod on_device {
     /// chooses in.
     #[test]
     fn every_device_makes_a_dma_buf_plane_of_a_modifier_it_lists_in_place() {
-        each_device(Label::SurfaceModifierPlane, |name, instance, device| {
+        each_device(|name, instance, device| {
             if !offers(&device) {
                 skipped(name, "no dma-buf with the modifier extension");
                 return;
@@ -405,7 +404,7 @@ pub(crate) mod on_device {
     /// handler's word alone, reads rt's write exactly.
     #[test]
     fn every_device_hands_a_surface_over_by_the_time_its_writers_completed_handler_runs() {
-        each_device(Label::SurfaceModifierHandOver, |name, instance, device| {
+        each_device(|name, instance, device| {
             if !offers(&device) {
                 skipped(name, "no dma-buf with the modifier extension");
                 return;
@@ -592,7 +591,7 @@ pub(crate) mod on_device {
     /// and the export names `DRM_FORMAT_MOD_LINEAR`.
     #[test]
     fn modifiers_the_device_does_not_list_leave_a_surface_the_form_it_takes_with_none() {
-        each_device(Label::SurfaceModifierUnheld, |name, _, device| {
+        each_device(|name, _, device| {
             if !offers(&device) {
                 skipped(name, "no dma-buf with the modifier extension");
                 return;
@@ -633,7 +632,7 @@ pub(crate) mod on_device {
     /// `Refusal::SurfaceModifiers`, whatever the device exports.
     #[test]
     fn modifiers_of_another_handle_or_of_two_planes_are_refused() {
-        each_device(Label::SurfaceModifierRefused, |name, _, device| {
+        each_device(|name, _, device| {
             let usage = TextureUsage::SHADER_READ;
             let one = [plane(PixelFormat::R8Unorm, [64, 64], usage)];
             let two = [one[0], plane(PixelFormat::RG8Unorm, [32, 32], usage)];
@@ -693,7 +692,7 @@ pub(crate) mod on_device {
     fn every_device_views_a_modifier_plane_made_with_no_index() {
         let library = examples();
         let sd = descriptor(&library, "sampled_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::SurfaceModifierViews, |name, _, device| {
+        each_device(|name, _, device| {
             if !offers(&device) {
                 skipped(name, "no dma-buf with the modifier extension");
                 return;

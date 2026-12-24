@@ -57,9 +57,7 @@ pub(crate) mod on_device {
     use crate::tests::compute::on_device::{add, step, step_reading_unbound, words, WORDS};
     use crate::tests::draw::on_device as draw;
     use crate::tests::draw::on_device::{bytes_of, write};
-    use crate::tests::labels::Label;
     use crate::tests::skips::{other_form, skipped};
-    use crate::tests::storage_element::on_device::{place_id, ARGUMENT_FRAGMENT};
     use crate::tests::storage_element::on_device::{place_id, ARGUMENT_FRAGMENT, ARGUMENT_KERNELS};
     use crate::texture::TextureObject;
     use crate::{
@@ -173,7 +171,7 @@ pub(crate) mod on_device {
 
     #[test]
     fn every_device_copies_a_texture_over_a_shared_buffer_once_a_submission() {
-        each_device(Label::OverShared, |name, _, device| {
+        each_device(|name, _, device| {
             let pitch = pitch(&device);
             let cpu = (device.take_block(MemoryClass::Shared, 1))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -298,7 +296,7 @@ pub(crate) mod on_device {
     /// the second blit, and the second's after it, and both show the plain texture's texels.
     #[test]
     fn every_device_blits_within_the_bytes_of_one_buffer_with_the_copies_it_needs() {
-        each_device(Label::OverSelf, |name, _, device| {
+        each_device(|name, _, device| {
             let pitch = pitch(&device);
             let cpu = (device.take_block(MemoryClass::Shared, 1))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -462,7 +460,7 @@ pub(crate) mod on_device {
     /// with the fill the filled bytes' copy in, which the first command buffer's second half takes.
     #[test]
     fn every_device_copies_a_managed_texture_back_ahead_of_another_queue_s_command_buffer() {
-        each_device_in_both_forms(Label::OverManagedEvents, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             let block = (device.take_block(MemoryClass::Shared, 1))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let Some(at) = Between::new(name, device, &block) else {
@@ -509,7 +507,7 @@ pub(crate) mod on_device {
     /// reads. Two copies: the clear back, ahead of the fill, and the fill in.
     #[test]
     fn every_device_copies_another_queue_s_write_into_a_managed_texture_cleared_before_it() {
-        each_device_in_both_forms(Label::OverManagedCleared, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             let block = (device.take_block(MemoryClass::Shared, 1))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             let Some(at) = Between::new(name, device, &block) else {
@@ -552,7 +550,7 @@ pub(crate) mod on_device {
 
     #[test]
     fn every_device_copies_a_texture_over_a_managed_buffer_at_its_events() {
-        each_device_in_both_forms(Label::OverManaged, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             if device.core().unified_memory() {
                 other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
@@ -782,7 +780,7 @@ pub(crate) mod on_device {
         let kernel = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        each_device_in_both_forms(Label::OverManagedInPlace, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             if device.core().unified_memory() {
                 other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
@@ -979,7 +977,7 @@ entry:
     #[test]
     fn every_device_keeps_a_managed_buffer_and_its_texture_alike_where_both_are_declared() {
         let library =
-            |text: &str| Some(Library::from_air(&llvm_assemble_text(text)).expect("the library"));
+            |text: &str| Library::from_air(&llvm_assemble_text(text)).expect("the library");
         let (words, images, fragment, examples) = (
             library(DECLARED),
             library(ARGUMENT_KERNELS),
@@ -994,7 +992,7 @@ entry:
         )));
         writing.color_attachments[0] =
             Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device_in_both_forms(Label::OverManagedDeclared, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             if device.core().unified_memory() {
                 other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
@@ -1164,7 +1162,7 @@ entry:
     /// the next command buffer reads the buffer's bytes in it.
     #[test]
     fn every_device_owes_a_copy_in_for_a_blit_whose_heap_check_ends_the_segment_before_it() {
-        each_device_in_both_forms(Label::OverManagedSplit, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             if device.core().unified_memory() {
                 other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
@@ -1286,7 +1284,7 @@ entry:
     /// (`Metrics::managed_over_release_copies`), none for the last.
     #[test]
     fn every_device_bounds_the_released_textures_a_managed_buffer_keeps() {
-        each_device_in_both_forms(Label::OverManagedReleased, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             if device.core().unified_memory() {
                 other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
@@ -1406,7 +1404,7 @@ entry:
     /// buffer, the first makes that copy, once, and keeps none, and the image goes.
     #[test]
     fn every_device_takes_back_a_texture_released_while_its_write_waits_unsubmitted() {
-        each_device_in_both_forms(Label::OverManagedHeld, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             if device.core().unified_memory() {
                 other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
@@ -1480,7 +1478,7 @@ entry:
     /// never runs, so nothing is owed, nothing is copied back and the image goes.
     #[test]
     fn every_device_frees_a_released_texture_whose_writer_was_never_committed() {
-        each_device_in_both_forms(Label::OverManagedUncommitted, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             if device.core().unified_memory() {
                 other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
@@ -1589,7 +1587,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         let kernel = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        each_device_in_both_forms(Label::ModifyOverManaged, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             if device.core().unified_memory() {
                 other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
@@ -1692,7 +1690,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         let kernel = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        each_device_in_both_forms(Label::SynchronizeOverManaged, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             if device.core().unified_memory() {
                 other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
@@ -1806,7 +1804,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         let kernel = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        each_device_in_both_forms(Label::OverUntouched, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             if device.core().unified_memory() {
                 other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
@@ -1890,7 +1888,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     /// copies in once and reads every fill.
     #[test]
     fn every_device_shares_the_barriers_of_fills_beside_a_texture_over_a_buffer() {
-        each_device(Label::OverFills, |name, _, device| {
+        each_device(|name, _, device| {
             let (cpu, buffer, texture) = copied(name, &device, TextureUsage::RENDER_TARGET);
             let other = (device.new_buffer(cpu.id, LEN, LEN, Some(1)))
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -1949,7 +1947,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     fn every_device_copies_in_a_texture_over_a_buffer_a_command_reaches_after_a_fill() {
         let library = draw::examples();
         let d = draw::descriptor(&library, "first_texel_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::OverReached, |name, _, device| {
+        each_device(|name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let state = draw::state(name, &device, &d);
             let (cpu, buffer, texture) = copied(name, &device, TextureUsage::SHADER_READ);
@@ -1983,7 +1981,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 "{name}: nothing at the next draw"
             );
             encoder.end_encoding();
-            draw::run(name, &command_buffer);
+            ran(name, &command_buffer);
             // The first texel, 0xC3 a channel, plus the draws' blue.
             let pixels = draw::read(&color, 4);
             assert!(
@@ -2018,7 +2016,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 "{name}: in at the dispatch that declares it"
             );
             encoder.end_encoding();
-            draw::run(name, &command_buffer);
+            ran(name, &command_buffer);
             drop((
                 texture, buffer, words, arena, kernel, positions, colors, buffers,
             ));
@@ -2049,7 +2047,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         )));
         writing.color_attachments[0] =
             Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device(Label::OverDeclared, |name, _, device| {
+        each_device(|name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let plain = draw::state(name, &device, &plain);
             let writing = draw::state(name, &device, &writing);
@@ -2094,7 +2092,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 "{name}: nothing at the next draw"
             );
             encoder.end_encoding();
-            draw::run(name, &command_buffer);
+            ran(name, &command_buffer);
 
             let command_buffer = queue.command_buffer().expect("a command buffer");
             fill_with(&command_buffer, &buffer, 0x11);
@@ -2113,7 +2111,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 "{name}: in at the draw that declares it written, after the fill"
             );
             encoder.end_encoding();
-            draw::run(name, &command_buffer);
+            ran(name, &command_buffer);
             let back = copies(&device) - before - 1;
             assert!(back >= 1, "{name}: no copy back after the declared write");
             let bytes = bytes_of(&buffer);
@@ -2147,7 +2145,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
             RenderPipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(function)));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         d.rasterization_enabled = false;
-        each_device(Label::OverStored, |name, _, device| {
+        each_device(|name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let state = draw::state(name, &device, &d);
             let (cpu, buffer, texture) = copied(name, &device, TextureUsage::SHADER_READ);
@@ -2224,7 +2222,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         unbound.fragment = Some(function("read_argument_fragment"));
         unbound.color_attachments[0] =
             Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device(Label::OverRead, |name, _, device| {
+        each_device(|name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let colored = draw::state(name, &device, &colored);
             let unbound = draw::state(name, &device, &unbound);
@@ -2282,7 +2280,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 "{name}: back at the draw that reads outside its resources"
             );
             encoder.end_encoding();
-            draw::run(name, &command_buffer);
+            ran(name, &command_buffer);
             lay(&mut now, &texels(0x22), 0, pitch);
             assert!(
                 bytes_of(&buffer) == now,
@@ -2305,8 +2303,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
         const COUNTED: u32 = 512;
         let library = draw::examples();
         let d = draw::descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        let test = Label::OverKeptInstructions;
-        each_device(test, |name, _, device| {
+        each_device(|name, _, device| {
             let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
@@ -2381,7 +2378,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 }))
                 .expect("a count");
                 encoder.end_encoding();
-                draw::run(name, &command_buffer);
+                ran(name, &command_buffer);
                 per.push([drawn, dispatched].map(|count| count / u64::from(COUNTED)));
             }
             let (none, keeping) = (per[0], per[1]);
@@ -2390,7 +2387,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                  texture over a buffer, {} and {} keeping {KEPT} and binding none",
                 none[0], none[1], keeping[0], keeping[1]
             );
-            crate::tests::budget::measured(test.name(), name);
+            crate::tests::budget::measured(name);
             for (what, at) in [("draw", 0), ("dispatch", 1)] {
                 assert!(
                     keeping[at] * 10 <= none[at] * 11,
@@ -2416,8 +2413,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
     fn every_device_writes_past_many_written_buffers_at_no_cost() {
         const WRITTEN: u64 = 4096;
         const COUNTED: u32 = 512;
-        let test = Label::OverWrittenInstructions;
-        each_device(test, |name, _, device| {
+        each_device(|name, _, device| {
             let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
@@ -2460,7 +2456,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 }))
                 .expect("a count");
                 encoder.end_encoding();
-                draw::run(name, &command_buffer);
+                ran(name, &command_buffer);
                 per.push(dispatched / u64::from(COUNTED));
             }
             let (none, many) = (per[0], per[1]);
@@ -2468,7 +2464,7 @@ declare void @air.write_texture_2d.v4f32(ptr addrspace(1), <2 x i32>, <4 x float
                 "{name}: user-space instructions a dispatch while a texture over a buffer lives: \
                  {none} after no write in its segment, {many} after {WRITTEN} buffers written"
             );
-            crate::tests::budget::measured(test.name(), name);
+            crate::tests::budget::measured(name);
             assert!(
                 many * 10 <= none * 11,
                 "{name}: a dispatch past {WRITTEN} buffers written: {many} instructions against \
@@ -2563,9 +2559,8 @@ entry:
         let mut d = RenderPipelineDescriptor::new(function("two_writes_vertex"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
         d.rasterization_enabled = false;
-        let test = Label::OverAliveInstructions;
-        let instance = crate::tests::validation::unlayered(test.name());
-        on_each_device(test, &instance, |name, _, device| {
+        let instance = crate::tests::validation::unlayered();
+        on_each_device(&instance, |name, _, device| {
             let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
@@ -2636,7 +2631,7 @@ entry:
                 }))
                 .expect("a count");
                 encoder.end_encoding();
-                draw::run(name, &command_buffer);
+                ran(name, &command_buffer);
                 for (what, buffers) in [("drawn", &drawn), ("dispatched", &dispatched)] {
                     for (buffer, want) in buffers.iter().zip(&want) {
                         assert!(
@@ -2667,7 +2662,7 @@ entry:
                 spread[0],
                 spread[1]
             );
-            crate::tests::budget::measured(test.name(), name);
+            crate::tests::budget::measured(name);
             for (what, at) in [("draw", 0), ("dispatch", 1)] {
                 assert!(
                     spread[at] <= TRACKED_TWO_WRITES_INSTRUCTIONS,
@@ -2708,9 +2703,8 @@ entry:
     #[test]
     fn every_device_dispatches_through_addresses_past_its_declarations_at_no_cost() {
         const COUNTED: u32 = 512;
-        let test = Label::OverDeclaredInstructions;
-        let instance = crate::tests::validation::unlayered(test.name());
-        on_each_device(test, &instance, |name, _, device| {
+        let instance = crate::tests::validation::unlayered();
+        on_each_device(&instance, |name, _, device| {
             let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
@@ -2748,7 +2742,7 @@ entry:
                 }))
                 .expect("a count");
                 encoder.end_encoding();
-                draw::run(name, &command_buffer);
+                ran(name, &command_buffer);
                 // `x * 2 + 1` 513 times from 0 sets every bit.
                 assert_eq!(
                     words(&stepped),
@@ -2764,7 +2758,7 @@ entry:
                  (the bar {DECLARED_INSTRUCTIONS})",
                 per[0], per[1]
             );
-            crate::tests::budget::measured(test.name(), name);
+            crate::tests::budget::measured(name);
             assert!(
                 more <= DECLARED_INSTRUCTIONS,
                 "{name}: 256 declared buffers add {more} instructions to a dispatch, over \

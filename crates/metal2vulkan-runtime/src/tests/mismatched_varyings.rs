@@ -18,7 +18,6 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{pass, read, state, target, SIDE};
-    use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, Error, FunctionDescriptor, Library, PixelFormat, PrimitiveType,
         RenderPipelineDescriptor, StageSource, TextureUsage,
@@ -194,7 +193,7 @@ define <4 x {t}> @fs({ty} %v) {{
     fn function(text: &str, name: &str) -> StageSource {
         let bitcode = llvm_assemble_text(text);
         let library = Library::from_air(&bitcode).expect("the library");
-        let function = library.function(name);
+        let function = library.function(name).expect("the function");
         StageSource::Function(FunctionDescriptor::new(function))
     }
 
@@ -237,7 +236,7 @@ define <4 x {t}> @fs({ty} %v) {{
                 pipelines.push((case, c, d, want(c, written, read)));
             }
         }
-        each_device(Label::MismatchedVaryings, |name, _, device| {
+        each_device(|name, _, device| {
             let queue = device.new_command_queue(4).expect("a queue");
             let mut misses = Vec::new();
             for (case, c, d, want) in &pipelines {
@@ -383,7 +382,7 @@ define {out} @vs(i32 %id) {{
                 want,
             ));
         }
-        each_device(Label::MismatchedVaryingsHalfToFloat, |name, _, device| {
+        each_device(|name, _, device| {
             let queue = device.new_command_queue(4).expect("a queue");
             let mut misses = Vec::new();
             for (case, lanes, interp, uniform, d, want) in &pipelines {

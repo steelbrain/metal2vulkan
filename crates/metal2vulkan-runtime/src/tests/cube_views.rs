@@ -26,7 +26,6 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::draw::on_device::{floats, put, texels_of, Buffers};
-    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, DispatchType, Error, FunctionDescriptor, Gap, IndexClass,
         Library, NumberedSampler, PixelFormat, StageSource, StorageMode, TextureDescriptor,
@@ -62,7 +61,7 @@ mod on_device {
     #[test]
     fn every_device_samples_a_cube_view_of_six_slices_of_a_2d_array_as_its_faces() {
         let library = library("tvc_samples.ll");
-        each_device(Label::CubeViewOfA2dArray, |name, _, device| {
+        each_device(|name, _, device| {
             let function = library.function("tvc_cube").expect("the kernel");
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
                 FunctionDescriptor::new(function),
@@ -210,7 +209,7 @@ mod on_device {
     #[test]
     fn every_device_samples_a_cube_array_and_a_cube_view_of_its_first_cube() {
         let library = library("unk_cube_grad_lod.ll");
-        each_device(Label::CubeArray, |name, _, device| {
+        each_device(|name, _, device| {
             let enabled = &device.core().translator.profile().enabled().features;
             assert!(
                 enabled.contains(&VkFeature::ImageCubeArray),
@@ -329,7 +328,7 @@ mod on_device {
     fn every_device_writes_a_storage_cube_and_a_cube_array_by_face() {
         let library = library("cube_face_writes.ll");
         const W: u32 = 2;
-        each_device(Label::StorageCubes, |name, _, device| {
+        each_device(|name, _, device| {
             let function = library.function("cube_face_writes").expect("the kernel");
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
                 FunctionDescriptor::new(function),
@@ -376,8 +375,7 @@ mod on_device {
             encoder.end_encoding();
             ran(name, &command_buffer);
             let face = |texture: &crate::Texture, slice: u32| {
-                let bytes = texels_of(texture, 0, slice, (W * W * 16) as usize);
-                bytes
+                texels_of(texture, 0, slice, (W * W * 16) as usize)
             };
             let written = |f: u32| {
                 let texels: Vec<f32> = (0..W)
@@ -454,7 +452,7 @@ mod on_device {
 
     #[test]
     fn every_device_gives_a_square_2d_array_the_same_memory_with_or_without_cube_compatibility() {
-        each_device(Label::CubeCompatibleMemory, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let (mut compared, mut skipped) = (0, Vec::new());
             for (kind, format, usage, list) in kinds() {

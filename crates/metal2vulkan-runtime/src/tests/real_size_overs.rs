@@ -101,7 +101,6 @@ pub(crate) mod on_device {
     use super::{float_pattern, half, single};
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::import::on_device::HostImport;
-    use crate::tests::labels::Label;
     use crate::tests::real_size::on_device::{
         copy_in, copy_out, kernel, kernel_read, read, sampled, Cells, Pack, Readers,
     };
@@ -752,9 +751,9 @@ declare <2 x i32> @air.convert.u.v2i32.f.v2f32(<2 x float>)
     /// the pattern, and sampling, `read()`, a blit out and sampling again each read every texel
     /// exact, and the buffer's bytes are the CPU's after. Each texture's form, in place or copied
     /// for its cause, and the over-copies counted, are printed.
-    fn overs(test: Label, shapes: &[Shape]) {
+    fn overs(shapes: &[Shape]) {
         let libraries = libraries();
-        each_device(test, |name, _, device| {
+        each_device(|name, _, device| {
             let reading = Reading::new(name, &device, &libraries);
             let first = IndexClass::Texture.range().start;
             let memories = [Memory::Host, Memory::Shared];
@@ -882,7 +881,7 @@ declare <2 x i32> @air.convert.u.v2i32.f.v2f32(<2 x float>)
     #[test]
     fn every_device_samples_icons_over_a_shared_block_refilled_each_frame_every_texel() {
         let libraries = libraries();
-        each_device(Label::RealSizeIconFrames, |name, _, device| {
+        each_device(|name, _, device| {
             let reading = Reading::new(name, &device, &libraries);
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, FRAMED.len() as u32))
@@ -927,13 +926,13 @@ declare <2 x i32> @air.convert.u.v2i32.f.v2f32(<2 x float>)
     /// Textures over a buffer at an icon's size ([`ICONS`]), as [`overs`] reads them.
     #[test]
     fn every_device_reads_icon_size_textures_over_a_buffer_every_texel() {
-        overs(Label::RealSizeIconOvers, &ICONS);
+        overs(&ICONS);
     }
 
     /// Textures over a buffer at a picture's size ([`PICTURES`]), as [`overs`] reads them.
     #[test]
     fn every_device_reads_picture_size_textures_over_a_buffer_every_texel() {
-        overs(Label::RealSizePictureOvers, &PICTURES);
+        overs(&PICTURES);
     }
 
     /// An error's text, with its variant.
@@ -1051,7 +1050,7 @@ declare <2 x i32> @air.convert.u.v2i32.f.v2f32(<2 x float>)
     #[test]
     fn every_device_samples_its_attachment_in_its_own_pass_at_icon_size_every_texel() {
         let libraries = libraries();
-        each_device(Label::RealSizeAttachmentLoops, |name, _, device| {
+        each_device(|name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
             let reading = Reading::new(name, &device, &libraries);
             let own = &libraries.1;
@@ -1242,7 +1241,7 @@ declare <2 x i32> @air.convert.u.v2i32.f.v2f32(<2 x float>)
         downloaded.resize(DOWNLOAD as usize, TAIL);
         let mut filled = stale.clone();
         filled.resize(DOWNLOAD as usize, TAIL);
-        each_device(Label::RealSizeFloatPicture, |name, _, device| {
+        each_device(|name, _, device| {
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, 1))
                 .unwrap_or_else(|error| panic!("{name}: a texture grant: {error}"));

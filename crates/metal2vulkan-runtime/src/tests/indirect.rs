@@ -385,7 +385,6 @@ pub(crate) mod on_device {
     };
     use crate::tests::compute::on_device::{step, WORDS};
     use crate::tests::draw::on_device::{library, pass, read, stage, state, target, Buffers};
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::{
         Buffer, ColorAttachmentDescriptor, ComputePipelineDescriptor, ComputePipelineState,
@@ -422,8 +421,8 @@ pub(crate) mod on_device {
     /// [`each_device`], for a test of executions, which a device runs in one of two forms
     /// (`crate::indirect::Form`): [`each_device_and_without`] `VK_EXT_device_generated_commands`,
     /// whose view runs them as multi-draws over the commands' records.
-    pub(crate) fn each_form(test: Label, body: impl FnMut(&str, &Instance, Device)) {
-        each_device_and_without(test, Without::GeneratedCommands, body);
+    pub(crate) fn each_form(body: impl FnMut(&str, &Instance, Device)) {
+        each_device_and_without(Without::GeneratedCommands, body);
     }
 
     /// Whether `device` runs executions as generated commands, printed where not: what a test of
@@ -484,7 +483,7 @@ pub(crate) mod on_device {
     /// plain draw.
     #[test]
     fn every_device_names_the_command_types_it_refuses() {
-        each_form(Label::IcbRefusedTypes, |name, _, device| {
+        each_form(|name, _, device| {
             if device.core().indirect.is_none() {
                 skipped(name, "no form of indirect command buffers");
                 return;
@@ -744,7 +743,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_draws_encoded_commands_as_their_draws_direct() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_form(Label::IcbEncodedDraws, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -878,7 +877,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_draws_commands_that_inherit_the_encoders_buffers() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_form(Label::IcbInheritedBuffers, |name, _, device| {
+        each_form(|name, _, device| {
             let mut d = descriptor(3, 1);
             d.inherit_buffers = true;
             let Some(commands) = commands(name, &device, &d, N) else {
@@ -979,7 +978,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_reads_an_indexed_commands_vertex_beside_its_pulled_attributes() {
         let inherited = library(&engine_dir().join("icb_inherited_draws.ll"));
-        each_form(Label::IcbInheritedAttributes, |name, _, device| {
+        each_form(|name, _, device| {
             let mut d = descriptor(0, 0);
             d.inherit_buffers = true;
             let Some(commands) = commands(name, &device, &d, N) else {
@@ -1083,7 +1082,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_draws_commands_the_cpu_encodes() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_form(Label::IcbCpuEncoded, |name, _, device| {
+        each_form(|name, _, device| {
             // More commands than one `vkCmdUpdateBuffer` holds the bytes of.
             const MANY: u32 = 1000;
             let Some(commands) = commands(name, &device, &descriptor(3, 1), MANY) else {
@@ -1180,7 +1179,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_draws_the_commands_another_thread_s_commit_is_writing() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_device(Label::IcbTwoCommits, |name, _, device| {
+        each_device(|name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -1263,7 +1262,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_draws_the_commands_a_failed_commit_was_writing() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_form(Label::IcbCpuEncodedFailedCommit, |name, _, device| {
+        each_form(|name, _, device| {
             let d = descriptor(3, 1);
             if commands(name, &device, &d, N).is_none() {
                 return;
@@ -1394,7 +1393,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_draws_indexed_commands_of_both_index_types() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_form(Label::IcbIndexTypes, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -1549,7 +1548,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_draws_encoded_plain_draws_as_their_draws_direct() {
         let plain = library(&engine_dir().join("icb_merged_draws.ll"));
-        each_form(Label::IcbEncodedPlainDraws, |name, _, device| {
+        each_form(|name, _, device| {
             let mut d = descriptor(3, 0);
             d.command_types = IndirectCommandType::DRAW;
             let Some(commands) = commands(name, &device, &d, N) else {
@@ -1679,7 +1678,7 @@ pub(crate) mod on_device {
     fn every_device_draws_plain_and_indexed_commands_of_one_buffer_in_command_order() {
         let plain = library(&engine_dir().join("icb_merged_draws.ll"));
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_form(Label::IcbPlainAndIndexed, |name, _, device| {
+        each_form(|name, _, device| {
             let state = flagged(
                 name,
                 &device,
@@ -1820,7 +1819,7 @@ pub(crate) mod on_device {
     fn every_device_draws_both_patch_kinds_of_one_buffer_with_their_states() {
         let patches = library(&engine_dir().join("icb_merged_patches.ll"));
         let ipatches = library(&engine_dir().join("icb_merged_ipatches.ll"));
-        each_form(Label::IcbPatchPair, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(indirect) = device.core().indirect.as_ref() else {
                 skipped(name, "no form of indirect command buffers");
                 return;
@@ -1912,13 +1911,10 @@ pub(crate) mod on_device {
             without: &[crate::dgc::NAME],
             ..DeviceOptions::default()
         };
-        let arms: [(Label, Options); 2] = [
-            (Label::IcbExecutionInstructions, DeviceOptions::default),
-            (Label::IcbRecordInstructions, records),
-        ];
-        for (test, options) in arms {
-            let instance = crate::tests::validation::unlayered(test.name());
-            open_each_device(test, &instance, options, |name, _, device| {
+        let arms: [Options; 2] = [DeviceOptions::default, records];
+        for options in arms {
+            let instance = crate::tests::validation::unlayered();
+            open_each_device(&instance, options, |name, _, device| {
                 let Some(mut counter) = crate::tests::budget::open(name) else {
                     return;
                 };
@@ -1986,7 +1982,8 @@ pub(crate) mod on_device {
                     }
                     per_call.push(count(&commands, 16, None));
                 }
-                if generates(name, &device) {
+                let generated = generates(name, &device);
+                if generated {
                     let mut buffers = Buffers::new(&device);
                     let indices: Vec<u8> = (0u16..4).flat_map(u16::to_le_bytes).collect();
                     let indices = buffers.of(&device, &indices);
@@ -2006,17 +2003,17 @@ pub(crate) mod on_device {
                     }
                     let [one, many] = [1, 16].map(|n| count(&strips, n, Some(&state)));
                     println!(
-                        "{name}: {test}: user-space instructions an execute call: {one} over 1 \
+                        "{name}: generated commands {generated}: user-space instructions an execute call: {one} over 1 \
                          command of an indexed strip, {many} over 16 (1 execution)"
                     );
                 }
                 println!(
-                "{name}: {test}: user-space instructions an execute call: {} over 16 commands that set one \
+                "{name}: generated commands {generated}: user-space instructions an execute call: {} over 16 commands that set one \
                  pipeline state (1 execution), {} over 16 that set two by turns (16 executions)",
                 per_call[4], per_call[5]
             );
                 println!(
-                "{name}: {test}: user-space instructions an execute call: {} over 1 command of indexed \
+                "{name}: generated commands {generated}: user-space instructions an execute call: {} over 1 command of indexed \
                  draws (1 execution), {} over 1 of plain and indexed draws (2 executions), {} \
                  over 16 of indexed draws (1 execution), {} over 16 of plain and indexed draws \
                  (32 executions)",
@@ -2038,9 +2035,8 @@ pub(crate) mod on_device {
         const CALLS: u32 = 64;
         const MANY: u32 = 512;
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        let test = Label::IcbIdleRegionsInstructions;
-        let instance = crate::tests::validation::unlayered(test.name());
-        crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
+        let instance = crate::tests::validation::unlayered();
+        crate::tests::command::on_device::on_each_device(&instance, |name, _, device| {
             let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
@@ -2051,7 +2047,7 @@ pub(crate) mod on_device {
                 ("icb_indexed_vertex", "icb_indexed_fragment"),
             );
             let Some(commands) = commands(name, &device, &descriptor(3, 1), 1) else {
-                crate::tests::budget::not_offered(test.name(), name, "indirect command buffers");
+                crate::tests::budget::not_offered(name, "indirect command buffers");
                 return;
             };
             let color = target(
@@ -2098,7 +2094,7 @@ pub(crate) mod on_device {
                 "{name}: user-space instructions an execute call: {few} with {few_bytes} bytes of \
                  preprocess regions idle, {many} with {many_bytes}"
             );
-            crate::tests::budget::measured(test.name(), name);
+            crate::tests::budget::measured(name);
             assert!(
                 many * 10 <= few * 11,
                 "{name}: an execute call past {MANY} more idle regions: {many} instructions \
@@ -2259,7 +2255,7 @@ pub(crate) mod on_device {
     /// tessellation stage is refused (`IndirectCommandsKind::TessellationStages`).
     #[test]
     fn every_device_draws_encoded_patch_draws_as_their_draws_direct() {
-        encoded_patch_draws(Label::IcbEncodedPatchDraws, false);
+        encoded_patch_draws(false);
     }
 
     /// Four indexed patch draws a kernel encodes (`engine/icb_merged_ipatches.ll`'s
@@ -2271,12 +2267,12 @@ pub(crate) mod on_device {
     /// (`IndirectCommandsKind::TessellationStages`).
     #[test]
     fn every_device_draws_encoded_indexed_patch_draws_as_their_draws_direct() {
-        encoded_patch_draws(Label::IcbEncodedIndexedPatchDraws, true);
+        encoded_patch_draws(true);
     }
 
     /// The patch draws' test ([`every_device_draws_encoded_patch_draws_as_their_draws_direct`]),
     /// of indexed patch draws where `indexed`, under the label `test`.
-    fn encoded_patch_draws(test: Label, indexed: bool) {
+    fn encoded_patch_draws(indexed: bool) {
         let (fixture, kind) = match indexed {
             false => ("icb_merged_patches", IndirectCommandType::DRAW_PATCHES),
             true => (
@@ -2285,7 +2281,7 @@ pub(crate) mod on_device {
             ),
         };
         let patches = library(&engine_dir().join(format!("{fixture}.ll")));
-        each_form(test, |name, _, device| {
+        each_form(|name, _, device| {
             let mut d = descriptor(3, 0);
             d.command_types = kind;
             let indirect = device.core().indirect.as_ref();
@@ -2391,7 +2387,7 @@ pub(crate) mod on_device {
         use crate::tests::layouts::{submitted, Ordered, Recording};
         let _recording = Recording::start();
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_form(Label::IcbDispatchedRange, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -2458,7 +2454,7 @@ pub(crate) mod on_device {
     /// ends the rendering, as a draw before them wrote memory, and with none.
     #[test]
     fn every_device_draws_an_execution_behind_an_interruption_with_nothing_set_again() {
-        each_form(Label::IcbInterrupted, |name, _, device| {
+        each_form(|name, _, device| {
             executes_across_an_interruption(name, &device, false);
         });
     }
@@ -2478,18 +2474,14 @@ pub(crate) mod on_device {
             ash::khr::dynamic_rendering_local_read::NAME,
             crate::dgc::NAME,
         ];
-        let arms: [(Label, Options); 2] = [
-            (
-                Label::IcbInterruptedTransient,
-                crate::tests::resolve::on_device::transient_options,
-            ),
-            (Label::IcbInterruptedTransientDraws, || DeviceOptions {
+        let arms: [Options; 2] = [crate::tests::resolve::on_device::transient_options, || {
+            DeviceOptions {
                 without: RECORDS,
                 ..DeviceOptions::default()
-            }),
-        ];
-        for (test, options) in arms {
-            each_device_with(test, options, |name, _, device| {
+            }
+        }];
+        for options in arms {
+            each_device_with(options, |name, _, device| {
                 let simulated = &device.core().stands.simulate_lazily_allocated;
                 simulated.store(true, Ordering::Relaxed);
                 executes_across_an_interruption(name, &device, true);
@@ -2503,32 +2495,26 @@ pub(crate) mod on_device {
     fn executes_across_an_interruption(name: &str, device: &Device, resolved: bool) {
         use crate::render_pass::log_begins;
         use crate::tests::transient_resolve::{black, resolving, samples, storing, STORED};
-        let Some(indexed) = library(&engine_dir().join("icb_merged_indexed.ll")) else {
-            return;
-        };
-        let Some(constant) = library(&fixtures_dir().join("fragment_constant_color.ll")) else {
-            return;
-        };
+        let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
+        let constant = library(&fixtures_dir().join("fragment_constant_color.ll"));
         let (format, fragment, count) = match resolved {
             true => (
                 PixelFormat::RGBA8Unorm,
-                function(&constant, "fragment_constant_color"),
+                stage(&constant, "fragment_constant_color"),
                 4,
             ),
             false => (
                 PixelFormat::RGBA32Uint,
-                function(&indexed, "icb_indexed_fragment"),
+                stage(&indexed, "icb_indexed_fragment"),
                 1,
             ),
         };
-        let Some(mut storing) = storing(format) else {
-            return;
-        };
+        let mut storing = storing(format);
         storing.raster_sample_count = count;
         let Some(commands) = commands(name, device, &descriptor(3, 1), N) else {
             return;
         };
-        let mut d = RenderPipelineDescriptor::new(function(&indexed, "icb_indexed_vertex"));
+        let mut d = RenderPipelineDescriptor::new(stage(&indexed, "icb_indexed_vertex"));
         d.fragment = Some(fragment);
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(format));
         d.raster_sample_count = count;
@@ -2569,7 +2555,7 @@ pub(crate) mod on_device {
                 assert_eq!(at, first, "{name}: {what}: {begins:?}");
             }
             let interrupted = interrupts() - before;
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             (read(&into, if resolved { 4 } else { 16 }), interrupted)
         };
         let (want, _) = render("the draws direct", true, &|e| {
@@ -2618,7 +2604,7 @@ pub(crate) mod on_device {
     fn every_device_counts_a_range_that_a_texture_over_its_buffer_wrote() {
         use crate::tests::copy_over::on_device as over;
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_form(Label::IcbHeldRangeOver, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -2689,12 +2675,9 @@ pub(crate) mod on_device {
             without: &[crate::dgc::NAME],
             ..DeviceOptions::default()
         };
-        let arms: [(Label, Options); 2] = [
-            (Label::IcbHeldRangeSplit, three),
-            (Label::IcbHeldRangeSplitDraws, records_three),
-        ];
-        for (test, options) in arms {
-            each_device_with(test, options, |name, _, device| {
+        let arms: [Options; 2] = [three, records_three];
+        for options in arms {
+            each_device_with(options, |name, _, device| {
                 let mut d = descriptor(3, 1);
                 d.command_types = IndirectCommandType::DRAW | IndirectCommandType::DRAW_INDEXED;
                 let Some(commands) = commands(name, &device, &d, N) else {
@@ -2746,7 +2729,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_keeps_the_range_of_an_execution_refused_at_its_draw() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_form(Label::IcbHeldRangeKept, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -2767,7 +2750,7 @@ pub(crate) mod on_device {
             );
             ok(name, e.set_render_pipeline_state(&state));
             if e.set_triangle_fill_mode(TriangleFillMode::Lines).is_err() {
-                println!("SKIPPED: {name}: no triangles drawn as their edges");
+                skipped(name, "no triangles drawn as their edges");
                 return;
             }
             e.set_line_width(2.0);
@@ -2805,13 +2788,10 @@ pub(crate) mod on_device {
             record_draws_cap: Some(60),
             ..DeviceOptions::default()
         };
-        let arms: [(Label, Options); 2] = [
-            (Label::IcbParts, DeviceOptions::default),
-            (Label::IcbRecordParts, records),
-        ];
+        let arms: [Options; 2] = [DeviceOptions::default, records];
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        for (test, options) in arms {
-            each_device_with(test, options, |name, _, device| {
+        for options in arms {
+            each_device_with(options, |name, _, device| {
                 several_parts(name, &device, &indexed);
             });
         }
@@ -2938,7 +2918,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_counts_a_held_range_in_a_visibility_mode_before_and_after_a_draw() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_form(Label::IcbVisibility, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -3037,7 +3017,7 @@ pub(crate) mod on_device {
     fn every_device_reads_set_1_in_a_dispatch_after_held_executions() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
         let rows = library(&fixtures_dir().join("examples/texel_rows.ll"));
-        each_form(Label::IcbHeldThenDispatch, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -3144,7 +3124,7 @@ pub(crate) mod on_device {
     fn every_device_resets_commands_by_kernel_and_by_blit() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
         let extras = library(&engine_dir().join("icb_indexed_extras.ll"));
-        each_form(Label::IcbResets, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -3225,7 +3205,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_copies_commands_by_blit() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_form(Label::IcbCopies, |name, _, device| {
+        each_form(|name, _, device| {
             let d = descriptor(3, 1);
             let Some(from) = commands(name, &device, &d, N) else {
                 return;
@@ -3329,7 +3309,7 @@ pub(crate) mod on_device {
     fn every_device_copies_commands_by_kernel_and_by_vertex_function() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
         let copier = library(&engine_dir().join("icb_command_copies.ll"));
-        each_form(Label::IcbShaderCopies, |name, _, device| {
+        each_form(|name, _, device| {
             let d = descriptor(3, 1);
             let Some(from) = commands(name, &device, &d, N) else {
                 return;
@@ -3431,7 +3411,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_reads_how_many_commands_a_buffer_holds() {
         let shaders = library(&engine_dir().join("icb_command_buffer_size.ll"));
-        each_device(Label::IcbSizes, |name, _, device| {
+        each_device(|name, _, device| {
             let d = descriptor(3, 1);
             let Some(few) = commands(name, &device, &d, 1) else {
                 return;
@@ -3480,7 +3460,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_runs_a_kernels_reset_of_a_nil_command_buffer_as_nothing() {
         let extras = library(&engine_dir().join("icb_indexed_extras.ll"));
-        each_form(Label::IcbNilReset, |name, _, device| {
+        each_form(|name, _, device| {
             let reset = kernel(name, &device, &extras, "icb_extras_reset");
             let mut buffers = Buffers::new(&device);
             // The encoder's command buffer word: a nil command buffer's resource ID.
@@ -3542,14 +3522,13 @@ pub(crate) mod on_device {
     /// at its cell. On NVIDIA's driver (620.70.06, an RTX 2080) runs of slot words in one push
     /// constant token lost the draws after leading empties (`crate::indirect::Tokens`).
     fn empties_in_a_part(
-        tag: Label,
         empty: Empty,
         empties: std::ops::Range<u32>,
         executed: std::ops::Range<u32>,
     ) {
         const COUNT: u32 = 64;
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_form(tag, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), COUNT) else {
                 return;
             };
@@ -3626,64 +3605,59 @@ pub(crate) mod on_device {
 
     #[test]
     fn every_device_draws_a_part_of_no_empties() {
-        empties_in_a_part(Label::IcbEmptiesNone, Empty::Reset, 0..0, 0..64);
+        empties_in_a_part(Empty::Reset, 0..0, 0..64);
     }
 
     #[test]
     fn every_device_draws_a_part_after_its_first_half_reset() {
-        empties_in_a_part(Label::IcbEmptiesReset031, Empty::Reset, 0..32, 0..64);
+        empties_in_a_part(Empty::Reset, 0..32, 0..64);
     }
 
     #[test]
     fn every_device_draws_a_part_after_its_first_quarter_reset() {
-        empties_in_a_part(Label::IcbEmptiesReset015, Empty::Reset, 0..16, 0..64);
+        empties_in_a_part(Empty::Reset, 0..16, 0..64);
     }
 
     #[test]
     fn every_device_draws_a_part_after_its_first_command_reset() {
-        empties_in_a_part(Label::IcbEmptiesReset0, Empty::Reset, 0..1, 0..64);
+        empties_in_a_part(Empty::Reset, 0..1, 0..64);
     }
 
     #[test]
     fn every_device_draws_a_part_around_its_second_quarter_reset() {
-        empties_in_a_part(Label::IcbEmptiesReset1631, Empty::Reset, 16..32, 0..64);
+        empties_in_a_part(Empty::Reset, 16..32, 0..64);
     }
 
     #[test]
     fn every_device_draws_a_part_before_its_second_half_reset() {
-        empties_in_a_part(Label::IcbEmptiesReset3263, Empty::Reset, 32..64, 0..64);
+        empties_in_a_part(Empty::Reset, 32..64, 0..64);
     }
 
     #[test]
     fn every_device_draws_a_part_of_32_after_its_first_half_reset() {
-        empties_in_a_part(Label::IcbEmptiesPart32, Empty::Reset, 0..16, 0..32);
+        empties_in_a_part(Empty::Reset, 0..16, 0..32);
     }
 
     #[test]
     fn every_device_draws_a_part_of_16_after_its_first_half_reset() {
-        empties_in_a_part(Label::IcbEmptiesPart16, Empty::Reset, 0..8, 0..16);
+        empties_in_a_part(Empty::Reset, 0..8, 0..16);
     }
 
     #[test]
     fn every_device_draws_a_part_after_commands_of_no_instances() {
-        empties_in_a_part(
-            Label::IcbEmptiesNoInstances,
-            Empty::NoInstances,
-            0..32,
-            0..64,
-        );
+        empties_in_a_part(Empty::NoInstances, 0..32, 0..64);
     }
 
     #[test]
     fn every_device_draws_a_part_after_commands_of_no_indices() {
-        empties_in_a_part(Label::IcbEmptiesNoIndices, Empty::NoIndices, 0..32, 0..64);
+        empties_in_a_part(Empty::NoIndices, 0..32, 0..64);
     }
 
     #[test]
     fn every_device_reads_a_commands_slots_unchecked_on_both_sides() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
         let extras = library(&engine_dir().join("icb_indexed_extras.ll"));
-        each_form(Label::IcbUncheckedSlots, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(before) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -3761,14 +3735,14 @@ pub(crate) mod on_device {
             without: &[crate::dgc::NAME],
             ..push_window_128()
         };
-        let arms: [(Label, Options); 4] = [
-            (Label::IcbTokens, DeviceOptions::default),
-            (Label::IcbTokens128, push_window_128),
-            (Label::IcbRecordTokens, records),
-            (Label::IcbRecordTokens128, records_128),
+        let arms: [Options; 4] = [
+            DeviceOptions::default,
+            push_window_128,
+            records,
+            records_128,
         ];
-        for (test, options) in arms {
-            each_device_with(test, options, |name, _, device| {
+        for options in arms {
+            each_device_with(options, |name, _, device| {
                 let Some(commands) = commands(name, &device, &descriptor(27, 0), 1) else {
                     return;
                 };
@@ -3809,7 +3783,7 @@ pub(crate) mod on_device {
                     }
                 });
                 println!(
-                    "{name}: {test}: a state of 17 tokens on a device that takes {tokens}, \
+                    "{name}: a state of 17 tokens on a device that takes {tokens}, \
                      the push window {window} bytes, {words} slot words"
                 );
             });
@@ -3846,7 +3820,7 @@ pub(crate) mod on_device {
         for v in 0..6 {
             data[1 + 2 * v] = 0xb0 + v as u32;
         }
-        each_form(Label::IcbStageIn, |name, _, device| {
+        each_form(|name, _, device| {
             let mut want = [0u32; 16];
             for v in 1..4u32 {
                 want[2 * v as usize..2 * v as usize + 2].copy_from_slice(&[0xb0 + v, v]);
@@ -3899,7 +3873,7 @@ pub(crate) mod on_device {
         vertex.attributes.insert(0, attribute);
         (vertex.layouts).insert(1, VertexBufferLayoutDescriptor::new(None));
         d.vertex_descriptor = Some(vertex);
-        each_form(Label::IcbStrides, |name, _, device| {
+        each_form(|name, _, device| {
             let mut of = descriptor(2, 0);
             of.command_types = IndirectCommandType::DRAW;
             of.support_dynamic_attribute_stride = true;
@@ -3973,7 +3947,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_reads_and_writes_the_words_past_an_encoder() {
         let tail = library(&engine_dir().join("icb_encoder_tail.ll"));
-        each_form(Label::IcbEncoderCount, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(1, 1), N) else {
                 return;
             };
@@ -4017,7 +3991,7 @@ pub(crate) mod on_device {
     fn every_device_binds_commands_from_the_words_past_an_encoder() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
         let tail = library(&engine_dir().join("icb_encoder_tail.ll"));
-        each_form(Label::IcbEncoderBind, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -4122,7 +4096,7 @@ pub(crate) mod on_device {
     fn every_device_executes_commands_bound_to_nil_as_draws_with_nothing_bound() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
         let tail = library(&engine_dir().join("icb_encoder_tail.ll"));
-        each_form(Label::IcbNilBind, |name, _, device| {
+        each_form(|name, _, device| {
             let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
                 return;
             };
@@ -4209,7 +4183,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_bounds_its_indirect_caches() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_device(Label::IcbCaches, |name, _, device| {
+        each_device(|name, _, device| {
             if without_generated(name, &device) {
                 return;
             }
@@ -4313,7 +4287,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_keeps_the_part_of_its_widest_layout_under_the_bound() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_device(Label::IcbPartBytes, |name, _, device| {
+        each_device(|name, _, device| {
             if without_generated(name, &device) {
                 return;
             }
@@ -4377,7 +4351,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_makes_a_preprocess_region_again_after_a_free() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_device(Label::AllocationRetryRegion, |name, _, device| {
+        each_device(|name, _, device| {
             if without_generated(name, &device) {
                 return;
             }
@@ -4436,7 +4410,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_bounds_its_preprocess_pool_and_drops_it() {
         let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-        each_device(Label::IcbPool, |name, _, device| {
+        each_device(|name, _, device| {
             if without_generated(name, &device) {
                 return;
             }

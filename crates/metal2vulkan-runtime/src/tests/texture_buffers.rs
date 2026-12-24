@@ -43,7 +43,6 @@ pub(crate) mod on_device {
         each_device, each_device_in_both_forms, each_device_with, ran,
     };
     use crate::tests::draw::on_device::kernel_state;
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::{
         Buffer, BufferLayout, ComputePipelineState, Device, DeviceOptions, DispatchType, Error,
@@ -139,9 +138,8 @@ pub(crate) mod on_device {
 
     #[test]
     fn every_device_reads_and_writes_texture_buffers_over_a_buffer_s_bytes() {
-        let name = "ob1_texel_buffer.ll";
-        let library = library(name, llvm_assemble(&engine_dir().join(name)));
-        each_device(Label::TextureBuffers, |name, _, device| {
+        let library = library(llvm_assemble(&engine_dir().join("ob1_texel_buffer.ll")));
+        each_device(|name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let block = (device.take_block(MemoryClass::Shared, BLOCK)).expect("a block");
@@ -302,8 +300,7 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
 
     #[test]
     fn every_device_updates_a_texture_buffer_s_texels_by_an_atomic() {
-        let name = "tb_atomic";
-        let library = library(name, llvm_assemble_text(ATOMIC_KERNEL));
+        let library = library(llvm_assemble_text(ATOMIC_KERNEL));
         let mut case = |name: &str, _: &Instance, device: Device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -334,13 +331,9 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
             );
             println!("{name}: a texture buffer's atomics update its buffer's bytes");
         };
-        each_device(Label::TextureBufferAtomics, &mut case);
+        each_device(&mut case);
         let edit = described(no_formatless_texel_buffers);
-        each_device_with(
-            Label::TextureBufferAtomicsWithoutFormatlessTexelBuffers,
-            edit,
-            case,
-        );
+        each_device_with(edit, case);
     }
 
     /// Words of a buffer placed in a heap of either class: a Shared one's as the host reads them,
@@ -390,9 +383,8 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
     /// (`each_device_in_both_forms`), where a Shared heap's image texture is one of its own.
     #[test]
     fn every_device_makes_texture_buffers_in_place_in_a_heap() {
-        let name = "tb_atomic";
-        let library = library(name, llvm_assemble_text(ATOMIC_KERNEL));
-        each_device_in_both_forms(Label::HeapTextureBuffers, |name, _, device| {
+        let library = library(llvm_assemble_text(ATOMIC_KERNEL));
+        each_device_in_both_forms(|name, _, device| {
             // One index for each placement, as a texture's index is free again only once it is gone.
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 6))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -482,7 +474,7 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
     fn every_device_updates_a_texture_s_texels_by_an_atomic_declared_with_its_format() {
         let kernel = (ATOMIC_KERNEL.replace("texture_buffer_1d", "texture_1d"))
             .replace("texture_buffer<uint", "texture1d<uint");
-        let library = library("t1d_atomic", llvm_assemble_text(&kernel));
+        let library = library(llvm_assemble_text(&kernel));
         let mut case = |name: &str, _: &Instance, device: Device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -503,12 +495,8 @@ declare <4 x i32> @air.atomic_load_explicit_texture_buffer_1d.u.v4i32(ptr addrsp
                 "{name}: each texel 3 past what it held"
             );
         };
-        each_device(Label::TextureAtomics, &mut case);
-        each_device_with(
-            Label::TextureAtomicsWithoutFormatlessReads,
-            described(no_formatless_r32_image_reads),
-            case,
-        );
+        each_device(&mut case);
+        each_device_with(described(no_formatless_r32_image_reads), case);
     }
 
     /// `tb_blit_read(t, out, i)`: thread `i` reads texel `i` of `t`, a `texture_buffer<float,
@@ -552,8 +540,8 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
     /// each texel's channels as their bytes over 255.
     #[test]
     fn every_device_fills_a_texture_buffer_by_a_blit_and_reads_it_back() {
-        let library = library("tb_blit_read", llvm_assemble_text(BLIT_READ_KERNEL));
-        each_device(Label::TextureBufferBlits, |name, _, device| {
+        let library = library(llvm_assemble_text(BLIT_READ_KERNEL));
+        each_device(|name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             const LEN: u64 = 4096;
@@ -654,7 +642,7 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
     /// and 0x5a around them, and A keeps its own.
     #[test]
     fn every_device_copies_between_texture_buffers_and_a_texture_by_a_blit() {
-        each_device(Label::TextureBufferCopies, |name, _, device| {
+        each_device(|name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let block = (device.take_block(MemoryClass::Shared, BLOCK)).expect("a block");
@@ -710,7 +698,7 @@ declare { <4 x float>, i8 } @air.read_texture_buffer_1d.v4f32(ptr addrspace(1), 
 
     #[test]
     fn every_device_refuses_what_metal_refuses_of_a_texture_buffer_and_what_is_not_built() {
-        each_device(Label::TextureBufferRefusals, |name, _, device| {
+        each_device(|name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let block = (device.take_block(MemoryClass::Shared, BLOCK)).expect("a block");

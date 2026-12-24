@@ -16,6 +16,7 @@
 //! through its rounds, measures in child processes ([`counts_in_children`]) and holds the least of
 //! their counts to its bar.
 
+use crate::tests::validation::test_name;
 use crate::Device;
 use ash::vk;
 use metal2vulkan_devtools::instructions::{InstructionCounter, NOT_MEASURED};
@@ -48,15 +49,16 @@ pub(crate) fn open(name: &str) -> Option<InstructionCounter> {
         .ok()
 }
 
-/// Prints the line saying budget test `test` measured on device `name` in an optimised build.
-pub(crate) fn measured(test: &str, name: &str) {
-    println!("{MEASURED} {test} {name}: optimised build");
+/// Prints the line saying the budget test this thread runs measured on device `name` in an
+/// optimised build.
+pub(crate) fn measured(name: &str) {
+    println!("{MEASURED} {} {name}: optimised build", test_name());
 }
 
-/// Prints the line saying device `name` lacks `what`, which budget test `test` runs, so there is
-/// nothing to count.
-pub(crate) fn not_offered(test: &str, name: &str, what: &str) {
-    println!("INSTRUCTIONS-NOT-OFFERED {test} {name}: {what}");
+/// Prints the line saying device `name` lacks `what`, which the budget test this thread runs needs,
+/// so there is nothing to count.
+pub(crate) fn not_offered(name: &str, what: &str) {
+    println!("INSTRUCTIONS-NOT-OFFERED {} {name}: {what}", test_name());
 }
 
 /// A bar for each driver measured, for a count most of which is the driver's own work: one bar for

@@ -94,7 +94,6 @@ mod on_device {
     use crate::tests::draw::on_device::{
         floats, library, pass, read, state, target, Buffers, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::tests::spirv_instructions;
     use crate::{
@@ -129,7 +128,7 @@ mod on_device {
         let mut d = RenderPipelineDescriptor::new(function("fragment_lanes_vertex"));
         d.fragment = Some(function("fragment_lane"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::R32Uint));
-        each_device(Label::FragmentSubgroupSize, |name, _, device| {
+        each_device(|name, _, device| {
             let fragment = device.core().translator.profile().subgroups().fragment;
             if !(fragment.pinnable && fragment.fits(32)) {
                 skipped(name, format_args!("its fragment stage takes no pinned subgroup size of 32 (pinnable {}, sizes {}..={})", fragment.pinnable, fragment.sizes.min, fragment.sizes.max));
@@ -179,7 +178,7 @@ mod on_device {
             .flat_map(|x| [x, x + 10000.0])
             .map(f32::to_bits)
             .collect();
-        each_device(Label::FragmentSimdFills, |name, _, device| {
+        each_device(|name, _, device| {
             let profile = device.core().translator.profile();
             let control = (profile.enabled().features).contains(&VkFeature::ShaderQuadControl);
             let fragment = profile.subgroups().fragment;

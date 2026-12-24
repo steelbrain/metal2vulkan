@@ -21,7 +21,6 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, state, Buffers, BLUE,
     };
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
@@ -157,8 +156,7 @@ mod on_device {
             d
         };
         let mut wrong = Vec::new();
-        let test = Label::DisjointOvers;
-        each_device_and_without(test, Without::FeedbackLoop, |name, _, device| {
+        each_device_and_without(Without::FeedbackLoop, |name, _, device| {
             let align = (device.minimum_linear_texture_alignment(format))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             assert!(ROW.is_multiple_of(align), "{name}: rows {align} apart");
@@ -375,8 +373,7 @@ mod on_device {
         reading.fragment = Some(StageSource::Function(FunctionDescriptor::new(
             function.expect("the function"),
         )));
-        let test = Label::DisjointOversPairs;
-        each_device_with(test, moving_shadows, |name, _, device| {
+        each_device_with(moving_shadows, |name, _, device| {
             let ok = |r: Result<(), Error>| r.unwrap_or_else(|e| panic!("{name}: {e}"));
             let indices = IndexClass::Texture.range().start;
             let count = 3 * 2 * 4;

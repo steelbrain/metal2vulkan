@@ -1,17 +1,16 @@
 //! Surface planes that render as linear colour attachments alone, under a device cfg, on every
-//! device of the cfg's kind that exports the opaque handle: a surface of two `RGBA8Unorm` planes
-//! is marked exactly where it lies in place and the device's linear tiling of the format lacks
-//! the colour attachment feature, so it renders through `LINEAR_COLOR_ATTACHMENT_NV`, and the
-//! device then enabled `VK_NV_linear_color_attachment`. On every device a draw into one plane,
-//! cut by a scissor, and a clear of both planes as two colour attachments of one pass render,
-//! each texel read back through a blit and compared. A plane beside another colour attachment,
-//! a draw into a plane beside a depth attachment, and a multisample attachment resolving into a
-//! plane render too, compared: a marked plane through its stand-in, an optimal image of the
-//! runtime's (`crate::pass`), each copy between them counted, and a plane not marked in place,
-//! with no copy. Eight such passes over one plane make one stand-in, freed with the plane. Every
-//! device test runs under the validation layer, which
-//! fails it on any message. `llvm-as` assembles the draw's fixture (`examples/runtime_examples.ll`);
-//! without it the test skips visibly.
+//! device of the cfg's kind that exports the opaque handle: a surface of two `RGBA8Unorm` planes is
+//! marked exactly where it lies in place and the device's linear tiling of the format lacks the
+//! colour attachment feature, so it renders through `LINEAR_COLOR_ATTACHMENT_NV`, and the device
+//! then enabled `VK_NV_linear_color_attachment`. On every device a draw into one plane, cut by a
+//! scissor, and a clear of both planes as two colour attachments of one pass render, each texel
+//! read back through a blit and compared. A plane beside another colour attachment, a draw into a
+//! plane beside a depth attachment, and a multisample attachment resolving into a plane render too,
+//! compared: a marked plane through its stand-in, an optimal image of the runtime's
+//! (`crate::pass`), each copy between them counted, and a plane not marked in place, with no copy.
+//! Eight such passes over one plane make one stand-in, freed with the plane. Every device test runs
+//! under the validation layer, which fails it on any message. `llvm-as` assembles the draw's
+//! fixture (`examples/runtime_examples.ll`).
 //!
 //! The census: a one-plane surface of each of 16 plane formats at four usages (shader read, with
 //! render target, with shader write, with both), in each handle the device exports. A plane in
@@ -29,11 +28,12 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device, each_device_and_without, within, Without};
-    use crate::tests::draw::on_device::{descriptor, examples, run, state, vertices, Buffers};
-    use crate::tests::labels::Label;
+    use crate::tests::draw::on_device::{descriptor, examples, state, vertices, Buffers};
     use crate::tests::layouts::{followed, named, Recording};
     use crate::tests::skips::skipped;
+    use crate::tests::surface::on_device::{exports, OPAQUE};
     use crate::texture::TextureObject;
     use crate::{
         BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue, CompareFunction,
@@ -44,18 +44,12 @@ mod on_device {
         TextureType, TextureUsage,
     };
     use ash::vk;
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// The planes' side.
     const SIDE: u32 = 64;
     /// The draw's scissor, from the origin, each side.
     const DRAWN: u32 = 32;
-
-    /// The opaque handle of this host.
-    const OPAQUE: ExportHandle = match cfg!(windows) {
-        true => ExportHandle::OpaqueWin32,
-        false => ExportHandle::OpaqueFd,
-    };
 
     const RED: [u8; 4] = [255, 0, 0, 255];
     const GREEN: [u8; 4] = [0, 255, 0, 255];
@@ -101,7 +95,7 @@ mod on_device {
         ))
         .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let contents = buffer.contents().expect("Shared");
         // SAFETY: the buffer's bytes, which no pending command reaches.
         unsafe { std::slice::from_raw_parts(contents.as_ptr(), len as usize) }.to_vec()
@@ -134,7 +128,7 @@ mod on_device {
         let encoder = (command_buffer.render_command_encoder(pass))
             .unwrap_or_else(|error| panic!("{name}: {what}: {error}"));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
     }
 
     /// The device's plane copies so far: into stand-ins and their bytes, out of them and theirs.
@@ -258,13 +252,13 @@ mod on_device {
     #[test]
     fn every_plane_in_place_renders_through_a_feature_its_tiling_defines() {
         type F = vk::FormatFeatureFlags2;
-        each_device(Label::PlaneCensus, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let enabled =
                 (core.capabilities.features.linear_attachment).linear_color_attachment == vk::TRUE;
             println!("plane census: {name}: linearColorAttachment enabled {enabled}");
             for handle in [OPAQUE, ExportHandle::DmaBuf] {
-                if !core.exports.offers(handle) || (handle.foreign() && !core.exports.foreign) {
+                if !exports(&device, handle) {
                     println!("plane census: {name}: {handle:?} not exported");
                     continue;
                 }
@@ -391,11 +385,11 @@ mod on_device {
         use crate::render_pass::log_begins;
         use crate::tests::transient_resolve::each;
 
-        let Some(library) = examples() else { return };
+        let library = examples();
         let format = PixelFormat::RGBA8Unorm;
         let mut pipeline = descriptor(&library, "colored_fragment", format);
         pipeline.raster_sample_count = 4;
-        each(Label::LinearPlaneResolve, |name, device| {
+        each(|name, device| {
             let Some((surface, marked)) = rgba_surface(name, &device) else {
                 return;
             };
@@ -426,7 +420,7 @@ mod on_device {
                 .unwrap();
             encoder.end_encoding();
             let begins = device.core().render_passes.begins();
-            run(name, &cmd);
+            ran(name, &cmd);
             let what = "a transient colour resolved into a plane";
             copied(
                 name,
@@ -462,11 +456,9 @@ mod on_device {
     /// beside a depth attachment is `every_device_draws_into_a_plane_beside_a_depth_attachment`'s.
     #[test]
     fn every_device_renders_a_plane_in_every_pass_shape() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::LinearPlanes, |name, _, device| {
+        each_device(|name, _, device| {
             let Some((surface, marked)) = rgba_surface(name, &device) else {
                 return;
             };
@@ -496,7 +488,7 @@ mod on_device {
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
             encoder.end_encoding();
             assert!(command_buffer.orders_memory(), "{name}: a plane's bytes");
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             copied(name, "one plane drawn", &device, before, marked, [0, 0], 0);
             let quarter = |x: u32, y: u32| match x < DRAWN && y < DRAWN {
                 true => BLUE,
@@ -585,7 +577,7 @@ mod on_device {
     /// resolving into the plane begins one, the plane blue. Each texel is read back.
     #[test]
     fn every_device_renders_a_plane_pass_with_no_draw_only_where_it_owes_one() {
-        each_device(Label::LinearPlaneNoDraw, |name, _, device| {
+        each_device(|name, _, device| {
             let Some((surface, marked)) = rgba_surface(name, &device) else {
                 return;
             };
@@ -656,8 +648,7 @@ mod on_device {
     /// `each_device` checks every gauge is zero at the device's drop.
     #[test]
     fn every_device_keeps_one_stand_in_for_a_plane_until_the_plane_drops() {
-        let test = Label::LinearPlaneStandIns;
-        each_device_and_without(test, Without::FeedbackLoop, |name, _, device| {
+        each_device_and_without(Without::FeedbackLoop, |name, _, device| {
             let Some((surface, marked)) = rgba_surface(name, &device) else {
                 return;
             };
@@ -715,12 +706,10 @@ mod on_device {
     /// plane renders in such a pass through its stand-in, an optimal image (`crate::pass`).
     #[test]
     fn every_device_draws_into_a_plane_beside_a_depth_attachment() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         d.depth_format = Some(PixelFormat::Depth32Float);
-        each_device(Label::LinearPlaneDepth, |name, _, device| {
+        each_device(|name, _, device| {
             let Some((surface, marked)) = rgba_surface(name, &device) else {
                 return;
             };
@@ -754,7 +743,7 @@ mod on_device {
             // The fixture's second triangle covers the whole of clip space, in blue, at depth 0.
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             // The pass loads and stores the plane: a marked one's stand-in is copied in and out.
             let what = "a plane beside a depth attachment";
             copied(
@@ -854,7 +843,7 @@ entry:
         ))
         .unwrap_or_else(|error| panic!("{name}: the read: {error}"));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let contents = buffer.contents().expect("Shared");
         // SAFETY: the buffer's bytes, which no pending command reaches.
         unsafe { std::slice::from_raw_parts(contents.as_ptr(), len as usize) }.to_vec()
@@ -892,16 +881,9 @@ entry:
     /// `LINEAR` tiling lacking the plain colour attachment feature).
     #[test]
     fn every_device_renders_a_plane_view_beside_an_ordinary_colour_attachment() {
-        let library = match llvm_assemble_text(LUMA_CHROMA) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("the luma and chroma shaders: {error:?}"),
-        };
+        let library = Library::from_air(&llvm_assemble_text(LUMA_CHROMA)).expect("the library");
         let _recording = Recording::start();
-        each_device(Label::LinearPlaneBeside, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().exports.offers(OPAQUE) {
                 skipped(name, format_args!("{OPAQUE:?} not exported"));
                 return;
@@ -984,7 +966,7 @@ entry:
                 let encoder = (command_buffer.render_command_encoder(&pass))
                     .unwrap_or_else(|error| panic!("{name}: a clear alone: {error}"));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
             }
 
             // The guest's pass: one draw writes both.
@@ -1019,7 +1001,7 @@ entry:
             draw(encoder.set_render_pipeline_state(&state));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             // The chroma texture, which the pass loads, leaves its home with its texels, through a
             // barrier the pass's begin records where the luma plane is marked.
             let (moves, broken) = followed(&named(handle, chroma.image()), kept);

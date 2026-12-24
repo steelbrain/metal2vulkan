@@ -13,7 +13,6 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, ran, Arena};
-    use crate::tests::labels::Label;
     use crate::tests::storage_element::on_device::place_id;
     use crate::{
         ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, FunctionDescriptor,
@@ -170,7 +169,7 @@ mod on_device {
     fn every_device_counts_the_levels_of_a_read_write_heap_texture() {
         let library = Library::from_air(&llvm_assemble_text(&module())).expect("the library");
         let mut wrong = Vec::new();
-        each_device(Label::HeapTextureLevels, |name, _, device| {
+        each_device(|name, _, device| {
             let state = |kernel: &str| {
                 let function = library.function(kernel).expect("the kernel");
                 let descriptor = ComputePipelineDescriptor::new(StageSource::Function(

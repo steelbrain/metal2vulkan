@@ -21,8 +21,6 @@
 //!
 //! On the host alone: the starts of a split grid's pieces (`encoder::next_piece`), how many there
 //! are, and the grid of more than one dispatch records (`encoder::pieces`).
-//!
-//! `llvm-as` assembles the kernels; without it the tests skip visibly.
 
 /// The pieces of a grid start where three nested loops over its axes, x innermost, step to, each
 /// once, for grids and limits up to 5 an axis, and at the end of 32 bits.
@@ -93,14 +91,14 @@ fn a_grid_of_more_pieces_than_one_call_records_is_refused() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::device::lock;
-    use crate::tests::command::on_device::{each_device, each_device_with, finished, PATIENCE};
-    use crate::tests::labels::Label;
+    use crate::tests::command::on_device::{each_device, each_device_with, ran, PATIENCE};
+    use crate::tests::draw::on_device::first_words;
     use crate::{
         AllocationId, AllocationInfo, BlockMappings, Buffer, CommandBuffer, CommandQueue,
         ComputePipelineDescriptor, ComputePipelineState, Device, DeviceOptions, DispatchType,
         FunctionDescriptor, Library, MemoryClass, StageSource,
     };
-    use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::llvm_assemble_text;
     use std::sync::atomic::AtomicBool;
     use std::sync::atomic::Ordering::Relaxed;
     use std::sync::{mpsc, Arc, Mutex};
@@ -197,14 +195,6 @@ entry:
             .unwrap_or_else(|error| panic!("{name}: {entry}: {error}"))
     }
 
-    /// The words of `buffer`, read once its writer completed.
-    fn words(buffer: &Buffer, count: usize) -> Vec<u32> {
-        let contents = buffer.contents().expect("a Shared buffer");
-        // SAFETY: the work that wrote the buffer completed, and its writes reach the host; the
-        // buffer holds at least `count` words.
-        unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<u32>(), count) }.to_vec()
-    }
-
     /// The barriers of one command buffer that dispatches `kernels` in turn, one encoder, each into
     /// its own of `outs`.
     fn barriers(
@@ -226,9 +216,7 @@ entry:
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
         }
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
         let after = counters.metrics();
         (after.barriers - before.barriers, after)
     }
@@ -236,19 +224,8 @@ entry:
     #[test]
     fn every_device_holds_private_memory_past_the_floor_in_its_arena_split_or_whole() {
         let threads = (GROUPS * THREADS) as usize;
-        for (n, label) in [
-            (7176u32, Label::PrivateArena7176),
-            (9216, Label::PrivateArena9216),
-            (51_200, Label::PrivateArena51200),
-        ] {
-            let bitcode = match llvm_assemble_text(&module(n)) {
-                Ok(bitcode) => bitcode,
-                Err(AssembleError::Missing(why)) => {
-                    eprintln!("SKIPPED: {why}");
-                    return;
-                }
-                Err(error) => panic!("private_arena: {error:?}"),
-            };
+        for n in [7176u32, 9216, 51_200] {
+            let bitcode = llvm_assemble_text(&module(n));
             let library = Library::from_air(&bitcode).expect("the library");
             let want: Vec<u32> = (0..threads as u32).map(|gid| reference(n, gid)).collect();
             let slot = u64::from(4 * n);
@@ -265,7 +242,7 @@ entry:
                 _ => 1,
             };
             let small = per_piece * group;
-            each_device(label, |name, _, device| {
+            each_device(|name, _, device| {
                 let arena = state(name, &device, &library, "arena");
                 let plain = state(name, &device, &library, "plain");
                 let block = (device.take_block(MemoryClass::Shared, 1 << 20)).expect("a block");
@@ -295,7 +272,11 @@ entry:
                     let what =
                         format!("{name}: {n} words, budget {}", device.core().arena_budget());
                     for k in [1, 2] {
-                        assert_eq!(words(&outs[k], threads), want, "{what}: arena dispatch {k}");
+                        assert_eq!(
+                            first_words(&outs[k], threads),
+                            want,
+                            "{what}: arena dispatch {k}"
+                        );
                     }
                     assert_eq!(
                         after.private_arena_dispatches - before.private_arena_dispatches,
@@ -339,18 +320,11 @@ entry:
     #[test]
     fn every_device_orders_a_dispatch_after_an_arena_dispatch_s_pieces() {
         let n = 7176;
-        let bitcode = match llvm_assemble_text(&module(n)) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("private_arena: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(&module(n));
         let library = Library::from_air(&bitcode).expect("the library");
         // Two threadgroups' slots a piece: four pieces.
         let small = 2 * u64::from(THREADS) * u64::from(4 * n);
-        each_device(Label::PrivateArenaOrder, |name, _, device| {
+        each_device(|name, _, device| {
             let arena = state(name, &device, &library, "arena");
             let plain = state(name, &device, &library, "plain");
             let block = (device.take_block(MemoryClass::Shared, 1 << 20)).expect("a block");
@@ -375,7 +349,7 @@ entry:
             let threads = GROUPS * THREADS;
             let own: Vec<u32> = (0..threads).collect();
             assert_eq!(
-                words(&out, threads as usize),
+                first_words(&out, threads as usize),
                 own,
                 "{name}: plain's words last"
             );
@@ -465,21 +439,14 @@ entry:
     #[test]
     fn every_device_takes_a_new_arena_block_off_the_arena_s_lock() {
         let n = RACE_WORDS;
-        let bitcode = match llvm_assemble_text(&module(n)) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(error) => panic!("private_arena: {error:?}"),
-        };
+        let bitcode = llvm_assemble_text(&module(n));
         let library = Library::from_air(&bitcode).expect("the library");
         let hook = Arc::new(Racing::default());
         let options = || DeviceOptions {
             block_mappings: Some(Arc::clone(&hook) as Arc<dyn BlockMappings>),
             ..DeviceOptions::default()
         };
-        each_device_with(Label::PrivateArenaRace, options, |name, _, device| {
+        each_device_with(options, |name, _, device| {
             let arena = state(name, &device, &library, "arena");
             let block = (device.take_block(MemoryClass::Shared, 1 << 20)).expect("a block");
             let outs: Vec<Buffer> = (0..2)
@@ -530,14 +497,12 @@ entry:
                  map hook: it waited for the arena's lock"
             );
             for command_buffer in [&a, &b] {
-                command_buffer.commit().expect("a commit");
-                finished(name, command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}");
+                ran(name, command_buffer);
             }
             for (out, threads) in [(&outs[0], GROUPS * THREADS), (&outs[1], THREADS)] {
                 let want: Vec<u32> = (0..threads).map(|gid| reference(n, gid)).collect();
                 assert_eq!(
-                    words(out, threads as usize),
+                    first_words(out, threads as usize),
                     want,
                     "{name}: {threads} threads"
                 );

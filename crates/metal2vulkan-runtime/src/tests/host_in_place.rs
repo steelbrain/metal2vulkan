@@ -30,7 +30,6 @@ mod on_device {
     use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device, each_device_in_both_forms};
     use crate::tests::import::on_device::HostImport;
-    use crate::tests::labels::Label;
     use crate::tests::layouts::{moves, no_external_preinitialized, Recording};
     use crate::texture::TextureObject;
     use crate::{
@@ -110,7 +109,7 @@ mod on_device {
     #[test]
     fn every_device_keeps_a_texture_over_host_memory_in_place_after_one_restore() {
         let _recording = Recording::start();
-        each_device(Label::HostInPlace, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -301,7 +300,7 @@ mod on_device {
     /// `Metrics::textures_in_place_over_imports` where it is in place alone.
     #[test]
     fn each_device_takes_a_texture_over_host_memory_in_place_by_its_device_type() {
-        each_device_in_both_forms(Label::HostByType, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             let unified = device.has_unified_memory();
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -393,7 +392,7 @@ mod on_device {
     #[test]
     fn each_device_copies_a_texture_over_host_memory_off_unified_memory_whatever_its_size_and_usage(
     ) {
-        each_device_in_both_forms(Label::HostCopyByUsage, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             let unified = device.has_unified_memory();
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, 9)).expect("a grant");
@@ -471,7 +470,7 @@ mod on_device {
     /// the frames' restore pairs and their bytes.
     #[test]
     fn each_device_restores_a_texture_over_host_memory_inside_its_make() {
-        each_device_in_both_forms(Label::HostMake, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             let unified = device.has_unified_memory();
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -837,7 +836,7 @@ mod on_device {
     /// fence's methods run.
     #[test]
     fn each_device_fences_a_host_writer_around_the_restore_alone() {
-        each_device_in_both_forms(Label::HostFence, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             let unified = device.has_unified_memory();
             let counters = device.counters();
             let first = IndexClass::Texture.range().start;

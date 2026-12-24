@@ -20,7 +20,6 @@ use crate::tests::command::on_device::{each_device_in_both_forms, finished, PATI
 use crate::tests::compute::on_device::{add, WORDS};
 use crate::tests::devices_of_the_cfgs_kind;
 use crate::tests::draw::on_device::{bytes_of, put as put_texels, texels_of};
-use crate::tests::labels::Label;
 use crate::tests::skips::other_form;
 use crate::texture::TextureObject;
 use crate::{
@@ -138,7 +137,7 @@ fn plain(device: &Device) -> Texture {
 
 #[test]
 fn every_device_saves_managed_buffers_settled_and_makes_them_again() {
-    each_device_in_both_forms(Label::ManagedSettled, |name, instance, device| {
+    each_device_in_both_forms(|name, instance, device| {
         let copied = !device.has_unified_memory();
         let submissions = || device.counters().metrics().submissions;
         (device.settle_managed_copies()).unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -306,7 +305,7 @@ fn every_device_saves_managed_buffers_settled_and_makes_them_again() {
 /// submission: the device copy's block holds the range's bytes.
 #[test]
 fn a_settle_after_an_abandon_makes_the_copy_the_abandoned_command_buffer_took() {
-    each_device_in_both_forms(Label::ManagedSettledAfterAnAbandon, |name, _, device| {
+    each_device_in_both_forms(|name, _, device| {
         if device.has_unified_memory() {
             other_form(name, "unified memory: no copy of a Managed buffer");
             return;
@@ -363,7 +362,7 @@ fn a_settle_after_an_abandon_makes_the_copy_the_abandoned_command_buffer_took() 
 /// `Device::settle_managed_copies` makes it.
 #[test]
 fn a_settle_after_the_idle_wait_makes_the_last_writes_copy_back() {
-    each_device_in_both_forms(Label::ManagedSettledAtTheIdleWait, |name, _, device| {
+    each_device_in_both_forms(|name, _, device| {
         if device.has_unified_memory() {
             other_form(name, "unified memory: no copy of a Managed buffer");
             return;

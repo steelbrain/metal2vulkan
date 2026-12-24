@@ -349,8 +349,8 @@ mod placed {
     }
 
     /// Plain Metal's answers to `getDefaultSamplePositions:count:` at each count an Apple M3 Max
-    /// renders, macOS 27.0.1 (the conformance crate's `probes/default_sample_positions.m`, job
-    /// 78953), and at 8 an AMD Radeon Pro 5300M's, sample `i` at `i`.
+    /// renders, macOS 27.0.1 (the conformance crate's `probes/default_sample_positions.m`), and at
+    /// 8 an AMD Radeon Pro 5300M's, sample `i` at `i`.
     pub(crate) const METAL_DEFAULTS: [(u32, &[[f32; 2]]); 4] = [
         (1, &[[0.5, 0.5]]),
         (2, &[[0.75, 0.75], [0.25, 0.25]]),
@@ -363,8 +363,8 @@ mod placed {
                 [0.625, 0.875],
             ],
         ),
-        // An AMD Radeon Pro 5300M's, macOS 26.7.1 (job 82204): the oracle, an Apple M3 Max,
-        // renders no 8 samples.
+        // An AMD Radeon Pro 5300M's, macOS 26.7.1: the oracle, an Apple M3 Max, renders no 8
+        // samples.
         (
             8,
             &[
@@ -400,10 +400,11 @@ mod placed {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, pass, run, state, Buffers, SIDE,
+        descriptor, examples, floats, library, pass, state, Buffers, SIDE,
     };
-    use crate::tests::labels::Label;
+    use crate::tests::skips::skipped;
     use crate::{
         ColorAttachmentDescriptor, CullMode, Device, DrawKind, Error, FunctionDescriptor, Gap,
         PassCut, PixelFormat, PrimitiveType, Refusal, Region, RenderPassKind,
@@ -577,10 +578,8 @@ mod on_device {
     /// that sets none.
     #[test]
     fn every_device_answers_metal_s_default_positions_and_a_pass_set_to_them_is_one_set_to_none() {
-        let Some(library) = examples() else {
-            return;
-        };
-        each_device(Label::DefaultSamplePositions, |name, _, device| {
+        let library = examples();
+        each_device(|name, _, device| {
             let mut buffers = Buffers::new(&device);
             let colors = buffers.of(&device, &floats(&[1.0; 12]));
             // A slanted edge from x 2.3 at the top to x 5.6 at the bottom, in pixels.
@@ -633,7 +632,7 @@ mod on_device {
                     draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
                     draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                     encoder.end_encoding();
-                    run(&what, &command_buffer);
+                    ran(&what, &command_buffer);
                     texels(if count > 1 { &resolved } else { &samples })
                 };
                 let none = render(Vec::new());
@@ -652,14 +651,12 @@ mod on_device {
     /// The module's coverage at each case's positions, on each device that answers yes.
     #[test]
     fn every_device_rasterizes_a_pass_at_its_sample_positions() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         d.raster_sample_count = 4;
-        each_device(Label::SamplePositions, |name, _, device| {
+        each_device(|name, _, device| {
             if !answer(name, &device) {
-                println!("{name}: no custom positions; coverage not checked");
+                skipped(name, "no custom positions");
                 return;
             }
             let four_state = state(name, &device, &d);
@@ -689,7 +686,7 @@ mod on_device {
                 draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
                 draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                 encoder.end_encoding();
-                run(&what, &command_buffer);
+                ran(&what, &command_buffer);
                 let got = reds(&resolved);
                 println!("{what}: row 0 reds {got:?}");
                 let want = (covered * 255) as f32 / 4.0;
@@ -714,9 +711,7 @@ mod on_device {
     /// own, against Metal's answers (the module's docs).
     #[test]
     fn every_device_answers_a_fragment_where_its_pass_s_samples_lie() {
-        let Some(library) = library(&engine_dir().join("sample_position_reads.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("sample_position_reads.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 library.function(name).expect("the function"),
@@ -744,7 +739,7 @@ mod on_device {
                 &[[1.0, 1.0], [0.0, 0.5625], [0.0625, 0.5625], [0.3125, 0.5]],
             ),
         ];
-        each_device(Label::SamplePositionsRead, |name, _, device| {
+        each_device(|name, _, device| {
             // A pass's two command buffers are open at once.
             let queue = device.new_command_queue(2).expect("a queue");
             let mut buffers = Buffers::new(&device);
@@ -805,7 +800,7 @@ mod on_device {
                         answers
                     })
                     .collect();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let pieces = (passes.into_iter().zip(&written))
                     .flat_map(|(pass, answers)| answers.iter().enumerate().map(move |a| (pass, a)));
                 for ((positions, want), (piece, answers)) in pieces {
@@ -870,7 +865,7 @@ mod on_device {
         let command_buffer = queue.command_buffer().expect("a command buffer");
         let begun = command_buffer.render_command_encoder(&p).map(|encoder| {
             encoder.end_encoding();
-            run(what, &command_buffer);
+            ran(what, &command_buffer);
         });
         outcome(what, begun)
     }
@@ -878,7 +873,7 @@ mod on_device {
     /// What each device refuses of a pass's positions, and what it takes.
     #[test]
     fn every_device_refuses_the_positions_metal_refuses() {
-        each_device(Label::SamplePositionsRefused, |name, _, device| {
+        each_device(|name, _, device| {
             let answer = answer(name, &device);
             let one = color(&device, 1);
             let four_samples = color(&device, 4);
@@ -944,6 +939,7 @@ mod on_device {
                 assert_eq!(got, want, "{what}");
             }
             if !answer {
+                skipped(name, "no custom positions");
                 return;
             }
             let depth = target(&device, PixelFormat::Depth32Float, 4);
@@ -966,9 +962,7 @@ mod on_device {
     /// build, where the same draw in a pass at the default positions draws.
     #[test]
     fn a_draw_that_interpolates_at_a_sample_is_refused_at_custom_positions() {
-        let Some(library) = library(&engine_dir().join("pull_model_interpolants.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("pull_model_interpolants.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 library.function(name).expect("the function"),
@@ -980,15 +974,19 @@ mod on_device {
             *slot = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
         }
         d.raster_sample_count = 4;
-        each_device(Label::SamplePositionsAtSample, |name, _, device| {
+        each_device(|name, _, device| {
             if !answer(name, &device) {
+                skipped(name, "no custom positions");
                 return;
             }
             let made = device.new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers);
             let state = match made {
                 Ok(state) => state,
                 Err(error) => {
-                    println!("{name}: pm_sample_id not made: {error}");
+                    skipped(
+                        name,
+                        format_args!("makes no state that reads the sample: {error}"),
+                    );
                     return;
                 }
             };
@@ -1012,7 +1010,7 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{what}: {error}"));
                 let drawn = encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0);
                 encoder.end_encoding();
-                run(&what, &command_buffer);
+                ran(&what, &command_buffer);
                 let got = outcome(&what, drawn);
                 println!("{what}: {got:?}");
                 assert_eq!(got, want, "{what}");

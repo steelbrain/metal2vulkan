@@ -23,7 +23,6 @@ mod on_device {
     use crate::tests::compute::on_device::{interface, slots_kernel, sources};
     use crate::tests::copy_over::on_device::copied;
     use crate::tests::kernels;
-    use crate::tests::labels::Label;
     use crate::{
         Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
         FunctionDescriptor, HeapRange, IndexClass, Library, MemoryClass, PixelFormat, Region,
@@ -231,12 +230,10 @@ mod on_device {
     fn every_device_dispatches_alike_with_what_the_last_dispatch_left_and_without() {
         let mut libraries = Vec::new();
         for (textures, buffers) in [(2, 4), (0, 2)] {
-            {
-                let bitcode = llvm_assemble_text(&slots_kernel(textures, buffers));
-                libraries.push(Library::from_air(&bitcode).expect("the library"));
-            }
+            let bitcode = llvm_assemble_text(&slots_kernel(textures, buffers));
+            libraries.push(Library::from_air(&bitcode).expect("the library"));
         }
-        each_device(Label::ComputeRepeats, |name, _, device| {
+        each_device(|name, _, device| {
             let state = |library: &Library| {
                 let function = library.function("slots").expect("the kernel");
                 let descriptor = ComputePipelineDescriptor::new(StageSource::Function(

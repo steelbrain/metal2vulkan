@@ -38,7 +38,6 @@ mod on_device {
         each_device, fill, finished, on_each_device, ran, within, word, Arena, PATIENCE,
     };
     use crate::tests::draw::on_device as draws;
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
@@ -412,7 +411,7 @@ mod on_device {
     /// its views go.
     #[test]
     fn every_device_renders_into_a_drawable_and_signals_its_present() {
-        each_device(Label::Present, |name, _, device| {
+        each_device(|name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 4)
                 .expect("a grant");
@@ -519,7 +518,7 @@ mod on_device {
     #[test]
     fn every_device_runs_a_pass_recorded_before_its_drawable_was_acquired() {
         let library = draws::examples();
-        each_device(Label::PresentRecordedFirst, |name, _, device| {
+        each_device(|name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 2)).expect("a grant");
             let ready = semaphore(&device);
             let mut arena = Arena::new(&device);
@@ -533,7 +532,7 @@ mod on_device {
             let unrelated = |value: u32| {
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 fill(&command_buffer, &filled, value);
-                draws::run(name, &command_buffer);
+                ran(name, &command_buffer);
                 assert_eq!(word(&filled), value, "{name}: the unrelated fill");
             };
             // `BGRA8Unorm`'s bytes: blue, green, red, alpha.
@@ -644,7 +643,7 @@ mod on_device {
     fn every_device_ends_a_presenting_command_buffers_scheduling_before_the_gpu_ran_it() {
         /// The calls' late return: past any fill's own latency.
         const LATE: Duration = Duration::from_millis(100);
-        each_device(Label::PresentKernelEnd, |name, _, device| {
+        each_device(|name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
             let info = swapchain(USAGE);
             let stand_in = StandIn::new(&device, &info);
@@ -724,7 +723,7 @@ mod on_device {
     /// clear.
     #[test]
     fn every_device_views_a_drawable_as_an_input_attachment_only_without_the_loop() {
-        each_device(Label::PresentInputViews, |name, _, device| {
+        each_device(|name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 2)
                 .expect("a grant");
@@ -810,7 +809,7 @@ mod on_device {
     /// held it after the ask, and completes within the tests' patience, its fill written.
     #[test]
     fn every_device_holds_its_submissions_behind_a_present_and_runs_them_after_it() {
-        each_device(Label::PresentHoldsSubmissions, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let info = swapchain(USAGE);
             let mut arena = Arena::new(&device);
@@ -1164,239 +1163,225 @@ mod on_device {
     #[test]
     fn every_device_presents_a_headless_swapchain() {
         let instance = crate::tests::validation::instance(&[ash::ext::headless_surface::NAME]);
-        on_each_device(
-            Label::PresentHeadless,
-            &instance,
-            |name, instance, device| {
-                let Some(headless) = Headless::new(instance, &device) else {
-                    skipped(name, "the driver offers no headless surface");
-                    return;
+        on_each_device(&instance, |name, instance, device| {
+            let Some(headless) = Headless::new(instance, &device) else {
+                skipped(name, "the driver offers no headless surface");
+                return;
+            };
+            println!("M2V-SURFACE {name}: VK_EXT_headless_surface");
+            let counters = device.counters();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut arena = Arena::new(&device);
+            let raw = device.raw();
+            let read_render = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
+            let colour = vk::ImageUsageFlags::COLOR_ATTACHMENT
+                | vk::ImageUsageFlags::TRANSFER_SRC
+                | vk::ImageUsageFlags::TRANSFER_DST;
+            // Each clear with its texel's codes: red, green, blue, alpha.
+            let clears = [
+                (ClearColor::new(0.2, 0.6, 0.0, 1.0), [51u8, 153, 0, 255]),
+                (ClearColor::new(1.0, 0.0, 0.4, 1.0), [255, 0, 102, 255]),
+            ];
+            // Each drawable at an index of its own, a colour render target's among them.
+            for (usage, image_usage, first, kind) in [
+                (TextureUsage::RENDER_TARGET, colour, 4096, "render-target"),
+                (
+                    read_render,
+                    colour | vk::ImageUsageFlags::SAMPLED,
+                    8192,
+                    "shader-read",
+                ),
+            ] {
+                let chain = headless.swapchain(&device, image_usage);
+                // SAFETY: a valid create info on the live device; destroyed by the `InUse`.
+                let fence = unsafe {
+                    raw.device
+                        .create_fence(&vk::FenceCreateInfo::default(), None)
+                }
+                .expect("a fence");
+                let mut in_use = InUse {
+                    device: &device,
+                    headless: &headless,
+                    chain,
+                    drawables: Vec::new(),
+                    readies: Vec::new(),
+                    fence,
                 };
-                println!("M2V-SURFACE {name}: VK_EXT_headless_surface");
-                let counters = device.counters();
-                let queue = device.new_command_queue(4).expect("a queue");
-                let mut arena = Arena::new(&device);
-                let raw = device.raw();
-                let read_render = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
-                let colour = vk::ImageUsageFlags::COLOR_ATTACHMENT
-                    | vk::ImageUsageFlags::TRANSFER_SRC
-                    | vk::ImageUsageFlags::TRANSFER_DST;
-                // Each clear with its texel's codes: red, green, blue, alpha.
-                let clears = [
-                    (ClearColor::new(0.2, 0.6, 0.0, 1.0), [51u8, 153, 0, 255]),
-                    (ClearColor::new(1.0, 0.0, 0.4, 1.0), [255, 0, 102, 255]),
-                ];
-                // Each drawable at an index of its own, a colour render target's among them.
-                for (usage, image_usage, first, kind) in [
-                    (TextureUsage::RENDER_TARGET, colour, 4096, "render-target"),
-                    (
-                        read_render,
-                        colour | vk::ImageUsageFlags::SAMPLED,
-                        8192,
-                        "shader-read",
-                    ),
-                ] {
-                    let chain = headless.swapchain(&device, image_usage);
-                    // SAFETY: a valid create info on the live device; destroyed by the `InUse`.
-                    let fence = unsafe {
-                        raw.device
-                            .create_fence(&vk::FenceCreateInfo::default(), None)
-                    }
-                    .expect("a fence");
-                    let mut in_use = InUse {
-                        device: &device,
-                        headless: &headless,
-                        chain,
-                        drawables: Vec::new(),
-                        readies: Vec::new(),
-                        fence,
+                let count = in_use.chain.images.len() as u32;
+                device
+                    .grant_indices(IndexClass::Texture, first, count)
+                    .expect("a grant");
+                let textures = counters.gauges().textures;
+                let info = &in_use.chain.info;
+                let mut d = descriptor(usage);
+                d.pixel_format = in_use.chain.pixel_format;
+                d.width = info.image_extent.width;
+                d.height = info.image_extent.height;
+                let drawables: Vec<Texture> = (in_use.chain.images.iter().zip(0..))
+                    .map(|(&image, at)| {
+                        let index = Some(first + at);
+                        // SAFETY: the image is one of the swapchain's, made with `info` on the
+                        // device, not acquired; the swapchain goes as the guide says
+                        // ([`InUse`]).
+                        unsafe { device.new_drawable_texture(&d, index, image, info) }
+                            .unwrap_or_else(|error| panic!("{name}: a drawable's texture: {error}"))
+                    })
+                    .collect();
+                in_use.drawables = drawables;
+                in_use.readies = (0..count).map(|_| semaphore(&device)).collect();
+                // The texels copied out of each frame's image: its first ones, at most the
+                // stand-in's extent, which fits an arena's buffer.
+                let (w, h) = (d.width.min(EXTENT[0]), d.height.min(EXTENT[1]));
+                let texel = |[r, g, b, a]: [u8; 4]| match d.pixel_format {
+                    PixelFormat::BGRA8Unorm => [b, g, r, a],
+                    _ => [r, g, b, a],
+                };
+                // More frames than images, so some image is acquired twice whichever images the
+                // driver's acquires return.
+                let frames = 2 * count;
+                let mut acquires = vec![0u32; in_use.drawables.len()];
+                for frame in 0..frames {
+                    // SAFETY: the swapchain and the fence are live, the fence unsignalled; the
+                    // wait has a bound.
+                    let index = unsafe {
+                        let acquired = headless.swapchains.acquire_next_image(
+                            in_use.chain.swapchain,
+                            PATIENCE.as_nanos() as u64,
+                            vk::Semaphore::null(),
+                            in_use.fence,
+                        );
+                        let (index, _) = acquired.expect("an acquire");
+                        let waited = (raw.device).wait_for_fences(&[in_use.fence], true, u64::MAX);
+                        waited.expect("the acquire's fence");
+                        (raw.device.reset_fences(&[in_use.fence])).expect("a reset");
+                        index
                     };
-                    let count = in_use.chain.images.len() as u32;
-                    device
-                        .grant_indices(IndexClass::Texture, first, count)
-                        .expect("a grant");
-                    let textures = counters.gauges().textures;
-                    let info = &in_use.chain.info;
-                    let mut d = descriptor(usage);
-                    d.pixel_format = in_use.chain.pixel_format;
-                    d.width = info.image_extent.width;
-                    d.height = info.image_extent.height;
-                    let drawables: Vec<Texture> = (in_use.chain.images.iter().zip(0..))
-                        .map(|(&image, at)| {
-                            let index = Some(first + at);
-                            // SAFETY: the image is one of the swapchain's, made with `info` on the
-                            // device, not acquired; the swapchain goes as the guide says
-                            // ([`InUse`]).
-                            unsafe { device.new_drawable_texture(&d, index, image, info) }
-                                .unwrap_or_else(|error| {
-                                    panic!("{name}: a drawable's texture: {error}")
-                                })
-                        })
-                        .collect();
-                    in_use.drawables = drawables;
-                    in_use.readies = (0..count).map(|_| semaphore(&device)).collect();
-                    // The texels copied out of each frame's image: its first ones, at most the
-                    // stand-in's extent, which fits an arena's buffer.
-                    let (w, h) = (d.width.min(EXTENT[0]), d.height.min(EXTENT[1]));
-                    let texel = |[r, g, b, a]: [u8; 4]| match d.pixel_format {
-                        PixelFormat::BGRA8Unorm => [b, g, r, a],
-                        _ => [r, g, b, a],
+                    let at = index as usize;
+                    let (drawable, ready) = (&in_use.drawables[at], in_use.readies[at]);
+                    // SAFETY: the image is acquired, and its fence waited for.
+                    unsafe { drawable.drawable_acquired() }
+                        .unwrap_or_else(|error| panic!("{name}: an acquire: {error}"));
+                    // The image's first acquire clears it; a later one loads what its last
+                    // present showed.
+                    let (clear, codes) = clears[at % 2];
+                    let loaded = acquires[at] > 0;
+                    acquires[at] += 1;
+                    let from = match frame % 3 {
+                        1 => Presenter::Handler,
+                        _ => Presenter::Thread,
                     };
-                    // More frames than images, so some image is acquired twice whichever images the
-                    // driver's acquires return.
-                    let frames = 2 * count;
-                    let mut acquires = vec![0u32; in_use.drawables.len()];
-                    for frame in 0..frames {
-                        // SAFETY: the swapchain and the fence are live, the fence unsignalled; the
-                        // wait has a bound.
-                        let index = unsafe {
-                            let acquired = headless.swapchains.acquire_next_image(
-                                in_use.chain.swapchain,
-                                PATIENCE.as_nanos() as u64,
-                                vk::Semaphore::null(),
-                                in_use.fence,
-                            );
-                            let (index, _) = acquired.expect("an acquire");
-                            let waited =
-                                (raw.device).wait_for_fences(&[in_use.fence], true, u64::MAX);
-                            waited.expect("the acquire's fence");
-                            (raw.device.reset_fences(&[in_use.fence])).expect("a reset");
-                            index
-                        };
-                        let at = index as usize;
-                        let (drawable, ready) = (&in_use.drawables[at], in_use.readies[at]);
-                        // SAFETY: the image is acquired, and its fence waited for.
-                        unsafe { drawable.drawable_acquired() }
-                            .unwrap_or_else(|error| panic!("{name}: an acquire: {error}"));
-                        // The image's first acquire clears it; a later one loads what its last
-                        // present showed.
-                        let (clear, codes) = clears[at % 2];
-                        let loaded = acquires[at] > 0;
-                        acquires[at] += 1;
-                        let from = match frame % 3 {
-                            1 => Presenter::Handler,
-                            _ => Presenter::Thread,
-                        };
-                        let out = arena.buffer();
-                        let command_buffer = queue.command_buffer().expect("a command buffer");
-                        pass(&command_buffer, drawable, (!loaded).then_some(clear));
-                        let mut blit =
-                            (command_buffer.blit_command_encoder()).expect("a blit encoder");
-                        let place = TexturePlace {
-                            slice: 0,
-                            level: 0,
-                            origin: [0, 0, 0],
-                        };
-                        let layout = BufferLayout {
-                            offset: 0,
-                            bytes_per_row: u64::from(w) * 4,
-                            bytes_per_image: 0,
-                        };
-                        (blit.copy_from_texture_to_buffer(
-                            drawable,
-                            place,
-                            [w, h, 1],
-                            &out,
-                            layout,
-                        ))
+                    let out = arena.buffer();
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    pass(&command_buffer, drawable, (!loaded).then_some(clear));
+                    let mut blit = (command_buffer.blit_command_encoder()).expect("a blit encoder");
+                    let place = TexturePlace {
+                        slice: 0,
+                        level: 0,
+                        origin: [0, 0, 0],
+                    };
+                    let layout = BufferLayout {
+                        offset: 0,
+                        bytes_per_row: u64::from(w) * 4,
+                        bytes_per_image: 0,
+                    };
+                    (blit.copy_from_texture_to_buffer(drawable, place, [w, h, 1], &out, layout))
                         .unwrap_or_else(|error| {
                             panic!("{name}: a copy out of the drawable: {error}")
                         });
-                        blit.end_encoding();
-                        type Presented = Arc<Mutex<Option<(CommandBufferStatus, VkResult<bool>)>>>;
-                        let presented: Presented = Arc::new(Mutex::new(None));
-                        let handler = {
-                            let presented = Arc::clone(&presented);
-                            let device = device.clone();
-                            let swapchains = headless.swapchains.clone();
-                            let swapchain = in_use.chain.swapchain;
-                            move |command_buffer: &CommandBuffer| {
-                                let result = match from {
-                                    Presenter::Thread => {
-                                        thread::sleep(Duration::from_millis(100));
-                                        Ok(false)
-                                    }
-                                    Presenter::Handler => {
-                                        present(&device, &swapchains, swapchain, index, ready)
-                                    }
-                                };
-                                let mut presented =
-                                    presented.lock().unwrap_or_else(PoisonError::into_inner);
-                                *presented = Some((command_buffer.status(), result));
-                            }
-                        };
-                        command_buffer
-                            .add_scheduled_handler(handler)
-                            .expect("a scheduled handler");
-                        // SAFETY: the image's semaphore is unsignalled with no signal or wait
-                        // pending: its last present waited on it before the image was acquired again.
-                        unsafe { command_buffer.present_drawable(drawable, ready) }
-                            .unwrap_or_else(|error| panic!("{name}: a present: {error}"));
-                        command_buffer.commit().expect("a commit");
-                        if let Presenter::Thread = from {
-                            command_buffer
-                                .wait_until_scheduled()
-                                .expect("a wait outside a handler");
-                            assert_ne!(
-                                command_buffer.status(),
-                                CommandBufferStatus::Error,
-                                "{name}: the presenting command buffer is scheduled"
-                            );
-                            let shown = present(
-                                &device,
-                                &headless.swapchains,
-                                in_use.chain.swapchain,
-                                index,
-                                ready,
-                            );
-                            assert!(
-                                shown.is_ok(),
-                                "{name}: a present from the thread: {shown:?}"
-                            );
+                    blit.end_encoding();
+                    type Presented = Arc<Mutex<Option<(CommandBufferStatus, VkResult<bool>)>>>;
+                    let presented: Presented = Arc::new(Mutex::new(None));
+                    let handler = {
+                        let presented = Arc::clone(&presented);
+                        let device = device.clone();
+                        let swapchains = headless.swapchains.clone();
+                        let swapchain = in_use.chain.swapchain;
+                        move |command_buffer: &CommandBuffer| {
+                            let result = match from {
+                                Presenter::Thread => {
+                                    thread::sleep(Duration::from_millis(100));
+                                    Ok(false)
+                                }
+                                Presenter::Handler => {
+                                    present(&device, &swapchains, swapchain, index, ready)
+                                }
+                            };
+                            let mut presented =
+                                presented.lock().unwrap_or_else(PoisonError::into_inner);
+                            *presented = Some((command_buffer.status(), result));
                         }
-                        finished(name, &command_buffer);
-                        assert_eq!(command_buffer.error(), None, "{name}");
-                        let presented = presented
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .take();
-                        assert!(
-                            matches!(presented, Some((CommandBufferStatus::Scheduled, Ok(_)))),
-                            "{name} {from:?}: the scheduled handler ran, the command buffer \
-                         scheduled: {presented:?}"
+                    };
+                    command_buffer
+                        .add_scheduled_handler(handler)
+                        .expect("a scheduled handler");
+                    // SAFETY: the image's semaphore is unsignalled with no signal or wait
+                    // pending: its last present waited on it before the image was acquired again.
+                    unsafe { command_buffer.present_drawable(drawable, ready) }
+                        .unwrap_or_else(|error| panic!("{name}: a present: {error}"));
+                    command_buffer.commit().expect("a commit");
+                    if let Presenter::Thread = from {
+                        command_buffer
+                            .wait_until_scheduled()
+                            .expect("a wait outside a handler");
+                        assert_ne!(
+                            command_buffer.status(),
+                            CommandBufferStatus::Error,
+                            "{name}: the presenting command buffer is scheduled"
                         );
-                        let what = match loaded {
-                            true => "loaded as its last present showed it",
-                            false => "cleared",
-                        };
-                        assert_eq!(
-                            bytes(&out, (w * h * 4) as usize),
-                            texel(codes).repeat((w * h) as usize),
-                            "{name} {kind} frame {frame}: image {index}'s texels, {what}"
+                        let shown = present(
+                            &device,
+                            &headless.swapchains,
+                            in_use.chain.swapchain,
+                            index,
+                            ready,
+                        );
+                        assert!(
+                            shown.is_ok(),
+                            "{name}: a present from the thread: {shown:?}"
                         );
                     }
+                    finished(name, &command_buffer);
+                    assert_eq!(command_buffer.error(), None, "{name}");
+                    let presented = presented
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .take();
                     assert!(
-                        acquires.iter().any(|&times| times > 1),
-                        "{name} {kind}: an image acquired twice in {frames} frames: {acquires:?}"
+                        matches!(presented, Some((CommandBufferStatus::Scheduled, Ok(_)))),
+                        "{name} {from:?}: the scheduled handler ran, the command buffer \
+                         scheduled: {presented:?}"
                     );
-                    // The swapchain's end ([`InUse`]): the presents complete, then the drawables,
-                    // the swapchain, its semaphores and the fence go; the views may outlive it.
-                    // SAFETY: the queue is held for the call; the runtime's work on it is complete.
-                    device
-                        .with_present_queue(|queue| unsafe { raw.device.queue_wait_idle(queue) })
-                        .expect("the presents complete");
-                    drop(in_use);
-                    within("the drawables' views to go", || {
-                        counters.gauges().textures == textures
-                    });
-                    let loads = frames - acquires.iter().filter(|&&times| times > 0).count() as u32;
-                    println!(
-                        "{name}: {frames} frames presented through a headless swapchain of {count} \
-                     images, {kind}: acquires per image {acquires:?}, {loads} loads"
+                    let what = match loaded {
+                        true => "loaded as its last present showed it",
+                        false => "cleared",
+                    };
+                    assert_eq!(
+                        bytes(&out, (w * h * 4) as usize),
+                        texel(codes).repeat((w * h) as usize),
+                        "{name} {kind} frame {frame}: image {index}'s texels, {what}"
                     );
                 }
-            },
-        );
+                assert!(
+                    acquires.iter().any(|&times| times > 1),
+                    "{name} {kind}: an image acquired twice in {frames} frames: {acquires:?}"
+                );
+                // The swapchain's end ([`InUse`]): the presents complete, then the drawables,
+                // the swapchain, its semaphores and the fence go; the views may outlive it.
+                // SAFETY: the queue is held for the call; the runtime's work on it is complete.
+                device
+                    .with_present_queue(|queue| unsafe { raw.device.queue_wait_idle(queue) })
+                    .expect("the presents complete");
+                drop(in_use);
+                within("the drawables' views to go", || {
+                    counters.gauges().textures == textures
+                });
+                let loads = frames - acquires.iter().filter(|&&times| times > 0).count() as u32;
+                println!(
+                    "{name}: {frames} frames presented through a headless swapchain of {count} \
+                     images, {kind}: acquires per image {acquires:?}, {loads} loads"
+                );
+            }
+        });
     }
 
     /// One command buffer clears two drawables and presents both, each signalling a semaphore of
@@ -1405,7 +1390,7 @@ mod on_device {
     /// refused.
     #[test]
     fn every_device_presents_two_drawables_from_one_command_buffer() {
-        each_device(Label::PresentTwo, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let info = swapchain(USAGE);
             let mut arena = Arena::new(&device);
@@ -1519,7 +1504,7 @@ mod on_device {
     /// uncommitted after such a present leaves the drawable acquired.
     #[test]
     fn every_device_presents_drawables_with_an_encoder_open() {
-        each_device(Label::PresentEncoderOpen, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let info = swapchain(USAGE);
             let mut arena = Arena::new(&device);
@@ -1657,7 +1642,7 @@ mod on_device {
     /// moved home by the upload of the commit, is destroyed with no present.
     #[test]
     fn every_device_never_schedules_a_presenting_command_buffer_out_of_memory() {
-        each_device(Label::PresentOutOfMemory, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let info = swapchain(USAGE);
             let queue = device.new_command_queue(4).expect("a queue");
@@ -1764,7 +1749,7 @@ mod on_device {
     /// dropped, before their views go.
     #[test]
     fn every_device_refuses_what_a_drawable_is_not() {
-        each_device(Label::PresentRefusals, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let info = swapchain(USAGE);
             let stand_in = StandIn::new(&device, &info);
@@ -1912,7 +1897,7 @@ mod on_device {
         use std::sync::atomic::AtomicUsize;
         use std::sync::mpsc;
         let instance = crate::tests::validation::instance(&[]);
-        on_each_device(Label::PresentLastHandles, &instance, |name, _, device| {
+        on_each_device(&instance, |name, _, device| {
             device.grant_indices(IndexClass::Texture, 4096, 1).unwrap();
             let (acquired, ready) = (semaphore(&device), semaphore(&device));
             let queue = device.new_command_queue(1).expect("a queue");
@@ -2094,7 +2079,7 @@ mod on_device {
     /// and two-acquire split-segment abandonment.
     #[test]
     fn every_device_acquires_a_drawable_on_the_gpu_and_handles_oom() {
-        each_device(Label::PresentAsyncAcquire, |name, _, device| {
+        each_device(|name, _, device| {
             device.grant_indices(IndexClass::Texture, 4096, 4).unwrap();
             let h = AsyncHarness {
                 name,
@@ -2295,7 +2280,7 @@ mod on_device {
     /// the semaphore potentially in use until `vkDeviceWaitIdle` or device teardown.)
     #[test]
     fn every_device_leaves_acquire_wait_unsubmitted_at_device_loss() {
-        each_device(Label::PresentAsyncAcquireLoss, |name, _, device| {
+        each_device(|name, _, device| {
             device.grant_indices(IndexClass::Texture, 4096, 2).unwrap();
             let h = AsyncHarness {
                 name,

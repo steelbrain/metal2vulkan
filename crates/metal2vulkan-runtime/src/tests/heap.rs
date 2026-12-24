@@ -15,11 +15,10 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, stocked, within};
     use crate::tests::draw::on_device::{put, texels_of};
-    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
-        DispatchType, Error, HeapRange, IndexClass, MemoryClass, PixelFormat, Refusal, Region,
-        StorageMode, TextureDescriptor, TextureType, TextureUsage,
+        DispatchType, Error, HeapRange, IndexClass, MemoryClass, PixelFormat, Refusal, StorageMode,
+        TextureDescriptor, TextureType, TextureUsage,
     };
     use std::sync::Arc;
 
@@ -28,7 +27,7 @@ mod on_device {
 
     #[test]
     fn every_device_places_heap_textures_at_the_consumer_s_offsets() {
-        each_device(Label::Heap, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let counters = device.counters();
             let block = (device.take_block(MemoryClass::Private, MemoryClass::Private.block_len()))
@@ -79,10 +78,10 @@ mod on_device {
             // Each keeps its own bytes.
             let len = (SIDE * SIDE * 4) as usize;
             for (at, texture) in textures.iter().enumerate() {
-                put(&texture, 0, 0, &vec![at as u8 + 1; len][..]);
+                put(texture, 0, 0, &vec![at as u8 + 1; len][..]);
             }
             for (at, texture) in textures.iter().enumerate() {
-                let read = texels_of(&texture, 0, 0, len);
+                let read = texels_of(texture, 0, 0, len);
                 assert!(
                     read.iter().all(|&byte| byte == at as u8 + 1),
                     "{name}: texture {at} kept its bytes"
@@ -138,7 +137,7 @@ mod on_device {
     /// refusal is the indexed texture's: a placement off the image's alignment.
     #[test]
     fn every_device_places_a_texture_for_views_in_a_heap() {
-        each_device(Label::HeapViews, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let counters = device.counters();
             let block = (device.take_block(MemoryClass::Private, MemoryClass::Private.block_len()))
@@ -189,12 +188,7 @@ mod on_device {
                 Some(4096),
             ))
             .unwrap_or_else(|error| panic!("{name}: a view: {error}"));
-            let whole = Region {
-                origin: [0; 3],
-                size: [SIDE, SIDE, 1],
-            };
             let len = (SIDE * SIDE * 4) as usize;
-            let row = u64::from(SIDE * 4);
             let written: Vec<u8> = (0..len).map(|at| (at % 251) as u8).collect();
             put(&view, 0, 0, &written);
             let read = texels_of(&texture, 0, 0, len);
@@ -204,8 +198,7 @@ mod on_device {
             );
             let again: Vec<u8> = written.iter().map(|byte| byte ^ 0xa5).collect();
             put(&texture, 0, 0, &again);
-            (view.get_bytes(&mut read, row, len as u64, whole, 0, 0))
-                .unwrap_or_else(|error| panic!("{name}: a read through the view: {error}"));
+            let read = texels_of(&view, 0, 0, len);
             assert!(read == again, "{name}: the view reads the texture's write");
 
             // The heap rule's refusal.
@@ -231,7 +224,7 @@ mod on_device {
 
     #[test]
     fn every_device_holds_a_used_heap_until_its_command_buffer_retires() {
-        each_device(Label::UseHeap, |name, _, device| {
+        each_device(|name, _, device| {
             let block = (device.take_block(MemoryClass::Private, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let id = block.id;

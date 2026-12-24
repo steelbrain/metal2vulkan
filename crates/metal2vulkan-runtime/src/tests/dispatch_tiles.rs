@@ -14,7 +14,6 @@ mod on_device {
     use crate::pipeline::Form;
     use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::draw::on_device::{put, texels_of};
-    use crate::tests::labels::Label;
     use crate::{
         Buffer, ComputeCommandEncoder, ComputePipelineDescriptor, ComputePipelineState, Device,
         DispatchType, FunctionDescriptor, IndexClass, Library, MemoryClass, PixelFormat,
@@ -126,8 +125,7 @@ mod on_device {
     fn bytes_of(texture: &Texture, sides: [u32; 3]) -> Vec<u8> {
         let row = u64::from(sides[0]) * 4;
         let image = row * u64::from(sides[1]);
-        let bytes = texels_of(texture, 0, 0, (image * u64::from(sides[2])) as usize);
-        bytes
+        texels_of(texture, 0, 0, (image * u64::from(sides[2])) as usize)
     }
 
     /// The grid a dispatch of `groups` threadgroups of `size` launches.
@@ -287,7 +285,7 @@ mod on_device {
     #[test]
     fn partition_oblivious_kernels_run_every_thread_of_a_grid_their_workgroups_do_not_divide() {
         let library = library();
-        each_device(Label::DispatchTiles, |name, _, device| {
+        each_device(|name, _, device| {
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
             let copy = pipeline(name, &device, &library, "tiles_copy");
@@ -324,7 +322,7 @@ mod on_device {
         use std::collections::HashSet;
 
         let library = library();
-        each_device(Label::DispatchTilesVariant, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let before = counters.metrics();
             let state = pipeline(name, &device, &library, "tiles_mark");
@@ -385,7 +383,7 @@ mod on_device {
 
         const REQUIRED: [u32; 3] = [8, 8, 1];
         let library = library();
-        each_device(Label::DispatchTilesRequired, |name, _, device| {
+        each_device(|name, _, device| {
             let function = library.function("tiles_mark").expect("the function");
             let mut descriptor = ComputePipelineDescriptor::new(StageSource::Function(
                 FunctionDescriptor::new(function),

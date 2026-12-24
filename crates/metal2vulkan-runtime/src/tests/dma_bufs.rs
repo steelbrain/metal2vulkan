@@ -64,7 +64,6 @@ mod on_device {
     use crate::tests::import::on_device::{
         import_whole, memfd, releasing, udmabuf, udmabuf_runs, wait_until,
     };
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::{
         Buffer, CommandQueue, Device, DispatchType, Error, ImportHandle, IndexClass, Limit,
@@ -92,7 +91,7 @@ mod on_device {
             .collect()
     }
 
-    fn bytes_of(words: impl Iterator<Item = u32>) -> Vec<u8> {
+    fn le_bytes(words: impl Iterator<Item = u32>) -> Vec<u8> {
         words.flat_map(u32::to_le_bytes).collect()
     }
 
@@ -147,7 +146,7 @@ mod on_device {
             (command_buffer.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
         encoder.set_compute_pipeline_state(&state).expect("a state");
         encoder.set_buffer(Some(buffer), a_at, 0).expect("a");
-        let b = bytes_of((0..WORDS as u32).map(|i| 1000 + i));
+        let b = le_bytes((0..WORDS as u32).map(|i| 1000 + i));
         encoder.set_bytes(&b, 1).expect("b");
         encoder.set_buffer(Some(buffer), o_at, 2).expect("o");
         (encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1])).expect("a dispatch");
@@ -156,7 +155,7 @@ mod on_device {
 
         let (_read_block, read) = shared(device, 512);
         let (_source_block, source) = shared(device, 512);
-        write_bytes(&source, &bytes_of((0..128).map(blit_word)));
+        write_bytes(&source, &le_bytes((0..128).map(blit_word)));
         let command_buffer = queue.command_buffer().expect("a command buffer");
         let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
         (encoder.copy_from_buffer_to_buffer(buffer, second - 256, &read, 0, 512))
@@ -204,7 +203,7 @@ mod on_device {
         let len = (64 * PAGE).next_multiple_of(granule);
         let memfd = memfd(2 * len);
         let file = std::fs::File::from(memfd.try_clone().expect("the memfd"));
-        file.write_all_at(&bytes_of((0..2 * len / 4).map(word)), 0)
+        file.write_all_at(&le_bytes((0..2 * len / 4).map(word)), 0)
             .expect("the memfd's first bytes");
         let runs: Vec<(u64, u64)> = (0..len / PAGE)
             .map(|page| (page * STRIDE % (2 * len / PAGE) * PAGE, PAGE))
@@ -245,7 +244,7 @@ mod on_device {
     /// ([`scattered_runs`]). A device without the granule refuses the call typed.
     #[test]
     fn every_device_imports_dma_bufs_behind_one_buffer_or_refuses_typed() {
-        each_device(Label::ImportDmaBufs, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let Some(granule) = device.dma_buf_granule() else {
                 let memfd = memfd(64 << 10);
@@ -265,7 +264,7 @@ mod on_device {
             let lens = [granule, 2 * granule, granule];
             let total: u64 = lens.iter().sum();
             let memfd = memfd(total);
-            let initial = bytes_of((0..total / 4).map(word));
+            let initial = le_bytes((0..total / 4).map(word));
             memfd
                 .try_clone()
                 .map(std::fs::File::from)
@@ -373,7 +372,7 @@ mod on_device {
     #[test]
     fn every_device_frees_a_block_over_dma_bufs_after_its_bind_while_releases_go_on() {
         let library = fixture("ab_tier2");
-        each_device(Label::ImportDmaBufsBindPending, |name, _, device| {
+        each_device(|name, _, device| {
             let Some(granule) = device.dma_buf_granule() else {
                 skipped(name, "no granule");
                 return;
@@ -488,7 +487,7 @@ mod on_device {
     /// opened: the test then leaves the gate shut and the device standing as it fails.
     #[test]
     fn every_device_ends_its_reads_of_a_pending_bind_at_the_bind_and_at_a_loss() {
-        each_device(Label::ImportDmaBufsBindReadsEnd, |name, _, device| {
+        each_device(|name, _, device| {
             let Some(granule) = device.dma_buf_granule() else {
                 skipped(name, "no granule");
                 return;

@@ -18,7 +18,6 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, put, read, state, target, Buffers, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, ComputePipelineDescriptor, ComputePipelineState, Device,
         DispatchType, FunctionDescriptor, IndexClass, Library, PixelFormat, PrimitiveType,
@@ -188,7 +187,6 @@ mod on_device {
         for (s, levels) in slices.iter().enumerate() {
             for (l, level) in levels.iter().enumerate() {
                 let bytes = level.bytes();
-                let [w, h, d] = level.size.map(|n| n as u32);
                 put(&texture, l as u32, s as u32, &bytes);
             }
         }
@@ -261,7 +259,7 @@ mod on_device {
             ("msf_slot2d_linear_edge_pixel", Edge, true),
             ("msf_slot2d_linear_zero_pixel", Zero, true),
         ];
-        each_device(Label::ExtendedRangeSrgbFilter, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
             let mut seed = 0x55_5555;
@@ -345,7 +343,7 @@ mod on_device {
     #[test]
     fn a_sample_at_a_texels_centre_reads_metals_value_of_every_code() {
         let library = library(&engine_dir().join("msf_runtime_samplers.ll"));
-        each_device(Label::ExtendedRangeSrgbCentre, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 3).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
             let mut d = SamplerDescriptor::new();
@@ -399,7 +397,7 @@ mod on_device {
     #[test]
     fn a_white_channel_stays_white_between_extended_range_texels() {
         let library = library(&engine_dir().join("msf_runtime_samplers.ll"));
-        each_device(Label::ExtendedRangeSrgbWhite, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
             let mut d = SamplerDescriptor::new();
@@ -439,7 +437,7 @@ mod on_device {
     #[test]
     fn a_mipped_sample_of_bgr10_xr_srgb_filters_the_decoded_texels() {
         let library = library(&engine_dir().join("msf_mip_levels.ll"));
-        each_device(Label::ExtendedRangeSrgbLevels, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 2, 8).unwrap();
             let mut seed = 0x1e_7e15;
@@ -495,7 +493,7 @@ mod on_device {
     #[test]
     fn a_level_picks_the_filter_of_bgr10_xr_srgbs_decoded_texels() {
         let library = library(&engine_dir().join("a2_kernel_lod_filter.ll"));
-        each_device(Label::ExtendedRangeSrgbLevel, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 2, 8).unwrap();
             let mut seed = 0xa2_10d5;
@@ -553,7 +551,7 @@ mod on_device {
         for color in &mut d.color_attachments[..2] {
             *color = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA16Float));
         }
-        each_device(Label::ExtendedRangeSrgbMany, |name, _, device| {
+        each_device(|name, _, device| {
             let state = state(name, &device, &d);
             let chroma = Chroma {
                 slots: [0, 0xff],
@@ -578,7 +576,7 @@ mod on_device {
         d.fragment = Some(StageSource::Function(FunctionDescriptor::new(
             levels.function("dl_runtime").expect("the function"),
         )));
-        each_device(Label::ExtendedRangeSrgbImplicit, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 1).unwrap();
             let state = state(name, &device, &d);
@@ -668,7 +666,7 @@ mod on_device {
         d.fragment = Some(StageSource::Function(FunctionDescriptor::new(
             levels.function("dl_runtime").expect("the function"),
         )));
-        each_device(Label::ExtendedRangeSrgbDraws, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 3).unwrap();
             let samplers = changing(name, &device);
@@ -734,7 +732,7 @@ mod on_device {
     #[test]
     fn a_dispatchs_sampler_picks_the_filter_of_bgr10_xr_srgb() {
         let library = library(&engine_dir().join("msf_runtime_samplers.ll"));
-        each_device(Label::ExtendedRangeSrgbDispatches, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 4).unwrap();
             let samplers = changing(name, &device);

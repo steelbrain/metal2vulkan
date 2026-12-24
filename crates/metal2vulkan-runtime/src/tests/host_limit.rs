@@ -40,7 +40,7 @@ use crate::tests::command::on_device::{
     each_device, each_device_in_both_forms_with, each_device_with, stocked, within, Stocked,
     PATIENCE,
 };
-use crate::tests::labels::Label;
+use crate::tests::skips::skipped;
 use crate::{
     Block, Device, DeviceOptions, Error, Gauges, Limit, MemoryClass, PixelFormat,
     TextureDescriptor, TextureType, TextureUsage,
@@ -182,7 +182,7 @@ fn free_back(name: &str, device: &Device, blocks: Vec<Block>, held: u64) {
 /// take to the limit is made; its free gives the charge back.
 #[test]
 fn a_shared_take_past_the_host_limit_is_refused_and_one_to_it_is_made() {
-    each_device_with(Label::HostLimitShared, limited, |name, _, device| {
+    each_device_with(limited, |name, _, device| {
         let _stocked = settle(name, &device);
         let held = charge(name, &device);
         let room = room(name, held);
@@ -210,7 +210,7 @@ fn a_shared_take_past_the_host_limit_is_refused_and_one_to_it_is_made() {
 /// refused; one that spills to the limit is made.
 #[test]
 fn a_spill_past_the_host_limit_is_refused_and_one_to_it_is_made() {
-    each_device_with(Label::HostLimitSpill, limited, |name, _, device| {
+    each_device_with(limited, |name, _, device| {
         let core = device.core();
         let _stocked = settle(name, &device);
         let held = charge(name, &device);
@@ -231,7 +231,7 @@ fn a_spill_past_the_host_limit_is_refused_and_one_to_it_is_made() {
             Ok(at) => at,
             Err(error) if error.is_out_of_device_memory() => {
                 moved_nothing(name, &device, &before);
-                println!("host limit: {name}: a Private block spills: false");
+                skipped(name, "no Private take spills to host memory");
                 return;
             }
             Err(error) => panic!("{name}: a spill to the limit: {error}"),
@@ -258,7 +258,7 @@ fn a_spill_past_the_host_limit_is_refused_and_one_to_it_is_made() {
 /// (c) With no limit, a take one granule past where (a)'s limit stands is made, and counted.
 #[test]
 fn with_no_host_limit_a_take_past_where_it_would_stand_is_made() {
-    each_device(Label::HostLimitNone, |name, _, device| {
+    each_device(|name, _, device| {
         let _stocked = settle(name, &device);
         let held = charge(name, &device);
         let len = room(name, held) + GRANULE;
@@ -278,7 +278,7 @@ fn with_no_host_limit_a_take_past_where_it_would_stand_is_made() {
 /// it back.
 #[test]
 fn the_host_charge_stays_within_the_limit_and_comes_back_once_freed() {
-    each_device_with(Label::HostLimitFill, limited, |name, _, device| {
+    each_device_with(limited, |name, _, device| {
         let _stocked = settle(name, &device);
         let held = charge(name, &device);
         let len = 2 * MemoryClass::Shared.block_len();
@@ -335,7 +335,7 @@ fn the_host_charge_stays_within_the_limit_and_comes_back_once_freed() {
 /// not marked failed, no make tried again while the charge stands; made once the charge falls.
 #[test]
 fn a_make_ahead_of_need_the_host_limit_refuses_is_made_once_the_charge_falls() {
-    each_device_with(Label::HostLimitAhead, limited, |name, _, device| {
+    each_device_with(limited, |name, _, device| {
         let core = device.core();
         let _clock = settle(name, &device).clock;
         let unit = MemoryClass::Shared.block_len();
@@ -410,8 +410,7 @@ fn a_make_ahead_of_need_the_host_limit_refuses_is_made_once_the_charge_falls() {
 /// device's memory is the host's, and made uncharged where it is not.
 #[test]
 fn a_private_take_past_the_host_limit_is_refused_where_the_memory_is_the_host_s() {
-    let test = Label::HostLimitPrivate;
-    each_device_in_both_forms_with(test, limited, |name, _, device| {
+    each_device_in_both_forms_with(limited, |name, _, device| {
         let _stocked = settle(name, &device);
         let held = charge(name, &device);
         let room = room(name, held);
@@ -442,8 +441,7 @@ fn a_private_take_past_the_host_limit_is_refused_where_the_memory_is_the_host_s(
 #[test]
 fn a_texture_past_the_host_limit_is_refused_where_the_memory_is_the_host_s() {
     const TEXTURE: u64 = 8 << 20;
-    let test = Label::HostLimitTextures;
-    each_device_in_both_forms_with(test, limited, |name, _, device| {
+    each_device_in_both_forms_with(limited, |name, _, device| {
         let _stocked = settle(name, &device);
         let held = charge(name, &device);
         let unified = device.has_unified_memory();

@@ -26,7 +26,6 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::draw::on_device::{pass, state, target, Buffers};
-    use crate::tests::labels::Label;
     use crate::tests::spirv_instructions;
     use crate::{
         ColorAttachmentDescriptor, ComputePipelineDescriptor, DispatchType, Error,
@@ -194,7 +193,7 @@ entry:
             FunctionDescriptor::new(function),
         ));
         let out_len = u64::from(THREADS * WORDS * 4);
-        each_device(Label::NarrowClamps, |name, _, device| {
+        each_device(|name, _, device| {
             let pipeline = (device.core().translator)
                 .compile_compute_pipeline(&descriptor, &Budget::standard())
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -323,7 +322,7 @@ entry:
         let elements: Vec<u8> = (0..VERTICES)
             .flat_map(|v| (0..3).flat_map(move |k| attribute(v, k).to_le_bytes()))
             .collect();
-        each_device(Label::NarrowAttributes, |name, _, device| {
+        each_device(|name, _, device| {
             let pipeline = (device.core().translator)
                 .compile_render_pipeline(&d, &Budget::standard())
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -422,7 +421,7 @@ entry:
         ));
         let threads = (FLOATS.len() / 2) as u32;
         let len = (FLOATS.len() * 8) as u64;
-        each_device(Label::NarrowConversions, |name, _, device| {
+        each_device(|name, _, device| {
             let pipeline = (device.core().translator)
                 .compile_compute_pipeline(&descriptor, &Budget::standard())
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -661,7 +660,7 @@ entry:
             FunctionDescriptor::new(function),
         ));
         let out_len = (THREADS * CONVERTED_WORDS * 4) as usize;
-        each_device(Label::NarrowFloats, |name, _, device| {
+        each_device(|name, _, device| {
             let pipeline = (device.core().translator)
                 .compile_compute_pipeline(&descriptor, &Budget::standard())
                 .unwrap_or_else(|error| panic!("{name}: {error}"));

@@ -83,7 +83,6 @@ mod on_device {
     use crate::tests::draw::on_device as draw;
     use crate::tests::draw::on_device::{bytes_of, fixture, put, texels_of};
     use crate::tests::import::on_device::{free, host_memory, releasing, wait_until};
-    use crate::tests::labels::Label;
     use crate::tests::layouts::{coherence_calls, Recording};
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
@@ -425,7 +424,7 @@ mod on_device {
         use ash::vk::MemoryPropertyFlags as F;
         let runtime = crate::tests::validation::instance(&[]);
         let (_, vk_instance) = runtime.raw();
-        on_each_device(Label::Coherence, &runtime, |name, _, device| {
+        on_each_device(&runtime, |name, _, device| {
             let physical = device.raw().physical_device;
             // SAFETY: the device's physical device is one of the instance's.
             let memory = unsafe { vk_instance.get_physical_device_memory_properties(physical) };
@@ -464,7 +463,7 @@ mod on_device {
         const LEN: u64 = 100;
         let runtime = crate::tests::validation::instance(&[]);
         let (_, vk_instance) = runtime.raw();
-        on_each_device(Label::CoherencePoints, &runtime, |name, _, device| {
+        on_each_device(&runtime, |name, _, device| {
             let physical = device.raw().physical_device;
             // SAFETY: the device's physical device is one of the instance's.
             let (memory, limits) = unsafe {
@@ -552,7 +551,7 @@ mod on_device {
     #[test]
     fn every_device_opened_under_the_view_flushes_and_invalidates_the_shared_memory_work_reaches() {
         let _recording = Recording::start();
-        each_device_under_the_view(Label::CoherenceUnderTheView, |name, _, device, _| {
+        each_device_under_the_view(|name, _, device, _| {
             let atom = (device.core().coherence.as_ref()).map(|coherence| coherence.atom);
             assert!(atom.is_some(), "{name}: the view built the coherence state");
             calls_of_the_work(name, &device, atom);
@@ -569,7 +568,7 @@ mod on_device {
     fn every_device_opened_under_the_view_flushes_a_texture_over_a_shared_buffer_and_its_view() {
         let _recording = Recording::start();
         const HEIGHT: u32 = 4;
-        each_device_under_the_view(Label::CoherenceOver, |name, _, device, _| {
+        each_device_under_the_view(|name, _, device, _| {
             let atom = atom(name, &device);
             let counters = Seen {
                 name,
@@ -711,7 +710,7 @@ mod on_device {
     fn every_device_opened_under_the_view_flushes_a_buffer_declared_with_use_resource() {
         let _recording = Recording::start();
         let library = fixture("ab_pointers");
-        each_device_under_the_view(Label::CoherenceUseResource, |name, _, device, _| {
+        each_device_under_the_view(|name, _, device, _| {
             let atom = atom(name, &device);
             let state = ab_address(name, &device, &library);
             let queue = device.new_command_queue(4).expect("a queue");
@@ -770,7 +769,7 @@ mod on_device {
     fn every_device_opened_under_the_view_flushes_and_settles_a_shared_heap_named_by_use_heap() {
         let _recording = Recording::start();
         let library = fixture("ab_pointers");
-        each_device_under_the_view(Label::CoherenceUseHeap, |name, _, device, _| {
+        each_device_under_the_view(|name, _, device, _| {
             let atom = atom(name, &device);
             let state = ab_address(name, &device, &library);
             let queue = device.new_command_queue(4).expect("a queue");
@@ -817,7 +816,7 @@ mod on_device {
     fn every_device_opened_under_the_view_flushes_a_blits_shared_source_before_its_submission() {
         let _recording = Recording::start();
         const LEN: u64 = 1000;
-        each_device_under_the_view(Label::CoherenceBlitSource, |name, _, device, _| {
+        each_device_under_the_view(|name, _, device, _| {
             let atom = atom(name, &device);
             let counters = Seen {
                 name,
@@ -892,7 +891,7 @@ mod on_device {
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(kernel).with_linked(linked),
         ));
-        each_device_under_the_view(Label::CoherenceFunctionTable, |name, _, device, _| {
+        each_device_under_the_view(|name, _, device, _| {
             let atom = atom(name, &device);
             let counters = Seen {
                 name,
@@ -971,7 +970,7 @@ mod on_device {
         let _recording = Recording::start();
         const OFFSET: u64 = 256;
         const LEN: u64 = 64;
-        each_device_under_the_view(Label::CoherenceEvent, |name, _, device, _| {
+        each_device_under_the_view(|name, _, device, _| {
             let atom = atom(name, &device);
             let counters = Seen {
                 name,
@@ -1081,7 +1080,7 @@ mod on_device {
         };
         const ORIGIN: [u32; 2] = [3, 2];
         const SIZE: [u32; 2] = [90, 12];
-        each_device_under_the_view(Label::CoherenceUpload, |name, _, device, _| {
+        each_device_under_the_view(|name, _, device, _| {
             let atom = atom(name, &device);
             let counters = Seen {
                 name,
@@ -1222,7 +1221,7 @@ mod on_device {
         const AT: u64 = 192;
         const LEN: u64 = 1000;
         const HEIGHT: u32 = 4;
-        each_device_under_the_view(Label::CoherenceWritten, |name, _, device, _| {
+        each_device_under_the_view(|name, _, device, _| {
             let atom = atom(name, &device);
             let counters = Seen {
                 name,
@@ -1328,7 +1327,7 @@ mod on_device {
         let kernel = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        each_device_under_the_view(Label::CoherenceKernelOver, |name, _, device, _| {
+        each_device_under_the_view(|name, _, device, _| {
             let atom = atom(name, &device);
             let counters = Seen {
                 name,
@@ -1427,7 +1426,7 @@ mod on_device {
         let mut d = RenderPipelineDescriptor::new(function("lw_cover"));
         d.fragment = Some(function("lw_late_write"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device_under_the_view(Label::CoherenceRenderOver, |name, _, device, _| {
+        each_device_under_the_view(|name, _, device, _| {
             let atom = atom(name, &device);
             let counters = Seen {
                 name,
@@ -1527,7 +1526,7 @@ mod on_device {
     fn every_device_opened_under_the_view_flushes_a_block_declared_read_and_settles_none_of_it() {
         let _recording = Recording::start();
         let library = fixture("ab_pointers");
-        each_device_under_the_view(Label::CoherenceReadBlock, |name, _, device, _| {
+        each_device_under_the_view(|name, _, device, _| {
             let atom = atom(name, &device);
             let counters = Seen {
                 name,
@@ -1594,7 +1593,7 @@ mod on_device {
     fn every_device_opened_under_the_view_settles_a_heap_target_rendered_with_no_use_heap() {
         let _recording = Recording::start();
         const SIDE: u32 = 16;
-        each_device_under_the_view(Label::CoherenceHeapTarget, |name, _, device, _| {
+        each_device_under_the_view(|name, _, device, _| {
             let atom = atom(name, &device);
             let counters = Seen {
                 name,
@@ -1680,7 +1679,7 @@ mod on_device {
     fn every_device_answers_which_shared_blocks_a_command_buffer_writes() {
         let _recording = Recording::start();
         let runtime = crate::tests::validation::instance(&[]);
-        on_each_device(Label::CoherenceWroteBlock, &runtime, |name, _, device| {
+        on_each_device(&runtime, |name, _, device| {
             let queue = device.new_command_queue(4).expect("a queue");
             let take = || (device.take_block(MemoryClass::Shared, 4096)).expect("a block");
             let (source, destination, read) = (take(), take(), take());
@@ -1782,7 +1781,7 @@ mod on_device {
             kernel(&heap, "read_argument_kernel"),
             kernel(&writes, "a8r_held"),
         );
-        each_device(Label::CoherenceUnbound, |name, _, device| {
+        each_device(|name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let compute = |d: &ComputePipelineDescriptor| {
                 (device.new_compute_pipeline_state(d, |samplers| Ok(vec![0; samplers.len()])))

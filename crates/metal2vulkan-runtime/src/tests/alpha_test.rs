@@ -17,7 +17,6 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, pass, read, state, target, Buffers, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::{LoadAction, PixelFormat, PrimitiveType, ScissorRect, TextureUsage};
 
     /// `MTLCompareFunctionGreater`.
@@ -50,7 +49,7 @@ mod on_device {
         let mut d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         d.private.alpha_test_enabled = true;
         d.private.alpha_test_function = GREATER;
-        each_device(Label::AlphaTest, |name, _, device| {
+        each_device(|name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let positions = buffers.of(&device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));

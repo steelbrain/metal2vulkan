@@ -15,7 +15,6 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{library, put, Buffers};
-    use crate::tests::labels::Label;
     use crate::{
         Buffer, ComputePipelineDescriptor, Device, DispatchType, Error, FunctionDescriptor, Gap,
         HostBytes, IndexClass, Library, PixelFormat, Region, Resource, ResourceUsage,
@@ -221,15 +220,13 @@ mod on_device {
     #[test]
     fn every_device_reads_the_handle_a_kernel_chose() {
         let file = |stem: &str| library(&engine_dir().join(format!("{stem}.ll")));
-        let (Some(or_bound), Some(indices), Some(locals), Some(arrays)) = (
+        let (or_bound, indices, locals, arrays) = (
             file("argument_buffer_or_bound"),
             file("argument_buffer_indices"),
             file("argument_buffer_locals"),
             file("handle_array_choices"),
-        ) else {
-            return;
-        };
-        each_device(Label::ChosenHandles, |name, _, device| {
+        );
+        each_device(|name, _, device| {
             let _grants = [
                 (IndexClass::Texture, 1, EIGHT_BIT),
                 (IndexClass::Sampler, 1, 3),

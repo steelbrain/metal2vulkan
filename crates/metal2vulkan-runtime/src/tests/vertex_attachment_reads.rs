@@ -22,7 +22,6 @@ mod on_device {
     use crate::tests::draw::on_device::{
         floats, library, pass, put, read, readable, state, target, texels, Buffers, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         ColorAttachmentDescriptor, Error, FunctionDescriptor, IndexBuffer, IndexClass, IndexType,
@@ -129,7 +128,7 @@ mod on_device {
         let point = ([PROBED[0], PROBED[0] + 1], [PROBED[1], PROBED[1] + 1]);
         let first = ([4, 6], [0, 2]);
         let second = ([4, 6], [4, 6]);
-        each_device(Label::VertexReadBarrier, |name, _, device| {
+        each_device(|name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -276,7 +275,7 @@ mod on_device {
         };
         let plain = pipeline("plain_vertex");
         let reading = pipeline("texture_vertex");
-        each_device(Label::VertexReadAfterDraw, |name, _, device| {
+        each_device(|name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -385,7 +384,7 @@ mod on_device {
         let point = ([PROBED[0], PROBED[0] + 1], [PROBED[1], PROBED[1] + 1]);
         let area = ([4, 6], [4, 6]);
         let indices: Vec<u8> = (0u16..6).flat_map(|i| i.to_le_bytes()).collect();
-        each_device(Label::VertexReadManagedViewed, |name, _, device| {
+        each_device(|name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -535,7 +534,6 @@ mod on_device {
         d.fragment = Some(function(&library, "vsr_seen_both"));
         colors(&mut d, true);
         each_device_with(
-            Label::VertexReadSlices,
             || crate::DeviceOptions {
                 without: &[ash::ext::attachment_feedback_loop_layout::NAME],
                 ..crate::DeviceOptions::default()

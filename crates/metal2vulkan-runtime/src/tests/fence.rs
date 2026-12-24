@@ -15,10 +15,9 @@ mod on_device {
     use crate::submit::{GROUP_RUN, IN_FLIGHT};
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::{
-        behind_busy, each_device, finished, two_queues, within, word, Busy, BODY_RUN,
+        behind_busy, each_device, finished, ran, two_queues, within, word, Busy, BODY_RUN,
     };
     use crate::tests::draw::on_device::{pass, target};
-    use crate::tests::labels::Label;
     use crate::{
         Buffer, BufferLayout, CommandBuffer, CommandBufferStatus, CommandQueue, Device,
         DispatchType, Fence, MemoryClass, Metrics, PixelFormat, SharedEvent, TextureDescriptor,
@@ -26,13 +25,6 @@ mod on_device {
     };
     use std::thread;
     use std::time::Duration;
-
-    /// `command_buffer` committed and complete with no error.
-    fn run(name: &str, command_buffer: &CommandBuffer) {
-        command_buffer.commit().expect("a commit");
-        finished(name, command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
-    }
 
     /// The submissions, barriers, bytes copied and passes from `before` to `after`.
     fn delta(before: &Metrics, after: &Metrics) -> [u64; 4] {
@@ -46,7 +38,7 @@ mod on_device {
 
     #[test]
     fn every_device_orders_a_wait_after_an_update_and_records_nothing_for_either() {
-        each_device(Label::Fences, |name, _, device| {
+        each_device(|name, _, device| {
             let block = (device.take_block(MemoryClass::Shared, 4096)).expect("a Shared block");
             let filled = (device.new_buffer(block.id, 0, 64, None)).expect("a buffer");
             let out = (device.new_buffer(block.id, 256, 64, None)).expect("a buffer");
@@ -160,7 +152,7 @@ mod on_device {
         let mut blit = command_buffer.blit_command_encoder().expect("an encoder");
         blit.update_fence(&fence).expect("the first queue's update");
         blit.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let second = device.new_command_queue(1).expect("a queue");
         let command_buffer = second.command_buffer().expect("a command buffer");
         let mut compute =
@@ -176,13 +168,13 @@ mod on_device {
         blit.update_fence(&own)
             .expect("a fence the second queue used first");
         blit.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         let command_buffer = queue.command_buffer().expect("a command buffer");
         let mut blit = command_buffer.blit_command_encoder().expect("an encoder");
         blit.wait_for_fence(&own)
             .expect("the first queue waits on the second's fence");
         blit.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
     }
 
     /// Two buffers in one Shared block: what queue A writes, filled with 0 from the host, and
@@ -270,7 +262,7 @@ mod on_device {
     /// going first, the wait's submission goes ahead of it and reads the words before the fill.
     #[test]
     fn every_device_orders_a_wait_on_another_queue_after_an_update_held_in_a_group() {
-        each_device(Label::FenceGroup, |name, _, device| {
+        each_device(|name, _, device| {
             let (written, copy) = written_and_copy(&device);
             let fence = device.new_fence();
             behind_held_update(name, &device, |a, b| {
@@ -291,7 +283,7 @@ mod on_device {
     /// submitted by then. The held group goes first and the wait reads the update's write.
     #[test]
     fn every_device_orders_a_wait_released_from_an_event_after_an_update_held_in_a_group_since() {
-        each_device(Label::FenceGroupLater, |name, _, device| {
+        each_device(|name, _, device| {
             let (written, copy) = written_and_copy(&device);
             let fence = device.new_fence();
             let event = device.new_shared_event().expect("a shared event");
@@ -314,7 +306,7 @@ mod on_device {
     #[test]
     fn every_device_orders_a_render_encoders_wait_on_another_queue_after_an_update_held_in_a_group()
     {
-        each_device(Label::FenceGroupRender, |name, _, device| {
+        each_device(|name, _, device| {
             let (written, copy) = written_and_copy(&device);
             let fence = device.new_fence();
             let color = target(
@@ -347,7 +339,7 @@ mod on_device {
     /// (`two_queues`: A4 updates, B1 waits). Without that, B1 runs after A2.
     #[test]
     fn every_device_orders_a_wait_on_another_queue_after_an_update_held_for_room() {
-        each_device(Label::FenceRoom, |name, _, device| {
+        each_device(|name, _, device| {
             let fence = device.new_fence();
             let encode = |number: u32, command_buffer: &CommandBuffer, after: bool| {
                 if let (4, true) | (6, false) = (number, after) {
@@ -373,7 +365,7 @@ mod on_device {
     /// it waits for room, lies ahead of the update on A.
     #[test]
     fn every_device_orders_a_wait_after_an_update_for_room_whose_later_part_waits_for_an_event() {
-        each_device(Label::FenceRoomUnscheduled, |name, _, device| {
+        each_device(|name, _, device| {
             for (full, behind) in [(false, false), (true, false), (false, true)] {
                 let (written, copy) = written_and_copy(&device);
                 let (rest, other) = written_and_copy(&device);
@@ -442,7 +434,7 @@ mod on_device {
     /// retires in one.
     #[test]
     fn every_device_runs_a_wait_on_a_fence_never_updated_at_once() {
-        each_device(Label::FenceNeverUpdated, |name, _, device| {
+        each_device(|name, _, device| {
             let (written, copy) = written_and_copy(&device);
             let updated = device.new_fence();
             let never = device.new_fence();
@@ -490,7 +482,7 @@ mod on_device {
                     (empty.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
                 compute.wait_for_fence(&never).expect("a wait");
                 compute.end_encoding();
-                run(name, &empty);
+                ran(name, &empty);
                 busy.open();
                 finished(name, &waiter);
                 finished(name, &updater);
@@ -499,12 +491,12 @@ mod on_device {
     }
 
     /// A wait on queue B with nothing for the GPU (an encoder that only waits) after an update on
-    /// queue A held in a group: it completes no sooner than the update, as Metal's does (job
-    /// 52194: its completed handler 0.11 to 0.16 ms after the update's GPU end on an M3
-    /// Max). It takes no submission, so without the fence it would complete at once.
+    /// queue A held in a group: it completes no sooner than the update, as Metal's does (its
+    /// completed handler 0.11 to 0.16 ms after the update's GPU end on an M3 Max). It takes no
+    /// submission, so without the fence it would complete at once.
     #[test]
     fn every_device_completes_an_empty_wait_on_another_queue_after_the_update() {
-        each_device(Label::FenceEmptyWait, |name, _, device| {
+        each_device(|name, _, device| {
             let (written, _) = written_and_copy(&device);
             let fence = device.new_fence();
             behind_held_update(name, &device, |a, b| {
@@ -533,7 +525,7 @@ mod on_device {
     /// after, completes no sooner than the part.
     #[test]
     fn every_device_completes_an_empty_wait_after_the_update_an_abandoned_command_buffer_sent() {
-        each_device(Label::FenceEndedUpdate, |name, _, device| {
+        each_device(|name, _, device| {
             let (written, _) = written_and_copy(&device);
             let (fence, never) = (
                 device.new_fence(),
@@ -576,17 +568,16 @@ mod on_device {
     }
 
     /// Metal's rule, measured on an M3 Max under macOS 27.0.1 (probe
-    /// `cross_queue_fence_held_update.m` in the conformance crate, jobs 52186 and
-    /// 52188): a wait binds to the updates already submitted, and an update in a command
-    /// buffer Metal holds is not waited for. So a wait on queue B committed after an update on
-    /// queue A held at a shared event's wait, or behind a command buffer of A enqueued and not
-    /// committed, completes while the update is held, without its write, and the update runs
-    /// once let go. Holding the wait behind it instead would end in a deadlock Metal does not
-    /// have: with A waiting for an event that a command buffer B commits after the wait
-    /// signals, every one of the three completes, the wait first.
+    /// `cross_queue_fence_held_update.m` in the conformance crate): a wait binds to the updates
+    /// already submitted, and an update in a command buffer Metal holds is not waited for. So a
+    /// wait on queue B committed after an update on queue A held at a shared event's wait, or
+    /// behind a command buffer of A enqueued and not committed, completes while the update is held,
+    /// without its write, and the update runs once let go. Holding the wait behind it instead would
+    /// end in a deadlock Metal does not have: with A waiting for an event that a command buffer B
+    /// commits after the wait signals, every one of the three completes, the wait first.
     #[test]
     fn every_device_runs_a_wait_on_another_queue_before_an_update_held_at_an_event_or_an_enqueue() {
-        each_device(Label::FenceHeld, |name, _, device| {
+        each_device(|name, _, device| {
             let a = device.new_command_queue(8).expect("a queue");
             let b = device.new_command_queue(8).expect("a queue");
             let enqueued = a.command_buffer().expect("a command buffer");
@@ -612,12 +603,12 @@ mod on_device {
                         waiter.commit().expect("a commit");
                         let signal = b.command_buffer().expect("a command buffer");
                         (signal.encode_signal_event(event.as_event(), 1)).expect("a signal");
-                        run(name, &signal);
+                        ran(name, &signal);
                         finished(name, &waiter);
                         assert_eq!(waiter.error(), None, "{name}");
                     }
                     _ => {
-                        run(name, &waiter);
+                        ran(name, &waiter);
                         assert_eq!(
                             updater.status(),
                             CommandBufferStatus::Committed,

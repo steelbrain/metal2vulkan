@@ -21,7 +21,6 @@ mod on_device {
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{examples, pass, starts_with_a_pass, target};
     use crate::tests::import::on_device::HostImport;
-    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         host_time, Buffer, BufferLayout, ClearColor, CommandBuffer, CommandQueue,
@@ -438,7 +437,7 @@ mod on_device {
     /// of the buffer before it (the Iris Xe's own alignment of a 1D `R8Unorm` image is 1).
     #[test]
     fn every_device_starts_a_heap_s_image_on_a_line_of_its_own() {
-        each_device(Label::LineBytesImage, |name, _, device| {
+        each_device(|name, _, device| {
             let atom = device.core().atom;
             let kinds = [
                 TextureType::Type1D,
@@ -471,7 +470,7 @@ mod on_device {
     /// stores into the bytes of the second, and no byte the thread stored is put back.
     #[test]
     fn every_device_places_no_two_heap_resources_in_one_line() {
-        each_device(Label::LineBytesHeap, |name, _, device| {
+        each_device(|name, _, device| {
             const TEXELS: u32 = 9;
             let mut d =
                 TextureDescriptor::new(TextureType::TextureBuffer, PixelFormat::R32Uint, TEXELS, 1);
@@ -568,7 +567,7 @@ mod on_device {
     #[test]
     fn every_device_s_writes_and_the_cpus_bytes_in_their_lines() {
         let library = examples();
-        each_device(Label::LineBytes, |name, _, device| {
+        each_device(|name, _, device| {
             let state = |function: &str| {
                 let function = library.function(function).expect("the function");
                 let source = StageSource::Function(FunctionDescriptor::new(function));

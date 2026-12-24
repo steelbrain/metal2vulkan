@@ -29,15 +29,15 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, pass, run, state, target, vertices, Buffers,
+        descriptor, examples, floats, library, pass, stage, state, target, vertices, Buffers,
     };
-    use crate::tests::labels::Label;
     use crate::{
         Buffer, ColorAttachmentDescriptor, ComputePipelineDescriptor, ComputePipelineState, Device,
-        DispatchType, FunctionDescriptor, IndexClass, Library, Metrics, PixelFormat, PrimitiveType,
+        DispatchType, IndexClass, Library, Metrics, PixelFormat, PrimitiveType,
         RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, SamplerDescriptor,
-        SamplerState, StageSource, Texture, TextureDescriptor, TextureType, TextureUsage,
+        SamplerState, Texture, TextureDescriptor, TextureType, TextureUsage,
     };
     use metal2vulkan::metal::ColorWriteMask;
     use metal2vulkan_devtools::engine_dir;
@@ -49,19 +49,12 @@ mod on_device {
     const TEXTURE: u32 = 4096;
     const SAMPLER: u32 = 7;
 
-    /// `function` of `library`.
-    fn function(library: &Library, function: &str) -> StageSource {
-        StageSource::Function(FunctionDescriptor::new(
-            library.function(function).expect("the function"),
-        ))
-    }
-
     /// `rd_entry_vertex` and `rd_entry_fragment` of `engine/resident_draws`, drawing into one
     /// `RGBA8Unorm` colour attachment that writes the channels of `mask`
     /// (`MTLColorWriteMask`'s bits).
     fn entry_descriptor(library: &Library, mask: u32) -> RenderPipelineDescriptor {
-        let mut d = RenderPipelineDescriptor::new(function(library, "rd_entry_vertex"));
-        d.fragment = Some(function(library, "rd_entry_fragment"));
+        let mut d = RenderPipelineDescriptor::new(stage(library, "rd_entry_vertex"));
+        d.fragment = Some(stage(library, "rd_entry_fragment"));
         let mut color = ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm);
         color.write_mask = ColorWriteMask::try_from(mask).expect("a write mask");
         d.color_attachments[0] = Some(color);
@@ -169,7 +162,7 @@ mod on_device {
             }
         }
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
     }
 
     /// What moved between two reads of the metrics: the lookups of the map at encode, the
@@ -208,8 +201,8 @@ mod on_device {
             d
         });
         let kernels = ["pe_argument_sample", "pe_argument_gather"]
-            .map(|kernel| ComputePipelineDescriptor::new(function(&edges, kernel)));
-        each_device(Label::ContentMemoLookups, |name, _, device| {
+            .map(|kernel| ComputePipelineDescriptor::new(stage(&edges, kernel)));
+        each_device(|name, _, device| {
             let mut buffers = Buffers::new(&device);
             let named = Named::new(name, &device, &mut buffers);
             let entry = named.entry(&device, &mut buffers);
@@ -258,7 +251,7 @@ mod on_device {
                 }
             }
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let [lookups, made, ..] = moved(&before, &device.counters().metrics());
             println!(
                 "{name}: passes: {lookups} lookups of the map, {made} contents made at encode"
@@ -304,7 +297,7 @@ mod on_device {
                 dispatch(encoder.dispatch_threads([4, 1, 1], [4, 1, 1]));
             }
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let [lookups, made, chroma, launches] = moved(&before, &device.counters().metrics());
             println!(
                 "{name}: dispatches: {lookups} lookups of the map, {made} contents made at encode \
@@ -338,7 +331,7 @@ mod on_device {
         let descriptors: Vec<RenderPipelineDescriptor> = (16 - STATES..16)
             .map(|mask| entry_descriptor(&engine, mask))
             .collect();
-        each_device(Label::ContentMemoBound, |name, _, device| {
+        each_device(|name, _, device| {
             device.core().kernels.set_cap(8);
             let mut buffers = Buffers::new(&device);
             let named = Named::new(name, &device, &mut buffers);
@@ -406,9 +399,8 @@ mod on_device {
         const ROUNDS: u64 = 512;
         let engine = library(&engine_dir().join("resident_draws.ll"));
         let descriptors = [0xf, 0xc].map(|mask| entry_descriptor(&engine, mask));
-        let test = Label::DrawChromaAliveInstructions;
-        let instance = crate::tests::validation::unlayered(test.name());
-        crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
+        let instance = crate::tests::validation::unlayered();
+        crate::tests::command::on_device::on_each_device(&instance, |name, _, device| {
             let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
@@ -456,7 +448,7 @@ mod on_device {
                         true => counted = counter.measure(record).expect("a count").1,
                     }
                     encoder.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                 }
                 drop(chroma);
                 per_draw.push(counted / (2 * ROUNDS));
@@ -476,7 +468,7 @@ mod on_device {
                  {HANDLE_SET_DRAW_ALIVE_INSTRUCTIONS}){}",
                 if held { "" } else { "; no bar on this device" }
             );
-            crate::tests::budget::measured(test.name(), name);
+            crate::tests::budget::measured(name);
             assert!(
                 !held || plain <= HANDLE_SET_DRAW_INSTRUCTIONS,
                 "{name}: a set and draw {plain} instructions, over {HANDLE_SET_DRAW_INSTRUCTIONS}"

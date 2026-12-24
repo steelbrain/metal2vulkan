@@ -54,7 +54,6 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, read, state, target as color_target, Buffers,
     };
-    use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::tests::slot_usage::on_device::{kernel, texels, texture, FILL, TEXEL};
     use crate::texture::TextureObject;
@@ -102,7 +101,7 @@ mod on_device {
 
     #[test]
     fn every_device_fails_a_memoryless_texture_s_blits_refuses_its_views_and_runs_the_rest() {
-        each_device(Label::MemorylessRefusals, |name, _, device| {
+        each_device(|name, _, device| {
             let make = |d: &TextureDescriptor| {
                 (device.new_texture_for_views(d))
                     .unwrap_or_else(|error| panic!("{name}: {d:?}: {error}"))
@@ -258,7 +257,7 @@ mod on_device {
     /// command buffer without the failing blit, which completes.
     #[test]
     fn every_device_counts_the_gpu_run_of_a_command_buffer_a_memoryless_texture_failed() {
-        each_device(Label::MemorylessGpuRun, |name, _, device| {
+        each_device(|name, _, device| {
             let make = |d: &TextureDescriptor| {
                 (device.new_texture_for_views(d))
                     .unwrap_or_else(|error| panic!("{name}: {d:?}: {error}"))
@@ -321,7 +320,7 @@ mod on_device {
     /// completes. In both of the device's forms of GPU times.
     #[test]
     fn every_device_gives_a_command_buffer_a_memoryless_texture_failed_the_gpu_times_of_its_run() {
-        each_device_in_both_time_forms(Label::MemorylessErrorTimes, |name, _, device| {
+        each_device_in_both_time_forms(|name, _, device| {
             let make = |d: &TextureDescriptor| {
                 (device.new_texture_for_views(d))
                     .unwrap_or_else(|error| panic!("{name}: {d:?}: {error}"))
@@ -391,7 +390,7 @@ mod on_device {
     /// times.
     #[test]
     fn every_device_times_a_command_buffer_failed_with_nothing_for_the_gpu_as_an_empty_one() {
-        each_device_in_both_time_forms(Label::MemorylessEmptyErrorTimes, |name, _, device| {
+        each_device_in_both_time_forms(|name, _, device| {
             let make = |d: &TextureDescriptor| {
                 (device.new_texture_for_views(d))
                     .unwrap_or_else(|error| panic!("{name}: {d:?}: {error}"))
@@ -450,7 +449,7 @@ mod on_device {
         let examples = examples();
         let sample_down = kernel(&workloads, "sample_down");
         let first_texel = descriptor(&examples, "first_texel_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::MemorylessUses, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 16))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 1))
@@ -630,7 +629,7 @@ mod on_device {
 
     #[test]
     fn every_device_makes_a_memoryless_texture_in_a_heap_an_image_of_its_own() {
-        each_device(Label::MemorylessHeap, |name, _, device| {
+        each_device(|name, _, device| {
             let mut d = target(StorageMode::Memoryless, 1);
             (d.width, d.height) = (64, 64);
             for class in [MemoryClass::Private, MemoryClass::Shared] {
@@ -672,7 +671,7 @@ mod on_device {
             PixelFormat::RGBA16Float,
             PixelFormat::BGRA8Unorm,
         ];
-        each_device(Label::MemorylessBytes, |name, _, device| {
+        each_device(|name, _, device| {
             for pixel_format in formats {
                 for (width, height) in [(1920, 1080), (3840, 2160)] {
                     let shaped = |storage_mode| {
@@ -1014,11 +1013,11 @@ define <{ <4 x i32> }> @fold_x1(<4 x float> noundef %0) local_unnamed_addr {
         };
 
         let run_all = |n: &_, _: &_, d: Device| check_device(n, d);
-        each_device(Label::MemorylessTransientFetch, run_all);
+        each_device(run_all);
         let opts = || DeviceOptions {
             without: crate::floor::ATTACHMENT_READ_EXTENSIONS,
             ..Default::default()
         };
-        each_device_with(Label::MemorylessTransientFetchWithoutLoop, opts, run_all);
+        each_device_with(opts, run_all);
     }
 }

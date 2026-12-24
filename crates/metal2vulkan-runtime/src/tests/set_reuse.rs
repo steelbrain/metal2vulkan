@@ -29,7 +29,6 @@ mod on_device {
     use crate::tests::command::on_device::{each_device_with, ran};
     use crate::tests::compute::on_device::{storage_range_raised, storage_views_alone};
     use crate::tests::import::on_device::HostImport;
-    use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::tests::skips::skipped;
     use crate::{
@@ -218,7 +217,7 @@ entry:
     #[test]
     fn every_device_nulls_a_reused_set_s_bindings_its_write_does_not_name() {
         let library = kernels();
-        each_device_with(Label::SetReuse, storage_views_alone, |name, _, device| {
+        each_device_with(storage_views_alone, |name, _, device| {
             if !device.translator().profile().binds_kernel_buffers() {
                 skipped(
                     name,
@@ -239,20 +238,16 @@ entry:
     #[test]
     fn every_device_nulls_a_reused_set_s_bindings_its_write_does_not_name_through_uniform_views() {
         let library = kernels();
-        each_device_with(
-            Label::SetReuseUniform,
-            storage_range_raised,
-            |name, _, device| {
-                if !device.core().constant_views {
-                    skipped(
-                        name,
-                        "reads no constant-space argument through a uniform view",
-                    );
-                    return;
-                }
-                reuse_case(name, &device, &library);
-            },
-        );
+        each_device_with(storage_range_raised, |name, _, device| {
+            if !device.core().constant_views {
+                skipped(
+                    name,
+                    "reads no constant-space argument through a uniform view",
+                );
+                return;
+            }
+            reuse_case(name, &device, &library);
+        });
     }
 
     /// The wide dispatch with `b` in a host-memory import, completed; then a narrow command buffer
@@ -264,41 +259,37 @@ entry:
     #[test]
     fn every_device_commits_a_reused_set_after_an_import_its_earlier_write_named_is_freed() {
         let library = kernels();
-        each_device_with(
-            Label::SetReuseFreed,
-            storage_views_alone,
-            |name, _, device| {
-                if !device.translator().profile().binds_kernel_buffers() {
-                    skipped(
-                        name,
-                        "binds no kernel's buffer arguments through storage views",
-                    );
-                    return;
-                }
-                let wide = state(name, &device, &library, "reuse_wide");
-                let narrow = state(name, &device, &library, "reuse_narrow");
-                let Some(host) = HostImport::sized(name, &device, 256) else {
-                    return;
-                };
-                let a = shared(name, &device, A);
-                let outs = [0; 2].map(|_| shared(name, &device, 0));
-                let queue = device.new_command_queue(1).expect("a queue");
-                ran(
+        each_device_with(storage_views_alone, |name, _, device| {
+            if !device.translator().profile().binds_kernel_buffers() {
+                skipped(
                     name,
-                    &encoded(name, &queue, &wide, &[&a, &host.buffer, &outs[0]]),
+                    "binds no kernel's buffer arguments through storage views",
                 );
-                let held = encoded(name, &queue, &narrow, &[&outs[1]]);
-                host.end(&device);
-                ran(name, &held);
-                // The import's first word: its bytes 0, 7, 14 and 21 (`host_memory`).
-                let imported = u32::from_le_bytes([0, 7, 14, 21]);
-                let read = [word(&outs[0], 0), word(&outs[0], 1), word(&outs[1], 0)];
-                assert_eq!(read, [A, imported, NARROW], "{name}: the words");
-                println!(
-                    "{name}: a reused set's command buffer committed after the import its set's \
+                return;
+            }
+            let wide = state(name, &device, &library, "reuse_wide");
+            let narrow = state(name, &device, &library, "reuse_narrow");
+            let Some(host) = HostImport::sized(name, &device, 256) else {
+                return;
+            };
+            let a = shared(name, &device, A);
+            let outs = [0; 2].map(|_| shared(name, &device, 0));
+            let queue = device.new_command_queue(1).expect("a queue");
+            ran(
+                name,
+                &encoded(name, &queue, &wide, &[&a, &host.buffer, &outs[0]]),
+            );
+            let held = encoded(name, &queue, &narrow, &[&outs[1]]);
+            host.end(&device);
+            ran(name, &held);
+            // The import's first word: its bytes 0, 7, 14 and 21 (`host_memory`).
+            let imported = u32::from_le_bytes([0, 7, 14, 21]);
+            let read = [word(&outs[0], 0), word(&outs[0], 1), word(&outs[1], 0)];
+            assert_eq!(read, [A, imported, NARROW], "{name}: the words");
+            println!(
+                "{name}: a reused set's command buffer committed after the import its set's \
                  earlier write named was freed"
-                );
-            },
-        );
+            );
+        });
     }
 }

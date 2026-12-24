@@ -62,22 +62,23 @@ pub(crate) mod on_device {
     use crate::buffer::BufferObject;
     use crate::submit::{GROUP_RUN, IN_FLIGHT};
     use crate::tests::command::on_device::{
-        behind_busy, each_device, finished, within, BODY_RUN, PATIENCE,
+        behind_busy, each_device, finished, physical_of, ran, within, BODY_RUN, PATIENCE,
     };
-    use crate::tests::devices_of_the_cfgs_kind;
-    use crate::tests::labels::Label;
+    use crate::tests::failed_records::exported;
     use crate::tests::layouts::{no_external_preinitialized, transfers, Recording, Transfer};
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
         BufferLayout, ClearColor, CommandBuffer, CommandBufferStatus, CommandQueue,
-        ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error, ExportHandle,
-        FunctionDescriptor, Gap, IndexClass, Library, LoadAction, MemoryClass, PixelFormat,
-        PlaneLayout, PlaneSpec, RenderPassDescriptor, StageSource, Surface, SurfaceCopy,
-        SurfaceExport, SurfaceForm, SurfaceSpec, TextureDescriptor, TexturePlace, TextureSwizzle,
-        TextureSwizzleChannels, TextureType, TextureUsage, TextureViewKind,
+        ComputePipelineDescriptor, ComputePipelineState, Device, DeviceOptions, DispatchType,
+        Error, Export, ExportHandle, FunctionDescriptor, Gap, IndexClass, Instance, Library,
+        LoadAction, MemoryClass, PixelFormat, PlaneLayout, PlaneSpec, RenderPassDescriptor,
+        StageSource, Surface, SurfaceCopy, SurfaceExport, SurfaceForm, SurfaceSpec,
+        TextureDescriptor, TexturePlace, TextureSwizzle, TextureSwizzleChannels, TextureType,
+        TextureUsage, TextureViewKind,
     };
     use ash::vk;
-    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble};
     use std::time::{Duration, Instant};
 
     /// A plane of a picture: its format, size and texel bytes.
@@ -152,22 +153,36 @@ pub(crate) mod on_device {
             let rows = planes[0].height.next_multiple_of(16);
             [rows - planes[0].height, rows / 2 - planes[1].height]
         }
+
+        /// The planes of picture `planes` for `usage`, of no texture index.
+        fn planes(&self, planes: &[Plane; 2], usage: TextureUsage) -> [PlaneSpec; 2] {
+            [0, 1].map(|i| {
+                let p = planes[i];
+                let mut descriptor =
+                    TextureDescriptor::new(TextureType::Type2D, p.format, p.width, p.height);
+                descriptor.usage = usage;
+                PlaneSpec {
+                    descriptor,
+                    index: None,
+                    rows_below: self.rows_below(planes)[i],
+                }
+            })
+        }
+
+        /// A surface of `planes` at the row's multiples.
+        fn spec<'a>(&self, planes: &'a [PlaneSpec]) -> SurfaceSpec<'a> {
+            SurfaceSpec {
+                pitch_multiple: self.pitch_multiple,
+                start_multiple: self.start_multiple,
+                ..SurfaceSpec::new(self.handle, planes)
+            }
+        }
     }
 
-    /// The specs of picture `planes` in `row`, rendered and read by shaders, each reached through
-    /// its texture alone.
-    fn specs(row: &Row, planes: &[Plane; 2]) -> [PlaneSpec; 2] {
-        [0, 1].map(|i| {
-            let p = planes[i];
-            let mut descriptor =
-                TextureDescriptor::new(TextureType::Type2D, p.format, p.width, p.height);
-            descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
-            PlaneSpec {
-                descriptor,
-                index: None,
-                rows_below: row.rows_below(planes)[i],
-            }
-        })
+    /// Whether `device` exports `handle`: a dma-buf's export needs the foreign queue family too.
+    pub(crate) fn exports(device: &Device, handle: ExportHandle) -> bool {
+        let exports = &device.core().exports;
+        exports.offers(handle) && (!handle.foreign() || exports.foreign)
     }
 
     /// The opaque handle of this host.
@@ -260,30 +275,39 @@ pub(crate) mod on_device {
         f(unsafe { std::slice::from_raw_parts_mut(contents.as_ptr(), buffer.length() as usize) })
     }
 
-    /// The other API's buffer over the surface's memory.
+    /// The other API's buffer over an export's memory.
     pub(crate) struct Imported {
         pub(crate) buffer: vk::Buffer,
         memory: vk::DeviceMemory,
         pub(crate) len: u64,
     }
 
-    /// The surface's handle imported into `other` as a buffer of the export's size, bound to an
-    /// allocation dedicated to it.
-    pub(crate) fn import(other: &Device, handle: ExportHandle, export: SurfaceExport) -> Imported {
+    /// `export`'s memory imported into `other` as a buffer of the export's size, made as an
+    /// exported block's buffer is and bound to an allocation dedicated to it, as an import of an
+    /// opaque handle must be (`VUID-VkMemoryDedicatedAllocateInfo-buffer-01879`).
+    fn import(other: &Device, handle: ExportHandle, export: Export) -> Imported {
+        let len = export.size;
         let raw = other.raw();
         let ash = raw.device;
-        let len = export.export.size;
         let mut external = vk::ExternalMemoryBufferCreateInfo::default().handle_types(handle.vk());
         let info = vk::BufferCreateInfo::default()
             .size(len)
-            .usage(vk::BufferUsageFlags::TRANSFER_SRC | vk::BufferUsageFlags::TRANSFER_DST)
+            .usage(crate::floor::BUFFER_USAGE)
             .sharing_mode(vk::SharingMode::EXCLUSIVE)
             .push_next(&mut external);
         // SAFETY: the device's buffers import the handle, as they export it.
         let buffer = unsafe { ash.create_buffer(&info, None) }.expect("the import's buffer");
         // SAFETY: the buffer is live.
         let needs = unsafe { ash.get_buffer_memory_requirements(buffer) };
+        if handle != ExportHandle::DmaBuf {
+            assert_eq!(
+                needs.size, export.size,
+                "the import's buffer is the export's"
+            );
+        }
         let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().buffer(buffer);
+        let mut flags =
+            vk::MemoryAllocateFlagsInfo::default().flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS);
         #[cfg(unix)]
         let memory = {
             use std::os::fd::{AsRawFd, IntoRawFd};
@@ -295,31 +319,33 @@ pub(crate) mod on_device {
                     unsafe {
                         fds.get_memory_fd_properties(
                             handle.vk(),
-                            export.export.handle.as_raw_fd(),
+                            export.handle.as_raw_fd(),
                             &mut properties,
                         )
                     }
                     .expect("the dma-buf's memory types");
                     properties.memory_type_bits
                 }
-                _ => 1 << export.export.memory_type,
+                _ => 1 << export.memory_type,
             };
             let types = types & needs.memory_type_bits;
-            let index = match types & (1 << export.export.memory_type) {
+            let index = match types & (1 << export.memory_type) {
                 0 => types.trailing_zeros(),
-                _ => export.export.memory_type,
+                _ => export.memory_type,
             };
             assert!(index < 32, "the import takes a type the buffer lists");
-            let fd = export.export.handle.into_raw_fd();
+            let fd = export.handle.into_raw_fd();
             let mut import = vk::ImportMemoryFdInfoKHR::default()
                 .handle_type(handle.vk())
                 .fd(fd);
             let info = vk::MemoryAllocateInfo::default()
-                .allocation_size(len.max(needs.size))
+                .allocation_size(needs.size)
                 .memory_type_index(index)
                 .push_next(&mut import)
-                .push_next(&mut dedicated);
-            // SAFETY: an import of the fd, dedicated to the buffer; a successful import owns it.
+                .push_next(&mut dedicated)
+                .push_next(&mut flags);
+            // SAFETY: an import of the fd, of the size and a type the buffer takes, dedicated to
+            // it; a successful import owns the fd.
             unsafe { ash.allocate_memory(&info, None) }.expect("the import")
         };
         #[cfg(windows)]
@@ -327,13 +353,15 @@ pub(crate) mod on_device {
             use std::os::windows::io::AsRawHandle;
             let mut import = vk::ImportMemoryWin32HandleInfoKHR::default()
                 .handle_type(handle.vk())
-                .handle(export.export.handle.as_raw_handle() as vk::HANDLE);
+                .handle(export.handle.as_raw_handle() as vk::HANDLE);
             let info = vk::MemoryAllocateInfo::default()
-                .allocation_size(len.max(needs.size))
-                .memory_type_index(export.export.memory_type)
+                .allocation_size(needs.size)
+                .memory_type_index(export.memory_type)
                 .push_next(&mut import)
-                .push_next(&mut dedicated);
-            // SAFETY: an import of the NT handle, dedicated to the buffer.
+                .push_next(&mut dedicated)
+                .push_next(&mut flags);
+            // SAFETY: an import of the NT handle, of the export's size and type, dedicated to the
+            // buffer; the import does not own the handle, which `export` closes as it drops.
             unsafe { ash.allocate_memory(&info, None) }.expect("the import")
         };
         // SAFETY: the memory is the buffer's dedicated allocation.
@@ -378,6 +406,24 @@ pub(crate) mod on_device {
     }
 
     impl Other {
+        /// A second device of `device`'s physical device, with its import of `export`.
+        pub(crate) fn new(
+            name: &str,
+            instance: &Instance,
+            device: &Device,
+            handle: ExportHandle,
+            export: Export,
+        ) -> Other {
+            let device = Device::new(&physical_of(instance, device), DeviceOptions::default())
+                .unwrap_or_else(|error| panic!("{name}: the second device: {error}"));
+            Other {
+                queue: device.new_command_queue(4).expect("a queue"),
+                import: import(&device, handle, export),
+                external: handle.family(),
+                device,
+            }
+        }
+
         /// Writes `bytes`'s whole length into the import, then releases it.
         pub(crate) fn write(&self, name: &str, bytes: &crate::Buffer) {
             let (from, offset) = bytes.device_range();
@@ -402,14 +448,12 @@ pub(crate) mod on_device {
                     }
                 })
                 .expect("the write");
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
         }
 
         /// Acquires the import and reads its whole length into `bytes`; where `hand_back`, then
         /// releases it, nothing written, as a decoder hands back a reference picture it read.
-        fn read(&self, name: &str, bytes: &crate::Buffer, hand_back: bool) {
+        pub(crate) fn read(&self, name: &str, bytes: &crate::Buffer, hand_back: bool) {
             let (to, offset) = bytes.device_range();
             let family = self.device.raw().queue_family_index;
             let (import, len, external) = (self.import.buffer, self.import.len, self.external);
@@ -439,9 +483,7 @@ pub(crate) mod on_device {
                     }
                 })
                 .expect("the read");
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
         }
     }
 
@@ -473,9 +515,7 @@ pub(crate) mod on_device {
     ) {
         let command_buffer = queue.command_buffer().expect("a command buffer");
         encode_read(name, &command_buffer, surface, planes, out);
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
     }
 
     /// Encodes in `command_buffer` the blits that read each plane through its texture into
@@ -550,16 +590,12 @@ pub(crate) mod on_device {
     /// and the render round, each byte compared; the form and the make's wall time printed.
     #[test]
     fn every_device_carries_each_form_of_surface() {
-        each_device(Label::Surface, |name, instance, device| {
+        each_device(|name, instance, device| {
             let counters = device.counters();
             let freed = || {
                 let gauges = counters.gauges();
                 gauges.surface_imports == 0 && gauges.exports == 0 && gauges.export_bytes == 0
             };
-            let physical = (devices_of_the_cfgs_kind(instance).into_iter())
-                .map(|(_, physical)| physical)
-                .find(|physical| physical.raw() == device.raw().physical_device)
-                .expect("the device's physical device");
             let queue = device.new_command_queue(4).expect("a queue");
             let raw = device.raw();
             // SAFETY: the physical device is the instance's.
@@ -578,39 +614,17 @@ pub(crate) mod on_device {
             let _grant = (device.grant_indices(IndexClass::Texture, first, 2)).expect("a grant");
             for row in &ROWS {
                 let handle = row.handle;
-                let foreign = device
-                    .extensions()
-                    .iter()
-                    .any(|n| n.as_c_str() == ash::ext::queue_family_foreign::NAME);
-                if !device.core().exports.offers(handle) || (handle.foreign() && !foreign) {
+                if !exports(&device, handle) {
                     println!("surface: {name}: {} {handle:?} not exported", row.name);
                     continue;
                 }
                 for (at, (picture, planes)) in PICTURES.iter().enumerate() {
                     let label = format!("{name}: {} {handle:?} {picture}", row.name);
-                    let specs = [0, 1].map(|i| {
-                        let p = planes[i];
-                        let mut descriptor = TextureDescriptor::new(
-                            TextureType::Type2D,
-                            p.format,
-                            p.width,
-                            p.height,
-                        );
-                        // Read by shaders through views alone: no index of its own.
-                        descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
-                        PlaneSpec {
-                            descriptor,
-                            index: None,
-                            rows_below: row.rows_below(planes)[i],
-                        }
-                    });
-                    let spec = SurfaceSpec {
-                        handle,
-                        pitch_multiple: row.pitch_multiple,
-                        start_multiple: row.start_multiple,
-                        planes: &specs,
-                        modifiers: &[],
-                    };
+                    let specs = row.planes(
+                        planes,
+                        TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ,
+                    );
+                    let spec = row.spec(&specs);
                     // The block-maker thread frees the export after the surface drops. Let
                     // it finish before sampling the gauges so the previous surface's bytes
                     // cannot disappear between the two reads around new_exported_surface.
@@ -714,16 +728,7 @@ pub(crate) mod on_device {
                     }
                     let layout = export.planes.clone();
                     let total = export.export.size;
-                    let other = Device::new(&physical, Default::default())
-                        .unwrap_or_else(|error| panic!("{label}: the second device: {error}"));
-                    let other_queue = other.new_command_queue(4).expect("a queue");
-                    let imported = import(&other, handle, export);
-                    let other = Other {
-                        device: other,
-                        queue: other_queue,
-                        import: imported,
-                        external: handle.family(),
-                    };
+                    let other = Other::new(&label, instance, &device, handle, export.export);
                     let (_theirs_block, theirs) = shared(&other.device, total);
                     let (_mine_block, mine) = shared(&device, packed(planes).2);
                     let (offsets, pitches, _) = packed(planes);
@@ -827,9 +832,7 @@ pub(crate) mod on_device {
                         .unwrap_or_else(|error| panic!("{label}: the encode copy: {error}"));
                     }
                     encoder.end_encoding();
-                    command_buffer.commit().expect("a commit");
-                    finished(&label, &command_buffer);
-                    assert_eq!(command_buffer.error(), None, "{label}");
+                    ran(&label, &command_buffer);
                     let encoded = counters.metrics();
                     assert_eq!(
                         (
@@ -871,9 +874,7 @@ pub(crate) mod on_device {
                             .unwrap_or_else(|error| panic!("{label}: the pass: {error}"));
                         encoder.end_encoding();
                     }
-                    command_buffer.commit().expect("a commit");
-                    finished(&label, &command_buffer);
-                    assert_eq!(command_buffer.error(), None, "{label}");
+                    ran(&label, &command_buffer);
                     let cleared = |i: usize, plane: &Plane| -> Vec<u8> {
                         let v = value(plane, i);
                         let channel: Vec<u8> = match plane.texel / u64::from(plane_channels(plane))
@@ -908,9 +909,9 @@ pub(crate) mod on_device {
                             );
                         }
                     }
-                    if let (0, Some(invert)) = (at, &invert) {
+                    if at == 0 {
                         let of = (&surface, planes, layout.as_slice());
-                        compute_round(&label, (&device, &queue), of, &other, invert, first);
+                        compute_round(&label, (&device, &queue), of, &other, &invert, first);
                     }
                     println!(
                         "surface: {label}: three pictures, the encode round and the render round exact"
@@ -924,124 +925,20 @@ pub(crate) mod on_device {
         });
     }
 
-    /// The other API writes a picture into the surface after rt's read of the one before, with no
-    /// release call of the consumer's between them, as a decoder writes its next picture into the
-    /// target rt read: for each row and the 1080p picture, the other device writes picture 1,
-    /// `external_writes_done` is called and rt reads it; then the other device writes picture 2
-    /// and rt reads it the same way. Each read is its picture's exactly, the validation layer
-    /// reports nothing on the sequence, and each read's submission both acquired and released
-    /// the surface's memory (`Metrics::external_acquires`, `Metrics::external_releases`): every
-    /// acquire after the first has the release of the submission before it to match.
-    #[test]
-    fn every_device_reads_a_picture_written_after_its_read_with_no_release_call() {
-        each_device(Label::SurfaceNextPicture, |name, instance, device| {
-            let counters = device.counters();
-            let physical = (devices_of_the_cfgs_kind(instance).into_iter())
-                .map(|(_, physical)| physical)
-                .find(|physical| physical.raw() == device.raw().physical_device)
-                .expect("the device's physical device");
-            let queue = device.new_command_queue(4).expect("a queue");
-            let planes = &PICTURES[0].1;
-            for row in &ROWS {
-                let handle = row.handle;
-                let foreign = device
-                    .extensions()
-                    .iter()
-                    .any(|n| n.as_c_str() == ash::ext::queue_family_foreign::NAME);
-                if !device.core().exports.offers(handle) || (handle.foreign() && !foreign) {
-                    println!("surface-next: {name}: {} {handle:?} not exported", row.name);
-                    continue;
-                }
-                let label = format!("{name}: {} {handle:?}", row.name);
-                let specs = [0, 1].map(|i| {
-                    let p = planes[i];
-                    let mut descriptor =
-                        TextureDescriptor::new(TextureType::Type2D, p.format, p.width, p.height);
-                    descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
-                    PlaneSpec {
-                        descriptor,
-                        index: None,
-                        rows_below: row.rows_below(planes)[i],
-                    }
-                });
-                let spec = SurfaceSpec {
-                    handle,
-                    pitch_multiple: row.pitch_multiple,
-                    start_multiple: row.start_multiple,
-                    planes: &specs,
-                    modifiers: &[],
-                };
-                let (surface, export) = (device.new_exported_surface(&spec))
-                    .unwrap_or_else(|error| panic!("{label}: {error}"));
-                let form = export.form;
-                (surface.wait_until_ready())
-                    .unwrap_or_else(|error| panic!("{label}: the ready wait: {error}"));
-                let layout = export.planes.clone();
-                let total = export.export.size;
-                let other = Device::new(&physical, Default::default())
-                    .unwrap_or_else(|error| panic!("{label}: the second device: {error}"));
-                let other_queue = other.new_command_queue(4).expect("a queue");
-                let imported = import(&other, handle, export);
-                let other = Other {
-                    device: other,
-                    queue: other_queue,
-                    import: imported,
-                    external: handle.family(),
-                };
-                let (_theirs_block, theirs) = shared(&other.device, total);
-                let (_mine_block, mine) = shared(&device, packed(planes).2);
-                let (offsets, pitches, _) = packed(planes);
-                let mut handed = Vec::new();
-                for seed in 1..=2 {
-                    fill(&theirs, |out| lay_picture(seed, planes, &layout, out));
-                    other.write(&label, &theirs);
-                    (surface.external_writes_done())
-                        .unwrap_or_else(|error| panic!("{label}: the call: {error}"));
-                    let before = counters.metrics();
-                    fill(&mine, |out| out.fill(0));
-                    rt_read(&label, &queue, &surface, planes, &mine);
-                    let after = counters.metrics();
-                    assert_eq!(
-                        wrong(seed, planes, (offsets, pitches), bytes_of(&mine)),
-                        None,
-                        "{label}: picture {seed} read by rt"
-                    );
-                    handed.push([
-                        after.external_acquires - before.external_acquires,
-                        after.external_releases - before.external_releases,
-                    ]);
-                }
-                println!(
-                    "surface-next: {label}: form {form:?}; pictures 1 and 2 read exact, the second \
-                     written after rt's read of the first with no release call; each read's \
-                     submission's acquires and releases {handed:?}"
-                );
-                assert_eq!(
-                    handed,
-                    [[1, 1], [1, 1]],
-                    "{label}: each read's submission acquires and releases the surface's memory"
-                );
-                drop(other);
-                drop(surface);
-            }
-        });
-    }
-
     /// The hand-overs of a picture loop, as counts: for each row the device exports, on the 1080p
     /// picture, after one warm-up picture of each kind, 8 decode pictures (the other device writes
     /// one, `external_writes_done`, rt reads it through the planes by a blit) and 8 encode
     /// pictures (rt writes one into the planes by a blit, the other device reads it through the
-    /// handle), each read exact. Printed for each kind: each picture's barriers, runtime command
-    /// buffers, submissions, acquires and releases (`Metrics`), counted around rt's calls alone;
-    /// and the same counts of the surface's make and its ready wait, which submits its making.
+    /// handle), each read exact. Each decode read's submission both acquires and releases the
+    /// surface's memory, so the other device writes its next picture after rt's read of the one
+    /// before with no release call between them, as a decoder does. Printed for each kind: each
+    /// picture's barriers, runtime command buffers, submissions, acquires and releases (`Metrics`),
+    /// counted around rt's calls alone; and the same counts of the surface's make and its ready
+    /// wait, which submits its making.
     #[test]
     fn every_device_counts_a_picture_loop_s_hand_overs() {
-        each_device(Label::SurfaceLoop, |name, instance, device| {
+        each_device(|name, instance, device| {
             let counters = device.counters();
-            let physical = (devices_of_the_cfgs_kind(instance).into_iter())
-                .map(|(_, physical)| physical)
-                .find(|physical| physical.raw() == device.raw().physical_device)
-                .expect("the device's physical device");
             let queue = device.new_command_queue(4).expect("a queue");
             let planes = &PICTURES[0].1;
             let counted = |m: &crate::Metrics| {
@@ -1059,33 +956,16 @@ pub(crate) mod on_device {
             };
             for row in &ROWS {
                 let handle = row.handle;
-                let foreign = device
-                    .extensions()
-                    .iter()
-                    .any(|n| n.as_c_str() == ash::ext::queue_family_foreign::NAME);
-                if !device.core().exports.offers(handle) || (handle.foreign() && !foreign) {
+                if !exports(&device, handle) {
                     println!("surface-loop: {name}: {} {handle:?} not exported", row.name);
                     continue;
                 }
                 let label = format!("{name}: {} {handle:?}", row.name);
-                let specs = [0, 1].map(|i| {
-                    let p = planes[i];
-                    let mut descriptor =
-                        TextureDescriptor::new(TextureType::Type2D, p.format, p.width, p.height);
-                    descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
-                    PlaneSpec {
-                        descriptor,
-                        index: None,
-                        rows_below: row.rows_below(planes)[i],
-                    }
-                });
-                let spec = SurfaceSpec {
-                    handle,
-                    pitch_multiple: row.pitch_multiple,
-                    start_multiple: row.start_multiple,
-                    planes: &specs,
-                    modifiers: &[],
-                };
+                let specs = row.planes(
+                    planes,
+                    TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ,
+                );
+                let spec = row.spec(&specs);
                 let before = counted(&counters.metrics());
                 let (surface, export) = (device.new_exported_surface(&spec))
                     .unwrap_or_else(|error| panic!("{label}: {error}"));
@@ -1095,16 +975,7 @@ pub(crate) mod on_device {
                 let making = since(before);
                 let layout = export.planes.clone();
                 let total = export.export.size;
-                let other = Device::new(&physical, Default::default())
-                    .unwrap_or_else(|error| panic!("{label}: the second device: {error}"));
-                let other_queue = other.new_command_queue(4).expect("a queue");
-                let imported = import(&other, handle, export);
-                let other = Other {
-                    device: other,
-                    queue: other_queue,
-                    import: imported,
-                    external: handle.family(),
-                };
+                let other = Other::new(&label, instance, &device, handle, export.export);
                 let (_theirs_block, theirs) = shared(&other.device, total);
                 let (_mine_block, mine) = shared(&device, packed(planes).2);
                 let (_source_block, source) = shared(&device, packed(planes).2);
@@ -1128,6 +999,11 @@ pub(crate) mod on_device {
                         wrong(seed, planes, (offsets, pitches), bytes_of(&mine)),
                         None,
                         "{label}: decode picture {seed} read by rt"
+                    );
+                    assert_eq!(
+                        picture[3..],
+                        [1, 1],
+                        "{label}: the read's submission acquires and releases the surface's memory"
                     );
                     if seed > 1 {
                         decode.push(picture);
@@ -1165,9 +1041,7 @@ pub(crate) mod on_device {
                         .unwrap_or_else(|error| panic!("{label}: the encode copy: {error}"));
                     }
                     encoder.end_encoding();
-                    command_buffer.commit().expect("a commit");
-                    finished(&label, &command_buffer);
-                    assert_eq!(command_buffer.error(), None, "{label}");
+                    ran(&label, &command_buffer);
                     let picture = since(before);
                     other.read(&label, &theirs, false);
                     assert_eq!(
@@ -1207,65 +1081,29 @@ pub(crate) mod on_device {
     /// nothing here to check, and says so.
     #[test]
     fn every_device_hands_a_copy_form_block_over_in_the_first_part_of_a_group_sent_apart() {
-        each_device(Label::SurfaceApart, |name, instance, device| {
+        each_device(|name, instance, device| {
             let row = &ROWS[2];
             let handle = row.handle;
-            let foreign = device
-                .extensions()
-                .iter()
-                .any(|n| n.as_c_str() == ash::ext::queue_family_foreign::NAME);
-            if !device.core().exports.offers(handle) || (handle.foreign() && !foreign) {
-                println!(
-                    "surface-apart: {name}: {} {handle:?} not exported",
-                    row.name
-                );
+            if !exports(&device, handle) {
+                skipped(name, format_args!("{} {handle:?} not exported", row.name));
                 return;
             }
             let label = format!("{name}: {} {handle:?}", row.name);
-            let physical = (devices_of_the_cfgs_kind(instance).into_iter())
-                .map(|(_, physical)| physical)
-                .find(|physical| physical.raw() == device.raw().physical_device)
-                .expect("the device's physical device");
             let planes = &PICTURES[0].1;
-            let specs = [0, 1].map(|i| {
-                let p = planes[i];
-                let mut descriptor =
-                    TextureDescriptor::new(TextureType::Type2D, p.format, p.width, p.height);
-                descriptor.usage = TextureUsage::SHADER_READ;
-                PlaneSpec {
-                    descriptor,
-                    index: None,
-                    rows_below: row.rows_below(planes)[i],
-                }
-            });
-            let spec = SurfaceSpec {
-                handle,
-                pitch_multiple: row.pitch_multiple,
-                start_multiple: row.start_multiple,
-                planes: &specs,
-                modifiers: &[],
-            };
+            let specs = row.planes(planes, TextureUsage::SHADER_READ);
+            let spec = row.spec(&specs);
             let (surface, export) = (device.new_exported_surface(&spec))
                 .unwrap_or_else(|error| panic!("{label}: {error}"));
             let form = export.form;
             if !matches!(form, SurfaceForm::Copy(_)) {
-                println!("surface-apart: {label}: form {form:?}, not the copy form");
+                skipped(&label, format_args!("form {form:?}, not the copy form"));
                 return;
             }
             (surface.wait_until_ready())
                 .unwrap_or_else(|error| panic!("{label}: the ready wait: {error}"));
             let layout = export.planes.clone();
             let total = export.export.size;
-            let other = Device::new(&physical, Default::default())
-                .unwrap_or_else(|error| panic!("{label}: the second device: {error}"));
-            let other_queue = other.new_command_queue(4).expect("a queue");
-            let imported = import(&other, handle, export);
-            let other = Other {
-                device: other,
-                queue: other_queue,
-                import: imported,
-                external: handle.family(),
-            };
+            let other = Other::new(&label, instance, &device, handle, export.export);
             let (_theirs_block, theirs) = shared(&other.device, total);
             fill(&theirs, |out| lay_picture(1, planes, &layout, out));
             other.write(&label, &theirs);
@@ -1343,7 +1181,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_names_an_exported_plane_in_no_preinitialized_layout() {
         let _recording = Recording::start();
-        each_device(Label::SurfaceLayouts, |name, _, device| {
+        each_device(|name, _, device| {
             let vk_device = device.core().device.handle();
             let queue = device.new_command_queue(4).expect("a queue");
             let planes = &PICTURES[0].1;
@@ -1353,33 +1191,16 @@ pub(crate) mod on_device {
             let mut in_place = 0;
             for row in &ROWS {
                 let handle = row.handle;
-                let foreign = device
-                    .extensions()
-                    .iter()
-                    .any(|n| n.as_c_str() == ash::ext::queue_family_foreign::NAME);
                 let label = format!("{name}: {} {handle:?}", row.name);
-                if !device.core().exports.offers(handle) || (handle.foreign() && !foreign) {
+                if !exports(&device, handle) {
                     println!("surface-layouts: {label}: not exported");
                     continue;
                 }
-                let specs = [0, 1].map(|i| {
-                    let p = planes[i];
-                    let mut descriptor =
-                        TextureDescriptor::new(TextureType::Type2D, p.format, p.width, p.height);
-                    descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
-                    PlaneSpec {
-                        descriptor,
-                        index: None,
-                        rows_below: row.rows_below(planes)[i],
-                    }
-                });
-                let spec = SurfaceSpec {
-                    handle,
-                    pitch_multiple: row.pitch_multiple,
-                    start_multiple: row.start_multiple,
-                    planes: &specs,
-                    modifiers: &[],
-                };
+                let specs = row.planes(
+                    planes,
+                    TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ,
+                );
+                let spec = row.spec(&specs);
                 let (surface, export) = (device.new_exported_surface(&spec))
                     .unwrap_or_else(|error| panic!("{label}: {error}"));
                 (surface.wait_until_ready())
@@ -1405,9 +1226,7 @@ pub(crate) mod on_device {
                     .unwrap_or_else(|error| panic!("{label}: the write: {error}"));
                 }
                 encoder.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished(&label, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{label}");
+                ran(&label, &command_buffer);
                 if export.form == SurfaceForm::InPlace {
                     in_place += surface.planes().len();
                 }
@@ -1436,23 +1255,20 @@ pub(crate) mod on_device {
     /// hides the extension, is the venue of the copy form; its step prints this line.
     #[test]
     fn a_dma_buf_surface_takes_the_no_modifier_copy_only_without_the_modifier_extension() {
-        each_device(Label::SurfaceNoModifier, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let (exports, modifiers) = (&core.exports, core.exports.modifiers);
             let row = &ROWS[0];
             assert_eq!(row.handle, ExportHandle::DmaBuf, "the VA-API row's handle");
             if !exports.offers(row.handle) || !exports.foreign {
-                println!("surface-no-modifier: {name}: no dma-buf export");
+                skipped(name, "no dma-buf export");
                 return;
             }
-            let specs = specs(row, &PICTURES[0].1);
-            let spec = SurfaceSpec {
-                handle: row.handle,
-                pitch_multiple: row.pitch_multiple,
-                start_multiple: row.start_multiple,
-                planes: &specs,
-                modifiers: &[],
-            };
+            let specs = row.planes(
+                &PICTURES[0].1,
+                TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ,
+            );
+            let spec = row.spec(&specs);
             let counters = device.counters();
             let before = counters.metrics().surfaces_copied;
             let (surface, export) = (device.new_exported_surface(&spec))
@@ -1489,13 +1305,16 @@ pub(crate) mod on_device {
     #[cfg(unix)]
     #[test]
     fn every_device_copies_a_dma_buf_surface_whose_dma_buf_lists_no_type_of_its_planes() {
-        each_device(Label::SurfaceNoType, |name, _, device| {
+        each_device(|name, _, device| {
             let (exports, row) = (&device.core().exports, &ROWS[0]);
             if !exports.offers(row.handle) || !exports.foreign {
-                println!("SKIPPED: surface-no-type: {name}: no dma-buf export");
+                skipped(name, "no dma-buf export");
                 return;
             }
-            let specs = specs(row, &PICTURES[0].1);
+            let specs = row.planes(
+                &PICTURES[0].1,
+                TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ,
+            );
             let mut spec = SurfaceSpec::new(row.handle, &specs);
             spec.pitch_multiple = row.pitch_multiple;
             spec.start_multiple = row.start_multiple;
@@ -1508,7 +1327,7 @@ pub(crate) mod on_device {
             };
             let in_place = form("as the fd answers");
             if in_place.0 != SurfaceForm::InPlace {
-                println!("SKIPPED: surface-no-type: {name}: not in place: {in_place:?}");
+                skipped(name, format_args!("not in place: {in_place:?}"));
                 return;
             }
             within("the surface in place freed", || {
@@ -1552,33 +1371,16 @@ pub(crate) mod on_device {
         let (mut rows, mut surfaces) = (Vec::new(), Vec::new());
         for row in &ROWS {
             let handle = row.handle;
-            let foreign = device
-                .extensions()
-                .iter()
-                .any(|n| n.as_c_str() == ash::ext::queue_family_foreign::NAME);
             let label = format!("{name}: {} {handle:?}", row.name);
-            if !device.core().exports.offers(handle) || (handle.foreign() && !foreign) {
+            if !exports(device, handle) {
                 println!("surface-hand-overs: {label}: not exported");
                 continue;
             }
-            let specs = [0, 1].map(|i| {
-                let p = planes[i];
-                let mut descriptor =
-                    TextureDescriptor::new(TextureType::Type2D, p.format, p.width, p.height);
-                descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
-                PlaneSpec {
-                    descriptor,
-                    index: None,
-                    rows_below: row.rows_below(planes)[i],
-                }
-            });
-            let spec = SurfaceSpec {
-                handle,
-                pitch_multiple: row.pitch_multiple,
-                start_multiple: row.start_multiple,
-                planes: &specs,
-                modifiers: &[],
-            };
+            let specs = row.planes(
+                planes,
+                TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ,
+            );
+            let spec = row.spec(&specs);
             let at = transfers(vk_device).len();
             let (surface, export) = (device.new_exported_surface(&spec))
                 .unwrap_or_else(|error| panic!("{label}: {error}"));
@@ -1594,9 +1396,7 @@ pub(crate) mod on_device {
                 let at = transfers(vk_device).len();
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 read_plane(&label, &command_buffer, &surface, i, planes, &out);
-                command_buffer.commit().expect("a commit");
-                finished(&label, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{label}");
+                ran(&label, &command_buffer);
                 (part, since(at))
             });
             println!("surface-hand-overs: {label}: form InPlace");
@@ -1618,7 +1418,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_hands_an_exported_surface_s_planes_over_together() {
         let _recording = Recording::start();
-        each_device(Label::SurfaceTogether, |name, _, device| {
+        each_device(|name, _, device| {
             let (rows, surfaces) = hand_overs(name, &device);
             for row in &rows {
                 for (part, handed) in &row.parts {
@@ -1726,7 +1526,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_binds_a_shared_plane_with_no_count_until_its_commit() {
         let _recording = Recording::start();
-        each_device(Label::SurfaceBindNotes, |name, _, device| {
+        each_device(|name, _, device| {
             let vk_device = device.core().device.handle();
             let queue = device.new_command_queue(4).expect("a queue");
             // The indices of the textures shaders may read: the planes, a view and an ordinary
@@ -1771,12 +1571,11 @@ pub(crate) mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: {handle:?}: the ready wait: {error}"));
                 (surface, export.form == SurfaceForm::InPlace)
             };
-            let exports = &device.core().exports;
             let offered: Vec<ExportHandle> = (ExportHandle::ALL.into_iter())
-                .filter(|&handle| exports.offers(handle) && (!handle.foreign() || exports.foreign))
+                .filter(|&handle| exports(&device, handle))
                 .collect();
             let Some(&first) = offered.first() else {
-                println!("surface-bind-notes: {name}: no handle exported");
+                skipped(name, "no handle exported");
                 return;
             };
             // Each handle in place, then the copy form: the first opaque handle at a pitch
@@ -1842,9 +1641,7 @@ pub(crate) mod on_device {
                     bound, before,
                     "{label}: the binds take no count of the plane's memory or its set"
                 );
-                command_buffer.commit().expect("a commit");
-                finished(label, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{label}");
+                ran(label, &command_buffer);
                 let [acquires, releases] = named_since(vk_device, at, image, block);
                 println!(
                     "surface-bind-notes: {label}: each acquire and release as whether it names \
@@ -1887,9 +1684,7 @@ pub(crate) mod on_device {
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 bind_only(label, &command_buffer, &target, &view);
                 drop(surface);
-                command_buffer.commit().expect("a commit");
-                finished(label, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{label}");
+                ran(label, &command_buffer);
                 let shown_since = |at: usize| -> Vec<(bool, bool, usize)> {
                     (transfers(vk_device).split_off(at).iter())
                         .map(|t| {
@@ -1913,9 +1708,7 @@ pub(crate) mod on_device {
                 let at = transfers(vk_device).len();
                 let command_buffer = queue.command_buffer().expect("a command buffer");
                 bind_only(label, &command_buffer, &target, &view);
-                command_buffer.commit().expect("a commit");
-                finished(label, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{label}");
+                ran(label, &command_buffer);
                 let shown = shown_since(at);
                 println!(
                     "surface-bind-notes: {label}: the commit after the surface's drop: {shown:?}"
@@ -1953,9 +1746,7 @@ pub(crate) mod on_device {
                 "{label}: the next command buffer's notes"
             );
             bind_only(label, &next, &target, &ordinary);
-            next.commit().expect("a commit");
-            finished(label, &next);
-            assert_eq!(next.error(), None, "{label}");
+            ran(label, &next);
             let failed = queue.command_buffer().expect("a command buffer");
             bind_only(label, &failed, &target, plane);
             assert!(device.quiesce(PATIENCE), "{label}: the device quiesced");
@@ -2013,7 +1804,7 @@ pub(crate) mod on_device {
     /// less the hand-overs.
     #[test]
     fn every_device_records_a_submission_s_hand_overs_in_one_recorder() {
-        each_device(Label::SurfaceHandRecorder, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let queue = device.new_command_queue(4).expect("a queue");
             let first = IndexClass::Texture.range().start;
@@ -2024,11 +1815,7 @@ pub(crate) mod on_device {
             let mut descriptor =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::R8Unorm, 256, 64);
             descriptor.usage = TextureUsage::SHADER_READ;
-            let exports = &core.exports;
-            let offered = (ExportHandle::ALL.into_iter())
-                .find(|&handle| exports.offers(handle) && (!handle.foreign() || exports.foreign));
-            let Some(handle) = offered else {
-                println!("surface-hand-recorder: {name}: no handle exported");
+            let Some(handle) = exported(name, &device) else {
                 return;
             };
             let planes = [PlaneSpec {
@@ -2036,18 +1823,12 @@ pub(crate) mod on_device {
                 index: Some(first),
                 rows_below: 0,
             }];
-            let spec = SurfaceSpec {
-                handle,
-                pitch_multiple: 1,
-                start_multiple: 1,
-                planes: &planes,
-                modifiers: &[],
-            };
+            let spec = SurfaceSpec::new(handle, &planes);
             // Not waited for: its making goes in the first submission after it.
             let (surface, export) = (device.new_exported_surface(&spec))
                 .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
             if export.form != SurfaceForm::InPlace {
-                println!("surface-hand-recorder: {name}: {handle:?}: not in place");
+                skipped(name, format_args!("{handle:?}: not in place"));
                 return;
             }
             let plane = &surface.planes()[0];
@@ -2153,7 +1934,7 @@ pub(crate) mod on_device {
     fn every_device_records_a_group_s_hand_overs_in_one_recorder_through_a_failed_part() {
         use crate::CommandBufferError;
         use std::sync::atomic::Ordering::Relaxed;
-        each_device(Label::SurfaceHandRecorderApart, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let queue = device.new_command_queue(64).expect("a queue");
             let first = IndexClass::Texture.range().start;
@@ -2164,11 +1945,7 @@ pub(crate) mod on_device {
             let mut descriptor =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::R8Unorm, 256, 64);
             descriptor.usage = TextureUsage::SHADER_READ;
-            let exports = &core.exports;
-            let offered = (ExportHandle::ALL.into_iter())
-                .find(|&handle| exports.offers(handle) && (!handle.foreign() || exports.foreign));
-            let Some(handle) = offered else {
-                println!("surface-hand-recorder-apart: {name}: no handle exported");
+            let Some(handle) = exported(name, &device) else {
                 return;
             };
             let planes = [PlaneSpec {
@@ -2176,17 +1953,11 @@ pub(crate) mod on_device {
                 index: Some(first),
                 rows_below: 0,
             }];
-            let spec = SurfaceSpec {
-                handle,
-                pitch_multiple: 1,
-                start_multiple: 1,
-                planes: &planes,
-                modifiers: &[],
-            };
+            let spec = SurfaceSpec::new(handle, &planes);
             let (surface, export) = (device.new_exported_surface(&spec))
                 .unwrap_or_else(|error| panic!("{name}: {handle:?}: {error}"));
             if export.form != SurfaceForm::InPlace {
-                println!("surface-hand-recorder-apart: {name}: {handle:?}: not in place");
+                skipped(name, format_args!("{handle:?}: not in place"));
                 return;
             }
             let label = format!("{name}: {handle:?}");
@@ -2267,7 +2038,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_hands_an_exported_plane_over_in_the_general_layout() {
         let _recording = Recording::start();
-        each_device(Label::SurfaceGeneral, |name, _, device| {
+        each_device(|name, _, device| {
             let (rows, surfaces) = hand_overs(name, &device);
             let general = vk::ImageLayout::GENERAL;
             for row in &rows {
@@ -2315,24 +2086,17 @@ pub(crate) mod on_device {
         });
     }
 
-    /// The examples' `invert_texels`, or None where `llvm-as` is missing.
-    fn invert(name: &str, device: &Device) -> Option<ComputePipelineState> {
+    /// The examples' `invert_texels`.
+    fn invert(name: &str, device: &Device) -> ComputePipelineState {
         let ll = fixtures_dir().join("examples/runtime_examples.ll");
-        let library = match llvm_assemble(&ll) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: the surface's compute round: {why}");
-                return None;
-            }
-            Err(error) => panic!("{}: {error:?}", ll.display()),
-        };
+        let library = Library::from_air(&llvm_assemble(&ll)).expect("the library");
         let function = library.function("invert_texels").expect("the function");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
         let state =
             device.new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers);
-        Some(state.unwrap_or_else(|error| panic!("{name}: {error}")))
+        state.unwrap_or_else(|error| panic!("{name}: {error}"))
     }
 
     /// The compute round on the 1080p picture: the other API writes picture 7, and a dispatch
@@ -2391,9 +2155,7 @@ pub(crate) mod on_device {
             at,
         ));
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(label, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{label}");
+        ran(label, &command_buffer);
         let bytes = bytes_of(&texels);
         for y in 0..height {
             for x in 0..width {
@@ -2439,40 +2201,23 @@ pub(crate) mod on_device {
     /// each freed before the next, the gauges the same at rounds 100 and 200.
     #[test]
     fn every_device_frees_a_surface_at_its_drop_with_its_making_unsent() {
-        each_device(Label::SurfaceDrop, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let queue = device.new_command_queue(4).expect("a queue");
             let (picture, planes) = &PICTURES[0];
             let (_out_block, out) = shared(&device, packed(planes).2);
             for row in &ROWS {
                 let handle = row.handle;
-                let foreign = device
-                    .extensions()
-                    .iter()
-                    .any(|n| n.as_c_str() == ash::ext::queue_family_foreign::NAME);
                 let label = format!("{name}: {} {handle:?} {picture}", row.name);
-                if !device.core().exports.offers(handle) || (handle.foreign() && !foreign) {
+                if !exports(&device, handle) {
                     println!("surface-drop: {label}: not exported");
                     continue;
                 }
-                let specs = [0, 1].map(|i| {
-                    let p = planes[i];
-                    let mut descriptor =
-                        TextureDescriptor::new(TextureType::Type2D, p.format, p.width, p.height);
-                    descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
-                    PlaneSpec {
-                        descriptor,
-                        index: None,
-                        rows_below: row.rows_below(planes)[i],
-                    }
-                });
-                let spec = SurfaceSpec {
-                    handle,
-                    pitch_multiple: row.pitch_multiple,
-                    start_multiple: row.start_multiple,
-                    planes: &specs,
-                    modifiers: &[],
-                };
+                let specs = row.planes(
+                    planes,
+                    TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ,
+                );
+                let spec = row.spec(&specs);
                 let mut form = None;
                 let mut acquired = || {
                     let (surface, export) = (device.new_exported_surface(&spec))
@@ -2579,38 +2324,21 @@ pub(crate) mod on_device {
     /// The copy form's ready point is its block's, and holds the same.
     #[test]
     fn every_device_completes_a_surface_s_making_before_its_ready_wait_returns() {
-        each_device(Label::SurfaceReadyOrder, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let planes = &PICTURES[0].1;
             for row in &ROWS {
                 let handle = row.handle;
-                let foreign = device
-                    .extensions()
-                    .iter()
-                    .any(|n| n.as_c_str() == ash::ext::queue_family_foreign::NAME);
                 let label = format!("{name}: {} {handle:?}", row.name);
-                if !device.core().exports.offers(handle) || (handle.foreign() && !foreign) {
+                if !exports(&device, handle) {
                     println!("surface-order: {label}: not exported");
                     continue;
                 }
-                let specs = [0, 1].map(|i| {
-                    let p = planes[i];
-                    let mut descriptor =
-                        TextureDescriptor::new(TextureType::Type2D, p.format, p.width, p.height);
-                    descriptor.usage = TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ;
-                    PlaneSpec {
-                        descriptor,
-                        index: None,
-                        rows_below: row.rows_below(planes)[i],
-                    }
-                });
-                let spec = SurfaceSpec {
-                    handle,
-                    pitch_multiple: row.pitch_multiple,
-                    start_multiple: row.start_multiple,
-                    planes: &specs,
-                    modifiers: &[],
-                };
+                let specs = row.planes(
+                    planes,
+                    TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ,
+                );
+                let spec = row.spec(&specs);
                 let (surface, export) = (device.new_exported_surface(&spec))
                     .unwrap_or_else(|error| panic!("{label}: {error}"));
                 let in_place = export.form == SurfaceForm::InPlace;
@@ -2671,7 +2399,7 @@ pub(crate) mod on_device {
     /// read back exactly through the luma's own texture. Printed: the form and the view's answer.
     #[test]
     fn every_device_views_a_surface_plane_in_another_format_through_a_swizzle() {
-        each_device(Label::SurfaceViews, |name, _, device| {
+        each_device(|name, _, device| {
             let queue = device.new_command_queue(1).expect("a queue");
             let (picture, planes) = &PICTURES[0];
             let luma = planes[0];
@@ -2693,36 +2421,18 @@ pub(crate) mod on_device {
             };
             for row in &ROWS {
                 let handle = row.handle;
-                let foreign = device
-                    .extensions()
-                    .iter()
-                    .any(|n| n.as_c_str() == ash::ext::queue_family_foreign::NAME);
                 let label = format!("{name}: {} {handle:?} {picture}", row.name);
-                if !device.core().exports.offers(handle) || (handle.foreign() && !foreign) {
+                if !exports(&device, handle) {
                     println!("surface-views: {label}: not exported");
                     continue;
                 }
-                let specs = [0, 1].map(|i| {
-                    let p = planes[i];
-                    let mut descriptor =
-                        TextureDescriptor::new(TextureType::Type2D, p.format, p.width, p.height);
-                    descriptor.usage = match i {
-                        0 => TextureUsage::SHADER_READ | TextureUsage::PIXEL_FORMAT_VIEW,
-                        _ => TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ,
-                    };
-                    PlaneSpec {
-                        descriptor,
-                        index: None,
-                        rows_below: row.rows_below(planes)[i],
-                    }
-                });
-                let spec = SurfaceSpec {
-                    handle,
-                    pitch_multiple: row.pitch_multiple,
-                    start_multiple: row.start_multiple,
-                    planes: &specs,
-                    modifiers: &[],
-                };
+                let mut specs = row.planes(
+                    planes,
+                    TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ,
+                );
+                specs[0].descriptor.usage =
+                    TextureUsage::SHADER_READ | TextureUsage::PIXEL_FORMAT_VIEW;
+                let spec = row.spec(&specs);
                 let (surface, export) = (device.new_exported_surface(&spec))
                     .unwrap_or_else(|error| panic!("{label}: {error}"));
                 let form = export.form;
@@ -2774,9 +2484,7 @@ pub(crate) mod on_device {
                 ))
                 .unwrap_or_else(|error| panic!("{label}: the read through the plane: {error}"));
                 encoder.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished(&label, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{label}");
+                ran(&label, &command_buffer);
                 assert!(
                     bytes_of(&out) == bytes_of(&from),
                     "{label}: the bytes written through the view, read through the plane"
@@ -2803,15 +2511,8 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_writes_a_surface_plane_through_a_shader_write_uint_view() {
         let ll = fixtures_dir().join("engine/fpv_rgbx_textures.ll");
-        let library = match llvm_assemble(&ll) {
-            Ok(bitcode) => Library::from_air(&bitcode).expect("the library"),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: the plane's storage write: {why}");
-                return;
-            }
-            Err(error) => panic!("{}: {error:?}", ll.display()),
-        };
-        each_device(Label::SurfaceStorage, |name, _, device| {
+        let library = Library::from_air(&llvm_assemble(&ll)).expect("the library");
+        each_device(|name, _, device| {
             let queue = device.new_command_queue(1).expect("a queue");
             let function = library.function("fpv_rgbx_write_uint").expect("the kernel");
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
@@ -2841,41 +2542,18 @@ pub(crate) mod on_device {
             let _grant = (device.grant_indices(IndexClass::Texture, first, 1)).expect("a grant");
             for row in &ROWS {
                 let handle = row.handle;
-                let foreign = device
-                    .extensions()
-                    .iter()
-                    .any(|n| n.as_c_str() == ash::ext::queue_family_foreign::NAME);
                 let label = format!("{name}: {} {handle:?} {picture}", row.name);
-                if !device.core().exports.offers(handle) || (handle.foreign() && !foreign) {
+                if !exports(&device, handle) {
                     println!("surface-storage: {label}: not exported");
                     continue;
                 }
-                let specs = [0, 1].map(|i| {
-                    let p = planes[i];
-                    let mut descriptor =
-                        TextureDescriptor::new(TextureType::Type2D, p.format, p.width, p.height);
-                    descriptor.usage = match i {
-                        0 => {
-                            TextureUsage::SHADER_READ
-                                | TextureUsage::SHADER_WRITE
-                                | TextureUsage::RENDER_TARGET
-                                | TextureUsage::PIXEL_FORMAT_VIEW
-                        }
-                        _ => TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ,
-                    };
-                    PlaneSpec {
-                        descriptor,
-                        index: None,
-                        rows_below: row.rows_below(planes)[i],
-                    }
-                });
-                let spec = SurfaceSpec {
-                    handle,
-                    pitch_multiple: row.pitch_multiple,
-                    start_multiple: row.start_multiple,
-                    planes: &specs,
-                    modifiers: &[],
-                };
+                let mut specs = row.planes(
+                    planes,
+                    TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ,
+                );
+                let usage = &mut specs[0].descriptor.usage;
+                *usage = *usage | TextureUsage::SHADER_WRITE | TextureUsage::PIXEL_FORMAT_VIEW;
+                let spec = row.spec(&specs);
                 let (surface, export) = (device.new_exported_surface(&spec))
                     .unwrap_or_else(|error| panic!("{label}: {error}"));
                 let form = export.form;
@@ -2914,9 +2592,7 @@ pub(crate) mod on_device {
                         .dispatch_threadgroups([luma.width / 16, luma.height / 8, 1], [16, 8, 1]),
                 );
                 encoder.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished(&label, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{label}");
+                ran(&label, &command_buffer);
                 rt_read(&label, &queue, &surface, planes, &out);
                 let wrong = (bytes_of(&out).iter().zip(0..texels))
                     .find(|&(&read, i)| read != value(i))
@@ -2953,7 +2629,7 @@ pub(crate) mod on_device {
     /// waited for, and when the last fill completed, each from the make's start.
     #[test]
     fn every_device_times_a_surface_make_behind_a_busy_queue() {
-        each_device(Label::SurfaceBusy, |name, _, device| {
+        each_device(|name, _, device| {
             let len = 256 << 20;
             let block = (device.take_block(MemoryClass::Private, len)).expect("a block");
             let buffer = (device.new_buffer(block.id, 0, len, None)).expect("a buffer");
@@ -3106,12 +2782,11 @@ mod verdicts {
 
     /// A plane's view list holds the formats its image samples in its own tiling, as a view's
     /// format features are its format's in that tiling (section 12.6.1). The RTX 3090's, the RTX
-    /// 2080's and the RTX 5080 Laptop GPU's answers (NVIDIA 620.70.06 and 615.71.09, row 5's
-    /// queries job 81308, 81309 and 81318): `R8_UINT`, `R8_SINT` and the rest of the 8-bit
-    /// list sample in the `LINEAR` tiling, and list no DRM format modifier at all, where
-    /// `R8_UNORM` lists `DRM_FORMAT_MOD_LINEAR` with the same word. So an opaque handle's luma
-    /// lists them, and a dma-buf's luma, a modifier image, lists none: its list of `R8_UNORM`
-    /// alone is no list.
+    /// 2080's and the RTX 5080 Laptop GPU's answers (NVIDIA 620.70.06 and 615.71.09): `R8_UINT`,
+    /// `R8_SINT` and the rest of the 8-bit list sample in the `LINEAR` tiling, and list no DRM
+    /// format modifier at all, where `R8_UNORM` lists `DRM_FORMAT_MOD_LINEAR` with the same word.
+    /// So an opaque handle's luma lists them, and a dma-buf's luma, a modifier image, lists none:
+    /// its list of `R8_UNORM` alone is no list.
     #[test]
     fn a_plane_s_view_list_takes_the_formats_its_own_tiling_samples() {
         type Fmt = ash::vk::Format;

@@ -47,7 +47,6 @@ mod on_device {
         descriptor, examples, floats, library, pass, read, state, Buffers, SIDE,
     };
     use crate::tests::extended_range::on_device::Readers;
-    use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::tests::slot_usage::on_device::kernel;
     use crate::texture::TextureObject;
@@ -242,7 +241,7 @@ mod on_device {
     #[test]
     fn every_device_samples_a_render_target_made_without_shader_reads() {
         let libraries = libraries();
-        each_device(Label::UsageReads, |name, _, device| {
+        each_device(|name, _, device| {
             let mut tools = Tools::new(name, &device, &libraries);
             let source = tools.made(&device, FORMAT, TARGET, false);
             let [slot, middle, again] =
@@ -442,7 +441,7 @@ mod on_device {
     #[test]
     fn every_device_saves_a_layers_picture_as_metals_gpu_capture_does() {
         let libraries = libraries();
-        each_device(Label::UsageReadsDrawable, |name, _, device| {
+        each_device(|name, _, device| {
             let mut tools = Tools::new(name, &device, &libraries);
             let under = tools.zeros(&device, 16384);
             let (_block, heap) = heap(&device);
@@ -527,7 +526,7 @@ mod on_device {
     fn every_device_reads_an_extended_range_target_as_one_made_for_shader_reads() {
         let libraries = libraries();
         let readers = Readers::libraries();
-        each_device(Label::UsageReadsExtended, |name, _, device| {
+        each_device(|name, _, device| {
             let mut tools = Tools::new(name, &device, &libraries);
             ok(device.grant_indices(IndexClass::Sampler, 1, 2));
             let readers = Readers::new(name, &device, &readers, false);
@@ -649,7 +648,7 @@ mod on_device {
     #[test]
     fn every_device_brings_a_heaps_target_home_as_another_is_placed_over_it() {
         let libraries = libraries();
-        each_device(Label::UsageReadsHeap, |name, _, device| {
+        each_device(|name, _, device| {
             let mut tools = Tools::new(name, &device, &libraries);
             let (_block, heap) = heap(&device);
             let target = ok(device.new_heap_texture(&drawable(), Some(tools.index()), heap, 0));
@@ -697,7 +696,7 @@ mod on_device {
     #[test]
     fn every_device_samples_its_own_attachment_made_without_shader_reads_once_moved() {
         let libraries = libraries();
-        each_device(Label::UsageReadsOwn, |name, _, device| {
+        each_device(|name, _, device| {
             let tools = Tools::new(name, &device, &libraries);
             let target = tools.made(&device, FORMAT, TARGET, true);
             let queue = ok(device.new_command_queue(1));
@@ -731,7 +730,7 @@ mod on_device {
     #[test]
     fn every_device_reads_a_target_as_its_command_buffers_commit() {
         let libraries = libraries();
-        each_device(Label::UsageReadsOrder, |name, _, device| {
+        each_device(|name, _, device| {
             let mut tools = Tools::new(name, &device, &libraries);
             let target = tools.made(&device, FORMAT, TARGET, false);
             let queue = ok(device.new_command_queue(4));
@@ -761,7 +760,7 @@ mod on_device {
 
     #[test]
     fn every_device_refuses_the_textures_no_pass_renders_into_by_cause() {
-        each_device(Label::UsageReadsRefused, |name, _, device| {
+        each_device(|name, _, device| {
             let first = IndexClass::Texture.range().start;
             ok(device.grant_indices(IndexClass::Texture, first, 4));
             let queue = ok(device.new_command_queue(1));

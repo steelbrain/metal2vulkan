@@ -30,7 +30,6 @@ use crate::tests::indirect::on_device::{
     descriptor, direct, drawn, each_form, encode, encode_on_cpu, first, flagged, kernel, marks, ok,
     want, words, Scene, N,
 };
-use crate::tests::labels::Label;
 use crate::tests::skips::skipped;
 use crate::{
     BlockCaptureInfo, BlockId, Buffer, ComputePipelineState, CullMode, Device, DeviceOptions,
@@ -191,7 +190,7 @@ fn executed(
 #[test]
 fn every_device_draws_commands_placed_in_a_block_as_their_draws_direct() {
     let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-    each_form(Label::IcbPlaced, |name, _, device| {
+    each_form(|name, _, device| {
         let d = descriptor(3, 1);
         if device.core().indirect.is_none() {
             skipped(name, "no form of indirect command buffers");
@@ -289,7 +288,7 @@ fn every_device_draws_commands_placed_in_a_block_as_their_draws_direct() {
 /// nothing else used; or a plain buffer that starts zeroed, which reads zeros.
 #[test]
 fn every_device_writes_no_dropped_command_over_a_buffer_placed_across_it() {
-    each_form(Label::IcbPlacedAcross, |name, _, device| {
+    each_form(|name, _, device| {
         if device.core().indirect.is_none() {
             skipped(name, "no form of indirect command buffers");
             return;
@@ -348,7 +347,7 @@ fn every_device_writes_no_dropped_command_over_a_buffer_placed_across_it() {
 #[test]
 fn every_device_draws_the_commands_of_a_buffer_dropped_before_the_commit() {
     let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-    each_form(Label::IcbPlacedDropped, |name, _, device| {
+    each_form(|name, _, device| {
         let d = descriptor(3, 1);
         if device.core().indirect.is_none() {
             skipped(name, "no form of indirect command buffers");
@@ -415,7 +414,7 @@ fn every_device_draws_the_commands_of_a_buffer_dropped_before_the_commit() {
 #[test]
 fn every_device_reads_zeros_through_a_nil_buffer_in_the_first_commit_after_them() {
     let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
-    each_form(Label::IcbZeros, |name, _, device| {
+    each_form(|name, _, device| {
         if device.core().indirect.is_none() {
             skipped(name, "no form of indirect command buffers");
             return;

@@ -33,27 +33,27 @@ fn table(types: &[(ash::vk::MemoryPropertyFlags, u32)]) -> crate::import::DmaBuf
 /// The dma-buf rule over the four shapes of the lab's tables, each type as its device lists it
 /// with its heap, and a udmabuf's query and buffer list as the device answered them:
 ///
-/// - RADV's (the Radeon 780M of Hawk Point, Mesa 26.2.6, job 78548): the query offers 5,
-///   11 and 16, and the first, 5, is host-visible and host-coherent and listed: the rule takes
-///   it, as the rule before it did.
-/// - ANV's on the Iris Xe of RPL-P (Mesa 26.2.6, i915, job 78652; 0 device-local, 1 that,
-///   host-visible and host-coherent, 2 that and host-cached, and 3 to 6 again, all of one heap):
-///   the query offers 0 to 6 and the buffer lists 0 to 2, and the first, 0, is device memory: the
-///   rule takes 1, the first offered and listed type of its heap that is device-local,
-///   host-visible and host-coherent, where the rule before it refused. Where that type is of
-///   another heap, it is refused.
-/// - NVIDIA's on the RTX 2080 (620.70.06, job 78547): the query offers 0, which has no
-///   property flag, and 4, host-visible, host-coherent and host-cached, both in heap 1: the first
-///   is neither a coherent view nor device memory, so the import is refused, as before.
-///   It is refused on every list: never type 0 itself, whose import failed at 4 KiB on the RTX
-///   5080 Laptop (615.71.09) though it took at 64 KiB, and never type 4, whose import failed on
-///   the RTX 3090 (620.70.06; the same six types, the same offer) and broke that type's later
-///   allocations. The 2080 lists the same table and answers alike on 620.85.02, and so does the
-///   RTX 3090 there: the same six types and heaps, offered 0x11, listed 0x3b. The RTX 5080
-///   Laptop (615.71.09) lists 0 with no flag, 1 device-local, 2 host-visible and host-coherent, 3
-///   that and host-cached, 4 device-local, host-visible and host-coherent, with 0, 2 and 3 in heap
-///   1 and 1 and 4 in heap 0; its query offers 0 and 3 (0x9) and the buffer lists 0x1f, as an RTX
-///   5060's (620.70.10) did: refused alike, on every list.
+/// - RADV's (the Radeon 780M of Hawk Point, Mesa 26.2.6): the query offers 5, 11 and 16, and the
+///   first, 5, is host-visible and host-coherent and listed: the rule takes it, as the rule before
+///   it did.
+/// - ANV's on the Iris Xe of RPL-P (Mesa 26.2.6, i915; 0 device-local, 1 that, host-visible and
+///   host-coherent, 2 that and host-cached, and 3 to 6 again, all of one heap): the query offers 0
+///   to 6 and the buffer lists 0 to 2, and the first, 0, is device memory: the rule takes 1, the
+///   first offered and listed type of its heap that is device-local, host-visible and
+///   host-coherent, where the rule before it refused. Where that type is of another heap, it is
+///   refused.
+/// - NVIDIA's on the RTX 2080 (620.70.06): the query offers 0, which has no property flag, and 4,
+///   host-visible, host-coherent and host-cached, both in heap 1: the first is neither a coherent
+///   view nor device memory, so the import is refused, as before. It is refused on every list:
+///   never type 0 itself, whose import failed at 4 KiB on the RTX 5080 Laptop (615.71.09) though it
+///   took at 64 KiB, and never type 4, whose import failed on the RTX 3090 (620.70.06; the same six
+///   types, the same offer) and broke that type's later allocations. The 2080 lists the same table
+///   and answers alike on 620.85.02, and so does the RTX 3090 there: the same six types and heaps,
+///   offered 0x11, listed 0x3b. The RTX 5080 Laptop (615.71.09) lists 0 with no flag, 1
+///   device-local, 2 host-visible and host-coherent, 3 that and host-cached, 4 device-local,
+///   host-visible and host-coherent, with 0, 2 and 3 in heap 1 and 1 and 4 in heap 0; its query
+///   offers 0 and 3 (0x9) and the buffer lists 0x1f, as an RTX 5060's (620.70.10) did: refused
+///   alike, on every list.
 /// - lavapipe's (Mesa 26.2.4, LLVM 23.1.1): one type, device-local, host-visible, host-coherent
 ///   and host-cached, which the query offers and the buffer lists: the rule takes it, as before.
 #[cfg(unix)]
@@ -314,18 +314,22 @@ fn host_memory_takes_the_first_coherent_listed_type_offered() {
 pub(crate) mod on_device {
     use crate::memory::Release;
     use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, finished, idle_clock_held, stocked, within, Busy,
+        each_device, each_device_in_both_forms, finished, idle_clock_held, ran, stocked, within,
+        Busy,
     };
     use crate::tests::devices_of_the_cfgs_kind;
-    use crate::tests::labels::Label;
+    use crate::tests::draw::on_device::{fixture, put};
+    use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
-        BufferLayout, CommandBufferError, Device, DeviceLoss, Error, ImportHandle, IndexClass,
-        Limit, MemoryClass, Metrics, PixelFormat, Region, StorageMode, TextureDescriptor,
+        Block, Buffer, BufferLayout, CommandBufferError, Device, DeviceLoss, Error, ImportHandle,
+        IndexClass, Limit, MemoryClass, Metrics, PixelFormat, StorageMode, TextureDescriptor,
         TexturePlace, TextureType, TextureUsage,
     };
     use ash::vk;
     use std::alloc::Layout;
+    #[cfg(unix)]
+    use std::os::fd::AsRawFd as _;
     use std::ptr::NonNull;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
@@ -414,13 +418,71 @@ pub(crate) mod on_device {
         (Some(release), ran)
     }
 
+    /// Host memory of the test's own imported into a device as one block, and a buffer over all of
+    /// it.
+    pub(crate) struct HostImport {
+        pub(crate) buffer: Buffer,
+        pub(crate) block: Block,
+        /// The host's view of the memory, each byte its offset times 7 at first.
+        pub(crate) pointer: NonNull<u8>,
+        /// The memory's bytes.
+        pub(crate) len: u64,
+        released: Arc<AtomicBool>,
+        memory: (NonNull<u8>, Layout),
+    }
+
+    impl HostImport {
+        /// An import of `len` bytes rounded up to the device's alignment; `None`, said, where the
+        /// device imports no host memory.
+        pub(crate) fn sized(name: &str, device: &Device, len: u64) -> Option<HostImport> {
+            let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
+                skipped(name, "imports no host memory");
+                return None;
+            };
+            let len = len.next_multiple_of(alignment);
+            let (pointer, memory) = host_memory(len, alignment);
+            let (release, released) = releasing();
+            // SAFETY: the memory is the test's, allocated until `end` frees it after the import's
+            // release.
+            let (block, _) = unsafe { device.import_host_memory(pointer, len, release) }
+                .unwrap_or_else(|error| panic!("{name}: an import of {len} bytes: {error}"));
+            let buffer = (device.new_buffer(block.id, 0, len, None))
+                .unwrap_or_else(|error| panic!("{name}: a buffer over the import: {error}"));
+            Some(HostImport {
+                buffer,
+                block,
+                pointer,
+                len,
+                released,
+                memory,
+            })
+        }
+
+        /// Lets the import go, waits for its release and frees the memory. Whatever else holds the
+        /// block goes first.
+        pub(crate) fn end(self, device: &Device) {
+            let HostImport {
+                buffer,
+                block,
+                released,
+                memory,
+                ..
+            } = self;
+            drop((buffer, block));
+            wait_until(device, "the import's release", || {
+                released.load(Ordering::SeqCst)
+            });
+            free(memory);
+        }
+    }
+
     /// The readings a timed-out `wait_until` ends with say what each side holds: a committed
     /// command buffer that waits on an event nothing signalled yet is the submit side's, held for
     /// the event's value, and no command buffer is in flight; once the event is signalled and the
     /// command buffer completed, the submit side holds none.
     #[test]
     fn every_device_s_stall_readings_name_a_command_buffer_held_for_an_event() {
-        each_device(Label::StallReadings, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let event = device.new_shared_event().expect("a shared event");
             let block = (device.take_block(MemoryClass::Shared, 4096)).expect("a Shared block");
@@ -475,14 +537,11 @@ pub(crate) mod on_device {
             result: vk::Result::ERROR_DEVICE_LOST,
             fault: None,
         };
-        for (in_flight, label) in [
-            (false, Label::ReleaseAfterLoss),
-            (true, Label::ReleaseAfterLossInFlight),
-        ] {
-            each_device(label, |name, _, device| {
+        for in_flight in [false, true] {
+            each_device(|name, _, device| {
                 let Some(alignment) = (device.core().imports.host.as_ref()).map(|(_, at)| *at)
                 else {
-                    println!("release after a loss: {name}: imports no host memory; not run");
+                    skipped(name, "imports no host memory");
                     return;
                 };
                 let len = (64u64 << 10).next_multiple_of(alignment);
@@ -543,18 +602,16 @@ pub(crate) mod on_device {
     /// printed.
     #[test]
     fn every_device_runs_a_release_waiting_on_other_work_after_a_loss() {
-        use crate::tests::argument_tier::on_device::{library, reach_by_address, state};
+        use crate::tests::argument_tier::on_device::{reach_by_address, state};
         let loss = DeviceLoss {
             call: "vkQueuePresentKHR",
             result: vk::Result::ERROR_DEVICE_LOST,
             fault: None,
         };
-        let Some(pointers) = library("ab_pointers") else {
-            return;
-        };
-        each_device(Label::ReleaseBehindOtherWork, |name, _, device| {
+        let pointers = fixture("ab_pointers");
+        each_device(|name, _, device| {
             let Some(alignment) = (device.core().imports.host.as_ref()).map(|(_, at)| *at) else {
-                println!("release after a loss: {name}: imports no host memory; not run");
+                skipped(name, "imports no host memory");
                 return;
             };
             let read = state(name, &device, &pointers, "ab_address");
@@ -617,7 +674,7 @@ pub(crate) mod on_device {
     /// release. A device that does not import host memory refuses it typed.
     #[test]
     fn every_device_imports_host_memory_and_releases_it_after_the_free() {
-        each_device(Label::ImportHostMemory, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let Some((_, alignment)) = device.core().imports.host.as_ref() else {
                 let (pointer, mapping) = host_memory(64 << 10, 4096);
@@ -730,10 +787,10 @@ pub(crate) mod on_device {
     /// import host memory has nothing to show.
     #[test]
     fn every_device_releases_an_import_under_a_managed_buffer_dropped_before_any_commit() {
-        each_device_in_both_forms(Label::ImportManagedDrop, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             let counters = device.counters();
             let Some((_, alignment)) = device.core().imports.host.as_ref() else {
-                println!("import: {name}: imports no host memory");
+                skipped(name, "imports no host memory");
                 return;
             };
             let alignment = *alignment;
@@ -789,11 +846,11 @@ pub(crate) mod on_device {
     /// over an imported block, in `Metrics::over_copies_imported`.
     #[test]
     fn every_device_makes_a_texture_over_an_imported_buffer() {
-        each_device(Label::ImportTexture, |name, _, device| {
+        each_device(|name, _, device| {
             const WIDTH: u32 = 64;
             const HEIGHT: u32 = 8;
             let Some((_, alignment)) = device.core().imports.host.as_ref() else {
-                println!("import: {name}: imports no host memory");
+                skipped(name, "imports no host memory");
                 return;
             };
             let alignment = *alignment;
@@ -865,9 +922,7 @@ pub(crate) mod on_device {
                 )
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let contents = out.contents().expect("Shared");
             // SAFETY: the buffer's bytes, which no command writes any more.
             let read =
@@ -892,12 +947,7 @@ pub(crate) mod on_device {
             let plain = (device.new_texture_for_views(&plain_d))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let source: Vec<u8> = (0..row * rows).map(|i| (i % 241) as u8 ^ 0x3c).collect();
-            let whole = Region {
-                origin: [0; 3],
-                size: [WIDTH, HEIGHT, 1],
-            };
-            (plain.replace_region(whole, 0, 0, crate::HostBytes::from(&source[..]), row, 0))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            put(&plain, 0, 0, &source);
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
             encoder
@@ -910,9 +960,7 @@ pub(crate) mod on_device {
                 )
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             assert!(
                 packed(&host) == source,
                 "{name}: the write reached the host"
@@ -972,12 +1020,12 @@ pub(crate) mod on_device {
     #[cfg(unix)]
     #[test]
     fn every_device_allocates_shared_memory_after_an_import_of_a_shared_file_mapping() {
-        each_device(Label::ImportSharedFile, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let alignment = match device.core().imports.host.as_ref() {
                 Some((_, alignment)) => *alignment,
                 None => {
-                    println!("import: {name}: imports no host memory");
+                    skipped(name, "imports no host memory");
                     return;
                 }
             };
@@ -990,7 +1038,7 @@ pub(crate) mod on_device {
                     len as usize,
                     libc::PROT_READ | libc::PROT_WRITE,
                     libc::MAP_SHARED,
-                    std::os::fd::AsRawFd::as_raw_fd(&file),
+                    file.as_raw_fd(),
                     0,
                 )
             };
@@ -1128,10 +1176,43 @@ pub(crate) mod on_device {
         Some((udmabuf(&memfd, 0, len)?, memfd))
     }
 
+    /// A dma-buf of a memfd of `chunk` bytes imported as a block of `bytes`' length, the CPU's
+    /// `bytes` written into the memfd first: the block, the memfd and the release's flag. `None`,
+    /// said, where the host has no `/dev/udmabuf`, the device imports no dma-buf, or its rule takes
+    /// no type for it.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn import_memfd(
+        name: &str,
+        device: &Device,
+        bytes: &[u8],
+        chunk: u64,
+    ) -> Option<(Block, std::fs::File, Arc<AtomicBool>)> {
+        use std::os::unix::fs::FileExt;
+        if device.core().imports.dma_buf.is_none() {
+            skipped(name, "imports no dma-buf");
+            return None;
+        }
+        let Some((fd, memfd)) = dma_buf(chunk) else {
+            skipped(name, "no /dev/udmabuf here");
+            return None;
+        };
+        let file = std::fs::File::from(memfd);
+        file.write_all_at(bytes, 0).expect("the CPU's bytes");
+        let (release, released) = releasing();
+        match device.import_dma_buf((fd, chunk), bytes.len() as u64, release) {
+            Ok((block, _)) => Some((block, file, released)),
+            Err(Error::Limit(Limit::ImportType { .. } | Limit::ImportCoherence { .. })) => {
+                skipped(name, "no type taken for the dma-buf");
+                None
+            }
+            Err(error) => panic!("{name}: the import: {error}"),
+        }
+    }
+
     /// A memfd of `len` bytes, sealed against shrinking, as `/dev/udmabuf` takes one.
     #[cfg(target_os = "linux")]
     pub(crate) fn memfd(len: u64) -> std::os::fd::OwnedFd {
-        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+        use std::os::fd::{FromRawFd, OwnedFd};
         // SAFETY: a new memfd, owned at once.
         let memfd = unsafe {
             let fd = libc::memfd_create(
@@ -1160,7 +1241,7 @@ pub(crate) mod on_device {
         offset: u64,
         len: u64,
     ) -> Option<std::os::fd::OwnedFd> {
-        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+        use std::os::fd::{FromRawFd, OwnedFd};
         #[repr(C)]
         struct Create {
             memfd: u32,
@@ -1202,7 +1283,7 @@ pub(crate) mod on_device {
         memfd: &std::os::fd::OwnedFd,
         runs: &[(u64, u64)],
     ) -> Option<std::os::fd::OwnedFd> {
-        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+        use std::os::fd::{FromRawFd, OwnedFd};
         // `_IOW('u', 0x43, struct udmabuf_create_list)`, the list's 8-byte head.
         const UDMABUF_CREATE_LIST: libc::c_ulong = 0x4008_7543;
         const UDMABUF_FLAGS_CLOEXEC: u64 = 1;
@@ -1246,17 +1327,15 @@ pub(crate) mod on_device {
     fn every_device_under_the_view_refuses_a_dma_buf_and_keeps_the_pointer_rule() {
         use crate::import::{dma_buf_type, host_type};
         use crate::tests::command::on_device::each_device_under_the_view;
-        use crate::tests::labels::Label;
-        use std::os::fd::AsRawFd;
         const LEN: u64 = 64 << 10;
         let dma_buf_ext = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
-        each_device_under_the_view(Label::ImportCoherence, |name, _, device, memory| {
+        each_device_under_the_view(|name, _, device, memory| {
             assert!(
                 device.core().coherence.is_some(),
                 "{name}: a coherence state"
             );
             let Some((fd, _memfd)) = dma_buf(LEN) else {
-                println!("import_coherence: {name}: no /dev/udmabuf here; not run");
+                skipped(name, "no /dev/udmabuf here");
                 return;
             };
             let counters = device.counters();
@@ -1319,7 +1398,7 @@ pub(crate) mod on_device {
                  dma-buf refused for the Shared type's coherence, nothing imported; {several}"
             );
             let Some(&(_, alignment)) = device.core().imports.host.as_ref() else {
-                println!("import_coherence: {name}: imports no host memory");
+                skipped(name, "imports no host memory");
                 return;
             };
             let len = LEN.next_multiple_of(alignment);
@@ -1375,17 +1454,16 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_takes_its_dma_buf_type_by_the_rule() {
         use crate::import::dma_buf_type;
-        use std::os::fd::AsRawFd;
         use vk::MemoryPropertyFlags as F;
-        each_device(Label::DmaBufRule, |name, _, device| {
+        each_device(|name, _, device| {
             const LEN: u64 = 64 << 10;
             let Some((fd, _memfd)) = dma_buf(LEN) else {
-                println!("dma-buf rule: {name}: no /dev/udmabuf here");
+                skipped(name, "no /dev/udmabuf here");
                 return;
             };
             let core = device.core();
             let Some(fds) = core.imports.dma_buf.as_ref() else {
-                println!("dma-buf rule: {name}: imports no dma-buf");
+                skipped(name, "imports no dma-buf");
                 return;
             };
             let handle = vk::ExternalMemoryHandleTypeFlags::DMA_BUF_EXT;
@@ -1460,11 +1538,10 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_imports_a_dma_buf_by_the_rule_and_each_side_reads_the_other_s_write() {
         use crate::import::dma_buf_type;
-        use std::os::fd::AsRawFd;
-        each_device(Label::ImportDmaBuf, |name, _, device| {
+        each_device(|name, _, device| {
             const LEN: u64 = 64 << 10;
             let Some((fd, memfd)) = dma_buf(LEN) else {
-                println!("import: {name}: no /dev/udmabuf here; the dma-buf import not run");
+                skipped(name, "no /dev/udmabuf here, so no dma-buf import");
                 return;
             };
             let counters = device.counters();
@@ -1515,9 +1592,7 @@ pub(crate) mod on_device {
                             command_buffer.blit_command_encoder().expect("an encoder");
                         record(&mut encoder);
                         encoder.end_encoding();
-                        command_buffer.commit().expect("a commit");
-                        finished(name, &command_buffer);
-                        assert_eq!(command_buffer.error(), None, "{name}");
+                        ran(name, &command_buffer);
                     };
                     // The guest's side writes after the import, with no flush call; the GPU
                     // copies the pages out.

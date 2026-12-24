@@ -40,22 +40,20 @@
 //!   which no function wrote (`Device::new_texture` zeroes it); a sample past its edge through a
 //!   border of opaque white reads alpha 1, the plane's border; through an argument buffer's `float`
 //!   member, a nearest sample answers the same.
-//!
-//! `llvm-as` assembles the kernels; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::counters::Gauge;
-    use crate::tests::command::on_device::{each_device, finished, Arena};
-    use crate::tests::labels::Label;
+    use crate::tests::command::on_device::{each_device, ran, Arena};
+    use crate::tests::draw::on_device::{kernel_state, put, texels_of};
     use crate::{
         ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, FunctionDescriptor,
-        HeapRange, HostBytes, IndexClass, Library, MemoryClass, PixelFormat, Region, Resource,
-        ResourceUsage, SamplerAddressMode, SamplerBorderColor, SamplerDescriptor,
-        SamplerMinMagFilter, SamplerState, StageSource, StorageMode, Texture, TextureDescriptor,
-        TexturePlace, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
+        HeapRange, IndexClass, Library, MemoryClass, PixelFormat, Resource, ResourceUsage,
+        SamplerAddressMode, SamplerBorderColor, SamplerDescriptor, SamplerMinMagFilter,
+        SamplerState, StageSource, StorageMode, Texture, TextureDescriptor, TexturePlace,
+        TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
     };
-    use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble};
 
     /// The texture's width and height.
     const W: u32 = 4;
@@ -83,8 +81,8 @@ pub(crate) mod on_device {
     /// `PrecisionNote::DeviceTexelConversion` records, one `f32` step low at some codes, which the
     /// arm (`lower::texture::extended_unorm`) maps as it maps any device's fraction: `BGRA10_XR`'s
     /// code 602 four steps of its value from Metal's. That is lavapipe's answer, not the arm's: on
-    /// the RX 7900 XTX every nearest sample of both formats is Metal's value exactly
-    /// (job 85664), which the test holds on every real card.
+    /// the RX 7900 XTX every nearest sample of both formats is Metal's value exactly, which the
+    /// test holds on every real card.
     fn lavapipe_sample(format: PixelFormat, codes: [u32; 4]) -> [f32; 4] {
         let (shift, max, m) = match format {
             PixelFormat::BGRA10XR => (6, 65535.0f32, 65535.0f32 / 64.0),
@@ -168,31 +166,14 @@ pub(crate) mod on_device {
             .collect()
     }
 
-    /// The fixture's library, or None where `llvm-as` is missing.
-    fn library() -> Option<Library> {
+    /// The fixture's library.
+    fn library() -> Library {
         library_at(&engine_dir().join("fpv_swizzled_reads.ll"))
     }
 
-    /// The library of the fixture at `path`, or None where `llvm-as` is missing.
-    fn library_at(path: &std::path::Path) -> Option<Library> {
-        match llvm_assemble(path) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("{}: {error:?}", path.display()),
-        }
-    }
-
-    /// The kernel `name`'s state.
-    fn state(device: &Device, library: &Library, name: &str) -> ComputePipelineState {
-        let function = library.function(name).expect("the kernel");
-        let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
-            FunctionDescriptor::new(function),
-        ));
-        (device.new_compute_pipeline_state(&descriptor, |samplers| Ok(vec![0; samplers.len()])))
-            .unwrap_or_else(|error| panic!("{name}: {error}"))
+    /// The library of the fixture at `path`.
+    fn library_at(path: &std::path::Path) -> Library {
+        Library::from_air(&llvm_assemble(path)).expect("the library")
     }
 
     /// One thread of `kernel` at each of `positions` (8 bytes each) over `texture` through
@@ -240,9 +221,7 @@ pub(crate) mod on_device {
         let n = positions.len() as u32;
         (encoder.dispatch_threads([n, 1, 1], [n, 1, 1])).expect("the dispatch");
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished("extended-range kernels", &command_buffer);
-        assert_eq!(command_buffer.error(), None);
+        ran("extended-range kernels", &command_buffer);
         let contents = out.contents().expect("a Shared buffer");
         // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host; the
         // buffer holds 256 bytes, at most 16 threads write 256.
@@ -307,7 +286,7 @@ pub(crate) mod on_device {
     /// usage and storage mode `BGR10_XR`'s is.
     #[test]
     fn bgr10_xr_srgb_textures_and_views_are_supported() {
-        each_device(Label::ExtendedRangePrivate, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 3).unwrap();
             for usage in [
                 TextureUsage::UNKNOWN,
@@ -356,14 +335,14 @@ pub(crate) mod on_device {
 
     impl Readers {
         /// The fixtures' libraries: the slot kernel's, the argument buffer kernel's, the slot
-        /// draw's, the argument buffer draw's. None where `llvm-as` is missing.
-        pub(crate) fn libraries() -> Option<[Library; 4]> {
-            Some([
-                library()?,
-                library_at(&fixtures_dir().join("examples/heap_samples.ll"))?,
-                crate::tests::draw::on_device::examples()?,
-                library_at(&engine_dir().join("resident_draws.ll"))?,
-            ])
+        /// draw's, the argument buffer draw's.
+        pub(crate) fn libraries() -> [Library; 4] {
+            [
+                library(),
+                library_at(&fixtures_dir().join("examples/heap_samples.ll")),
+                crate::tests::draw::on_device::examples(),
+                library_at(&engine_dir().join("resident_draws.ll")),
+            ]
         }
 
         /// The pipelines, their functions lowered by the runtime, or, where `compiled`, given to it
@@ -494,14 +473,14 @@ pub(crate) mod on_device {
 
         /// What each reader reads of `texture`, whose texels are all alike.
         pub(crate) fn read(&self, name: &str, device: &Device, texture: &Texture) -> [[f32; 4]; 4] {
-            use crate::tests::draw::on_device::{read, run as finish, SIDE};
+            use crate::tests::draw::on_device::{read, SIDE};
             /// The pixel read of each draw's target.
             const PIXEL: [u32; 2] = [4, 3];
             let encoded = self.encode(name, device, texture);
             for (i, answer) in encoded.answers.iter().enumerate() {
                 assert!(answer.is_ok(), "{name}: reader {i}: {answer:?}");
             }
-            finish(name, &encoded.command_buffer);
+            ran(name, &encoded.command_buffer);
             let kernel = |k: usize, at: usize| -> [f32; 4] {
                 let contents = encoded.written[k].contents().expect("a Shared buffer");
                 // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the
@@ -551,13 +530,8 @@ pub(crate) mod on_device {
         d.usage = TextureUsage::SHADER_READ;
         let texture = (device.new_texture(&d, Some(index)))
             .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
-        let region = Region {
-            origin: [0; 3],
-            size: [4, 4, 1],
-        };
         let bytes = texel.repeat(16);
-        (texture.replace_region(region, 0, 0, HostBytes::from(&bytes[..]), 16, 64))
-            .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+        put(&texture, 0, 0, &bytes);
         texture
     }
 
@@ -576,15 +550,12 @@ pub(crate) mod on_device {
     /// none for the other two, and those that reach a texture through a handle make theirs, which
     /// reads the other two as the plain content does.
     fn made_only_where_reached(
-        label: Label,
         format: PixelFormat,
         decoded: [f32; 4],
         live: impl Fn(&Device) -> u64,
     ) {
-        let Some(libraries) = Readers::libraries() else {
-            return;
-        };
-        each_device(label, |name, _, device| {
+        let libraries = Readers::libraries();
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 4).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
             let readers = Readers::new(name, &device, &libraries, false);
@@ -647,15 +618,13 @@ pub(crate) mod on_device {
     #[test]
     fn a_content_is_made_for_a_bgr10_xr_srgb_texture_only_where_a_function_reaches_one() {
         let live = |device: &Device| device.core().counters.live(Gauge::XrSrgbTextures);
-        let label = Label::ExtendedRangeSrgbVariants;
-        made_only_where_reached(label, SRGB, texel(SRGB, LANES), live);
+        made_only_where_reached(SRGB, texel(SRGB, LANES), live);
     }
 
     #[test]
     fn a_content_is_made_for_a_padded_photo_plane_only_where_a_function_reaches_one() {
         let live = |device: &Device| device.core().counters.live(Gauge::Rg10X12Textures);
-        let label = Label::PaddedPhotoVariants;
-        made_only_where_reached(label, PixelFormat::RG10UnormX12, padded_texel(), live);
+        made_only_where_reached(PixelFormat::RG10UnormX12, padded_texel(), live);
     }
 
     /// The value an `RG10UnormX12` texel holding [`LANES_TEXEL`] reads as.
@@ -669,11 +638,9 @@ pub(crate) mod on_device {
     /// where they would read its raw codes (`TextureFormatCause::Conversion`): at a slot bound to
     /// such a texture, and through an argument buffer while one lives, whatever texture the buffer
     /// holds. Over a `BGR10_XR` texture with none alive all four run.
-    fn refused_to_compiled_functions(label: Label, format: PixelFormat) {
-        let Some(libraries) = Readers::libraries() else {
-            return;
-        };
-        each_device(label, |name, _, device| {
+    fn refused_to_compiled_functions(format: PixelFormat) {
+        let libraries = Readers::libraries();
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 2).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
             let readers = Readers::new(name, &device, &libraries, true);
@@ -702,28 +669,26 @@ pub(crate) mod on_device {
 
     #[test]
     fn every_device_refuses_bgr10_xr_srgb_to_functions_the_consumer_compiled() {
-        refused_to_compiled_functions(Label::ExtendedRangeSrgbCompiled, SRGB);
+        refused_to_compiled_functions(SRGB);
     }
 
     #[test]
     fn every_device_refuses_a_padded_photo_plane_to_functions_the_consumer_compiled() {
-        refused_to_compiled_functions(Label::PaddedPhotoCompiled, PixelFormat::RG10UnormX12);
+        refused_to_compiled_functions(PixelFormat::RG10UnormX12);
     }
 
     /// One backing image, viewed both ways through the same shader. Cover all 1024 codes,
     /// both sides of the transfer knee, all four padding patterns and out-of-bounds reads.
     #[test]
     fn bgr10_xr_srgb_views_decode_every_code_and_keep_alpha_one() {
-        let Some(library) = library() else {
-            return;
-        };
-        each_device(Label::ExtendedRangeViews, |name, _, device| {
+        let library = library();
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 2).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 1).unwrap();
             let nearest = device
                 .new_sampler_state(&SamplerDescriptor::new(), 1)
                 .unwrap();
-            let read = state(&device, &library, "fpv_swz_read");
+            let read = kernel_state(&device, &library, "fpv_swz_read");
             const WIDTH: u32 = 352;
             let codes = |x: u32| [x, x + WIDTH, (x + 2 * WIDTH) % 1024, 0];
             let raw: Vec<_> = (0..WIDTH)
@@ -736,14 +701,7 @@ pub(crate) mod on_device {
             d.storage_mode = StorageMode::Shared;
             d.usage = TextureUsage::SHADER_READ;
             let image = device.new_texture(&d, Some(1)).unwrap();
-            let region = Region {
-                origin: [0; 3],
-                size: [WIDTH, 1, 1],
-            };
-            let row = u64::from(WIDTH) * 4;
-            image
-                .replace_region(region, 0, 0, HostBytes::from(&raw[..]), row, row)
-                .unwrap();
+            put(&image, 0, 0, &raw);
             let linear = PixelFormat::BGR10XR;
             let view = image
                 .new_texture_view(linear, TextureType::Type2D, 0..1, 0..1, Some(2))
@@ -772,10 +730,8 @@ pub(crate) mod on_device {
 
     #[test]
     fn every_device_reads_and_samples_padded_photo_planes() {
-        let Some(library) = library() else {
-            return;
-        };
-        each_device(Label::PaddedPhotoPlanes, |name, _, device| {
+        let library = library();
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 4).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
             let sampler = device
@@ -787,8 +743,8 @@ pub(crate) mod on_device {
             desc.mip_filter = metal2vulkan::metal::SamplerMipFilter::Linear;
             desc.lod_min_clamp = 0.375;
             let linear = device.new_sampler_state(&desc, 2).unwrap();
-            let read = state(&device, &library, "fpv_swz_read");
-            let sample = state(&device, &library, "fpv_swz_sample");
+            let read = kernel_state(&device, &library, "fpv_swz_read");
+            let sample = kernel_state(&device, &library, "fpv_swz_sample");
             for (i, pf) in [PixelFormat::R10UnormX6, PixelFormat::RG10UnormX12]
                 .into_iter()
                 .enumerate()
@@ -815,31 +771,20 @@ pub(crate) mod on_device {
                     .render_command_encoder(&pass)
                     .unwrap()
                     .end_encoding();
-                crate::tests::draw::on_device::run(name, &command);
-                let region = Region {
-                    origin: [0; 3],
-                    size: [2, 1, 1],
-                };
+                crate::tests::command::on_device::ran(name, &command);
                 let expected: Vec<u8> = [512u16 << 6, 1023u16 << 6][..=i]
                     .repeat(2)
                     .into_iter()
                     .flat_map(u16::to_le_bytes)
                     .collect();
-                let mut cleared = vec![0; expected.len()];
-                let pitch = expected.len() as u64;
-                texture
-                    .get_bytes(&mut cleared, pitch, pitch, region, 0, 0)
-                    .unwrap();
+                let cleared = texels_of(&texture, 0, 0, expected.len());
                 assert_eq!(cleared, expected, "{name}: {pf:?} clear");
                 // Set all six padding bits. They must never contribute to the decoded channels.
                 let data: Vec<u8> = [[0u16, 1023], [700, 213]]
                     .iter()
                     .flat_map(|texel| texel[..=i].iter().flat_map(|c| (c << 6 | 63).to_le_bytes()))
                     .collect();
-                let row = data.len() as u64;
-                texture
-                    .replace_region(region, 0, 0, HostBytes::from(&data[..]), row, row)
-                    .unwrap();
+                put(&texture, 0, 0, &data);
                 let mid = run(&device, (&sample, &texture, &linear), &[point(0.5, 0.5)])[0];
                 let expected = [350.0 / 1023.0, i as f32 * 618.0 / 1023.0, 0.0, 1.0];
                 for (a, b) in mid.into_iter().zip(expected) {
@@ -874,12 +819,10 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_samples_both_padded_photo_planes_in_a_draw() {
         use crate::tests::draw::on_device as draw;
-        let Some(library) = draw::examples() else {
-            return;
-        };
+        let library = draw::examples();
         let output = PixelFormat::RGBA8Unorm;
         let d = draw::descriptor(&library, "sampled_fragment", output);
-        each_device(Label::PaddedPhotoDraw, |name, _, device| {
+        each_device(|name, _, device| {
             device.grant_indices(IndexClass::Texture, 1, 2).unwrap();
             device.grant_indices(IndexClass::Sampler, 1, 4).unwrap();
             let state = device
@@ -897,23 +840,9 @@ pub(crate) mod on_device {
                 let mut d = TextureDescriptor::new(TextureType::Type2D, pf, side, side);
                 d.usage = TextureUsage::SHADER_READ;
                 let source = device.new_texture(&d, Some(index)).unwrap();
-                let region = Region {
-                    origin: [0; 3],
-                    size: [side, side, 1],
-                };
                 let n = (side * side) as usize;
-                let pitch = u64::from(side * 2 * index);
                 let bytes = [0xff, 0xff].repeat(n * index as usize);
-                source
-                    .replace_region(
-                        region,
-                        0,
-                        0,
-                        HostBytes::from(&bytes[..]),
-                        pitch,
-                        pitch * u64::from(side),
-                    )
-                    .unwrap();
+                put(&source, 0, 0, &bytes);
                 let command = queue.command_buffer().unwrap();
                 let mut encoder = command
                     .render_command_encoder(&draw::pass(&color, None))
@@ -926,7 +855,7 @@ pub(crate) mod on_device {
                     .draw_primitives(crate::PrimitiveType::Triangle, 3, 3, 1, 0)
                     .unwrap();
                 encoder.end_encoding();
-                draw::run(name, &command);
+                ran(name, &command);
                 assert_eq!(
                     draw::read(&color, 4),
                     [255, green, 0, 255].repeat(n),
@@ -944,12 +873,8 @@ pub(crate) mod on_device {
     fn every_device_samples_a_padded_photo_plane_chosen_beside_another_texture() {
         use crate::tests::draw::on_device as draw;
         const SIDE: u32 = 16;
-        let Some(vertices) = draw::examples() else {
-            return;
-        };
-        let Some(library) = library_at(&engine_dir().join("a4_fragment_select_sample.ll")) else {
-            return;
-        };
+        let vertices = draw::examples();
+        let library = library_at(&engine_dir().join("a4_fragment_select_sample.ll"));
         let output = PixelFormat::RGBA8Unorm;
         let mut pipeline = draw::descriptor(&vertices, "sampled_fragment", output);
         pipeline.fragment = Some(crate::StageSource::Function(
@@ -959,7 +884,7 @@ pub(crate) mod on_device {
                     .expect("the function"),
             ),
         ));
-        each_device(Label::PaddedPhotoChosen, |name, _, device| {
+        each_device(|name, _, device| {
             device.grant_indices(IndexClass::Texture, 1, 3).unwrap();
             device.grant_indices(IndexClass::Sampler, 1, 4).unwrap();
             let state = draw::state(name, &device, &pipeline);
@@ -967,10 +892,6 @@ pub(crate) mod on_device {
             let mut buffers = draw::Buffers::new(&device);
             let (positions, colors) = draw::vertices(&device, &mut buffers);
             let queue = device.new_command_queue(1).unwrap();
-            let region = Region {
-                origin: [0; 3],
-                size: [SIDE, SIDE, 1],
-            };
             let texels = (SIDE * SIDE) as usize;
             let filled = |index, pf, usage, texel: &[u8]| {
                 let mut d = TextureDescriptor::new(TextureType::Type2D, pf, SIDE, SIDE);
@@ -978,10 +899,7 @@ pub(crate) mod on_device {
                 d.storage_mode = StorageMode::Shared;
                 let texture = device.new_texture(&d, Some(index)).unwrap();
                 let bytes = texel.repeat(texels);
-                let pitch = u64::from(SIDE) * texel.len() as u64;
-                let image = pitch * u64::from(SIDE);
-                (texture.replace_region(region, 0, 0, HostBytes::from(&bytes[..]), pitch, image))
-                    .unwrap();
+                put(&texture, 0, 0, &bytes);
                 texture
             };
             let read = TextureUsage::SHADER_READ;
@@ -1014,11 +932,10 @@ pub(crate) mod on_device {
                         .unwrap();
                     (encoder.draw_primitives(crate::PrimitiveType::Triangle, 3, 3, 1, 0)).unwrap();
                     encoder.end_encoding();
-                    draw::run(name, &command);
+                    ran(name, &command);
                     let row = SIDE as usize * 4;
                     let size = row * SIDE as usize;
-                    let mut got = vec![0; size];
-                    (color.get_bytes(&mut got, row as u64, size as u64, region, 0, 0)).unwrap();
+                    let got = texels_of(&color, 0, 0, size);
                     let half = SIDE as usize / 2;
                     let line = [want[0].repeat(half), want[1].repeat(half)].concat();
                     assert_eq!(got, line.repeat(SIDE as usize), "{name}: {pf:?}");
@@ -1029,14 +946,10 @@ pub(crate) mod on_device {
 
     #[test]
     fn every_device_reads_samples_and_gathers_extended_range_values() {
-        let Some(library) = library() else {
-            return;
-        };
-        let Some(samples) = library_at(&engine_dir().join("xr_samples.ll")) else {
-            return;
-        };
-        each_device(Label::ExtendedRangeKernels, |name, _, device| {
-            let half = state(&device, &samples, "xr_sample_runtime_half");
+        let library = library();
+        let samples = library_at(&engine_dir().join("xr_samples.ll"));
+        each_device(|name, _, device| {
+            let half = kernel_state(&device, &samples, "xr_sample_runtime_half");
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 4))
@@ -1055,42 +968,22 @@ pub(crate) mod on_device {
             d.mip_filter = metal2vulkan::metal::SamplerMipFilter::Nearest;
             d.lod_min_clamp = 1.0;
             let upper = device.new_sampler_state(&d, 4).unwrap();
-            let read = state(&device, &library, "fpv_swz_read");
-            let sample = state(&device, &library, "fpv_swz_sample");
+            let read = kernel_state(&device, &library, "fpv_swz_read");
+            let sample = kernel_state(&device, &library, "fpv_swz_sample");
             // Lavapipe's conversion of a field (`lavapipe_sample`), the copy_cause tests' cfg.
             let lavapipe = cfg!(m2v_cpu_icd);
             let gathers = ["x", "y", "z", "w"]
-                .map(|c| state(&device, &library, &format!("fpv_swz_gather_{c}")));
+                .map(|c| kernel_state(&device, &library, &format!("fpv_swz_gather_{c}")));
             use TextureSwizzle::{Alpha, Blue, Red, Zero};
             for format in [PixelFormat::BGR10XR, PixelFormat::BGRA10XR, SRGB] {
-                let texel_bytes = if format == PixelFormat::BGRA10XR {
-                    8
-                } else {
-                    4
-                };
                 let mut d = TextureDescriptor::new(TextureType::Type2D, format, W, H);
                 d.usage = TextureUsage::SHADER_READ;
                 d.storage_mode = StorageMode::Shared;
                 let texture = (device.new_texture(&d, Some(1)))
                     .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
-                let whole = Region {
-                    origin: [0; 3],
-                    size: [W, H, 1],
-                };
                 let written = bytes(format);
-                let row = u64::from(W) * texel_bytes;
-                (texture.replace_region(
-                    whole,
-                    0,
-                    0,
-                    HostBytes::from(&written[..]),
-                    row,
-                    row * u64::from(H),
-                ))
-                .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
-                let mut back = vec![0u8; written.len()];
-                (texture.get_bytes(&mut back, row, row * u64::from(H), whole, 0, 0))
-                    .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                put(&texture, 0, 0, &written);
+                let back = texels_of(&texture, 0, 0, written.len());
                 assert_eq!(back, written, "{name}: {format:?}: the bytes come back");
 
                 let want: Vec<[f32; 4]> = CODES.iter().map(|&c| texel(format, c)).collect();
@@ -1276,21 +1169,7 @@ pub(crate) mod on_device {
                     let chain = device.new_texture(&d, Some(1)).unwrap();
                     for (level, w, h, code) in [(0, W, H, 384), (1, W / 2, H / 2, 894)] {
                         let data = bytes_of(SRGB, &vec![[code; 4]; (w * h) as usize]);
-                        let region = Region {
-                            origin: [0; 3],
-                            size: [w, h, 1],
-                        };
-                        let pitch = u64::from(w) * 4;
-                        chain
-                            .replace_region(
-                                region,
-                                level,
-                                0,
-                                HostBytes::from(&data[..]),
-                                pitch,
-                                pitch * u64::from(h),
-                            )
-                            .unwrap();
+                        put(&chain, level, 0, &data);
                     }
                     let v = run(&device, (&sample, &chain, &upper), &between)[0];
                     assert!(agrees(SRGB, v, [1.0; 4]), "{name}: sRGB mip level {v:?}");
@@ -1307,10 +1186,8 @@ pub(crate) mod on_device {
     /// sampler is nearest. The slot's sampler is linear for the photo planes.
     #[test]
     fn every_device_samples_extended_range_textures_through_an_argument_buffer() {
-        let Some(library) = library_at(&fixtures_dir().join("examples/heap_samples.ll")) else {
-            return;
-        };
-        each_device(Label::ExtendedRangeArgumentBuffer, |name, _, device| {
+        let library = library_at(&fixtures_dir().join("examples/heap_samples.ll"));
+        each_device(|name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 3))
@@ -1343,10 +1220,6 @@ pub(crate) mod on_device {
                 d.usage = TextureUsage::SHADER_READ;
                 let texture = (device.new_texture(&d, Some(index)))
                     .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
-                let whole = Region {
-                    origin: [0; 3],
-                    size: [side, side, 1],
-                };
                 let written = match format {
                     // The four codes lie at the corners. The zero cross makes each
                     // linear sample 9/16 of its corner, even with every padding bit set.
@@ -1363,17 +1236,7 @@ pub(crate) mod on_device {
                     .collect(),
                     _ => bytes_of(format, codes),
                 };
-                let side = u64::from(side);
-                let row = side * texel_bytes;
-                (texture.replace_region(
-                    whole,
-                    0,
-                    0,
-                    HostBytes::from(&written[..]),
-                    row,
-                    row * side,
-                ))
-                .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                put(&texture, 0, 0, &written);
                 texture
             };
             let h = made(PixelFormat::BGRA10XR, 1);
@@ -1414,9 +1277,7 @@ pub(crate) mod on_device {
                 (encoder.dispatch_threadgroups([1, 1, 1], [2, 2, 1]))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 encoder.end_encoding();
-                command_buffer.commit().expect("a commit");
-                finished(name, &command_buffer);
-                assert_eq!(command_buffer.error(), None, "{name}");
+                ran(name, &command_buffer);
                 let contents = out.contents().expect("a Shared buffer");
                 // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host;
                 // the buffer holds 256 bytes, the 16 float4s written.
@@ -1483,10 +1344,8 @@ pub(crate) mod on_device {
     /// reports nothing (`each_device`'s watch), and no two-plane content is made or launched.
     #[test]
     fn every_device_reads_a_two_plane_texture_made_after_its_dispatch_without_its_plane() {
-        let Some(library) = library_at(&fixtures_dir().join("examples/heap_samples.ll")) else {
-            return;
-        };
-        each_device(Label::TwoPlaneHandleEdge, |name, _, device| {
+        let library = library_at(&fixtures_dir().join("examples/heap_samples.ll"));
+        each_device(|name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 2))
@@ -1539,9 +1398,7 @@ pub(crate) mod on_device {
             // not committed.
             unsafe { (ids.as_ptr()).copy_to_nonoverlapping(contents.as_ptr(), ids.len()) };
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let contents = out.contents().expect("a Shared buffer");
             // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host;
             // the buffer holds 256 bytes, the 16 float4s written.
@@ -1598,46 +1455,22 @@ pub(crate) mod on_device {
         d.storage_mode = StorageMode::Shared;
         let texture = (device.new_texture(&d, Some(index)))
             .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
-        let whole = Region {
-            origin: [0; 3],
-            size: [w, h, 1],
-        };
         let written = two_plane_bytes(codes);
-        let row = 4 * u64::from(w);
-        (texture.replace_region(
-            whole,
-            0,
-            0,
-            HostBytes::from(&written[..]),
-            row,
-            row * u64::from(h),
-        ))
-        .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+        put(&texture, 0, 0, &written);
         texture
     }
 
     /// The bytes `getBytes:` reads of `texture`, `w` by `h` words.
-    fn words_of(texture: &Texture, name: &str, (w, h): (u32, u32)) -> Vec<u8> {
-        let whole = Region {
-            origin: [0; 3],
-            size: [w, h, 1],
-        };
+    fn words_of(texture: &Texture, (w, h): (u32, u32)) -> Vec<u8> {
         let row = 4 * u64::from(w);
-        let mut back = vec![0u8; (row * u64::from(h)) as usize];
-        (texture.get_bytes(&mut back, row, row * u64::from(h), whole, 0, 0))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        back
+        texels_of(texture, 0, 0, (row * u64::from(h)) as usize)
     }
 
     #[test]
     fn every_device_reads_samples_and_gathers_two_plane_values() {
-        let Some(library) = library() else {
-            return;
-        };
-        let Some(heap) = library_at(&fixtures_dir().join("examples/heap_samples.ll")) else {
-            return;
-        };
-        each_device(Label::TwoPlaneKernels, |name, _, device| {
+        let library = library();
+        let heap = library_at(&fixtures_dir().join("examples/heap_samples.ll"));
+        each_device(|name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 6))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 5))
@@ -1659,15 +1492,15 @@ pub(crate) mod on_device {
             };
             let white = border(SamplerBorderColor::OpaqueWhite, 3);
             let clear = border(SamplerBorderColor::TransparentBlack, 4);
-            let read = state(&device, &library, "fpv_swz_read");
-            let sample = state(&device, &library, "fpv_swz_sample");
+            let read = kernel_state(&device, &library, "fpv_swz_read");
+            let sample = kernel_state(&device, &library, "fpv_swz_sample");
             let lavapipe = cfg!(m2v_cpu_icd);
             let gathers = ["x", "y", "z", "w"]
-                .map(|c| state(&device, &library, &format!("fpv_swz_gather_{c}")));
+                .map(|c| kernel_state(&device, &library, &format!("fpv_swz_gather_{c}")));
             let texture = two_plane(&device, name, (W, H), &CODES, 1);
             let written = two_plane_bytes(&CODES);
             assert_eq!(
-                words_of(&texture, name, (W, H)),
+                words_of(&texture, (W, H)),
                 written,
                 "{name}: the words come back"
             );
@@ -1685,14 +1518,8 @@ pub(crate) mod on_device {
             ))
             .unwrap_or_else(|error| panic!("{name}: the blit: {error}"));
             blit.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
-            assert_eq!(
-                words_of(&copy, name, (W, H)),
-                written,
-                "{name}: the blit's words"
-            );
+            ran(name, &command_buffer);
+            assert_eq!(words_of(&copy, (W, H)), written, "{name}: the blit's words");
 
             let want: Vec<[f32; 4]> = CODES.iter().map(|&c| two_plane_texel(c, false)).collect();
             let texels: Vec<[u8; 8]> = (0..H)
@@ -1762,13 +1589,8 @@ pub(crate) mod on_device {
             d.usage = TextureUsage::SHADER_READ;
             let h = (device.new_texture(&d, Some(5)))
                 .unwrap_or_else(|error| panic!("{name}: BGRA10_XR: {error}"));
-            let whole = Region {
-                origin: [0; 3],
-                size: [2, 2, 1],
-            };
             let half_bytes = bytes_of(PixelFormat::BGRA10XR, four);
-            (h.replace_region(whole, 0, 0, HostBytes::from(&half_bytes[..]), 16, 32))
-                .unwrap_or_else(|error| panic!("{name}: BGRA10_XR: {error}"));
+            put(&h, 0, 0, &half_bytes);
             let f = two_plane(&device, name, (2, 2), four, 6);
             let mut arena = Arena::new(&device);
             let held = arena.buffer();
@@ -1798,9 +1620,7 @@ pub(crate) mod on_device {
             (encoder.dispatch_threadgroups([1, 1, 1], [2, 2, 1]))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let contents = out.contents().expect("a Shared buffer");
             // SAFETY: the dispatch that wrote the buffer finished, and its writes reach the host;
             // the buffer holds 256 bytes, the 16 float4s written.
@@ -1949,7 +1769,7 @@ pub(crate) mod on_device {
     /// clears the target to that green.
     fn blend_srgb(name: &str, device: &Device, library: &Library, cleared: Cleared) {
         use crate::tests::draw::on_device::{
-            descriptor, floats, pass, read, run, state, target, Buffers, SIDE,
+            descriptor, floats, pass, read, state, target, Buffers, SIDE,
         };
         use crate::texture::TextureObject;
         use crate::{
@@ -2030,7 +1850,7 @@ pub(crate) mod on_device {
                     .expect("draw");
             }
             enc.end_encoding();
-            run(name, &cb);
+            ran(name, &cb);
             let after = counters.metrics();
             let [r, g, b, _] = codes(SRGB, expected);
             for &bytes in read(&color, 4).as_chunks::<4>().0 {
@@ -2096,10 +1916,6 @@ pub(crate) mod on_device {
         // Load red with alternating padding bits. Both forms have destination alpha
         // one. The colors differ in every lane, exposing any missing R/B exchange.
         p.color_attachments[0].load_action = LoadAction::Load;
-        let region = Region {
-            origin: [0; 3],
-            size: [SIDE, SIDE, 1],
-        };
         let words = bytes_of(SRGB, &vec![[894, 384, 384, 0]; (SIDE * SIDE) as usize]);
         let values = buffers.of(device, &floats(&[0.875, 0.25, 0.5, 0.5].repeat(3)));
         for (src, dst, op, mask, reads, rgb) in [
@@ -2164,16 +1980,7 @@ pub(crate) mod on_device {
             (F::BlendColor, F::Zero, O::Min, M::ALL, 1, [0.875, 0., 0.]),
             (F::Zero, F::BlendAlpha, O::Max, M::ALL, 1, [1., 0.25, 0.5]),
         ] {
-            color
-                .replace_region(
-                    region,
-                    0,
-                    0,
-                    HostBytes::from(&words[..]),
-                    u64::from(SIDE) * 4,
-                    0,
-                )
-                .unwrap();
+            put(&color, 0, 0, &words);
             let state = pipeline(src, dst, op, mask, false);
             let what = format!("{src:?} {dst:?} {op:?} {mask:?}");
             let [r, g, b] = rgb;
@@ -2187,27 +1994,23 @@ pub(crate) mod on_device {
 
     #[test]
     fn bgr10_xr_srgb_blends_in_linear_light() {
-        let Some(library) = crate::tests::draw::on_device::examples() else {
-            return;
-        };
-        each_device(Label::ExtendedRangeSrgbBlend, |name, _, device| {
+        let library = crate::tests::draw::on_device::examples();
+        each_device(|name, _, device| {
             blend_srgb(name, &device, &library, Cleared::ByItsPass);
         });
     }
 
     /// The blend on a device without the attachment feedback loop's extensions
     /// (`DeviceOptions::without`), the target cleared as `cleared` says.
-    fn blend_srgb_without_the_loop(label: Label, cleared: Cleared) {
+    fn blend_srgb_without_the_loop(cleared: Cleared) {
         use crate::floor::ATTACHMENT_READ_EXTENSIONS;
         use crate::tests::command::on_device::each_device_with;
-        let Some(library) = crate::tests::draw::on_device::examples() else {
-            return;
-        };
+        let library = crate::tests::draw::on_device::examples();
         let options = || crate::DeviceOptions {
             without: ATTACHMENT_READ_EXTENSIONS,
             ..crate::DeviceOptions::default()
         };
-        each_device_with(label, options, |name, _, device| {
+        each_device_with(options, |name, _, device| {
             assert!(
                 !device.core().capabilities.feedback_loop,
                 "{name}: the loop is off"
@@ -2218,26 +2021,26 @@ pub(crate) mod on_device {
 
     /// A pass of its own clears the target, and the drawing pass loads it. Where the drawing pass
     /// clears the target itself and its first draw reads it in place, RADV with the feedback loop
-    /// switched off reads the target as it was before the clear, a known driver fault (Radeon
-    /// 780M, RADV, Mesa 26.3.2, job 105583), which
+    /// switched off reads the target as it was before the clear, a known driver fault (Radeon 780M,
+    /// RADV, Mesa 26.3.2), which
     /// [`bgr10_xr_srgb_blends_over_its_pass_s_clear_without_the_feedback_loop`] holds.
     #[test]
     fn bgr10_xr_srgb_blends_without_the_feedback_loop() {
-        blend_srgb_without_the_loop(Label::ExtendedRangeSrgbInput, Cleared::Before);
+        blend_srgb_without_the_loop(Cleared::Before);
     }
 
     /// The drawing pass clears the target as it loads, and its first draw reads the target in
     /// place, through the subpass's input attachment. A known driver fault fails this test: with
     /// the feedback loop switched off, that draw reads the target as it was before the clear, code
-    /// 0 in every channel, and stores red code 651 where the blend over the clear's green gives
-    /// 759 (Radeon 780M, RADV, Mesa 26.3.2, job 105583). Vulkan orders the clear before the read
-    /// with no barrier: a load operation "happens-before any recorded command which accesses the
-    /// sample in that render pass instance" ("Render Pass Load Operations"). RADV lists the loop's
-    /// extensions on every device, so a program meets the runtime's loop there and not this path.
+    /// 0 in every channel, and stores red code 651 where the blend over the clear's green gives 759
+    /// (Radeon 780M, RADV, Mesa 26.3.2). Vulkan orders the clear before the read with no barrier: a
+    /// load operation "happens-before any recorded command which accesses the sample in that render
+    /// pass instance" ("Render Pass Load Operations"). RADV lists the loop's extensions on every
+    /// device, so a program meets the runtime's loop there and not this path.
     #[test]
     #[ignore = "a known RADV fault with the feedback loop off; run it by name with --run-ignored only"]
     fn bgr10_xr_srgb_blends_over_its_pass_s_clear_without_the_feedback_loop() {
-        blend_srgb_without_the_loop(Label::ExtendedRangeSrgbClear, Cleared::ByItsPass);
+        blend_srgb_without_the_loop(Cleared::ByItsPass);
     }
 
     /// Every device renders both `BGR10_XR` formats and `BGRA10_XR` targets as Metal stores them, of shared and
@@ -2245,15 +2048,13 @@ pub(crate) mod on_device {
     /// and a draw that blends with one and zero, added, of its clamped output's (the module docs).
     #[test]
     fn every_device_renders_extended_range_targets_as_metal_stores_them() {
-        use crate::tests::draw::on_device::{run, Buffers};
+        use crate::tests::draw::on_device::Buffers;
         use crate::{
             BufferLayout, ClearColor, ColorAttachmentDescriptor, LoadAction, PrimitiveType,
             RenderPassDescriptor, RenderPipelineDescriptor, TexturePlace,
         };
         use metal2vulkan::metal::BlendFactor;
-        let Some(library) = library_at(&engine_dir().join("rt6_samples.ll")) else {
-            return;
-        };
+        let library = library_at(&engine_dir().join("rt6_samples.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 library.function(name).expect("the function"),
@@ -2262,7 +2063,7 @@ pub(crate) mod on_device {
         const SIDE: u32 = 8;
         let outputs = outputs();
         let clear = [0.25, -0.25, 1.175_490_196_078_431_4, 0.75];
-        each_device(Label::ExtendedRangeTargets, |name, _, device| {
+        each_device(|name, _, device| {
             for format in [PixelFormat::BGR10XR, PixelFormat::BGRA10XR, SRGB] {
                 let unit = match format {
                     PixelFormat::BGR10XR | SRGB => 4,
@@ -2319,16 +2120,8 @@ pub(crate) mod on_device {
                     let queue = device.new_command_queue(4).expect("a queue");
                     // The target's bytes: `getBytes` of a shared one, a blit of a private one.
                     let read = || {
-                        let mut bytes = vec![0; row * SIDE as usize];
                         if storage == StorageMode::Shared {
-                            let region = Region {
-                                origin: [0; 3],
-                                size: [SIDE, SIDE, 1],
-                            };
-                            let image = (row * SIDE as usize) as u64;
-                            (target.get_bytes(&mut bytes, row as u64, image, region, 0, 0))
-                                .unwrap_or_else(|e| panic!("{name}: {what}: {e}"));
-                            return bytes;
+                            return texels_of(&target, 0, 0, row * SIDE as usize);
                         }
                         let command_buffer = queue.command_buffer().expect("a command buffer");
                         let mut blit = command_buffer.blit_command_encoder().expect("an encoder");
@@ -2346,8 +2139,9 @@ pub(crate) mod on_device {
                         ))
                         .unwrap_or_else(|e| panic!("{name}: {what}: {e}"));
                         blit.end_encoding();
-                        run(name, &command_buffer);
+                        ran(name, &command_buffer);
                         let contents = out.contents().expect("a Shared buffer");
+                        let mut bytes = vec![0; row * SIDE as usize];
                         // SAFETY: the buffer holds the bytes, and its command buffer completed.
                         unsafe {
                             contents
@@ -2366,7 +2160,7 @@ pub(crate) mod on_device {
                     let encoder = (command_buffer.render_command_encoder(&p))
                         .unwrap_or_else(|e| panic!("{name}: {what}: {e}"));
                     encoder.end_encoding();
-                    run(name, &command_buffer);
+                    ran(name, &command_buffer);
                     let through_half = clear.map(|v| half_value(half_bits(v as f32)));
                     let want =
                         stored(format, codes(format, through_half)).repeat((SIDE * SIDE) as usize);
@@ -2385,7 +2179,7 @@ pub(crate) mod on_device {
                         draw(encoder.set_fragment_buffer(Some(&shape), 0, 1));
                         draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                         encoder.end_encoding();
-                        run(name, &command_buffer);
+                        ran(name, &command_buffer);
                         let want: Vec<u8> = outputs
                             .iter()
                             .flat_map(|o| {
@@ -2436,19 +2230,7 @@ pub(crate) mod on_device {
                         let words: Vec<u8> = (0..SIDE * SIDE)
                             .flat_map(|_| (3u32 << 30 | 384 << 20 | 384 << 10 | 384).to_le_bytes())
                             .collect();
-                        let whole = Region {
-                            origin: [0; 3],
-                            size: [SIDE, SIDE, 1],
-                        };
-                        (target.replace_region(
-                            whole,
-                            0,
-                            0,
-                            HostBytes::from(&words[..]),
-                            row as u64,
-                            0,
-                        ))
-                        .unwrap_or_else(|e| panic!("{name}: {what}: {e}"));
+                        put(&target, 0, 0, &words);
                         let command_buffer = queue.command_buffer().expect("a command buffer");
                         let mut encoder = (command_buffer.render_command_encoder(&p))
                             .unwrap_or_else(|e| panic!("{name}: {what}: {e}"));
@@ -2460,7 +2242,7 @@ pub(crate) mod on_device {
                         draw(encoder.set_fragment_buffer(Some(&shape), 0, 1));
                         draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                         encoder.end_encoding();
-                        run(name, &command_buffer);
+                        ran(name, &command_buffer);
                         let got = read();
                         let tops: Vec<u32> = got
                             .chunks(4)

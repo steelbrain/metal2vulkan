@@ -31,7 +31,6 @@
 pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, finished, ran};
     use crate::tests::draw::on_device::{fixture, put, texels_of};
-    use crate::tests::labels::Label;
     use crate::{
         ArgumentBuffersTier, Block, Buffer, CommandBuffer, CommandBufferStatus, CommandQueue,
         ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, FunctionDescriptor,
@@ -139,7 +138,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_reads_and_writes_the_writable_textures_an_argument_buffer_holds() {
         let library = fixture("a8r_buffers");
-        each_device(Label::ArgumentTierWritable, |name, _, device| {
+        each_device(|name, _, device| {
             assert_eq!(
                 device.argument_buffers_support(),
                 ArgumentBuffersTier::Tier2,
@@ -200,7 +199,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_reads_through_an_argument_buffer_the_gpu_wrote() {
         let library = fixture("ab_tier2");
-        each_device(Label::ArgumentTierGpuWritten, |name, _, device| {
+        each_device(|name, _, device| {
             let copy = state(name, &device, &library, "ab_copy");
             let read = state(name, &device, &library, "ab_read");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
@@ -240,7 +239,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_reads_another_texture_through_the_held_id_of_a_retargeted_view() {
         let library = fixture("ab_tier2");
-        each_device(Label::ArgumentTierRetargeted, |name, _, device| {
+        each_device(|name, _, device| {
             let read = state(name, &device, &library, "ab_read");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 3))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -287,7 +286,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_reads_through_a_private_argument_buffer() {
         let library = fixture("ab_tier2");
-        each_device(Label::ArgumentTierPrivate, |name, _, device| {
+        each_device(|name, _, device| {
             let read = state(name, &device, &library, "ab_read");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -333,7 +332,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_reads_the_texture_an_argument_buffer_a_pointer_member_reaches_holds() {
         let library = fixture("ab_tier2");
-        each_device(Label::ArgumentTierIndexed, |name, _, device| {
+        each_device(|name, _, device| {
             let read = state(name, &device, &library, "ab_indexed");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -421,7 +420,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_sums_the_buffers_an_argument_buffers_pointer_members_reach() {
         let library = fixture("ab_pointers");
-        each_device(Label::ArgumentTierPointerMembers, |name, _, device| {
+        each_device(|name, _, device| {
             let sum = state(name, &device, &library, "ab_sum");
             let mut shared = Shared::new(&device);
             let a = shared.of(&device, &u32_bytes((0..THREADS).map(|k| 0x1000 + k)));
@@ -449,7 +448,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_reads_a_buffer_through_a_gpu_address_the_cpu_wrote() {
         let library = fixture("ab_pointers");
-        each_device(Label::ArgumentTierStoredAddress, |name, _, device| {
+        each_device(|name, _, device| {
             let read = state(name, &device, &library, "ab_address");
             let mut shared = Shared::new(&device);
             let read_from = shared.of(
@@ -477,10 +476,9 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_keeps_memory_read_by_address_alone_past_its_release_until_the_read_retires() {
         use crate::tests::command::on_device::shared_event;
-        use crate::tests::labels::Label;
         const LEN: u64 = 17 << 20;
         let library = fixture("ab_pointers");
-        each_device(Label::ArgumentTierIdleFree, |name, _, device| {
+        each_device(|name, _, device| {
             let read = state(name, &device, &library, "ab_address");
             let block = (device.take_block(MemoryClass::Shared, LEN)).expect("a block of its own");
             let far = (device.new_buffer(block.id, 0, LEN, Some(0))).expect("its buffer");
@@ -714,7 +712,7 @@ pub(crate) mod on_device {
     fn every_device_holds_a_release_until_the_work_committed_before_it_retires() {
         use crate::tests::command::on_device::{shared_event, within};
         let library = fixture("ab_pointers");
-        each_device(Label::ArgumentTierHeldRelease, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let read = state(name, &device, &library, "ab_address");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
@@ -781,7 +779,7 @@ pub(crate) mod on_device {
     fn every_device_counts_a_command_buffer_held_unsubmitted_and_the_releases_behind_it() {
         use crate::tests::command::on_device::{shared_event, within};
         let library = fixture("ab_pointers");
-        each_device(Label::ArgumentTierUnsubmitted, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let read = state(name, &device, &library, "ab_address");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
@@ -835,7 +833,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_frees_a_release_under_work_that_cannot_reach_it() {
         use crate::tests::command::on_device::{shared_event, within};
-        each_device(Label::ArgumentTierUnreachedRelease, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -904,7 +902,7 @@ pub(crate) mod on_device {
     fn every_device_holds_a_release_for_the_reaching_work_committed_before_it_alone() {
         use crate::tests::command::on_device::{shared_event, within};
         let library = fixture("ab_pointers");
-        each_device(Label::ArgumentTierReachingRelease, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let read = state(name, &device, &library, "ab_address");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
@@ -979,7 +977,7 @@ pub(crate) mod on_device {
     fn every_device_frees_a_release_whose_own_commits_completed_under_a_later_submission() {
         use crate::tests::command::on_device::{shared_event, within, PATIENCE};
         let library = fixture("ab_pointers");
-        each_device(Label::ArgumentTierReleaseBeforeLater, |name, _, device| {
+        each_device(|name, _, device| {
             let (counters, core) = (device.counters(), device.core());
             let read = state(name, &device, &library, "ab_address");
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
@@ -1038,7 +1036,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_answers_a_slot_pointer_converted_to_an_integer_as_its_gpu_address() {
         let library = fixture("ab_pointers");
-        each_device(Label::ArgumentTierSlotAddress, |name, _, device| {
+        each_device(|name, _, device| {
             let convert = state(name, &device, &library, "ab_slot_address");
             let mut shared = Shared::new(&device);
             let elements: Vec<u32> = (0..THREADS + 4).map(|k| 0x500 + 7 * k).collect();

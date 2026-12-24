@@ -18,7 +18,6 @@ mod on_device {
     use crate::render::{PipelineCall, Raster};
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{descriptor, examples, state};
-    use crate::tests::labels::Label;
     use crate::{Device, PixelFormat};
     use ash::vk;
 
@@ -63,7 +62,7 @@ mod on_device {
     fn the_first_draw_of_lines_compiles_no_fragment_stage_again() {
         let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::LineFirstDraw, |name, _, device| {
+        each_device(|name, _, device| {
             let offered = offers_libraries(&device);
             assert_eq!(
                 device.core().capabilities.pipeline_libraries,

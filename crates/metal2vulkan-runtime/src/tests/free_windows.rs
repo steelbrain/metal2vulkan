@@ -34,7 +34,6 @@ use crate::tests::command::on_device::{
     each_device, finished, ran, shared_event, stocked, within, Busy, PATIENCE,
 };
 use crate::tests::draw::on_device::fixture;
-use crate::tests::labels::Label;
 use crate::texture::TextureObject;
 use crate::{
     AllocationId, CommandBuffer, CommandBufferError, CommandQueue, ComputePipelineState, Device,
@@ -136,7 +135,7 @@ fn kept_until_retired(
 #[test]
 fn every_device_keeps_an_allocation_whose_two_blocks_came_back_at_once_under_reaching_work() {
     let library = fixture("ab_pointers");
-    each_device(Label::FreeWindowGiveBacks, |name, _, device| {
+    each_device(|name, _, device| {
         let read = state(name, &device, &library, "ab_address");
         let pool = &device.core().pool;
         let _stocked = stocked(device.core());
@@ -206,7 +205,7 @@ fn every_device_keeps_an_allocation_whose_two_blocks_came_back_at_once_under_rea
 #[test]
 fn every_device_keeps_an_image_whose_views_mark_crossed_a_commit_under_reaching_work() {
     let library = fixture("ab_tier2");
-    each_device(Label::FreeWindowMark, |name, _, device| {
+    each_device(|name, _, device| {
         let read = state(name, &device, &library, "ab_read");
         let pool = &device.core().pool;
         drop(stocked(device.core()));
@@ -268,7 +267,7 @@ fn every_device_returns_a_late_image_before_a_later_commit_finishes() {
     use std::sync::Arc;
 
     let library = fixture("ab_pointers");
-    each_device(Label::FreeWindowLateImage, |name, _, device| {
+    each_device(|name, _, device| {
         let read = state(name, &device, &library, "ab_address");
         let pool = &device.core().pool;
         let counters = device.counters();
@@ -333,7 +332,7 @@ fn every_device_returns_a_late_image_before_a_later_commit_finishes() {
 #[test]
 fn every_device_releases_views_after_the_index_taken_from_the_queue() {
     let library = fixture("ab_tier2");
-    each_device(Label::FreeWindowViews, |name, _, device| {
+    each_device(|name, _, device| {
         let read = state(name, &device, &library, "ab_read");
         let pool = &device.core().pool;
         drop(stocked(device.core()));
@@ -394,7 +393,7 @@ fn every_device_releases_views_after_the_index_taken_from_the_queue() {
 #[test]
 fn every_device_hands_on_every_ready_release_before_it_frees_idle_memory() {
     let library = fixture("ab_pointers");
-    each_device(Label::FreeWindowReady, |name, _, device| {
+    each_device(|name, _, device| {
         let read = state(name, &device, &library, "ab_address");
         let pool = &device.core().pool;
         let _stocked = stocked(device.core());
@@ -509,9 +508,7 @@ fn channel() -> (crate::memory::Gate, mpsc::Receiver<()>, mpsc::Sender<()>) {
 #[test]
 fn every_device_keeps_what_the_submitted_part_of_an_abandoned_command_buffer_reaches() {
     let abandon = |_: &Device, queue: &CommandQueue| queue.abandon();
-    kept_past_an_early_end(Label::FreeWindowAbandon, abandon, |error| {
-        matches!(error, CommandBufferError::NotRun)
-    });
+    kept_past_an_early_end(abandon, |error| matches!(error, CommandBufferError::NotRun));
 }
 
 /// (e) with a loss the consumer reports, whose driver still runs what it was given
@@ -526,7 +523,7 @@ fn every_device_keeps_what_the_submitted_part_of_a_command_buffer_a_reported_los
             fault: None,
         });
     };
-    kept_past_an_early_end(Label::FreeWindowReportedLoss, report, |error| {
+    kept_past_an_early_end(report, |error| {
         matches!(error, CommandBufferError::DeviceLost { .. })
     });
 }
@@ -538,12 +535,11 @@ fn every_device_keeps_what_the_submitted_part_of_a_command_buffer_a_reported_los
 /// block's allocation, given back then, stays in the pool until the gate opened and the part
 /// completed.
 fn kept_past_an_early_end(
-    label: Label,
     ends: impl Fn(&Device, &CommandQueue),
     ended: impl Fn(&CommandBufferError) -> bool,
 ) {
     let library = fixture("ab_pointers");
-    each_device(label, |name, _, device| {
+    each_device(|name, _, device| {
         let read = state(name, &device, &library, "ab_address");
         let core = device.core();
         let _stocked = stocked(core);
@@ -596,6 +592,6 @@ fn kept_past_an_early_end(
             !kept(name, &device, class, allocation),
             "{name}: the allocation kept once the part completed"
         );
-        println!("free windows: {name}: {label}: the allocation kept until the part completed");
+        println!("free windows: {name}: the allocation kept until the part completed");
     });
 }

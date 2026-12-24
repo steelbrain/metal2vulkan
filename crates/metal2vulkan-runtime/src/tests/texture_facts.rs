@@ -9,7 +9,6 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
-    use crate::tests::labels::Label;
     use crate::{
         PixelFormat, TextureDescriptor, TextureSwizzle, TextureSwizzleChannels, TextureType,
         TextureUsage,
@@ -20,7 +19,7 @@ mod on_device {
     /// format query nothing, and each make is still one plan.
     #[test]
     fn every_device_asks_the_format_query_once_for_a_descriptor_made_again() {
-        each_device(Label::TextureFactsAgain, |name, _, device| {
+        each_device(|name, _, device| {
             let mut d =
                 TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 64, 64);
             d.usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
@@ -55,7 +54,7 @@ mod on_device {
     /// gauge at zero reads.
     #[test]
     fn every_device_bounds_its_kept_texture_answers() {
-        each_device(Label::TextureFactsPastCap, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             assert_eq!(core.facts.held(), (0, 0), "{name}: nothing planned yet");
             core.facts.set_caps(2, 2);
@@ -94,7 +93,7 @@ mod on_device {
     /// of a heap texture of the descriptor (`Device::image_bytes`), which makes no image.
     #[test]
     fn every_device_plans_from_kept_answers_as_from_answers_asked_now() {
-        each_device(Label::TextureFactsSweep, |name, _, device| {
+        each_device(|name, _, device| {
             let (read, write, render, view) = (
                 TextureUsage::SHADER_READ,
                 TextureUsage::SHADER_WRITE,
@@ -176,7 +175,7 @@ mod on_device {
     /// of each width reaches (`Device::linear_texture_alignment_by_width`).
     #[test]
     fn every_device_plans_a_formats_linear_alignment_once_a_usage() {
-        each_device(Label::TextureFactsLinearAlignment, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let plans = || counters.metrics().texture_plans.count;
             let start = plans();

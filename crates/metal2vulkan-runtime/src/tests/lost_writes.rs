@@ -35,7 +35,6 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{library, pass, put, state, texels_of, Buffers};
-    use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, CullMode, Device, Error, FunctionDescriptor, IndexClass,
         Library, NumberedSampler, PixelFormat, PrecisionNote, PrimitiveType,
@@ -88,12 +87,12 @@ mod on_device {
     }
 
     /// A Shared 2D texture of `format`, `side` texels by `rows`, at texture index `index`, its
-    /// bytes `bytes` row by row (`unit` a texel).
+    /// bytes `bytes` row by row.
     fn texture(
         name: &str,
         device: &Device,
         format: PixelFormat,
-        (side, rows, unit): (u32, u32, u64),
+        [side, rows]: [u32; 2],
         usage: TextureUsage,
         index: u32,
         bytes: &[u8],
@@ -110,8 +109,7 @@ mod on_device {
     /// The `WIDTH` by `HEIGHT` texels of `texture`, four 32-bit words each.
     fn words(texture: &Texture) -> Vec<[u32; 4]> {
         let row = WIDTH as usize * 16;
-        let bytes = texels_of(texture, 0, 0, row * HEIGHT as usize);
-        bytes
+        texels_of(texture, 0, 0, row * HEIGHT as usize)
             .as_chunks::<16>()
             .0
             .iter()
@@ -149,7 +147,7 @@ mod on_device {
             name,
             device,
             PixelFormat::RGBA32Float,
-            (WIDTH, HEIGHT, 16),
+            [WIDTH, HEIGHT],
             TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE,
             TEXTURES,
             &sentinel,
@@ -195,7 +193,7 @@ mod on_device {
     fn every_device_keeps_an_early_tests_fragments_texture_writes_at_four_samples() {
         let library = fixture();
         let pixels = (WIDTH * HEIGHT) as usize;
-        each_device(Label::LostWritesEarlyTests, |name, _, device| {
+        each_device(|name, _, device| {
             (device.grant_indices(IndexClass::Texture, TEXTURES, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             for samples in [1, 4] {
@@ -237,7 +235,7 @@ mod on_device {
     fn every_device_keeps_the_texture_writes_beside_a_discard_after_a_texture_sample() {
         let library = fixture();
         let d = descriptor(&library, "lw_cover", "lw_dropped", 1);
-        each_device(Label::LostWritesDiscard, |name, _, device| {
+        each_device(|name, _, device| {
             for (class, first, count) in [
                 (IndexClass::Texture, TEXTURES, 2),
                 (IndexClass::Sampler, 1, 4),
@@ -262,7 +260,7 @@ mod on_device {
                 name,
                 &device,
                 PixelFormat::RGBA8Unorm,
-                (4, 4, 4),
+                [4, 4],
                 TextureUsage::SHADER_READ,
                 TEXTURES,
                 &[40u8, 80, 120, 255].repeat(16),
@@ -272,7 +270,7 @@ mod on_device {
                 name,
                 &device,
                 PixelFormat::RGBA32Uint,
-                (WIDTH, HEIGHT, 16),
+                [WIDTH, HEIGHT],
                 TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE,
                 TEXTURES + 1,
                 &sentinel,
@@ -334,7 +332,7 @@ mod on_device {
     fn every_device_runs_a_memory_writing_fragment_at_least_once_per_covered_pixel() {
         let library = fixture();
         let d = descriptor(&library, "lw_half", "lw_count", 4);
-        each_device(Label::LostWritesPerSample, |name, _, device| {
+        each_device(|name, _, device| {
             let state = state(name, &device, &d);
             assert!(
                 state

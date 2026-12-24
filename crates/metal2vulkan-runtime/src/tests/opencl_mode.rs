@@ -24,24 +24,22 @@
 //!
 //! - **conversions**: `air.convert` with each rounding and `.sat` Apple's OpenCL compiler spells
 //!   on `convert_<type>[_sat][_<mode>]`, one conversion a work-item, against the words a Radeon
-//!   Pro 5300M and a UHD Graphics 630 (macOS 26.7.1) answered alike in OpenCL mode (probe jobs
-//!   15651 and 15652, OpenCL C of our own): integers of 32 and 64 bits to `float`
-//!   toward zero, up and down; `float` to integers of 8 to 64 bits to nearest even, up and down;
-//!   and `.sat` between integers.
+//!   Pro 5300M and a UHD Graphics 630 (macOS 26.7.1) answered alike in OpenCL mode (probes in
+//!   OpenCL C of our own): integers of 32 and 64 bits to `float` toward zero, up and down; `float`
+//!   to integers of 8 to 64 bits to nearest even, up and down; and `.sat` between integers.
 //!
 //! A kernel of OpenCL mode that takes a 1D image (`image1d_t` or `image1d_array_t`, which Apple's
 //! OpenCL binds as a 2D texture of height 1 or a 2D array of that height) is `tests::opencl_lines`'.
 //!
-//! The modules are LLVM text written here; `llvm-as` assembles them, and without it the tests skip
-//! visibly.
+//! The modules are LLVM text written here; `llvm-as` assembles them.
 
-use crate::tests::command::on_device::{each_device, finished};
-use crate::tests::labels::Label;
+use crate::tests::command::on_device::{each_device, ran};
+use crate::tests::draw::on_device::bytes_of;
 use crate::{
     Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
     FunctionDescriptor, Library, MemoryClass, StageSource,
 };
-use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+use metal2vulkan_devtools::llvm_assemble_text;
 
 /// The target, the work-item functions' wrappers as the OpenCL compiler writes them, and the
 /// module's versions.
@@ -370,16 +368,9 @@ entry:\n\
     format!("{body}{}", kernel_list("__entry_items", &args))
 }
 
-/// The library of the module `text` (after [`HEAD`]), or None where `llvm-as` is missing.
-pub(super) fn library(text: &str) -> Option<Library> {
-    match llvm_assemble_text(&format!("{HEAD}{text}")) {
-        Ok(air) => Some(Library::from_air(&air).expect("the library")),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(error) => panic!("the module: {error:?}"),
-    }
+/// The library of the module `text` (after [`HEAD`]).
+pub(super) fn library(text: &str) -> Library {
+    Library::from_air(&llvm_assemble_text(&format!("{HEAD}{text}"))).expect("the library")
 }
 
 /// The state of `entry` of `library`, of OpenCL mode, each sampler it numbers (a read's or a
@@ -422,16 +413,9 @@ pub(super) fn floats_buffer(device: &Device, floats: &[f32]) -> Buffer {
     )
 }
 
-/// The bytes of `buffer`, which no command uses now.
-pub(super) fn bytes(buffer: &Buffer) -> Vec<u8> {
-    let contents = buffer.contents().expect("a Shared buffer");
-    // SAFETY: the buffer's bytes, which no command uses now.
-    unsafe { std::slice::from_raw_parts(contents.as_ptr(), buffer.length() as usize) }.to_vec()
-}
-
 /// The words of `buffer`, which no command uses now.
 pub(super) fn words(buffer: &Buffer) -> Vec<u32> {
-    bytes(buffer)
+    bytes_of(buffer)
         .as_chunks::<4>()
         .0
         .iter()
@@ -501,9 +485,7 @@ pub(super) fn run(
     (encoder.dispatch_threads(grid, group))
         .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
     encoder.end_encoding();
-    command_buffer.commit().expect("a commit");
-    finished(name, &command_buffer);
-    assert_eq!(command_buffer.error(), None, "{name}");
+    ran(name, &command_buffer);
 }
 
 /// One dimension's grid.
@@ -513,16 +495,14 @@ pub(super) fn line(threads: u32, group: u32) -> ([u32; 3], [u32; 3]) {
 
 #[test]
 fn opencl_mode_kernels_compute_what_metal_computes() {
-    let (Some(add), Some(cmul), Some(scale), Some(st), Some(wg)) = (
+    let (add, cmul, scale, st, wg) = (
         library(&add()),
         library(&cmul()),
         library(&scale()),
         library(&st()),
         library(&wg()),
-    ) else {
-        return;
-    };
-    each_device(Label::OpenclMode, |name, _, device| {
+    );
+    each_device(|name, _, device| {
         let one = ([0; 3], 1);
 
         const N: usize = 1024;
@@ -672,10 +652,8 @@ fn items_words(x: u32, y: u32, d: u32) -> [u32; 8] {
 
 #[test]
 fn opencl_mode_work_item_functions_read_the_dispatch() {
-    let Some(items) = library(&items()) else {
-        return;
-    };
-    each_device(Label::OpenclModeItems, |name, _, device| {
+    let items = library(&items());
+    each_device(|name, _, device| {
         let items_state = state(&device, &items, "__entry_items");
         // Dimension 1, as the M3 Max ran it, and dimension 5, past the grid's.
         for d in [1u32, 5] {
@@ -817,7 +795,7 @@ declare {dst} @{name}({src}) #3\n"
 
 /// The values of `size` bytes `buffer` holds, which no command uses now.
 fn elements(buffer: &Buffer, size: usize) -> Vec<u64> {
-    bytes(buffer)
+    bytes_of(buffer)
         .chunks_exact(size)
         .map(|c| {
             let mut b = [0u8; 8];
@@ -829,14 +807,11 @@ fn elements(buffer: &Buffer, size: usize) -> Vec<u64> {
 
 #[test]
 fn opencl_mode_conversions_answer_what_metal_answers() {
-    let Some(libraries) = CONVERSIONS
+    let libraries: Vec<Library> = CONVERSIONS
         .iter()
         .map(|(form, dst, src, _)| library(&conversion(dst, src, &format!("air.convert.{form}"))))
-        .collect::<Option<Vec<Library>>>()
-    else {
-        return;
-    };
-    each_device(Label::OpenclModeConversions, |name, _, device| {
+        .collect();
+    each_device(|name, _, device| {
         let mut operands = 0;
         for ((form, dst, src, measured), cv) in CONVERSIONS.iter().zip(&libraries) {
             let (da, sa) = (size_of(dst), size_of(src));

@@ -37,7 +37,6 @@ mod on_device {
         descriptor, examples, floats, pass, texels_of, Buffers, SIDE,
     };
     use crate::tests::interpolation::on_device::made;
-    use crate::tests::labels::Label;
     use crate::{
         CullMode, Device, Error, Library, PixelFormat, PrecisionNote, PrimitiveType, StageSource,
         StorageMode, StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage,
@@ -465,7 +464,7 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
     #[test]
     fn interpolation_reads_the_same_wherever_the_lane_is() {
         let (examples, fragments) = (examples(), library());
-        each_device(Label::InterpolationExact, |name, _, device| {
+        each_device(|name, _, device| {
             let both = (&examples, &fragments);
             let mut measured = Measured::default();
             let mut refusable = Vec::new();
@@ -513,7 +512,7 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
     #[test]
     fn interpolation_at_sample_indices_reads_the_same_wherever_the_lane_is() {
         let (examples, fragments) = (examples(), library());
-        each_device(Label::InterpolationExactSamples, |name, _, device| {
+        each_device(|name, _, device| {
             let both = (&examples, &fragments);
             let mut measured = Measured::default();
             let first = |function: &str| {
@@ -558,7 +557,7 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
     #[test]
     fn interpolation_in_a_pixel_alone_in_its_quad_reads_the_same_wherever_the_lane_is() {
         let (examples, fragments) = (examples(), library());
-        each_device(Label::InterpolationAlone, |name, _, device| {
+        each_device(|name, _, device| {
             let both = (&examples, &fragments);
             let mut measured = Measured::default();
             let mut refusable = Vec::new();
@@ -631,7 +630,7 @@ attributes #2 = { mustprogress nofree nounwind willreturn memory(argmem: read) }
     #[test]
     fn a_function_looping_over_its_samples_reads_its_interpolant_in_a_pixel_alone_in_its_quad() {
         let (examples, fragments) = (examples(), library());
-        each_device(Label::InterpolationLooping, |name, _, device| {
+        each_device(|name, _, device| {
             let mut wrong = Vec::new();
             for (function, _, at) in LOOPING {
                 let texels = draw(name, &device, (&examples, &fragments), function, (1, 4))

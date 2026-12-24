@@ -21,7 +21,6 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, pass, read, state, target, Buffers, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::{
         ClearColor, PixelFormat, PrimitiveType, StorageMode, StoreAction, TextureDescriptor,
         TextureType, TextureUsage,
@@ -69,7 +68,7 @@ mod on_device {
                 CLEARED,
             ),
         ];
-        each_device(Label::AlphaToOne, |name, _, device| {
+        each_device(|name, _, device| {
             let mut buffers = Buffers::new(&device);
             let positions = buffers.of(&device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
             let colors = buffers.of(&device, &floats(&DRAWN.repeat(3)));

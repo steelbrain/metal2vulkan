@@ -33,7 +33,6 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, pass_of, read, readable, state, vertices, Buffers, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::tests::managed::on_device::new_managed;
     use crate::tests::resolve::on_device::transient_options;
     use crate::texture::TextureObject;
@@ -512,7 +511,7 @@ mod on_device {
     #[test]
     fn every_device_counts_a_frame_exactly() {
         let library = examples();
-        each_device_in_both_forms(Label::FrameCounts, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             frames(name, &device, &library);
         });
     }
@@ -521,12 +520,8 @@ mod on_device {
     #[test]
     fn every_device_without_the_loop_counts_a_frame_exactly() {
         let library = examples();
-        each_device_with(
-            Label::FrameCountsWithoutTheLoop,
-            transient_options,
-            |name, _, device| {
-                frames(name, &device, &library);
-            },
-        );
+        each_device_with(transient_options, |name, _, device| {
+            frames(name, &device, &library);
+        });
     }
 }

@@ -38,7 +38,6 @@ use crate::tests::draw::on_device::{
     bytes_of, descriptor, examples, floats, half_bits, library, state, texels_of, vertices,
     Buffers, GREEN,
 };
-use crate::tests::labels::Label;
 use crate::tests::layouts::{home_moves, rendered, Recording};
 use crate::texture::TextureObject;
 use crate::Refusal;
@@ -534,7 +533,7 @@ fn cell(
 fn every_device_renders_into_one_depth_plane_of_a_3d_texture_and_keeps_the_others() {
     let examples = examples();
     let _recording = Recording::start();
-    each_device(Label::DepthPlanes, |name, _, device| {
+    each_device(|name, _, device| {
         let at = IndexClass::Sampler.range().start;
         let _samplers = (device.grant_indices(IndexClass::Sampler, at, 2))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -585,7 +584,7 @@ fn every_device_moves_a_level_once_for_a_pass_over_two_of_its_depth_planes() {
     let mut masked = ColorAttachmentDescriptor::new(format);
     masked.write_mask = ColorWriteMask::NONE;
     both.color_attachments[1] = Some(masked);
-    each_device_with(Label::DepthPlanePairs, options, |name, _, device| {
+    each_device_with(options, |name, _, device| {
         let drawn = state(name, &device, &both);
         let first = IndexClass::Texture.range().start;
         let _textures = (device.grant_indices(IndexClass::Texture, first, 1))

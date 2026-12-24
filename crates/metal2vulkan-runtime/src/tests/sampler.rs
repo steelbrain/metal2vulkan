@@ -54,7 +54,6 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, ran, within, Arena};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::draw::on_device::put;
-    use crate::tests::labels::Label;
     use crate::{
         CommandBuffer, CompareFunction, ComputeCommandEncoder, ComputePipelineDescriptor, Counters,
         Device, DeviceOptions, DispatchType, Error, FunctionDescriptor, Gap, Gauges, IndexClass,
@@ -241,8 +240,7 @@ mod on_device {
     /// past its command buffer and which goes with the state. No state binds with any clamps.
     #[test]
     fn every_device_binds_a_state_with_lod_clamps() {
-        let test = Label::LodClampBinds;
-        each_device(test, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let variants = || counters.gauges().lod_clamp_variants;
             let _grant = device
@@ -297,11 +295,6 @@ mod on_device {
             drop(state);
             within("the state's variants", || variants() == 0);
             drop(device);
-            let gauges = counters.gauges();
-            println!(
-                "M2V-MATRIX gauge {test}/lod_clamp_variants@drop {}",
-                gauges.lod_clamp_variants
-            );
         });
     }
 
@@ -333,7 +326,7 @@ mod on_device {
             (&[Some((f32::NAN, 4.0))], OWN),
         ];
         const AGAIN: usize = 6;
-        each_device(Label::LodClampSamples, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let ok = |result: Result<(), Error>| {
                 result.unwrap_or_else(|error| panic!("{name}: {error}"))
@@ -353,7 +346,6 @@ mod on_device {
                 let side = SIDE >> level;
                 let texel = (level + 1) as f32;
                 let bytes: Vec<u8> = (0..side * side).flat_map(|_| texel.to_le_bytes()).collect();
-                let row = u64::from(side) * 4;
                 put(&texture, level, 0, &bytes);
             }
             let state = clamped_state(name, &device);
@@ -443,8 +435,7 @@ mod on_device {
     /// state's variants go with it.
     #[test]
     fn every_device_keeps_the_16_variants_a_state_bound_last() {
-        let test = Label::LodClampVariantsKept;
-        each_device(test, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let variants = || counters.gauges().lod_clamp_variants;
             let writes = || counters.metrics().sampler_element_writes;
@@ -499,10 +490,6 @@ mod on_device {
             drop(state);
             within("the state's variants", || variants() == 0);
             drop(device);
-            println!(
-                "M2V-MATRIX gauge {test}/lod_clamp_variants@drop {}",
-                counters.gauges().lod_clamp_variants
-            );
         });
     }
 
@@ -513,8 +500,7 @@ mod on_device {
     /// 16, and a new pair binds again in a freed element.
     #[test]
     fn every_device_fills_the_variant_elements_past_their_capacity() {
-        let test = Label::LodClampVariantsFull;
-        each_device(test, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let variants = || counters.gauges().lod_clamp_variants;
             let _grant = (device.grant_indices(IndexClass::Sampler, 1, 1))
@@ -560,10 +546,6 @@ mod on_device {
             drop(state);
             within("the state's variants", || variants() == 0);
             drop(device);
-            println!(
-                "M2V-MATRIX gauge {test}/lod_clamp_variants@drop {}",
-                counters.gauges().lod_clamp_variants
-            );
         });
     }
 
@@ -574,8 +556,7 @@ mod on_device {
     /// iteration 200, 16 variants, and zero once the device is gone.
     #[test]
     fn every_device_s_variants_hold_flat_across_a_bind_and_retire_loop() {
-        let test = Label::LodClampVariantsLoop;
-        each_device(test, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let _grant = (device.grant_indices(IndexClass::Sampler, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -614,10 +595,6 @@ mod on_device {
             assert_eq!(read[0].0, 16, "{name}");
             drop(state);
             drop(device);
-            println!(
-                "M2V-MATRIX gauge {test}/lod_clamp_variants@drop {}",
-                counters.gauges().lod_clamp_variants
-            );
         });
     }
 

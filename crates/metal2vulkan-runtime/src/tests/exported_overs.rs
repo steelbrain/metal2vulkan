@@ -15,7 +15,6 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, ran};
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::{
         Block, Buffer, BufferLayout, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
@@ -222,7 +221,7 @@ entry:
     #[test]
     fn an_exported_blocks_texture_is_copied_in_once_a_change() {
         let library = Library::from_air(&llvm_assemble_text(STORE_THROUGH)).expect("the library");
-        each_device(Label::ExportedOvers, |name, _, device| {
+        each_device(|name, _, device| {
             let Some(handle) = (ExportHandle::ALL.into_iter())
                 .find(|&handle| device.new_exported_block(handle, LEN).is_ok())
             else {

@@ -23,7 +23,6 @@ use crate::tests::command::on_device::{
 };
 use crate::tests::draw::on_device::put;
 use crate::tests::failed_records::exported;
-use crate::tests::labels::Label;
 use crate::tests::skips::skipped;
 use crate::{
     Buffer, ClearColor, CommandBuffer, CommandBufferError, CommandBufferStatus, CommandQueue,
@@ -63,7 +62,7 @@ fn done(command_buffer: &CommandBuffer) -> bool {
 /// back and no teardown waits for it, as the test fails.
 #[test]
 fn a_failed_idle_wait_after_a_reported_loss_is_made_again() {
-    each_device(Label::ReportedLossIdleWait, |name, _, device| {
+    each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
         let queue = device.new_command_queue(4).expect("a queue");
@@ -102,7 +101,7 @@ fn a_failed_idle_wait_after_a_reported_loss_is_made_again() {
 /// loss answered, which is printed.
 #[test]
 fn a_wait_for_an_upload_after_a_reported_loss_waits_for_the_upload() {
-    each_device(Label::ReportedLossUploadWait, |name, _, device| {
+    each_device(|name, _, device| {
         let side = 64;
         let len = u64::from(side) * u64::from(side) * 4;
         (device.grant_indices(IndexClass::Texture, 4096, 1))
@@ -156,7 +155,7 @@ fn a_wait_for_an_upload_after_a_reported_loss_waits_for_the_upload() {
 /// command buffer ends.
 #[test]
 fn a_retry_s_wait_for_the_work_before_it_ends_at_a_reported_loss() {
-    each_device(Label::ReportedLossRetryWait, |name, _, device| {
+    each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
         let queue = device.new_command_queue(4).expect("a queue");
@@ -237,20 +236,20 @@ fn hand_overs(device: &Device) -> [u64; 2] {
 /// flight, every recorder comes back, the hand-overs' one among them, and the export goes.
 #[test]
 fn a_reported_loss_keeps_what_pending_hand_overs_use_until_they_are_done() {
-    pending_hand_overs_at_a_loss(Label::ReportedLossHandOver, false);
+    pending_hand_overs_at_a_loss(false);
 }
 
 /// The same where the held fill retires before the completion thread learns of the loss, the order
 /// a completion thread that wakes late at a report leaves to chance.
 #[test]
 fn a_held_command_buffer_ended_ahead_of_the_idle_wait_leaves_pending_hand_overs_whole() {
-    pending_hand_overs_at_a_loss(Label::ReportedLossHeldFirst, true);
+    pending_hand_overs_at_a_loss(true);
 }
 
 /// Where `held_first`, the submit thread learns of the loss, and the held fill retires, before the
 /// report reaches the completion thread.
-fn pending_hand_overs_at_a_loss(label: Label, held_first: bool) {
-    each_device(label, |name, _, device| {
+fn pending_hand_overs_at_a_loss(held_first: bool) {
+    each_device(|name, _, device| {
         let Some(buffer) = shared_with_another_api(name, &device) else {
             return;
         };
@@ -337,7 +336,7 @@ fn pending_hand_overs_at_a_loss(label: Label, held_first: bool) {
 /// submitted, give back their recorder and what they hold, and the export goes.
 #[test]
 fn a_submission_that_loses_the_device_gives_back_its_hand_overs() {
-    each_device(Label::ReportedLossHandOverSubmission, |name, _, device| {
+    each_device(|name, _, device| {
         let Some(buffer) = shared_with_another_api(name, &device) else {
             return;
         };
@@ -386,7 +385,7 @@ fn a_submission_that_loses_the_device_gives_back_its_hand_overs() {
 /// answers the loss, and `into` keeps its bytes.
 #[test]
 fn an_export_after_a_reported_loss_answers_the_loss() {
-    each_device(Label::ReportedLossExport, |name, _, device| {
+    each_device(|name, _, device| {
         let side = 16;
         let mut d = TextureDescriptor::new(
             TextureType::Type2DMultisample,
@@ -448,7 +447,7 @@ fn an_export_after_a_reported_loss_answers_the_loss() {
 /// that the device stopped, not that the upload's copies ran.
 #[test]
 fn a_wait_for_an_upload_a_stop_dropped_answers_the_stop() {
-    each_device(Label::ReportedStopUploadWait, |name, _, device| {
+    each_device(|name, _, device| {
         let d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
         let texture =
             (device.new_texture_for_views(&d)).unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -468,38 +467,34 @@ fn a_wait_for_an_upload_a_stop_dropped_answers_the_stop() {
 /// while a quiesce on another thread runs to its end: it ends all the same.
 #[test]
 fn a_commit_on_a_lost_device_beside_a_quiesce_ends() {
-    each_device(
-        Label::ReportedLossCommitBesideAQuiesce,
-        |name, _, device| {
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            device.report_loss(loss());
-            let work = &device.core().work;
-            let (at, reached) = mpsc::channel();
-            let (go, held) = mpsc::channel::<()>();
-            let held = Mutex::new(held);
-            *lock(&work.commit_let_go) = Some(Arc::new(move || {
-                let _ = at.send(());
-                // Let go by the test, or as it unwinds.
-                let _ = lock(&held).recv();
-            }));
-            std::thread::scope(|threads| {
-                let go = go;
-                let commit = threads.spawn(|| command_buffer.commit());
-                (reached.recv_timeout(PATIENCE)).expect("the commit lets the work lock go");
-                assert!(device.quiesce(PATIENCE), "{name}: the GPU is idle");
-                drop(go);
-                (commit.join().expect("the commit"))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-            });
-            finished(name, &command_buffer);
-            assert_eq!(
-                command_buffer.error(),
-                Some(CommandBufferError::DeviceLost { in_flight: false }),
-                "{name}"
-            );
-            println!("reported loss: {name}: a commit beside a quiesce ended");
-            drop((command_buffer, queue, device));
-        },
-    );
+    each_device(|name, _, device| {
+        let queue = device.new_command_queue(4).expect("a queue");
+        let command_buffer = queue.command_buffer().expect("a command buffer");
+        device.report_loss(loss());
+        let work = &device.core().work;
+        let (at, reached) = mpsc::channel();
+        let (go, held) = mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        *lock(&work.commit_let_go) = Some(Arc::new(move || {
+            let _ = at.send(());
+            // Let go by the test, or as it unwinds.
+            let _ = lock(&held).recv();
+        }));
+        std::thread::scope(|threads| {
+            let go = go;
+            let commit = threads.spawn(|| command_buffer.commit());
+            (reached.recv_timeout(PATIENCE)).expect("the commit lets the work lock go");
+            assert!(device.quiesce(PATIENCE), "{name}: the GPU is idle");
+            drop(go);
+            (commit.join().expect("the commit")).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+        finished(name, &command_buffer);
+        assert_eq!(
+            command_buffer.error(),
+            Some(CommandBufferError::DeviceLost { in_flight: false }),
+            "{name}"
+        );
+        println!("reported loss: {name}: a commit beside a quiesce ended");
+        drop((command_buffer, queue, device));
+    });
 }

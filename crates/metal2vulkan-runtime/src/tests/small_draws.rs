@@ -27,7 +27,6 @@ mod on_device {
     use crate::tests::draw::on_device::{
         floats, library, pass, put, read, readable, state, target, Buffers, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::{
         BlockId, Buffer, ColorAttachmentDescriptor, CommandBufferError, CullMode, Device,
         DeviceOptions, DispatchType, Error, FunctionDescriptor, HeapRange, IndexBuffer, IndexClass,
@@ -317,7 +316,7 @@ mod on_device {
     fn every_device_draws_each_small_draw_with_its_own_arguments() {
         let library = functions();
         let descriptors = [false, true].map(|blended| small_descriptor(&library, blended));
-        each_device_in_both_forms(Label::SmallDrawArguments, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             let states = (descriptors.each_ref()).map(|d| state(name, &device, d));
             let color = target(
                 &device,
@@ -458,7 +457,6 @@ mod on_device {
             let filled = |texture: Texture, level: u32, texel: &[u8]| {
                 let side = 4 >> level;
                 let bytes = texel.repeat((side * side) as usize);
-                let row = u64::from(side) * texel.len() as u64;
                 put(&texture, level, 0, &bytes);
                 texture
             };
@@ -586,7 +584,7 @@ mod on_device {
     fn every_device_draws_each_small_draw_after_a_change_of_its_textures_kinds() {
         let library = functions();
         let d = small_descriptor(&library, false);
-        each_device_in_both_forms(Label::SmallDrawTextureKinds, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let unnamed = {
                 let mut d = small_descriptor(&library, false);
@@ -782,7 +780,7 @@ mod on_device {
     fn every_device_draws_from_a_copy_in_an_earlier_commit_only_declared() {
         let library = functions();
         let d = small_descriptor(&library, false);
-        each_device_in_both_forms(Label::SmallDrawDeclared, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let state = state(name, &device, &d);
             let color = target(
@@ -1028,17 +1026,17 @@ mod on_device {
     /// facts made and their command buffer's pools grown. Printed on every device, on one opened
     /// without the validation layer, in an optimised build where the kernel offers the counter
     /// (Linux; `crate::tests::budget`).
-    fn count_small_draws(test: Label, managed: bool) {
+    fn count_small_draws(managed: bool) {
         const DRAWS: u64 = 4096;
         let library = functions();
         let d = small_descriptor(&library, false);
-        let instance = crate::tests::validation::unlayered(test.name());
+        let instance = crate::tests::validation::unlayered();
         // A Managed buffer keeps its device copy on every device, as on a discrete GPU.
         let options = || DeviceOptions {
             two_copies: managed,
             ..DeviceOptions::default()
         };
-        open_each_device(test, &instance, options, |name, _, device| {
+        open_each_device(&instance, options, |name, _, device| {
             let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
@@ -1098,19 +1096,19 @@ mod on_device {
                     over.push(format!("{of}{change:?} {count} over {bar}"));
                 }
             }
-            crate::tests::budget::measured(test.name(), name);
+            crate::tests::budget::measured(name);
             assert!(over.is_empty(), "{name}: {over:?}");
         });
     }
 
     #[test]
     fn every_device_draws_small_draws_within_the_instruction_budget() {
-        count_small_draws(Label::SmallDrawInstructions, false);
+        count_small_draws(false);
     }
 
     #[test]
     fn every_device_draws_small_draws_of_managed_buffers_within_the_instruction_budget() {
-        count_small_draws(Label::SmallDrawManagedInstructions, true);
+        count_small_draws(true);
     }
 
     /// An encoder opens with the room the push bytes and the vertex buffers of a whole one's draws
@@ -1120,7 +1118,7 @@ mod on_device {
     fn every_device_opens_an_encoder_with_the_room_of_an_earlier_one_s_draws() {
         let library = functions();
         let d = small_descriptor(&library, false);
-        each_device(Label::SmallDrawRoom, |name, _, device| {
+        each_device(|name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let state = state(name, &device, &d);
             let resources = Resources::new(name, &device, false, 1);
@@ -1185,9 +1183,8 @@ mod on_device {
         let mut d = RenderPipelineDescriptor::new(function("cover_vertex"));
         d.fragment = Some(function("read_argument_fragment"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        let test = Label::SmallDrawDeclarations;
-        let instance = crate::tests::validation::unlayered(test.name());
-        on_each_device(test, &instance, |name, _, device| {
+        let instance = crate::tests::validation::unlayered();
+        on_each_device(&instance, |name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let states = [(); 2].map(|()| state(name, &device, &d));
             let alive = copied(name, &device, TextureUsage::SHADER_READ);
@@ -1276,7 +1273,7 @@ mod on_device {
                 }
             }
             if counter.is_some() {
-                crate::tests::budget::measured(test.name(), name);
+                crate::tests::budget::measured(name);
             }
             assert!(slow.is_empty(), "{name}: instructions a draw: {slow:?}");
             drop((placed, pair));
@@ -1298,9 +1295,8 @@ mod on_device {
     #[test]
     fn every_device_declares_many_resources_at_the_cost_of_few() {
         const MANY: usize = 2048;
-        let test = Label::SmallDrawDeclaring;
-        let instance = crate::tests::validation::unlayered(test.name());
-        on_each_device(test, &instance, |name, _, device| {
+        let instance = crate::tests::validation::unlayered();
+        on_each_device(&instance, |name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let (buffers, room) = placed(&device, MANY as u64)
                 .unwrap_or_else(|error| panic!("{name}: buffers in a heap: {error}"));
@@ -1348,7 +1344,7 @@ mod on_device {
                     "{name}: user-space instructions a declaration: {few} of 256 buffers, {many} \
                      of {MANY}"
                 );
-                crate::tests::budget::measured(test.name(), name);
+                crate::tests::budget::measured(name);
                 assert!(
                     many * 2 <= few * 3,
                     "{name}: {many} instructions a declaration of {MANY} buffers, {few} of 256"
@@ -1458,84 +1454,72 @@ declare {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1), ptr a
                 Library::from_air(&bitcode).expect("the library"),
             )
         });
-        let test = Label::SmallDrawStates;
-        let instance = crate::tests::validation::unlayered(test.name());
-        open_each_device(
-            test,
-            &instance,
-            DeviceOptions::default,
-            |name, _, device| {
-                let Some(mut counter) = crate::tests::budget::counter(name) else {
-                    return;
-                };
-                let ok =
-                    |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
-                (device.grant_indices(IndexClass::Texture, 4096, 16)).expect("a grant");
-                let textures: Vec<Texture> = (0..16)
-                    .map(|at| {
-                        let mut t = TextureDescriptor::new(
-                            TextureType::Type2D,
-                            PixelFormat::RGBA8Unorm,
-                            4,
-                            4,
-                        );
-                        t.usage = TextureUsage::SHADER_READ;
-                        device.new_texture(&t, Some(4096 + at)).expect("a texture")
-                    })
-                    .collect();
-                let color = target(
-                    &device,
-                    PixelFormat::RGBA8Unorm,
-                    TextureUsage::RENDER_TARGET,
-                );
-                let queue = device.new_command_queue(4).expect("a queue");
-                let mut over = Vec::new();
-                let held = a_cpu(&instance, &device);
-                for (count, bar, library) in &libraries {
-                    let states = [false, true].map(|blended| {
-                        let function = |name| {
-                            let function = library.function(name).expect("the function");
-                            StageSource::Function(FunctionDescriptor::new(function))
-                        };
-                        let mut d = RenderPipelineDescriptor::new(function("cover_vertex"));
-                        d.fragment = Some(function("read_fragment"));
-                        let mut c = ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm);
-                        c.blending_enabled = blended;
-                        d.color_attachments[0] = Some(c);
-                        state(name, &device, &d)
-                    });
-                    let mut counted = 0;
-                    for _ in 0..2 {
-                        let command_buffer = queue.command_buffer().expect("a command buffer");
-                        let mut encoder = (command_buffer
-                            .render_command_encoder(&pass(&color, None)))
+        let instance = crate::tests::validation::unlayered();
+        open_each_device(&instance, DeviceOptions::default, |name, _, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
+                return;
+            };
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            (device.grant_indices(IndexClass::Texture, 4096, 16)).expect("a grant");
+            let textures: Vec<Texture> = (0..16)
+                .map(|at| {
+                    let mut t =
+                        TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);
+                    t.usage = TextureUsage::SHADER_READ;
+                    device.new_texture(&t, Some(4096 + at)).expect("a texture")
+                })
+                .collect();
+            let color = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut over = Vec::new();
+            let held = a_cpu(&instance, &device);
+            for (count, bar, library) in &libraries {
+                let states = [false, true].map(|blended| {
+                    let function = |name| {
+                        let function = library.function(name).expect("the function");
+                        StageSource::Function(FunctionDescriptor::new(function))
+                    };
+                    let mut d = RenderPipelineDescriptor::new(function("cover_vertex"));
+                    d.fragment = Some(function("read_fragment"));
+                    let mut c = ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm);
+                    c.blending_enabled = blended;
+                    d.color_attachments[0] = Some(c);
+                    state(name, &device, &d)
+                });
+                let mut counted = 0;
+                for _ in 0..2 {
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
                         .unwrap_or_else(|error| panic!("{name}: {error}"));
-                        for (slot, texture) in (0u32..).zip(&textures[..*count]) {
-                            ok(encoder.set_fragment_texture(Some(texture), slot));
-                        }
-                        let ((), all) = (counter.measure(|| {
-                            for at in 0..DRAWS as usize {
-                                ok(encoder.set_render_pipeline_state(&states[at % 2]));
-                                ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
-                            }
-                        }))
-                        .expect("a count");
-                        counted = all / DRAWS;
-                        encoder.end_encoding();
-                        ran(name, &command_buffer);
+                    for (slot, texture) in (0u32..).zip(&textures[..*count]) {
+                        ok(encoder.set_fragment_texture(Some(texture), slot));
                     }
-                    println!(
+                    let ((), all) = (counter.measure(|| {
+                        for at in 0..DRAWS as usize {
+                            ok(encoder.set_render_pipeline_state(&states[at % 2]));
+                            ok(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
+                        }
+                    }))
+                    .expect("a count");
+                    counted = all / DRAWS;
+                    encoder.end_encoding();
+                    ran(name, &command_buffer);
+                }
+                println!(
                     "{name}: user-space instructions a draw, 2 states in turn, {count} textures: \
                      {counted} (the bar {bar}){}",
                     if held { "" } else { "; no bar on this device" }
                 );
-                    if held && counted > *bar {
-                        over.push(format!("{count} textures: {counted} over {bar}"));
-                    }
+                if held && counted > *bar {
+                    over.push(format!("{count} textures: {counted} over {bar}"));
                 }
-                crate::tests::budget::measured(test.name(), name);
-                assert!(over.is_empty(), "{name}: {over:?}");
-            },
-        );
+            }
+            crate::tests::budget::measured(name);
+            assert!(over.is_empty(), "{name}: {over:?}");
+        });
     }
 }

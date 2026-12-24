@@ -14,7 +14,6 @@ mod on_device {
         each_device_in_both_forms_with, stocked, within, Resume,
     };
     use crate::tests::draw::on_device::put;
-    use crate::tests::labels::Label;
     use crate::{
         Device, DeviceOptions, MemoryClass, Metrics, PixelFormat, SiteAllocations, StorageMode,
         Texture, TextureDescriptor, TextureType, TextureUsage,
@@ -104,7 +103,7 @@ mod on_device {
             maker: MakerTest::Fail,
             ..DeviceOptions::default()
         };
-        each_device_in_both_forms_with(Label::AllocationSites, options, |name, _, device| {
+        each_device_in_both_forms_with(options, |name, _, device| {
             count_each_site(name, &device);
         });
     }

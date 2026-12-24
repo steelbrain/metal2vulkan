@@ -13,7 +13,6 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{first_words, library, pass, state, target, Buffers};
-    use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, CullMode, Device, Error, FunctionDescriptor, PixelFormat,
         PrimitiveType, RenderCommandEncoder, RenderPipelineDescriptor, StageSource, TextureUsage,
@@ -108,7 +107,7 @@ mod on_device {
             }),
             ..DeviceOptions::default()
         };
-        each_device_with(Label::VertexScaled, options, |name, _, device| {
+        each_device_with(options, |name, _, device| {
             for (format, bytes, want) in [
                 (
                     VertexFormat::UChar2,
@@ -169,7 +168,7 @@ mod on_device {
     #[test]
     fn static_attributes_outside_fixed_function_are_read_in_the_shader() {
         let library = library(&engine_dir().join("icb_render_stride_template.ll"));
-        each_device(Label::VertexStaticStrides, |name, _, device| {
+        each_device(|name, _, device| {
             let limit = device.core().limits.max_vertex_stride;
             for (offset, stride) in [(0, 4096), (1, 8), (0, 7)] {
                 let label = format!("{name}, offset {offset}, stride {stride}, limit {limit}");
@@ -216,7 +215,7 @@ mod on_device {
         use metal2vulkan::metal::VertexStepFunction::{PerInstance, PerVertex};
         let library = library(&engine_dir().join("vertex_fetch_reach.ll"));
         const FIRST: u32 = 715_827_883;
-        each_device(Label::VertexStaticReach, |name, _, device| {
+        each_device(|name, _, device| {
             for step in [PerVertex, PerInstance] {
                 let mut d = descriptor(&library, "vertex_fetch_reach", false);
                 let v = d.vertex_descriptor.as_mut().expect("a descriptor");
@@ -265,7 +264,7 @@ mod on_device {
             }
             assert_eq!(want.len() as u64, (at as u64 + 1) * SEGMENT / 4);
         }
-        each_device(Label::VertexStrides, |name, _, device| {
+        each_device(|name, _, device| {
             for pulled in [false, true] {
                 let label = format!("{name}, pulled {pulled}");
                 let mut buffers = Buffers::new(&device);
@@ -343,7 +342,7 @@ mod on_device {
                 want.extend([element, v]);
             }
         }
-        each_device(Label::VertexStridesUnfetched, |name, _, device| {
+        each_device(|name, _, device| {
             let mut buffers = Buffers::new(&device);
             let attributes = buffers.of(&device, &bytes);
             let out = buffers.of(&device, &vec![0xee; DRAWS.len() * SEGMENT as usize]);
@@ -382,7 +381,7 @@ mod on_device {
         const OFFSETS: [u64; 6] = [0, 1, 2, 3, 5, 7];
         // Byte `b` holds `0x10 + b`, so an element names the bytes read.
         let bytes: Vec<u8> = (0x10..0x50).collect();
-        each_device(Label::VertexOffsets, |name, _, device| {
+        each_device(|name, _, device| {
             for (format, size) in [
                 (VertexFormat::UInt, 4),
                 (VertexFormat::UShort, 2),

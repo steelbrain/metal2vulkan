@@ -67,7 +67,7 @@ use crate::submit_calls::SubmitCalls;
 use crate::tests::command::on_device::{
     each_device, fill, finished, stocked, within, Arena, PATIENCE,
 };
-use crate::tests::labels::Label;
+use crate::tests::skips::skipped;
 use crate::{
     AllocationId, Block, CommandBuffer, CommandBufferStatus, Device, Error, Limit, MemoryClass,
     Metrics, SharedEvent,
@@ -159,7 +159,7 @@ fn release(name: &str, device: &Device, block: Block) {
 /// block is device-local and nothing spilled.
 #[test]
 fn a_private_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() {
-    each_device(Label::AllocationRetryPrivate, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         // The makes ahead of need held: the take alone meets the stand-in.
         let _stocked = stocked(core);
@@ -208,7 +208,7 @@ fn a_private_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() 
 /// buffer takes, or fails out of device memory where it takes no other.
 #[test]
 fn an_allocation_out_of_memory_with_nothing_idle_spills_or_fails_as_before() {
-    each_device(Label::AllocationRetryNoneIdle, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         // The makes ahead of need held: the takes alone meet the stand-ins.
         let _stocked = stocked(core);
@@ -264,7 +264,7 @@ fn an_allocation_out_of_memory_with_nothing_idle_spills_or_fails_as_before() {
 /// comes, past the idle age by the clock; it is freed and the second call in the Shared type goes.
 #[test]
 fn a_shared_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() {
-    each_device(Label::AllocationRetryShared, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         // The makes ahead of need held: the take alone meets the stand-in.
         let _stocked = stocked(core);
@@ -316,7 +316,7 @@ fn a_shared_allocation_out_of_memory_frees_an_idle_one_and_goes_on_its_retry() {
 /// allocation of another length is there to free.
 #[test]
 fn a_fill_past_capacity_ends_in_the_allocations_error() {
-    each_device(Label::AllocationRetryFill, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         // The makes ahead of need held: the fill alone meets the stand-in.
         let _stocked = stocked(core);
@@ -367,7 +367,7 @@ fn a_fill_past_capacity_ends_in_the_allocations_error() {
 /// count, with nothing idle, the take is `Limit::MemoryAllocations` at the cap.
 #[test]
 fn an_allocation_at_the_device_s_count_goes_once_an_idle_one_is_freed() {
-    each_device(Label::AllocationRetryCount, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         // The makes ahead of need held: the take alone meets the count.
         let _stocked = stocked(core);
@@ -430,7 +430,7 @@ fn an_allocation_at_the_device_s_count_goes_once_an_idle_one_is_freed() {
 /// the Private type with nothing spilled.
 #[test]
 fn the_block_maker_s_make_out_of_memory_frees_an_idle_one_in_its_own_pass() {
-    each_device(Label::AllocationRetryMaker, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         let _clock = stocked(core).clock;
         let unit = MemoryClass::Private.block_len();
@@ -515,7 +515,7 @@ impl Drop for HeldFrees<'_> {
 /// type.
 #[test]
 fn a_shared_allocation_out_of_memory_goes_on_its_retry_while_the_block_maker_is_late() {
-    each_device(Label::AllocationRetryLateMaker, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         // The makes ahead of need held: the take alone meets the stand-in.
         let _stocked = stocked(core);
@@ -569,7 +569,7 @@ fn a_shared_allocation_out_of_memory_goes_on_its_retry_while_the_block_maker_is_
 /// one's wait is printed.
 #[test]
 fn an_ask_made_while_the_block_maker_s_pass_has_the_lock_dropped_is_answered_at_once() {
-    each_device(Label::AllocationRetryAskInWindow, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         let pool = &core.pool;
         // The makes ahead of need held: nothing but the asks moves the pool.
@@ -613,7 +613,7 @@ fn an_ask_made_while_the_block_maker_s_pass_has_the_lock_dropped_is_answered_at_
 /// goes in the Shared type.
 #[test]
 fn a_shared_allocation_out_of_memory_waits_for_a_free_in_flight_and_goes_on_its_retry() {
-    each_device(Label::AllocationRetryFreeInFlight, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         let pool = &core.pool;
         // The makes ahead of need held: the take alone meets the stand-in.
@@ -681,66 +681,63 @@ fn a_shared_allocation_out_of_memory_waits_for_a_free_in_flight_and_goes_on_its_
 /// goes in the Shared type.
 #[test]
 fn a_shared_allocation_out_of_memory_waits_for_a_given_back_free_in_flight() {
-    each_device(
-        Label::AllocationRetryGivenBackInFlight,
-        |name, _, device| {
-            let core = device.core();
-            let pool = &core.pool;
-            // The makes ahead of need held: the take alone meets the stand-in.
-            let _stocked = stocked(core);
-            let unit = MemoryClass::Shared.block_len();
-            let before = device.counters().metrics();
-            let frees = HeldFrees::new(&core.submit_calls);
-            let own = OwnBuffer::make(core, OwnKind::Staging, 4096).expect("a buffer");
-            let loose = Loose::Buffer(own, None);
-            // SAFETY: nothing uses the buffer or its memory.
-            unsafe { pool.give_back_loose(loose) };
-            let returned = AtomicBool::new(false);
-            let returned = &returned;
-            thread::scope(|scope| {
-                within("the block-maker thread's free in flight", || {
-                    core.submit_calls.freeing()
-                });
-                // The free goes on once the take waits for it, or has returned.
-                let letgo = scope.spawn(move || {
-                    within(
-                        "the take waiting for the free in flight, or returned",
-                        || pool.free_waiters() > 0 || returned.load(SeqCst),
-                    );
-                    drop(frees);
-                });
-                core.stands.fail_shared.store(1, Relaxed);
-                let taken = device.take_block(MemoryClass::Shared, 3 * unit);
-                returned.store(true, SeqCst);
-                letgo.join().expect("the free let go");
-                assert_eq!(
-                    core.stands.fail_shared.load(Relaxed),
-                    0,
-                    "{name}: the first call failed"
+    each_device(|name, _, device| {
+        let core = device.core();
+        let pool = &core.pool;
+        // The makes ahead of need held: the take alone meets the stand-in.
+        let _stocked = stocked(core);
+        let unit = MemoryClass::Shared.block_len();
+        let before = device.counters().metrics();
+        let frees = HeldFrees::new(&core.submit_calls);
+        let own = OwnBuffer::make(core, OwnKind::Staging, 4096).expect("a buffer");
+        let loose = Loose::Buffer(own, None);
+        // SAFETY: nothing uses the buffer or its memory.
+        unsafe { pool.give_back_loose(loose) };
+        let returned = AtomicBool::new(false);
+        let returned = &returned;
+        thread::scope(|scope| {
+            within("the block-maker thread's free in flight", || {
+                core.submit_calls.freeing()
+            });
+            // The free goes on once the take waits for it, or has returned.
+            let letgo = scope.spawn(move || {
+                within(
+                    "the take waiting for the free in flight, or returned",
+                    || pool.free_waiters() > 0 || returned.load(SeqCst),
                 );
-                let block = taken.unwrap_or_else(|error| {
-                    let (retries, made, freed) = counted(&device, &before);
-                    panic!(
+                drop(frees);
+            });
+            core.stands.fail_shared.store(1, Relaxed);
+            let taken = device.take_block(MemoryClass::Shared, 3 * unit);
+            returned.store(true, SeqCst);
+            letgo.join().expect("the free let go");
+            assert_eq!(
+                core.stands.fail_shared.load(Relaxed),
+                0,
+                "{name}: the first call failed"
+            );
+            let block = taken.unwrap_or_else(|error| {
+                let (retries, made, freed) = counted(&device, &before);
+                panic!(
                     "{name}: the take, a given-back free in flight: {error}; allocation_retries \
                      +{retries}, allocation_retries_made +{made}, allocations_freed +{freed}"
                 )
-                });
-                assert!(block.contents.is_some(), "{name}: a Shared block, mapped");
-                assert_eq!(
-                    counted(&device, &before),
-                    (1, 1, 0),
-                    "{name}: (retries, retries made, allocations freed)"
-                );
-                report(
-                    name,
-                    &device,
-                    &before,
-                    "a given-back free in flight waited for, and the retry went",
-                );
-                release(name, &device, block);
             });
-        },
-    );
+            assert!(block.contents.is_some(), "{name}: a Shared block, mapped");
+            assert_eq!(
+                counted(&device, &before),
+                (1, 1, 0),
+                "{name}: (retries, retries made, allocations freed)"
+            );
+            report(
+                name,
+                &device,
+                &before,
+                "a given-back free in flight waited for, and the retry went",
+            );
+            release(name, &device, block);
+        });
+    });
 }
 
 /// (k) A Shared take whose first call fails once out of host memory, while the block-maker
@@ -751,7 +748,7 @@ fn a_shared_allocation_out_of_memory_waits_for_a_given_back_free_in_flight() {
 /// so its second call is made, and goes in the Shared type.
 #[test]
 fn a_shared_allocation_out_of_memory_retries_after_a_free_ended_before_its_pass() {
-    each_device(Label::AllocationRetryFreeBeforePass, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         let pool = &core.pool;
         // The makes ahead of need held: the take alone meets the stand-in.
@@ -813,10 +810,10 @@ fn a_shared_allocation_out_of_memory_retries_after_a_free_ended_before_its_pass(
 /// allocation and goes on its retry, waiting for no closure of the consumer's.
 #[test]
 fn a_shared_allocation_out_of_memory_waits_for_no_import_s_release() {
-    each_device(Label::AllocationRetryRelease, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         let Some(&(_, alignment)) = core.imports.host.as_ref() else {
-            println!("SKIPPED: {name}: imports no host memory");
+            skipped(name, "imports no host memory");
             return;
         };
         let _stocked = stocked(core);
@@ -885,10 +882,10 @@ fn a_shared_allocation_out_of_memory_waits_for_no_import_s_release() {
 /// the count has fallen, and its retry goes.
 #[test]
 fn an_allocation_at_the_device_s_count_waits_for_an_import_to_leave_it() {
-    each_device(Label::AllocationRetryCounted, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         let Some(&(_, alignment)) = core.imports.host.as_ref() else {
-            println!("SKIPPED: {name}: imports no host memory");
+            skipped(name, "imports no host memory");
             return;
         };
         // The makes ahead of need held: the take alone meets the count.
@@ -996,7 +993,7 @@ fn held(name: &str, device: &Device, event: &SharedEvent) -> CommandBuffer {
 /// not false at its deadline with the thread asleep through the stop.
 #[test]
 fn a_stop_made_while_the_block_maker_s_pass_has_the_lock_dropped_ends_the_thread() {
-    each_device(Label::MakerStopInWindow, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         let pool = &core.pool;
         let _stocked = stocked(core);
@@ -1044,7 +1041,7 @@ fn a_stop_made_while_the_block_maker_s_pass_has_the_lock_dropped_ends_the_thread
 /// brings. The ring's blocks rise by one within the tests' patience.
 #[test]
 fn an_internal_asked_while_the_block_maker_s_pass_has_the_lock_dropped_is_made() {
-    each_device(Label::MakerAskInWindow, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         let pool = &core.pool;
         let counters = device.counters();
@@ -1081,7 +1078,7 @@ fn an_internal_asked_while_the_block_maker_s_pass_has_the_lock_dropped_is_made()
 /// itself turns its loop into a busy one.
 #[test]
 fn a_quiet_device_s_block_maker_thread_sleeps() {
-    each_device(Label::MakerSleepsQuiet, |name, _, device| {
+    each_device(|name, _, device| {
         let pool = &device.core().pool;
         drop(stocked(device.core()));
         within("the device quiet", || pool.is_quiet());
@@ -1106,7 +1103,7 @@ fn a_quiet_device_s_block_maker_thread_sleeps() {
 /// from the last end, and quiet at it.
 #[test]
 fn a_block_maker_thread_with_nothing_to_do_sleeps_through_the_ends_of_command_buffers() {
-    each_device(Label::MakerSleepsThroughEnds, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         let pool = &core.pool;
         let mut arena = Arena::new(&device);
@@ -1151,8 +1148,8 @@ fn a_block_maker_thread_with_nothing_to_do_sleeps_through_the_ends_of_command_bu
 /// Gives a foreground take one change after its first miss, before its second look: the memory it
 /// needs, given back, or that and a stop. A take of an entire long block or an aligned unit lands
 /// in what came back, whatever it is for.
-fn at_miss(test: Label, class: MemoryClass, site: crate::counters::Site, len: u64, stop: bool) {
-    each_device(test, |name, _, device| {
+fn at_miss(class: MemoryClass, site: crate::counters::Site, len: u64, stop: bool) {
+    each_device(|name, _, device| {
         let core = device.core();
         let pool = &core.pool;
         let _stocked = stocked(core);
@@ -1211,7 +1208,6 @@ fn at_miss(test: Label, class: MemoryClass, site: crate::counters::Site, len: u6
 #[test]
 fn a_texture_takes_the_unit_returned_after_its_first_miss() {
     at_miss(
-        Label::AllocationMissUnit,
         MemoryClass::Private,
         crate::counters::Site::TextureBlock,
         MemoryClass::Private.block_len(),
@@ -1223,7 +1219,6 @@ fn a_texture_takes_the_unit_returned_after_its_first_miss() {
 fn a_texture_takes_the_long_allocation_returned_after_its_first_miss() {
     let unit = MemoryClass::Private.block_len();
     at_miss(
-        Label::AllocationMissLong,
         MemoryClass::Private,
         crate::counters::Site::TextureBlock,
         unit + unit / 2,
@@ -1234,7 +1229,6 @@ fn a_texture_takes_the_long_allocation_returned_after_its_first_miss() {
 #[test]
 fn a_buffer_takes_the_long_allocation_returned_after_its_first_miss() {
     at_miss(
-        Label::AllocationMissLongBuffer,
         MemoryClass::Private,
         crate::counters::Site::PrivateTake,
         2 * MemoryClass::Private.block_len(),
@@ -1245,7 +1239,6 @@ fn a_buffer_takes_the_long_allocation_returned_after_its_first_miss() {
 #[test]
 fn a_stop_after_a_textures_first_miss_prevents_a_make_and_reuse() {
     at_miss(
-        Label::AllocationMissStop,
         MemoryClass::Private,
         crate::counters::Site::TextureBlock,
         2 * MemoryClass::Private.block_len(),
@@ -1256,7 +1249,6 @@ fn a_stop_after_a_textures_first_miss_prevents_a_make_and_reuse() {
 #[test]
 fn a_stop_after_a_shared_takes_first_miss_prevents_a_make() {
     at_miss(
-        Label::AllocationMissShared,
         MemoryClass::Shared,
         crate::counters::Site::SharedTake,
         2 * MemoryClass::Shared.block_len(),

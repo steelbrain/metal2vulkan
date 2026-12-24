@@ -7,8 +7,6 @@
 //!   format and for `A8Unorm` held in `R8_UNORM`; an integer channel's is truncated toward zero
 //!   and saturated to its width, NaN 0; a format only a shader clears (extended range, bfloat)
 //!   has none.
-//! - A pass holds its colour formats in order, up to Metal's eight colour attachments; under a
-//!   device cfg, so does one checked and readied as a render encoder begins it.
 //! - A pass over images that render as linear colour attachments alone (surface planes,
 //!   `crate::tests::linear_planes`) renders them in place where every colour attachment is one and
 //!   nothing else is set; a resolve into one, one beside a depth or stencil attachment, and one
@@ -195,15 +193,15 @@ fn a_clear_color_is_a_float_or_a_saturated_integer() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::blit::on_device::settled;
-    use crate::tests::command::on_device::{each_device, finished, within, Arena};
+    use crate::tests::command::on_device::{each_device, ran, within, Arena};
     use crate::tests::compute::on_device::step;
-    use crate::tests::labels::Label;
+    use crate::tests::draw::on_device::{put, texels_of};
     use crate::texture::TextureObject;
     use crate::{
-        AttachmentUsageCause, ClearColor, CommandBuffer, Device, DispatchType, Error, Gap,
-        IndexClass, Library, LoadAction, PixelFormat, PrecisionNote, PrimitiveType, Refusal,
-        Region, RenderPassDescriptor, RenderPassKind, ScissorRect, StorageMode, StoreAction,
-        Texture, TextureDescriptor, TextureType, TextureUsage, Viewport,
+        AttachmentUsageCause, ClearColor, Device, DispatchType, Error, Gap, IndexClass, Library,
+        LoadAction, PixelFormat, PrecisionNote, PrimitiveType, Refusal, RenderPassDescriptor,
+        RenderPassKind, ScissorRect, StorageMode, StoreAction, Texture, TextureDescriptor,
+        TextureType, TextureUsage, Viewport,
     };
     use metal2vulkan::metal::format as formats;
 
@@ -233,22 +231,7 @@ mod on_device {
         let d = texture.descriptor();
         let [w, h] = [d.width, d.height].map(|e| (e >> level).max(1));
         let row = w as usize * unit;
-        let mut bytes = vec![0; row * h as usize];
-        let region = Region {
-            origin: [0; 3],
-            size: [w, h, 1],
-        };
-        texture
-            .get_bytes(
-                &mut bytes,
-                row as u64,
-                (row * h as usize) as u64,
-                region,
-                level,
-                slice,
-            )
-            .expect("get_bytes");
-        bytes
+        texels_of(texture, level, slice, row * h as usize)
     }
 
     /// Writes a pattern of `seed` over `level` and `slice`, `unit` bytes a texel, and returns it.
@@ -259,33 +242,13 @@ mod on_device {
         let bytes: Vec<u8> = (0..row * h as usize)
             .map(|i| (i as u8).wrapping_mul(29).wrapping_add(seed))
             .collect();
-        let region = Region {
-            origin: [0; 3],
-            size: [w, h, 1],
-        };
-        texture
-            .replace_region(
-                region,
-                level,
-                slice,
-                crate::HostBytes::from(&bytes[..]),
-                row as u64,
-                (row * h as usize) as u64,
-            )
-            .expect("replace_region");
+        put(texture, level, slice, &bytes);
         bytes
     }
 
     /// `texel` repeated over `count` texels.
     fn filled(texel: &[u8], count: usize) -> Vec<u8> {
         texel.repeat(count)
-    }
-
-    /// `command_buffer` committed and complete with no error.
-    fn run(name: &str, command_buffer: &CommandBuffer) {
-        command_buffer.commit().expect("a commit");
-        finished(name, command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
     }
 
     /// A pass of one to eight colour attachments, checked and readied as a render encoder begins
@@ -304,7 +267,7 @@ mod on_device {
             PixelFormat::RGBA8Uint,
             PixelFormat::R16Float,
         ];
-        each_device(Label::RenderPassFormatsInline, |name, _, device| {
+        each_device(|name, _, device| {
             let targets: Vec<Texture> = (formats.iter())
                 .map(|&format| target(&device, format, TextureUsage::RENDER_TARGET))
                 .collect();
@@ -339,7 +302,7 @@ mod on_device {
     /// view is made once and freed with its texture.
     #[test]
     fn every_device_clears_loads_and_stores_render_attachments() {
-        each_device(Label::RenderPasses, |name, _, device| {
+        each_device(|name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 4)
                 .expect("a grant");
@@ -392,7 +355,7 @@ mod on_device {
             first
                 .record_for_test(&[], |_, _| {})
                 .expect("a command buffer's commands");
-            run(name, &first);
+            ran(name, &first);
 
             // Clears into a level of a shader-read texture, an integer texture and a stencil.
             let mut d = RenderPassDescriptor::default();
@@ -419,7 +382,7 @@ mod on_device {
                 .render_command_encoder(&d)
                 .unwrap_or_else(|error| panic!("{name}: {error}"))
                 .end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = counters.metrics();
             let unified = device.core().capabilities.unified_layouts;
             assert_eq!(
@@ -480,7 +443,7 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: {error}"))
                     .end_encoding();
             }
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = counters.metrics();
             assert_eq!(
                 (
@@ -537,7 +500,7 @@ mod on_device {
                     (encoder.dispatch_threadgroups([4, 1, 1], [16, 1, 1])).expect("a dispatch");
                     encoder.end_encoding();
                 }
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let after = counters.metrics();
                 (
                     after.submissions - before.submissions,
@@ -578,7 +541,7 @@ mod on_device {
                 .render_command_encoder(&one)
                 .unwrap_or_else(|error| panic!("{name}: {error}"))
                 .end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(read(&array, 0, 0, 1), slices[0], "{name}: slice 0 kept");
             assert_eq!(read(&array, 0, 1, 1), slices[1], "{name}: slice 1 kept");
             assert_eq!(read(&array, 0, 2, 1), filled(&[153], 4), "{name}: slice 2");
@@ -636,21 +599,8 @@ mod on_device {
             TextureUsage::RENDER_TARGET,
             Some(4096),
         );
-        let row = LEVEL as usize * 4;
         let prior = filled(&PRIOR, (LEVEL * LEVEL) as usize);
-        let region = Region {
-            origin: [0; 3],
-            size: [LEVEL, LEVEL, 1],
-        };
-        (target.replace_region(
-            region,
-            0,
-            0,
-            crate::HostBytes::from(&prior[..]),
-            row as u64,
-            prior.len() as u64,
-        ))
-        .expect("replace_region");
+        put(&target, 0, 0, &prior);
         let mut d = RenderPassDescriptor::default();
         let c = &mut d.color_attachments[0];
         c.texture = Some(target.clone());
@@ -692,7 +642,7 @@ mod on_device {
         // The fixture's second triangle covers the whole of clip space, in blue.
         draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
         encoder.end_encoding();
-        run(name, &command_buffer);
+        ran(name, &command_buffer);
         read(&target, 0, 0, 4)
     }
 
@@ -722,7 +672,7 @@ mod on_device {
     #[test]
     fn every_device_clears_a_33_pixel_area_s_reach_of_a_40_pixel_target() {
         let library = crate::tests::draw::on_device::examples();
-        each_device(Label::PassReachClear, |name, _, device| {
+        each_device(|name, _, device| {
             let got = reach(name, &device, &library, Bound::Scissor8);
             texels_are(name, "the reach cleared", &got, |x, y| {
                 match x < 8 && y < 8 {
@@ -738,7 +688,7 @@ mod on_device {
     #[test]
     fn every_device_draws_nothing_past_metal_s_area() {
         let library = crate::tests::draw::on_device::examples();
-        each_device(Label::PassReachDraw, |name, _, device| {
+        each_device(|name, _, device| {
             let got = reach(name, &device, &library, Bound::WholeLevel);
             texels_are(name, "drawn in Metal's area", &got, |x, y| {
                 match x < AREA && y < AREA {
@@ -754,7 +704,7 @@ mod on_device {
     #[test]
     fn every_device_scissors_to_metal_s_area_where_no_rectangle_is_set() {
         let library = crate::tests::draw::on_device::examples();
-        each_device(Label::PassReachScissor, |name, _, device| {
+        each_device(|name, _, device| {
             let got = reach(name, &device, &library, Bound::NoScissor);
             texels_are(name, "the default scissor", &got, |x, y| {
                 match x < AREA && y < AREA {
@@ -774,7 +724,7 @@ mod on_device {
     /// 8-bit unorm and sRGB, the half-float and the 16-bit depth ones are made on every device.
     #[test]
     fn every_device_notes_a_clear_the_device_converts() {
-        each_device(Label::ClearNotes, |name, _, device| {
+        each_device(|name, _, device| {
             let queue = device.new_command_queue(4).expect("a queue");
             let made = |pf, usage| {
                 let mut d = TextureDescriptor::new(TextureType::Type2D, pf, 8, 8);
@@ -801,7 +751,7 @@ mod on_device {
                 let encoder = (command_buffer.render_command_encoder(&p))
                     .unwrap_or_else(|e| panic!("{name}: {what}: {e}"));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 p.precision_notes().into_iter().collect::<Vec<_>>()
             };
             let clear = [PrecisionNote::DeviceColorConversion];
@@ -896,7 +846,7 @@ mod on_device {
     /// command buffer open.
     #[test]
     fn every_device_refuses_what_a_pass_does_not_build() {
-        each_device(Label::RenderPassRefusals, |name, _, device| {
+        each_device(|name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 4)
                 .expect("a grant");
@@ -1057,7 +1007,7 @@ mod on_device {
                 .blit_command_encoder()
                 .unwrap_or_else(|error| panic!("{name}: {error}"))
                 .end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             drop((colors, sampled, stencil, depth));
         });
     }

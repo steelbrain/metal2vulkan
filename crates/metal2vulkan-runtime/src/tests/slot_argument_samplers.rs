@@ -16,7 +16,6 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, put, read, state, target, Buffers, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::{
         Device, Error, FunctionDescriptor, IndexClass, PixelFormat, PrimitiveType,
         SamplerDescriptor, SamplerMinMagFilter, SamplerMipFilter, StageSource, StorageMode,
@@ -59,7 +58,7 @@ mod on_device {
             examples(),
             library(&engine_dir().join("sas_slot_argument_sampler.ll")),
         );
-        each_device(Label::SlotArgumentSamplers, |name, _, device| {
+        each_device(|name, _, device| {
             let _grants =
                 [(IndexClass::Texture, 1, 2), (IndexClass::Sampler, 1, 1)].map(|(class, at, n)| {
                     (device.grant_indices(class, at, n))

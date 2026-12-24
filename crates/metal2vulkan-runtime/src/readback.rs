@@ -24,7 +24,8 @@ use ash::vk;
 /// as from a driver that makes timestamps available only after the signal (MoltenVK 1.4.2 on an M3
 /// Max did, for most command buffers; it is below the floor). Such a pair leaves the GPU times 0
 /// with no other sign, so the caller counts each pair that reads as not available
-/// (`Metrics::stamps_not_available`), and every play and suite leg reports the count.
+/// (`Metrics::stamps_not_available`): every play reports the count, and every device test holds it
+/// at 0.
 ///
 /// Bound: the values only decide that command buffer's `GPUStartTime`, through arithmetic defined
 /// for every value that gives a time no later than its `GPUEndTime`.

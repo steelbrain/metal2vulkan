@@ -15,7 +15,6 @@ use crate::device::lock;
 use crate::tests::command::on_device::{
     each_device, fill, finished, shared_event, within, Arena, Busy, PATIENCE,
 };
-use crate::tests::labels::Label;
 use crate::{Buffer, CommandBuffer, CommandBufferStatus, CommandQueue, Device, Event, SharedEvent};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -85,7 +84,7 @@ fn settled(name: &str, event: &SharedEvent) -> (u64, u64) {
 /// timeline, the one semaphore of the device's submissions, moves by the submissions alone.
 #[test]
 fn values_far_apart_move_the_progress_timeline_by_the_submissions_alone() {
-    each_device(Label::EventSignalsCounted, |name, _, device| {
+    each_device(|name, _, device| {
         let event = shared_event(&device);
         let queue = queue(&device);
         let work = &device.core().work;
@@ -106,7 +105,7 @@ fn values_far_apart_move_the_progress_timeline_by_the_submissions_alone() {
 /// the value.
 #[test]
 fn a_lower_signal_does_not_move_the_value() {
-    each_device(Label::EventLowerSignal, |name, _, device| {
+    each_device(|name, _, device| {
         let event = shared_event(&device);
         let (first, second) = (queue(&device), queue(&device));
         let mut kept = Vec::new();
@@ -129,7 +128,7 @@ fn a_lower_signal_does_not_move_the_value() {
 /// signal of 2^40 - 1, below the host's value, is left out, and one of 2^40 + 1 raises both.
 #[test]
 fn a_gpu_signal_below_a_host_set_is_left_out() {
-    each_device(Label::EventHostSetBetween, |name, _, device| {
+    each_device(|name, _, device| {
         let event = shared_event(&device);
         let queue = queue(&device);
         let seven = signal(name, &device, &queue, event.as_event(), 7);
@@ -161,7 +160,7 @@ fn a_gpu_signal_below_a_host_set_is_left_out() {
 /// lands; a host set of 30 then meets a wait for 25 at once, with the GPU's value still 9.
 #[test]
 fn a_host_wait_is_met_by_a_later_signal_or_by_the_host_value() {
-    each_device(Label::EventHostWaits, |name, _, device| {
+    each_device(|name, _, device| {
         let event = shared_event(&device);
         let queue = queue(&device);
         let busy = Busy::new(&device);
@@ -195,7 +194,7 @@ fn a_host_wait_is_met_by_a_later_signal_or_by_the_host_value() {
 /// reports. Each ends with the handler still running.
 #[test]
 fn a_host_wait_is_met_while_a_completed_handler_runs() {
-    each_device(Label::EventHostWaitsBesideAHandler, |name, _, device| {
+    each_device(|name, _, device| {
         let [submitted_first, waited_first, set, never] = [(); 4].map(|()| shared_event(&device));
         // A queue for each signal: while the handler runs no submission is seen complete, and a
         // queue holds its third for room.
@@ -269,7 +268,7 @@ fn a_host_wait_is_met_while_a_completed_handler_runs() {
 /// 256 · 2^32.
 #[test]
 fn many_pending_signals_each_wait_for_their_own_submission() {
-    each_device(Label::EventManyPending, |name, _, device| {
+    each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let spacer = arena.buffer();
         let event = shared_event(&device);
@@ -308,7 +307,7 @@ fn many_pending_signals_each_wait_for_their_own_submission() {
 /// while the GPU is held, and once it runs the event's value is 7.
 #[test]
 fn a_signal_not_above_what_is_known_is_dropped() {
-    each_device(Label::EventSignalDropped, |name, _, device| {
+    each_device(|name, _, device| {
         let event = device.new_event().expect("an event");
         let (first, second) = (queue(&device), queue(&device));
         let busy = Busy::new(&device);
@@ -339,7 +338,7 @@ fn a_signal_not_above_what_is_known_is_dropped() {
 /// the value is 7.
 #[test]
 fn the_host_floor_takes_effect_at_once_and_is_never_the_gpu_s() {
-    each_device(Label::EventHostFloor, |name, _, device| {
+    each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let (written, met, above) = (arena.buffer(), arena.buffer(), arena.buffer());
         let event = shared_event(&device);
@@ -392,7 +391,7 @@ fn the_host_floor_takes_effect_at_once_and_is_never_the_gpu_s() {
 /// wait for 5 is met at once, and once the GPU's seven lands the value is still 9.
 #[test]
 fn a_host_set_above_a_pending_signal_reaches_every_wait_below_it() {
-    each_device(Label::EventHostAbove, |name, _, device| {
+    each_device(|name, _, device| {
         let event = shared_event(&device);
         let queue = queue(&device);
         let busy = Busy::new(&device);
@@ -422,7 +421,7 @@ fn a_host_set_above_a_pending_signal_reaches_every_wait_below_it() {
 /// `signaledValue`), and no semaphore takes one, so no limit of the device's bears on it.
 #[test]
 fn the_largest_value_is_kept() {
-    each_device(Label::EventLargestValue, |name, _, device| {
+    each_device(|name, _, device| {
         let event = shared_event(&device);
         let queue = queue(&device);
         let first = signal(name, &device, &queue, event.as_event(), u64::MAX);
@@ -446,7 +445,7 @@ fn the_largest_value_is_kept() {
 /// it not reached. The counts are printed.
 #[test]
 fn a_value_the_host_sees_is_one_a_host_wait_confirmed() {
-    each_device(Label::EventConfirmedReads, |name, _, device| {
+    each_device(|name, _, device| {
         let event = shared_event(&device);
         let queue = queue(&device);
         let counters = device.counters();
@@ -526,7 +525,7 @@ fn wakes_behind(name: &str, device: &Device, queue: &CommandQueue, body: impl Fn
 /// for it. The listener still runs, once, with the value, when the gate opens.
 #[test]
 fn a_signal_behind_work_in_flight_wakes_no_thread() {
-    each_device(Label::EventSignalWakes, |name, _, device| {
+    each_device(|name, _, device| {
         let event = shared_event(&device);
         let queue = queue(&device);
         let (send, receive) = mpsc::channel();
@@ -564,7 +563,7 @@ fn a_signal_behind_work_in_flight_wakes_no_thread() {
 /// with nothing in flight completes at once.
 #[test]
 fn a_command_buffer_with_nothing_for_the_gpu_behind_work_in_flight_wakes_no_thread() {
-    each_device(Label::CompletionEmptyWakes, |name, _, device| {
+    each_device(|name, _, device| {
         let queue = queue(&device);
         let alone = queue.command_buffer().expect("a command buffer");
         alone.commit().expect("a commit");
@@ -605,7 +604,7 @@ fn a_command_buffer_with_nothing_for_the_gpu_behind_work_in_flight_wakes_no_thre
 /// thread's own came first. The counts are printed.
 #[test]
 fn each_value_a_gpu_signal_raises_is_confirmed_by_a_wait_before_the_host_sees_it() {
-    each_device(Label::EventValueConfirmedOnce, |name, _, device| {
+    each_device(|name, _, device| {
         let event = shared_event(&device);
         let queue = queue(&device);
         let counters = device.counters();
@@ -636,7 +635,7 @@ fn each_value_a_gpu_signal_raises_is_confirmed_by_a_wait_before_the_host_sees_it
 /// them all, in the order posted.
 #[test]
 fn the_first_notification_starts_the_thread() {
-    each_device(Label::EventListenerOrder, |name, _, device| {
+    each_device(|name, _, device| {
         let event = shared_event(&device);
         event.set_signaled_value(1);
         let (send, receive) = mpsc::channel();

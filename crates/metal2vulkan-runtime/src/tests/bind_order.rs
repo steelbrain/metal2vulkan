@@ -21,7 +21,6 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device_with, ran};
     use crate::tests::compute::on_device::{storage_range_raised, storage_views_alone};
-    use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::tests::skips::skipped;
     use crate::{
@@ -167,7 +166,7 @@ entry:
     #[test]
     fn every_device_writes_a_set_null_where_nothing_is_bound() {
         let library = words_library();
-        each_device_with(Label::BindOrder, storage_views_alone, |name, _, device| {
+        each_device_with(storage_views_alone, |name, _, device| {
             if !device.translator().profile().binds_kernel_buffers() {
                 skipped(
                     name,
@@ -185,19 +184,15 @@ entry:
     #[test]
     fn every_device_writes_a_set_null_where_nothing_is_bound_through_uniform_views() {
         let library = words_library();
-        each_device_with(
-            Label::BindOrderUniform,
-            storage_range_raised,
-            |name, _, device| {
-                if !device.core().constant_views {
-                    skipped(
-                        name,
-                        "reads no constant-space argument through a uniform view",
-                    );
-                    return;
-                }
-                subsets_case(name, &device, &library);
-            },
-        );
+        each_device_with(storage_range_raised, |name, _, device| {
+            if !device.core().constant_views {
+                skipped(
+                    name,
+                    "reads no constant-space argument through a uniform view",
+                );
+                return;
+            }
+            subsets_case(name, &device, &library);
+        });
     }
 }

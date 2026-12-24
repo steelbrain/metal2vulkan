@@ -11,7 +11,6 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::Buffers;
-    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, StageSource,
     };
@@ -81,7 +80,7 @@ declare void @llvm.memset.p1.i64(ptr addrspace(1), i8, i64, i1)
         want.copy_within(108..122, 102);
         want.copy_within(130..1160, 136);
         want.copy_within(138..1168, 136);
-        each_device(Label::CopiesOfTwoBytes, |name, _, device| {
+        each_device(|name, _, device| {
             let state = (device
                 .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
             .unwrap_or_else(|error| panic!("{name}: {error}"));

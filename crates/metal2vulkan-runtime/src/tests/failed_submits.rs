@@ -15,7 +15,6 @@ use crate::tests::command::on_device::{
     shared_event, stocked, within, word, Arena, Busy, BODY_RUN, PATIENCE,
 };
 use crate::tests::draw::on_device::{put, texels_of};
-use crate::tests::labels::Label;
 use crate::tests::skips::other_form;
 use crate::texture::TextureObject;
 use crate::{
@@ -73,7 +72,7 @@ fn report(name: &str, device: &Device, before: &Metrics, saw: &str) {
 /// out of memory counted, and the device lives.
 #[test]
 fn a_submission_failed_once_for_memory_goes_on_its_retry() {
-    each_device(Label::FailedSubmitRetried, |name, _, device| {
+    each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
         let queue = queue(&device);
@@ -105,7 +104,7 @@ fn a_submission_failed_once_for_memory_goes_on_its_retry() {
 /// time the command buffer completed.
 #[test]
 fn a_submission_s_retry_frees_idle_memory_while_the_block_maker_is_late() {
-    each_device(Label::FailedSubmitLateMaker, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
@@ -172,7 +171,7 @@ fn a_panic_of_the_unmap_hook_ahead_of_a_submission_s_retry_leaves_the_submit_thr
         block_mappings: Some(Arc::clone(&hook) as Arc<dyn BlockMappings>),
         ..DeviceOptions::default()
     };
-    each_device_with(Label::FailedSubmitUnmapPanic, options, |name, _, device| {
+    each_device_with(options, |name, _, device| {
         hook.0.store(false, Relaxed);
         let core = device.core();
         let mut arena = Arena::new(&device);
@@ -205,7 +204,7 @@ fn a_panic_of_the_unmap_hook_ahead_of_a_submission_s_retry_leaves_the_submit_thr
 /// event keeps its value, the device lives, and a later command buffer's fill and signal land.
 #[test]
 fn a_submission_failed_twice_for_memory_ends_its_command_buffer() {
-    each_device(Label::FailedSubmitTwice, |name, _, device| {
+    each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let (target, later_target) = (arena.buffer(), arena.buffer());
         let queue = queue(&device);
@@ -288,7 +287,7 @@ fn a_submission_failed_twice_for_memory_ends_its_command_buffer() {
 /// of a query not available while other work naming its pool is pending (`times::reset`).
 #[test]
 fn a_group_sent_apart_ends_the_members_from_its_failed_part() {
-    each_device(Label::FailedSubmitApart, |name, _, device| {
+    each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let targets = [arena.buffer(), arena.buffer(), arena.buffer()];
         let queue = queue(&device);
@@ -372,8 +371,8 @@ fn a_group_sent_apart_ends_the_members_from_its_failed_part() {
 /// that a submission wrote: none, or the start, which the first part wrote. One written and not
 /// reset would be written again by the next command buffer that takes the pair
 /// (`VUID-vkCmdWriteTimestamp2-None-03864`).
-fn a_part_withdrawn(label: Label, first: bool) {
-    each_device(label, |name, _, device| {
+fn a_part_withdrawn(first: bool) {
+    each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let (a, b) = (arena.buffer(), arena.buffer());
         let (queue, event) = (queue(&device), shared_event(&device));
@@ -408,7 +407,7 @@ fn a_part_withdrawn(label: Label, first: bool) {
             "{name}: (its error, calls still to fail, the first fill, the second)"
         );
         let reset = command_buffer.queries_reset();
-        println!("{label}: {name}: its retirement reset {reset:?} of its queries");
+        println!("{name}: its retirement reset {reset:?} of its queries");
         assert_eq!(
             reset,
             Some(u32::from(!first)),
@@ -420,12 +419,12 @@ fn a_part_withdrawn(label: Label, first: bool) {
 
 #[test]
 fn a_withdrawn_last_part_leaves_its_first_part_s_query_to_reset() {
-    a_part_withdrawn(Label::FailedSubmitWithdrawnLast, false);
+    a_part_withdrawn(false);
 }
 
 #[test]
 fn a_withdrawn_first_part_leaves_no_query_to_reset() {
-    a_part_withdrawn(Label::FailedSubmitWithdrawnFirst, true);
+    a_part_withdrawn(true);
 }
 
 /// A new texture whose only write is the failed command buffer's pass reads zero after it: the
@@ -433,7 +432,7 @@ fn a_withdrawn_first_part_leaves_no_query_to_reset() {
 /// command buffer was to make marks it written.
 #[test]
 fn a_new_texture_the_failed_command_buffer_wrote_reads_zero() {
-    each_device(Label::FailedSubmitZero, |name, _, device| {
+    each_device(|name, _, device| {
         let side = 8;
         let mut d =
             TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, side, side);
@@ -482,7 +481,7 @@ fn a_new_texture_the_failed_command_buffer_wrote_reads_zero() {
 /// layout, which the layer checks.
 #[test]
 fn a_heap_texture_the_failed_command_buffer_moved_in_place_is_moved_for_its_next_read() {
-    each_device(Label::FailedSubmitHeap, |name, _, device| {
+    each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let (source, out) = (arena.buffer(), arena.buffer());
         let len = MemoryClass::Private.block_len();
@@ -628,7 +627,7 @@ fn a_withdrawn_clear_leaves_the_copy_in_owed(name: &str, device: &Device, buffer
 
 #[test]
 fn a_texture_over_a_private_buffer_a_withdrawn_clear_was_to_write_reads_its_bytes() {
-    each_device(Label::FailedSubmitPrivateOver, |name, _, device| {
+    each_device(|name, _, device| {
         let block = (device.take_block(MemoryClass::Private, OVER_LEN))
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         let buffer = (device.new_buffer(block.id, 0, OVER_LEN, Some(0)))
@@ -639,7 +638,7 @@ fn a_texture_over_a_private_buffer_a_withdrawn_clear_was_to_write_reads_its_byte
 
 #[test]
 fn a_texture_over_a_managed_buffer_a_withdrawn_clear_was_to_write_reads_its_bytes() {
-    each_device_in_both_forms(Label::FailedSubmitManagedOver, |name, _, device| {
+    each_device_in_both_forms(|name, _, device| {
         if device.has_unified_memory() {
             other_form(name, "unified memory: no copy of a Managed buffer");
             return;
@@ -691,7 +690,7 @@ fn handled(
 /// queue complete in their order, behind the one that met the loss.
 #[test]
 fn what_is_committed_as_a_pass_loses_the_device_is_not_submitted() {
-    each_device(Label::FailedSubmitLoses, |name, _, device| {
+    each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
         let queues = [queue(&device), queue(&device)];
@@ -754,7 +753,7 @@ fn what_is_committed_as_a_pass_loses_the_device_is_not_submitted() {
 /// before its completed one, before the stop is over.
 #[test]
 fn a_stop_whose_pass_loses_the_device_ends_every_queue_s_held_group() {
-    each_device(Label::FailedSubmitStop, |name, _, device| {
+    each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
         let queues = [queue(&device), queue(&device)];

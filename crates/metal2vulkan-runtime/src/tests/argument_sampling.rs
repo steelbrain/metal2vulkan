@@ -15,7 +15,6 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished, ran, within};
     use crate::tests::draw::on_device::put;
-    use crate::tests::labels::Label;
     use crate::{
         Block, Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
         FunctionDescriptor, IndexClass, Library, MemoryClass, NumberedSampler, PixelFormat,
@@ -79,12 +78,12 @@ mod on_device {
         Library::from_air(&llvm_assemble(&fixtures_dir().join(path))).expect("the library")
     }
 
-    /// A 2D texture of `format` (`texel` bytes a texel), `side` a side, shader-read, at texture
+    /// A 2D texture of `format`, `side` a side, shader-read, at texture
     /// index `index`, its bytes `bytes` row by row.
     fn texture(
         name: &str,
         device: &Device,
-        (format, texel): (PixelFormat, u64),
+        format: PixelFormat,
         (index, side): (u32, u32),
         bytes: &[u8],
     ) -> Texture {
@@ -152,7 +151,7 @@ mod on_device {
     #[test]
     fn every_device_samples_an_argument_buffers_textures_through_slot_and_constexpr_samplers() {
         let library = library("examples/heap_samples.ll");
-        each_device(Label::ArgumentSampling, |name, _, device| {
+        each_device(|name, _, device| {
             let _grants = [
                 (IndexClass::Texture, 1),
                 (IndexClass::Sampler, SLOT_SAMPLER),
@@ -164,20 +163,8 @@ mod on_device {
             let state = hs_sample(name, &device, &library);
             let texels = (SIDE * SIDE) as usize;
             let (halves, floats) = hs_bytes();
-            let h = texture(
-                name,
-                &device,
-                (PixelFormat::RGBA16Float, 8),
-                (1, SIDE),
-                &halves,
-            );
-            let f = texture(
-                name,
-                &device,
-                (PixelFormat::RGBA32Float, 16),
-                (2, SIDE),
-                &floats,
-            );
+            let h = texture(name, &device, PixelFormat::RGBA16Float, (1, SIDE), &halves);
+            let f = texture(name, &device, PixelFormat::RGBA32Float, (2, SIDE), &floats);
             let sampler = (device.new_sampler_state(&SamplerDescriptor::new(), SLOT_SAMPLER))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let block = (device.take_block(MemoryClass::Shared, 65_536)).expect("a Shared block");
@@ -240,10 +227,9 @@ mod on_device {
         use crate::tests::command::on_device::shared_event;
         use crate::tests::compute::on_device::step;
         use crate::tests::gpu_span::on_device::{dispatches_for, long, words, WORDS};
-        use crate::tests::labels::Label;
         use crate::HeapRange;
         let library = library("examples/heap_samples.ll");
-        each_device(Label::ArgumentSamplingReleased, |name, _, device| {
+        each_device(|name, _, device| {
             let _grants = [
                 (IndexClass::Texture, 1, 6),
                 (IndexClass::Sampler, SLOT_SAMPLER, 2),
@@ -282,20 +268,17 @@ mod on_device {
                 d.usage = TextureUsage::SHADER_READ;
                 d
             };
-            let formats = [
-                (PixelFormat::RGBA16Float, 8),
-                (PixelFormat::RGBA32Float, 16),
-            ];
-            let fits = formats.map(|(format, _)| {
+            let formats = [PixelFormat::RGBA16Float, PixelFormat::RGBA32Float];
+            let fits = formats.map(|format| {
                 (device.heap_texture_size_and_align(&descriptor(format)))
                     .unwrap_or_else(|error| panic!("{name}: {error}"))
             });
             let align = fits.iter().map(|fit| fit.align).max().unwrap_or(1);
             let stride =
                 (fits.iter().map(|fit| fit.size).max().unwrap_or(0)).next_multiple_of(align);
-            // The texture of `format` (`texel` bytes a texel) at place `at` of the heap and texture
+            // The texture of `format` at place `at` of the heap and texture
             // index `index`, its bytes `bytes`.
-            let place = |at: u64, (format, texel): (PixelFormat, u64), index: u32, bytes: &[u8]| {
+            let place = |at: u64, format: PixelFormat, index: u32, bytes: &[u8]| {
                 let texture =
                     (device.new_heap_texture(&descriptor(format), Some(index), heap, at * stride))
                         .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -415,7 +398,7 @@ mod on_device {
             [green, white, blue, zero],
         ];
         let library = library("engine/sampler_table.ll");
-        each_device(Label::ArgumentSamplingConstexprTable, |name, _, device| {
+        each_device(|name, _, device| {
             let _grants = [(IndexClass::Texture, 1, 1), (IndexClass::Sampler, 1, 4)].map(
                 |(class, first, count)| {
                     (device.grant_indices(class, first, count))
@@ -497,7 +480,7 @@ mod on_device {
         use crate::SamplerMinMagFilter;
         const EDGE_SIDE: u32 = 4;
         let library = library("engine/tail_argument_samplers.ll");
-        each_device(Label::ArgumentSamplingOwnSampler, |name, _, device| {
+        each_device(|name, _, device| {
             let _grants = [
                 (IndexClass::Texture, 1),
                 (IndexClass::Sampler, SLOT_SAMPLER),
@@ -524,7 +507,7 @@ mod on_device {
             let t = texture(
                 name,
                 &device,
-                (PixelFormat::RGBA32Float, 16),
+                PixelFormat::RGBA32Float,
                 (1, EDGE_SIDE),
                 &texels,
             );
@@ -592,7 +575,7 @@ mod on_device {
         use crate::{CommandBufferStatus, SamplerMinMagFilter};
         const EDGE_SIDE: u32 = 4;
         let library = library("engine/tail_argument_samplers.ll");
-        each_device(Label::ArgumentSamplingEqualSampler, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let samplers_before = counters.gauges().device_samplers;
             let _grants = [
@@ -618,7 +601,7 @@ mod on_device {
             let t = texture(
                 name,
                 &device,
-                (PixelFormat::RGBA32Float, 16),
+                PixelFormat::RGBA32Float,
                 (1, EDGE_SIDE),
                 &texels,
             );
@@ -754,7 +737,7 @@ mod on_device {
         ];
         let uv = normalized_grid(WIDTH, HEIGHT);
         let count = uv.len();
-        each_device(Label::ArgumentSamplingAlike, |name, _, device| {
+        each_device(|name, _, device| {
             let _grants = [
                 (IndexClass::Texture, 1, 1),
                 (IndexClass::Sampler, SLOT_SAMPLER, 4),

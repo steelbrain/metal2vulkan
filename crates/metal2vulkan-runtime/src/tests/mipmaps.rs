@@ -67,8 +67,8 @@ fn only_linear_codes_average() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::blit::on_device::settled;
-    use crate::tests::command::on_device::{each_device, finished};
-    use crate::tests::labels::Label;
+    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::draw::on_device::{put, texels_of};
     use crate::tests::layouts::{image_barriers, Recording};
     use crate::{
         BlitCommandEncoder, ClearColor, Device, Error, Gap, IndexClass, LoadAction, PixelFormat,
@@ -93,22 +93,14 @@ mod on_device {
     }
 
     /// Level `level` of a texture of 4 bytes a texel, row by row.
-    fn level_bytes(name: &str, texture: &Texture, level: u32) -> Vec<u8> {
-        level_texels(name, texture, level, 4)
+    fn level_bytes(texture: &Texture, level: u32) -> Vec<u8> {
+        level_texels(texture, level, 4)
     }
 
     /// Level `level` of a texture of `texel` bytes a texel, row by row.
-    fn level_texels(name: &str, texture: &Texture, level: u32, texel: u32) -> Vec<u8> {
+    fn level_texels(texture: &Texture, level: u32, texel: u32) -> Vec<u8> {
         let side = (SIDE >> level).max(1);
-        let mut bytes = vec![0u8; (side * side * texel) as usize];
-        let whole = Region {
-            origin: [0; 3],
-            size: [side, side, 1],
-        };
-        let row = u64::from(side) * u64::from(texel);
-        (texture.get_bytes(&mut bytes, row, row * u64::from(side), whole, level, 0))
-            .unwrap_or_else(|error| panic!("{name}: level {level}: {error}"));
-        bytes
+        texels_of(texture, level, 0, (side * side * texel) as usize)
     }
 
     /// One blit encoder's `generate_mipmaps` of `texture`, committed and finished.
@@ -119,9 +111,7 @@ mod on_device {
             (command_buffer.blit_command_encoder()).expect("an encoder");
         let generated = encoder.generate_mipmaps(texture);
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished(name, &command_buffer);
-        assert_eq!(command_buffer.error(), None, "{name}");
+        ran(name, &command_buffer);
         generated
     }
 
@@ -131,7 +121,7 @@ mod on_device {
     #[test]
     fn every_device_makes_a_level_behind_the_pass_that_rendered_it() {
         let _recording = Recording::start();
-        each_device(Label::MipmapRenderedLevel, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             let mipmapped = texture(name, &device, PixelFormat::RGBA8Unorm, LEVELS);
             let queue = device.new_command_queue(1).expect("a queue");
@@ -153,11 +143,9 @@ mod on_device {
             (encoder.generate_mipmaps(&mipmapped)).unwrap_or_else(|e| panic!("{name}: {e}"));
             encoder.end_encoding();
             let recorded = image_barriers(handle);
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             for level in 0..LEVELS {
-                let bytes = level_bytes(name, &mipmapped, level);
+                let bytes = level_bytes(&mipmapped, level);
                 assert!(
                     bytes
                         .as_chunks::<4>()
@@ -182,7 +170,7 @@ mod on_device {
 
     #[test]
     fn every_device_makes_each_level_a_box_of_the_one_above() {
-        each_device(Label::Mipmaps, |name, _, device| {
+        each_device(|name, _, device| {
             let mipmapped = texture(name, &device, PixelFormat::RGBA8Unorm, LEVELS);
             // Texel (x, y)'s channel c, a pattern no box of four texels makes even.
             let first: Vec<u8> = (0..SIDE * SIDE * 4)
@@ -191,25 +179,12 @@ mod on_device {
                     ((texel % SIDE) * 37 + (texel / SIDE) * 59 + c * 83) as u8
                 })
                 .collect();
-            let whole = Region {
-                origin: [0; 3],
-                size: [SIDE, SIDE, 1],
-            };
-            let row = u64::from(SIDE) * 4;
-            (mipmapped.replace_region(
-                whole,
-                0,
-                0,
-                crate::HostBytes::from(&first[..]),
-                row,
-                row * u64::from(SIDE),
-            ))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
+            put(&mipmapped, 0, 0, &first);
             // Where the bytes are staged, they wait for the device's upload, which goes ahead of
             // the next submission; reading them back submits any such upload and waits for it, so
             // the chain's command buffer is measured alone, its upload's barrier outside it.
             assert_eq!(
-                level_bytes(name, &mipmapped, 0),
+                level_bytes(&mipmapped, 0),
                 first,
                 "{name}: level 0 uploaded"
             );
@@ -234,11 +209,11 @@ mod on_device {
                 (1, u64::from(LEVELS) + 1),
                 "{name}: submissions, barriers (the chain's and the segment's end)"
             );
-            assert_eq!(level_bytes(name, &mipmapped, 0), first, "{name}: level 0");
+            assert_eq!(level_bytes(&mipmapped, 0), first, "{name}: level 0");
             let mut worst = 0.0f32;
             for level in 1..LEVELS {
-                let above = level_bytes(name, &mipmapped, level - 1);
-                let got = level_bytes(name, &mipmapped, level);
+                let above = level_bytes(&mipmapped, level - 1);
+                let got = level_bytes(&mipmapped, level);
                 let (side, wide) = ((SIDE >> level) as usize, (SIDE >> (level - 1)) as usize);
                 for y in 0..side {
                     for x in 0..side {
@@ -301,7 +276,7 @@ mod on_device {
 
     #[test]
     fn every_device_averages_the_codes_of_the_linear_extended_range_formats() {
-        each_device(Label::MipmapExtendedRange, |name, _, device| {
+        each_device(|name, _, device| {
             for (format, size) in [(PixelFormat::BGR10XR, 4), (PixelFormat::BGRA10XR, 8)] {
                 let name = &format!("{name}, {format:?}");
                 let mipmapped = texture(name, &device, format, LEVELS);
@@ -323,29 +298,16 @@ mod on_device {
                             .to_vec(),
                     })
                     .collect();
-                let whole = Region {
-                    origin: [0; 3],
-                    size: [SIDE, SIDE, 1],
-                };
-                let row = u64::from(SIDE * size);
-                (mipmapped.replace_region(
-                    whole,
-                    0,
-                    0,
-                    crate::HostBytes::from(&first[..]),
-                    row,
-                    row * u64::from(SIDE),
-                ))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
+                put(&mipmapped, 0, 0, &first);
                 (generate(name, &device, &mipmapped)).unwrap_or_else(|e| panic!("{name}: {e}"));
                 assert!(
-                    level_texels(name, &mipmapped, 0, size) == first,
+                    level_texels(&mipmapped, 0, size) == first,
                     "{name}: level 0 is kept"
                 );
                 let mut worst = 0.0f32;
                 for level in 1..LEVELS {
-                    let above = level_texels(name, &mipmapped, level - 1, size);
-                    let got = level_texels(name, &mipmapped, level, size);
+                    let above = level_texels(&mipmapped, level - 1, size);
+                    let got = level_texels(&mipmapped, level, size);
                     let (side, wide) = (SIDE >> level, SIDE >> (level - 1));
                     let at = |bytes: &[u8], wide: u32, x: u32, y: u32| {
                         let start = ((y * wide + x) * size) as usize;
@@ -409,7 +371,7 @@ mod on_device {
         const SLICES: u32 = 3;
         let shader_read = TextureUsage::SHADER_READ | TextureUsage::PIXEL_FORMAT_VIEW;
         let (unorm, srgb) = (PixelFormat::RGBA8Unorm, PixelFormat::RGBA8UnormSRGB);
-        each_device(Label::MipmapsOfAView, |name, _, device| {
+        each_device(|name, _, device| {
             (device.grant_indices(IndexClass::Texture, INDEX, 4)).expect("a grant");
             for (index, base, view, usage, arrayed) in [
                 (INDEX, unorm, srgb, shader_read, false),

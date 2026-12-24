@@ -8,7 +8,6 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, ran};
-    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
         PrecisionNote, StageSource,
@@ -92,7 +91,7 @@ declare half @air.fma.f16(half, half, half)
     fn every_device_fuses_halves_as_metal_or_within_the_note() {
         let bitcode = llvm_assemble_text(&module());
         let library = Library::from_air(&bitcode).expect("the library");
-        each_device(Label::HalfFma, |name, _, device| {
+        each_device(|name, _, device| {
             let function = library.function("fused").expect("the kernel");
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
                 FunctionDescriptor::new(function),

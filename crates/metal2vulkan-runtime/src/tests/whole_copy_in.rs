@@ -23,7 +23,6 @@
 
 use crate::blit::{texture_copy, Side};
 use crate::tests::command::on_device::{each_device, finished, ran};
-use crate::tests::labels::Label;
 use crate::texture::{Placed, TextureObject};
 use crate::{
     BufferLayout, CommandBufferStatus, Device, HostBytes, IndexClass, MemoryClass, PixelFormat,
@@ -68,7 +67,7 @@ fn discards(
 
 #[test]
 fn the_move_before_a_copy_in_starts_from_undefined_for_a_whole_subresource() {
-    each_device(Label::WholeCopyInMoves, |name, _, device| {
+    each_device(|name, _, device| {
         let _grant = (device.grant_indices(IndexClass::Texture, 1, 8)).expect("indices");
         let read = TextureUsage::SHADER_READ;
         let make = |d: &TextureDescriptor, index: u32| {
@@ -172,7 +171,7 @@ fn at(slice: u32, level: u32, origin: [u32; 3]) -> TexturePlace {
 
 #[test]
 fn the_move_before_a_copy_between_textures_starts_from_undefined_for_a_whole_subresource() {
-    each_device(Label::WholeCopyBetweenMoves, |name, _, device| {
+    each_device(|name, _, device| {
         let _grant = (device.grant_indices(IndexClass::Texture, 1, 8)).expect("indices");
         let read = TextureUsage::SHADER_READ;
         let make = |d: &TextureDescriptor, index: u32| {
@@ -367,7 +366,7 @@ impl Whole<'_> {
 
 #[test]
 fn a_copy_between_textures_keeps_every_texel_outside_its_region() {
-    each_device(Label::WholeCopyBetweenKeeps, |name, _, device| {
+    each_device(|name, _, device| {
         let _grant = (device.grant_indices(IndexClass::Texture, 1, 8)).expect("indices");
         let shared = |kind, [w, h, depth]: [u32; 3], levels, slices, usage| {
             let mut d = TextureDescriptor::new(kind, PixelFormat::RGBA8Unorm, w, h);
@@ -523,7 +522,7 @@ fn advance(bytes: &mut [u8]) {
 
 #[test]
 fn whole_refills_of_a_render_target_each_read_back_whole() {
-    each_device(Label::WholeCopyInRefills, |name, _, device| {
+    each_device(|name, _, device| {
         let _grant = (device.grant_indices(IndexClass::Texture, 1, 1)).expect("indices");
         let usage = TextureUsage::SHADER_READ | TextureUsage::RENDER_TARGET;
         let d = private(PixelFormat::R8Unorm, [WIDTH, HEIGHT, 1], usage);

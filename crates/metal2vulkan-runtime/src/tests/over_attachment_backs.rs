@@ -29,7 +29,6 @@ mod on_device {
         bytes_of, descriptor, examples, floats, library, pass_of, state, texels_of, vertices,
         Buffers,
     };
-    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, ClearColor, ColorAttachmentDescriptor, Device, DeviceOptions, Error,
@@ -115,7 +114,7 @@ mod on_device {
     fn every_device_takes_a_target_back_again_after_a_draw_took_it_in_its_pass() {
         let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::OverDrawBack, |name, _, device| {
+        each_device(|name, _, device| {
             let plain = state(name, &device, &plain);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -156,7 +155,7 @@ mod on_device {
     fn every_device_takes_a_target_back_again_after_a_visibility_mode_took_it_in_its_pass() {
         let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::OverQueryBack, |name, _, device| {
+        each_device(|name, _, device| {
             let plain = state(name, &device, &plain);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -205,7 +204,7 @@ mod on_device {
     fn every_device_takes_a_target_back_again_after_a_visibility_mode_only_once_a_draw_writes_it() {
         let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::OverQueryBackOnce, |name, _, device| {
+        each_device(|name, _, device| {
             let plain = state(name, &device, &plain);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -296,7 +295,7 @@ mod on_device {
             without: crate::floor::UNIFIED_LAYOUT_EXTENSIONS,
             ..DeviceOptions::default()
         };
-        each_device_with(Label::OverHeldBack, options, |name, _, device| {
+        each_device_with(options, |name, _, device| {
             assert!(!device.core().capabilities.unified_layouts, "{name}");
             let (plain, own) = (state(name, &device, &plain), state(name, &device, &own));
             let mut buffers = Buffers::new(&device);
@@ -372,7 +371,7 @@ mod on_device {
     fn every_device_takes_a_target_back_where_the_count_s_split_has_no_memory() {
         let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::OverFailedSplit, |name, _, device| {
+        each_device(|name, _, device| {
             let plain = state(name, &device, &plain);
             let mut buffers = Buffers::new(&device);
             let whole = buffers.of(&device, &floats(&[-1.0, -1.0, 3.0, -1.0, -1.0, 3.0]));
@@ -519,8 +518,7 @@ mod on_device {
     /// The texels of `texture`, `WIDE` by `WIDE`, its rows tight.
     fn texels(texture: &Texture) -> Vec<u8> {
         let row = u64::from(WIDE) * 4;
-        let bytes = texels_of(texture, 0, 0, (row * u64::from(WIDE)) as usize);
-        bytes
+        texels_of(texture, 0, 0, (row * u64::from(WIDE)) as usize)
     }
 
     /// Eight draws that each read a position by its address and sample a texture, both named by
@@ -531,7 +529,7 @@ mod on_device {
     fn every_device_takes_a_target_back_once_after_draws_that_read_outside_their_slots() {
         const DRAWS: u32 = 8;
         let argued = argued_descriptor();
-        each_device(Label::OverOutsideReads, |name, _, device| {
+        each_device(|name, _, device| {
             let argued = state(name, &device, &argued);
             let draws = &argued.inner.compiled.draws;
             assert!(
@@ -603,7 +601,7 @@ mod on_device {
         let (examples, argued) = (examples(), argued_descriptor());
         const AT_PIXEL: u32 = 40;
         let plain = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::OverOutsideOrdered, |name, _, device| {
+        each_device(|name, _, device| {
             let (plain, argued) = (state(name, &device, &plain), state(name, &device, &argued));
             let named = green(name, &device);
             let mut buffers = Buffers::new(&device);

@@ -23,7 +23,6 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::Buffers;
-    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, DispatchType, Error, FunctionDescriptor, Library, StageSource,
     };
@@ -174,7 +173,7 @@ declare void @air.wg.barrier(i32, i32)
         else {
             return;
         };
-        each_device(Label::ThreadgroupPast, |name, _, device| {
+        each_device(|name, _, device| {
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
             let made = |descriptor| {
                 (device.new_compute_pipeline_state(descriptor, crate::tests::no_constexpr_samplers))

@@ -137,7 +137,6 @@ mod on_device {
         ran,
     };
     use crate::tests::draw::on_device::library;
-    use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::tests::skips::skipped;
     use crate::{
@@ -268,7 +267,7 @@ mod on_device {
     #[test]
     fn every_device_reads_a_constant_table_bound_past_its_uniform_range() {
         let fixture = fixture();
-        each_device(Label::ConstantViews, |name, _, device| {
+        each_device(|name, _, device| {
             let translator = device.translator();
             let profile = translator.profile();
             let range = u64::from(profile.limits().max_uniform_buffer_range);
@@ -332,7 +331,7 @@ mod on_device {
     fn every_device_writes_a_set_where_only_a_constant_table_s_offset_moves() {
         let fixture = fixture();
         let offsets = [0, 1024];
-        each_device(Label::ConstantViewsMoved, |name, _, device| {
+        each_device(|name, _, device| {
             if !binds(name, &device) {
                 return;
             }
@@ -390,7 +389,7 @@ mod on_device {
     #[test]
     fn every_device_reads_a_constant_table_at_each_offset_it_moves_to() {
         let fixture = fixture();
-        each_device(Label::ConstantViewsMovedBack, |name, _, device| {
+        each_device(|name, _, device| {
             moved_back(name, &device, &fixture);
         });
     }
@@ -400,8 +399,7 @@ mod on_device {
     #[test]
     fn every_device_reads_a_table_at_each_offset_it_moves_to_through_uniform_views() {
         let fixture = fixture();
-        let test = Label::ConstantViewsMovedBackUniform;
-        each_device_with(test, storage_range_raised, |name, _, device| {
+        each_device_with(storage_range_raised, |name, _, device| {
             moved_back(name, &device, &fixture);
         });
     }
@@ -416,7 +414,7 @@ mod on_device {
     #[test]
     fn every_device_reads_a_constant_table_bound_below_its_alignment_at_its_address() {
         let fixture = fixture();
-        each_device(Label::ConstantViewsWordBound, |name, _, device| {
+        each_device(|name, _, device| {
             if !binds(name, &device) {
                 return;
             }
@@ -441,7 +439,7 @@ mod on_device {
     #[test]
     fn every_device_reads_a_constant_table_off_its_uniform_alignment_through_a_storage_view() {
         let fixture = fixture();
-        each_device(Label::ConstantViewsOffAlignment, |name, _, device| {
+        each_device(|name, _, device| {
             if !binds(name, &device) {
                 return;
             }
@@ -472,7 +470,7 @@ mod on_device {
     #[test]
     fn every_device_refuses_a_compiled_kernel_reading_constants_through_uniform_buffers() {
         let fixture = fixture();
-        each_device(Label::ConstantViewsRefused, |name, _, device| {
+        each_device(|name, _, device| {
             if !binds(name, &device) {
                 return;
             }
@@ -513,7 +511,7 @@ mod on_device {
         let fixture = fixture();
         // A zero table leaves each thread's fold its index.
         let want: Vec<u32> = (0..THREADS).collect();
-        each_device(Label::ConstantViewsUnpadded, |name, _, device| {
+        each_device(|name, _, device| {
             if !binds(name, &device) {
                 return;
             }
@@ -765,7 +763,7 @@ entry:
     #[test]
     fn every_device_reads_a_managed_chunk_s_noted_puts_through_constant_arguments() {
         let library = chunk_library();
-        each_device_in_both_forms(Label::ConstantViewsManagedChunk, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             chunk_case(name, &device, &library);
         });
     }
@@ -794,8 +792,7 @@ entry:
     #[test]
     fn every_device_reads_a_managed_chunk_s_noted_puts_through_uniform_views() {
         let library = chunk_library();
-        let test = Label::ConstantViewsManagedChunkUniform;
-        each_device_in_both_forms_with(test, storage_range_raised, |name, _, device| {
+        each_device_in_both_forms_with(storage_range_raised, |name, _, device| {
             if !binds(name, &device) {
                 return;
             }
@@ -811,8 +808,7 @@ entry:
         const ROUNDS: u64 = 8;
         const FOLDS: u64 = THREADS as u64 * 4;
         let fixture = fixture();
-        let test = Label::ConstantViewsWritten;
-        each_device_with(test, storage_range_raised, |name, _, device| {
+        each_device_with(storage_range_raised, |name, _, device| {
             if !binds(name, &device) {
                 return;
             }

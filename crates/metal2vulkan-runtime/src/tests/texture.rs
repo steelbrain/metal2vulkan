@@ -635,11 +635,10 @@ mod on_device {
     #[test]
     fn every_device_refuses_a_depth_or_stencil_texture_of_a_1d_or_3d_type() {
         use crate::tests::command::on_device::each_device;
-        use crate::tests::labels::Label;
         use crate::HeapRange;
         use TextureType as T;
         const LEN: u64 = 1 << 20;
-        each_device(Label::TextureDepthStencilTypes, |name, _, device| {
+        each_device(|name, _, device| {
             let block = (device.take_block(MemoryClass::Private, LEN)).expect("a block");
             let heap = HeapRange {
                 block: block.id,
@@ -702,7 +701,6 @@ mod on_device {
     #[test]
     fn every_device_reads_replace_region_bytes_in_place_once() {
         use crate::tests::command::on_device::each_device;
-        use crate::tests::labels::Label;
         use crate::HostBytes;
         use std::alloc::Layout;
         // Five texels of four bytes in each of three rows, the rows 32 bytes apart.
@@ -710,7 +708,7 @@ mod on_device {
         const USED: usize = 20;
         const ROWS: usize = 3;
         const LEN: usize = (ROWS - 1) * ROW + USED;
-        each_device(Label::HostBytes, |name, _, device| {
+        each_device(|name, _, device| {
             let mut d = descriptor(TextureType::Type2D, PixelFormat::RGBA8Unorm, [8, 4, 1]);
             d.storage_mode = StorageMode::Shared;
             // No shader usage, and no index of its own (a colour render target takes one at
@@ -770,6 +768,7 @@ mod on_device {
     #[test]
     fn every_device_reads_zero_from_a_new_texture_where_another_was_written() {
         use crate::tests::command::on_device::{ran, within};
+        use crate::texture::TextureObject;
         const OLD: u8 = 0xa5;
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
@@ -856,7 +855,7 @@ mod on_device {
                 "{name}: the first texture"
             );
             let after = counters.metrics();
-            let size = first.image_size();
+            let size = first.object().image_size();
             assert_eq!(
                 (
                     after.texture_clears - before.texture_clears,
@@ -984,7 +983,7 @@ mod on_device {
                     for image in images(&old) {
                         assert!(image.iter().all(|&byte| byte == OLD), "{name}: {format:?}");
                     }
-                    let place = old.placed_memory();
+                    let place = old.object().placed_memory();
                     drop(old);
                     within("the written texture's place freed", || {
                         counters.gauges().textures == textures
@@ -994,7 +993,7 @@ mod on_device {
                     let new = (device.new_texture(&d, Some(4097)))
                         .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
                     assert_eq!(
-                        new.placed_memory(),
+                        new.object().placed_memory(),
                         place,
                         "{name}: {format:?} {storage:?}: its memory"
                     );
@@ -1011,7 +1010,7 @@ mod on_device {
                             after.texture_clears - before.texture_clears,
                             after.texture_clear_bytes - before.texture_clear_bytes,
                         ),
-                        (1, new.image_size()),
+                        (1, new.object().image_size()),
                         "{name}: {format:?} {storage:?}: the clears"
                     );
                     cleared += 1;

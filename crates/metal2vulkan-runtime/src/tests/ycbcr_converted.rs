@@ -46,7 +46,6 @@ pub(crate) mod on_device {
     use crate::counters::OverCause;
     use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::draw::on_device::{floats, library, state, Buffers};
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::tests::ycbcr_render::on_device::image_halfs;
     use crate::texture::{kept_features, linear_losses, TextureObject};
@@ -536,7 +535,7 @@ pub(crate) mod on_device {
     fn every_device_stores_metal_s_codes_of_a_converted_pass_into_its_planes() {
         let values = values();
         let flat: Vec<f32> = values.iter().flatten().copied().collect();
-        each_device(Label::YcbcrConvertedStore, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array, no texture held as its planes");
                 return;
@@ -627,7 +626,7 @@ pub(crate) mod on_device {
                 (YCbCrRange::Full, YCbCrMatrix::Bt709),
             ),
         ];
-        each_device(Label::YcbcrConvertedLoadedBox, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array, no texture held as its planes");
                 return;
@@ -735,7 +734,7 @@ pub(crate) mod on_device {
     /// module docs).
     #[test]
     fn every_device_lays_a_converted_target_s_planes_in_place_where_the_store_s_writes_hold() {
-        each_device(Label::YcbcrConvertedPlanesInPlace, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array, no texture held as its planes");
                 return;
@@ -799,7 +798,7 @@ pub(crate) mod on_device {
     /// the clear's codes in the buffer.
     #[test]
     fn every_device_copies_converted_planes_for_their_store_only_for_an_explicit_target() {
-        each_device(Label::YcbcrConvertedUnstored, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array, no texture held as its planes");
                 return;

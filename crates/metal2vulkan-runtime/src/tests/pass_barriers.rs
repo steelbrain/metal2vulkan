@@ -22,8 +22,6 @@
 //! A copy into an image, which ends on a barrier of its own, names its images alone too where
 //! nothing else reaches the written one's memory, and all memory where a heap's resources or a
 //! buffer's readers may.
-//!
-//! `llvm-as` assembles the shaders; without it the tests that draw skip visibly.
 
 use crate::render_encoder::{InlineBarriers, INLINE_BARRIERS};
 use crate::unordered::Unordered;
@@ -402,20 +400,18 @@ fn every_write_outside_a_rendering_is_noted_for_the_next_barrier() {
 mod on_device {
     use ash::vk;
 
-    use crate::tests::command::on_device::{each_device, each_device_in_both_forms};
+    use crate::tests::command::on_device::{each_device, each_device_in_both_forms, ran};
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, pass, read, readable, run, state, target, texels,
+        descriptor, examples, floats, library, pass, read, readable, stage, state, target, texels,
         vertices, Buffers, BLUE, GREEN, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::tests::layouts::{global_barriers, image_barriers, Recording};
     use crate::tests::managed::on_device::new_managed;
     use crate::{
-        ColorAttachmentDescriptor, CommandBuffer, CullMode, Error, FunctionDescriptor, HeapRange,
-        IndexBuffer, IndexClass, IndexType, Library, LoadAction, MemoryClass, PixelFormat,
-        PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor, StageSource, StorageMode,
-        StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage, VisibilityResultMode,
-        VisibilityResultType,
+        ColorAttachmentDescriptor, CommandBuffer, CullMode, Error, HeapRange, IndexBuffer,
+        IndexClass, IndexType, LoadAction, MemoryClass, PixelFormat, PrimitiveType,
+        RenderPassDescriptor, RenderPipelineDescriptor, StorageMode, StoreAction, Texture,
+        TextureDescriptor, TextureType, TextureUsage, VisibilityResultMode, VisibilityResultType,
     };
     use metal2vulkan::metal::ColorWriteMask;
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
@@ -440,24 +436,15 @@ mod on_device {
             .end_encoding();
     }
 
-    /// The library's function `name` as a stage of a pipeline.
-    fn function(library: &Library, name: &str) -> StageSource {
-        StageSource::Function(FunctionDescriptor::new(
-            library.function(name).expect("the function"),
-        ))
-    }
-
     /// One command buffer of two passes, the second sampling what the first cleared green: the
     /// barriers between them name images alone, on every device, whether they move them or not, and
     /// so does its end's: it has no global barrier. The texel read is the first pass's.
     #[test]
     fn every_device_names_the_images_a_pass_wrote_in_the_barrier_after_it() {
-        let Some(examples) = examples() else {
-            return;
-        };
+        let examples = examples();
         let sampling = descriptor(&examples, "first_texel_fragment", PixelFormat::RGBA8Unorm);
         let _recording = Recording::start();
-        each_device(Label::PassBarrierImages, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -482,7 +469,7 @@ mod on_device {
                 encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0),
             );
             encoder.end_encoding();
-            run(name, &cb);
+            ran(name, &cb);
             let globals = global_barriers(handle) - before;
             println!("pass barriers: {name}: two passes, {globals} global barriers");
             assert_eq!(
@@ -501,7 +488,7 @@ mod on_device {
     fn every_device_ends_a_command_buffer_of_a_pass_with_its_image() {
         let format = PixelFormat::RGBA8Unorm;
         let _recording = Recording::start();
-        each_device(Label::PassBarrierEnd, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             let color = target(&device, format, TextureUsage::RENDER_TARGET);
             let mut buffers = Buffers::new(&device);
@@ -526,7 +513,7 @@ mod on_device {
                     done(name, blit.fill_buffer(buffer, 0..256, 0x5a));
                     blit.end_encoding();
                 }
-                run(name, &cb);
+                ran(name, &cb);
                 globals.push(global_barriers(handle) - before);
                 // Among them the zeroing of a new texture, which the commit may record.
                 let named: Vec<_> = (image_barriers(handle)[images..].iter())
@@ -551,7 +538,7 @@ mod on_device {
     /// first, and one after each, which the next needs no other beside. The bytes are the source's.
     #[test]
     fn every_device_records_one_barrier_between_two_copies() {
-        each_device(Label::PassBarrierCopies, |name, _, device| {
+        each_device(|name, _, device| {
             let mut buffers = Buffers::new(&device);
             let chain: Vec<_> = (0..4u8)
                 .map(|n| buffers.of(&device, &[7 * n + 1; 64]))
@@ -575,7 +562,7 @@ mod on_device {
                 );
             }
             blit.end_encoding();
-            run(name, &cb);
+            ran(name, &cb);
             let recorded = counters.metrics().blit_barriers - before;
             println!("pass barriers: {name}: three copies, {recorded} blit barriers");
             let last = chain[3].contents().expect("a Shared buffer");
@@ -646,7 +633,7 @@ mod on_device {
                 3,
             ),
         ];
-        each_device_in_both_forms(Label::PassBarrierCopiesApart, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             let mut buffers = Buffers::sized(&device, 1 << 20);
             let color = target(
                 &device,
@@ -686,7 +673,7 @@ mod on_device {
                         );
                     }
                     blit.end_encoding();
-                    run(name, &cb);
+                    ran(name, &cb);
                 };
                 copy(&[(3, 0, MANAGED, 0, LEN as u64)]);
                 want.extend([want[1].clone(), want[3].clone()]);
@@ -725,25 +712,23 @@ mod on_device {
     /// between the passes names images alone and reaches the vertex stage all the same.
     #[test]
     fn every_device_reads_a_fresh_target_from_the_next_pass_s_vertex_function() {
-        let Some(library) = library(&engine_dir().join("var_reads.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("var_reads.ll"));
         let color = |d: &mut RenderPipelineDescriptor| {
             for c in d.color_attachments.iter_mut().take(3) {
                 *c = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
             }
         };
-        let mut reading = RenderPipelineDescriptor::new(function(&library, "var_probe_read"));
-        reading.fragment = Some(function(&library, "var_seen_own"));
+        let mut reading = RenderPipelineDescriptor::new(stage(&library, "var_probe_read"));
+        reading.fragment = Some(stage(&library, "var_seen_own"));
         color(&mut reading);
-        let mut solid = RenderPipelineDescriptor::new(function(&library, "var_rect"));
-        solid.fragment = Some(function(&library, "var_solid"));
+        let mut solid = RenderPipelineDescriptor::new(stage(&library, "var_rect"));
+        solid.fragment = Some(stage(&library, "var_solid"));
         color(&mut solid);
         for c in solid.color_attachments.iter_mut().take(3).skip(1).flatten() {
             c.write_mask = ColorWriteMask::NONE;
         }
         let _recording = Recording::start();
-        each_device(Label::PassBarrierVertexReads, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -787,7 +772,7 @@ mod on_device {
                     encoder.draw_primitives(PrimitiveType::Triangle, 0, 6, 1, 0),
                 );
                 encoder.end_encoding();
-                run(name, &cb);
+                ran(name, &cb);
                 let globals = global_barriers(handle) - before;
                 let want = if later { BLUE } else { GREEN };
                 assert_eq!(
@@ -805,19 +790,17 @@ mod on_device {
     /// fragment function wrote, whose words the next pass draws by as its indices.
     #[test]
     fn every_device_orders_a_pass_s_writes_of_memory_other_resources_reach() {
-        let (Some(writes), Some(examples)) = (
+        let (writes, examples) = (
             library(&fixtures_dir().join("examples/lost_writes.ll")),
             examples(),
-        ) else {
-            return;
-        };
+        );
         let format = PixelFormat::RGBA8Unorm;
-        let mut counting = RenderPipelineDescriptor::new(function(&writes, "lw_cover"));
-        counting.fragment = Some(function(&writes, "lw_late_write"));
+        let mut counting = RenderPipelineDescriptor::new(stage(&writes, "lw_cover"));
+        counting.fragment = Some(stage(&writes, "lw_late_write"));
         counting.color_attachments[0] = Some(ColorAttachmentDescriptor::new(format));
         let colored = descriptor(&examples, "colored_fragment", format);
         let _recording = Recording::start();
-        each_device(Label::PassBarrierMemory, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             (device.grant_indices(IndexClass::Texture, 4096, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -845,7 +828,7 @@ mod on_device {
                 blit.copy_from_buffer_to_buffer(&under, 0, &copied, 0, bytes),
             );
             blit.end_encoding();
-            run(name, &cb);
+            ran(name, &cb);
             let globals = global_barriers(handle) - before;
             let held = copied.contents().expect("a Shared buffer");
             // SAFETY: the buffer is alive, `bytes` long, and no pending command reaches it.
@@ -898,7 +881,7 @@ mod on_device {
                 encoder.draw_indexed_primitives(triangle, 3, index, 1, 0, 0),
             );
             encoder.end_encoding();
-            run(name, &cb);
+            ran(name, &cb);
             let globals = global_barriers(handle) - before;
             assert_eq!(
                 read(&drawn, 4),
@@ -914,11 +897,9 @@ mod on_device {
     /// the count.
     #[test]
     fn every_device_orders_a_pass_s_visibility_results_before_a_copy_of_them() {
-        let Some(examples) = examples() else {
-            return;
-        };
+        let examples = examples();
         let colored = descriptor(&examples, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::PassBarrierVisibility, |name, _, device| {
+        each_device(|name, _, device| {
             let colored = state(name, &device, &colored);
             let mut buffers = Buffers::new(&device);
             let (positions, colors) = vertices(&device, &mut buffers);
@@ -956,7 +937,7 @@ mod on_device {
                     blit.copy_from_buffer_to_buffer(&results, 0, &copied, 0, 8),
                 );
                 blit.end_encoding();
-                run(name, &cb);
+                ran(name, &cb);
                 let count = copied.contents().expect("a Shared buffer");
                 // SAFETY: the buffer is alive, 8 bytes long, and no pending command reaches it.
                 let count = unsafe { std::slice::from_raw_parts(count.as_ptr(), 4) };
@@ -974,7 +955,7 @@ mod on_device {
     /// memory of their own name images alone, the other two all memory, and the texels arrive.
     #[test]
     fn every_device_ends_a_copy_into_an_image_with_a_barrier_of_images() {
-        each_device(Label::PassBarrierImageCopies, |name, _, device| {
+        each_device(|name, _, device| {
             let len = MemoryClass::Private.block_len();
             let block = (device.take_block(MemoryClass::Private, len))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1022,7 +1003,7 @@ mod on_device {
             ended(blit.copy_from_texture(&placed, at, size, &own[2], at));
             ended(blit.copy_from_texture_to_buffer(&own[2], at, size, &out, layout));
             blit.end_encoding();
-            run(name, &cb);
+            ran(name, &cb);
             let each: Vec<_> = (globals.windows(2))
                 .map(|pair| (pair[1].0 - pair[0].0, pair[1].1 - pair[0].1))
                 .collect();
@@ -1047,7 +1028,7 @@ mod on_device {
     #[test]
     fn every_device_orders_a_heap_target_and_a_buffer_over_its_bytes() {
         let _recording = Recording::start();
-        each_device(Label::PassBarrierHeap, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             let len = MemoryClass::Private.block_len();
             let block = (device.take_block(MemoryClass::Private, len))
@@ -1090,7 +1071,7 @@ mod on_device {
                 blit.copy_from_buffer_to_buffer(&over, 0, &out, 0, bytes),
             );
             blit.end_encoding();
-            run(name, &cb);
+            ran(name, &cb);
             let globals = global_barriers(handle) - before;
             assert!(
                 held().iter().all(|&byte| byte == 0x5a),
@@ -1122,7 +1103,7 @@ mod on_device {
                 ),
             );
             blit.end_encoding();
-            run(name, &cb);
+            ran(name, &cb);
             assert_eq!(
                 held(),
                 [0, 255, 0, 255].repeat((WIDE * WIDE) as usize),

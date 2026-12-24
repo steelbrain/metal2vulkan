@@ -18,7 +18,6 @@ mod on_device {
         each_device_in_both_forms_with, each_device_with, idle_clock_held, within,
     };
     use crate::tests::compute::on_device::WORDS;
-    use crate::tests::labels::Label;
     use crate::tests::managed::on_device::two_copy_rule;
     use crate::tests::skips::skipped;
     use crate::{MemoryClass, PixelFormat, TextureDescriptor, TextureType, TextureUsage};
@@ -30,7 +29,7 @@ mod on_device {
     /// reserve, and the next take of a unit is device-local.
     #[test]
     fn every_device_gives_back_a_spilled_reserve_once_a_device_local_one_is_idle() {
-        each_device_with(Label::SpillReserve, idle_clock_held, |name, _, device| {
+        each_device_with(idle_clock_held, |name, _, device| {
             let core = device.core();
             let counters = device.counters();
             let unit = MemoryClass::Private.block_len();
@@ -92,7 +91,7 @@ mod on_device {
 
     #[test]
     fn every_device_spills_private_memory_out_of_device_memory() {
-        each_device_in_both_forms_with(Label::Spill, idle_clock_held, |name, _, device| {
+        each_device_in_both_forms_with(idle_clock_held, |name, _, device| {
             let core = device.core();
             let counters = device.counters();
             within("a wholly free unit in each class", || {

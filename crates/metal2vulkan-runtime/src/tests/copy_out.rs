@@ -180,7 +180,6 @@ mod on_device {
     use crate::copy_out::{row_power, SPLIT};
     use crate::tests::command::on_device::{each_device, finished};
     use crate::tests::draw::on_device::put;
-    use crate::tests::labels::Label;
     use crate::{
         BufferLayout, Device, IndexClass, MemoryClass, PixelFormat, StorageMode, TextureDescriptor,
         TexturePlace, TextureType, TextureUsage,
@@ -297,7 +296,7 @@ mod on_device {
     /// split count shows.
     #[test]
     fn every_device_copies_a_textures_rows_out_at_their_stride() {
-        each_device(Label::CopyOutRows, |name, _, device| {
+        each_device(|name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 256)).expect("indices");
             let (mut index, mut class) = (0, 0);
             let before = SPLIT.load(Ordering::SeqCst);

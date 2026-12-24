@@ -16,7 +16,6 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, each_device_with, ran, within, Arena};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::draw::on_device::put;
-    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, Device, DeviceOptions, DispatchType, FunctionDescriptor, Gauges,
         IndexClass, Library, NumberedSampler, PixelFormat, StageSource, TextureDescriptor,
@@ -210,7 +209,7 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
     fn every_device_samples_a_filter_nest_alike_unrolled_by_operand_and_switched() {
         let (decided, loaded) = (library("2", false), library("%end", false));
         let mut dynamic = BTreeMap::new();
-        each_device(Label::FilterNest, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let _samplers = (device.grant_indices(IndexClass::Sampler, CONSTEXPR, 1))
@@ -255,7 +254,7 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
             described: Some(no_offset_operand),
             ..DeviceOptions::default()
         };
-        each_device_with(Label::FilterNestSwitched, options, |name, _, device| {
+        each_device_with(options, |name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 2, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let _samplers = (device.grant_indices(IndexClass::Sampler, CONSTEXPR, 1))
@@ -280,18 +279,12 @@ declare {{ <4 x float>, i8 }} @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr
     #[test]
     fn every_device_moves_a_pixel_sampler_s_texel_by_a_run_time_offset() {
         let loaded = library("%end", true);
-        for (label, described) in [
-            (Label::FilterNestPixel, None),
-            (
-                Label::FilterNestPixelSwitched,
-                Some(no_offset_operand as fn(_) -> _),
-            ),
-        ] {
+        for described in [None, Some(no_offset_operand as fn(_) -> _)] {
             let options = || DeviceOptions {
                 described,
                 ..DeviceOptions::default()
             };
-            each_device_with(label, options, |name, _, device| {
+            each_device_with(options, |name, _, device| {
                 let _textures = (device.grant_indices(IndexClass::Texture, 3, 1))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 let _samplers = (device.grant_indices(IndexClass::Sampler, CONSTEXPR, 1))

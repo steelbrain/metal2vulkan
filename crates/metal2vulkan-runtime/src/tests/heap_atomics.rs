@@ -50,7 +50,6 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, each_device_with, ran, Arena};
     use crate::tests::draw::on_device::put;
-    use crate::tests::labels::Label;
     use crate::tests::storage_element::on_device::place_id;
     use crate::tests::texture_buffers::on_device::{described, no_formatless_texel_buffers};
     use crate::{
@@ -731,12 +730,8 @@ declare void @air.fence_texture_buffer_1d(ptr addrspace(1))
                 }
             }
         };
-        each_device(Label::HeapTextureAtomics, &mut case);
-        each_device_with(
-            Label::HeapTextureAtomicsWithoutFormatlessTexelBuffers,
-            described(no_formatless_texel_buffers),
-            &mut case,
-        );
+        each_device(&mut case);
+        each_device_with(described(no_formatless_texel_buffers), &mut case);
         assert!(wrong.is_empty(), "wrong: {wrong:#?}");
     }
 
@@ -760,7 +755,7 @@ declare void @air.fence_texture_buffer_1d(ptr addrspace(1))
         // Texel `i` of slice `s` of the `RGBA8Uint` texture.
         let rgba = |s: u32, i: u32| [i, i + 16, i + 32 + 64 * s, 200 - i].map(|b| b as u8);
         let mut wrong = Vec::new();
-        each_device(Label::HeapAtomicGroupMembers, |name, _, device| {
+        each_device(|name, _, device| {
             let pipeline = state(&device, &library, "heap_mixed")
                 .unwrap_or_else(|error| panic!("{name}: heap_mixed: {error}"));
             // Both classes of the group are in the module: the atomic's R32 one and the formatless
@@ -830,28 +825,26 @@ declare void @air.fence_texture_buffer_1d(ptr addrspace(1))
     }
     #[test]
     fn every_device_reads_a_heap_texel_again_after_its_atomic() {
-        rereads(false, Label::HeapAtomicRereads);
+        rereads(false);
     }
 
     #[test]
     fn every_device_reads_a_slot_s_texel_again_after_its_atomic() {
-        rereads(true, Label::SlotAtomicRereads);
+        rereads(true);
     }
 
     /// Runs `heap_reread`, or `slot_reread` (`slot`), over a texture buffer of each format on every
     /// device: each thread's two reads and the texels left are those Metal gives.
-    fn rereads(slot: bool, label: Label) {
+    fn rereads(slot: bool) {
         let kernel = if slot { "slot_reread" } else { "heap_reread" };
         let mut libraries = Vec::new();
         for (sign, format) in [('u', PixelFormat::R32Uint), ('s', PixelFormat::R32Sint)] {
-            {
-                let bitcode = llvm_assemble_text(&reread(slot, sign));
-                libraries.push((format, Library::from_air(&bitcode).expect("the library")));
-            }
+            let bitcode = llvm_assemble_text(&reread(slot, sign));
+            libraries.push((format, Library::from_air(&bitcode).expect("the library")));
         }
         let shape = &SHAPES[2];
         let mut wrong = Vec::new();
-        each_device(label, |name, _, device| {
+        each_device(|name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut arena = Arena::new(&device);

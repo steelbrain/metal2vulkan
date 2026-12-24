@@ -41,7 +41,6 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, ran};
-    use crate::tests::labels::Label;
     use crate::tests::surface::on_device::{bytes_of, exports, fill, shared, Other, OPAQUE};
     use crate::texture::TextureObject;
     use crate::{
@@ -529,7 +528,7 @@ mod on_device {
     fn every_device_reads_an_exported_4k_16_bit_surface_s_planes_through_a_shader_exactly() {
         let library = Library::from_air(&llvm_assemble_text(&module())).expect("the library");
         let mut misses = Vec::new();
-        each_device(Label::SurfaceChroma, |name, instance, device| {
+        each_device(|name, instance, device| {
             let queue = device.new_command_queue(4).expect("a queue");
             let state = |kernel: &str| {
                 let function = library.function(kernel).expect("the kernel");

@@ -15,7 +15,6 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::draw::on_device::{bytes_of, floats, Buffers};
-    use crate::tests::labels::Label;
     use crate::{
         BufferLayout, CompareFunction, ComputePipelineDescriptor, DispatchType, FunctionDescriptor,
         HostBytes, IndexClass, Library, PixelFormat, Region, SamplerDescriptor, StageSource,
@@ -61,7 +60,7 @@ mod on_device {
         let depths: Vec<f32> = (0..SIDE * SIDE).map(depth).collect();
         let bytes = floats(&depths);
         let lanes = lanes();
-        each_device(Label::FloatDepthUpload, |name, _, device| {
+        each_device(|name, _, device| {
             let ok = |result: Result<(), crate::Error>, what: &str| {
                 result.unwrap_or_else(|error| panic!("{name}: {what}: {error}"))
             };
@@ -159,7 +158,7 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
             }
             encoder.end_encoding();
-            ran(&format!("{name}"), &command_buffer);
+            ran(name, &command_buffer);
 
             for (way, (back, out)) in ["blit", "replace_region"]
                 .iter()

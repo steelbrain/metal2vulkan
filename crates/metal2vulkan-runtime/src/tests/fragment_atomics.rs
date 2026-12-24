@@ -14,7 +14,6 @@ use crate::tests::command::on_device::each_device;
 use crate::tests::command::on_device::ran;
 use crate::tests::draw::on_device::{floats, library, stage, state, Buffers};
 
-use crate::tests::labels::Label;
 use crate::{
     ClearColor, ColorAttachmentDescriptor, LoadAction, PixelFormat, PrimitiveType, Region,
     RenderPassDescriptor, RenderPipelineDescriptor, StorageMode, TextureDescriptor, TextureType,
@@ -33,7 +32,7 @@ const TRIANGLES: u32 = 64;
 #[test]
 fn every_device_ends_a_fragment_function_s_float_atomics() {
     let library = library(&engine_dir().join("fragment_float_atomics.ll"));
-    each_device(Label::FragmentFloatAtomics, |name, _, device| {
+    each_device(|name, _, device| {
         let queue = device.new_command_queue(1).expect("a queue");
         for (fragment, discards) in [("ffa_both", false), ("ffa_after_discard", true)] {
             let mut d = RenderPipelineDescriptor::new(stage(&library, "ffa_cells"));

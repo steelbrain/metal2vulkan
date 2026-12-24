@@ -20,7 +20,6 @@ mod on_device {
     use crate::tests::compute::on_device::{add, WORDS};
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::draw::on_device::put;
-    use crate::tests::labels::Label;
     use crate::{
         Device, DeviceOptions, DispatchType, Gauges, MemoryClass, Metrics, PixelFormat,
         SiteAllocations, StorageMode, TextureDescriptor, TextureType, TextureUsage,
@@ -119,7 +118,7 @@ mod on_device {
     /// and its first copy makes the staging region, once, on its own thread.
     #[test]
     fn every_device_makes_its_internals_off_the_caller_s_thread() {
-        each_device(Label::InternalsOffTheCaller, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let counters = device.counters();
             // What the device's making and the block-maker thread's first work left, read before
@@ -184,7 +183,7 @@ mod on_device {
         use ash::vk::MemoryPropertyFlags as F;
         let instance = crate::tests::validation::instance(&[]);
         let (_, vk_instance) = instance.raw();
-        on_each_device(Label::ZeroSourceMemory, &instance, |name, _, device| {
+        on_each_device(&instance, |name, _, device| {
             within("the zero source", || {
                 device.core().zero_source.get().is_some()
             });

@@ -28,7 +28,6 @@ mod on_device {
     use crate::tests::extended_range::on_device::{
         filled, texel, Readers, LANES, LANES_TEXEL, SRGB,
     };
-    use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, Device, DeviceOptions, FunctionDescriptor, Gauges, IndexClass,
         Metrics, PixelFormat, PrimitiveType, RenderPipelineDescriptor, RenderPipelineState,
@@ -128,7 +127,7 @@ mod on_device {
     #[test]
     fn a_state_made_before_the_first_such_texture_takes_its_second_content_at_its_first_draw() {
         let libraries = Readers::libraries();
-        each_device(Label::ExtendedContentsAtEncode, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 2).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
             let metrics = || device.counters().metrics();
@@ -179,7 +178,7 @@ mod on_device {
     #[test]
     fn a_second_finish_makes_the_content_ahead_of_the_first_draw() {
         let libraries = Readers::libraries();
-        each_device(Label::ExtendedContentsFinished, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 2).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
             let metrics = || device.counters().metrics();
@@ -247,7 +246,7 @@ mod on_device {
     #[test]
     fn contents_made_after_the_teardown_go_with_their_states() {
         let libraries = Readers::libraries();
-        each_device(Label::ExtendedContentsTornDown, |name, instance, device| {
+        each_device(|name, instance, device| {
             let counters = device.counters();
             let (kernels, draws) = {
                 let _textures = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
@@ -288,7 +287,7 @@ mod on_device {
     #[test]
     fn two_threads_that_first_need_the_content_at_once_make_it_once() {
         let libraries = Readers::libraries();
-        each_device(Label::ExtendedContentsAtOnce, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
             let readers = Readers::new(name, &device, &libraries, false);
@@ -397,7 +396,7 @@ mod on_device {
             ("a pass that lacks a colour", &lacking, false, 0),
             ("a state for command buffers", &commands, false, 0),
         ];
-        each_device(Label::ExtendedContentsRoutes, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 2).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 2).unwrap();
             let states = cases.map(|(_, d, _, _)| state(name, &device, d));

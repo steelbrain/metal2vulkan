@@ -32,7 +32,6 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::draw::on_device::{bytes_of, write};
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
@@ -189,7 +188,7 @@ mod on_device {
     }
 
     /// The writes on one place, checked after each; the textures stay in place, no copy counted.
-    fn writes(name: &str, device: &Device, pipelines: Option<&Pipelines>, place: &Place<'_>) {
+    fn writes(name: &str, device: &Device, pipelines: &Pipelines, place: &Place<'_>) {
         let label = place.label;
         let first = IndexClass::Texture.range().start;
         let mut d =
@@ -282,7 +281,7 @@ mod on_device {
             expected.texels(|_, _| [255, 0, 0, 255]);
             expected.check(name, "a clear by the load action", place.span);
         }
-        if let (true, Some(pipelines)) = (renders, pipelines) {
+        if renders {
             // A triangle covering the target, in green (BGRA bytes 0, 255, 0, 255).
             let block = (device.take_block(MemoryClass::Shared, 4096)).expect("a block");
             let positions = (device.new_buffer(block.id, 0, 24, None)).expect("a buffer");
@@ -380,45 +379,43 @@ mod on_device {
         }
 
         // A kernel's writes, through a texture of a format with storage over the same bytes.
-        if let Some(pipelines) = pipelines {
-            let mut w =
-                TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
-            w.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
-            let written = made(&w, first + 2);
-            assert!(
-                written.copied_over().is_none(),
-                "{name}: {label}: the kernel's texture in place"
-            );
-            let read = plain(name, device, PixelFormat::RGBA8Unorm, first + 3, &source);
-            run(name, &queue, |cb| {
-                let mut encoder =
-                    (cb.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
-                let done = |result: Result<(), crate::Error>| {
-                    result.unwrap_or_else(|error| panic!("{name}: {label}: {error}"))
-                };
-                done(encoder.set_compute_pipeline_state(&pipelines.invert));
-                done(encoder.set_texture(Some(&read), 0));
-                done(encoder.set_texture(Some(&written), 1));
-                done(encoder.dispatch_threads([WIDTH, HEIGHT, 1], [8, 1, 1]));
-                encoder.end_encoding();
-            });
-            expected.texels(|x, y| {
-                let at = y * ROW + x * 4;
-                let inverted = |c: u8| 255 - c;
-                [
-                    inverted(source[at]),
-                    inverted(source[at + 1]),
-                    inverted(source[at + 2]),
-                    source[at + 3],
-                ]
-            });
-            expected.check(name, "a kernel's writes", place.span);
-            assert!(
-                written.copied_over().is_none(),
-                "{name}: {label}: the kernel's texture still in place"
-            );
-            drop((written, read));
-        }
+        let mut w =
+            TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
+        w.usage = TextureUsage::SHADER_READ | TextureUsage::SHADER_WRITE;
+        let written = made(&w, first + 2);
+        assert!(
+            written.copied_over().is_none(),
+            "{name}: {label}: the kernel's texture in place"
+        );
+        let read = plain(name, device, PixelFormat::RGBA8Unorm, first + 3, &source);
+        run(name, &queue, |cb| {
+            let mut encoder =
+                (cb.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+            let done = |result: Result<(), crate::Error>| {
+                result.unwrap_or_else(|error| panic!("{name}: {label}: {error}"))
+            };
+            done(encoder.set_compute_pipeline_state(&pipelines.invert));
+            done(encoder.set_texture(Some(&read), 0));
+            done(encoder.set_texture(Some(&written), 1));
+            done(encoder.dispatch_threads([WIDTH, HEIGHT, 1], [8, 1, 1]));
+            encoder.end_encoding();
+        });
+        expected.texels(|x, y| {
+            let at = y * ROW + x * 4;
+            let inverted = |c: u8| 255 - c;
+            [
+                inverted(source[at]),
+                inverted(source[at + 1]),
+                inverted(source[at + 2]),
+                source[at + 3],
+            ]
+        });
+        expected.check(name, "a kernel's writes", place.span);
+        assert!(
+            written.copied_over().is_none(),
+            "{name}: {label}: the kernel's texture still in place"
+        );
+        drop((written, read));
         assert!(
             texture.copied_over().is_none(),
             "{name}: {label}: still in place"
@@ -465,8 +462,8 @@ mod on_device {
     #[test]
     fn a_texture_over_a_buffer_in_place_writes_only_its_texels() {
         let library = examples();
-        each_device(Label::OverAliases, |name, _, device| {
-            let pipelines = library.as_ref().map(|l| pipelines(name, &device, l));
+        each_device(|name, _, device| {
+            let pipelines = pipelines(name, &device, &library);
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::BGRA8Unorm))
@@ -492,7 +489,7 @@ mod on_device {
                 at: (skip * pitch) as usize,
                 pitch,
             };
-            writes(name, &device, pipelines.as_ref(), &place);
+            writes(name, &device, &pipelines, &place);
 
             // Over the surface, a window at twice the pitch: copied, counted, the same sentinels.
             let mut d =
@@ -564,7 +561,7 @@ mod on_device {
                 at: 0,
                 pitch,
             };
-            writes(name, &device, pipelines.as_ref(), &place);
+            writes(name, &device, &pipelines, &place);
             drop((next, ending, span, pipelines));
             (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
         });

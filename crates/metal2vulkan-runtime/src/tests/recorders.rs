@@ -16,7 +16,6 @@ pub(crate) mod on_device {
     use crate::memory::QUIET_NANOS;
     use crate::record::{self, Recorder, IDLE_MAX, QUIET_SPARE, WARM};
     use crate::tests::command::on_device::{each_device, fill, finished, within, word, Arena};
-    use crate::tests::labels::Label;
     use crate::{
         Buffer, CommandBuffer, CommandQueue, Device, IndexClass, PixelFormat, Region, StorageMode,
         TextureDescriptor, TextureType,
@@ -67,7 +66,7 @@ pub(crate) mod on_device {
         };
         const LEN: u64 = 8 << 20;
         let bound = UPLOAD_BYTES + (UPLOADS_KEPT as u64 + 3) * LEN;
-        each_device(Label::RecordersInAHandler, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
             let texture = move |device: &Device, side: [u32; 2]| {
@@ -162,7 +161,7 @@ pub(crate) mod on_device {
     /// records into the released ones too, and their give-back leaves the same split.
     #[test]
     fn a_burst_s_recorders_past_the_warm_ones_release_their_memory() {
-        each_device(Label::RecordersBurst, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             core.pool.await_internals();
             let cold = IDLE_MAX - WARM;
@@ -230,7 +229,7 @@ pub(crate) mod on_device {
     /// more either.
     #[test]
     fn a_quiet_device_s_idle_recorders_keep_few_command_buffers() {
-        each_device(Label::RecordersQuiet, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             core.pool.await_internals();
             let clock = core.pool.hold_idle_clock();
@@ -316,7 +315,7 @@ pub(crate) mod on_device {
     /// buffer anew, neither one right behind another nor one after a quiet second.
     #[test]
     fn a_frame_like_the_last_makes_no_command_buffer_anew() {
-        each_device(Label::RecordersFrames, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             core.pool.await_internals();
             let clock = core.pool.hold_idle_clock();

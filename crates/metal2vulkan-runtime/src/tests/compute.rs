@@ -23,7 +23,6 @@ pub(crate) mod on_device {
         each_device, each_device_with, finished, ran, shared_event, Arena, PATIENCE,
     };
     use crate::tests::kernels;
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::{
         Buffer, CommandBuffer, ComputeCommandEncoder, ComputePipelineState, Device, DispatchType,
@@ -250,7 +249,7 @@ pub(crate) mod on_device {
     /// A dispatch reads bound buffers and `set_bytes` data by address and writes a bound buffer.
     #[test]
     fn every_device_dispatches_over_bound_buffers_and_set_bytes() {
-        each_device(Label::ComputeBound, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let (a, o) = (arena.buffer(), arena.buffer());
             write_words(&a, |index| index);
@@ -566,8 +565,7 @@ entry:
     #[test]
     fn every_device_reads_zero_past_a_set_bytes_copy_in_a_reused_ring_chunk() {
         let library = copy_library();
-        let test = Label::ComputeBytesTail;
-        each_device_with(test, storage_views_alone, |name, _, device| {
+        each_device_with(storage_views_alone, |name, _, device| {
             if !device.translator().profile().binds_kernel_buffers() {
                 skipped(
                     name,
@@ -594,8 +592,7 @@ entry:
     #[test]
     fn every_device_reads_zero_past_a_set_bytes_copy_through_a_uniform_view() {
         let library = copy_library();
-        let test = Label::ComputeBytesTailUniform;
-        each_device_with(test, storage_range_raised, |name, _, device| {
+        each_device_with(storage_range_raised, |name, _, device| {
             if !device.core().constant_views {
                 skipped(
                     name,
@@ -623,8 +620,7 @@ entry:
     #[test]
     fn every_device_reads_zero_past_a_set_bytes_copy_at_its_address() {
         let library = copy_library();
-        let test = Label::ComputeBytesTailAddresses;
-        each_device_with(test, addresses, |name, _, device| {
+        each_device_with(addresses, |name, _, device| {
             let address = "its address";
             let reads = [(WORDS_READ, address), (PAIRS_READ_AT_ADDRESSES, address)];
             read_copies(name, &device, &library, &reads);
@@ -641,7 +637,7 @@ entry:
     #[test]
     fn every_device_dispatches_over_set_bytes_past_one_ring_chunk() {
         const LONG: usize = 20_000;
-        each_device(Label::ComputeLongBytes, |name, _, device| {
+        each_device(|name, _, device| {
             let len = (LONG * 4) as u64;
             let block = (device.take_block(MemoryClass::Shared, 2 * len)).expect("a Shared block");
             let a = (device.new_buffer(block.id, 0, len, Some(0))).expect("a buffer");
@@ -718,8 +714,7 @@ entry:
     fn every_device_counts_no_instructions_for_a_stage_in_region_a_kernel_does_not_read() {
         use crate::Region;
         const DISPATCHES: u32 = 512;
-        let test = Label::ComputeStageInInstructions;
-        each_device(test, |name, _, device| {
+        each_device(|name, _, device| {
             let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
@@ -770,7 +765,7 @@ entry:
                 "{name}: user-space instructions a dispatch: {plain} with no stage-in region, \
                  {with_region} with one set before each, of which the setter alone {setter}"
             );
-            crate::tests::budget::measured(test.name(), name);
+            crate::tests::budget::measured(name);
             let paid = with_region.saturating_sub(setter);
             assert!(
                 paid.abs_diff(plain) <= (plain / 50).max(16),
@@ -924,9 +919,8 @@ entry:
                     .expect("the library"),
             ))
         }
-        let test = Label::ComputeTwelveSlotsInstructions;
-        let instance = crate::tests::validation::unlayered(test.name());
-        crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
+        let instance = crate::tests::validation::unlayered();
+        crate::tests::command::on_device::on_each_device(&instance, |name, _, device| {
             let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
@@ -1006,7 +1000,7 @@ entry:
                  {moved} of the first after an offset moved (the bar in the address form {twelve} \
                  and {MOVED_OFFSET_INSTRUCTIONS})"
             );
-            crate::tests::budget::measured(test.name(), name);
+            crate::tests::budget::measured(name);
             assert!(
                 more <= bar,
                 "{name}: a dispatch of twelve slots {more} instructions past one of one buffer, \
@@ -1095,9 +1089,8 @@ entry:
         const ENCODERS: u32 = 4;
         let increment = |step: u32| 1_013_904_223u32.wrapping_add(step);
         let library = Library::from_air(&llvm_assemble_text(LCG_STEP)).expect("the library");
-        let test = Label::ComputeSetBytesInstructions;
-        let instance = crate::tests::validation::unlayered(test.name());
-        crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
+        let instance = crate::tests::validation::unlayered();
+        crate::tests::command::on_device::on_each_device(&instance, |name, _, device| {
             let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
@@ -1157,7 +1150,7 @@ entry:
                 "{name}: user-space instructions a dispatch with its own set_bytes before it: \
                  {per_dispatch} in the {form} form (the bar {bar})"
             );
-            crate::tests::budget::measured(test.name(), name);
+            crate::tests::budget::measured(name);
             assert!(
                 per_dispatch <= bar,
                 "{name}: a dispatch with its own set_bytes {per_dispatch} instructions, over the \
@@ -1248,9 +1241,8 @@ entry:
                 Library::from_air(&llvm_assemble_text(&layer_kernel(factor))).expect("the library"),
             );
         }
-        let test = Label::ComputeLayerInstructions;
-        let instance = crate::tests::validation::unlayered(test.name());
-        crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
+        let instance = crate::tests::validation::unlayered();
+        crate::tests::command::on_device::on_each_device(&instance, |name, _, device| {
             let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
@@ -1339,7 +1331,7 @@ entry:
                 "{name}: user-space instructions a dispatch with its own state, buffers and \
                  set_bytes before it: {least} in the {form} form (the bar {bar})"
             );
-            crate::tests::budget::measured(test.name(), name);
+            crate::tests::budget::measured(name);
             assert!(
                 least <= bar,
                 "{name}: a dispatch with its own state, buffers and set_bytes {least} \
@@ -1372,9 +1364,8 @@ entry:
         const ENCODERS: u32 = 128;
         let library =
             Library::from_air(&llvm_assemble_text(&slots_kernel(0, 1))).expect("the library");
-        let test = Label::ComputeEncoderInstructions;
-        let instance = crate::tests::validation::unlayered(test.name());
-        crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
+        let instance = crate::tests::validation::unlayered();
+        crate::tests::command::on_device::on_each_device(&instance, |name, _, device| {
             let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
@@ -1417,7 +1408,7 @@ entry:
                  (the bar {ENCODER_INSTRUCTIONS}, held {})",
                 !binds
             );
-            crate::tests::budget::measured(test.name(), name);
+            crate::tests::budget::measured(name);
             assert!(
                 binds || least <= ENCODER_INSTRUCTIONS,
                 "{name}: an encoder of one dispatch {least} instructions, over \
@@ -1447,9 +1438,8 @@ entry:
         use metal2vulkan_devtools::llvm_assemble_text;
         let library =
             Library::from_air(&llvm_assemble_text(&slots_kernel(0, 8))).expect("the library");
-        let test = Label::ComputeFirstDispatchInstructions;
-        let instance = crate::tests::validation::unlayered(test.name());
-        crate::tests::command::on_device::on_each_device(test, &instance, |name, _, device| {
+        let instance = crate::tests::validation::unlayered();
+        crate::tests::command::on_device::on_each_device(&instance, |name, _, device| {
             let Some(mut counter) = crate::tests::budget::counter(name) else {
                 return;
             };
@@ -1497,7 +1487,7 @@ entry:
                 "{name}: user-space instructions a command buffer's first dispatch, of eight \
                  buffers: {serial} in a serial encoder, {concurrent} in a concurrent one"
             );
-            crate::tests::budget::measured(test.name(), name);
+            crate::tests::budget::measured(name);
             assert!(
                 serial <= concurrent + FIRST_DISPATCH_ORDER_INSTRUCTIONS,
                 "{name}: a serial encoder's first dispatch {serial} instructions, a concurrent \
@@ -1520,7 +1510,7 @@ entry:
     /// refused too (`PipelineInner::variant`).
     #[test]
     fn every_device_refuses_a_bound_address_off_its_alignment() {
-        each_device(Label::ComputeMisalignedAddress, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let queue = device.new_command_queue(4).expect("a queue");
             let mut refusals = 0;
@@ -1606,7 +1596,7 @@ entry:
     /// (`Metrics::segment_end_barriers`). The values show the order held.
     #[test]
     fn every_device_places_barriers_at_hazards_only() {
-        each_device(Label::ComputeBarriers, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let state = step(&device);
             let queue = device.new_command_queue(4).expect("a queue");
@@ -1727,7 +1717,7 @@ entry:
     /// and go.
     #[test]
     fn every_device_orders_a_heap_s_resources_whose_bytes_meet() {
-        each_device(Label::ComputeHeapIds, |name, _, device| {
+        each_device(|name, _, device| {
             let state = step(&device);
             let queue = device.new_command_queue(4).expect("a queue");
             let block = (device.take_block(MemoryClass::Shared, 32768)).expect("a Shared block");
@@ -1862,7 +1852,7 @@ entry:
     /// another buffer. A barrier with several causes counts once.
     #[test]
     fn every_device_counts_each_dispatch_barrier_in_one_source() {
-        each_device(Label::ComputeBarrierSources, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let (add, step) = (add(&device), step(&device));
             let wild = step_reading_unbound(&device);
@@ -1998,7 +1988,7 @@ entry:
     /// after another, so the values cannot show the order; the count by source does.
     #[test]
     fn every_device_records_an_unbound_write_s_barrier_after_it() {
-        each_device(Label::ComputeUnboundWrite, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let step = step(&device);
             let fields = vec![region(), address(0, Place::Push(32))];
@@ -2041,7 +2031,7 @@ entry:
     /// the count by source does.
     #[test]
     fn every_device_orders_a_write_after_an_unbound_read() {
-        each_device(Label::ComputeUnboundRead, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let step = step(&device);
             let wild = step_reading_unbound(&device);
@@ -2081,7 +2071,7 @@ entry:
     /// barrier, and no dispatch barrier counts in any source.
     #[test]
     fn every_device_takes_no_barrier_for_a_read_only_dispatch_after_an_unbound_read() {
-        each_device(Label::ComputeUnboundReadThenRead, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let fields = || vec![region(), address(0, Place::Push(32))];
             let mut wild = interface(vec![(0, Access::ReadWrite)], fields(), 40);
@@ -2119,7 +2109,7 @@ entry:
     /// the 1,999 pushes held.
     #[test]
     fn every_device_counts_an_encoders_dispatches_at_its_end() {
-        each_device(Label::ComputeCounts, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let state = step(&device);
             let queue = device.new_command_queue(4).expect("a queue");
@@ -2174,7 +2164,7 @@ entry:
     #[cfg(m2v_gpu)]
     fn every_gpu_adds_no_locked_instruction_per_dispatch() {
         use crate::tests::locks::Locks;
-        let Some(locks) = Locks::open(Label::ComputeLocks, "dispatch") else {
+        let Some(locks) = Locks::open("dispatch") else {
             return;
         };
         locks.each_device(|name, _, device| {
@@ -2204,7 +2194,7 @@ entry:
     /// five more go in a block in the parameter ring.
     #[test]
     fn every_device_reads_parameters_past_the_push_window_from_the_ring() {
-        each_device(Label::ComputeRing, |name, _, device| {
+        each_device(|name, _, device| {
             let mut fields = vec![region()];
             for slot in 0..11 {
                 fields.push(address(slot, Place::Push(40 + 8 * slot)));
@@ -2254,7 +2244,7 @@ entry:
     /// buffer still reads its writes.
     #[test]
     fn every_device_reaches_the_host_only_after_shared_writes_and_signals() {
-        each_device(Label::ComputeHostReach, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let counters = device.counters();
             let (add, step) = (add(&device), step(&device));
@@ -2371,7 +2361,7 @@ entry:
     /// grid from them.
     #[test]
     fn every_device_dispatches_indirectly() {
-        each_device(Label::ComputeIndirect, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let (a, b, o, arguments) = (
                 arena.buffer(),
@@ -2415,7 +2405,7 @@ entry:
     /// starts at, are read where they lie.
     #[test]
     fn every_device_reads_indirect_arguments_only_at_a_multiple_of_4_of_their_block() {
-        each_device(Label::ComputeIndirectPlace, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let (a, b, o) = (arena.buffer(), arena.buffer(), arena.buffer());
             write_words(&a, |index| index);
@@ -2469,7 +2459,7 @@ entry:
     /// offset whose end overflows. The arguments in the buffer's last 12 bytes, at 244, dispatch.
     #[test]
     fn every_device_refuses_an_indirect_dispatch_off_4_or_past_the_buffer_s_end() {
-        each_device(Label::ComputeIndirectOffset, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let (a, b, o, arguments) = (
                 arena.buffer(),
@@ -2545,7 +2535,7 @@ entry:
     /// a third with no buffer bound owes no bind, and each is counted.
     #[test]
     fn every_device_records_nothing_for_a_dispatch_of_a_kernel_without_effects() {
-        each_device(Label::ComputeWithoutEffects, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let (x, arguments) = (arena.buffer(), arena.buffer());
             write_words(&x, |index| index);
@@ -2589,7 +2579,7 @@ entry:
     /// indirect dispatch, which conflicts with neither, reads them.
     #[test]
     fn every_device_orders_an_indirect_dispatch_after_the_write_of_its_arguments() {
-        each_device(Label::ComputeIndirectAfterWrite, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let (a, b, arguments, c, o) = (
                 arena.buffer(),
@@ -2658,7 +2648,7 @@ entry:
     /// four, whose arguments nothing writes since, record the one barrier it asked for.
     #[test]
     fn every_device_orders_no_indirect_dispatch_after_one_that_wrote_no_arguments() {
-        each_device(Label::ComputeIndirectTogether, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let [a, b, arguments, o0, o1, o2, o3] = std::array::from_fn(|_| arena.buffer());
             write_words(&a, |index| index);
@@ -2721,7 +2711,7 @@ entry:
     /// the end of the encoder that wrote them, is paid by the direct dispatch.
     #[test]
     fn every_device_orders_an_indirect_dispatch_after_a_write_that_names_no_arguments() {
-        each_device(Label::ComputeIndirectUnnamed, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let [a, b, c, o, unheaped] = std::array::from_fn(|_| arena.buffer());
             let block = (device.take_block(MemoryClass::Shared, 1 << 16))
@@ -2841,7 +2831,7 @@ entry:
     /// of the two lies in a heap, and where both dispatches read a heap's buffer beside them.
     #[test]
     fn every_device_orders_dispatches_through_two_buffers_over_the_same_bytes() {
-        each_device(Label::ComputeOverOneMemory, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let [a, b, c, o] = std::array::from_fn(|_| arena.buffer());
             let [block, heaps] = [(); 2].map(|()| {
@@ -2982,7 +2972,7 @@ entry:
     /// reads what the other wrote.
     #[test]
     fn every_device_orders_a_dispatch_after_one_through_a_buffer_used_later() {
-        each_device(Label::ComputeOverUsedLater, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let [a, b, c, o, p, q] = std::array::from_fn(|_| arena.buffer());
             let block = (device.take_block(MemoryClass::Shared, 256))
@@ -3088,7 +3078,7 @@ entry:
     /// each twice, and the dispatch after one that writes the older waits for it.
     #[test]
     fn every_device_orders_a_dispatch_after_a_write_under_a_buffer_declared_past_many() {
-        each_device(Label::ComputeOverPastMany, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let [a, b, o] = std::array::from_fn(|_| arena.buffer());
             let block = (device.take_block(MemoryClass::Shared, 1 << 16))
@@ -3132,7 +3122,7 @@ entry:
     /// What Metal refuses in an encoder, and the limits the device sets.
     #[test]
     fn every_device_refuses_what_metal_refuses_in_an_encoder() {
-        each_device(Label::ComputeRefusals, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let buffer = arena.buffer();
             let state = add(&device);

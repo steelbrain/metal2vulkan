@@ -61,7 +61,6 @@ use crate::tests::draw::on_device::{
     bytes_of, descriptor, examples, pass, read as texels_of, state, target, texels, vertices,
     Buffers, BLACK, GREEN,
 };
-use crate::tests::labels::Label;
 use crate::tests::skips::skipped;
 use crate::tests::texture_contents::refused_by_the_row;
 use crate::{
@@ -450,9 +449,9 @@ fn copy_row(name: &str, device: &Device, library: &Library, row: &Row, index: u3
 
 /// Runs `rows` on each device, each texture at an index of its own: every row the device makes a
 /// texture of, each printing what it read, and then checks each.
-fn each_device_runs(test: Label, rows: &[Row]) {
+fn each_device_runs(rows: &[Row]) {
     let library = library();
-    each_device(test, |name, _, device| {
+    each_device(|name, _, device| {
         let _textures = (device.grant_indices(IndexClass::Texture, 4096, rows.len() as u32))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let (mut reads, mut ran) = (Vec::new(), Vec::new());
@@ -478,13 +477,13 @@ fn each_device_runs(test: Label, rows: &[Row]) {
 
 #[test]
 fn every_device_copies_bytes_into_and_out_of_each_sample_of_a_depth_or_stencil_texture() {
-    each_device_runs(Label::MultisampleBytes, &ROWS);
+    each_device_runs(&ROWS);
 }
 
 #[test]
 fn every_device_reads_the_clear_of_a_multisample_16_bit_depth_alone_and_outside_a_region_copied_in()
 {
-    each_device_runs(Label::MultisampleBytesDepth16Part, &DEPTH16_PART);
+    each_device_runs(&DEPTH16_PART);
 }
 
 /// Two render encoders draw the examples' top half in green through one state, each into a target
@@ -498,7 +497,7 @@ fn every_device_draws_through_its_state_after_a_sample_copy_in_its_command_buffe
     let library = examples();
     let d = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
     let row = whole(PixelFormat::Depth16Unorm, 4, SIDE);
-    each_device(Label::DrawAfterSampleCopy, |name, _, device| {
+    each_device(|name, _, device| {
         if !device.supports_texture_sample_count(row.samples) {
             skipped(name, "the device makes no texture of 4 samples");
             return;
@@ -601,7 +600,7 @@ const STENCIL: (BlitOption, u64) = (BlitOption::StencilFromDepthStencil, 1);
 
 #[test]
 fn every_device_copies_the_stencil_beside_a_depth_into_and_out_of_every_sample() {
-    each_device(Label::MultisampleBytesOfBoth, |name, _, device| {
+    each_device(|name, _, device| {
         let (width, height) = (1001, 702);
         if !device.supports_texture_sample_count(4) {
             skipped(name, "the device makes no texture of 4 samples");
@@ -669,7 +668,7 @@ fn every_device_copies_the_stencil_beside_a_depth_into_and_out_of_every_sample()
 
 #[test]
 fn every_device_copies_each_slice_s_depth_and_stencil_out_of_its_own_samples() {
-    each_device(Label::MultisampleBytesOfBothSlices, |name, _, device| {
+    each_device(|name, _, device| {
         if !device.supports_texture_sample_count(4) {
             skipped(name, "the device makes no texture of 4 samples");
             return;

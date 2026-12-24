@@ -18,7 +18,6 @@ pub(crate) mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, pass, read, target, texels, vertices, Buffers, BLACK, GREEN,
     };
-    use crate::tests::labels::Label;
     use crate::{
         Device, Error, Library, PixelFormat, PrimitiveType, RenderPipelineDescriptor,
         RenderPipelineState, StageSource, TextureUsage,
@@ -186,7 +185,7 @@ keep:
             )));
             d
         };
-        each_device(Label::DivergentInterpolation, |name, _, device| {
+        each_device(|name, _, device| {
             let mut refused = Vec::new();
             for (function, divergent) in [
                 ("first_block", false),

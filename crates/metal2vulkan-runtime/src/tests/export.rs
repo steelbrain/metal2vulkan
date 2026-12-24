@@ -19,7 +19,6 @@ mod on_device {
     use crate::buffer::BufferObject;
     use crate::tests::command::on_device::{each_device, ran, within};
     use crate::tests::failed_records::exported;
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::tests::surface::on_device::{bytes_of, exports, fill, shared, Other};
     use crate::texture::TextureObject;
@@ -47,8 +46,7 @@ mod on_device {
     /// on a device without the foreign queue family `Limit::ExportType`.
     #[test]
     fn every_device_exports_each_offered_handle_and_refuses_the_rest() {
-        let test = Label::Export;
-        each_device(test, |name, instance, device| {
+        each_device(|name, instance, device| {
             let counters = device.counters();
             let taken = (device.take_block(MemoryClass::Private, LEN))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -61,7 +59,6 @@ mod on_device {
                 other => panic!("{name}: the wait of a taken block: {other:?}"),
             }
             drop(taken);
-            let mut exported = 0;
             for handle in ExportHandle::ALL {
                 if !exports(&device, handle) {
                     match device.new_exported_block(handle, LEN) {
@@ -184,7 +181,6 @@ mod on_device {
                     let gauges = counters.gauges();
                     (gauges.exports, gauges.export_bytes) == (before.exports, before.export_bytes)
                 });
-                exported += 1;
                 println!(
                     "release: {name}: {handle:?} written and released twice, no acquire between, \
                      the second write read by a second device"
@@ -195,7 +191,6 @@ mod on_device {
                     LEN, device.core().memory_type(MemoryClass::Private)
                 );
             }
-            println!("M2V-MATRIX metric {test}/handles_exported {exported}");
         });
     }
 
@@ -204,8 +199,7 @@ mod on_device {
     /// and a heap texture in it is `Gap::HeapTexture`.
     #[test]
     fn an_exported_block_holds_no_image() {
-        let test = Label::ExportImage;
-        each_device(test, |name, _, device| {
+        each_device(|name, _, device| {
             let Some(handle) = (ExportHandle::ALL.into_iter())
                 .find(|&handle| device.new_exported_block(handle, LEN).is_ok())
             else {
@@ -265,7 +259,6 @@ mod on_device {
             ran(name, &command_buffer);
             let copies = device.counters().metrics().over_copies - before;
             assert!(copies > 0, "{name}: the copy in, counted");
-            println!("M2V-MATRIX metric {test}/over_copies {copies}");
         });
     }
 
@@ -280,7 +273,7 @@ mod on_device {
         const EXPORTS: usize = 64;
         const SUBMITS: usize = 4;
         const ROUNDS: usize = 2;
-        each_device(Label::ExportSubmits, |name, _, device| {
+        each_device(|name, _, device| {
             let Some(handle) = exported(name, &device) else {
                 return;
             };

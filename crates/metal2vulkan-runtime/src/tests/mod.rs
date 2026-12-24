@@ -130,7 +130,6 @@ mod kernel_map;
 mod kernel_variants;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod kernels;
-pub(crate) mod labels;
 mod large;
 mod last_used;
 mod later_attachment_reads;

@@ -19,14 +19,13 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, finished, ran, Arena};
     use crate::tests::compute::on_device::{add, WORDS};
     use crate::tests::draw::on_device::{
-        descriptor, examples, library, pass, read as texels, state, target,
+        descriptor, examples, kernel_state, library, pass, read as texels, state, target,
     };
     use crate::tests::failed_records::exported;
     use crate::tests::heap_alias::on_device::{
         floats, input, kernels, libraries, place, place_at, read, write, write_rows, Buffers,
         Kernels, Placed,
     };
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::tests::texture_buffers::on_device as texels;
     use crate::texture::TextureObject;
@@ -119,7 +118,7 @@ mod on_device {
     #[test]
     fn every_device_resolves_heap_checks_in_the_order_the_queue_runs_them() {
         let libraries = libraries();
-        each_device(Label::AliasOrder, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -162,7 +161,7 @@ mod on_device {
     #[test]
     fn every_device_resolves_a_heap_texture_s_move_after_an_event_wait_as_the_queue_ran() {
         let libraries = libraries();
-        each_device(Label::AliasEvents, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -246,7 +245,7 @@ mod on_device {
     #[test]
     fn every_device_ends_a_segment_before_a_heap_check_behind_an_alias_s_read() {
         let libraries = libraries();
-        each_device(Label::AliasSplit, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -283,7 +282,7 @@ mod on_device {
     #[test]
     fn every_device_hands_shared_memory_over_on_both_sides_of_a_heap_check() {
         let libraries = libraries();
-        each_device(Label::AliasHandedOver, |name, _, device| {
+        each_device(|name, _, device| {
             let Some(handle) = exported(name, &device) else {
                 return;
             };
@@ -340,7 +339,7 @@ mod on_device {
     #[test]
     fn every_device_ends_a_segment_before_a_heap_check_behind_an_indirect_dispatch() {
         let libraries = libraries();
-        each_device(Label::AliasIndirect, |name, _, device| {
+        each_device(|name, _, device| {
             let done = |result: Result<(), Error>| {
                 result.unwrap_or_else(|error| panic!("{name}: {error}"))
             };
@@ -406,7 +405,7 @@ mod on_device {
     #[test]
     fn every_device_ends_a_segment_before_a_heap_check_behind_a_read_made_before_the_placement() {
         let libraries = libraries();
-        each_device(Label::AliasPlacedLater, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -456,7 +455,7 @@ mod on_device {
     #[test]
     fn every_device_ends_a_segment_before_a_heap_check_behind_a_pass_after_a_signal() {
         let libraries = libraries();
-        each_device(Label::AliasAfterSignal, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 7))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -506,7 +505,7 @@ mod on_device {
     #[test]
     fn every_device_checks_a_heap_declared_after_a_signal_behind_the_signal() {
         let libraries = libraries();
-        each_device(Label::AliasHeapAfterSignal, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -546,7 +545,7 @@ mod on_device {
     #[test]
     fn every_device_ends_a_segment_before_a_heap_check_behind_a_read_between_two_looks() {
         let libraries = libraries();
-        each_device(Label::AliasBetweenLooks, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 6))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -657,7 +656,7 @@ mod on_device {
     #[test]
     fn every_device_moves_no_heap_texture_over_bytes_written_since_for_a_use_heap() {
         let libraries = libraries();
-        each_device(Label::AliasHeapOver, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -715,7 +714,7 @@ mod on_device {
     #[test]
     fn every_device_moves_heap_textures_in_place_after_their_alias_s_write() {
         let libraries = libraries();
-        each_device(Label::AliasInPlace, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -744,7 +743,7 @@ mod on_device {
     #[test]
     fn every_device_moves_a_heap_texture_after_each_write_of_a_buffer_over_its_bytes() {
         let libraries = libraries();
-        each_device(Label::AliasBufferAgain, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -796,8 +795,8 @@ mod on_device {
         let libraries = libraries();
         let fixture = "ob1_texel_buffer";
         let path = engine_dir().join(format!("{fixture}.ll"));
-        let texel = texels::library(fixture, llvm_assemble(&path));
-        each_device(Label::AliasTexels, |name, _, device| {
+        let texel = texels::library(llvm_assemble(&path));
+        each_device(|name, _, device| {
             let done = |result: Result<(), Error>| {
                 result.unwrap_or_else(|error| panic!("{name}: {error}"))
             };
@@ -828,7 +827,7 @@ mod on_device {
             };
             let from = over(&source, FIRST + 2, TextureUsage::SHADER_READ);
             let onto = over(&b, FIRST + 3, TextureUsage::SHADER_WRITE);
-            let state = texels::state(&device, &texel, fixture);
+            let state = kernel_state(&device, &texel, fixture);
             // The kernel writes four texels of B through the texture buffer at its slot.
             let store = |cb: &CommandBuffer| {
                 let mut e = (cb.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
@@ -889,7 +888,7 @@ mod on_device {
     #[test]
     fn every_device_moves_a_heap_texture_written_over_by_an_alias_since_released() {
         let libraries = libraries();
-        each_device(Label::AliasReleased, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -971,7 +970,7 @@ mod on_device {
     fn every_device_finds_a_declared_heap_resource_s_uses_as_a_texture_is_placed_over_it() {
         let libraries = libraries();
         let writes = library(&fixtures_dir().join("examples/lost_writes.ll"));
-        each_device(Label::AliasDeclared, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 11))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1069,7 +1068,7 @@ mod on_device {
     fn every_device_moves_a_draw_s_written_heap_texture_through_the_pass() {
         let libraries = libraries();
         let writes = library(&fixtures_dir().join("examples/lost_writes.ll"));
-        each_device(Label::AliasDraw, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1167,7 +1166,7 @@ mod on_device {
             examples(),
             library(&engine_dir().join("fca_vertex_unread_attribute.ll")),
         );
-        each_device(Label::AliasDrawReads, |name, _, device| {
+        each_device(|name, _, device| {
             let done = |result: Result<(), Error>| {
                 result.unwrap_or_else(|error| panic!("{name}: {error}"))
             };
@@ -1276,7 +1275,7 @@ mod on_device {
     #[test]
     fn every_device_moves_a_heap_texture_after_visibility_results_over_its_bytes() {
         let (libraries, drawn) = (libraries(), examples());
-        each_device(Label::AliasVisibility, |name, _, device| {
+        each_device(|name, _, device| {
             let done = |result: Result<(), Error>| {
                 result.unwrap_or_else(|error| panic!("{name}: {error}"))
             };
@@ -1363,7 +1362,7 @@ mod on_device {
     #[test]
     fn every_device_takes_no_check_or_move_on_a_heap_of_apart_placements() {
         let libraries = libraries();
-        each_device(Label::AliasApart, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1410,7 +1409,7 @@ mod on_device {
     /// device's commands look at no placement they use, as before.
     #[test]
     fn every_device_takes_no_part_for_heap_buffers_that_meet_only_buffers() {
-        each_device(Label::AliasBuffers, |name, _, device| {
+        each_device(|name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 4))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let (block, heap) = heap(name, &device);
@@ -1465,7 +1464,7 @@ mod on_device {
     /// placements at most. The buffers' bytes and the textures' are apart.
     #[test]
     fn every_device_looks_at_a_heap_s_textures_alone_to_place_a_buffer() {
-        each_device(Label::AliasExamined, |name, _, device| {
+        each_device(|name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 6))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let (block, heap) = heap(name, &device);
@@ -1539,7 +1538,7 @@ mod on_device {
     /// texels after it. Only those texels are read: Metal leaves T's others undefined.
     #[test]
     fn every_device_keeps_a_host_write_into_a_stale_heap_texture_through_its_next_gpu_write() {
-        each_device(Label::AliasHostWrite, |name, _, device| {
+        each_device(|name, _, device| {
             let done = |result: Result<(), Error>| {
                 result.unwrap_or_else(|error| panic!("{name}: {error}"))
             };
@@ -1651,7 +1650,7 @@ mod on_device {
     #[test]
     fn every_device_moves_a_texture_placed_over_another_s_bytes_at_its_first_use_alone() {
         let libraries = libraries();
-        each_device(Label::AliasFirstUse, |name, _, device| {
+        each_device(|name, _, device| {
             let done = |result: Result<(), Error>| {
                 result.unwrap_or_else(|error| panic!("{name}: {error}"))
             };
@@ -1748,7 +1747,7 @@ mod on_device {
     #[test]
     fn every_device_keeps_the_image_of_a_texture_released_after_its_heap_s_declaration() {
         let libraries = libraries();
-        each_device(Label::AliasHeapReleased, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 5))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1884,7 +1883,7 @@ mod on_device {
     fn every_device_keeps_what_a_shader_writes_into_a_buffer_over_a_texture_s_bytes() {
         let libraries = libraries();
         const RUNS: usize = 4;
-        each_device(Label::AliasTakeover, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 6))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -2074,7 +2073,7 @@ mod on_device {
     fn every_device_orders_a_draw_s_write_of_a_buffer_over_a_texture_s_bytes() {
         let libraries = libraries();
         let writes = library(&fixtures_dir().join("examples/lost_writes.ll"));
-        each_device(Label::AliasTakeoverDraws, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let _grant = (device.grant_indices(IndexClass::Texture, FIRST, 6))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));

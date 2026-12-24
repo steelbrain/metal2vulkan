@@ -93,7 +93,6 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, each_device_with};
     use crate::tests::compute::on_device::addresses;
     use crate::tests::extended_range::on_device::coded;
-    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, ComputePipelineState, Device, FunctionDescriptor, Library,
         StageSource,
@@ -179,7 +178,7 @@ mod on_device {
             .with_function(function("table_mul"));
         let kernel = (caller.function("visible_table_dispatch")).expect("the kernel");
         let lowered = of(FunctionDescriptor::new(kernel).with_linked(linked));
-        each_device_with(Label::KernelMapCompiled, addresses, |name, _, device| {
+        each_device_with(addresses, |name, _, device| {
             assert!(!device.core().constant_views, "{name}: a uniform view");
             let _coded = coded(name, &device);
             let StageSource::Function(source) = &lowered.kernel else {
@@ -227,7 +226,7 @@ mod on_device {
                 .function("icb_replay_grid_template")
                 .expect("the kernel"),
         ));
-        each_device(Label::KernelMapShared, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             for (kernel, descriptor, lowerings, pipelines) in
                 [("tiled", &tiled, 1, 1), ("observing", &observing, 1, 0)]
@@ -318,7 +317,7 @@ mod on_device {
         let other_scale = other
             .function("linked_scale")
             .expect("the other linked_scale");
-        each_device(Label::KernelMapApart, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let one = state(name, &device, &vector(&constant, 1));
             let two = state(name, &device, &vector(&constant, 2));
@@ -346,7 +345,7 @@ mod on_device {
     #[test]
     fn every_device_bounds_the_map_and_frees_a_forgotten_kernel_with_its_last_state() {
         let constant = products();
-        each_device(Label::KernelMapPastCap, |name, _, device| {
+        each_device(|name, _, device| {
             device.core().kernels.set_cap(2);
             let counters = device.counters();
             let gauges = || {
@@ -396,7 +395,7 @@ mod on_device {
     #[test]
     fn every_device_forgets_idle_contents_and_frees_those_no_state_holds() {
         let constant = products();
-        each_device(Label::KernelMapIdle, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let gauges = || {
                 let gauges = counters.gauges();

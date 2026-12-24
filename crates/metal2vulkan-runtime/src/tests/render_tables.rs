@@ -39,7 +39,6 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{pass, target, Buffers};
-    use crate::tests::labels::Label;
     use crate::{
         ComputeCommandEncoder, DispatchType, IndexClass, PixelFormat, RenderCommandEncoder,
         SamplerDescriptor, TextureDescriptor, TextureType, TextureUsage,
@@ -47,7 +46,7 @@ mod on_device {
 
     #[test]
     fn every_device_opens_an_encoder_with_nothing_bound() {
-        each_device(Label::RenderTables, |name, _, device| {
+        each_device(|name, _, device| {
             for (class, first) in [(IndexClass::Texture, 4096), (IndexClass::Sampler, 1)] {
                 (device.grant_indices(class, first, 1))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));

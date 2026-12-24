@@ -95,7 +95,6 @@ mod on_device {
     use crate::tests::command::on_device::{
         each_device, fill, finished, shared_event, within, Arena, PATIENCE,
     };
-    use crate::tests::labels::Label;
     use crate::{Buffer, CommandBuffer, CommandBufferStatus, CommandQueue, Device};
     use std::sync::atomic::Ordering::{Relaxed, SeqCst};
     use std::sync::mpsc;
@@ -151,7 +150,7 @@ mod on_device {
     /// committed later, then, for longer, the host, which sets it.
     #[test]
     fn a_wait_for_a_signal_not_committed_names_it() {
-        each_device(Label::UnsubmittedEvent, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let target = arena.buffer();
             let (queues, event) = ([queue(&device), queue(&device)], shared_event(&device));
@@ -185,7 +184,7 @@ mod on_device {
     /// it and waits itself, for another event the host sets.
     #[test]
     fn a_wait_for_a_signaller_that_waits_names_it() {
-        each_device(Label::UnsubmittedEventHeld, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let target = arena.buffer();
             let queues = [queue(&device), queue(&device)];
@@ -210,7 +209,7 @@ mod on_device {
     /// A command buffer committed behind one enqueued and not yet committed.
     #[test]
     fn a_wait_behind_one_not_committed_names_it() {
-        each_device(Label::UnsubmittedBehind, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let target = arena.buffer();
             let queue = queue(&device);
@@ -228,7 +227,7 @@ mod on_device {
     /// A command buffer committed while another's scheduled handler runs.
     #[test]
     fn a_wait_behind_a_scheduled_handler_names_it() {
-        each_device(Label::UnsubmittedHandler, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let target = arena.buffer();
             let queues = [queue(&device), queue(&device)];
@@ -284,14 +283,14 @@ mod on_device {
 
     #[test]
     fn a_wait_behind_a_submission_names_it() {
-        each_device(Label::UnsubmittedSubmission, |name, _, device| {
+        each_device(|name, _, device| {
             behind_a_submission(name, &device, false);
         });
     }
 
     #[test]
     fn a_wait_behind_a_submission_short_of_memory_names_it() {
-        each_device(Label::UnsubmittedMemory, |name, _, device| {
+        each_device(|name, _, device| {
             behind_a_submission(name, &device, true);
         });
     }

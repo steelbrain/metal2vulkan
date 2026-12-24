@@ -210,7 +210,6 @@ mod on_device {
     use crate::tests::draw::on_device::{
         bytes_of, examples, floats, library, stage, Buffers, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::{
         Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CompareFunction,
         DepthStencilDescriptor, DepthStencilState, Device, DrawKind, Error, Gap, IndexClass,
@@ -508,7 +507,7 @@ mod on_device {
             (&stencils, "stx_stencil_with_depth"),
             PixelFormat::Depth32FloatStencil8,
         );
-        each_device(Label::StencilExport, |name, _, device| {
+        each_device(|name, _, device| {
             let export = exports(name, &device);
             let make = |d: &RenderPipelineDescriptor| {
                 (device.new_render_pipeline_state(d, crate::tests::no_constexpr_samplers))
@@ -615,7 +614,7 @@ mod on_device {
     fn every_device_stores_its_answer_where_two_fragments_of_one_draw_overlap() {
         let (examples, ours) = (examples(), ours());
         let d = descriptor(&examples, (&ours, "overlap_stencil"), PixelFormat::Stencil8);
-        each_device(Label::StencilOverlap, |name, _, device| {
+        each_device(|name, _, device| {
             let export = exports(name, &device);
             let state = (device.new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -756,82 +755,78 @@ mod on_device {
             (&stencils, "stx_stencil_by_pixel"),
             PixelFormat::Depth32FloatStencil8,
         );
-        each_device_and_without(
-            Label::StencilCounted,
-            Without::StencilExport,
-            |name, _, device| {
-                let export = exports(name, &device);
-                let make = |d: &RenderPipelineDescriptor| {
-                    (device.new_render_pipeline_state(d, crate::tests::no_constexpr_samplers))
-                        .unwrap_or_else(|error| panic!("{name}: {error}"))
-                };
-                let (alone, with_depth) = (make(&alone), make(&with_depth));
-                let mut buffers = Buffers::new(&device);
-                let words: Vec<u8> = (0..SIDE * SIDE)
-                    .flat_map(|i| value(i).to_le_bytes())
-                    .collect();
-                let values = buffers.of(&device, &words);
-                let replace = replacing(DepthStencilDescriptor::default());
-                let mut less = replace;
-                less.depth_compare_function = CompareFunction::Less;
-                less.depth_write_enabled = true;
-                let kept = device.new_depth_stencil_state(&DepthStencilDescriptor::default());
-                let (replace, less) = (
-                    device.new_depth_stencil_state(&replace),
-                    device.new_depth_stencil_state(&less),
-                );
-                let by_bits = |draws: u64, splits: u64| match export {
-                    true => (0, 0),
-                    false => (draws, splits),
-                };
-                let shapes = [
+        each_device_and_without(Without::StencilExport, |name, _, device| {
+            let export = exports(name, &device);
+            let make = |d: &RenderPipelineDescriptor| {
+                (device.new_render_pipeline_state(d, crate::tests::no_constexpr_samplers))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let (alone, with_depth) = (make(&alone), make(&with_depth));
+            let mut buffers = Buffers::new(&device);
+            let words: Vec<u8> = (0..SIDE * SIDE)
+                .flat_map(|i| value(i).to_le_bytes())
+                .collect();
+            let values = buffers.of(&device, &words);
+            let replace = replacing(DepthStencilDescriptor::default());
+            let mut less = replace;
+            less.depth_compare_function = CompareFunction::Less;
+            less.depth_write_enabled = true;
+            let kept = device.new_depth_stencil_state(&DepthStencilDescriptor::default());
+            let (replace, less) = (
+                device.new_depth_stencil_state(&replace),
+                device.new_depth_stencil_state(&less),
+            );
+            let by_bits = |draws: u64, splits: u64| match export {
+                true => (0, 0),
+                false => (draws, splits),
+            };
+            let shapes = [
+                (
+                    "counted",
+                    (PixelFormat::Stencil8, VisibilityResultMode::Counting),
+                    vec![(&alone, &replace, 3), (&alone, &kept, 3)],
+                    128,
+                    by_bits(8, 1),
+                ),
+                (
+                    "overlap",
                     (
-                        "counted",
-                        (PixelFormat::Stencil8, VisibilityResultMode::Counting),
-                        vec![(&alone, &replace, 3), (&alone, &kept, 3)],
-                        128,
-                        by_bits(8, 1),
+                        PixelFormat::Depth32FloatStencil8,
+                        VisibilityResultMode::Counting,
                     ),
-                    (
-                        "overlap",
-                        (
-                            PixelFormat::Depth32FloatStencil8,
-                            VisibilityResultMode::Counting,
-                        ),
-                        vec![(&with_depth, &less, 6)],
-                        64,
-                        by_bits(9, 0),
-                    ),
-                    (
-                        "boolean",
-                        (PixelFormat::Stencil8, VisibilityResultMode::Boolean),
-                        vec![(&alone, &replace, 3)],
-                        1,
-                        by_bits(8, 1),
-                    ),
-                ];
-                let mut got = Vec::new();
-                for (shape, target, draws, word, (bit_draws, splits)) in shapes {
-                    let what = format!("{name}: {shape}");
-                    let answer = counted(&what, &device, target, &values, &draws);
-                    let want = Counted {
-                        word,
-                        bit_draws,
-                        splits,
-                    };
-                    assert_eq!(answer, want, "{what}");
-                    got.push(format!(
-                        "{shape} {} ({} bit draws, {} split)",
-                        answer.word, answer.bit_draws, answer.splits
-                    ));
-                }
-                let form = match export {
-                    true => "VK_EXT_shader_stencil_export enabled",
-                    false => "no VK_EXT_shader_stencil_export: drawn by bits",
+                    vec![(&with_depth, &less, 6)],
+                    64,
+                    by_bits(9, 0),
+                ),
+                (
+                    "boolean",
+                    (PixelFormat::Stencil8, VisibilityResultMode::Boolean),
+                    vec![(&alone, &replace, 3)],
+                    1,
+                    by_bits(8, 1),
+                ),
+            ];
+            let mut got = Vec::new();
+            for (shape, target, draws, word, (bit_draws, splits)) in shapes {
+                let what = format!("{name}: {shape}");
+                let answer = counted(&what, &device, target, &values, &draws);
+                let want = Counted {
+                    word,
+                    bit_draws,
+                    splits,
                 };
-                println!("{name}: {form}; visibility words {}", got.join(", "));
-            },
-        );
+                assert_eq!(answer, want, "{what}");
+                got.push(format!(
+                    "{shape} {} ({} bit draws, {} split)",
+                    answer.word, answer.bit_draws, answer.splits
+                ));
+            }
+            let form = match export {
+                true => "VK_EXT_shader_stencil_export enabled",
+                false => "no VK_EXT_shader_stencil_export: drawn by bits",
+            };
+            println!("{name}: {form}; visibility words {}", got.join(", "));
+        });
     }
 
     /// Without the extension: a function that writes a colour beside its stencil is refused at
@@ -855,7 +850,7 @@ mod on_device {
             PixelFormat::Stencil8,
         );
         colored.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::R32Uint));
-        each_device(Label::StencilRefusals, |name, _, device| {
+        each_device(|name, _, device| {
             let export = exports(name, &device);
             let made =
                 device.new_render_pipeline_state(&colored, crate::tests::no_constexpr_samplers);
@@ -949,7 +944,7 @@ mod on_device {
             let (x, y) = (i % SIDE, i / SIDE);
             quadrants[usize::from(y >= SIDE / 2) * 2 + usize::from(x >= SIDE / 2)]
         };
-        each_device(Label::StencilRoute, |name, _, device| {
+        each_device(|name, _, device| {
             let export = exports(name, &device);
             let make = |d: &RenderPipelineDescriptor| {
                 (device.new_render_pipeline_state(d, crate::tests::no_constexpr_samplers))

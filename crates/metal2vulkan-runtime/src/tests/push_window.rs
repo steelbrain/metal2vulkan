@@ -31,7 +31,6 @@ mod on_device {
     use crate::tests::command::on_device::{
         each_device, each_device_with, finished, push_window_128, ran, Options,
     };
-    use crate::tests::labels::Label;
     use crate::{
         ComputeCommandEncoder, ComputePipelineDescriptor, DeviceOptions, DispatchType, Error,
         FunctionDescriptor, Library, MemoryClass, Refusal, Resource, ResourceUsage, StageSource,
@@ -119,14 +118,11 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
     /// inputs.
     #[test]
     fn every_device_pushes_the_buffers_its_window_holds_and_rings_the_rest() {
-        let arms: [(Label, Options); 2] = [
-            (Label::PushWindow, DeviceOptions::default),
-            (Label::PushWindow128, push_window_128),
-        ];
-        for (test, options) in arms {
-            each_device_with(test, options, |name, _, device| {
+        let arms: [Options; 2] = [DeviceOptions::default, push_window_128];
+        for options in arms {
+            each_device_with(options, |name, _, device| {
                 let window = device.translator().profile().push_window();
-                println!("{name}: {test}: the push window is {window} bytes");
+                println!("{name}: the push window is {window} bytes");
                 for case in cases(window) {
                     wide(name, &device, window, case, false);
                 }
@@ -141,12 +137,9 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
     /// `setBuffer:offset:atIndex:` of what the slot holds).
     #[test]
     fn every_device_pushes_nothing_more_for_a_slot_set_again_to_what_it_holds() {
-        let arms: [(Label, Options); 2] = [
-            (Label::PushWindowRebound, DeviceOptions::default),
-            (Label::PushWindow128Rebound, push_window_128),
-        ];
-        for (test, options) in arms {
-            each_device_with(test, options, |name, _, device| {
+        let arms: [Options; 2] = [DeviceOptions::default, push_window_128];
+        for options in arms {
+            each_device_with(options, |name, _, device| {
                 let window = device.translator().profile().push_window();
                 for case in cases(window) {
                     wide(name, &device, window, case, true);
@@ -173,7 +166,7 @@ define void @wide({}) {{\nentry:\n{body}  %out = getelementptr inbounds i32, ptr
             FunctionDescriptor::new(library.function("wide").expect("the kernel")),
         ));
         type Encoder<'a> = &'a mut ComputeCommandEncoder;
-        each_device(Label::PushWindowHeld, |name, _, device| {
+        each_device(|name, _, device| {
             let state = device
                 .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));

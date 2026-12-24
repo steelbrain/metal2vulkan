@@ -28,9 +28,8 @@ mod on_device {
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{first_words, stage, state as render_state, Buffers};
 
-    use crate::tests::labels::Label;
     use crate::{
-        Buffer, ComputePipelineDescriptor, Dispatch, DispatchType, Library, PrimitiveType,
+        ComputePipelineDescriptor, Dispatch, DispatchType, Library, PrimitiveType,
         RenderPassDescriptor, RenderPipelineDescriptor, Resource, ResourceUsage,
     };
     use metal2vulkan_devtools::llvm_assemble_text;
@@ -181,10 +180,7 @@ define void @cells_fragment(<4 x float> %pos, ptr addrspace(1) %b0, ptr addrspac
 
     #[test]
     fn every_device_reads_constant_tables_past_the_floor_in_every_stage() {
-        for (rows, label) in [
-            (496u32, Label::ConstantDataChunk),
-            (3392, Label::ConstantDataBlock),
-        ] {
+        for rows in [496u32, 3392] {
             let bitcode = llvm_assemble_text(&module(rows));
             let library = Library::from_air(&bitcode).expect("the library");
             // Every element, one far past the end, then whole rows of the draw's pass.
@@ -195,7 +191,7 @@ define void @cells_fragment(<4 x float> %pos, ptr addrspace(1) %b0, ptr addrspac
             }
             let count = at.len();
             let of_each: Vec<u32> = at.iter().map(|&i| want(rows, i)).collect();
-            each_device(label, |name, _, device| {
+            each_device(|name, _, device| {
                 let what = format!("{name}: {rows} rows");
                 let queue = device.new_command_queue(2).expect("a queue");
                 let mut buffers = Buffers::sized(&device, 4 << 20);
@@ -283,7 +279,7 @@ define void @cells_fragment(<4 x float> %pos, ptr addrspace(1) %b0, ptr addrspac
         let bitcode = llvm_assemble_text(&module(ROWS));
         let library = Library::from_air(&bitcode).expect("the library");
         let at: Vec<u32> = (0..WHOLE).map(|i| i % (16 * ROWS)).collect();
-        each_device(Label::ConstantDataModules, |name, _, device| {
+        each_device(|name, _, device| {
             let queue = device.new_command_queue(1).expect("a queue");
             let mut buffers = Buffers::sized(&device, 1 << 20);
             let input = buffers.of(&device, &bytes(&at));
@@ -395,7 +391,7 @@ define void @chosen(ptr addrspace(1) %b0, ptr addrspace(1) %b1, i32 %at) {{
         let library = Library::from_air(&bitcode).expect("the library");
         let table: Vec<u32> = (0..256).map(edge).collect();
         let own: Vec<u32> = (0..256).map(triangle).collect();
-        each_device(Label::ConstantDataChosen, |name, _, device| {
+        each_device(|name, _, device| {
             let queue = device.new_command_queue(1).expect("a queue");
             let mut buffers = Buffers::sized(&device, 1 << 20);
             let given = buffers.of(&device, &bytes(&own));

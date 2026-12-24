@@ -20,7 +20,6 @@
 pub(crate) mod on_device {
     use crate::tests::command::on_device::{each_device, finished, ran};
     use crate::tests::draw::on_device::{examples, library};
-    use crate::tests::labels::Label;
     use crate::{
         Block, Buffer, CommandBuffer, ComputePipelineDescriptor, ComputePipelineState, Device,
         DispatchType, FunctionDescriptor, HeapRange, IndexClass, Library, MemoryClass, PixelFormat,
@@ -582,7 +581,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_reads_each_aliased_heap_texture_s_write_in_one_command_buffer() {
         let libraries = libraries();
-        each_device(Label::HeapAliasOne, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let wrong = six(name, &device, &kernels, true);
             assert!(wrong.is_empty(), "{name}: {wrong:#?}");
@@ -594,7 +593,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_reads_each_aliased_heap_texture_s_write_across_command_buffers() {
         let libraries = libraries();
-        each_device(Label::HeapAliasAcross, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let wrong = six(name, &device, &kernels, false);
             assert!(wrong.is_empty(), "{name}: {wrong:#?}");
@@ -607,7 +606,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_reads_a_program_s_aliased_steps_in_separate_encoders() {
         let libraries = libraries();
-        each_device(Label::HeapAliasSteps, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let wrong = steps(name, &device, &kernels);
             assert!(wrong.is_empty(), "{name}: {wrong:#?}");
@@ -620,7 +619,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_reads_each_aliased_array_s_write_in_one_command_buffer() {
         let libraries = libraries();
-        each_device(Label::HeapAliasArraysOne, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let wrong = arrays(name, &device, &kernels, true);
             assert!(wrong.is_empty(), "{name}: {wrong:#?}");
@@ -632,7 +631,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_reads_each_aliased_array_s_write_across_command_buffers() {
         let libraries = libraries();
-        each_device(Label::HeapAliasArraysAcross, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let wrong = arrays(name, &device, &kernels, false);
             assert!(wrong.is_empty(), "{name}: {wrong:#?}");
@@ -838,7 +837,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_reads_each_aliased_write_in_one_serial_encoder_run_after_run() {
         let libraries = libraries();
-        each_device(Label::HeapAliasOneEncoder, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let lines = hand_overs(name, &device, &kernels, HandOver::OneEncoder);
             assert!(lines.is_empty(), "{name}: {lines:#?}");
@@ -849,7 +848,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_reads_each_aliased_write_in_the_next_command_buffer_run_after_run() {
         let libraries = libraries();
-        each_device(Label::HeapAliasNextCommandBuffer, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let lines = hand_overs(name, &device, &kernels, HandOver::NextCommandBuffer);
             assert!(lines.is_empty(), "{name}: {lines:#?}");
@@ -860,7 +859,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_reads_each_aliased_write_on_another_queue_run_after_run() {
         let libraries = libraries();
-        each_device(Label::HeapAliasOtherQueue, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let lines = hand_overs(name, &device, &kernels, HandOver::OtherQueue);
             assert!(lines.is_empty(), "{name}: {lines:#?}");
@@ -949,7 +948,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_reads_an_older_texture_before_a_newer_one_over_its_bytes_is_written() {
         let libraries = libraries();
-        each_device(Label::HeapAliasMovedOver, |name, _, device| {
+        each_device(|name, _, device| {
             let kernels = kernels(name, &device, &libraries);
             let lines = moved_over(name, &device, &kernels);
             assert!(lines.is_empty(), "{name}: {lines:#?}");

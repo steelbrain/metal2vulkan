@@ -14,7 +14,6 @@ mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, pass, put, read, readable, state, vertices, Buffers, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::tests::patch::on_device::wide_fragment;
     use crate::{
         Error, FunctionDescriptor, IndexClass, Library, PixelFormat, PrimitiveType, StageSource,
@@ -41,7 +40,7 @@ mod on_device {
                 .function("tess_wide_fragment")
                 .expect("the function"),
         )));
-        each_device(Label::FailedDrawBinds, |name, _, device| {
+        each_device(|name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let (own, spilled) = (state(name, &device, &own), state(name, &device, &spilled));

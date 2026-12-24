@@ -13,7 +13,6 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{pass, target};
-    use crate::tests::labels::Label;
     use crate::{
         DispatchType, IndexClass, PixelFormat, StorageMode, TextureDescriptor, TextureType,
         TextureUsage,
@@ -30,7 +29,7 @@ mod on_device {
 
     #[test]
     fn a_texture_reached_through_its_views_alone_binds_to_no_texture_slot() {
-        each_device(Label::BindWithoutIndex, |name, _, device| {
+        each_device(|name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 4, 4);

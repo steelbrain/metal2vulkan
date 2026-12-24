@@ -26,7 +26,6 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, ran, Arena};
     use crate::tests::draw::on_device::{put, texels_of};
-    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         ComputePipelineDescriptor, ComputePipelineState, DispatchType, Error, FunctionDescriptor,
@@ -245,7 +244,7 @@ declare void @air.write_texture_2d.s.v4i32(ptr addrspace(1), <2 x i32>, <4 x i32
     #[test]
     fn every_device_reads_and_writes_each_format_of_read_write_tier_2() {
         let library = library();
-        each_device(Label::ReadWriteTier, |name, _, device| {
+        each_device(|name, _, device| {
             assert_eq!(
                 device.read_write_texture_support(),
                 ReadWriteTextureTier::Tier2,
@@ -391,7 +390,7 @@ declare void @air.write_texture_2d.s.v4i32(ptr addrspace(1), <2 x i32>, <4 x i32
     #[test]
     fn every_device_refuses_a_storage_read_its_device_cannot_make_without_a_format() {
         let library = library();
-        each_device(Label::ReadWriteBeyond, |name, _, device| {
+        each_device(|name, _, device| {
             let function = library.function("rw_tier_f").expect("the kernel");
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
                 FunctionDescriptor::new(function),

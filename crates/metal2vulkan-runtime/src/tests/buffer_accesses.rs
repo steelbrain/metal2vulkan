@@ -13,7 +13,6 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{descriptor, examples, library, state};
-    use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::{
         BindingAccess, ComputePipelineDescriptor, FunctionDescriptor, PixelFormat, StageSource,
@@ -39,7 +38,7 @@ mod on_device {
                 (0b11, 0b01),
             ),
         ];
-        each_device(Label::BufferAccesses, |name, _, device| {
+        each_device(|name, _, device| {
             for (kernel, want, masks) in &cases {
                 let function = workloads.function(kernel).expect("the kernel");
                 let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
@@ -57,7 +56,7 @@ mod on_device {
     #[test]
     fn every_device_answers_a_render_state_s_buffer_masks() {
         let library = examples();
-        each_device(Label::RenderBufferMasks, |name, _, device| {
+        each_device(|name, _, device| {
             let descriptor = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
             let state = state(name, &device, &descriptor);
             assert_eq!(state.used_buffer_masks(), (0b11, 0), "{name}: used");

@@ -21,7 +21,6 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::draw::on_device::{put, Buffers};
-    use crate::tests::labels::Label;
     use crate::{
         CommandQueue, ComputePipelineDescriptor, Device, DispatchType, FunctionDescriptor,
         IndexClass, Library, PixelFormat, StageSource, StorageMode, Texture, TextureDescriptor,
@@ -194,8 +193,6 @@ declare { float, i8 } @air.read_depth_cube_array.f32(ptr addrspace(1), ptr addrs
     /// A texture's bytes and the words a read of each texel answers.
     struct Texels {
         format: PixelFormat,
-        /// Bytes a texel.
-        size: u32,
         /// The bytes of texel `(x, y)` of level `level` of layer `layer` (`6 · cube + face`).
         bytes: fn(u32, u32, u32, u32) -> Vec<u8>,
         /// The words Metal's read of that texel answers.
@@ -239,7 +236,6 @@ declare { float, i8 } @air.read_depth_cube_array.f32(ptr addrspace(1), ptr addrs
 
     const FLOAT: Texels = Texels {
         format: PixelFormat::RGBA32Float,
-        size: 16,
         bytes: |layer, level, x, y| {
             (float_texel(layer, level, x, y).iter())
                 .flat_map(|v| v.to_le_bytes())
@@ -251,7 +247,6 @@ declare { float, i8 } @air.read_depth_cube_array.f32(ptr addrspace(1), ptr addrs
 
     const UINT: Texels = Texels {
         format: PixelFormat::RGBA32Uint,
-        size: 16,
         bytes: |layer, level, x, y| {
             (uint_texel(layer, level, x, y).iter())
                 .flat_map(|v| v.to_le_bytes())
@@ -263,7 +258,6 @@ declare { float, i8 } @air.read_depth_cube_array.f32(ptr addrspace(1), ptr addrs
 
     const INT: Texels = Texels {
         format: PixelFormat::R32Sint,
-        size: 4,
         bytes: |layer, level, x, y| int_texel(layer, level, x, y).to_le_bytes().to_vec(),
         read: |layer, level, x, y| [int_texel(layer, level, x, y) as u32, 0, 0, 1],
         outside: [0, 0, 0, 1],
@@ -278,7 +272,6 @@ declare { float, i8 } @air.read_depth_cube_array.f32(ptr addrspace(1), ptr addrs
     /// A depth read answers the depth in its first word; the kernels store zero in the others.
     const DEPTH: Texels = Texels {
         format: PixelFormat::Depth32Float,
-        size: 4,
         bytes: |layer, level, x, y| depth(layer, level, x, y).to_le_bytes().to_vec(),
         read: |layer, level, x, y| [depth(layer, level, x, y).to_bits(), 0, 0, 0],
         outside: [0; 4],
@@ -287,7 +280,6 @@ declare { float, i8 } @air.read_depth_cube_array.f32(ptr addrspace(1), ptr addrs
     /// The sRGB texture's reads are compared with the 2D array's, not with these words.
     const SRGB: Texels = Texels {
         format: PixelFormat::RGBA8UnormSRGB,
-        size: 4,
         bytes: srgb_texel,
         read: |_, _, _, _| [0; 4],
         outside: [0; 4],
@@ -435,7 +427,7 @@ declare { float, i8 } @air.read_depth_cube_array.f32(ptr addrspace(1), ptr addrs
     fn every_device_reads_a_cube_by_face_as_its_texels() {
         let bitcode = llvm_assemble_text(KERNELS);
         let library = Library::from_air(&bitcode).expect("the library");
-        each_device(Label::CubeReads, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = (device.grant_indices(IndexClass::Texture, 1, 7))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut buffers = Buffers::sized(&device, 1 << 20);

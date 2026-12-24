@@ -18,7 +18,6 @@ mod on_device {
     use crate::tests::compute::on_device::words;
     use crate::tests::draw::on_device::{descriptor, examples, library, state};
     use crate::tests::extended_range::on_device::coded;
-    use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::{
         ColorAttachmentDescriptor, ComputePipelineDescriptor, DispatchType, FunctionDescriptor,
@@ -46,7 +45,7 @@ mod on_device {
         let examples = examples();
         let mut drawn = descriptor(&examples, "first_texel_fragment", PixelFormat::R8Unorm);
         drawn.color_attachments[1] = Some(ColorAttachmentDescriptor::new(PixelFormat::R32Float));
-        each_device(Label::StateAnswers, |name, _, device| {
+        each_device(|name, _, device| {
             for (function, descriptor, length, required) in &kernels {
                 let compute = (device
                     .new_compute_pipeline_state(descriptor, no_constexpr_samplers))
@@ -91,7 +90,7 @@ mod on_device {
         let mut d = ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(
             function,
         )));
-        each_device(Label::StateForCommands, |name, _, device| {
+        each_device(|name, _, device| {
             let mut made = |for_commands| {
                 d.support_indirect_command_buffers = for_commands;
                 let state = (device.new_compute_pipeline_state(&d, no_constexpr_samplers))
@@ -129,7 +128,7 @@ mod on_device {
         let examples = examples();
         let first = descriptor(&examples, "first_texel_fragment", PixelFormat::R8Unorm);
         let colored = descriptor(&examples, "colored_fragment", PixelFormat::R8Unorm);
-        each_device(Label::ContentDigest, |name, _, device| {
+        each_device(|name, _, device| {
             // The content of a state made while a texture whose codes need the map lives: the
             // translator's default lowering.
             let _coded = coded(name, &device);
@@ -162,7 +161,7 @@ mod on_device {
         let workloads = library(&fixtures_dir().join("harness/workloads.ll"));
         let examples = examples();
         let first = descriptor(&examples, "first_texel_fragment", PixelFormat::R8Unorm);
-        each_device(Label::AllocatedSize, |name, _, device| {
+        each_device(|name, _, device| {
             // `block_scan` observes its threadgroup partition and keeps its plain module;
             // `sample_down` does not, and keeps its partial-threadgroups variant.
             for function in ["block_scan", "sample_down"] {

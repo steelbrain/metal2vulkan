@@ -22,7 +22,6 @@ mod on_device {
     use crate::device::Core;
     use crate::tests::command::on_device::{each_device, each_device_in_both_forms, ran, stocked};
     use crate::tests::draw::on_device::write;
-    use crate::tests::labels::Label;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, BufferTextureClass, ClearColor, Error, Gap, IndexClass, LoadAction, MemoryClass,
@@ -86,7 +85,7 @@ mod on_device {
 
     #[test]
     fn every_device_holds_a_texture_over_a_buffer_in_place() {
-        each_device_in_both_forms(Label::Over, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             let mut answers = Vec::new();
             for (pf, texel) in FORMATS {
                 let answer = (device.minimum_linear_texture_alignment(pf))
@@ -342,7 +341,7 @@ mod on_device {
         const TAIL: u64 = 65_536;
         const SENTINEL: u8 = 0xC3;
         const RED: [u8; 4] = [255, 0, 0, 255];
-        each_device(Label::OverReach, |name, _, device| {
+        each_device(|name, _, device| {
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let pitch = SIDE_ROW.next_multiple_of(answer);
@@ -443,10 +442,10 @@ mod on_device {
     /// one level at a pitch of whole texels, through `new_texture`, `new_texture_in_place`,
     /// `new_tiled_texture` and `texture_copy_cause`, and a texture buffer of the format through
     /// `new_texture`, each refused with the format and `class`.
-    fn refused_over_a_buffer(label: Label, class: BufferTextureClass, formats: &[PixelFormat]) {
+    fn refused_over_a_buffer(class: BufferTextureClass, formats: &[PixelFormat]) {
         const SIDE: u32 = 16;
         const PITCH: u64 = 1024;
-        each_device(label, |name, _, device| {
+        each_device(|name, _, device| {
             let block = (device.take_block(MemoryClass::Shared, AT + LEN))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let buffer = (device.new_buffer(block.id, AT, LEN, None))
@@ -501,7 +500,6 @@ mod on_device {
     #[test]
     fn a_compressed_texture_over_a_buffer_is_refused() {
         refused_over_a_buffer(
-            Label::OverFormatCompressed,
             BufferTextureClass::Compressed,
             &[
                 PixelFormat::BC1RGBA,
@@ -517,7 +515,6 @@ mod on_device {
     #[test]
     fn a_depth_texture_over_a_buffer_is_refused() {
         refused_over_a_buffer(
-            Label::OverFormatDepth,
             BufferTextureClass::Depth,
             &[
                 PixelFormat::Depth16Unorm,
@@ -531,7 +528,6 @@ mod on_device {
     #[test]
     fn a_stencil_texture_over_a_buffer_is_refused() {
         refused_over_a_buffer(
-            Label::OverFormatStencil,
             BufferTextureClass::Stencil,
             &[
                 PixelFormat::Stencil8,

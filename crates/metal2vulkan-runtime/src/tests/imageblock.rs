@@ -5,28 +5,19 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished, Arena};
-    use crate::tests::labels::Label;
+    use crate::tests::command::on_device::{each_device, ran, Arena};
     use crate::{
         Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, Dispatch, DispatchType,
         Error, FunctionDescriptor, Gap, NumberedSampler, Refusal, StageSource,
     };
     use metal2vulkan::library::Library;
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
-    /// `a4_imageblock_extent`'s state, or None where `llvm-as` is missing: each thread stages its
-    /// cell at its position, then writes its right-hand neighbour's cell (wrapping at the
-    /// imageblock's width) and the extent it reads.
-    fn extent_state(device: &Device) -> Option<ComputePipelineState> {
+    /// `a4_imageblock_extent`'s state: each thread stages its cell at its position, then writes its
+    /// right-hand neighbour's cell (wrapping at the imageblock's width) and the extent it reads.
+    fn extent_state(device: &Device) -> ComputePipelineState {
         let fixture = engine_dir().join("a4_imageblock_extent.ll");
-        let bitcode = match llvm_assemble(&fixture) {
-            Ok(bitcode) => bitcode,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return None;
-            }
-            Err(error) => panic!("a4_imageblock_extent: {error:?}"),
-        };
+        let bitcode = llvm_assemble(&fixture);
         let library = Library::from_air(&bitcode).expect("the library");
         let function = library
             .function("a4_imageblock_extent")
@@ -35,7 +26,7 @@ mod on_device {
             FunctionDescriptor::new(function),
         ));
         let ids = |samplers: &[NumberedSampler]| Ok((0..samplers.len() as u32).collect());
-        Some((device.new_compute_pipeline_state(&descriptor, ids)).expect("the state"))
+        (device.new_compute_pipeline_state(&descriptor, ids)).expect("the state")
     }
 
     /// What `a4_imageblock_extent` writes for a `width` by `height` threadgroup over an imageblock
@@ -64,13 +55,11 @@ mod on_device {
 
     /// A kernel that reaches an explicit imageblock, dispatched by an encoder that never sets its
     /// size, runs it 1 by 1: one thread's threadgroup reads its own cell and an extent of 1 by 1,
-    /// as Metal's does (job 70002, probe `imageblock_size_rules.m`'s `never-set`).
+    /// as Metal's does (probe `imageblock_size_rules.m`'s `never-set`).
     #[test]
     fn an_imageblock_never_sized_runs_one_by_one() {
-        each_device(Label::ImageblockNeverSized, |name, _, device| {
-            let Some(state) = extent_state(&device) else {
-                return;
-            };
+        each_device(|name, _, device| {
+            let state = extent_state(&device);
             let mut arena = Arena::new(&device);
             let out = arena.buffer();
             let queue = device.new_command_queue(1).expect("a queue");
@@ -84,9 +73,7 @@ mod on_device {
             (encoder.dispatch_threadgroups([1, 1, 1], [1, 1, 1]))
                 .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             assert_eq!(
                 words(&out, 4),
                 expected(1, 1),
@@ -103,10 +90,8 @@ mod on_device {
     /// The state's imageblock length stays its typed gap.
     #[test]
     fn one_encoder_runs_each_imageblock_size_it_sets() {
-        each_device(Label::ImageblockTwoSizes, |name, _, device| {
-            let Some(state) = extent_state(&device) else {
-                return;
-            };
+        each_device(|name, _, device| {
+            let state = extent_state(&device);
             let length = state.imageblock_memory_length_for_dimensions([8, 4, 3]);
             assert!(
                 matches!(length, Err(Error::Unsupported(Gap::ImageblockLength))),
@@ -151,9 +136,7 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: the dispatch at {size:?}: {error}"));
             }
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             assert_eq!(
                 words(&first, 32),
                 expected(4, 2),
@@ -186,12 +169,11 @@ mod on_device {
         });
     }
 
-    /// The encoder refuses, as Metal's validation layer does (job 70002), an imageblock side
-    /// that is not a power of two, 0 included, and more than 1024 cells; it takes 1024 by 1 and 1
-    /// by 1024.
+    /// The encoder refuses, as Metal's validation layer does, an imageblock side that is not a
+    /// power of two, 0 included, and more than 1024 cells; it takes 1024 by 1 and 1 by 1024.
     #[test]
     fn the_encoder_refuses_the_imageblock_sizes_metal_refuses() {
-        each_device(Label::ImageblockRefusals, |name, _, device| {
+        each_device(|name, _, device| {
             let queue = device.new_command_queue(1).expect("a queue");
             let command_buffer = queue.command_buffer().expect("a command buffer");
             let mut encoder =

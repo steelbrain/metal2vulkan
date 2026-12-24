@@ -12,9 +12,9 @@
 //!   is `DrawKind::FillMode`, the encoder's mode stays `Fill`, and the triangle over the whole
 //!   target fills it. Each edge crosses its pixels' diamonds off their centers and corners (a line
 //!   through texel centers ties at each diamond's corners, where lavapipe drew such a row not at
-//!   all, job 62049), so the diamond-exit rule, Metal's, draws column 1 and row 6, and the test
-//!   holds exactly those, printing the target where a device draws otherwise. The corner where the
-//!   edges meet is not read: there the two lines' ends are each the device's.
+//!   all), so the diamond-exit rule, Metal's, draws column 1 and row 6, and the test holds exactly
+//!   those, printing the target where a device draws otherwise. The corner where the edges meet is
+//!   not read: there the two lines' ends are each the device's.
 //! - The first draw under each raster state makes one pipeline, a first-use wait of the raster
 //!   site; a later encoder's draw under the same state makes none.
 
@@ -22,10 +22,10 @@
 mod on_device {
     use crate::tests::blit::on_device::settled;
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        floats, forms, library, pass, read, run, state, target, texels, Buffers, BLACK, SIDE,
+        floats, forms, library, pass, read, state, target, texels, Buffers, BLACK, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::{
         Buffer, ColorAttachmentDescriptor, DepthClipMode, DrawKind, Error, FunctionDescriptor, Gap,
         PixelFormat, PrimitiveType, RenderPipelineDescriptor, StageSource, TextureUsage,
@@ -88,9 +88,7 @@ mod on_device {
 
     #[test]
     fn every_device_draws_clamped_and_edge_triangles_through_pipelines_made_at_first_use() {
-        let Some(library) = library(&engine_dir().join("cfb_sample_depth.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("cfb_sample_depth.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 library.function(name).expect("the function"),
@@ -99,7 +97,7 @@ mod on_device {
         let mut d = RenderPipelineDescriptor::new(function("cfb_depth_vertex"));
         d.fragment = Some(function("cfb_depth_white"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device(Label::Raster, |name, _, device| {
+        each_device(|name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let near = buffers.of(&device, &triangle(-0.5));
@@ -131,7 +129,7 @@ mod on_device {
             // The upload that moves the new targets to their home layout, in a submission apart.
             let first = queue.command_buffer().expect("a command buffer");
             (first.record_for_test(&[], |_, _| {})).expect("a command buffer's commands");
-            run(name, &first);
+            ran(name, &first);
             let counters = device.counters();
             settled(&device);
             let before = counters.metrics();
@@ -153,7 +151,7 @@ mod on_device {
                 draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                 encoder.end_encoding();
             }
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = counters.metrics();
             let made = 1 + u64::from(non_solid);
             assert_eq!(
@@ -196,9 +194,7 @@ mod on_device {
     /// under either mode, and the second pass makes no pipeline and waits for none.
     #[test]
     fn every_device_draws_the_fill_mode_of_raw_value_2_as_fill() {
-        let Some(library) = library(&engine_dir().join("cfb_sample_depth.ll")) else {
-            return;
-        };
+        let library = library(&engine_dir().join("cfb_sample_depth.ll"));
         let function = |name| {
             StageSource::Function(FunctionDescriptor::new(
                 library.function(name).expect("the function"),
@@ -207,7 +203,7 @@ mod on_device {
         let mut d = RenderPipelineDescriptor::new(function("cfb_depth_vertex"));
         d.fragment = Some(function("cfb_depth_white"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device(Label::RawFillMode2, |name, _, device| {
+        each_device(|name, _, device| {
             let state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
             let positions = buffers.of(&device, &edge_triangle(0.5));
@@ -248,7 +244,7 @@ mod on_device {
                 (0, 0),
                 "{name}: pipelines made and raster first-use waits of the raw value 2 pass"
             );
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let filled = texels(|x, y| match x >= 1 && y <= 6 {
                 true => WHITE,
                 false => BLACK,

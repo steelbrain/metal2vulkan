@@ -14,7 +14,6 @@ use crate::tests::command::on_device::ran;
 use crate::tests::draw::on_device::{
     descriptor, examples, floats, pass, read, state, target, texels, Buffers, BLACK, GREEN, SIDE,
 };
-use crate::tests::labels::Label;
 use crate::tests::skips::skipped;
 use crate::tests::{transient_resolve, ycbcr_render};
 use crate::{
@@ -178,7 +177,7 @@ impl Rig {
 #[test]
 fn every_device_draws_each_encoder_s_own_states_after_another_encoder_s() {
     let d = blended();
-    each_device(Label::DynamicStates, |name, _, device| {
+    each_device(|name, _, device| {
         let mut buffers = Buffers::sized(&device, 1 << 20);
         let rig = Rig::new(name, &device, &d, &mut buffers);
         rig.draws(name, &device, "nothing", EVERY, &mut |_| {});
@@ -251,7 +250,7 @@ fn a_transient_resolve_leaves_the_next_encoder_its_own_states() {
     let (d, library) = (blended(), examples());
     let mut plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
     plain.raster_sample_count = 4;
-    transient_resolve::each(Label::DynamicStatesSecondary, |name, device| {
+    transient_resolve::each(|name, device| {
         let mut buffers = Buffers::new(&device);
         let rig = Rig::new(name, &device, &d, &mut buffers);
         let plain = state(name, &device, &plain);

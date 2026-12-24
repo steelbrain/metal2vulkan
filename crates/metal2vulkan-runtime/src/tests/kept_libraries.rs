@@ -6,7 +6,6 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{descriptor, examples};
-    use crate::tests::labels::Label;
     use crate::{ComputePipelineDescriptor, FunctionDescriptor, Library, PixelFormat, StageSource};
     use metal2vulkan_devtools::metallib::{metallib, wrap, MtlbFunction};
     use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble};
@@ -51,7 +50,7 @@ mod on_device {
     fn a_state_keeps_no_more_of_a_released_library_than_its_kernels_module() {
         let (kernel, other) = (module("pool_reach"), module("heap_samples"));
         let bytes = with_four_others(entry("pool_reach", 2, &kernel), &other);
-        each_device(Label::KeptLibraries, |name, _, device| {
+        each_device(|name, _, device| {
             let library = Library::from_metallib(&bytes).expect("the metallib parses");
             let function = library.function("pool_reach").expect("the kernel");
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
@@ -87,7 +86,7 @@ mod on_device {
         let fragment = module_at(&engine_dir().join("a2_front_facing.ll"));
         let other = module("heap_samples");
         let bytes = with_four_others(entry("a2_front_facing", 1, &fragment), &other);
-        each_device(Label::KeptLibrariesRender, |name, _, device| {
+        each_device(|name, _, device| {
             let examples = examples();
             let library = Library::from_metallib(&bytes).expect("the metallib parses");
             let function = library.function("a2_front_facing").expect("the fragment");
@@ -130,7 +129,7 @@ mod on_device {
             entry("pool_reach", 2, &kernel),
             entry("a2_front_facing", 1, &fragment),
         ]);
-        each_device(Label::KeptLibrariesLive, |name, _, device| {
+        each_device(|name, _, device| {
             let examples = examples();
             let library = Library::from_metallib(&bytes).expect("the metallib parses");
             let own = |function: &str| library.function(function).expect("the function");

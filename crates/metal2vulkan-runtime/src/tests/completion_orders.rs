@@ -41,7 +41,6 @@ use crate::submit::UNSEEN_JOINS;
 use crate::tests::command::on_device::{
     each_device, fill, finished, shared_event, stocked, within, Arena, Busy, BODY_RUN, PATIENCE,
 };
-use crate::tests::labels::Label;
 use crate::{
     host_time, Block, Buffer, CommandBuffer, CommandBufferError, CommandBufferStatus, CommandQueue,
     Device, DeviceLoss, DispatchType, Event, MemoryClass,
@@ -226,7 +225,7 @@ fn round(
 /// handlers, and A's completion-seen handler starts before any of B's.
 #[test]
 fn a_command_buffer_that_waited_for_another_queue_completes_after_it() {
-    each_device(Label::CompletionOrder, |name, _, device| {
+    each_device(|name, _, device| {
         let (first, second) = (queue(&device), queue(&device));
         let (big_block, big) = private(&device, FILL);
         let (word_block, word) = private(&device, 256);
@@ -424,7 +423,7 @@ fn order_round(
 /// starts and returns on one counter, and each wait's return is logged after it.
 #[test]
 fn handlers_run_in_their_command_buffer_s_queue_s_and_signaller_s_order() {
-    each_device(Label::HandlerOrders, |name, _, device| {
+    each_device(|name, _, device| {
         let (first, second) = (queue(&device), queue(&device));
         let (block, buffer) = private(&device, 4096);
         let event = device.new_event().expect("an event");
@@ -455,7 +454,7 @@ fn handlers_run_in_their_command_buffer_s_queue_s_and_signaller_s_order() {
 /// what the submit and completion threads hold.
 #[test]
 fn a_completed_handler_sets_the_value_a_later_command_buffer_of_its_queue_waits_for() {
-    each_device(Label::HandlerSetsLaterWait, |name, _, device| {
+    each_device(|name, _, device| {
         let queue = queue(&device);
         let (block, buffer) = private(&device, 4096);
         let event = device.new_shared_event().expect("a shared event");
@@ -559,7 +558,7 @@ const LATER_ROUNDS: u32 = 100;
 fn a_handler_runs_while_later_work_does() {
     use crate::tests::draw::on_device::{starts_with_a_pass, target};
     use crate::{PixelFormat, TextureUsage};
-    each_device(Label::HandlerBeforeLaterWork, |name, _, device| {
+    each_device(|name, _, device| {
         let (block, buffer) = private(&device, FILL);
         let color = target(
             &device,
@@ -773,7 +772,7 @@ fn run_queue_wait() -> Option<Duration> {
 /// for a CPU is printed (`ROUNDS`), and each round with a commit that long (`SLOW-ROUND`).
 #[test]
 fn a_commit_returns_while_other_queues_are_waited_for() {
-    each_device(Label::CommitReturns, |name, _, device| {
+    each_device(|name, _, device| {
         let runner = CommitRounds::new(name, &device);
         let rounds: Vec<Vec<(Duration, Duration)>> = (0..COMMIT_ROUNDS)
             .map(|round| runner.round(name, round))
@@ -835,7 +834,7 @@ fn a_commit_returns_while_other_queues_are_waited_for() {
 /// round then resets all of them.
 #[test]
 fn every_device_runs_a_round_s_handlers_before_it_resets_a_command_pool() {
-    each_device(Label::CompletionRecycle, |name, _, device| {
+    each_device(|name, _, device| {
         let (block, buffer) = private(&device, 256);
         let queue = queue(&device);
         let probe = queue.command_buffer().expect("a command buffer");
@@ -895,7 +894,7 @@ fn every_device_runs_a_round_s_handlers_before_it_resets_a_command_pool() {
 /// the handler stops trying, so the round ends and the test fails.
 #[test]
 fn every_device_s_wait_returns_before_a_later_command_buffer_s_handlers_in_its_round() {
-    each_device(Label::CompletionWaitFirst, |name, _, device| {
+    each_device(|name, _, device| {
         let (block, buffer) = private(&device, 256);
         let queue = queue(&device);
         let probe = queue.command_buffer().expect("a command buffer");
@@ -983,7 +982,7 @@ fn every_device_s_wait_returns_before_a_later_command_buffer_s_handlers_in_its_r
 /// where it made as many by both.
 #[test]
 fn every_device_s_commit_and_wait_takes_two_recorders_and_one_pair() {
-    each_device(Label::CompletionWaitLoop, |name, _, device| {
+    each_device(|name, _, device| {
         let (block, buffer) = private(&device, 256);
         let queue = queue(&device);
         let core = device.core();
@@ -1048,7 +1047,7 @@ fn numbered<const N: usize>(queue: &CommandQueue, ran: &mpsc::Sender<usize>) -> 
 /// the first completed.
 #[test]
 fn what_a_stop_never_ran_completes_behind_its_queue_s_work_in_flight() {
-    each_device(Label::CompletionStopOrder, |name, _, device| {
+    each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
         let (queue, never) = (queue(&device), shared_event(&device));
@@ -1092,7 +1091,7 @@ fn what_a_stop_never_ran_completes_behind_its_queue_s_work_in_flight() {
 /// and the update completed, as it would have with nothing ahead of it.
 #[test]
 fn a_fence_s_wait_a_stop_never_ran_completes_behind_the_update() {
-    each_device(Label::CompletionStopFence, |name, _, device| {
+    each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
         let (updates, waits) = (queue(&device), queue(&device));
@@ -1146,7 +1145,7 @@ fn a_fence_s_wait_a_stop_never_ran_completes_behind_the_update() {
 /// ended its work, completes behind both.
 #[test]
 fn what_is_committed_to_a_lost_device_completes_behind_its_queue_s_last_submission() {
-    each_device(Label::CompletionLossOrder, |name, _, device| {
+    each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
         let queue = queue(&device);
@@ -1194,7 +1193,7 @@ fn what_is_committed_to_a_lost_device_completes_behind_its_queue_s_last_submissi
 /// the first one's queue completes behind it all the same.
 #[test]
 fn an_empty_command_buffer_completes_behind_one_the_gpu_completed_before_its_hand_over() {
-    each_device(Label::CompletionHandOver, |name, _, device| {
+    each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
         let core = device.core();

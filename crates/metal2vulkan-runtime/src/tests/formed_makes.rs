@@ -15,7 +15,6 @@ mod on_device {
     use crate::render::Raster;
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{descriptor, examples, unfinished};
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::PixelFormat;
     use ash::vk;
@@ -24,7 +23,7 @@ mod on_device {
     fn a_finish_makes_both_forms_at_once_and_keeps_each() {
         let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::FormedMakes, |name, _, device| {
+        each_device(|name, _, device| {
             if device.core().capabilities.feedback_loop {
                 skipped(name, "the attachment feedback loop, so one form");
                 return;

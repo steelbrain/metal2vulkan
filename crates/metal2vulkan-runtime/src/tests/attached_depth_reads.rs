@@ -12,7 +12,6 @@
 
 use super::command::on_device::{each_device_and_without, Without};
 use super::draw::on_device::{floats, library, read, readable, state, Buffers, SIDE};
-use super::labels::Label;
 use crate::tests::command::on_device::ran;
 use crate::{
     AttachmentReadCause, Buffer, ColorAttachmentDescriptor, CompareFunction,
@@ -121,7 +120,7 @@ const SHAPES: [Shape; 5] = [
 fn every_device_reads_the_depth_its_pass_attaches() {
     let library = library(&engine_dir().join("attached_depth_reads.ll"));
     let without = Without::FeedbackLoop;
-    each_device_and_without(Label::AttachedDepthReads, without, |name, _, device| {
+    each_device_and_without(without, |name, _, device| {
         let _grant = (device.grant_indices(IndexClass::Texture, TEXTURE, 2))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let color = readable(&device, COLOR, 1, TEXTURE);

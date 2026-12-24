@@ -35,7 +35,6 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, ran, Arena};
     use crate::tests::draw::on_device::fixture;
-    use crate::tests::labels::Label;
     use crate::{
         Buffer, ColorAttachmentDescriptor, ComputeCommandEncoder, ComputePipelineDescriptor,
         DispatchType, DrawInputCause, Error, FunctionDescriptor, FunctionHandle, Gap, Library,
@@ -108,7 +107,7 @@ mod on_device {
         ));
         let add: Op = |a, b| a + b;
         let mul: Op = |a, b| a * b;
-        each_device(Label::FunctionTables, |name, _, device| {
+        each_device(|name, _, device| {
             assert!(device.supports_function_pointers(), "{name}");
             let state = (device
                 .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
@@ -235,7 +234,7 @@ mod on_device {
         commands.support_indirect_command_buffers = true;
         let add: Op = |a, b| a + b;
         let mul: Op = |a, b| a * b;
-        each_device(Label::FunctionTablesDrawn, |name, _, device| {
+        each_device(|name, _, device| {
             assert!(device.supports_function_pointers_from_render(), "{name}");
             // No command of an indirect command buffer binds a table.
             let refused =
@@ -325,7 +324,7 @@ mod on_device {
                 encoder.end_encoding();
                 // Set after the encoding, before the commit: the entry the draw calls.
                 late.set_function(h_add, 0).expect("entry 0");
-                ran(&format!("{case}"), &command_buffer);
+                ran(&case, &command_buffer);
                 let expect = [
                     expected(&[Some(add), Some(mul)]),
                     expected(&[Some(mul), Some(add)]),
@@ -359,7 +358,7 @@ mod on_device {
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(kernel).with_linked(linked),
         ));
-        each_device(Label::FunctionTablesPlaced, |name, _, device| {
+        each_device(|name, _, device| {
             let state = (device
                 .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -509,7 +508,7 @@ mod on_device {
             fixture("visible_table_functions"),
         );
         let function = |name: &str| functions.function(name).expect(name);
-        each_device(Label::FunctionTablesById, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             // Each case's state, the state's own tables, the argument buffer, and what it writes.
             let made = BY_ID.map(|(kernel, first, _, at)| {
@@ -595,7 +594,7 @@ mod on_device {
             "held_table",
             "no_table",
         ];
-        each_device(Label::FunctionTablesReturned, |name, _, device| {
+        each_device(|name, _, device| {
             let mut arena = Arena::new(&device);
             let kernels = [
                 "held_call_dispatch",

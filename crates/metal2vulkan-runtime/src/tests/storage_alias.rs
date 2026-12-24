@@ -55,7 +55,6 @@ mod on_device {
     use crate::hazard::Access;
     use crate::tests::command::on_device::{each_device, each_device_with, ran};
     use crate::tests::draw::on_device::{fixture, put, texels_of, Buffers};
-    use crate::tests::labels::Label;
     use crate::tests::srgb_twin::on_device::{
         dispatch, draw, half, render_state, state, unhalf, WIDTH,
     };
@@ -214,8 +213,8 @@ mod on_device {
 
     /// [`each_device_with`] the description of a device that stores few formats ([`aliased`]),
     /// whose image format query makes no `BGR10A2Unorm` image for its alias's views.
-    fn each_device_unextended(label: Label, mut body: impl FnMut(&str, &Device)) {
-        each_device_with(label, described(aliased), |name, _, device| {
+    fn each_device_unextended(mut body: impl FnMut(&str, &Device)) {
+        each_device_with(described(aliased), |name, _, device| {
             (device.core().stands.extended_storage_refused)
                 .store(true, std::sync::atomic::Ordering::Relaxed);
             body(name, &device);
@@ -465,8 +464,7 @@ mod on_device {
 
     /// The texture's bytes, `bytes` a texel.
     fn bytes_of(texture: &Texture, bytes: usize) -> Vec<u8> {
-        let out = texels_of(texture, 0, 0, WIDTH as usize * bytes);
-        out
+        texels_of(texture, 0, 0, WIDTH as usize * bytes)
     }
 
     /// Each case written at a kernel's write slot, a fragment function's and a kernel's
@@ -661,7 +659,7 @@ mod on_device {
     #[test]
     fn bgr10_xr_srgb_storage_alias_preserves_packed_channels() {
         let (kernels, draws) = libraries();
-        each_device(Label::StorageAliasSrgbXr, |name, _, device| {
+        each_device(|name, _, device| {
             // The same R32_UINT alias must keep blue in the low bits in either view.
             let twins = [PixelFormat::BGR10XR, PixelFormat::BGR10XRSRGB]
                 .map(|format| (format, 4, None, Some(vk::Format::R32_UINT)));
@@ -672,7 +670,7 @@ mod on_device {
     #[test]
     fn every_device_writes_each_format_at_a_slot_as_metal_stores_it() {
         let (kernels, draws) = libraries();
-        each_device(Label::StorageAliases, |name, _, device| {
+        each_device(|name, _, device| {
             writes(
                 name,
                 &device,
@@ -686,27 +684,21 @@ mod on_device {
     #[test]
     fn every_device_writes_each_format_through_its_storage_alias() {
         let (kernels, draws) = libraries();
-        each_device_with(
-            Label::StorageAliasesDescribed,
-            described(aliased),
-            |name, _, device| {
-                writes(
-                    name,
-                    &device,
-                    &kernels,
-                    &draws,
-                    CASES.into_iter().chain(PADDED),
-                )
-            },
-        );
+        each_device_with(described(aliased), |name, _, device| {
+            writes(
+                name,
+                &device,
+                &kernels,
+                &draws,
+                CASES.into_iter().chain(PADDED),
+            )
+        });
     }
 
     #[test]
     fn every_device_refuses_a_slots_write_where_no_image_takes_the_alias() {
         let (kernels, draws) = libraries();
-        each_device_unextended(Label::StorageAliasesUnextended, |name, device| {
-            writes(name, device, &kernels, &draws, CASES)
-        });
+        each_device_unextended(|name, device| writes(name, device, &kernels, &draws, CASES));
     }
 
     /// Each case's texture made for shader writes and one made for shader reads alone: the image
@@ -762,19 +754,13 @@ mod on_device {
 
     #[test]
     fn every_device_lists_a_storage_alias_only_for_a_texture_shaders_write() {
-        each_device(Label::StorageAliasImages, |name, _, device| {
-            images(name, &device)
-        });
+        each_device(|name, _, device| images(name, &device));
     }
 
     #[test]
     fn every_device_lists_a_storage_alias_where_it_holds_the_format_through_one() {
-        each_device_with(
-            Label::StorageAliasImagesDescribed,
-            described(aliased),
-            |name, _, device| images(name, &device),
-        );
-        each_device_unextended(Label::StorageAliasImagesUnextended, images);
+        each_device_with(described(aliased), |name, _, device| images(name, &device));
+        each_device_unextended(images);
     }
 
     #[test]
@@ -865,11 +851,7 @@ mod on_device {
                      storage element: {absent:?}"
             );
         };
-        each_device_with(
-            Label::DeclaredStorageAliases,
-            described(aliased),
-            |name, _, device| case(name, &device),
-        );
-        each_device_unextended(Label::DeclaredStorageAliasesUnextended, case);
+        each_device_with(described(aliased), |name, _, device| case(name, &device));
+        each_device_unextended(case);
     }
 }

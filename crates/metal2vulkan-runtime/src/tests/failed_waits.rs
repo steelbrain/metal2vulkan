@@ -13,7 +13,6 @@ use crate::tests::command::on_device::{
     each_device, fill, finished, within, Arena, Busy, PATIENCE,
 };
 use crate::tests::import::on_device::HostImport;
-use crate::tests::labels::Label;
 use crate::tests::skips::skipped;
 use crate::texture::TextureObject;
 use crate::{
@@ -49,7 +48,7 @@ fn done(command_buffer: &CommandBuffer) -> bool {
 /// return while the gate holds the fill, and returns once it opens.
 #[test]
 fn a_failed_idle_wait_is_made_again() {
-    each_device(Label::FailedIdleWait, |name, _, device| {
+    each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
         let queue = queue(&device);
@@ -90,7 +89,7 @@ fn a_failed_idle_wait_is_made_again() {
 /// the gate opened.
 #[test]
 fn a_failed_device_idle_wait_is_made_again() {
-    each_device(Label::FailedDeviceIdleWait, |name, _, device| {
+    each_device(|name, _, device| {
         let first = IndexClass::Texture.range().start;
         (device.grant_indices(IndexClass::Texture, first, 1)).expect("a grant");
         let d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 16, 16);
@@ -133,7 +132,7 @@ fn a_failed_device_idle_wait_is_made_again() {
 /// place first, before the gate, shows the device makes one; elsewhere the test is not run.
 #[test]
 fn a_failed_restore_wait_is_made_again() {
-    each_device(Label::FailedRestoreWait, |name, _, device| {
+    each_device(|name, _, device| {
         let (width, height) = (16, 4);
         let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
             .unwrap_or_else(|error| panic!("{name}: {error}"));

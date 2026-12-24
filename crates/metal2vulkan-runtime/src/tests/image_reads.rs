@@ -1,24 +1,21 @@
 //! `read()` of a texture out of range, under a device cfg on every device of the cfg's kind: the
 //! engine fixture `oor_texture_reads` reads ten texels of an `RGBA8Unorm` texture of 4 x 4 with
-//! two levels, of a view of its first level alone, and of an `R8Unorm` texture, each answering
-//! what Metal answered on an Apple M3 Max under macOS 27.0.1 (job 47527, the same source
-//! compiled at run time): the texel inside, and zero with alpha 0 past the width, the height, the
-//! texture's levels, a level's own width and the view's levels, where the format has alpha, and
-//! zero with alpha 1 where it has none. The device's robustness answers them, with no check in
-//! the shader (`robustImageAccess2`).
-//!
-//! `llvm-as` assembles the kernel; without it the test skips visibly.
+//! two levels, of a view of its first level alone, and of an `R8Unorm` texture, each answering what
+//! Metal answered on an Apple M3 Max under macOS 27.0.1 (the same source compiled at run time): the
+//! texel inside, and zero with alpha 0 past the width, the height, the texture's levels, a level's
+//! own width and the view's levels, where the format has alpha, and zero with alpha 1 where it has
+//! none. The device's robustness answers them, with no check in the shader (`robustImageAccess2`).
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, finished, Arena};
-    use crate::tests::labels::Label;
+    use crate::tests::command::on_device::{each_device, ran, Arena};
+    use crate::tests::draw::on_device::put;
     use crate::{
         ComputePipelineDescriptor, Device, DispatchType, FunctionDescriptor, IndexClass, Library,
-        NumberedSampler, PixelFormat, Region, StageSource, Texture, TextureDescriptor, TextureType,
+        NumberedSampler, PixelFormat, StageSource, Texture, TextureDescriptor, TextureType,
         TextureUsage,
     };
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
     /// Each read's x, y and level, as the fixture takes them.
     const AT: [[u32; 3]; 11] = [
@@ -35,7 +32,7 @@ mod on_device {
         [0, 0, 1],
     ];
 
-    /// What Metal answered for each read, its channels' bytes (x 255) (job 47527).
+    /// What Metal answered for each read, its channels' bytes (x 255).
     const METAL: [[u8; 4]; 11] = [
         [50, 60, 30, 200],
         [0, 0, 0, 0],
@@ -50,16 +47,10 @@ mod on_device {
         [0, 0, 0, 255],
     ];
 
-    /// The fixture's library, or None where `llvm-as` is missing.
-    fn library() -> Option<Library> {
-        match llvm_assemble(&engine_dir().join("oor_texture_reads.ll")) {
-            Ok(bitcode) => Some(Library::from_air(&bitcode).expect("the library")),
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                None
-            }
-            Err(error) => panic!("oor_texture_reads.ll: {error:?}"),
-        }
+    /// The fixture's library.
+    fn library() -> Library {
+        Library::from_air(&llvm_assemble(&engine_dir().join("oor_texture_reads.ll")))
+            .expect("the library")
     }
 
     /// A 2D texture of `side` texels a side with `levels` levels, shader-read usage, at `index`,
@@ -68,7 +59,6 @@ mod on_device {
         device: &Device,
         format: PixelFormat,
         (side, levels, index): (u32, u32, u32),
-        bytes: u32,
         texel: fn(u32, u32, u32) -> Vec<u8>,
     ) -> Texture {
         let mut d = TextureDescriptor::new(TextureType::Type2D, format, side, side);
@@ -81,30 +71,15 @@ mod on_device {
             let texels: Vec<u8> = (0..side)
                 .flat_map(|y| (0..side).flat_map(move |x| texel(level, x, y)))
                 .collect();
-            let whole = Region {
-                origin: [0; 3],
-                size: [side, side, 1],
-            };
-            let (row, image) = (u64::from(side * bytes), u64::from(side * side * bytes));
-            (texture.replace_region(
-                whole,
-                level,
-                0,
-                crate::HostBytes::from(&texels[..]),
-                row,
-                image,
-            ))
-            .unwrap_or_else(|error| panic!("level {level}: {error}"));
+            put(&texture, level, 0, &texels);
         }
         texture
     }
 
     #[test]
     fn every_device_reads_a_texture_out_of_range_as_metal_does() {
-        let Some(library) = library() else {
-            return;
-        };
-        each_device(Label::ImageReadsOutOfRange, |name, _, device| {
+        let library = library();
+        each_device(|name, _, device| {
             let function = library.function("oor_texture_reads").expect("the kernel");
             let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
                 FunctionDescriptor::new(function),
@@ -123,7 +98,7 @@ mod on_device {
                 0 => vec![(10 + 40 * x) as u8, (20 + 40 * y) as u8, 30, 200],
                 _ => vec![(5 + 50 * x) as u8, (7 + 50 * y) as u8, 99, 150],
             };
-            let two_levels = texture(&device, PixelFormat::RGBA8Unorm, (4, 2, 1), 4, rgba);
+            let two_levels = texture(&device, PixelFormat::RGBA8Unorm, (4, 2, 1), rgba);
             let one_level = (two_levels.new_texture_view(
                 PixelFormat::RGBA8Unorm,
                 TextureType::Type2D,
@@ -133,7 +108,7 @@ mod on_device {
             ))
             .unwrap_or_else(|error| panic!("{name}: the view: {error}"));
             let red = |_: u32, x: u32, y: u32| vec![(64 + x + 4 * y) as u8];
-            let red = texture(&device, PixelFormat::R8Unorm, (4, 1, 3), 1, red);
+            let red = texture(&device, PixelFormat::R8Unorm, (4, 1, 3), red);
             let mut arena = Arena::new(&device);
             let (at, out) = (arena.buffer(), arena.buffer());
             let words: Vec<u8> = (AT.iter())
@@ -161,9 +136,7 @@ mod on_device {
             (encoder.dispatch_threadgroups([1, 1, 1], [1, 1, 1]))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             encoder.end_encoding();
-            command_buffer.commit().expect("a commit");
-            finished(name, &command_buffer);
-            assert_eq!(command_buffer.error(), None, "{name}");
+            ran(name, &command_buffer);
             let contents = out.contents().expect("a Shared buffer");
             // SAFETY: the dispatch that wrote the buffer completed, and its writes reach the host.
             let floats = unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 44) };

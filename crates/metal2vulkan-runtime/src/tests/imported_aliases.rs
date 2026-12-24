@@ -28,7 +28,6 @@ mod on_device {
     use crate::tests::draw::on_device::{descriptor, examples, library, pass, state};
     use crate::tests::draw::on_device::{floats, Buffers};
     use crate::tests::import::on_device::{wait_until, HostImport};
-    use crate::tests::labels::Label;
     use crate::tests::layouts::{moves, Recording};
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
@@ -361,7 +360,7 @@ mod on_device {
 
     #[test]
     fn two_textures_over_imported_host_memory_read_the_cpus_texels_and_each_others_draw() {
-        each_device(Label::ImportedAliases, |name, _, device| {
+        each_device(|name, _, device| {
             let reader = reader(name, &device);
             let first = IndexClass::Texture.range().start;
             (device.grant_indices(IndexClass::Texture, first, 2)).expect("a grant");
@@ -457,9 +456,8 @@ mod on_device {
         let answer = (device.minimum_linear_texture_alignment(format.pixel()))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let pitch = PITCH.next_multiple_of(answer);
-        let Some(host) = HostImport::sized(name, device, u64::from(HEIGHT) * pitch) else {
-            return;
-        };
+        let host = HostImport::sized(name, device, u64::from(HEIGHT) * pitch)
+            .expect("host memory, which the test asked for");
         let (pointer, len) = (host.pointer, host.len);
         // SAFETY: the test's allocation of `len` bytes, which no command reaches yet.
         let under = unsafe { std::slice::from_raw_parts(pointer.as_ptr(), len as usize) };
@@ -619,7 +617,7 @@ mod on_device {
     #[test]
     fn own_images_over_imported_memory_move_home_once_before_their_copies_in_places_of_their_own() {
         let _recording = Recording::start();
-        each_device(Label::OwnImageMoves, |name, _, device| {
+        each_device(|name, _, device| {
             let reader = reader(name, &device);
             if device.core().imports.host.is_none() {
                 skipped(name, "imports no host memory");

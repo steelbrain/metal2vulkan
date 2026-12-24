@@ -8,16 +8,15 @@
 //!   UHD 630 (26.7.1): `x[i] = 1`, the barrier, `x[i] += x[i ^ 1]` stores 2 in every word.
 //!
 //! Under a device cfg, on every device of the cfg's kind. The modules are LLVM text written here;
-//! `llvm-as` assembles them, and without it the test skips visibly.
+//! `llvm-as` assembles them.
 
-use crate::tests::command::on_device::{each_device, finished};
-use crate::tests::labels::Label;
+use crate::tests::command::on_device::{each_device, ran};
 use crate::tests::opencl_mode::{bytes_buffer, words};
 use crate::{
     ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, FunctionDescriptor,
     Library, StageSource,
 };
-use metal2vulkan_devtools::{llvm_assemble_text, AssembleError};
+use metal2vulkan_devtools::llvm_assemble_text;
 
 /// The target, the work-item function, and the module's versions.
 const HEAD: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\n\
@@ -35,16 +34,9 @@ const X: &str = "!{i32 0, !\"air.buffer\", !\"air.location_index\", i32 0, i32 1
 /// The words a dispatch runs over.
 const WORDS: u32 = 64;
 
-/// The library of the module `text` (after [`HEAD`]), or None where `llvm-as` is missing.
-fn library(text: &str) -> Option<Library> {
-    match llvm_assemble_text(&format!("{HEAD}{text}")) {
-        Ok(air) => Some(Library::from_air(&air).expect("the library")),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(error) => panic!("the module: {error:?}"),
-    }
+/// The library of the module `text` (after [`HEAD`]).
+fn library(text: &str) -> Library {
+    Library::from_air(&llvm_assemble_text(&format!("{HEAD}{text}"))).expect("the library")
 }
 
 /// The state of kernel `name` of `library`, a plain pipeline's.
@@ -78,9 +70,7 @@ fn run(
     (encoder.dispatch_threads([WORDS, 1, 1], [group, 1, 1]))
         .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
     encoder.end_encoding();
-    command_buffer.commit().expect("a commit");
-    finished(name, &command_buffer);
-    assert_eq!(command_buffer.error(), None, "{name}");
+    ran(name, &command_buffer);
     words(&x)
 }
 
@@ -113,8 +103,7 @@ attributes #3 = { convergent nounwind }\n\
 
 /// `x[i] = 1`, `@fence(2)` (its flags `bitreverse.i2` of the parameter's low bits, as OpenCL C's
 /// `mem_fence(CLK_GLOBAL_MEM_FENCE)` becomes `mem_device`, its order acq_rel (4), as Apple's
-/// OpenCL compiler writes `mem_fence`: the probe opencl_operand_encodings, job 76799),
-/// `x[i] = 2`.
+/// OpenCL compiler writes `mem_fence`: the probe opencl_operand_encodings), `x[i] = 2`.
 const FENCE: &str = "define void @store2(ptr addrspace(1) nocapture %x) #3 {\n\
   %id = tail call i32 @air.get_global_id.i32(i32 0)\n\
   %i = zext i32 %id to i64\n\
@@ -142,14 +131,11 @@ attributes #3 = { nounwind }\n\
 #[test]
 fn a_barrier_and_a_fence_out_of_line_compute_what_metal_computes() {
     let kernels = [(BARRIER, "fence"), (FENCE, "store2")];
-    let Some(libraries) = kernels
+    let libraries: Vec<Library> = kernels
         .iter()
         .map(|(text, _)| library(&format!("{text}!3 = {X}\n")))
-        .collect::<Option<Vec<Library>>>()
-    else {
-        return;
-    };
-    each_device(Label::OpenclBarrier, |name, _, device| {
+        .collect();
+    each_device(|name, _, device| {
         let start = vec![0u32; WORDS as usize];
         for ((_, kernel), library) in kernels.iter().zip(&libraries) {
             let state = state(&device, library, kernel);

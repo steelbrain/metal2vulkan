@@ -34,7 +34,6 @@ mod on_device {
         each_device_in_both_forms, each_device_with, ran, within,
     };
     use crate::tests::draw::on_device::kernel_state;
-    use crate::tests::labels::Label;
     use crate::tests::managed::on_device::new_managed;
     use crate::tests::texture_buffers::on_device::{
         described, library, no_formatless_texel_buffers,
@@ -313,7 +312,7 @@ mod on_device {
     #[test]
     fn every_device_reads_a_texture_buffer_through_its_views() {
         let library = kernel_library();
-        each_device_in_both_forms(Label::TextureBufferViews, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             let kernel = kernel_state(&device, &library, "tbv_read_int");
             run(name, &device, &kernel, (&r32(), 1));
             run(name, &device, &kernel, (&r16(), 101));
@@ -326,7 +325,7 @@ mod on_device {
     fn views_of_a_texture_buffer_held_as_words_read_through_the_words() {
         let library = kernel_library();
         let edit = described(no_formatless_texel_buffers);
-        each_device_with(Label::TextureBufferViewsAsWords, edit, |name, _, device| {
+        each_device_with(edit, |name, _, device| {
             let kernel = kernel_state(&device, &library, "tbv_read_int");
             assert!(
                 run(name, &device, &kernel, (&r16(), 1)),

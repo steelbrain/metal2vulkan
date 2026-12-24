@@ -33,7 +33,6 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, ran};
-    use crate::tests::labels::Label;
     use crate::{
         Block, Buffer, ComputePipelineDescriptor, Device, DispatchType, FunctionDescriptor,
         Library, MemoryClass, StageSource,
@@ -430,10 +429,10 @@ exit:
 
     /// lsum over `groups` threadgroups of `group` threads, its `in[i] = i`, on every device of
     /// the cfg's kind; `check` judges each device's sums, one a threadgroup.
-    fn sums(test: Label, group: u32, groups: u32, check: impl Fn(&str, &[f32])) {
+    fn sums(group: u32, groups: u32, check: impl Fn(&str, &[f32])) {
         let descriptor = descriptor(&lsum(), "__entry_lsum");
         let input: Vec<f32> = (0..group * groups).map(|i| i as f32).collect();
-        each_device(test, |name, _, device| {
+        each_device(|name, _, device| {
             let state = device
                 .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -462,7 +461,7 @@ exit:
     /// barrier, as the M3 Max sums them, on every device.
     #[test]
     fn every_device_sums_each_threadgroup_through_local_memory_in_opencl_mode() {
-        sums(Label::OpenclLocalLsum, 64, 4, |name, sums| {
+        sums(64, 4, |name, sums| {
             println!("{name}: lsum, each threadgroup's sum {sums:?}");
             assert_eq!(sums, [2016.0, 6112.0, 10208.0, 14304.0], "{name}: lsum");
         });
@@ -474,7 +473,7 @@ exit:
     /// device.
     #[test]
     fn every_device_sums_threadgroups_of_256_through_local_memory_across_waves_in_opencl_mode() {
-        sums(Label::OpenclLocalLsum256, 256, 64, |name, sums| {
+        sums(256, 64, |name, sums| {
             let wrong: Vec<(u32, f32, f32)> = (0..)
                 .zip(sums)
                 .map(|(g, &got)| (g, got, (65_536 * g + 32_640) as f32))
@@ -564,27 +563,27 @@ exit:
     /// `c` as the CPU does, on every device ([`multiplies`]).
     #[test]
     fn every_device_multiplies_matrices_through_two_local_tiles_in_opencl_mode() {
-        multiplies(Label::OpenclLocalTiledMatmul, Tiles::Local, 1);
+        multiplies(Tiles::Local, 1);
     }
 
     /// The same behind `barrier(CLK_LOCAL_MEM_FENCE | CLK_GLOBAL_MEM_FENCE)`.
     #[test]
     fn every_device_multiplies_matrices_through_local_tiles_behind_both_fence_flags() {
-        multiplies(Label::OpenclLocalTiledMatmulBoth, Tiles::Local, 3);
+        multiplies(Tiles::Local, 3);
     }
 
     /// The same with the tiles in the threadgroup's own part of a `__global` buffer, so what
     /// crosses waves goes through device memory, behind `barrier(CLK_GLOBAL_MEM_FENCE)` alone.
     #[test]
     fn every_device_multiplies_matrices_through_global_tiles_behind_the_global_fence_flag() {
-        multiplies(Label::OpenclLocalTiledMatmulGlobal, Tiles::Global, 2);
+        multiplies(Tiles::Global, 2);
     }
 
     /// Our tiled matrix multiply, its tiles where `tiles` says and its `barrier` called with
     /// `flags`, dispatched [`REPEATS`] times over 160 by 3200 threads in threadgroups of 32 by 4,
     /// computes every element of each `c` as the CPU does, on every device of the cfg's kind;
     /// `test` names the run.
-    fn multiplies(test: Label, tiles: Tiles, flags: u32) {
+    fn multiplies(tiles: Tiles, flags: u32) {
         let descriptor = descriptor(&tiled_matmul(tiles, flags), "__entry_tiled_matmul");
         let a: Vec<f32> = (0..M)
             .flat_map(|row| (0..K).map(move |k| value(row % PERIOD * K + k)))
@@ -609,7 +608,7 @@ exit:
         let tile = 32 * 32 * 4;
         // The global form's scratch: each threadgroup's two tiles.
         let scratch_len = u64::from(N / 32 * (M / WORK / 4) * 2 * tile);
-        each_device(test, |name, _, device| {
+        each_device(|name, _, device| {
             let state = device
                 .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -657,7 +656,7 @@ exit:
             for (repeat, (_, c)) in outputs.iter().enumerate() {
                 let found = differences(&floats(c), &want);
                 println!(
-                    "{test} {name}: repeat {repeat}: {} of {} elements differ, by up to {}, \
+                    "{name}: repeat {repeat}: {} of {} elements differ, by up to {}, \
                      the first (row, column, got, want) {:?}",
                     found.count,
                     M * N,
@@ -670,7 +669,7 @@ exit:
             }
             assert!(
                 wrong.is_empty(),
-                "{test} {name}: elements differ, (repeat, elements, by up to): {wrong:?}"
+                "{name}: elements differ, (repeat, elements, by up to): {wrong:?}"
             );
         });
     }

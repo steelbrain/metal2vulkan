@@ -1982,6 +1982,7 @@ fn a_first_move_from_the_general_layout_is_a_move_home_only_over_another_api_s_m
         "from undefined"
     );
 
+    use ash::vk::Handle as _;
     let device = vk::Device::from_raw(1);
     let [over, own] = [2, 3].map(vk::Image::from_raw);
     let command_buffer = vk::CommandBuffer::from_raw(4);
@@ -2010,6 +2011,7 @@ fn a_first_move_from_the_general_layout_is_a_move_home_only_over_another_api_s_m
 /// or writes part of it, follows the discard as a step that drops its bytes.
 #[test]
 fn a_whole_rendering_makes_a_discard_good_and_any_other_rendering_does_not() {
+    use ash::vk::Handle;
     let device = vk::Device::from_raw(1);
     let [whole, short] = [2, 3].map(vk::Image::from_raw);
     let command_buffer = vk::CommandBuffer::from_raw(4);
@@ -2049,6 +2051,7 @@ fn a_whole_rendering_makes_a_discard_good_and_any_other_rendering_does_not() {
 /// device group's render areas follow the discard as uses that drop its bytes.
 #[test]
 fn a_render_pass_object_s_whole_begin_makes_a_discard_good_and_any_other_does_not() {
+    use ash::vk::Handle;
     let device = vk::Device::from_raw(1);
     let command_buffer = vk::CommandBuffer::from_raw(2);
     let extent = vk::Extent3D {
@@ -2153,7 +2156,6 @@ mod on_device {
     };
     use crate::tests::command::on_device::{each_device, finished, ran};
     use crate::tests::draw::on_device::{put, texels_of};
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
@@ -2181,7 +2183,7 @@ mod on_device {
     #[test]
     fn a_texture_over_a_buffer_in_place_is_in_the_general_layout_in_every_command() {
         let _recording = Recording::start();
-        each_device(Label::Layouts, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -2336,7 +2338,7 @@ mod on_device {
     #[test]
     fn every_barrier_rt_records_is_counted() {
         let _recording = Recording::start();
-        each_device(Label::BarrierCount, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             let unified = device.core().capabilities.unified_layouts;
             let causes = |m: &crate::Metrics| {
@@ -2435,7 +2437,7 @@ mod on_device {
     #[test]
     fn every_home_move_rt_records_is_counted() {
         let _recording = Recording::start();
-        each_device(Label::HomeMoves, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             let unified = device.core().capabilities.unified_layouts;
             let before = (device.counters().metrics(), home_moves(handle));
@@ -2528,7 +2530,7 @@ mod on_device {
     #[test]
     fn the_submit_thread_s_barriers_are_counted_apart() {
         let _recording = Recording::start();
-        each_device(Label::SubmitBarriers, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             // The barriers counted, the submit thread's and those after clears, then the barrier
             // commands seen and the submit thread's.
@@ -2642,7 +2644,7 @@ mod on_device {
     #[test]
     fn a_command_buffer_s_end_timestamp_follows_its_tail() {
         let _recording = Recording::start();
-        each_device(Label::EndStamp, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -2715,7 +2717,7 @@ mod on_device {
     #[test]
     fn an_over_image_is_copied_in_from_undefined_and_back_from_home() {
         let _recording = Recording::start();
-        each_device(Label::OverCopyLayouts, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -2810,7 +2812,7 @@ mod on_device {
     #[test]
     fn a_whole_copy_in_moves_from_undefined_through_each_entry_and_a_short_one_from_home() {
         let _recording = Recording::start();
-        each_device(Label::WholeCopyInLayouts, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             let block = (device.take_block(MemoryClass::Shared, LEN))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -2884,7 +2886,7 @@ mod on_device {
     #[test]
     fn a_whole_level_clear_keeps_every_other_level_and_slice() {
         let _recording = Recording::start();
-        each_device(Label::WholeLevelClearKeeps, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             let mut d = TextureDescriptor::new(
                 TextureType::Type2DArray,

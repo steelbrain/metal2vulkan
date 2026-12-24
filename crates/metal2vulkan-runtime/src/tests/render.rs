@@ -24,7 +24,6 @@ mod on_device {
     };
     use crate::tests::draw::on_device::{forms, ABSENT_READ};
     use crate::tests::extended_range::on_device::coded;
-    use crate::tests::labels::Label;
     use crate::tests::{devices_of_the_cfgs_kind, keeps_a_blob, keeps_creations};
     use crate::{
         ColorAttachmentDescriptor, Device, DeviceOptions, Error, FunctionDescriptor, Gap, Gauges,
@@ -111,7 +110,7 @@ mod on_device {
         let mut d = RenderPipelineDescriptor::new(function("rt6_fill_vertex"));
         d.fragment = Some(function("rt6_fill_rgba16float"));
         d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA16Float));
-        each_device(Label::RenderSampleId, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let before = counters.metrics();
             let made_state = state(name, &device, &d);
@@ -157,7 +156,7 @@ mod on_device {
             (vertex.layouts).insert(buffer, VertexBufferLayoutDescriptor::new(Some(stride)));
         }
         d.vertex_descriptor = Some(vertex);
-        each_device(Label::RenderPostProcess, |name, _, device| {
+        each_device(|name, _, device| {
             match device.new_render_pipeline_state(&d, crate::tests::no_constexpr_samplers) {
                 Ok(made_state) => drop(made_state),
                 Err(error) => panic!("{name}: {error:?}"),
@@ -187,7 +186,7 @@ mod on_device {
             ("blended", blended),
             ("a stencil attachment and two colours", stencil),
         ];
-        each_device(Label::RenderShared, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let gauges = counters.gauges();
             let before = counters.metrics();
@@ -251,7 +250,7 @@ mod on_device {
             PixelFormat::RGBA16Float,
         ]
         .map(|color| descriptor(&library, "colored_fragment", color));
-        each_device(Label::RenderPastCap, |name, _, device| {
+        each_device(|name, _, device| {
             device.core().kernels.set_cap(2);
             let counters = device.counters();
             let gauges = || {
@@ -307,7 +306,7 @@ mod on_device {
             without: crate::floor::ATTACHMENT_READ_EXTENSIONS,
             ..DeviceOptions::default()
         };
-        each_device_with(Label::RenderContentUnmade, view, |name, _, device| {
+        each_device_with(view, |name, _, device| {
             let counters = device.counters();
             let contents = || counters.gauges().render_contents;
             let failing = &device.core().stands.fail_render_passes;
@@ -344,7 +343,7 @@ mod on_device {
                 RenderPipelineKind::DepthStencilFormats,
             ),
         ];
-        each_device(Label::RenderRefused, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             for (case, d, kind) in &cases {
                 let before = counters.metrics().pipelines_created;
@@ -378,7 +377,7 @@ mod on_device {
         let mut masked = plain.clone();
         masked.raster_sample_count = 4;
         masked.private.sample_mask = 0b0101;
-        each_device(Label::VertexPlannedOnce, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             for (what, d, want) in [("plain", &plain, 0), ("masked", &masked, 1)] {
                 let (before, _) = device.core().entries.push_ends();
@@ -625,10 +624,8 @@ mod on_device {
     fn every_device_misses_a_record_for_each_kind_of_input_that_changes_a_lowering() {
         let examples = library();
         let assemble =
-            |text: &str| Some(Library::from_air(&llvm_assemble_text(text)).expect("the library"));
-        let Some(gated) = assemble(ABSENT_READ) else {
-            return;
-        };
+            |text: &str| Library::from_air(&llvm_assemble_text(text)).expect("the library");
+        let gated = assemble(ABSENT_READ);
         let added =
             "<float 0.000000e+00, float 1.000000e+00, float 0.000000e+00, float 0.000000e+00>";
         let moved = added.replace("float 1.000000e+00", "float 2.000000e+00");
@@ -637,9 +634,7 @@ mod on_device {
             1,
             "the constant the fragment adds"
         );
-        let Some(moved) = assemble(&ABSENT_READ.replace(added, &moved)) else {
-            return;
-        };
+        let moved = assemble(&ABSENT_READ.replace(added, &moved));
         let fragment = |library: &Library, has_t: u8| {
             let function = library.function("absent_read_fragment");
             let mut f = FunctionDescriptor::new(function.expect("the function"));

@@ -49,7 +49,6 @@ mod on_device {
     };
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::draw::on_device::bytes_of;
-    use crate::tests::labels::Label;
     use crate::{
         Buffer, BufferLayout, CommandBuffer, CommandBufferStatus, Device, DeviceOptions, Error,
         Gauges, IndexClass, MemoryClass, PixelFormat, Region, StorageMode, Texture,
@@ -656,7 +655,7 @@ mod on_device {
     /// after it, and the new texture's move home completes with the next one's submission.
     #[test]
     fn every_device_puts_a_call_after_a_commit_in_the_next_commit_s_submission() {
-        each_device(Label::UploadCut, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             device
                 .grant_indices(IndexClass::Texture, 4096, 2)
@@ -754,7 +753,7 @@ mod on_device {
     /// `event-host-writes-behind-a-wait`.
     #[test]
     fn every_device_puts_a_call_before_the_host_s_signal_ahead_of_what_waits_for_it() {
-        each_device(Label::UploadRaised, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             device
                 .grant_indices(IndexClass::Texture, 4096, 3)
@@ -871,7 +870,7 @@ mod on_device {
                 part(0, 0, SIDE / 2, half),
             ),
         ];
-        each_device(Label::UploadLateReplace, |name, _, device| {
+        each_device(|name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, cases.len() as u32)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -968,7 +967,7 @@ mod on_device {
     #[test]
     fn every_device_ends_a_read_flushed_before_a_quiesce_in_a_scheduled_handler() {
         use std::sync::mpsc::channel;
-        each_device(Label::ScheduledQuiesceRead, |name, _, device| {
+        each_device(|name, _, device| {
             const SIDE: u32 = 16;
             device
                 .grant_indices(IndexClass::Texture, 4096, 1)
@@ -1038,7 +1037,7 @@ mod on_device {
     #[test]
     fn every_device_frees_an_image_its_upload_held_past_its_release_by_the_release_s_mark() {
         use std::sync::mpsc::channel;
-        each_device(Label::UploadHeldImage, |name, _, device| {
+        each_device(|name, _, device| {
             let counters = device.counters();
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1133,7 +1132,7 @@ mod on_device {
     /// image with a barrier of its own, as command buffer boundaries add no order.
     #[test]
     fn every_device_orders_a_copy_after_a_copy_in_two_uploads_of_one_submission() {
-        each_device(Label::UploadCopyAfterCopy, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             device
                 .grant_indices(IndexClass::Texture, 4096, 1)
@@ -1231,7 +1230,7 @@ mod on_device {
     #[test]
     fn every_device_s_upload_finds_a_held_object_in_one_look() {
         const TEXTURES: usize = 1024;
-        each_device(Label::UploadHeldLooks, |name, _, device| {
+        each_device(|name, _, device| {
             let core = device.core();
             let counters = device.counters();
             let count = TEXTURES as u32;
@@ -1282,7 +1281,7 @@ mod on_device {
     #[test]
     fn every_device_counts_its_own_command_buffers_and_times_none() {
         use crate::tests::managed::on_device::new_managed;
-        each_device_in_both_forms(Label::OwnCommandBuffers, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             let counters = device.counters();
             let copies = !device.has_unified_memory();
             (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");

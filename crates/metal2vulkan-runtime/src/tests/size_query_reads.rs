@@ -15,7 +15,6 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{library, put, read, readable, state, texels, SIDE};
-    use crate::tests::labels::Label;
     use crate::tests::layouts::{feedback_moves, Recording};
     use crate::{
         ColorAttachmentDescriptor, Error, FunctionDescriptor, IndexClass, LoadAction,
@@ -56,7 +55,7 @@ mod on_device {
         by_mesh.fragment = Some(function("seen_fragment"));
         by_mesh.color_attachments[0] =
             Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
-        each_device(Label::SizeQueryReads, |name, _, device| {
+        each_device(|name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
             let handle = device.core().device.handle();
             (device.grant_indices(IndexClass::Texture, 4096, 1))

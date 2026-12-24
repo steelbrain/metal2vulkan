@@ -12,7 +12,6 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, ran, Arena};
-    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineState, Device, DispatchType, Error, Gap, IndexClass, Library, PixelFormat,
         Region, StorageMode, Texture, TextureDescriptor, TextureSwizzle, TextureSwizzleChannels,
@@ -69,7 +68,7 @@ mod on_device {
     #[test]
     fn every_device_reads_through_a_view_s_swizzle_and_writes_past_it() {
         let library = library();
-        each_device(Label::SwizzledKernels, |name, _, device| {
+        each_device(|name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let mut d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 2, 2);

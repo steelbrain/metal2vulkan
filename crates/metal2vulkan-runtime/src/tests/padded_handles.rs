@@ -21,7 +21,6 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{floats, library, pass, put, read, target, Buffers, SIDE};
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::tests::surface::on_device::exports;
     use crate::texture::live_padded_plane;
@@ -302,7 +301,7 @@ mod on_device {
     #[test]
     fn every_access_of_a_padded_plane_by_handle_answers_its_values() {
         let library = library(&engine_dir().join("pph_accesses.ll"));
-        each_device(Label::PaddedPhotoHandles, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 2).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 8).unwrap();
             let functions = Functions::new(&device, &library);
@@ -440,7 +439,7 @@ mod on_device {
     #[test]
     fn a_plane_made_between_two_like_dispatches_changes_the_content() {
         let library = library(&engine_dir().join("pph_accesses.ll"));
-        each_device(Label::PaddedPhotoBetween, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 3).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 8).unwrap();
             let functions = Functions::new(&device, &library);
@@ -500,7 +499,7 @@ mod on_device {
     /// and once it is gone, printed with the surface's form.
     #[test]
     fn a_surface_s_padded_plane_at_an_index_counts_while_it_lives() {
-        each_device(Label::PaddedPhotoSurface, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 1).unwrap();
             let live = || live_padded_plane(&device.core().counters);
             let (mut in_place, mut wrong) = (0, Vec::new());
@@ -568,7 +567,7 @@ mod on_device {
         for text in [ARGUMENT_KERNELS, &integers] {
             libraries.push(Library::from_air(&llvm_assemble_text(text)).expect("the writer"))
         }
-        each_device(Label::PaddedPhotoIntegers, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 3).unwrap();
             let _plane = shared_plane(&device, PixelFormat::R10UnormX6, 1);
             for (i, (library, format, content)) in [
@@ -658,7 +657,7 @@ mod on_device {
         const SIZE: [u32; 2] = [1920, 1080];
         const RUNS: usize = 9;
         let library = library(&engine_dir().join("pph_accesses.ll"));
-        each_device(Label::PaddedPhotoTime, |name, _, device| {
+        each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 2).unwrap();
             let _samplers = device.grant_indices(IndexClass::Sampler, 1, 8).unwrap();
             let state = kernel(&device, &library, "pph_frame");

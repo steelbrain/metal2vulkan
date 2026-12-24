@@ -41,12 +41,11 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, ran};
-    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, Error,
         FunctionDescriptor, Library, MemoryClass, PrecisionNote, StageSource,
     };
-    use metal2vulkan_devtools::{bitcode_of, loop_kernels, try_llvm_assemble_text, AssembleError};
+    use metal2vulkan_devtools::{llvm_assemble_text, loop_kernels};
 
     /// The threads of the threadgroup: two simdgroups.
     const N: usize = 64;
@@ -244,7 +243,7 @@ mod on_device {
 
     /// The kernel `name`: `if (limits[t] != 0) out[t] = <call>(limits[64 + t])`, `call` carrying
     /// `flags`.
-    fn kernel(name: &str, ty: Ty, call: &str, flags: &str) -> Result<Vec<u8>, AssembleError> {
+    fn kernel(name: &str, ty: Ty, call: &str, flags: &str) -> Vec<u8> {
         let body = format!(
             r#"entry:
   %tz = zext i32 %t to i64
@@ -267,7 +266,7 @@ done:
         );
         let text = loop_kernels::module(name, &body)
             .replace("declare i32 @air.simd_sum.u.i32(i32) #1", &ty.decl(call));
-        try_llvm_assemble_text(&text)
+        llvm_assemble_text(&text)
     }
 
     /// One kernel: its format, whether it is a quad's call, whether it takes the maximum, whether
@@ -300,7 +299,7 @@ done:
                             if nnan { "_nnan" } else { "" }
                         );
                         let flags = if nnan { "nnan " } else { "" };
-                        let bitcode = bitcode_of(kernel(&name, ty, call, flags));
+                        let bitcode = kernel(&name, ty, call, flags);
                         let library = Library::from_air(&bitcode).expect("the library");
                         out.push(Kernel {
                             ty,
@@ -524,7 +523,7 @@ done:
     fn every_device_answers_metals_nan_or_number_for_a_float_simd_min_or_max() {
         let kernels = kernels();
         let cases = cases();
-        each_device(Label::SimdNanMinMax, |name, _, device| {
+        each_device(|name, _, device| {
             let mut found: [Found; 3] = Default::default();
             let mut f16_refused = None;
             for kernel in &kernels {

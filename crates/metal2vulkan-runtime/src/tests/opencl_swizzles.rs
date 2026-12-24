@@ -1,7 +1,7 @@
 //! Images of OpenCL mode (`ComputePipelineDescriptor::open_cl_mode_enabled`) over swizzled texture
 //! views, as Apple's OpenCL binds an image of most channel orders, compared with what an M3 Max
 //! (macOS 27.0.1) answers for kernels of the same shapes over the same views (our probe
-//! `crates/metal2vulkan-conformance/probes/opencl_swizzled_images.m`, job 16336).
+//! `crates/metal2vulkan-conformance/probes/opencl_swizzled_images.m`).
 //!
 //! Each view is 4 by 2, of an `RGBA8Unorm` or `R8Unorm` texture, made with the swizzle of one of
 //! OpenCL's channel orders (`BGRA`, `ARGB`, `A`, `INTENSITY`, `LUMINANCE`; the identity as a
@@ -20,12 +20,12 @@
 //! A write-only image's write is stored as written, channel `c` from lane `c`: the runtime's rule
 //! (its README's known gaps of textures, "A swizzle reaches a texture's sampled element alone";
 //! docs/API.md's accepted differences). The M3 Max stores channel `c` from the first lane whose
-//! source is `c`, and lane `c` where no lane names it, the swizzle undone (job 16336): on
-//! `rgba8/BGRA` texel 0 it stores `[0x91, 0x51, 0x11, 0xd1]` where the runtime stores `[0x11, 0x51,
-//! 0x91, 0xd1]`, and on `rgba8/ARGB`, `rgba8/A` and `r8/A` it differs too. A plain-Metal kernel's
-//! write through an `RGBA8Unorm` view of `(B, G, R, A)` is stored the same way there (probe
-//! `swizzled_view_stores.m`, job 76829), and Metal's validation refuses such a write: the
-//! view reports no `ShaderWrite` usage.
+//! source is `c`, and lane `c` where no lane names it, the swizzle undone: on `rgba8/BGRA` texel 0
+//! it stores `[0x91, 0x51, 0x11, 0xd1]` where the runtime stores `[0x11, 0x51, 0x91, 0xd1]`, and on
+//! `rgba8/ARGB`, `rgba8/A` and `r8/A` it differs too. A plain-Metal kernel's write through an
+//! `RGBA8Unorm` view of `(B, G, R, A)` is stored the same way there (probe
+//! `swizzled_view_stores.m`), and Metal's validation refuses such a write: the view reports no
+//! `ShaderWrite` usage.
 //!
 //! Not run here: a `read_write` image of a swizzled view (Metal's `read_write` texture, read then
 //! written, in OpenCL mode; Apple's OpenCL compiler takes no `__read_write` image), which the M3
@@ -34,15 +34,15 @@
 //! is not built".
 //!
 //! Under a device cfg, on every device of the cfg's kind. The modules are LLVM text written here;
-//! `llvm-as` assembles them, and without it the tests skip visibly.
+//! `llvm-as` assembles them.
 
-use crate::tests::command::on_device::{each_device, finished};
-use crate::tests::labels::Label;
+use crate::tests::command::on_device::{each_device, ran};
+use crate::tests::draw::on_device::{put, texels_of};
 use crate::tests::opencl_mode::{
     buffer, floats, floats_buffer, kernel_list, library, state, words, words_buffer,
 };
 use crate::{
-    Buffer, ComputePipelineState, Device, DispatchType, IndexClass, PixelFormat, Region,
+    Buffer, ComputePipelineState, Device, DispatchType, IndexClass, PixelFormat,
     SamplerAddressMode, SamplerDescriptor, SamplerMinMagFilter, SamplerState, StorageMode, Texture,
     TextureDescriptor, TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
 };
@@ -140,9 +140,7 @@ fn run(name: &str, device: &Device, state: &ComputePipelineState, threads: u32, 
     (encoder.dispatch_threads([threads, 1, 1], [threads, 1, 1]))
         .unwrap_or_else(|error| panic!("{name}: the dispatch: {error}"));
     encoder.end_encoding();
-    command_buffer.commit().expect("a commit");
-    finished(name, &command_buffer);
-    assert_eq!(command_buffer.error(), None, "{name}");
+    ran(name, &command_buffer);
 }
 
 /// The thread's texel: `%g` its global id, `%i` that as `i32`, `%p` the texel's `<2 x i32>`.
@@ -334,16 +332,7 @@ fn swizzled(device: &Device, v: &View, fill: Option<u8>) -> (Texture, Texture) {
     let bytes: Vec<u8> = (0..N as usize)
         .flat_map(|i| (0..v.channels).map(move |c| fill.unwrap_or(filled(i, c))))
         .collect();
-    let row = u64::from(W) * v.channels as u64;
-    (texture.replace_region(
-        whole(),
-        0,
-        0,
-        crate::HostBytes::from(&bytes[..]),
-        row,
-        row * u64::from(H),
-    ))
-    .unwrap_or_else(|error| panic!("{}: {error}", v.name));
+    put(&texture, 0, 0, &bytes);
     let [red, green, blue, alpha] = v.swizzle;
     let swizzle = TextureSwizzleChannels {
         red,
@@ -363,21 +352,10 @@ fn swizzled(device: &Device, v: &View, fill: Option<u8>) -> (Texture, Texture) {
     (texture, view)
 }
 
-/// The views' whole region.
-fn whole() -> Region {
-    Region {
-        origin: [0; 3],
-        size: [W, H, 1],
-    }
-}
-
 /// The bytes of `texture`, of `v`'s format.
 fn bytes(texture: &Texture, v: &View) -> Vec<u8> {
     let row = u64::from(W) * v.channels as u64;
-    let mut out = vec![0u8; (row * u64::from(H)) as usize];
-    (texture.get_bytes(&mut out, row, row * u64::from(H), whole(), 0, 0))
-        .unwrap_or_else(|error| panic!("{}: {error}", v.name));
-    out
+    texels_of(texture, 0, 0, (row * u64::from(H)) as usize)
 }
 
 /// The bytes of the `float4` at `at` of `got`: each lane times 255, rounded.
@@ -387,10 +365,8 @@ fn lanes(got: &[f32], at: usize) -> [u8; 4] {
 
 #[test]
 fn opencl_mode_queries_of_a_swizzled_write_only_image_answer_the_view() {
-    let Some(query) = library(&query()) else {
-        return;
-    };
-    each_device(Label::OpenclSwizzlesQuery, |name, _, device| {
+    let query = library(&query());
+    each_device(|name, _, device| {
         let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let query = state(&device, &query, "__entry_sw_query");
@@ -411,10 +387,8 @@ fn opencl_mode_queries_of_a_swizzled_write_only_image_answer_the_view() {
 
 #[test]
 fn opencl_mode_writes_through_a_swizzled_image_store_the_value_as_written() {
-    let Some(write) = library(&write()) else {
-        return;
-    };
-    each_device(Label::OpenclSwizzlesWrite, |name, _, device| {
+    let write = library(&write());
+    each_device(|name, _, device| {
         let _grant = (device.grant_indices(IndexClass::Texture, 1, 2))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let write = state(&device, &write, "__entry_sw_write");
@@ -437,10 +411,8 @@ fn opencl_mode_writes_through_a_swizzled_image_store_the_value_as_written() {
 
 #[test]
 fn opencl_mode_reads_of_a_swizzled_image_answer_the_swizzled_texel() {
-    let Some(read) = library(&read()) else {
-        return;
-    };
-    each_device(Label::OpenclSwizzlesRead, |name, _, device| {
+    let read = library(&read());
+    each_device(|name, _, device| {
         let _textures = (device.grant_indices(IndexClass::Texture, 1, 2))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let _samplers = (device.grant_indices(IndexClass::Sampler, 1, 1))

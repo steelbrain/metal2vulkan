@@ -21,17 +21,15 @@
 //!   passes makes none anew, in use or after a quiet second.
 //! - Depth and stencil across two draws. The second draw sees the first one's writes even
 //!   after an interruption. A late store of either aspect keeps all the samples.
-//! - A fragment function that reads its own colour in place reads the samples of the draw before
-//!   it, in the secondary and in the rendering resumed after it.
 
 use crate::memory::QUIET_NANOS;
 use crate::render_pass::log_begins;
+use crate::tests::command::on_device::ran;
 use crate::tests::command::on_device::{each_device_with, stocked, within};
 use crate::tests::draw::on_device::{
-    descriptor, examples, floats, library, pass, read, run, state, target, texels, vertices,
-    Buffers, BLACK, BLUE, GREEN, SIDE,
+    descriptor, examples, floats, library, pass, read, state, target, texels, vertices, Buffers,
+    BLACK, BLUE, GREEN, SIDE,
 };
-use crate::tests::labels::Label;
 use crate::tests::recorders::on_device::mappings;
 use crate::tests::resolve::on_device::transient_options;
 use crate::texture::TextureObject;
@@ -53,8 +51,8 @@ const INLINE: &str = "inline clear/store any/store";
 const RESUMED: &str = "inline load/store any/store";
 
 /// `body` on each device, which takes the deferred begin whatever its memory types.
-pub(super) fn each(label: Label, mut body: impl FnMut(&str, Device)) {
-    each_device_with(label, transient_options, |name, _, device| {
+pub(super) fn each(mut body: impl FnMut(&str, Device)) {
+    each_device_with(transient_options, |name, _, device| {
         let simulated = &device.core().stands.simulate_lazily_allocated;
         simulated.store(true, Ordering::Relaxed);
         body(name, device);
@@ -108,16 +106,16 @@ fn colored(examples: &crate::Library) -> RenderPipelineDescriptor {
 }
 
 /// A state of `color` at four samples whose vertex function writes buffer 0 and which draws
-/// nothing: the draw before a memory barrier that ends the rendering. `None` without `llvm-as`.
-pub(super) fn storing(color: PixelFormat) -> Option<RenderPipelineDescriptor> {
-    let engine = library(&metal2vulkan_devtools::engine_dir().join("rvc_draw_bases.ll"))?;
+/// nothing: the draw before a memory barrier that ends the rendering.
+pub(super) fn storing(color: PixelFormat) -> RenderPipelineDescriptor {
+    let engine = library(&metal2vulkan_devtools::engine_dir().join("rvc_draw_bases.ll"));
     let function = (engine.function("draw_bases_in_a_vertex_function")).expect("the function");
     let vertex = StageSource::Function(FunctionDescriptor::new(function));
     let mut d = RenderPipelineDescriptor::new(vertex);
     d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(color));
     d.raster_sample_count = 4;
     d.rasterization_enabled = false;
-    Some(d)
+    d
 }
 
 /// The bytes [`storing`]'s draw writes at most.
@@ -154,11 +152,9 @@ fn band_positions() -> Vec<f32> {
 /// it (`crate::unordered`). The state it began with remembers that, so the second time it does not.
 #[test]
 fn a_transient_resolve_keeps_its_samples_and_state_across_two_interruptions() {
-    let Some(examples) = examples() else { return };
+    let examples = examples();
     let format = PixelFormat::RGBA8Unorm;
-    let Some(storing) = storing(format) else {
-        return;
-    };
+    let storing = storing(format);
     let mut plain = colored(&examples);
     // White vertices drawn in the encoder's blend colour.
     let blend = plain.color_attachments[0].as_mut().expect("a colour");
@@ -167,7 +163,7 @@ fn a_transient_resolve_keeps_its_samples_and_state_across_two_interruptions() {
     blend.destination_rgb_blend_factor = BlendFactor::Zero;
     blend.source_alpha_blend_factor = BlendFactor::BlendAlpha;
     blend.destination_alpha_blend_factor = BlendFactor::Zero;
-    each(Label::TransientResolveInterrupts, |name, device| {
+    each(|name, device| {
         let [plain, storing] = [&plain, &storing].map(|d| state(name, &device, d));
         let source = samples(&device, format, StorageMode::Memoryless);
         let before = samples(&device, format, StorageMode::Private);
@@ -243,7 +239,7 @@ fn a_transient_resolve_keeps_its_samples_and_state_across_two_interruptions() {
             triangles(&mut encoder, 36, 12);
             encoder.end_encoding();
             let begins = device.core().render_passes.begins();
-            run(name, &cmd);
+            ran(name, &cmd);
             let what = format!("{name}: after another pass: {after_another}, {more} more");
             assert_eq!(begins, want, "{what}");
             let interrupted = interrupts() - interrupted;
@@ -262,10 +258,10 @@ fn a_transient_resolve_keeps_its_samples_and_state_across_two_interruptions() {
 fn a_transient_resolve_over_a_buffer_stores_the_resolve_and_keeps_the_row_padding() {
     use crate::{IndexClass, MemoryClass};
 
-    let Some(lib) = examples() else { return };
+    let lib = examples();
     let format = PixelFormat::RGBA8Unorm;
-    let Some(store) = storing(format) else { return };
-    each(Label::TransientResolveOver, |name, device| {
+    let store = storing(format);
+    each(|name, device| {
         let source = samples(&device, format, StorageMode::Memoryless);
         let row = u64::from(SIDE) * 4;
         let align = device.minimum_linear_texture_alignment(format).unwrap();
@@ -339,7 +335,7 @@ fn a_transient_resolve_over_a_buffer_stores_the_resolve_and_keeps_the_row_paddin
             blit.copy_from_buffer_to_buffer(&tail, 0, &readback, len, 256)
                 .unwrap();
             blit.end_encoding();
-            run(name, &cmd);
+            ran(name, &cmd);
             let after = device.counters().metrics();
             let copies = after.resolve_copies - before.resolve_copies;
             let bytes = after.resolve_copy_bytes - before.resolve_copy_bytes;
@@ -398,13 +394,13 @@ fn a_transient_resolve_over_a_buffer_stores_the_resolve_and_keeps_the_row_paddin
 /// masks, resolves its clear.
 #[test]
 fn a_transient_resolve_of_two_colours_with_a_gap_discards_both_or_neither() {
-    let Some(examples) = examples() else { return };
+    let examples = examples();
     let format = PixelFormat::RGBA8Unorm;
     let mut two = colored(&examples);
     let mut masked = ColorAttachmentDescriptor::new(format);
     masked.write_mask = ColorWriteMask::empty();
     two.color_attachments[2] = Some(masked);
-    each(Label::TransientResolveColors, |name, device| {
+    each(|name, device| {
         let two = state(name, &device, &two);
         let sources = [(); 2].map(|()| samples(&device, format, StorageMode::Memoryless));
         let mut buffers = Buffers::new(&device);
@@ -452,7 +448,7 @@ fn a_transient_resolve_of_two_colours_with_a_gap_discards_both_or_neither() {
             }
             encoder.end_encoding();
             let begins = device.core().render_passes.begins();
-            run(name, &cmd);
+            ran(name, &cmd);
             assert_eq!(
                 begins,
                 [want],
@@ -468,13 +464,11 @@ fn a_transient_resolve_of_two_colours_with_a_gap_discards_both_or_neither() {
 
 #[test]
 fn a_transient_resolve_survives_a_secondary_that_fails() {
-    let Some(examples) = examples() else { return };
+    let examples = examples();
     let format = PixelFormat::RGBA8Unorm;
-    let Some(storing) = storing(format) else {
-        return;
-    };
+    let storing = storing(format);
     let plain = colored(&examples);
-    each(Label::TransientResolveFailures, |name, device| {
+    each(|name, device| {
         let core = device.core();
         let [plain, storing] = [&plain, &storing].map(|d| state(name, &device, d));
         let source = samples(&device, format, StorageMode::Memoryless);
@@ -510,7 +504,7 @@ fn a_transient_resolve_survives_a_secondary_that_fails() {
         };
         let drawn = |what: &str, want: &str| {
             let (cmd, begins, into) = encoded(false);
-            run(name, &cmd);
+            ran(name, &cmd);
             assert_eq!(begins, [want], "{name}: {what}");
             let half = texels(|_, y| if y < SIDE / 2 { GREEN } else { BLACK });
             assert_eq!(read(&into, 4), half, "{name}: {what}");
@@ -550,10 +544,10 @@ fn a_transient_resolve_survives_a_secondary_that_fails() {
 
 #[test]
 fn an_idle_recorder_keeps_at_most_a_secondary_for_each_primary() {
-    let Some(examples) = examples() else { return };
+    let examples = examples();
     let format = PixelFormat::RGBA8Unorm;
     let plain = colored(&examples);
-    each(Label::TransientResolveRecorders, |name, device| {
+    each(|name, device| {
         let core = device.core();
         let plain = state(name, &device, &plain);
         let source = samples(&device, format, StorageMode::Memoryless);
@@ -575,7 +569,7 @@ fn an_idle_recorder_keeps_at_most_a_secondary_for_each_primary() {
                 encoder.end_encoding();
             }
             assert_eq!(core.render_passes.begins(), [DISCARDED; 5], "{name}");
-            run(name, &cmd);
+            ran(name, &cmd);
             drop(cmd);
             let mut idle = Vec::new();
             within("the recorder given back", || {
@@ -600,10 +594,10 @@ fn an_idle_recorder_keeps_at_most_a_secondary_for_each_primary() {
 /// a quiet second, though the recorder keeps one of their secondaries.
 #[test]
 fn a_burst_s_secondaries_give_the_driver_s_memory_back() {
-    let Some(examples) = examples() else { return };
+    let examples = examples();
     let format = PixelFormat::RGBA8Unorm;
     let plain = colored(&examples);
-    each(Label::TransientResolveSecondariesFreed, |name, device| {
+    each(|name, device| {
         let core = device.core();
         let held = stocked(core);
         let plain = state(name, &device, &plain);
@@ -630,7 +624,7 @@ fn a_burst_s_secondaries_give_the_driver_s_memory_back() {
                 vec![DISCARDED; passes],
                 "{name}"
             );
-            run(name, &cmd);
+            ran(name, &cmd);
             drop(cmd);
             within("every recorder idle", || {
                 core.recorders.idle_buffers().len() as u64 == core.recorders.made()
@@ -671,10 +665,10 @@ fn a_burst_s_secondaries_give_the_driver_s_memory_back() {
 /// upload's), resets its primaries' pool and not the secondaries', and keeps its secondary.
 #[test]
 fn a_recorder_resets_its_secondaries_only_after_it_recorded_one() {
-    let Some(examples) = examples() else { return };
+    let examples = examples();
     let format = PixelFormat::RGBA8Unorm;
     let plain = colored(&examples);
-    each(Label::TransientResolveSecondaryPool, |name, device| {
+    each(|name, device| {
         let core = device.core();
         let plain = state(name, &device, &plain);
         let source = samples(&device, format, StorageMode::Memoryless);
@@ -694,7 +688,7 @@ fn a_recorder_resets_its_secondaries_only_after_it_recorded_one() {
             triangles(&mut encoder, 0, 3);
             encoder.end_encoding();
             assert_eq!(core.render_passes.begins(), [DISCARDED], "{name}");
-            run(name, &cmd);
+            ran(name, &cmd);
         };
         let secondaries = || -> usize {
             (core.recorders.idle_buffers().iter())
@@ -750,20 +744,16 @@ fn a_recorder_resets_its_secondaries_only_after_it_recorded_one() {
 /// (`bgr10_xr_srgb_blends_over_its_pass_s_clear_without_the_feedback_loop`).
 #[test]
 fn a_transient_resolve_reads_its_colour_in_place_in_the_secondary_and_after_it() {
-    let Some(examples) = examples() else { return };
-    let Some(engine) = library(&metal2vulkan_devtools::engine_dir().join("msf_fetch_ms.ll")) else {
-        return;
-    };
+    let examples = examples();
+    let engine = library(&metal2vulkan_devtools::engine_dir().join("msf_fetch_ms.ll"));
     let format = PixelFormat::RGBA16Float;
-    let Some(storing) = storing(format) else {
-        return;
-    };
+    let storing = storing(format);
     let mut plain = descriptor(&examples, "colored_fragment", format);
     plain.raster_sample_count = 4;
     let mut fetching = plain.clone();
     let function = engine.function("msf_fetch_discard").expect("the function");
     fetching.fragment = Some(StageSource::Function(FunctionDescriptor::new(function)));
-    each(Label::TransientResolveInPlace, |name, device| {
+    each(|name, device| {
         let [plain, fetching, storing] =
             [&plain, &fetching, &storing].map(|d| state(name, &device, d));
         let source = samples(&device, format, StorageMode::Memoryless);
@@ -803,7 +793,7 @@ fn a_transient_resolve_reads_its_colour_in_place_in_the_secondary_and_after_it()
             }
             encoder.end_encoding();
             let begins = device.core().render_passes.begins();
-            run(name, &cmd);
+            ran(name, &cmd);
             assert_eq!(begins, begun, "{name}: interrupted {interrupted}");
             let draws = 2 + u64::from(interrupted);
             assert_eq!(
@@ -825,10 +815,10 @@ fn a_transient_resolve_reads_its_colour_in_place_in_the_secondary_and_after_it()
 fn a_transient_resolve_with_scratch_depth_and_stencil_can_discard_only_at_the_end() {
     use crate::{CompareFunction, DepthStencilDescriptor, StencilOperation};
 
-    let Some(lib) = examples() else { return };
+    let lib = examples();
     let color = PixelFormat::RGBA8Unorm;
-    let Some(store) = storing(color) else { return };
-    each(Label::TransientResolveDepth, |name, device| {
+    let store = storing(color);
+    each(|name, device| {
         let source = samples(&device, color, StorageMode::Memoryless);
         let into = output(&device, color);
         let queue = device.new_command_queue(4).unwrap();
@@ -976,7 +966,7 @@ fn a_transient_resolve_with_scratch_depth_and_stencil_can_discard_only_at_the_en
                 draw(&mut enc, &test, 3);
                 enc.end_encoding();
                 let begins = device.core().render_passes.begins();
-                run(name, &cmd);
+                ran(name, &cmd);
                 let what =
                     format!("{name}: {format:?}, depth {depth}, stencil {stencil}, {case:?}");
                 let want = texels(|_, y| if y < SIDE / 2 { BLUE } else { BLACK });

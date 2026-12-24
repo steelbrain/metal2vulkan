@@ -130,7 +130,6 @@ fn a_wrong_page_is_reported_with_what_it_holds() {
 mod on_device {
     use super::{words, wrong_pages, PAGE, PAGES, PATTERNS};
     use crate::tests::command::on_device::{each_device, on_each_device};
-    use crate::tests::labels::Label;
     use crate::tests::validation::unlayered;
     use crate::{Block, Buffer, CommandBufferError, CommandQueue, Device, MemoryClass};
     use ash::vk;
@@ -397,7 +396,7 @@ mod on_device {
     fn every_device_leaves_each_copied_page_in_its_place() {
         let cores = thread::available_parallelism().map_or(1, |cores| cores.get());
         let threads = (cores / 2).clamp(1, THREADS);
-        each_device(Label::PagePlaces, |name, _, device| {
+        each_device(|name, _, device| {
             run(name, device, threads, QUICK);
         });
     }
@@ -407,9 +406,8 @@ mod on_device {
     #[test]
     #[ignore = "a soak: 210 s of copies that take the device whole; run it by name"]
     fn soak_every_device_leaves_each_copied_page_in_its_place() {
-        let test = Label::PagePlacesSoak;
-        let instance = unlayered(test.name());
-        on_each_device(test, &instance, |name, _, device| {
+        let instance = unlayered();
+        on_each_device(&instance, |name, _, device| {
             run(name, device, THREADS, SOAK);
         });
     }

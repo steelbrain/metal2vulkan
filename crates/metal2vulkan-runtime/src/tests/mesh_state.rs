@@ -24,27 +24,24 @@
 //!
 //! A mesh function whose outputs fill the device's output memory (`mesh_memory/mesh_memory`) draws
 //! what it writes, its small outputs in locations they share.
-//!
-//! `llvm-as` assembles the functions; without it the test skips visibly.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::each_device;
+    use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, pass, read, readable, run, state, target, Buffers,
-        SIDE,
+        descriptor, examples, floats, library, pass, read, readable, stage, state, target,
+        texels_of, Buffers, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::tests::layouts::{global_barriers, Recording};
+    use crate::tests::skips::skipped;
     use crate::{
-        ClearColor, ColorAttachmentDescriptor, Device, DrawKind, Error, FunctionDescriptor, Gap,
-        IndexClass, Limit, LoadAction, MemoryClass, MeshPipelineDescriptor, PixelFormat,
-        PrimitiveType, Refusal, Region, RenderCommandEncoder, RenderPassDescriptor,
-        RenderPipelineDescriptor, RenderPipelineState, StageSource, StorageMode, Texture,
-        TextureDescriptor, TextureType, TextureUsage, Viewport,
+        ClearColor, ColorAttachmentDescriptor, Device, DrawKind, Error, Gap, IndexClass, Limit,
+        LoadAction, MemoryClass, MeshPipelineDescriptor, PixelFormat, PrimitiveType, Refusal,
+        RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState,
+        StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage, Viewport,
     };
     use metal2vulkan::error::Feature;
-    use metal2vulkan::library::Library;
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
 
     /// Metal's `maxTotalThreadgroupsPerMeshGrid` where the descriptor states 0.
@@ -78,13 +75,6 @@ mod on_device {
         Some(state)
     }
 
-    /// A function of `library` as a stage.
-    fn function(library: &Library, name: &str) -> StageSource {
-        StageSource::Function(FunctionDescriptor::new(
-            library.function(name).expect("the function"),
-        ))
-    }
-
     /// Each state of `mesh_pipeline_limits` answers Metal's maxima, each thread maximum the least
     /// of Metal's rule (the descriptor's, else 1024) and its stage's device limits, its widths 32
     /// where it has the stage, and the descriptor's mesh-grid maximum, else Metal's 1,048,576; a
@@ -92,21 +82,18 @@ mod on_device {
     /// one is refused.
     #[test]
     fn a_mesh_state_answers_metal_s_maxima_within_the_device_s() {
-        let Some(limits) = library(&engine_dir().join("mesh_pipeline_limits.ll")) else {
-            return;
-        };
+        let limits = library(&engine_dir().join("mesh_pipeline_limits.ll"));
         let object = Some("mesh_pipeline_limits_object");
         let (mesh, alone) = (
             "mesh_pipeline_limits_mesh",
             "mesh_pipeline_limits_mesh_alone",
         );
-        each_device(Label::MeshState, |name, _, device| {
+        each_device(|name, _, device| {
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
             let held = device.core().translator.profile().limits().mesh;
             let task = (held.max_task_work_group_invocations).min(held.max_task_work_group_size[0]);
-            let stage =
-                (held.max_mesh_work_group_invocations).min(held.max_mesh_work_group_size[0]);
+            let most = (held.max_mesh_work_group_invocations).min(held.max_mesh_work_group_size[0]);
             // The device's limits, the known gaps' per-card table.
             println!(
                 "mesh_state: {name}: task invocations {} width {} grid {:?} total {}; mesh \
@@ -126,16 +113,16 @@ mod on_device {
                     object,
                     mesh,
                     [0, 0, 0],
-                    [task.min(1024), stage.min(1024), 32, METAL_GRID],
+                    [task.min(1024), most.min(1024), 32, METAL_GRID],
                 ),
                 (object, mesh, [64, 32, 8], [64, 32, 32, 8]),
-                (None, alone, [0, 0, 0], [0, stage.min(1024), 0, METAL_GRID]),
-                (None, alone, [0, 0, 8], [0, stage.min(1024), 0, 8]),
+                (None, alone, [0, 0, 0], [0, most.min(1024), 0, METAL_GRID]),
+                (None, alone, [0, 0, 8], [0, most.min(1024), 0, 8]),
             ];
             let mut drawn = None;
             for (object, mesh, [max_object, max_mesh, grid], want) in rows {
-                let mut d = MeshPipelineDescriptor::new(function(&limits, mesh));
-                d.object = object.map(|o| function(&limits, o));
+                let mut d = MeshPipelineDescriptor::new(stage(&limits, mesh));
+                d.object = object.map(|o| stage(&limits, o));
                 d.rasterization_enabled = false;
                 d.max_total_threads_per_object_threadgroup = (max_object > 0).then_some(max_object);
                 d.max_total_threads_per_mesh_threadgroup = (max_mesh > 0).then_some(max_mesh);
@@ -157,7 +144,7 @@ mod on_device {
                 drawn = Some(state);
             }
             let Some(state) = drawn else {
-                println!("mesh_state: {name}: no mesh set; every mesh state is refused");
+                skipped(name, "no mesh set");
                 return;
             };
             let color = target(
@@ -185,19 +172,17 @@ mod on_device {
     /// function reads the mesh function's per-primitive outputs.
     #[test]
     fn a_rasterizing_mesh_state_makes_its_pipeline() {
-        let Some(draws) = library(&engine_dir().join("mesh_draws.ll")) else {
-            return;
-        };
-        each_device(Label::MeshStateDrawn, |name, _, device| {
+        let draws = library(&engine_dir().join("mesh_draws.ll"));
+        each_device(|name, _, device| {
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
             for (object, mesh) in [
                 (None, "mesh_draws_grid"),
                 (Some("mesh_draws_object"), "mesh_draws_mesh"),
             ] {
-                let mut d = MeshPipelineDescriptor::new(function(&draws, mesh));
-                d.object = object.map(|o| function(&draws, o));
-                d.fragment = Some(function(&draws, "mesh_draws_fragment"));
+                let mut d = MeshPipelineDescriptor::new(stage(&draws, mesh));
+                d.object = object.map(|o| stage(&draws, o));
+                d.fragment = Some(stage(&draws, "mesh_draws_fragment"));
                 for color in d.color_attachments.iter_mut().take(2) {
                     *color = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
                 }
@@ -283,35 +268,31 @@ mod on_device {
     /// none.
     #[test]
     fn the_first_mesh_draw_of_a_command_buffer_has_a_barrier_there() {
-        let Some(lines) = library(&engine_dir().join("mesh_lines.ll")) else {
-            return;
-        };
-        let Some(depths) = library(&engine_dir().join("attached_depth_reads.ll")) else {
-            return;
-        };
+        let lines = library(&engine_dir().join("mesh_lines.ll"));
+        let depths = library(&engine_dir().join("attached_depth_reads.ll"));
         let color = ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint);
         let _recording = Recording::start();
-        each_device(Label::MeshTaskBarrier, |name, _, device| {
+        each_device(|name, _, device| {
             let handle = device.core().device.handle();
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
-            let mut d = MeshPipelineDescriptor::new(function(&lines, "mesh_lines_mesh"));
-            d.fragment = Some(function(&lines, "mesh_lines_fragment"));
+            let mut d = MeshPipelineDescriptor::new(stage(&lines, "mesh_lines_mesh"));
+            d.fragment = Some(stage(&lines, "mesh_lines_fragment"));
             d.color_attachments[0] = Some(color);
             let Some(mesh_state) = made(name, &device, &d, listed) else {
-                println!("SKIPPED: mesh_lines: {name}: no mesh set");
+                skipped(name, "no mesh set");
                 return;
             };
-            let mut d = MeshPipelineDescriptor::new(function(&lines, "mesh_lines_mesh"));
-            d.fragment = Some(function(&depths, "adr_depth"));
+            let mut d = MeshPipelineDescriptor::new(stage(&lines, "mesh_lines_mesh"));
+            d.fragment = Some(stage(&depths, "adr_depth"));
             d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
             d.depth_format = Some(PixelFormat::Depth32Float);
             let depth_state = made(name, &device, &d, listed).expect("a mesh state");
             let _grant = (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let depth = readable(&device, PixelFormat::Depth32Float, 1, 4096);
-            let mut d = RenderPipelineDescriptor::new(function(&lines, "mesh_lines_vertex"));
-            d.fragment = Some(function(&lines, "mesh_lines_fragment"));
+            let mut d = RenderPipelineDescriptor::new(stage(&lines, "mesh_lines_vertex"));
+            d.fragment = Some(stage(&lines, "mesh_lines_fragment"));
             d.color_attachments[0] = Some(color);
             let vertex_state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
@@ -393,7 +374,7 @@ mod on_device {
                         ok(cb.encode_signal_event(&event, 1));
                     }
                 }
-                run(name, &cb);
+                ran(name, &cb);
                 let seen = (
                     global_barriers(handle) - before,
                     device.counters().metrics().rendering_interrupts - early,
@@ -424,12 +405,8 @@ mod on_device {
     /// fail the test together.
     #[test]
     fn a_mesh_draw_draws_metal_s_grids() {
-        let Some(draws) = library(&engine_dir().join("mesh_draws.ll")) else {
-            return;
-        };
-        let Some(vertex) = examples() else {
-            return;
-        };
+        let draws = library(&engine_dir().join("mesh_draws.ll"));
+        let vertex = examples();
         let ctl = [1, 2];
         let rows: [(Option<&str>, &str, Vec<Drawn>); 2] = [
             (
@@ -477,7 +454,7 @@ mod on_device {
                 ],
             ),
         ];
-        each_device(Label::MeshDraw, |name, _, device| {
+        each_device(|name, _, device| {
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
             let queue = device.new_command_queue(4).expect("a queue");
@@ -485,15 +462,15 @@ mod on_device {
             // Each wrong draw's line, failed together once every draw has run.
             let mut wrong = Vec::new();
             for (object, mesh, cases) in &rows {
-                let mut d = MeshPipelineDescriptor::new(function(&draws, mesh));
-                d.object = object.map(|o| function(&draws, o));
-                d.fragment = Some(function(&draws, "mesh_draws_fragment"));
+                let mut d = MeshPipelineDescriptor::new(stage(&draws, mesh));
+                d.object = object.map(|o| stage(&draws, o));
+                d.fragment = Some(stage(&draws, "mesh_draws_fragment"));
                 for color in d.color_attachments.iter_mut().take(2) {
                     *color = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
                 }
                 let case = format!("{name}: {object:?} {mesh}");
                 let Some(mesh_state) = made(&case, &device, &d, listed) else {
-                    println!("mesh_draw: {case}: no mesh set; the state is refused");
+                    skipped(&case, "no mesh set");
                     return;
                 };
                 for (draw, want) in cases {
@@ -540,7 +517,7 @@ mod on_device {
                         }
                     });
                     encoder.end_encoding();
-                    run(&case, &command_buffer);
+                    ran(&case, &command_buffer);
                     // Each recorded draw is counted by its form: the launcher's for a state
                     // without an object function (an indirect draw is recorded whatever its
                     // counts), the object grid whole for these small grids; a grid the host
@@ -642,7 +619,7 @@ mod on_device {
                     );
                 }
                 encoder.end_encoding();
-                run(&case, &command_buffer);
+                ran(&case, &command_buffer);
             }
             // A vertex function's state takes no mesh draw.
             let color = target(
@@ -666,7 +643,7 @@ mod on_device {
                 "{name}: a mesh draw with a vertex function's state: {drawn:?}"
             );
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert!(
                 wrong.is_empty(),
                 "{name}: {} mesh draws wrong: {}",
@@ -681,20 +658,18 @@ mod on_device {
     /// draws after it.
     #[test]
     fn a_mesh_draw_of_a_buffer_off_its_argument_s_alignment_is_refused() {
-        let Some(draws) = library(&engine_dir().join("mesh_draws.ll")) else {
-            return;
-        };
-        each_device(Label::MeshDrawUnaligned, |name, _, device| {
+        let draws = library(&engine_dir().join("mesh_draws.ll"));
+        each_device(|name, _, device| {
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
-            let mut d = MeshPipelineDescriptor::new(function(&draws, "mesh_draws_mesh"));
-            d.object = Some(function(&draws, "mesh_draws_object"));
-            d.fragment = Some(function(&draws, "mesh_draws_fragment"));
+            let mut d = MeshPipelineDescriptor::new(stage(&draws, "mesh_draws_mesh"));
+            d.object = Some(stage(&draws, "mesh_draws_object"));
+            d.fragment = Some(stage(&draws, "mesh_draws_fragment"));
             for color in d.color_attachments.iter_mut().take(2) {
                 *color = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
             }
             let Some(mesh_state) = made(name, &device, &d, listed) else {
-                println!("SKIPPED: mesh_draw_unaligned: {name}: no mesh set");
+                skipped(name, "no mesh set");
                 return;
             };
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -729,7 +704,7 @@ mod on_device {
             ok(encoder.set_object_buffer(Some(&ctl), 0, 0));
             ok(encoder.draw_mesh_threadgroups([1; 3], [1; 3], [1; 3]));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             println!("mesh_draw_unaligned: {name}: refused off its alignment, drawn on it");
         });
     }
@@ -740,19 +715,17 @@ mod on_device {
     /// `[0, 1]` draws.
     #[test]
     fn a_mesh_draw_under_a_depth_range_past_0_1_is_refused() {
-        let Some(draws) = library(&engine_dir().join("mesh_draws.ll")) else {
-            return;
-        };
-        each_device(Label::MeshDepthRange, |name, _, device| {
+        let draws = library(&engine_dir().join("mesh_draws.ll"));
+        each_device(|name, _, device| {
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
-            let mut d = MeshPipelineDescriptor::new(function(&draws, "mesh_draws_grid"));
-            d.fragment = Some(function(&draws, "mesh_draws_fragment"));
+            let mut d = MeshPipelineDescriptor::new(stage(&draws, "mesh_draws_grid"));
+            d.fragment = Some(stage(&draws, "mesh_draws_fragment"));
             for color in d.color_attachments.iter_mut().take(2) {
                 *color = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
             }
             let Some(mesh_state) = made(name, &device, &d, listed) else {
-                println!("mesh_depth_range: {name}: no mesh set; the state is refused");
+                skipped(name, "no mesh set");
                 return;
             };
             let queue = device.new_command_queue(4).expect("a queue");
@@ -793,7 +766,7 @@ mod on_device {
             ok(encoder.set_viewport(viewport(1.0)));
             ok(encoder.draw_mesh_threadgroups([1; 3], [1; 3], [4, 1, 1]));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = device.counters().metrics();
             assert_eq!(
                 after.mesh_draws_launched - before.mesh_draws_launched,
@@ -811,9 +784,7 @@ mod on_device {
     /// line width 2 the mesh draw is `DrawKind::LineWidth`, as a draw of lines is.
     #[test]
     fn a_mesh_function_s_lines_draw_the_pixels_a_vertex_function_s_do() {
-        let Some(lines) = library(&engine_dir().join("mesh_lines.ll")) else {
-            return;
-        };
+        let lines = library(&engine_dir().join("mesh_lines.ll"));
         let pixels = [
             [1.75, 1.5],
             [5.75, 1.5],
@@ -831,18 +802,18 @@ mod on_device {
                 .concat(),
         );
         let color = ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint);
-        each_device(Label::MeshLines, |name, _, device| {
+        each_device(|name, _, device| {
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
-            let mut d = MeshPipelineDescriptor::new(function(&lines, "mesh_lines_mesh"));
-            d.fragment = Some(function(&lines, "mesh_lines_fragment"));
+            let mut d = MeshPipelineDescriptor::new(stage(&lines, "mesh_lines_mesh"));
+            d.fragment = Some(stage(&lines, "mesh_lines_fragment"));
             d.color_attachments[0] = Some(color);
             let Some(mesh_state) = made(name, &device, &d, listed) else {
-                println!("SKIPPED: mesh_lines: {name}: no mesh set");
+                skipped(name, "no mesh set");
                 return;
             };
-            let mut d = RenderPipelineDescriptor::new(function(&lines, "mesh_lines_vertex"));
-            d.fragment = Some(function(&lines, "mesh_lines_fragment"));
+            let mut d = RenderPipelineDescriptor::new(stage(&lines, "mesh_lines_vertex"));
+            d.fragment = Some(stage(&lines, "mesh_lines_fragment"));
             d.color_attachments[0] = Some(color);
             let vertex_state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
@@ -861,7 +832,7 @@ mod on_device {
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 draw(&mut encoder);
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let digits = |row: &[u8]| -> String {
                     (row.chunks(16)).map(|texel| texel[0].to_string()).collect()
                 };
@@ -905,7 +876,7 @@ mod on_device {
                 "{name}: a mesh function's lines at width 2: {wide:?}"
             );
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
         });
     }
 
@@ -916,21 +887,19 @@ mod on_device {
     /// refused. A device whose limit is past 16 draws alone.
     #[test]
     fn a_mesh_function_that_writes_its_layer_draws_in_a_pass_the_device_takes() {
-        let (Some(layered), Some(white)) = (
+        let (layered, white) = (
             library(&engine_dir().join("mesh_amplified.ll")),
             library(&engine_dir().join("rt6_viewports.ll")),
-        ) else {
-            return;
-        };
+        );
         const MOST: u32 = 16;
-        each_device(Label::MeshLayers, |name, _, device| {
+        each_device(|name, _, device| {
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
-            let mut d = MeshPipelineDescriptor::new(function(&layered, "mesh_layered"));
-            d.fragment = Some(function(&white, "rt6_white"));
+            let mut d = MeshPipelineDescriptor::new(stage(&layered, "mesh_layered"));
+            d.fragment = Some(stage(&white, "rt6_white"));
             d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm));
             let Some(state) = made(name, &device, &d, listed) else {
-                println!("mesh_layers: {name}: no mesh set; the state is refused");
+                skipped(name, "no mesh set");
                 return;
             };
             let max = (device.core().translator.profile().limits().mesh).max_mesh_output_layers;
@@ -977,17 +946,11 @@ mod on_device {
                 ok(encoder.draw_mesh_threadgroups([0, 1, 1], [1; 3], [3, 1, 1]));
                 let drawn = encoder.draw_mesh_threadgroups([1; 3], [1; 3], [3, 1, 1]);
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let row = u64::from(SIDE) * 4;
-                let whole = Region {
-                    origin: [0; 3],
-                    size: [SIDE, SIDE, 1],
-                };
                 let slices: Vec<bool> = (0..layers)
                     .map(|slice| {
-                        let mut bytes = vec![0; (row * u64::from(SIDE)) as usize];
-                        (texture.get_bytes(&mut bytes, row, 0, whole, 0, slice))
-                            .expect("get_bytes");
+                        let bytes = texels_of(&texture, 0, slice, (row * u64::from(SIDE)) as usize);
                         bytes.contains(&0xFF)
                     })
                     .collect();
@@ -1002,6 +965,7 @@ mod on_device {
             let last: Vec<bool> = (1..=layers).map(|layer| layer == layers).collect();
             assert_eq!(slices, last, "{name}: the last of {layers} layers alone");
             if max > MOST {
+                skipped(name, "takes more than 16 layers: no draw past its limit");
                 return;
             }
             let (refused, slices) = draw(max + 1);
@@ -1026,15 +990,13 @@ mod on_device {
     /// or 127, and refused naming `MeshShading` where it does not.
     #[test]
     fn a_mesh_function_that_fills_the_output_memory_draws_each_output() {
-        let Some(memory) = library(&fixtures_dir().join("mesh_memory/mesh_memory.ll")) else {
-            return;
-        };
-        each_device(Label::MeshMemory, |name, _, device| {
+        let memory = library(&fixtures_dir().join("mesh_memory/mesh_memory.ll"));
+        each_device(|name, _, device| {
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
             let descriptor = |fragment: &str| {
-                let mut d = MeshPipelineDescriptor::new(function(&memory, "mesh_memory_mesh"));
-                d.fragment = Some(function(&memory, fragment));
+                let mut d = MeshPipelineDescriptor::new(stage(&memory, "mesh_memory_mesh"));
+                d.fragment = Some(stage(&memory, fragment));
                 for slot in d.color_attachments.iter_mut().take(2) {
                     *slot = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
                 }
@@ -1042,7 +1004,7 @@ mod on_device {
             };
             let Some(state) = made(name, &device, &descriptor("mesh_memory_fragment"), listed)
             else {
-                println!("mesh_memory: {name}: no mesh set; the state is refused");
+                skipped(name, "no mesh set");
                 return;
             };
             let queue = device.new_command_queue(4).expect("a queue");
@@ -1062,7 +1024,7 @@ mod on_device {
                     .and_then(|()| encoder.draw_mesh_threadgroups([1; 3], [1; 3], [4, 1, 1]))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 colors.map(|color| {
                     let texels = read(&color, 16);
                     (texels.as_chunks::<16>().0.iter())
@@ -1119,17 +1081,15 @@ mod on_device {
     /// on every committed device, whose total is 4,194,304 and whose `x` count is at most that;
     /// within them under AMD's open Linux driver (AMDVLK 2025.Q2.1) on a Radeon 780M, which reports
     /// an `x` count of 4,294,967,295 and a total of 4,294,966,272, that count times its 1,024
-    /// compute invocations in 32 bits (job 91898): a grid past that is too long for a test,
-    /// and the pieces go unrun there. Each object threadgroup launches `ctl.x + x` by `ctl.y` mesh
-    /// threadgroups, and `ctl` is zero, so nothing is drawn and the attachments stay clear; the
-    /// descriptor states one thread for the object stage, so a CPU device runs the grid in seconds.
+    /// compute invocations in 32 bits: a grid past that is too long for a test, and the pieces go
+    /// unrun there. Each object threadgroup launches `ctl.x + x` by `ctl.y` mesh threadgroups, and
+    /// `ctl` is zero, so nothing is drawn and the attachments stay clear; the descriptor states one
+    /// thread for the object stage, so a CPU device runs the grid in seconds.
     #[test]
     fn an_object_grid_of_4194305_threadgroups_draws_as_the_task_limits_decide() {
-        let Some(draws) = library(&engine_dir().join("mesh_draws.ll")) else {
-            return;
-        };
+        let draws = library(&engine_dir().join("mesh_draws.ll"));
         const GROUPS: u32 = 4_194_305;
-        each_device(Label::MeshPieces, |name, _, device| {
+        each_device(|name, _, device| {
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
             let held = device.core().translator.profile().limits().mesh;
@@ -1138,15 +1098,15 @@ mod on_device {
                 held.max_task_work_group_total_count,
             );
             let within = GROUPS <= count[0] && GROUPS <= total;
-            let mut d = MeshPipelineDescriptor::new(function(&draws, "mesh_draws_mesh"));
-            d.object = Some(function(&draws, "mesh_draws_object"));
-            d.fragment = Some(function(&draws, "mesh_draws_fragment"));
+            let mut d = MeshPipelineDescriptor::new(stage(&draws, "mesh_draws_mesh"));
+            d.object = Some(stage(&draws, "mesh_draws_object"));
+            d.fragment = Some(stage(&draws, "mesh_draws_fragment"));
             d.max_total_threads_per_object_threadgroup = Some(1);
             for color in d.color_attachments.iter_mut().take(2) {
                 *color = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
             }
             let Some(mesh_state) = made(name, &device, &d, listed) else {
-                println!("mesh_pieces: {name}: no mesh set; the state is refused");
+                skipped(name, "no mesh set");
                 return;
             };
             let queue = device.new_command_queue(4).expect("a queue");
@@ -1168,7 +1128,7 @@ mod on_device {
             let before = device.counters().metrics();
             ok(encoder.draw_mesh_threadgroups([GROUPS, 1, 1], [1; 3], [1; 3]));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = device.counters().metrics();
             let form = if within { "whole" } else { "in pieces" };
             assert_eq!(
@@ -1209,7 +1169,7 @@ mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             encode(&mut encoder).unwrap_or_else(|error| panic!("{name}: {error}"));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             if at >= 2 {
                 times.push(
                     (command_buffer.gpu_end_time()).saturating_sub(command_buffer.gpu_start_time()),
@@ -1233,19 +1193,15 @@ mod on_device {
     #[test]
     #[ignore]
     fn mesh_costs_print_per_card() {
-        let Some(draws) = library(&engine_dir().join("mesh_draws.ll")) else {
-            return;
-        };
-        let Some(vertex) = examples() else {
-            return;
-        };
-        each_device(Label::MeshCosts, |name, _, device| {
+        let draws = library(&engine_dir().join("mesh_draws.ll"));
+        let vertex = examples();
+        each_device(|name, _, device| {
             let listed = (device.extensions().iter())
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
             let queue = device.new_command_queue(4).expect("a queue");
             let mesh_state = |max: Option<u32>| {
-                let mut d = MeshPipelineDescriptor::new(function(&draws, "mesh_draws_grid"));
-                d.fragment = Some(function(&draws, "mesh_draws_fragment"));
+                let mut d = MeshPipelineDescriptor::new(stage(&draws, "mesh_draws_grid"));
+                d.fragment = Some(stage(&draws, "mesh_draws_fragment"));
                 for color in d.color_attachments.iter_mut().take(2) {
                     *color = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
                 }
@@ -1253,14 +1209,14 @@ mod on_device {
                 made(name, &device, &d, listed)
             };
             let (Some(at_m), Some(at_4)) = (mesh_state(None), mesh_state(Some(4))) else {
-                println!("mesh_costs: {name}: no mesh set; nothing timed");
+                skipped(name, "no mesh set");
                 return;
             };
             // A state with an object function, whose task stage is the function's, not the
             // launcher's.
-            let mut d = MeshPipelineDescriptor::new(function(&draws, "mesh_draws_mesh"));
-            d.object = Some(function(&draws, "mesh_draws_object"));
-            d.fragment = Some(function(&draws, "mesh_draws_fragment"));
+            let mut d = MeshPipelineDescriptor::new(stage(&draws, "mesh_draws_mesh"));
+            d.object = Some(stage(&draws, "mesh_draws_object"));
+            d.fragment = Some(stage(&draws, "mesh_draws_fragment"));
             d.max_total_threads_per_object_threadgroup = Some(1);
             for color in d.color_attachments.iter_mut().take(2) {
                 *color = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));

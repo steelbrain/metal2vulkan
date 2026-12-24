@@ -34,7 +34,6 @@ pub(crate) mod on_device {
         each_device, each_device_in_both_forms, finished, ran, Arena,
     };
     use crate::tests::compute::on_device::step;
-    use crate::tests::labels::Label;
     use crate::tests::managed::on_device::new_managed;
     use crate::tests::skips::other_form;
     use crate::{
@@ -129,7 +128,7 @@ pub(crate) mod on_device {
     /// Managed buffer has a device copy.
     #[test]
     fn every_device_leaves_a_copy_in_out_of_the_gpu_span_it_goes_ahead_of() {
-        each_device_in_both_forms(Label::CopyInOutsideTheSpan, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             if device.has_unified_memory() {
                 other_form(name, "unified memory: no copy of a Managed buffer");
                 return;
@@ -170,7 +169,7 @@ pub(crate) mod on_device {
     /// times may overlap where a placement moves the pairing of the clocks (`Calibration::place`).
     #[test]
     fn every_device_starts_a_command_buffer_after_the_one_before_it_ends() {
-        each_device(Label::StartAfterTheOneBefore, |name, _, device| {
+        each_device(|name, _, device| {
             let state = step(&device);
             let buffer = words(&device);
             let queue = device.new_command_queue(4).expect("a queue");

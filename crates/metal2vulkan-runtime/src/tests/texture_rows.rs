@@ -36,7 +36,6 @@ mod on_device {
     use crate::buffer::BufferObject;
     use crate::counters::{OverCause, PlaneLayoutCause};
     use crate::tests::command::on_device::{each_device_in_both_forms_with, ran};
-    use crate::tests::labels::Label;
     use crate::tests::managed::on_device::new_managed;
     use crate::tests::texture_buffers::on_device::{described, no_formatless_texel_buffers};
     use crate::texture::TextureObject;
@@ -652,12 +651,11 @@ mod on_device {
     /// class of buffer, its textures at indices of their own, with what `setup` made for the
     /// device first, each device opened with `options`.
     fn each_class<S>(
-        label: Label,
         options: impl Fn() -> DeviceOptions,
         setup: impl Fn(&str, &Device) -> S,
         uses: impl Fn(&Run<'_>, &S),
     ) {
-        each_device_in_both_forms_with(label, options, |name, _, device| {
+        each_device_in_both_forms_with(options, |name, _, device| {
             let made = setup(name, &device);
             let answer = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -710,13 +708,11 @@ mod on_device {
             (States::of(name, device, &library), sampler(name, device))
         };
         each_class(
-            Label::TextureRows,
             DeviceOptions::default,
             setup,
             |run, (states, (sampler, _))| uses(run, states, sampler),
         );
         each_class(
-            Label::TextureRowsWithoutFormatlessTexelBuffers,
             described(no_formatless_texel_buffers),
             setup,
             |run, (states, (sampler, _))| uses(run, states, sampler),

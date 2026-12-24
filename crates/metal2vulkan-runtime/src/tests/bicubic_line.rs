@@ -18,7 +18,6 @@ mod on_device {
     use crate::pipeline::FieldValue;
     use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::draw::on_device::{floats, half_bits, Buffers};
-    use crate::tests::labels::Label;
     use crate::{
         ComputePipelineDescriptor, Device, DispatchType, FunctionDescriptor, HostBytes, IndexClass,
         Library, NumberedSampler, PixelFormat, PrecisionNote, Region, StageSource, StorageMode,
@@ -172,7 +171,7 @@ mod on_device {
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        each_device(Label::BicubicLine, |name, _, device| {
+        each_device(|name, _, device| {
             let _grants = [
                 (IndexClass::Texture, 1, 2 + METAL.len() as u32),
                 (IndexClass::Sampler, CONSTEXPR, 1),
@@ -239,7 +238,7 @@ mod on_device {
                 call(encoder.dispatch_threads([threads, 1, 1], [threads, 1, 1]));
             }
             encoder.end_encoding();
-            ran(&format!("{name}"), &command_buffer);
+            ran(name, &command_buffer);
 
             for ((format, metal), out) in METAL.iter().zip(&outs) {
                 let contents = out.contents().expect("a Shared buffer");

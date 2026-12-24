@@ -30,7 +30,6 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::draw::on_device::first_words;
-    use crate::tests::labels::Label;
     use crate::{
         Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
         FunctionDescriptor, Library, MemoryClass, StageSource,
@@ -209,10 +208,7 @@ source_filename = "private_sinks.metal"
     #[test]
     fn every_device_keeps_a_store_past_a_private_array_off_its_words() {
         let threads = GROUPS * THREADS;
-        for (n, label) in [
-            (4u32, Label::PrivateSinks4),
-            (2100, Label::PrivateSinks2100),
-        ] {
+        for n in [4u32, 2100] {
             let bitcode = llvm_assemble_text(&module(n));
             let library = Library::from_air(&bitcode).expect("the library");
             let inside: Vec<u32> = (0..threads).map(|t| (5 * t + 1) % n).collect();
@@ -223,7 +219,7 @@ source_filename = "private_sinks.metal"
                 .flat_map(|t| reference(n, t, inside[t as usize]))
                 .collect();
             let untouched: Vec<u32> = (0..threads).flat_map(|t| reference(n, t, n)).collect();
-            each_device(label, |name, _, device| {
+            each_device(|name, _, device| {
                 let sinks = state(name, &device, &library, "sinks");
                 let kept = state(name, &device, &library, "kept");
                 let slot = sinks.inner.compiled.whole.interface.private_arena;
@@ -356,7 +352,7 @@ source_filename = "private_sinks_nan.metal"
                 [x, x, (word >> (8 * (at % 4))) & 0xff]
             })
             .collect();
-        each_device(Label::PrivateSinksNan, |name, _, device| {
+        each_device(|name, _, device| {
             let nan = state(name, &device, &library, "nan");
             let kept = state(name, &device, &library, "nan_kept");
             let block = (device.take_block(MemoryClass::Shared, 1 << 16)).expect("a block");

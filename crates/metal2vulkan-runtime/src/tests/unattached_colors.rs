@@ -26,11 +26,10 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::render::FOR_PASS;
-    use crate::tests::command::on_device::{each_device, each_device_with};
+    use crate::tests::command::on_device::{each_device, each_device_with, ran};
     use crate::tests::draw::on_device::{
-        floats, forms, library, read, run, state, target, Buffers, SIDE,
+        floats, forms, library, read, state, target, Buffers, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::{
         ColorAttachmentDescriptor, DeviceOptions, DrawKind, Error, FunctionDescriptor, Gap,
         Library, LoadAction, PixelFormat, PrimitiveType, RenderPassDescriptor,
@@ -111,7 +110,7 @@ mod on_device {
             Some(PixelFormat::RGBA8Unorm),
         ];
         let between = descriptor(&groups, ("cg_cover", "cg_five"), &three, 1);
-        each_device(Label::UnattachedColors, |name, _, device| {
+        each_device(|name, _, device| {
             let state = state(name, &device, &lacking);
             let between = self::state(name, &device, &between);
             let mut buffers = Buffers::new(&device);
@@ -151,7 +150,7 @@ mod on_device {
                 fail(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
             }
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let after = (counters.metrics(), calls());
             assert_eq!(
                 (
@@ -188,7 +187,7 @@ mod on_device {
                 fail(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                 fail(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0));
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let after = (counters.metrics(), calls());
                 each.push((
                     after.1 - before.1,
@@ -275,7 +274,7 @@ mod on_device {
                 encoder.end_encoding();
                 assert_eq!(calls() - before, 0, "{name}: {case}: asked for");
             }
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             println!(
                 "{name}: colour 0 drawn in a pass that lacks colour 1, through 1 state made at the \
                  first set ({total} ns at encode) and 1 pipeline at its first draw, none at the \
@@ -290,16 +289,14 @@ mod on_device {
     /// the same state makes that content, and the draw after it renders.
     #[test]
     fn every_device_makes_a_lacking_state_s_content_again_at_the_next_set() {
-        let Some(pair) = library(&engine_dir().join("rt6_pair.ll")) else {
-            return;
-        };
+        let pair = library(&engine_dir().join("rt6_pair.ll"));
         let two = [Some(PixelFormat::BGRA8Unorm), Some(PixelFormat::RG16Float)];
         let lacking = descriptor(&pair, ("rt6_pair_vertex", "rt6_pair_two"), &two, 1);
         let view = || DeviceOptions {
             without: crate::floor::ATTACHMENT_READ_EXTENSIONS,
             ..DeviceOptions::default()
         };
-        each_device_with(Label::UnattachedColorsRetried, view, |name, _, device| {
+        each_device_with(view, |name, _, device| {
             let state = state(name, &device, &lacking);
             let mut buffers = Buffers::new(&device);
             let ones = buffers.of(&device, &floats(&[1.0; (4 * SIDE * SIDE) as usize]));
@@ -336,7 +333,7 @@ mod on_device {
                 "its draw",
             );
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             assert_eq!(
                 read(&color, 4),
                 vec![255; (4 * SIDE * SIDE) as usize],

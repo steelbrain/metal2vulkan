@@ -25,7 +25,6 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, each_device_in_both_forms, finished, ran};
     use crate::tests::exported_overs::on_device::STORE_THROUGH;
-    use crate::tests::labels::Label;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
@@ -220,7 +219,7 @@ mod on_device {
     #[test]
     fn a_private_buffers_texture_is_copied_in_once_a_change() {
         let library = Library::from_air(&llvm_assemble_text(STORE_THROUGH)).expect("the library");
-        each_device(Label::PrivateOvers, |name, _, device| {
+        each_device(|name, _, device| {
             let pitch = pitch(&device);
             let block = (device.take_block(MemoryClass::Private, LEN))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -317,7 +316,7 @@ mod on_device {
 
     #[test]
     fn a_whole_clears_copy_back_settles_the_copy_in_owed_before_it() {
-        each_device(Label::PrivateOversSettled, |name, _, device| {
+        each_device(|name, _, device| {
             let pitch = pitch(&device);
             let block = (device.take_block(MemoryClass::Private, LEN))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -377,7 +376,7 @@ mod on_device {
 
     #[test]
     fn a_texture_takes_the_shared_rules_where_every_write_is_not_seen() {
-        each_device_in_both_forms(Label::PrivateOversSharedRules, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             let pitch = pitch(&device);
             let first = IndexClass::Texture.range().start;
             let _grant = (device.grant_indices(IndexClass::Texture, first, 4)).expect("a grant");

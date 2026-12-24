@@ -8,7 +8,6 @@
 mod on_device {
     use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::compute::on_device::words;
-    use crate::tests::labels::Label;
     use crate::tests::no_constexpr_samplers;
     use crate::{
         ComputePipelineDescriptor, DispatchType, FunctionDescriptor, Library, MemoryClass,
@@ -51,7 +50,7 @@ entry:
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        each_device(Label::ExecutionWidth, |name, _, device| {
+        each_device(|name, _, device| {
             let state = (device.new_compute_pipeline_state(&descriptor, no_constexpr_samplers))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
             let length = u64::from(THREADS) * 4;

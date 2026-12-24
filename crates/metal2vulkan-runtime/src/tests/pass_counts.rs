@@ -37,7 +37,6 @@ mod on_device {
         bytes_of, descriptor, examples, pass_of, put, read, readable, state, target, texels,
         vertices, Buffers, BLACK, BLUE, GREEN, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::tests::managed::on_device::new_managed;
     use crate::texture::TextureObject;
     use crate::{
@@ -85,8 +84,7 @@ mod on_device {
         let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
         let own = descriptor(&library, "own_pixel_fragment", PixelFormat::RGBA8Unorm);
-        let label = Label::PassCountsFirstDraw;
-        each_device(label, |name, _, device| {
+        each_device(|name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -184,8 +182,6 @@ mod on_device {
                  renderings ended, and of them before its first draw"
             );
             let [interrupts, empty] = counts(&before, &after);
-            println!("M2V-MATRIX metric {label}/rendering_interrupts {interrupts}");
-            println!("M2V-MATRIX metric {label}/renderings_before_first_draw {empty}");
             println!(
                 "pass_counts: {name}: reads through {form}: {interrupts} renderings ended, \
                  {empty} before an encoder's first draw"
@@ -204,8 +200,7 @@ mod on_device {
     #[test]
     fn every_device_records_no_first_barrier_where_a_copy_or_a_move_goes_ahead() {
         let library = examples();
-        let label = Label::PassCountsFirstBarrier;
-        each_device(label, |name, _, device| {
+        each_device(|name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
             let unified = device.core().capabilities.unified_layouts;
             (device.grant_indices(IndexClass::Texture, 4096, 1))
@@ -264,7 +259,6 @@ mod on_device {
                  whose first draw reads its loaded target records {drawn:?} barriers (start, \
                  home, other), one without draws {empty:?}"
             );
-            println!("M2V-MATRIX metric {label}/pass_start_barriers {}", drawn[0]);
             let want = match looped {
                 true => [0, 1, 1],
                 false => [0, u64::from(!unified), 2],
@@ -286,8 +280,7 @@ mod on_device {
     /// pass writes its result, 0, over bytes of 0xff.
     #[test]
     fn every_device_begins_a_rendering_without_draws_only_where_it_owes_one() {
-        let label = Label::PassCountsNoDraw;
-        each_device(label, |name, _, device| {
+        each_device(|name, _, device| {
             let color = target(
                 &device,
                 PixelFormat::RGBA8Unorm,
@@ -470,7 +463,6 @@ mod on_device {
                 vec![0u8; 8],
                 "{name}: the visibility result of a pass with no draw"
             );
-            println!("M2V-MATRIX metric {label}/renderings_not_begun {not_begun}");
             println!(
                 "pass_counts: {name}: {not_begun} of 8 encoders with no draw began no rendering"
             );
@@ -490,8 +482,7 @@ mod on_device {
     /// 12 of 20 calls.
     #[test]
     fn every_device_counts_setter_calls_that_set_the_value_the_encoder_holds() {
-        let label = Label::PassCountsRepeatedSets;
-        each_device(label, |name, _, device| {
+        each_device(|name, _, device| {
             let color = target(
                 &device,
                 PixelFormat::RGBA8Unorm,
@@ -554,7 +545,6 @@ mod on_device {
                 repeated, 12,
                 "{name}: setter calls that set the value the encoder held"
             );
-            println!("M2V-MATRIX metric {label}/repeated_state_sets {repeated}");
             println!("pass_counts: {name}: {repeated} of 20 setter calls repeated the value held");
             drop(color);
         });
@@ -583,8 +573,7 @@ mod on_device {
     /// fill wrote its buffer, and the copy back at the end (1 copy).
     #[test]
     fn every_device_copies_nothing_into_a_target_its_pass_writes_whole() {
-        let label = Label::PassCountsOverCopies;
-        each_device(label, |name, _, device| {
+        each_device(|name, _, device| {
             let format = PixelFormat::RGBA8Unorm;
             let align = (device.minimum_linear_texture_alignment(format))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -680,7 +669,6 @@ mod on_device {
             );
             let [clears, _, _] = counted(&before, &after);
             let copies = after.over_copies - before.over_copies;
-            println!("M2V-MATRIX metric {label}/over_copies_before_clears {clears}");
             println!(
                 "pass_counts: {name}: {clears} copies in before a whole clear, of {copies} copies"
             );
@@ -930,9 +918,9 @@ mod on_device {
 
     /// [`written_in_one_submission`] of `cases` under `label`, over a buffer of each storage mode,
     /// in both forms of a Managed buffer: every case makes the copies it is owed.
-    fn copies_owed(label: Label, cases: &[Written<'_>]) {
+    fn copies_owed(cases: &[Written<'_>]) {
         let mut wrong = Vec::new();
-        each_device_in_both_forms(label, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             let modes = [
                 StorageMode::Shared,
                 StorageMode::Private,
@@ -964,15 +952,12 @@ mod on_device {
         const fn clears(whole: bool, stores: bool) -> Does {
             Clears { whole, stores }
         }
-        copies_owed(
-            Label::PassCountsClearedBefore,
-            &[
-                ("cleared whole", &[clears(true, true), Reads], 0),
-                ("cleared, not stored", &[clears(true, false), Reads], 0),
-                ("cleared in part", &[clears(false, true), Reads], 1),
-                ("read first", &[Reads, clears(true, true), Reads], 1),
-            ],
-        );
+        copies_owed(&[
+            ("cleared whole", &[clears(true, true), Reads], 0),
+            ("cleared, not stored", &[clears(true, false), Reads], 0),
+            ("cleared in part", &[clears(false, true), Reads], 1),
+            ("read first", &[Reads, clears(true, true), Reads], 1),
+        ]);
     }
 
     /// A texture a blit writes whole, from a texture or from a buffer, and later command buffers
@@ -984,20 +969,17 @@ mod on_device {
         const fn blits(whole: bool, bytes: bool) -> Does {
             Blits { whole, bytes }
         }
-        copies_owed(
-            Label::PassCountsBlittedBefore,
-            &[
-                ("a texture's blit whole", &[blits(true, false), Reads], 0),
-                ("a buffer's blit whole", &[blits(true, true), Reads], 0),
-                ("a texture's blit in part", &[blits(false, false), Reads], 1),
-                ("a buffer's blit in part", &[blits(false, true), Reads], 1),
-                (
-                    "a read, then a blit",
-                    &[Reads, blits(true, false), Reads],
-                    1,
-                ),
-            ],
-        );
+        copies_owed(&[
+            ("a texture's blit whole", &[blits(true, false), Reads], 0),
+            ("a buffer's blit whole", &[blits(true, true), Reads], 0),
+            ("a texture's blit in part", &[blits(false, false), Reads], 1),
+            ("a buffer's blit in part", &[blits(false, true), Reads], 1),
+            (
+                "a read, then a blit",
+                &[Reads, blits(true, false), Reads],
+                1,
+            ),
+        ]);
     }
 
     /// A texture of `RGB10A8_2P_XR10` over a surface's two planes (`Buffer::new_ycbcr_texture`), of
@@ -1006,20 +988,14 @@ mod on_device {
     /// [`alpha_plane_copies`] counts it.
     #[test]
     fn every_device_copies_no_alpha_plane_into_a_two_plane_target_its_pass_writes_whole() {
-        alpha_plane_copies(
-            Label::PassCountsAlphaPlane,
-            TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ,
-        );
+        alpha_plane_copies(TextureUsage::RENDER_TARGET | TextureUsage::SHADER_READ);
     }
 
     /// The same texture of render-target usage alone, which no shader reads here: its passes copy
     /// as the shader-read target's do ([`alpha_plane_copies`]).
     #[test]
     fn every_device_copies_no_alpha_plane_into_a_two_plane_target_shaders_do_not_read() {
-        alpha_plane_copies(
-            Label::PassCountsAlphaPlaneUnread,
-            TextureUsage::RENDER_TARGET,
-        );
+        alpha_plane_copies(TextureUsage::RENDER_TARGET);
     }
 
     /// Under `label`, on every device, a texture of `RGB10A8_2P_XR10` over a surface's two planes
@@ -1036,9 +1012,9 @@ mod on_device {
     /// planes that shaders read where its usage has `ShaderRead`, and one of render-target usage
     /// alone not while no encoder declares a read of it (`Gauges::two_plane_textures` rises by one,
     /// or by none).
-    fn alpha_plane_copies(label: Label, usage: TextureUsage) {
+    fn alpha_plane_copies(usage: TextureUsage) {
         use metal2vulkan::metal::format::ExtendedRange;
-        each_device(label, |name, _, device| {
+        each_device(|name, _, device| {
             let two = PixelFormat::RGB10A82PXR10;
             let align = |format| {
                 (device.minimum_linear_texture_alignment(format))
@@ -1213,8 +1189,7 @@ mod on_device {
     fn every_device_begins_twice_only_for_a_first_draws_copy_of_what_its_load_clears() {
         let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        let label = Label::PassCountsCopyFirst;
-        each_device(label, |name, _, device| {
+        each_device(|name, _, device| {
             let format = PixelFormat::RGBA8Unorm;
             let align = (device.minimum_linear_texture_alignment(format))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -1298,10 +1273,6 @@ mod on_device {
                  and copied back"
             );
             println!(
-                "M2V-MATRIX metric {label}/renderings_before_first_draw {}",
-                cleared[1]
-            );
-            println!(
                 "pass_counts: {name}: a first draw's copy back of its target: {} renderings ended \
                  before it after a load, {} after a clear",
                 loaded[1], cleared[1]
@@ -1319,8 +1290,7 @@ mod on_device {
     fn every_device_begins_once_for_a_visibility_query_before_its_first_draw() {
         let library = examples();
         let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
-        let label = Label::PassCountsQueryFirst;
-        each_device(label, |name, _, device| {
+        each_device(|name, _, device| {
             let color = target(
                 &device,
                 PixelFormat::RGBA8Unorm,
@@ -1363,10 +1333,6 @@ mod on_device {
                 result,
                 vec![0u8; 8],
                 "{name}: the Boolean result of a draw over the whole target"
-            );
-            println!(
-                "M2V-MATRIX metric {label}/rendering_interrupts {}",
-                counts[0]
             );
             println!(
                 "pass_counts: {name}: a visibility query before the first draw: {} renderings \

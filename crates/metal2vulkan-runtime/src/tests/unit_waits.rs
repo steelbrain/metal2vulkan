@@ -13,7 +13,6 @@ use crate::tests::command::on_device::{
     each_device, each_device_with, finished, stocked, within, Arena, Release, Stocked, PATIENCE,
 };
 use crate::tests::devices_of_the_cfgs_kind;
-use crate::tests::labels::Label;
 use crate::tests::recorders::on_device::{deep, SEGMENTS};
 use crate::{
     AllocationId, AllocationInfo, Block, BlockMappings, Device, DeviceOptions, MemoryClass, Metrics,
@@ -46,7 +45,7 @@ fn since(device: &Device, before: &Metrics) -> (u64, u64) {
 /// block is the start of an allocation of its own.
 #[test]
 fn whole_units_taken_in_a_row_allocate_nothing_on_the_consumers_thread() {
-    each_device(Label::UnitsInARow, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         let clock = stocked(core).clock;
         for class in [MemoryClass::Shared, MemoryClass::Private] {
@@ -84,7 +83,7 @@ fn whole_units_taken_in_a_row_allocate_nothing_on_the_consumers_thread() {
 /// with the submit call still inside.
 #[test]
 fn the_unit_a_take_waits_for_waits_for_no_submit_call() {
-    each_device(Label::UnitWaitHurries, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         let clock = stocked(core).clock;
         within("a wholly free unit", || {
@@ -117,7 +116,7 @@ fn the_unit_a_take_waits_for_waits_for_no_submit_call() {
 /// the thread makes another pass, which makes the unit, and the take allocates nothing itself.
 #[test]
 fn a_take_in_the_window_of_a_pass_waits_for_the_next_one() {
-    each_device(Label::UnitWaitInWindow, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         let clock = stocked(core).clock;
         within("a wholly free unit", || {
@@ -156,7 +155,7 @@ fn a_take_in_the_window_of_a_pass_waits_for_the_next_one() {
 /// unit, waits for nothing and allocates nothing.
 #[test]
 fn a_take_lands_in_the_unit_made_since_it_found_no_range() {
-    each_device(Label::UnitWaitMadeMeanwhile, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         for class in [MemoryClass::Shared, MemoryClass::Private] {
             let Stocked { clock, ahead } = stocked(core);
@@ -231,7 +230,7 @@ fn a_take_before_the_block_maker_threads_first_pass_allocates_itself() {
 /// own thread and waits for nothing.
 #[test]
 fn a_take_beside_a_free_of_the_block_maker_thread_allocates_itself() {
-    each_device(Label::UnitWaitBesideAFree, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         let clock = stocked(core).clock;
         within("a wholly free unit", || {
@@ -268,7 +267,7 @@ fn a_take_beside_a_free_of_the_block_maker_thread_allocates_itself() {
 /// allocates on its own thread, and returns before that cut does.
 #[test]
 fn a_take_beside_a_recorders_cut_allocates_itself() {
-    each_device(Label::UnitWaitBesideARecordersCut, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         let clock = stocked(core).clock;
         let queue = device.new_command_queue(4).expect("a queue");
@@ -337,7 +336,7 @@ fn a_take_whose_unit_is_not_made_allocates_itself() {
         block_mappings: Some(Arc::clone(&hook) as Arc<dyn BlockMappings>),
         ..DeviceOptions::default()
     };
-    each_device_with(Label::UnitWaitUnmade, options, |name, _, device| {
+    each_device_with(options, |name, _, device| {
         let core = device.core();
         let clock = stocked(core).clock;
         within("a wholly free unit", || {

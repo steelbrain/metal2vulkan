@@ -33,11 +33,8 @@ pub(crate) mod on_device {
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, state, vertices, Buffers,
     };
-    use crate::tests::labels::Label;
     use crate::tests::layouts::{followed, named, submitted, Ordered, Recording};
-    use crate::tests::layouts::{followed, named, Recording};
     use crate::tests::skips::skipped;
-    use crate::texture::TextureObject;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandBufferError,
@@ -291,7 +288,7 @@ pub(crate) mod on_device {
         let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGB84442P);
         let blended = one_and_one(&d);
-        each_device(Label::YcbcrPlanesRenderTarget, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array, no texture held as its planes");
                 return;
@@ -527,7 +524,7 @@ pub(crate) mod on_device {
         let library = examples();
         let d = descriptor(&library, "colored_fragment", PixelFormat::RGB84442P);
         let d = one_and_one(&d);
-        each_device(Label::YcbcrPlanesHalves, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array, no texture held as its planes");
                 return;
@@ -606,7 +603,7 @@ pub(crate) mod on_device {
     /// back `k`.
     #[test]
     fn every_device_loads_and_stores_every_code_of_an_rgb8_444_2p_texture() {
-        each_device(Label::YcbcrPlanesLoadStore, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array, no texture held as its planes");
                 return;
@@ -660,7 +657,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_keeps_the_texels_a_pass_loads_beside_a_two_plane_attachment() {
         let _recording = Recording::start();
-        each_device(Label::YcbcrPlanesSiblingKept, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array, no texture held as its planes");
                 return;
@@ -753,7 +750,7 @@ pub(crate) mod on_device {
     /// last handle the device is torn down, which ends the command buffer.
     #[test]
     fn every_device_counts_no_handle_in_a_texture_over_two_planes() {
-        each_device(Label::YcbcrPlanesHandles, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array, no texture held as its planes");
                 return;
@@ -808,7 +805,7 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_keeps_the_barrier_owed_before_a_pass_that_cannot_bind_its_planes() {
         let _recording = Recording::start();
-        each_device(Label::YcbcrPlanesUnbound, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array, no texture held as its planes");
                 return;
@@ -890,7 +887,7 @@ pub(crate) mod on_device {
         let library = examples();
         let pf = PixelFormat::RGB84202P;
         let d = descriptor(&library, "colored_fragment", pf);
-        each_device(Label::YcbcrPlanesRenderSubsampled, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array, no texture held as its planes");
                 return;
@@ -1099,9 +1096,10 @@ pub(crate) mod on_device {
     #[test]
     fn every_device_loads_and_stores_an_rgb8_420_2p_texture_as_a_read_of_it_predicts() {
         use crate::tests::chroma_pairs::on_device as reads;
+        use crate::tests::draw::on_device::kernel_state;
         use crate::SamplerDescriptor;
         let library = reads::library();
-        each_device(Label::YcbcrPlanesLoadStoreSubsampled, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array, no texture held as its planes");
                 return;
@@ -1113,7 +1111,7 @@ pub(crate) mod on_device {
                 .unwrap_or_else(|error| panic!("{name}: a grant: {error}"));
             let nearest = (device.new_sampler_state(&SamplerDescriptor::new(), 1))
                 .unwrap_or_else(|error| panic!("{name}: a sampler: {error}"));
-            let read = reads::state(&device, &library, "fpv_swz_read");
+            let read = kernel_state(&device, &library, "fpv_swz_read");
             let queue = (device.new_command_queue(4)).expect("a queue");
             let other = beside(name, &device);
             for [width, height] in [[8, 4], [6, 6]] {
@@ -1423,7 +1421,7 @@ pub(crate) mod on_device {
             }
             texel[3] = 1.0;
         }
-        each_device(Label::YcbcrPlanesNearestHalves, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array, no texture held as its planes");
                 return;
@@ -1477,7 +1475,7 @@ pub(crate) mod on_device {
     /// render target of an odd size is made.
     #[test]
     fn every_device_refuses_a_four_two_zero_code_render_target_of_an_odd_size() {
-        each_device(Label::YcbcrPlanesOddTarget, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array, no texture held as its planes");
                 return;
@@ -1543,7 +1541,7 @@ pub(crate) mod on_device {
         use crate::tests::ycbcr_converted::on_device::lacks_storage;
         use ash::vk::Format;
 
-        each_device(Label::YcbcrPlanesUnrendered, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array, no texture held as its planes");
                 return;

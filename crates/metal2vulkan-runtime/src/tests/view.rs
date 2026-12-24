@@ -2,24 +2,22 @@
 //! level subrange, a view of a view, a 2D view of one slice of a 2D array and a slice subrange of
 //! the array each report Metal's extent, levels and slices, and a blit copy out of each reads the
 //! parent's level and slice under the view's first, its bytes plain Metal's (probe
-//! `texture_view_rules.m` in the conformance crate, an Apple M3 Max, macOS 27.0.1, job
-//! 43677). A 2D texture as a 2D array, and a cube's faces as Metal's casts view them (a 2D
-//! array of some faces or of all six, a 2D texture of one), each report Metal's type, extent,
-//! levels and array length, and a blit copy out of each reads the parent's level and slice under
-//! its first. A view costs no
-//! submission, no block and no copied byte. What Metal's validation stops is
-//! `Refusal::TextureViewRange`, `Refusal::TextureViewSlices` or `Refusal::TextureViewFormat`, and
-//! each kind of view the runtime does not build `Gap::TextureView` naming it. A view with a swizzle holds Metal's
-//! combination of it over its parent's, in its descriptor and its resource ID's word, over a
-//! texture of any usage. A view of another pixel format Metal views the texture as (its sRGB
-//! sibling, or with `PixelFormatView` usage a same-size colour format) reads its parent's bytes,
-//! and one of a format Metal does not view it as is `Refusal::TextureViewFormat`. Without that
-//! usage, a view the image's own Vulkan format holds is made as plain Metal makes it (an `A8Unorm`
-//! view of an `R8Unorm` texture, which a draw samples as its parent's red byte in alpha), and one
-//! that needs another Vulkan format is `Refusal::TextureViewFormat`; a texture of
-//! Metal's unknown usage (0) takes every usage, `PixelFormatView`'s views among them. Every gauge
-//! comes back to zero with the device, the views' image views among them. A command buffer keeps
-//! a view it uses after its
+//! `texture_view_rules.m` in the conformance crate, an Apple M3 Max, macOS 27.0.1). A 2D texture as
+//! a 2D array, and a cube's faces as Metal's casts view them (a 2D array of some faces or of all
+//! six, a 2D texture of one), each report Metal's type, extent, levels and array length, and a blit
+//! copy out of each reads the parent's level and slice under its first. A view costs no submission,
+//! no block and no copied byte. What Metal's validation stops is `Refusal::TextureViewRange`,
+//! `Refusal::TextureViewSlices` or `Refusal::TextureViewFormat`, and each kind of view the runtime
+//! does not build `Gap::TextureView` naming it. A view with a swizzle holds Metal's combination of
+//! it over its parent's, in its descriptor and its resource ID's word, over a texture of any usage.
+//! A view of another pixel format Metal views the texture as (its sRGB sibling, or with
+//! `PixelFormatView` usage a same-size colour format) reads its parent's bytes, and one of a format
+//! Metal does not view it as is `Refusal::TextureViewFormat`. Without that usage, a view the
+//! image's own Vulkan format holds is made as plain Metal makes it (an `A8Unorm` view of an
+//! `R8Unorm` texture, which a draw samples as its parent's red byte in alpha), and one that needs
+//! another Vulkan format is `Refusal::TextureViewFormat`; a texture of Metal's unknown usage (0)
+//! takes every usage, `PixelFormatView`'s views among them. Every gauge comes back to zero with the
+//! device, the views' image views among them. A command buffer keeps a view it uses after its
 //! parent, as Metal's retains every object its encoders use: released while the command buffer
 //! is pending, the view keeps its image views and its element of set 1 until it retires. A texture
 //! or view of a block-compressed pixel format carries the static note of its decode
@@ -34,11 +32,10 @@ mod on_device {
     use std::time::Duration;
 
     use crate::tests::blit::on_device::settled;
-    use crate::tests::command::on_device::{each_device, finished, shared_event, within};
+    use crate::tests::command::on_device::{each_device, finished, ran, shared_event, within};
     use crate::tests::draw::on_device::{
-        descriptor, examples, pass, read, run, target, vertices, Buffers, CONSTEXPR, SIDE,
+        descriptor, examples, pass, read, target, vertices, Buffers, CONSTEXPR, SIDE,
     };
-    use crate::tests::labels::Label;
     use crate::{
         Buffer, BufferLayout, CommandQueue, Device, Error, Gap, IndexClass, MemoryClass,
         PixelFormat, PrecisionNote, PrimitiveType, Refusal, Region, StorageMode, Texture,
@@ -109,9 +106,7 @@ mod on_device {
         (encoder.copy_from_texture_to_buffer(view, TexturePlace::default(), size, out, layout))
             .expect("a copy");
         encoder.end_encoding();
-        command_buffer.commit().expect("a commit");
-        finished("the copy", &command_buffer);
-        assert_eq!(command_buffer.error(), None);
+        ran("the copy", &command_buffer);
         let contents = out.contents().expect("a Shared buffer");
         // SAFETY: the copy into the buffer completed, and its writes reach the host.
         unsafe { std::slice::from_raw_parts(contents.as_ptr(), len as usize) }.to_vec()
@@ -165,7 +160,7 @@ mod on_device {
     /// copied byte.
     #[test]
     fn every_device_views_a_cube_s_faces_as_metal_casts_them() {
-        each_device(Label::TextureViewsOfCubes, |name, _, device| {
+        each_device(|name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 16)
                 .expect("a grant");
@@ -227,7 +222,7 @@ mod on_device {
     /// selected layer's raw bytes even when the view swizzles shader reads.
     #[test]
     fn every_device_views_one_layer_of_a_1d_array_as_a_line() {
-        each_device(Label::TextureViewsOfLines, |name, _, device| {
+        each_device(|name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 4)
                 .expect("a grant");
@@ -306,7 +301,7 @@ mod on_device {
 
     #[test]
     fn every_device_views_levels_and_slices_of_a_texture() {
-        each_device(Label::TextureViews, |name, _, device| {
+        each_device(|name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 32)
                 .expect("a grant");
@@ -614,7 +609,7 @@ mod on_device {
     /// bytes written through the view read back through the texture.
     #[test]
     fn every_device_views_a_texture_of_unknown_usage_as_a_same_size_format() {
-        each_device(Label::UnknownUsageViews, |name, _, device| {
+        each_device(|name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 32)
                 .expect("a grant");
@@ -674,18 +669,15 @@ mod on_device {
     }
 
     /// An `A8Unorm` view of an `R8Unorm` texture of `ShaderRead` usage alone, which Metal's
-    /// validation stops and plain Metal makes (probe `texture_view_rules.m`, case `r8-a8`, an
-    /// Apple M3 Max under macOS 27.0.1, job 59523), is made in the image's own `R8_UNORM`:
-    /// each pixel of a draw sampling it reads its parent's red byte as alpha, `(0, 0, 0, r)`. An
-    /// `R8Uint` view of the same texture, which another Vulkan format holds, stays
-    /// `Refusal::TextureViewFormat`.
+    /// validation stops and plain Metal makes (probe `texture_view_rules.m`, case `r8-a8`, an Apple
+    /// M3 Max under macOS 27.0.1), is made in the image's own `R8_UNORM`: each pixel of a draw
+    /// sampling it reads its parent's red byte as alpha, `(0, 0, 0, r)`. An `R8Uint` view of the
+    /// same texture, which another Vulkan format holds, stays `Refusal::TextureViewFormat`.
     #[test]
     fn every_device_samples_an_a8_view_of_an_r8_texture_as_its_red_byte_in_alpha() {
-        let Some(library) = examples() else {
-            return;
-        };
+        let library = examples();
         let d = descriptor(&library, "sampled_fragment", PixelFormat::RGBA8Unorm);
-        each_device(Label::A8ViewOfR8, |name, _, device| {
+        each_device(|name, _, device| {
             for (class, first) in [(IndexClass::Texture, 4096), (IndexClass::Sampler, 1)] {
                 (device.grant_indices(class, first, 4))
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -747,7 +739,7 @@ mod on_device {
             draw(encoder.set_fragment_texture(Some(&alpha), 0));
             draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
             encoder.end_encoding();
-            run(name, &command_buffer);
+            ran(name, &command_buffer);
             let expected: Vec<u8> = red.iter().flat_map(|&r| [0, 0, 0, r]).collect();
             assert_eq!(read(&color, 4), expected, "{name}: each pixel (0, 0, 0, r)");
             println!("{name}: an A8Unorm view of an R8Unorm texture read its red bytes as alpha");
@@ -760,7 +752,7 @@ mod on_device {
     /// device makes at least one.
     #[test]
     fn every_device_notes_the_decode_of_a_block_compressed_texture_and_its_views() {
-        each_device(Label::CompressedDecodeNote, |name, _, device| {
+        each_device(|name, _, device| {
             let _grant = (device.grant_indices(IndexClass::Texture, 4096, 32)).expect("a grant");
             let next = std::cell::Cell::new(4096);
             let index = || {
@@ -816,7 +808,7 @@ mod on_device {
     /// alone.
     #[test]
     fn every_device_notes_the_filter_of_a_padded_plane() {
-        each_device(Label::PaddedPlaneFilterNote, |name, _, device| {
+        each_device(|name, _, device| {
             (device.grant_indices(IndexClass::Texture, 4096, 2)).expect("a grant");
             let planes = [PixelFormat::R10UnormX6, PixelFormat::RG10UnormX12];
             for (pixel_format, index) in planes.into_iter().zip(4096..) {
@@ -835,7 +827,7 @@ mod on_device {
 
     #[test]
     fn every_device_makes_views_again_as_views_of_another_texture() {
-        each_device(Label::TextureViewsRetargeted, |name, _, device| {
+        each_device(|name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 32)
                 .expect("a grant");
@@ -967,7 +959,7 @@ mod on_device {
 
     #[test]
     fn every_device_keeps_a_view_bound_after_its_parent_until_its_command_buffer_retires() {
-        each_device(Label::ViewRetention, |name, _, device| {
+        each_device(|name, _, device| {
             device
                 .grant_indices(IndexClass::Texture, 4096, 32)
                 .expect("a grant");

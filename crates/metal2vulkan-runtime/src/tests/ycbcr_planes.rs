@@ -27,7 +27,6 @@ mod on_device {
     use crate::tests::chroma_pairs::on_device::byte;
     use crate::tests::command::on_device::{each_device, each_device_in_both_forms, ran};
     use crate::tests::draw::on_device::{kernel_state, put, texels_of};
-    use crate::tests::labels::Label;
     use crate::tests::skips::{other_form, skipped};
     use crate::texture::TextureObject;
     use crate::{
@@ -217,8 +216,7 @@ mod on_device {
             .unwrap_or_else(|error| panic!("{name}: sample_up: {error}"));
         encoder.end_encoding();
         ran(name, &command_buffer);
-        let bytes = texels_of(out, 0, 0, (width * height * 16) as usize);
-        bytes
+        texels_of(out, 0, 0, (width * height * 16) as usize)
             .as_chunks::<4>()
             .0
             .iter()
@@ -321,7 +319,7 @@ mod on_device {
     #[test]
     fn every_device_samples_a_two_plane_surface_s_planes_through_a_linear_filter() {
         let library = library();
-        each_device(Label::YcbcrPlanesProbe, |name, _, device| {
+        each_device(|name, _, device| {
             let first = IndexClass::Texture.range().start;
             let _grant = (device.grant_indices(IndexClass::Texture, first, 32)).expect("a grant");
             let _sampler =
@@ -414,7 +412,7 @@ mod on_device {
     #[test]
     fn a_two_plane_surface_s_texture_lies_in_its_planes_and_answers_its_format() {
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
-        each_device(Label::YcbcrPlanesMake, |name, _, device| {
+        each_device(|name, _, device| {
             let first = IndexClass::Texture.range().start;
             let _grant = (device.grant_indices(IndexClass::Texture, first, 6)).expect("a grant");
             let luma = Plane {
@@ -672,7 +670,7 @@ mod on_device {
         use crate::{ClearColor, LoadAction, RenderPassDescriptor, Resource, SamplerDescriptor};
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
         let library = swizzled();
-        each_device_in_both_forms(Label::ManagedPlanes, |name, _, device| {
+        each_device_in_both_forms(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "refused, no second-plane array");
                 return;
@@ -821,7 +819,7 @@ mod on_device {
         use crate::{RenderPassDescriptor, SamplerDescriptor, SamplerMinMagFilter};
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
         let library = swizzled();
-        each_device(Label::YcbcrCodes10, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array");
                 return;
@@ -964,7 +962,7 @@ mod on_device {
         use crate::SamplerDescriptor;
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
         let library = swizzled();
-        each_device(Label::YcbcrIntegerGreen, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array");
                 return;
@@ -1058,7 +1056,7 @@ mod on_device {
         use crate::{SamplerDescriptor, SamplerMinMagFilter};
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
         let library = swizzled();
-        each_device(Label::BytePlanes, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array");
                 return;
@@ -1223,7 +1221,7 @@ mod on_device {
     fn every_device_reads_zero_outside_a_two_plane_texture() {
         use crate::tests::chroma_pairs::on_device::{bits, buffer_of, not_zero, reads_outside};
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
-        each_device(Label::PlaneReadsOutside, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array");
                 return;
@@ -1345,7 +1343,7 @@ mod on_device {
         const H: u32 = 16;
         const ROW: u64 = 256;
         let (slots, handles) = (swizzled(), library_of("px_edges"));
-        each_device(Label::YcbcrCodes10LowBits, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array");
                 return;
@@ -1428,7 +1426,7 @@ mod on_device {
         const W: u32 = 4;
         const H: u32 = 3;
         let library = library_of("px_edges");
-        each_device(Label::PlaneHandleGather, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array");
                 return;
@@ -1513,7 +1511,7 @@ mod on_device {
         };
         use metal2vulkan::metal::format::{YCbCrMatrix, YCbCrRange};
         let library = swizzled();
-        each_device(Label::Border10Bit, |name, _, device| {
+        each_device(|name, _, device| {
             if !device.core().translator.profile().second_planes() {
                 skipped(name, "no second-plane array");
                 return;

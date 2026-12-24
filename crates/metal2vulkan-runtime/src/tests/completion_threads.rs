@@ -18,7 +18,6 @@ use crate::memory::GateAt;
 use crate::tests::command::on_device::{
     each_device, fill, finished, shared_event, within, Arena, Busy, PATIENCE,
 };
-use crate::tests::labels::Label;
 use crate::{
     Buffer, CommandBuffer, CommandBufferError, CommandBufferStatus, CommandQueue, Device, Error,
     Gauges, Refusal, SharedEvent,
@@ -76,7 +75,7 @@ fn cpu_time() -> Option<Duration> {
 #[test]
 fn the_completion_thread_sleeps_on_one_semaphore() {
     const HELD: Duration = Duration::from_millis(500);
-    each_device(Label::OneSemaphoreWait, |name, _, device| {
+    each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
         let (send, receive) = mpsc::channel();
@@ -140,7 +139,7 @@ fn the_completion_thread_sleeps_on_one_semaphore() {
 /// not left its wait until the gate opened.
 #[test]
 fn what_the_host_makes_due_runs_while_the_gpu_is_held() {
-    each_device(Label::HostThreadRounds, |name, _, device| {
+    each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
         let (work, idle) = (queue(&device), queue(&device));
@@ -203,7 +202,7 @@ fn what_the_host_makes_due_runs_while_the_gpu_is_held() {
 /// round completes: none ends `DeviceLost` before `Device::loss` answers. A later one does, after.
 #[test]
 fn a_loss_is_answered_before_the_host_thread_ends_what_it_lost() {
-    each_device(Label::HostThreadLoss, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
@@ -262,7 +261,7 @@ fn a_loss_is_answered_before_the_host_thread_ends_what_it_lost() {
 /// nothing completed. Once the gate opens the command buffer ends `DeviceLost` in flight.
 #[test]
 fn a_device_that_completes_nothing_is_asked_whether_it_is_lost() {
-    each_device(Label::CompletionLossAsk, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
@@ -310,7 +309,7 @@ fn a_device_that_completes_nothing_is_asked_whether_it_is_lost() {
 /// asks the device whether it is lost.
 #[test]
 fn a_device_that_keeps_completing_work_is_never_asked_whether_it_is_lost() {
-    each_device(Label::CompletionLossAskNone, |name, _, device| {
+    each_device(|name, _, device| {
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
         let queue = queue(&device);
@@ -406,7 +405,7 @@ fn turned(
 /// printed.
 #[test]
 fn rounds_due_on_both_threads_run_one_at_a_time_in_order() {
-    each_device(Label::RoundsInTurn, |name, _, device| {
+    each_device(|name, _, device| {
         let core = device.core();
         let mut arena = Arena::new(&device);
         let target = arena.buffer();
@@ -538,7 +537,7 @@ fn rounds_due_on_both_threads_run_one_at_a_time_in_order() {
 /// reads zero.
 #[test]
 fn the_last_handle_dropped_on_the_host_thread_ends_both_threads() {
-    each_device(Label::HostThreadDrop, |name, instance, device| {
+    each_device(|name, instance, device| {
         let counters = device.counters();
         let work = queue(&device);
         let event = shared_event(&device);
@@ -604,7 +603,7 @@ fn the_threads_that_run_handlers_have_the_user_initiated_class() {
         assert_eq!(read, 0, "the thread's class");
         (thread_name(), class as u32)
     }
-    each_device(Label::HandlerClasses, |name, _, device| {
+    each_device(|name, _, device| {
         let queue = queue(&device);
         let (send, receive) = mpsc::channel();
         let command_buffer = queue.command_buffer().expect("a command buffer");
@@ -660,7 +659,7 @@ fn a_panicking_handler_ends_no_thread() {
             _ => before(info),
         }
     }));
-    each_device(Label::HandlerPanics, |name, _, device| {
+    each_device(|name, _, device| {
         /// The two waits' answers, asked on a thread of their own; None where one never returns.
         fn waits(command_buffer: &CommandBuffer) -> Option<[Result<(), Error>; 2]> {
             let (answers, answered) = mpsc::channel();
@@ -729,7 +728,7 @@ fn a_panicking_handler_ends_no_thread() {
 /// with `WaitOnOwnThread`, as one begun after that commit is, never false at its timeout.
 #[test]
 fn a_wait_for_an_idle_device_in_a_handler_refuses_work_committed_during_it() {
-    each_device(Label::OwnThreadIdleWait, |name, _, device| {
+    each_device(|name, _, device| {
         let (queue, event) = (queue(&device), shared_event(&device));
         let command_buffer = queue.command_buffer().expect("a command buffer");
         let (answers, answered) = mpsc::channel();
