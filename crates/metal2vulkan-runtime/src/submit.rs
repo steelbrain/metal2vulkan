@@ -2891,7 +2891,7 @@ impl WorkState {
         joined.extend(Joined::scheduled(cb, pending, now, spent));
         self.holds += 1;
         pending.held = Some(self.holds);
-        counters.held_for_room();
+        counters.count(Metric::HeldForRoom);
     }
 
     /// The FIFO, other than the one at `index`, whose first command buffer not yet scheduled, its
@@ -3251,7 +3251,7 @@ impl WorkState {
         // sent it now.
         batch.held &= room(&fifo.in_flight, batch.run);
         if batch.held {
-            core.counters.held_start();
+            core.counters.count(Metric::HeldStarts);
         }
         // Each texture over a Managed buffer's device copy whose image a command buffer of it with
         // commands uses (`Gpu::managed_imaged`) and an event owes its copy in takes it now, as
@@ -4386,7 +4386,8 @@ fn submit(
         // The runtime's own command buffers of the submission, the uploads ahead of its command
         // buffers and each copy-in ahead of the one that takes it: counted before the calls, as
         // each call is.
-        (core.counters).runtime_command_buffers((uploads.len() + copy_ins.len()) as u64);
+        let own = uploads.len() + copy_ins.len();
+        (core.counters).count_by(Metric::RuntimeCommandBuffers, own as u64);
         core.done.submitting(value);
         let mut lost = |result, timing| {
             timed = Some(timing);
@@ -4432,7 +4433,8 @@ fn submit(
                                 Ok(took) => withdrawn = took,
                                 Err(loss) => ok = Err(loss),
                             }
-                            (core.counters).runtime_command_buffers(settles.len() as u64);
+                            (core.counters)
+                                .count_by(Metric::RuntimeCommandBuffers, settles.len() as u64);
                             uploads.extend(settles);
                             queue = lock(&core.queue);
                             if ok.is_ok() {
@@ -4615,7 +4617,8 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<bool, (vk::Re
         })
         .collect();
     core.counters.count(Metric::Submissions);
-    core.counters.submitted_infos(infos.len() as u64);
+    core.counters
+        .count_by(Metric::SubmitInfos, infos.len() as u64);
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     for info in merged.iter().filter(|info| !info.waits.is_empty()) {
         let waits = (info.waits.iter())
@@ -4647,7 +4650,8 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<bool, (vk::Re
         if !call.entered_in_free() {
             core.counters.count(Metric::SubmissionsDuringFrees);
         }
-        core.counters.submit_call_during_free(nanos);
+        core.counters
+            .count_by(Metric::SubmitCallNanosDuringFrees, nanos);
     }
     result
         .map(|()| {

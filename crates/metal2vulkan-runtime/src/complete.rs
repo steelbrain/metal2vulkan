@@ -1470,7 +1470,8 @@ fn round<'a>(core: &'a Arc<Core>, rounds: &mut Rounds) -> Option<MutexGuard<'a, 
                 if retiree.held && retiree.last != *gapped {
                     *gapped = retiree.last;
                     if let Some(last) = *last_end {
-                        core.counters.held_start_gap(core.ticks.span(last, start));
+                        let gap = core.ticks.span(last, start);
+                        core.counters.count_by(Metric::HeldStartGapNanos, gap);
                     }
                 }
                 if last_end.is_none_or(|last| core.ticks.span(last, end) > 0) {

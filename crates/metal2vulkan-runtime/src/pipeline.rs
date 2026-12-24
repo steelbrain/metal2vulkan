@@ -3057,7 +3057,7 @@ impl Compiled {
                 Ok(Some(nanos)) => core.counters.finished(nanos),
                 Ok(None) => {}
                 Err(error) => {
-                    core.counters.finish_failed();
+                    core.counters.count(Metric::FailedFinishes);
                     return Err(error);
                 }
             }

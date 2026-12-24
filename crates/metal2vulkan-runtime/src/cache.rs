@@ -1989,7 +1989,7 @@ impl Caches {
             }
             Change::Write(file, bytes) => {
                 if store.put(&file, &bytes) {
-                    counters.cache_written(bytes.len() as u64);
+                    counters.count_by(Metric::CacheBytesWritten, bytes.len() as u64);
                 }
             }
         }
@@ -2193,7 +2193,7 @@ impl Caches {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         self.look_hold.pass();
         let Some(alone) = self.alone() else {
-            counters.pipeline_cache_look_skipped();
+            counters.count(Metric::PipelineCacheLooksSkipped);
             return;
         };
         self.grown.store(false, SeqCst);
@@ -2362,7 +2362,7 @@ impl Caches {
             return;
         }
         if write_whole(path, &[&frame(data), data]).is_ok() {
-            counters.cache_written(24 + len);
+            counters.count_by(Metric::CacheBytesWritten, 24 + len);
             lock(&self.pipelines).written = size;
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             self.writes

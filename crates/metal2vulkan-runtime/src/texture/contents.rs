@@ -902,7 +902,7 @@ impl Texture {
             // their writes are visible to the host, and no other call takes it while this one
             // reads it; the piece's runs lie in `into` (`named_piece`).
             unsafe { crate::readback::texels(stage.host.get().as_ptr(), into, taken.runs()) };
-            core.counters.copied(taken.len);
+            core.counters.count_by(Metric::BytesCopied, taken.len);
         }
         core.work.unread(&stage);
         waited.map(|()| taken.len)
@@ -984,7 +984,7 @@ impl Texture {
             }
             Some(aspect) => self.import_samples(given, aspect, fill)?,
         }
-        core.counters.copied(given.len);
+        core.counters.count_by(Metric::BytesCopied, given.len);
         let value = core.work.flush();
         core.done.wait(core, value)?;
         // What it holds is not its buffer's: no fill is owed over it.

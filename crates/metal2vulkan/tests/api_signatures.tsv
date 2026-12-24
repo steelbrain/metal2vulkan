@@ -1352,99 +1352,6 @@ field	metal2vulkan-runtime::FunctionDescriptor.function	pub function: Function
 field	metal2vulkan-runtime::FunctionDescriptor.libraries	pub libraries: DynamicLibraries
 field	metal2vulkan-runtime::FunctionDescriptor.linked	pub linked: LinkedFunctions
 field	metal2vulkan-runtime::FunctionDescriptor.specialized	pub specialized: bool
-field	metal2vulkan-runtime::Gauges.allocations_in_use	pub allocations_in_use: u64
-field	metal2vulkan-runtime::Gauges.attachment_views	pub attachment_views: u64
-field	metal2vulkan-runtime::Gauges.blocks	pub blocks: u64
-field	metal2vulkan-runtime::Gauges.buffer_set_pools	pub buffer_set_pools: u64
-field	metal2vulkan-runtime::Gauges.buffers	pub buffers: u64
-field	metal2vulkan-runtime::Gauges.chroma_textures	pub chroma_textures: u64
-field	metal2vulkan-runtime::Gauges.command_buffers	pub command_buffers: u64
-field	metal2vulkan-runtime::Gauges.descriptor_slots	pub descriptor_slots: u64
-field	metal2vulkan-runtime::Gauges.device_samplers	pub device_samplers: u64
-field	metal2vulkan-runtime::Gauges.events	pub events: u64
-field	metal2vulkan-runtime::Gauges.export_bytes	pub export_bytes: u64
-field	metal2vulkan-runtime::Gauges.exports	pub exports: u64
-field	metal2vulkan-runtime::Gauges.framebuffers	pub framebuffers: u64
-field	metal2vulkan-runtime::Gauges.frees_in_flight	pub frees_in_flight: u64
-field	metal2vulkan-runtime::Gauges.handles_out	pub handles_out: u64
-field	metal2vulkan-runtime::Gauges.host_bytes	pub host_bytes: u64
-field	metal2vulkan-runtime::Gauges.idle_recorder_command_buffers	pub idle_recorder_command_buffers: u64
-field	metal2vulkan-runtime::Gauges.import_bytes	pub import_bytes: u64
-field	metal2vulkan-runtime::Gauges.imports	pub imports: u64
-field	metal2vulkan-runtime::Gauges.indirect_command_buffers	pub indirect_command_buffers: u64
-field	metal2vulkan-runtime::Gauges.input_set_pools	pub input_set_pools: u64
-field	metal2vulkan-runtime::Gauges.kernel_entries	pub kernel_entries: u64
-field	metal2vulkan-runtime::Gauges.kernel_variants	pub kernel_variants: u64
-field	metal2vulkan-runtime::Gauges.kernels	pub kernels: u64
-field	metal2vulkan-runtime::Gauges.level_elements	pub level_elements: u64
-field	metal2vulkan-runtime::Gauges.libraries	pub libraries: u64
-field	metal2vulkan-runtime::Gauges.lod_clamp_variants	pub lod_clamp_variants: u64
-field	metal2vulkan-runtime::Gauges.managed_overs_released	pub managed_overs_released: u64
-field	metal2vulkan-runtime::Gauges.managed_spilled_bytes	pub managed_spilled_bytes: u64
-field	metal2vulkan-runtime::Gauges.occlusion_pools	pub occlusion_pools: u64
-field	metal2vulkan-runtime::Gauges.over_imports	pub over_imports: u64
-field	metal2vulkan-runtime::Gauges.pipeline_cache_bytes	pub pipeline_cache_bytes: u64
-field	metal2vulkan-runtime::Gauges.pipelines	pub pipelines: u64
-field	metal2vulkan-runtime::Gauges.plane_stand_in_bytes	pub plane_stand_in_bytes: u64
-field	metal2vulkan-runtime::Gauges.plane_stand_ins	pub plane_stand_ins: u64
-field	metal2vulkan-runtime::Gauges.preprocess_idle_bytes	pub preprocess_idle_bytes: u64
-field	metal2vulkan-runtime::Gauges.preprocess_used_bytes	pub preprocess_used_bytes: u64
-field	metal2vulkan-runtime::Gauges.private_allocation_bytes	pub private_allocation_bytes: u64
-field	metal2vulkan-runtime::Gauges.private_buffer_bytes	pub private_buffer_bytes: u64
-field	metal2vulkan-runtime::Gauges.private_idle_age_nanos	pub private_idle_age_nanos: u64
-field	metal2vulkan-runtime::Gauges.private_idle_bytes	pub private_idle_bytes: u64
-field	metal2vulkan-runtime::Gauges.private_long_reused_bytes	pub private_long_reused_bytes: u64
-field	metal2vulkan-runtime::Gauges.private_placed_bytes	pub private_placed_bytes: u64
-field	metal2vulkan-runtime::Gauges.private_reserve_bytes	pub private_reserve_bytes: u64
-field	metal2vulkan-runtime::Gauges.private_take_bytes	pub private_take_bytes: u64
-field	metal2vulkan-runtime::Gauges.private_take_held_bytes	pub private_take_held_bytes: u64
-field	metal2vulkan-runtime::Gauges.private_take_sparse_allocations	pub private_take_sparse_allocations: u64
-field	metal2vulkan-runtime::Gauges.private_take_sparse_bytes	pub private_take_sparse_bytes: u64
-field	metal2vulkan-runtime::Gauges.private_unit_used_bytes	pub private_unit_used_bytes: u64
-field	metal2vulkan-runtime::Gauges.private_units	pub private_units: u64
-field	metal2vulkan-runtime::Gauges.recorder_command_buffers	pub recorder_command_buffers: u64
-field	metal2vulkan-runtime::Gauges.releases_behind_unsubmitted	pub releases_behind_unsubmitted: u64
-field	metal2vulkan-runtime::Gauges.releases_waiting	pub releases_waiting: u64
-field	metal2vulkan-runtime::Gauges.render_contents	pub render_contents: u64
-field	metal2vulkan-runtime::Gauges.render_passes	pub render_passes: u64
-field	metal2vulkan-runtime::Gauges.resolve_image_bytes	pub resolve_image_bytes: u64
-field	metal2vulkan-runtime::Gauges.resolve_images	pub resolve_images: u64
-field	metal2vulkan-runtime::Gauges.ring_blocks	pub ring_blocks: u64
-field	metal2vulkan-runtime::Gauges.rows_views	pub rows_views: u64
-field	metal2vulkan-runtime::Gauges.samplers	pub samplers: u64
-field	metal2vulkan-runtime::Gauges.second_plane_sets	pub second_plane_sets: u64
-field	metal2vulkan-runtime::Gauges.shadow_bytes	pub shadow_bytes: u64
-field	metal2vulkan-runtime::Gauges.shadows	pub shadows: u64
-field	metal2vulkan-runtime::Gauges.shared_allocation_bytes	pub shared_allocation_bytes: u64
-field	metal2vulkan-runtime::Gauges.shared_buffer_bytes	pub shared_buffer_bytes: u64
-field	metal2vulkan-runtime::Gauges.shared_idle_age_nanos	pub shared_idle_age_nanos: u64
-field	metal2vulkan-runtime::Gauges.shared_idle_bytes	pub shared_idle_bytes: u64
-field	metal2vulkan-runtime::Gauges.shared_long_reused_bytes	pub shared_long_reused_bytes: u64
-field	metal2vulkan-runtime::Gauges.shared_placed_bytes	pub shared_placed_bytes: u64
-field	metal2vulkan-runtime::Gauges.shared_reserve_bytes	pub shared_reserve_bytes: u64
-field	metal2vulkan-runtime::Gauges.spilled_bytes	pub spilled_bytes: u64
-field	metal2vulkan-runtime::Gauges.stage_entries	pub stage_entries: u64
-field	metal2vulkan-runtime::Gauges.stage_entry_bytes	pub stage_entry_bytes: u64
-field	metal2vulkan-runtime::Gauges.staging_bytes	pub staging_bytes: u64
-field	metal2vulkan-runtime::Gauges.surface_import_bytes	pub surface_import_bytes: u64
-field	metal2vulkan-runtime::Gauges.surface_imports	pub surface_imports: u64
-field	metal2vulkan-runtime::Gauges.texture_block_bytes	pub texture_block_bytes: u64
-field	metal2vulkan-runtime::Gauges.texture_block_held_bytes	pub texture_block_held_bytes: u64
-field	metal2vulkan-runtime::Gauges.texture_block_sparse_blocks	pub texture_block_sparse_blocks: u64
-field	metal2vulkan-runtime::Gauges.texture_block_sparse_bytes	pub texture_block_sparse_bytes: u64
-field	metal2vulkan-runtime::Gauges.texture_facts	pub texture_facts: u64
-field	metal2vulkan-runtime::Gauges.texture_own_bytes	pub texture_own_bytes: u64
-field	metal2vulkan-runtime::Gauges.textures	pub textures: u64
-field	metal2vulkan-runtime::Gauges.textures_copied_over	pub textures_copied_over: u64
-field	metal2vulkan-runtime::Gauges.threads	pub threads: [u64; THREADS]
-field	metal2vulkan-runtime::Gauges.timestamp_pools	pub timestamp_pools: u64
-field	metal2vulkan-runtime::Gauges.two_plane_textures	pub two_plane_textures: u64
-field	metal2vulkan-runtime::Gauges.unfreed_bytes	pub unfreed_bytes: u64
-field	metal2vulkan-runtime::Gauges.unsubmitted_command_buffers	pub unsubmitted_command_buffers: u64
-field	metal2vulkan-runtime::Gauges.word_pipelines	pub word_pipelines: u64
-field	metal2vulkan-runtime::Gauges.word_texture_buffers	pub word_texture_buffers: u64
-field	metal2vulkan-runtime::Gauges.ycbcr_float_image_bytes	pub ycbcr_float_image_bytes: u64
-field	metal2vulkan-runtime::Gauges.ycbcr_float_images	pub ycbcr_float_images: u64
 field	metal2vulkan-runtime::HeapRange.block	pub block: BlockId
 field	metal2vulkan-runtime::HeapRange.len	pub len: u64
 field	metal2vulkan-runtime::HeapRange.offset	pub offset: u64
@@ -1501,338 +1408,6 @@ field	metal2vulkan-runtime::MeshPipelineDescriptor.required_threads_per_object_t
 field	metal2vulkan-runtime::MeshPipelineDescriptor.stencil_format	pub stencil_format: Option<metal::PixelFormat>
 field	metal2vulkan-runtime::MeshPipelineDescriptor.support_indirect_command_buffers	pub support_indirect_command_buffers: bool
 field	metal2vulkan-runtime::MeshPipelineDescriptor.texture_write_rounding_mode	pub texture_write_rounding_mode: metal::TextureWriteRoundingMode
-field	metal2vulkan-runtime::Metrics.address_dispatches	pub address_dispatches: u64
-field	metal2vulkan-runtime::Metrics.allocation_map_refusals	pub allocation_map_refusals: u64
-field	metal2vulkan-runtime::Metrics.allocation_retries	pub allocation_retries: u64
-field	metal2vulkan-runtime::Metrics.allocation_retries_made	pub allocation_retries_made: u64
-field	metal2vulkan-runtime::Metrics.allocations_freed	pub allocations_freed: u64
-field	metal2vulkan-runtime::Metrics.allocations_mapped	pub allocations_mapped: u64
-field	metal2vulkan-runtime::Metrics.allocations_mapped_on_takes	pub allocations_mapped_on_takes: u64
-field	metal2vulkan-runtime::Metrics.attachment_in_place_reads	pub attachment_in_place_reads: u64
-field	metal2vulkan-runtime::Metrics.attachment_loop_reads	pub attachment_loop_reads: u64
-field	metal2vulkan-runtime::Metrics.attachment_read_copies	pub attachment_read_copies: u64
-field	metal2vulkan-runtime::Metrics.attachment_read_copy_bytes	pub attachment_read_copy_bytes: u64
-field	metal2vulkan-runtime::Metrics.attachment_read_copy_bytes_after_barrier	pub attachment_read_copy_bytes_after_barrier: u64
-field	metal2vulkan-runtime::Metrics.attachment_read_copy_bytes_beyond_held	pub attachment_read_copy_bytes_beyond_held: u64
-field	metal2vulkan-runtime::Metrics.attachment_read_copy_bytes_first_in_pass	pub attachment_read_copy_bytes_first_in_pass: u64
-field	metal2vulkan-runtime::Metrics.attachment_read_copy_bytes_own_pixel	pub attachment_read_copy_bytes_own_pixel: u64
-field	metal2vulkan-runtime::Metrics.attachment_read_copy_bytes_whole_texture	pub attachment_read_copy_bytes_whole_texture: u64
-field	metal2vulkan-runtime::Metrics.back_libraries_found	pub back_libraries_found: u64
-field	metal2vulkan-runtime::Metrics.back_libraries_made	pub back_libraries_made: u64
-field	metal2vulkan-runtime::Metrics.back_library_max_nanos	pub back_library_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.back_library_nanos	pub back_library_nanos: u64
-field	metal2vulkan-runtime::Metrics.barriers	pub barriers: u64
-field	metal2vulkan-runtime::Metrics.blit_barriers	pub blit_barriers: u64
-field	metal2vulkan-runtime::Metrics.block_bytes_made	pub block_bytes_made: u64
-field	metal2vulkan-runtime::Metrics.block_zero_fill_bytes	pub block_zero_fill_bytes: u64
-field	metal2vulkan-runtime::Metrics.block_zero_fills	pub block_zero_fills: u64
-field	metal2vulkan-runtime::Metrics.blocks_made	pub blocks_made: u64
-field	metal2vulkan-runtime::Metrics.bound_dispatches	pub bound_dispatches: u64
-field	metal2vulkan-runtime::Metrics.buffer_sets_held	pub buffer_sets_held: u64
-field	metal2vulkan-runtime::Metrics.buffer_sets_written	pub buffer_sets_written: u64
-field	metal2vulkan-runtime::Metrics.bytes_copied	pub bytes_copied: u64
-field	metal2vulkan-runtime::Metrics.bytes_zeroed	pub bytes_zeroed: u64
-field	metal2vulkan-runtime::Metrics.cache_bytes_written	pub cache_bytes_written: u64
-field	metal2vulkan-runtime::Metrics.cache_lookup_max_nanos	pub cache_lookup_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.cache_lookup_nanos	pub cache_lookup_nanos: u64
-field	metal2vulkan-runtime::Metrics.cache_writes_dropped	pub cache_writes_dropped: u64
-field	metal2vulkan-runtime::Metrics.calibration_nanos	pub calibration_nanos: u64
-field	metal2vulkan-runtime::Metrics.calibrations	pub calibrations: u64
-field	metal2vulkan-runtime::Metrics.chroma_contents	pub chroma_contents: u64
-field	metal2vulkan-runtime::Metrics.chroma_launches	pub chroma_launches: u64
-field	metal2vulkan-runtime::Metrics.colorless_attachment_reads	pub colorless_attachment_reads: u64
-field	metal2vulkan-runtime::Metrics.command_buffers_out_of_memory	pub command_buffers_out_of_memory: u64
-field	metal2vulkan-runtime::Metrics.commit_lock_wait_max_nanos	pub commit_lock_wait_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.commit_lock_wait_nanos	pub commit_lock_wait_nanos: u64
-field	metal2vulkan-runtime::Metrics.commit_to_scheduled	pub commit_to_scheduled: [u64; STAGE_BUCKETS]
-field	metal2vulkan-runtime::Metrics.commit_to_scheduled_nanos	pub commit_to_scheduled_nanos: u64
-field	metal2vulkan-runtime::Metrics.completion_pairings	pub completion_pairings: u64
-field	metal2vulkan-runtime::Metrics.consumer_allocation_max_nanos	pub consumer_allocation_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.consumer_allocation_nanos	pub consumer_allocation_nanos: u64
-field	metal2vulkan-runtime::Metrics.consumer_allocations	pub consumer_allocations: u64
-field	metal2vulkan-runtime::Metrics.content_lookups_at_encode	pub content_lookups_at_encode: u64
-field	metal2vulkan-runtime::Metrics.creations_before_seed	pub creations_before_seed: u64
-field	metal2vulkan-runtime::Metrics.d3d11_plane_parts	pub d3d11_plane_parts: u64
-field	metal2vulkan-runtime::Metrics.d3d11_plane_submissions	pub d3d11_plane_submissions: u64
-field	metal2vulkan-runtime::Metrics.depth_range_twins	pub depth_range_twins: u64
-field	metal2vulkan-runtime::Metrics.dispatch_after_write_barriers	pub dispatch_after_write_barriers: u64
-field	metal2vulkan-runtime::Metrics.dispatch_arena_piece_barriers	pub dispatch_arena_piece_barriers: u64
-field	metal2vulkan-runtime::Metrics.dispatch_encoder_end_barriers	pub dispatch_encoder_end_barriers: u64
-field	metal2vulkan-runtime::Metrics.dispatch_hazard_barriers	pub dispatch_hazard_barriers: u64
-field	metal2vulkan-runtime::Metrics.dispatch_heap_barriers	pub dispatch_heap_barriers: u64
-field	metal2vulkan-runtime::Metrics.dispatch_indirect_barriers	pub dispatch_indirect_barriers: u64
-field	metal2vulkan-runtime::Metrics.dispatch_other_barriers	pub dispatch_other_barriers: u64
-field	metal2vulkan-runtime::Metrics.dispatch_pass_end_barriers	pub dispatch_pass_end_barriers: u64
-field	metal2vulkan-runtime::Metrics.dispatch_unbound_barriers	pub dispatch_unbound_barriers: u64
-field	metal2vulkan-runtime::Metrics.dispatch_write_after_read_barriers	pub dispatch_write_after_read_barriers: u64
-field	metal2vulkan-runtime::Metrics.dispatches_without_effects	pub dispatches_without_effects: u64
-field	metal2vulkan-runtime::Metrics.early_passes_execution	pub early_passes_execution: u64
-field	metal2vulkan-runtime::Metrics.early_passes_remembered	pub early_passes_remembered: u64
-field	metal2vulkan-runtime::Metrics.early_passes_vertex_address	pub early_passes_vertex_address: u64
-field	metal2vulkan-runtime::Metrics.early_passes_vertex_texture	pub early_passes_vertex_texture: u64
-field	metal2vulkan-runtime::Metrics.early_passes_vertex_write	pub early_passes_vertex_write: u64
-field	metal2vulkan-runtime::Metrics.early_passes_visibility	pub early_passes_visibility: u64
-field	metal2vulkan-runtime::Metrics.emulated_simdgroup_dispatches	pub emulated_simdgroup_dispatches: u64
-field	metal2vulkan-runtime::Metrics.event_holds	pub event_holds: [u64; STAGE_BUCKETS]
-field	metal2vulkan-runtime::Metrics.exported_blocks_addressed	pub exported_blocks_addressed: u64
-field	metal2vulkan-runtime::Metrics.extended_content_nanos	pub extended_content_nanos: u64
-field	metal2vulkan-runtime::Metrics.extended_contents	pub extended_contents: u64
-field	metal2vulkan-runtime::Metrics.extended_view_dispatches	pub extended_view_dispatches: u64
-field	metal2vulkan-runtime::Metrics.external_acquires	pub external_acquires: u64
-field	metal2vulkan-runtime::Metrics.external_releases	pub external_releases: u64
-field	metal2vulkan-runtime::Metrics.failed_finishes	pub failed_finishes: u64
-field	metal2vulkan-runtime::Metrics.finished_pipeline_nanos	pub finished_pipeline_nanos: u64
-field	metal2vulkan-runtime::Metrics.finished_pipelines	pub finished_pipelines: u64
-field	metal2vulkan-runtime::Metrics.first_use_line_wait_max_nanos	pub first_use_line_wait_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.first_use_line_wait_nanos	pub first_use_line_wait_nanos: u64
-field	metal2vulkan-runtime::Metrics.first_use_line_waits	pub first_use_line_waits: u64
-field	metal2vulkan-runtime::Metrics.first_use_own_wait_max_nanos	pub first_use_own_wait_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.first_use_own_wait_nanos	pub first_use_own_wait_nanos: u64
-field	metal2vulkan-runtime::Metrics.first_use_own_waits	pub first_use_own_waits: u64
-field	metal2vulkan-runtime::Metrics.first_use_point_wait_max_nanos	pub first_use_point_wait_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.first_use_point_wait_nanos	pub first_use_point_wait_nanos: u64
-field	metal2vulkan-runtime::Metrics.first_use_point_waits	pub first_use_point_waits: u64
-field	metal2vulkan-runtime::Metrics.first_use_raster_wait_max_nanos	pub first_use_raster_wait_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.first_use_raster_wait_nanos	pub first_use_raster_wait_nanos: u64
-field	metal2vulkan-runtime::Metrics.first_use_raster_waits	pub first_use_raster_waits: u64
-field	metal2vulkan-runtime::Metrics.first_use_unfinished_wait_max_nanos	pub first_use_unfinished_wait_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.first_use_unfinished_wait_nanos	pub first_use_unfinished_wait_nanos: u64
-field	metal2vulkan-runtime::Metrics.first_use_unfinished_waits	pub first_use_unfinished_waits: u64
-field	metal2vulkan-runtime::Metrics.first_use_variant_wait_max_nanos	pub first_use_variant_wait_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.first_use_variant_wait_nanos	pub first_use_variant_wait_nanos: u64
-field	metal2vulkan-runtime::Metrics.first_use_variant_waits	pub first_use_variant_waits: u64
-field	metal2vulkan-runtime::Metrics.first_use_wait_max_nanos	pub first_use_wait_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.first_use_wait_nanos	pub first_use_wait_nanos: u64
-field	metal2vulkan-runtime::Metrics.first_use_waits	pub first_use_waits: u64
-field	metal2vulkan-runtime::Metrics.fragment_lowering_nanos	pub fragment_lowering_nanos: u64
-field	metal2vulkan-runtime::Metrics.fragment_lowerings	pub fragment_lowerings: u64
-field	metal2vulkan-runtime::Metrics.front_libraries_found	pub front_libraries_found: u64
-field	metal2vulkan-runtime::Metrics.front_libraries_made	pub front_libraries_made: u64
-field	metal2vulkan-runtime::Metrics.front_library_max_nanos	pub front_library_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.front_library_nanos	pub front_library_nanos: u64
-field	metal2vulkan-runtime::Metrics.gpu_end_to_handler	pub gpu_end_to_handler: [u64; STAGE_BUCKETS]
-field	metal2vulkan-runtime::Metrics.gpu_end_to_handler_nanos	pub gpu_end_to_handler_nanos: u64
-field	metal2vulkan-runtime::Metrics.gpu_end_to_handler_steps_nanos	pub gpu_end_to_handler_steps_nanos: [u64; HANDLER_STEPS]
-field	metal2vulkan-runtime::Metrics.gpu_end_to_handler_tail	pub gpu_end_to_handler_tail: u64
-field	metal2vulkan-runtime::Metrics.gpu_end_to_handler_tail_steps_nanos	pub gpu_end_to_handler_tail_steps_nanos: [u64; HANDLER_STEPS]
-field	metal2vulkan-runtime::Metrics.gpu_run	pub gpu_run: [u64; STAGE_BUCKETS]
-field	metal2vulkan-runtime::Metrics.gpu_run_nanos	pub gpu_run_nanos: u64
-field	metal2vulkan-runtime::Metrics.heap_moves	pub heap_moves: u64
-field	metal2vulkan-runtime::Metrics.heap_word_runs	pub heap_word_runs: u64
-field	metal2vulkan-runtime::Metrics.held_for_room	pub held_for_room: u64
-field	metal2vulkan-runtime::Metrics.held_release_bytes	pub held_release_bytes: u64
-field	metal2vulkan-runtime::Metrics.held_release_starts	pub held_release_starts: u64
-field	metal2vulkan-runtime::Metrics.held_releases	pub held_releases: u64
-field	metal2vulkan-runtime::Metrics.held_start_gap_nanos	pub held_start_gap_nanos: u64
-field	metal2vulkan-runtime::Metrics.held_starts	pub held_starts: u64
-field	metal2vulkan-runtime::Metrics.home_moves	pub home_moves: u64
-field	metal2vulkan-runtime::Metrics.idle_frees_by_age	pub idle_frees_by_age: [u64; 6]
-field	metal2vulkan-runtime::Metrics.idle_frees_by_cause	pub idle_frees_by_cause: IdleFrees
-field	metal2vulkan-runtime::Metrics.idle_reuses_by_age	pub idle_reuses_by_age: [u64; 7]
-field	metal2vulkan-runtime::Metrics.image_creates	pub image_creates: Timed
-field	metal2vulkan-runtime::Metrics.image_view_creates	pub image_view_creates: Timed
-field	metal2vulkan-runtime::Metrics.import_settles	pub import_settles: u64
-field	metal2vulkan-runtime::Metrics.imports_held	pub imports_held: u64
-field	metal2vulkan-runtime::Metrics.imports_held_bytes_max	pub imports_held_bytes_max: u64
-field	metal2vulkan-runtime::Metrics.imports_held_max	pub imports_held_max: u64
-field	metal2vulkan-runtime::Metrics.in_pass_barriers	pub in_pass_barriers: u64
-field	metal2vulkan-runtime::Metrics.indirect_execution_commands	pub indirect_execution_commands: u64
-field	metal2vulkan-runtime::Metrics.indirect_executions	pub indirect_executions: u64
-field	metal2vulkan-runtime::Metrics.indirect_record_draws	pub indirect_record_draws: u64
-field	metal2vulkan-runtime::Metrics.indirect_state_runs	pub indirect_state_runs: u64
-field	metal2vulkan-runtime::Metrics.kernel_makes_dropped	pub kernel_makes_dropped: u64
-field	metal2vulkan-runtime::Metrics.level_field_commands	pub level_field_commands: u64
-field	metal2vulkan-runtime::Metrics.libraries_made	pub libraries_made: u64
-field	metal2vulkan-runtime::Metrics.long_take_zero_writes	pub long_take_zero_writes: Timed
-field	metal2vulkan-runtime::Metrics.longest_unsubmitted_at	pub longest_unsubmitted_at: u64
-field	metal2vulkan-runtime::Metrics.longest_unsubmitted_cause	pub longest_unsubmitted_cause: UnsubmittedCause
-field	metal2vulkan-runtime::Metrics.longest_unsubmitted_nanos	pub longest_unsubmitted_nanos: u64
-field	metal2vulkan-runtime::Metrics.loss_asks	pub loss_asks: u64
-field	metal2vulkan-runtime::Metrics.made_ahead_variant_nanos	pub made_ahead_variant_nanos: u64
-field	metal2vulkan-runtime::Metrics.made_ahead_variants	pub made_ahead_variants: u64
-field	metal2vulkan-runtime::Metrics.maker_allocation_nanos	pub maker_allocation_nanos: u64
-field	metal2vulkan-runtime::Metrics.maker_makes	pub maker_makes: Timed
-field	metal2vulkan-runtime::Metrics.maker_memory_calls	pub maker_memory_calls: u64
-field	metal2vulkan-runtime::Metrics.maker_wait_max_nanos	pub maker_wait_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.maker_waits	pub maker_waits: u64
-field	metal2vulkan-runtime::Metrics.maker_yield_nanos	pub maker_yield_nanos: u64
-field	metal2vulkan-runtime::Metrics.maker_yields	pub maker_yields: u64
-field	metal2vulkan-runtime::Metrics.managed_bytes_captured	pub managed_bytes_captured: u64
-field	metal2vulkan-runtime::Metrics.managed_over_release_copies	pub managed_over_release_copies: u64
-field	metal2vulkan-runtime::Metrics.managed_over_releases	pub managed_over_releases: u64
-field	metal2vulkan-runtime::Metrics.mesh_draws_launched	pub mesh_draws_launched: u64
-field	metal2vulkan-runtime::Metrics.mesh_object_grids_in_pieces	pub mesh_object_grids_in_pieces: u64
-field	metal2vulkan-runtime::Metrics.mesh_object_grids_whole	pub mesh_object_grids_whole: u64
-field	metal2vulkan-runtime::Metrics.other_barriers	pub other_barriers: u64
-field	metal2vulkan-runtime::Metrics.over_by_cause	pub over_by_cause: [OverCopies; OverCause::ALL.len()]
-field	metal2vulkan-runtime::Metrics.over_copies	pub over_copies: u64
-field	metal2vulkan-runtime::Metrics.over_copies_before_clears	pub over_copies_before_clears: u64
-field	metal2vulkan-runtime::Metrics.over_copies_captured	pub over_copies_captured: u64
-field	metal2vulkan-runtime::Metrics.over_copies_imported	pub over_copies_imported: u64
-field	metal2vulkan-runtime::Metrics.over_copies_unkept_kind	pub over_copies_unkept_kind: u64
-field	metal2vulkan-runtime::Metrics.over_copy_batches	pub over_copy_batches: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes	pub over_copy_bytes: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes_before_clears	pub over_copy_bytes_before_clears: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes_imported	pub over_copy_bytes_imported: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes_private	pub over_copy_bytes_private: u64
-field	metal2vulkan-runtime::Metrics.over_copy_bytes_shared	pub over_copy_bytes_shared: u64
-field	metal2vulkan-runtime::Metrics.partial_variant_ragged_grids	pub partial_variant_ragged_grids: u64
-field	metal2vulkan-runtime::Metrics.partial_variant_whole_grids	pub partial_variant_whole_grids: u64
-field	metal2vulkan-runtime::Metrics.pass_home_barriers	pub pass_home_barriers: u64
-field	metal2vulkan-runtime::Metrics.pass_start_barriers	pub pass_start_barriers: u64
-field	metal2vulkan-runtime::Metrics.passes	pub passes: u64
-field	metal2vulkan-runtime::Metrics.pipeline_cache_hits	pub pipeline_cache_hits: u64
-field	metal2vulkan-runtime::Metrics.pipeline_cache_lock_wait_max_nanos	pub pipeline_cache_lock_wait_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.pipeline_cache_lock_wait_nanos	pub pipeline_cache_lock_wait_nanos: u64
-field	metal2vulkan-runtime::Metrics.pipeline_cache_lock_waits	pub pipeline_cache_lock_waits: u64
-field	metal2vulkan-runtime::Metrics.pipeline_cache_looks_skipped	pub pipeline_cache_looks_skipped: u64
-field	metal2vulkan-runtime::Metrics.pipeline_cache_misses	pub pipeline_cache_misses: u64
-field	metal2vulkan-runtime::Metrics.pipeline_cache_writes_skipped	pub pipeline_cache_writes_skipped: u64
-field	metal2vulkan-runtime::Metrics.pipeline_caches_replaced	pub pipeline_caches_replaced: u64
-field	metal2vulkan-runtime::Metrics.pipeline_creation_max_nanos	pub pipeline_creation_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.pipeline_creation_nanos	pub pipeline_creation_nanos: u64
-field	metal2vulkan-runtime::Metrics.pipeline_link_max_nanos	pub pipeline_link_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.pipeline_link_nanos	pub pipeline_link_nanos: u64
-field	metal2vulkan-runtime::Metrics.pipelines_created	pub pipelines_created: u64
-field	metal2vulkan-runtime::Metrics.pipelines_from_stage_fills	pub pipelines_from_stage_fills: u64
-field	metal2vulkan-runtime::Metrics.pipelines_linked	pub pipelines_linked: u64
-field	metal2vulkan-runtime::Metrics.plane_copies_in	pub plane_copies_in: u64
-field	metal2vulkan-runtime::Metrics.plane_copies_out	pub plane_copies_out: u64
-field	metal2vulkan-runtime::Metrics.plane_copy_in_bytes	pub plane_copy_in_bytes: u64
-field	metal2vulkan-runtime::Metrics.plane_copy_out_bytes	pub plane_copy_out_bytes: u64
-field	metal2vulkan-runtime::Metrics.preprocess_regions_remade	pub preprocess_regions_remade: u64
-field	metal2vulkan-runtime::Metrics.private_arena_allocations	pub private_arena_allocations: SiteAllocations
-field	metal2vulkan-runtime::Metrics.private_arena_blocks	pub private_arena_blocks: u64
-field	metal2vulkan-runtime::Metrics.private_arena_dispatches	pub private_arena_dispatches: u64
-field	metal2vulkan-runtime::Metrics.private_arena_pieces	pub private_arena_pieces: u64
-field	metal2vulkan-runtime::Metrics.private_long_reuses	pub private_long_reuses: u64
-field	metal2vulkan-runtime::Metrics.private_makes_by_len	pub private_makes_by_len: [LenMakes; 6]
-field	metal2vulkan-runtime::Metrics.private_remade_after_frees	pub private_remade_after_frees: u64
-field	metal2vulkan-runtime::Metrics.private_take_allocations	pub private_take_allocations: SiteAllocations
-field	metal2vulkan-runtime::Metrics.pulled_twins	pub pulled_twins: u64
-field	metal2vulkan-runtime::Metrics.pushes	pub pushes: u64
-field	metal2vulkan-runtime::Metrics.pushes_held	pub pushes_held: u64
-field	metal2vulkan-runtime::Metrics.queue_lock_wait_max_nanos	pub queue_lock_wait_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.queue_lock_wait_nanos	pub queue_lock_wait_nanos: u64
-field	metal2vulkan-runtime::Metrics.record_retries	pub record_retries: u64
-field	metal2vulkan-runtime::Metrics.render_content_make_max_nanos	pub render_content_make_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.render_content_make_nanos	pub render_content_make_nanos: u64
-field	metal2vulkan-runtime::Metrics.render_content_makes	pub render_content_makes: u64
-field	metal2vulkan-runtime::Metrics.render_makes_past_kernel_bound	pub render_makes_past_kernel_bound: u64
-field	metal2vulkan-runtime::Metrics.render_records_read	pub render_records_read: u64
-field	metal2vulkan-runtime::Metrics.render_records_stale	pub render_records_stale: u64
-field	metal2vulkan-runtime::Metrics.render_translation_nanos	pub render_translation_nanos: u64
-field	metal2vulkan-runtime::Metrics.render_weight_past_kernel_bound_max	pub render_weight_past_kernel_bound_max: u64
-field	metal2vulkan-runtime::Metrics.rendering_interrupts	pub rendering_interrupts: u64
-field	metal2vulkan-runtime::Metrics.renderings_before_first_draw	pub renderings_before_first_draw: u64
-field	metal2vulkan-runtime::Metrics.renderings_not_begun	pub renderings_not_begun: u64
-field	metal2vulkan-runtime::Metrics.repeated_state_sets	pub repeated_state_sets: u64
-field	metal2vulkan-runtime::Metrics.resolve_copies	pub resolve_copies: u64
-field	metal2vulkan-runtime::Metrics.resolve_copy_bytes	pub resolve_copy_bytes: u64
-field	metal2vulkan-runtime::Metrics.resolves	pub resolves: u64
-field	metal2vulkan-runtime::Metrics.restoring_make_drain_nanos	pub restoring_make_drain_nanos: u64
-field	metal2vulkan-runtime::Metrics.restoring_make_shared_wait_nanos	pub restoring_make_shared_wait_nanos: u64
-field	metal2vulkan-runtime::Metrics.restoring_make_wait_nanos	pub restoring_make_wait_nanos: u64
-field	metal2vulkan-runtime::Metrics.restoring_make_wait_submissions	pub restoring_make_wait_submissions: u64
-field	metal2vulkan-runtime::Metrics.restoring_makes	pub restoring_makes: u64
-field	metal2vulkan-runtime::Metrics.restoring_makes_shared	pub restoring_makes_shared: u64
-field	metal2vulkan-runtime::Metrics.ring_block_allocations	pub ring_block_allocations: SiteAllocations
-field	metal2vulkan-runtime::Metrics.ring_writes	pub ring_writes: u64
-field	metal2vulkan-runtime::Metrics.rows_content_max_nanos	pub rows_content_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.rows_content_nanos	pub rows_content_nanos: u64
-field	metal2vulkan-runtime::Metrics.rows_contents	pub rows_contents: u64
-field	metal2vulkan-runtime::Metrics.rows_dispatches	pub rows_dispatches: u64
-field	metal2vulkan-runtime::Metrics.runtime_command_buffers	pub runtime_command_buffers: u64
-field	metal2vulkan-runtime::Metrics.sample_copies	pub sample_copies: u64
-field	metal2vulkan-runtime::Metrics.sample_interpolating_states	pub sample_interpolating_states: u64
-field	metal2vulkan-runtime::Metrics.sampler_element_writes	pub sampler_element_writes: u64
-field	metal2vulkan-runtime::Metrics.scheduled_to_gpu_start	pub scheduled_to_gpu_start: [u64; STAGE_BUCKETS]
-field	metal2vulkan-runtime::Metrics.scheduled_to_gpu_start_behind_nanos	pub scheduled_to_gpu_start_behind_nanos: u64
-field	metal2vulkan-runtime::Metrics.scheduled_to_gpu_start_nanos	pub scheduled_to_gpu_start_nanos: u64
-field	metal2vulkan-runtime::Metrics.segment_end_barriers	pub segment_end_barriers: u64
-field	metal2vulkan-runtime::Metrics.shared_coherence_failures	pub shared_coherence_failures: u64
-field	metal2vulkan-runtime::Metrics.shared_event_flushed_bytes	pub shared_event_flushed_bytes: u64
-field	metal2vulkan-runtime::Metrics.shared_flush_nanos	pub shared_flush_nanos: u64
-field	metal2vulkan-runtime::Metrics.shared_flushed_bytes	pub shared_flushed_bytes: u64
-field	metal2vulkan-runtime::Metrics.shared_flushes	pub shared_flushes: u64
-field	metal2vulkan-runtime::Metrics.shared_invalidate_nanos	pub shared_invalidate_nanos: u64
-field	metal2vulkan-runtime::Metrics.shared_invalidated_bytes	pub shared_invalidated_bytes: u64
-field	metal2vulkan-runtime::Metrics.shared_invalidates	pub shared_invalidates: u64
-field	metal2vulkan-runtime::Metrics.shared_long_reuses	pub shared_long_reuses: u64
-field	metal2vulkan-runtime::Metrics.shared_reach_flushed_bytes	pub shared_reach_flushed_bytes: u64
-field	metal2vulkan-runtime::Metrics.shared_remade_after_frees	pub shared_remade_after_frees: u64
-field	metal2vulkan-runtime::Metrics.shared_retire_flushed_bytes	pub shared_retire_flushed_bytes: u64
-field	metal2vulkan-runtime::Metrics.shared_staging_flushed_bytes	pub shared_staging_flushed_bytes: u64
-field	metal2vulkan-runtime::Metrics.shared_take_allocations	pub shared_take_allocations: SiteAllocations
-field	metal2vulkan-runtime::Metrics.sparse_bind_pending_max_nanos	pub sparse_bind_pending_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.sparse_bind_reads	pub sparse_bind_reads: u64
-field	metal2vulkan-runtime::Metrics.sparse_binds	pub sparse_binds: u64
-field	metal2vulkan-runtime::Metrics.stage_fills	pub stage_fills: u64
-field	metal2vulkan-runtime::Metrics.stage_fills_unwritten	pub stage_fills_unwritten: u64
-field	metal2vulkan-runtime::Metrics.staging_region_allocations	pub staging_region_allocations: SiteAllocations
-field	metal2vulkan-runtime::Metrics.staging_sleeps	pub staging_sleeps: u64
-field	metal2vulkan-runtime::Metrics.stamps_not_available	pub stamps_not_available: u64
-field	metal2vulkan-runtime::Metrics.stencil_bit_draws	pub stencil_bit_draws: u64
-field	metal2vulkan-runtime::Metrics.submissions	pub submissions: u64
-field	metal2vulkan-runtime::Metrics.submissions_during_frees	pub submissions_during_frees: u64
-field	metal2vulkan-runtime::Metrics.submit_barriers	pub submit_barriers: u64
-field	metal2vulkan-runtime::Metrics.submit_call_max_nanos	pub submit_call_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.submit_call_nanos	pub submit_call_nanos: u64
-field	metal2vulkan-runtime::Metrics.submit_call_nanos_during_frees	pub submit_call_nanos_during_frees: u64
-field	metal2vulkan-runtime::Metrics.submit_calls_over_100_ms	pub submit_calls_over_100_ms: u64
-field	metal2vulkan-runtime::Metrics.submit_infos	pub submit_infos: u64
-field	metal2vulkan-runtime::Metrics.submit_retries	pub submit_retries: u64
-field	metal2vulkan-runtime::Metrics.surface_wait_max_nanos	pub surface_wait_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.surface_wait_nanos	pub surface_wait_nanos: u64
-field	metal2vulkan-runtime::Metrics.surface_wait_submissions	pub surface_wait_submissions: u64
-field	metal2vulkan-runtime::Metrics.surface_waits	pub surface_waits: u64
-field	metal2vulkan-runtime::Metrics.surfaces_copied	pub surfaces_copied: u64
-field	metal2vulkan-runtime::Metrics.surfaces_in_place	pub surfaces_in_place: u64
-field	metal2vulkan-runtime::Metrics.synchronizations	pub synchronizations: u64
-field	metal2vulkan-runtime::Metrics.take_lock_waits	pub take_lock_waits: Timed
-field	metal2vulkan-runtime::Metrics.take_makes	pub take_makes: Timed
-field	metal2vulkan-runtime::Metrics.take_maps	pub take_maps: Timed
-field	metal2vulkan-runtime::Metrics.take_unit_waits	pub take_unit_waits: Timed
-field	metal2vulkan-runtime::Metrics.takes	pub takes: Timed
-field	metal2vulkan-runtime::Metrics.takes_from_free_ranges	pub takes_from_free_ranges: u64
-field	metal2vulkan-runtime::Metrics.tested_word_runs	pub tested_word_runs: u64
-field	metal2vulkan-runtime::Metrics.texture_allocations	pub texture_allocations: SiteAllocations
-field	metal2vulkan-runtime::Metrics.texture_block_allocations	pub texture_block_allocations: SiteAllocations
-field	metal2vulkan-runtime::Metrics.texture_clear_barriers	pub texture_clear_barriers: u64
-field	metal2vulkan-runtime::Metrics.texture_clear_bytes	pub texture_clear_bytes: u64
-field	metal2vulkan-runtime::Metrics.texture_clears	pub texture_clears: u64
-field	metal2vulkan-runtime::Metrics.texture_elements	pub texture_elements: Timed
-field	metal2vulkan-runtime::Metrics.texture_plans	pub texture_plans: Timed
-field	metal2vulkan-runtime::Metrics.textures_in_place_over_imports	pub textures_in_place_over_imports: u64
-field	metal2vulkan-runtime::Metrics.tiled_fill_bytes	pub tiled_fill_bytes: u64
-field	metal2vulkan-runtime::Metrics.tiled_fills	pub tiled_fills: u64
-field	metal2vulkan-runtime::Metrics.translation_at_encode_max_nanos	pub translation_at_encode_max_nanos: u64
-field	metal2vulkan-runtime::Metrics.translation_at_encode_nanos	pub translation_at_encode_nanos: u64
-field	metal2vulkan-runtime::Metrics.translation_nanos	pub translation_nanos: u64
-field	metal2vulkan-runtime::Metrics.translations	pub translations: u64
-field	metal2vulkan-runtime::Metrics.translations_at_encode	pub translations_at_encode: u64
-field	metal2vulkan-runtime::Metrics.translations_loaded	pub translations_loaded: u64
-field	metal2vulkan-runtime::Metrics.two_plane_contents	pub two_plane_contents: u64
-field	metal2vulkan-runtime::Metrics.two_plane_launches	pub two_plane_launches: u64
-field	metal2vulkan-runtime::Metrics.unfreed_bytes_max	pub unfreed_bytes_max: u64
-field	metal2vulkan-runtime::Metrics.unread_texture_declarations	pub unread_texture_declarations: u64
-field	metal2vulkan-runtime::Metrics.unslotted_attachment_reads	pub unslotted_attachment_reads: u64
-field	metal2vulkan-runtime::Metrics.untimed_command_buffers	pub untimed_command_buffers: u64
-field	metal2vulkan-runtime::Metrics.upload_barriers	pub upload_barriers: u64
-field	metal2vulkan-runtime::Metrics.upload_waits	pub upload_waits: u64
-field	metal2vulkan-runtime::Metrics.viewport_twins	pub viewport_twins: u64
-field	metal2vulkan-runtime::Metrics.visibility_queries_split	pub visibility_queries_split: u64
-field	metal2vulkan-runtime::Metrics.visibility_results_summed	pub visibility_results_summed: u64
-field	metal2vulkan-runtime::Metrics.waits_behind_counter	pub waits_behind_counter: u64
-field	metal2vulkan-runtime::Metrics.word_contents	pub word_contents: u64
-field	metal2vulkan-runtime::Metrics.word_pipeline_nanos	pub word_pipeline_nanos: u64
-field	metal2vulkan-runtime::Metrics.word_pipelines_created	pub word_pipelines_created: u64
-field	metal2vulkan-runtime::Metrics.ycbcr_load_draws	pub ycbcr_load_draws: u64
-field	metal2vulkan-runtime::Metrics.ycbcr_store_dispatches	pub ycbcr_store_dispatches: u64
-field	metal2vulkan-runtime::Metrics.ycbcr_store_draws	pub ycbcr_store_draws: u64
-field	metal2vulkan-runtime::Metrics.ycbcr_unstored_textures	pub ycbcr_unstored_textures: u64
-field	metal2vulkan-runtime::Metrics.zero_source_allocations	pub zero_source_allocations: SiteAllocations
-field	metal2vulkan-runtime::Metrics.zero_writes	pub zero_writes: Timed
 field	metal2vulkan-runtime::OverCopies.bytes	pub bytes: u64
 field	metal2vulkan-runtime::OverCopies.copies	pub copies: u64
 field	metal2vulkan-runtime::OverCopies.unkept	pub unkept: u64
@@ -3053,7 +2628,9 @@ macro-decl	metal2vulkan-runtime::BindingAccess	metal_enum! BindingAccess
 macro-decl	metal2vulkan-runtime::CompareFunction	metal_enum! CompareFunction
 macro-decl	metal2vulkan-runtime::CullMode	metal_enum! CullMode
 macro-decl	metal2vulkan-runtime::DepthClipMode	metal_enum! DepthClipMode
+macro-decl	metal2vulkan-runtime::Gauges	counted! Gauges
 macro-decl	metal2vulkan-runtime::IndexType	metal_enum! IndexType
+macro-decl	metal2vulkan-runtime::Metrics	counted! Metrics
 macro-decl	metal2vulkan-runtime::PixelFormat	metal_enum! PixelFormat
 macro-decl	metal2vulkan-runtime::PrimitiveType	metal_enum! PrimitiveType
 macro-decl	metal2vulkan-runtime::ReadWriteTextureTier	metal_enum! ReadWriteTextureTier
@@ -3307,10 +2884,437 @@ macro-member	metal2vulkan-runtime::DepthClipMode::Clamp	Clamp = 1, "MTLDepthClip
 macro-member	metal2vulkan-runtime::DepthClipMode::Clip	Clip = 0, "MTLDepthClipModeClip";
 macro-member	metal2vulkan-runtime::DepthClipMode::DepthClipMode	DepthClipMode = "MTLDepthClipMode"
 macro-member	metal2vulkan-runtime::DepthClipMode::aliases	aliases
+macro-member	metal2vulkan-runtime::Gauges::Gauges	Gauges, Gauge, GAUGES;
+macro-member	metal2vulkan-runtime::Gauges::allocations_in_use	allocations_in_use: u64 = AllocationsInUse,
+macro-member	metal2vulkan-runtime::Gauges::attachment_views	attachment_views: u64 = AttachmentViews,
+macro-member	metal2vulkan-runtime::Gauges::blocks	blocks: u64 = Blocks,
+macro-member	metal2vulkan-runtime::Gauges::buffer_set_pools	buffer_set_pools: u64 = BufferSetPools,
+macro-member	metal2vulkan-runtime::Gauges::buffers	buffers: u64 = Buffers,
+macro-member	metal2vulkan-runtime::Gauges::chroma_textures	chroma_textures: u64 = ChromaTextures,
+macro-member	metal2vulkan-runtime::Gauges::command_buffers	command_buffers: u64 = CommandBuffers,
+macro-member	metal2vulkan-runtime::Gauges::descriptor_slots	descriptor_slots: u64 = DescriptorSlots,
+macro-member	metal2vulkan-runtime::Gauges::device_samplers	device_samplers: u64 = DeviceSamplers,
+macro-member	metal2vulkan-runtime::Gauges::events	events: u64 = Events,
+macro-member	metal2vulkan-runtime::Gauges::export_bytes	export_bytes: u64 = ExportBytes,
+macro-member	metal2vulkan-runtime::Gauges::exports	exports: u64 = Exports,
+macro-member	metal2vulkan-runtime::Gauges::framebuffers	framebuffers: u64 = Framebuffers,
+macro-member	metal2vulkan-runtime::Gauges::frees_in_flight	frees_in_flight: u64 = FreesInFlight,
+macro-member	metal2vulkan-runtime::Gauges::handles_out	handles_out: u64 = HandlesOut,
+macro-member	metal2vulkan-runtime::Gauges::host_bytes	host_bytes: u64 = HostBytes,
+macro-member	metal2vulkan-runtime::Gauges::idle_recorder_command_buffers	idle_recorder_command_buffers: u64 = IdleRecorderCommandBuffers,
+macro-member	metal2vulkan-runtime::Gauges::import_bytes	import_bytes: u64 = ImportBytes,
+macro-member	metal2vulkan-runtime::Gauges::imports	imports: u64 = Imports,
+macro-member	metal2vulkan-runtime::Gauges::indirect_command_buffers	indirect_command_buffers: u64 = IndirectCommandBuffers,
+macro-member	metal2vulkan-runtime::Gauges::input_set_pools	input_set_pools: u64 = InputSetPools,
+macro-member	metal2vulkan-runtime::Gauges::kernel_entries	kernel_entries: u64 = KernelEntries,
+macro-member	metal2vulkan-runtime::Gauges::kernel_variants	kernel_variants: u64 = KernelVariants,
+macro-member	metal2vulkan-runtime::Gauges::kernels	kernels: u64 = Kernels,
+macro-member	metal2vulkan-runtime::Gauges::level_elements	level_elements: u64 = LevelElements,
+macro-member	metal2vulkan-runtime::Gauges::libraries	libraries: u64 = Libraries,
+macro-member	metal2vulkan-runtime::Gauges::lod_clamp_variants	lod_clamp_variants: u64 = LodClampVariants,
+macro-member	metal2vulkan-runtime::Gauges::managed_overs_released	managed_overs_released: u64 = ManagedOversReleased,
+macro-member	metal2vulkan-runtime::Gauges::managed_spilled_bytes	managed_spilled_bytes: u64 = ManagedSpilledBytes,
+macro-member	metal2vulkan-runtime::Gauges::occlusion_pools	occlusion_pools: u64 = OcclusionPools,
+macro-member	metal2vulkan-runtime::Gauges::over_imports	over_imports: u64 = OverImports,
+macro-member	metal2vulkan-runtime::Gauges::pipeline_cache_bytes	pipeline_cache_bytes: u64 = PipelineCacheBytes,
+macro-member	metal2vulkan-runtime::Gauges::pipelines	pipelines: u64 = Pipelines,
+macro-member	metal2vulkan-runtime::Gauges::plane_stand_in_bytes	plane_stand_in_bytes: u64 = PlaneStandInBytes,
+macro-member	metal2vulkan-runtime::Gauges::plane_stand_ins	plane_stand_ins: u64 = PlaneStandIns,
+macro-member	metal2vulkan-runtime::Gauges::preprocess_idle_bytes	preprocess_idle_bytes: u64 = PreprocessIdleBytes,
+macro-member	metal2vulkan-runtime::Gauges::preprocess_used_bytes	preprocess_used_bytes: u64 = PreprocessUsedBytes,
+macro-member	metal2vulkan-runtime::Gauges::private_allocation_bytes	private_allocation_bytes: u64 = PrivateAllocationBytes,
+macro-member	metal2vulkan-runtime::Gauges::private_buffer_bytes	private_buffer_bytes: u64 = PrivateBufferBytes,
+macro-member	metal2vulkan-runtime::Gauges::private_idle_age_nanos	private_idle_age_nanos: u64,
+macro-member	metal2vulkan-runtime::Gauges::private_idle_bytes	private_idle_bytes: u64 = PrivateIdleBytes,
+macro-member	metal2vulkan-runtime::Gauges::private_long_reused_bytes	private_long_reused_bytes: u64 = PrivateLongReusedBytes,
+macro-member	metal2vulkan-runtime::Gauges::private_placed_bytes	private_placed_bytes: u64 = PrivatePlacedBytes,
+macro-member	metal2vulkan-runtime::Gauges::private_reserve_bytes	private_reserve_bytes: u64 = PrivateReserveBytes,
+macro-member	metal2vulkan-runtime::Gauges::private_take_bytes	private_take_bytes: u64 = PrivateTakeBytes,
+macro-member	metal2vulkan-runtime::Gauges::private_take_held_bytes	private_take_held_bytes: u64 = PrivateTakeHeldBytes,
+macro-member	metal2vulkan-runtime::Gauges::private_take_sparse_allocations	private_take_sparse_allocations: u64 = PrivateTakeSparseAllocations,
+macro-member	metal2vulkan-runtime::Gauges::private_take_sparse_bytes	private_take_sparse_bytes: u64 = PrivateTakeSparseBytes,
+macro-member	metal2vulkan-runtime::Gauges::private_unit_used_bytes	private_unit_used_bytes: u64 = PrivateUnitUsedBytes,
+macro-member	metal2vulkan-runtime::Gauges::private_units	private_units: u64 = PrivateUnits,
+macro-member	metal2vulkan-runtime::Gauges::recorder_command_buffers	recorder_command_buffers: u64 = RecorderCommandBuffers,
+macro-member	metal2vulkan-runtime::Gauges::releases_behind_unsubmitted	releases_behind_unsubmitted: u64 = ReleasesBehindUnsubmitted,
+macro-member	metal2vulkan-runtime::Gauges::releases_waiting	releases_waiting: u64 = ReleasesWaiting,
+macro-member	metal2vulkan-runtime::Gauges::render_contents	render_contents: u64 = RenderContents,
+macro-member	metal2vulkan-runtime::Gauges::render_passes	render_passes: u64 = RenderPasses,
+macro-member	metal2vulkan-runtime::Gauges::resolve_image_bytes	resolve_image_bytes: u64 = ResolveImageBytes,
+macro-member	metal2vulkan-runtime::Gauges::resolve_images	resolve_images: u64 = ResolveImages,
+macro-member	metal2vulkan-runtime::Gauges::ring_blocks	ring_blocks: u64 = RingBlocks,
+macro-member	metal2vulkan-runtime::Gauges::rows_views	rows_views: u64 = RowsViews,
+macro-member	metal2vulkan-runtime::Gauges::samplers	samplers: u64 = Samplers,
+macro-member	metal2vulkan-runtime::Gauges::second_plane_sets	second_plane_sets: u64 = SecondPlaneSets,
+macro-member	metal2vulkan-runtime::Gauges::shadow_bytes	shadow_bytes: u64 = ShadowBytes,
+macro-member	metal2vulkan-runtime::Gauges::shadows	shadows: u64 = Shadows,
+macro-member	metal2vulkan-runtime::Gauges::shared_allocation_bytes	shared_allocation_bytes: u64 = SharedAllocationBytes,
+macro-member	metal2vulkan-runtime::Gauges::shared_buffer_bytes	shared_buffer_bytes: u64 = SharedBufferBytes,
+macro-member	metal2vulkan-runtime::Gauges::shared_idle_age_nanos	shared_idle_age_nanos: u64,
+macro-member	metal2vulkan-runtime::Gauges::shared_idle_bytes	shared_idle_bytes: u64 = SharedIdleBytes,
+macro-member	metal2vulkan-runtime::Gauges::shared_long_reused_bytes	shared_long_reused_bytes: u64 = SharedLongReusedBytes,
+macro-member	metal2vulkan-runtime::Gauges::shared_placed_bytes	shared_placed_bytes: u64 = SharedPlacedBytes,
+macro-member	metal2vulkan-runtime::Gauges::shared_reserve_bytes	shared_reserve_bytes: u64 = SharedReserveBytes,
+macro-member	metal2vulkan-runtime::Gauges::spilled_bytes	spilled_bytes: u64 = SpilledBytes,
+macro-member	metal2vulkan-runtime::Gauges::stage_entries	stage_entries: u64 = StageEntries,
+macro-member	metal2vulkan-runtime::Gauges::stage_entry_bytes	stage_entry_bytes: u64 = StageEntryBytes,
+macro-member	metal2vulkan-runtime::Gauges::staging_bytes	staging_bytes: u64 = StagingBytes,
+macro-member	metal2vulkan-runtime::Gauges::surface_import_bytes	surface_import_bytes: u64 = SurfaceImportBytes,
+macro-member	metal2vulkan-runtime::Gauges::surface_imports	surface_imports: u64 = SurfaceImports,
+macro-member	metal2vulkan-runtime::Gauges::texture_block_bytes	texture_block_bytes: u64 = TextureBlockBytes,
+macro-member	metal2vulkan-runtime::Gauges::texture_block_held_bytes	texture_block_held_bytes: u64 = TextureBlockHeldBytes,
+macro-member	metal2vulkan-runtime::Gauges::texture_block_sparse_blocks	texture_block_sparse_blocks: u64 = TextureBlockSparseBlocks,
+macro-member	metal2vulkan-runtime::Gauges::texture_block_sparse_bytes	texture_block_sparse_bytes: u64 = TextureBlockSparseBytes,
+macro-member	metal2vulkan-runtime::Gauges::texture_facts	texture_facts: u64 = TextureFacts,
+macro-member	metal2vulkan-runtime::Gauges::texture_own_bytes	texture_own_bytes: u64 = TextureOwnBytes,
+macro-member	metal2vulkan-runtime::Gauges::textures	textures: u64 = Textures,
+macro-member	metal2vulkan-runtime::Gauges::textures_copied_over	textures_copied_over: u64 = TexturesCopiedOver,
+macro-member	metal2vulkan-runtime::Gauges::threads	threads: [u64; THREADS],
+macro-member	metal2vulkan-runtime::Gauges::timestamp_pools	timestamp_pools: u64 = TimestampPools,
+macro-member	metal2vulkan-runtime::Gauges::two_plane_textures	two_plane_textures: u64 = TwoPlaneTextures,
+macro-member	metal2vulkan-runtime::Gauges::unfreed_bytes	unfreed_bytes: u64 = UnfreedBytes,
+macro-member	metal2vulkan-runtime::Gauges::unsubmitted_command_buffers	unsubmitted_command_buffers: u64 = UnsubmittedCommandBuffers,
+macro-member	metal2vulkan-runtime::Gauges::word_pipelines	word_pipelines: u64 = WordPipelines,
+macro-member	metal2vulkan-runtime::Gauges::word_texture_buffers	word_texture_buffers: u64 = WordTextureBuffers,
+macro-member	metal2vulkan-runtime::Gauges::ycbcr_float_image_bytes	ycbcr_float_image_bytes: u64 = YCbCrFloatImageBytes,
+macro-member	metal2vulkan-runtime::Gauges::ycbcr_float_images	ycbcr_float_images: u64 = YCbCrFloatImages,
 macro-member	metal2vulkan-runtime::IndexType::IndexType	IndexType = "MTLIndexType"
 macro-member	metal2vulkan-runtime::IndexType::UInt16	UInt16 = 0, "MTLIndexTypeUInt16";
 macro-member	metal2vulkan-runtime::IndexType::UInt32	UInt32 = 1, "MTLIndexTypeUInt32";
 macro-member	metal2vulkan-runtime::IndexType::aliases	aliases
+macro-member	metal2vulkan-runtime::Metrics::Metrics	Metrics, Metric, METRICS;
+macro-member	metal2vulkan-runtime::Metrics::address_dispatches	address_dispatches: u64 = AddressDispatches,
+macro-member	metal2vulkan-runtime::Metrics::allocation_map_refusals	allocation_map_refusals: u64 = AllocationMapRefusals,
+macro-member	metal2vulkan-runtime::Metrics::allocation_retries	allocation_retries: u64 = AllocationRetries,
+macro-member	metal2vulkan-runtime::Metrics::allocation_retries_made	allocation_retries_made: u64 = AllocationRetriesMade,
+macro-member	metal2vulkan-runtime::Metrics::allocations_freed	allocations_freed: u64 = AllocationsFreed,
+macro-member	metal2vulkan-runtime::Metrics::allocations_mapped	allocations_mapped: u64 = AllocationsMapped,
+macro-member	metal2vulkan-runtime::Metrics::allocations_mapped_on_takes	allocations_mapped_on_takes: u64 = AllocationsMappedOnTakes,
+macro-member	metal2vulkan-runtime::Metrics::attachment_in_place_reads	attachment_in_place_reads: u64 = AttachmentInPlaceReads,
+macro-member	metal2vulkan-runtime::Metrics::attachment_loop_reads	attachment_loop_reads: u64 = AttachmentLoopReads,
+macro-member	metal2vulkan-runtime::Metrics::attachment_read_copies	attachment_read_copies: u64 = AttachmentReadCopies,
+macro-member	metal2vulkan-runtime::Metrics::attachment_read_copy_bytes	attachment_read_copy_bytes: u64,
+macro-member	metal2vulkan-runtime::Metrics::attachment_read_copy_bytes_after_barrier	attachment_read_copy_bytes_after_barrier: u64 = AttachmentReadCopyBytesAfterBarrier,
+macro-member	metal2vulkan-runtime::Metrics::attachment_read_copy_bytes_beyond_held	attachment_read_copy_bytes_beyond_held: u64 = AttachmentReadCopyBytesBeyondHeld,
+macro-member	metal2vulkan-runtime::Metrics::attachment_read_copy_bytes_first_in_pass	attachment_read_copy_bytes_first_in_pass: u64 = AttachmentReadCopyBytesFirstInPass,
+macro-member	metal2vulkan-runtime::Metrics::attachment_read_copy_bytes_own_pixel	attachment_read_copy_bytes_own_pixel: u64 = AttachmentReadCopyBytesOwnPixel,
+macro-member	metal2vulkan-runtime::Metrics::attachment_read_copy_bytes_whole_texture	attachment_read_copy_bytes_whole_texture: u64 = AttachmentReadCopyBytesWholeTexture,
+macro-member	metal2vulkan-runtime::Metrics::back_libraries_found	back_libraries_found: u64 = BackLibrariesFound,
+macro-member	metal2vulkan-runtime::Metrics::back_libraries_made	back_libraries_made: u64 = BackLibrariesMade,
+macro-member	metal2vulkan-runtime::Metrics::back_library_max_nanos	back_library_max_nanos: u64 = BackLibraryMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::back_library_nanos	back_library_nanos: u64 = BackLibraryNanos,
+macro-member	metal2vulkan-runtime::Metrics::barriers	barriers: u64,
+macro-member	metal2vulkan-runtime::Metrics::blit_barriers	blit_barriers: u64 = BlitBarriers,
+macro-member	metal2vulkan-runtime::Metrics::block_bytes_made	block_bytes_made: u64 = BlockBytesMade,
+macro-member	metal2vulkan-runtime::Metrics::block_zero_fill_bytes	block_zero_fill_bytes: u64 = BlockZeroFillBytes,
+macro-member	metal2vulkan-runtime::Metrics::block_zero_fills	block_zero_fills: u64 = BlockZeroFills,
+macro-member	metal2vulkan-runtime::Metrics::blocks_made	blocks_made: u64 = BlocksMade,
+macro-member	metal2vulkan-runtime::Metrics::bound_dispatches	bound_dispatches: u64 = BoundDispatches,
+macro-member	metal2vulkan-runtime::Metrics::buffer_sets_held	buffer_sets_held: u64 = BufferSetsHeld,
+macro-member	metal2vulkan-runtime::Metrics::buffer_sets_written	buffer_sets_written: u64 = BufferSetsWritten,
+macro-member	metal2vulkan-runtime::Metrics::bytes_copied	bytes_copied: u64 = BytesCopied,
+macro-member	metal2vulkan-runtime::Metrics::bytes_zeroed	bytes_zeroed: u64 = BytesZeroed,
+macro-member	metal2vulkan-runtime::Metrics::cache_bytes_written	cache_bytes_written: u64 = CacheBytesWritten,
+macro-member	metal2vulkan-runtime::Metrics::cache_lookup_max_nanos	cache_lookup_max_nanos: u64 = CacheLookupMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::cache_lookup_nanos	cache_lookup_nanos: u64 = CacheLookupNanos,
+macro-member	metal2vulkan-runtime::Metrics::cache_writes_dropped	cache_writes_dropped: u64 = CacheWritesDropped,
+macro-member	metal2vulkan-runtime::Metrics::calibration_nanos	calibration_nanos: u64 = CalibrationNanos,
+macro-member	metal2vulkan-runtime::Metrics::calibrations	calibrations: u64 = Calibrations,
+macro-member	metal2vulkan-runtime::Metrics::chroma_contents	chroma_contents: u64 = ChromaContents,
+macro-member	metal2vulkan-runtime::Metrics::chroma_launches	chroma_launches: u64 = ChromaLaunches,
+macro-member	metal2vulkan-runtime::Metrics::colorless_attachment_reads	colorless_attachment_reads: u64 = ColorlessAttachmentReads,
+macro-member	metal2vulkan-runtime::Metrics::command_buffers_out_of_memory	command_buffers_out_of_memory: u64 = CommandBuffersOutOfMemory,
+macro-member	metal2vulkan-runtime::Metrics::commit_lock_wait_max_nanos	commit_lock_wait_max_nanos: u64 = CommitLockWaitMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::commit_lock_wait_nanos	commit_lock_wait_nanos: u64 = CommitLockWaitNanos,
+macro-member	metal2vulkan-runtime::Metrics::commit_to_scheduled	commit_to_scheduled: [u64; STAGE_BUCKETS],
+macro-member	metal2vulkan-runtime::Metrics::commit_to_scheduled_nanos	commit_to_scheduled_nanos: u64 = CommitToScheduledNanos,
+macro-member	metal2vulkan-runtime::Metrics::completion_pairings	completion_pairings: u64 = CompletionPairings,
+macro-member	metal2vulkan-runtime::Metrics::consumer_allocation_max_nanos	consumer_allocation_max_nanos: u64 = ConsumerAllocationMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::consumer_allocation_nanos	consumer_allocation_nanos: u64 = ConsumerAllocationNanos,
+macro-member	metal2vulkan-runtime::Metrics::consumer_allocations	consumer_allocations: u64 = ConsumerAllocations,
+macro-member	metal2vulkan-runtime::Metrics::content_lookups_at_encode	content_lookups_at_encode: u64 = ContentLookupsAtEncode,
+macro-member	metal2vulkan-runtime::Metrics::creations_before_seed	creations_before_seed: u64 = CreationsBeforeSeed,
+macro-member	metal2vulkan-runtime::Metrics::d3d11_plane_parts	d3d11_plane_parts: u64 = D3d11PlaneParts,
+macro-member	metal2vulkan-runtime::Metrics::d3d11_plane_submissions	d3d11_plane_submissions: u64 = D3d11PlaneSubmissions,
+macro-member	metal2vulkan-runtime::Metrics::depth_range_twins	depth_range_twins: u64 = DepthRangeTwins,
+macro-member	metal2vulkan-runtime::Metrics::dispatch_after_write_barriers	dispatch_after_write_barriers: u64 = DispatchAfterWriteBarriers,
+macro-member	metal2vulkan-runtime::Metrics::dispatch_arena_piece_barriers	dispatch_arena_piece_barriers: u64 = DispatchArenaPieceBarriers,
+macro-member	metal2vulkan-runtime::Metrics::dispatch_encoder_end_barriers	dispatch_encoder_end_barriers: u64 = DispatchEncoderEndBarriers,
+macro-member	metal2vulkan-runtime::Metrics::dispatch_hazard_barriers	dispatch_hazard_barriers: u64,
+macro-member	metal2vulkan-runtime::Metrics::dispatch_heap_barriers	dispatch_heap_barriers: u64 = DispatchHeapBarriers,
+macro-member	metal2vulkan-runtime::Metrics::dispatch_indirect_barriers	dispatch_indirect_barriers: u64 = DispatchIndirectBarriers,
+macro-member	metal2vulkan-runtime::Metrics::dispatch_other_barriers	dispatch_other_barriers: u64 = DispatchOtherBarriers,
+macro-member	metal2vulkan-runtime::Metrics::dispatch_pass_end_barriers	dispatch_pass_end_barriers: u64 = DispatchPassEndBarriers,
+macro-member	metal2vulkan-runtime::Metrics::dispatch_unbound_barriers	dispatch_unbound_barriers: u64 = DispatchUnboundBarriers,
+macro-member	metal2vulkan-runtime::Metrics::dispatch_write_after_read_barriers	dispatch_write_after_read_barriers: u64 = DispatchWriteAfterReadBarriers,
+macro-member	metal2vulkan-runtime::Metrics::dispatches_without_effects	dispatches_without_effects: u64 = DispatchesWithoutEffects,
+macro-member	metal2vulkan-runtime::Metrics::early_passes_execution	early_passes_execution: u64 = EarlyPassesExecution,
+macro-member	metal2vulkan-runtime::Metrics::early_passes_remembered	early_passes_remembered: u64 = EarlyPassesRemembered,
+macro-member	metal2vulkan-runtime::Metrics::early_passes_vertex_address	early_passes_vertex_address: u64 = EarlyPassesVertexAddress,
+macro-member	metal2vulkan-runtime::Metrics::early_passes_vertex_texture	early_passes_vertex_texture: u64 = EarlyPassesVertexTexture,
+macro-member	metal2vulkan-runtime::Metrics::early_passes_vertex_write	early_passes_vertex_write: u64 = EarlyPassesVertexWrite,
+macro-member	metal2vulkan-runtime::Metrics::early_passes_visibility	early_passes_visibility: u64 = EarlyPassesVisibility,
+macro-member	metal2vulkan-runtime::Metrics::emulated_simdgroup_dispatches	emulated_simdgroup_dispatches: u64 = EmulatedSimdgroupDispatches,
+macro-member	metal2vulkan-runtime::Metrics::event_holds	event_holds: [u64; STAGE_BUCKETS],
+macro-member	metal2vulkan-runtime::Metrics::exported_blocks_addressed	exported_blocks_addressed: u64 = ExportedBlocksAddressed,
+macro-member	metal2vulkan-runtime::Metrics::extended_content_nanos	extended_content_nanos: u64 = ExtendedContentNanos,
+macro-member	metal2vulkan-runtime::Metrics::extended_contents	extended_contents: u64 = ExtendedContents,
+macro-member	metal2vulkan-runtime::Metrics::extended_view_dispatches	extended_view_dispatches: u64 = ExtendedViewDispatches,
+macro-member	metal2vulkan-runtime::Metrics::external_acquires	external_acquires: u64 = ExternalAcquires,
+macro-member	metal2vulkan-runtime::Metrics::external_releases	external_releases: u64 = ExternalReleases,
+macro-member	metal2vulkan-runtime::Metrics::failed_finishes	failed_finishes: u64 = FailedFinishes,
+macro-member	metal2vulkan-runtime::Metrics::finished_pipeline_nanos	finished_pipeline_nanos: u64 = FinishedPipelineNanos,
+macro-member	metal2vulkan-runtime::Metrics::finished_pipelines	finished_pipelines: u64 = FinishedPipelines,
+macro-member	metal2vulkan-runtime::Metrics::first_use_line_wait_max_nanos	first_use_line_wait_max_nanos: u64 = FirstUseLineWaitMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::first_use_line_wait_nanos	first_use_line_wait_nanos: u64 = FirstUseLineWaitNanos,
+macro-member	metal2vulkan-runtime::Metrics::first_use_line_waits	first_use_line_waits: u64 = FirstUseLineWaits,
+macro-member	metal2vulkan-runtime::Metrics::first_use_own_wait_max_nanos	first_use_own_wait_max_nanos: u64 = FirstUseOwnWaitMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::first_use_own_wait_nanos	first_use_own_wait_nanos: u64 = FirstUseOwnWaitNanos,
+macro-member	metal2vulkan-runtime::Metrics::first_use_own_waits	first_use_own_waits: u64 = FirstUseOwnWaits,
+macro-member	metal2vulkan-runtime::Metrics::first_use_point_wait_max_nanos	first_use_point_wait_max_nanos: u64 = FirstUsePointWaitMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::first_use_point_wait_nanos	first_use_point_wait_nanos: u64 = FirstUsePointWaitNanos,
+macro-member	metal2vulkan-runtime::Metrics::first_use_point_waits	first_use_point_waits: u64 = FirstUsePointWaits,
+macro-member	metal2vulkan-runtime::Metrics::first_use_raster_wait_max_nanos	first_use_raster_wait_max_nanos: u64 = FirstUseRasterWaitMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::first_use_raster_wait_nanos	first_use_raster_wait_nanos: u64 = FirstUseRasterWaitNanos,
+macro-member	metal2vulkan-runtime::Metrics::first_use_raster_waits	first_use_raster_waits: u64 = FirstUseRasterWaits,
+macro-member	metal2vulkan-runtime::Metrics::first_use_unfinished_wait_max_nanos	first_use_unfinished_wait_max_nanos: u64 = FirstUseUnfinishedWaitMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::first_use_unfinished_wait_nanos	first_use_unfinished_wait_nanos: u64 = FirstUseUnfinishedWaitNanos,
+macro-member	metal2vulkan-runtime::Metrics::first_use_unfinished_waits	first_use_unfinished_waits: u64 = FirstUseUnfinishedWaits,
+macro-member	metal2vulkan-runtime::Metrics::first_use_variant_wait_max_nanos	first_use_variant_wait_max_nanos: u64 = FirstUseVariantWaitMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::first_use_variant_wait_nanos	first_use_variant_wait_nanos: u64 = FirstUseVariantWaitNanos,
+macro-member	metal2vulkan-runtime::Metrics::first_use_variant_waits	first_use_variant_waits: u64 = FirstUseVariantWaits,
+macro-member	metal2vulkan-runtime::Metrics::first_use_wait_max_nanos	first_use_wait_max_nanos: u64,
+macro-member	metal2vulkan-runtime::Metrics::first_use_wait_nanos	first_use_wait_nanos: u64,
+macro-member	metal2vulkan-runtime::Metrics::first_use_waits	first_use_waits: u64,
+macro-member	metal2vulkan-runtime::Metrics::fragment_lowering_nanos	fragment_lowering_nanos: u64 = FragmentLoweringNanos,
+macro-member	metal2vulkan-runtime::Metrics::fragment_lowerings	fragment_lowerings: u64 = FragmentLowerings,
+macro-member	metal2vulkan-runtime::Metrics::front_libraries_found	front_libraries_found: u64 = FrontLibrariesFound,
+macro-member	metal2vulkan-runtime::Metrics::front_libraries_made	front_libraries_made: u64 = FrontLibrariesMade,
+macro-member	metal2vulkan-runtime::Metrics::front_library_max_nanos	front_library_max_nanos: u64 = FrontLibraryMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::front_library_nanos	front_library_nanos: u64 = FrontLibraryNanos,
+macro-member	metal2vulkan-runtime::Metrics::gpu_end_to_handler	gpu_end_to_handler: [u64; STAGE_BUCKETS],
+macro-member	metal2vulkan-runtime::Metrics::gpu_end_to_handler_nanos	gpu_end_to_handler_nanos: u64 = GpuEndToHandlerNanos,
+macro-member	metal2vulkan-runtime::Metrics::gpu_end_to_handler_steps_nanos	gpu_end_to_handler_steps_nanos: [u64; HANDLER_STEPS],
+macro-member	metal2vulkan-runtime::Metrics::gpu_end_to_handler_tail	gpu_end_to_handler_tail: u64 = GpuEndToHandlerTail,
+macro-member	metal2vulkan-runtime::Metrics::gpu_end_to_handler_tail_steps_nanos	gpu_end_to_handler_tail_steps_nanos: [u64; HANDLER_STEPS],
+macro-member	metal2vulkan-runtime::Metrics::gpu_run	gpu_run: [u64; STAGE_BUCKETS],
+macro-member	metal2vulkan-runtime::Metrics::gpu_run_nanos	gpu_run_nanos: u64 = GpuRunNanos,
+macro-member	metal2vulkan-runtime::Metrics::heap_moves	heap_moves: u64 = HeapMoves,
+macro-member	metal2vulkan-runtime::Metrics::heap_word_runs	heap_word_runs: u64 = HeapWordRuns,
+macro-member	metal2vulkan-runtime::Metrics::held_for_room	held_for_room: u64 = HeldForRoom,
+macro-member	metal2vulkan-runtime::Metrics::held_release_bytes	held_release_bytes: u64 = HeldReleaseBytes,
+macro-member	metal2vulkan-runtime::Metrics::held_release_starts	held_release_starts: u64 = HeldReleaseStarts,
+macro-member	metal2vulkan-runtime::Metrics::held_releases	held_releases: u64 = HeldReleases,
+macro-member	metal2vulkan-runtime::Metrics::held_start_gap_nanos	held_start_gap_nanos: u64 = HeldStartGapNanos,
+macro-member	metal2vulkan-runtime::Metrics::held_starts	held_starts: u64 = HeldStarts,
+macro-member	metal2vulkan-runtime::Metrics::home_moves	home_moves: u64 = HomeMoves,
+macro-member	metal2vulkan-runtime::Metrics::idle_frees_by_age	idle_frees_by_age: [u64; 6],
+macro-member	metal2vulkan-runtime::Metrics::idle_frees_by_cause	idle_frees_by_cause: IdleFrees,
+macro-member	metal2vulkan-runtime::Metrics::idle_reuses_by_age	idle_reuses_by_age: [u64; 7],
+macro-member	metal2vulkan-runtime::Metrics::image_creates	image_creates: Timed,
+macro-member	metal2vulkan-runtime::Metrics::image_view_creates	image_view_creates: Timed,
+macro-member	metal2vulkan-runtime::Metrics::import_settles	import_settles: u64 = ImportSettles,
+macro-member	metal2vulkan-runtime::Metrics::imports_held	imports_held: u64 = ImportsHeld,
+macro-member	metal2vulkan-runtime::Metrics::imports_held_bytes_max	imports_held_bytes_max: u64 = ImportsHeldBytesMax,
+macro-member	metal2vulkan-runtime::Metrics::imports_held_max	imports_held_max: u64 = ImportsHeldMax,
+macro-member	metal2vulkan-runtime::Metrics::in_pass_barriers	in_pass_barriers: u64 = InPassBarriers,
+macro-member	metal2vulkan-runtime::Metrics::indirect_execution_commands	indirect_execution_commands: u64 = IndirectExecutionCommands,
+macro-member	metal2vulkan-runtime::Metrics::indirect_executions	indirect_executions: u64 = IndirectExecutions,
+macro-member	metal2vulkan-runtime::Metrics::indirect_record_draws	indirect_record_draws: u64 = IndirectRecordDraws,
+macro-member	metal2vulkan-runtime::Metrics::indirect_state_runs	indirect_state_runs: u64 = IndirectStateRuns,
+macro-member	metal2vulkan-runtime::Metrics::kernel_makes_dropped	kernel_makes_dropped: u64 = KernelMakesDropped,
+macro-member	metal2vulkan-runtime::Metrics::level_field_commands	level_field_commands: u64 = LevelFieldCommands,
+macro-member	metal2vulkan-runtime::Metrics::libraries_made	libraries_made: u64 = LibrariesMade,
+macro-member	metal2vulkan-runtime::Metrics::long_take_zero_writes	long_take_zero_writes: Timed,
+macro-member	metal2vulkan-runtime::Metrics::longest_unsubmitted_at	longest_unsubmitted_at: u64,
+macro-member	metal2vulkan-runtime::Metrics::longest_unsubmitted_cause	longest_unsubmitted_cause: UnsubmittedCause,
+macro-member	metal2vulkan-runtime::Metrics::longest_unsubmitted_nanos	longest_unsubmitted_nanos: u64,
+macro-member	metal2vulkan-runtime::Metrics::loss_asks	loss_asks: u64 = LossAsks,
+macro-member	metal2vulkan-runtime::Metrics::made_ahead_variant_nanos	made_ahead_variant_nanos: u64 = MadeAheadVariantNanos,
+macro-member	metal2vulkan-runtime::Metrics::made_ahead_variants	made_ahead_variants: u64 = MadeAheadVariants,
+macro-member	metal2vulkan-runtime::Metrics::maker_allocation_nanos	maker_allocation_nanos: u64 = MakerAllocationNanos,
+macro-member	metal2vulkan-runtime::Metrics::maker_makes	maker_makes: Timed,
+macro-member	metal2vulkan-runtime::Metrics::maker_memory_calls	maker_memory_calls: u64 = MakerMemoryCalls,
+macro-member	metal2vulkan-runtime::Metrics::maker_wait_max_nanos	maker_wait_max_nanos: u64 = MakerWaitMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::maker_waits	maker_waits: u64 = MakerWaits,
+macro-member	metal2vulkan-runtime::Metrics::maker_yield_nanos	maker_yield_nanos: u64 = MakerYieldNanos,
+macro-member	metal2vulkan-runtime::Metrics::maker_yields	maker_yields: u64 = MakerYields,
+macro-member	metal2vulkan-runtime::Metrics::managed_bytes_captured	managed_bytes_captured: u64 = ManagedBytesCaptured,
+macro-member	metal2vulkan-runtime::Metrics::managed_over_release_copies	managed_over_release_copies: u64 = ManagedOverReleaseCopies,
+macro-member	metal2vulkan-runtime::Metrics::managed_over_releases	managed_over_releases: u64 = ManagedOverReleases,
+macro-member	metal2vulkan-runtime::Metrics::mesh_draws_launched	mesh_draws_launched: u64 = MeshDrawsLaunched,
+macro-member	metal2vulkan-runtime::Metrics::mesh_object_grids_in_pieces	mesh_object_grids_in_pieces: u64 = MeshObjectGridsInPieces,
+macro-member	metal2vulkan-runtime::Metrics::mesh_object_grids_whole	mesh_object_grids_whole: u64 = MeshObjectGridsWhole,
+macro-member	metal2vulkan-runtime::Metrics::other_barriers	other_barriers: u64 = OtherBarriers,
+macro-member	metal2vulkan-runtime::Metrics::over_by_cause	over_by_cause: [OverCopies; OverCause::ALL.len()],
+macro-member	metal2vulkan-runtime::Metrics::over_copies	over_copies: u64,
+macro-member	metal2vulkan-runtime::Metrics::over_copies_before_clears	over_copies_before_clears: u64 = OverCopiesBeforeClears,
+macro-member	metal2vulkan-runtime::Metrics::over_copies_captured	over_copies_captured: u64 = OverCopiesCaptured,
+macro-member	metal2vulkan-runtime::Metrics::over_copies_imported	over_copies_imported: u64 = OverCopiesImported,
+macro-member	metal2vulkan-runtime::Metrics::over_copies_unkept_kind	over_copies_unkept_kind: u64,
+macro-member	metal2vulkan-runtime::Metrics::over_copy_batches	over_copy_batches: u64 = OverCopyBatches,
+macro-member	metal2vulkan-runtime::Metrics::over_copy_bytes	over_copy_bytes: u64,
+macro-member	metal2vulkan-runtime::Metrics::over_copy_bytes_before_clears	over_copy_bytes_before_clears: u64 = OverCopyBytesBeforeClears,
+macro-member	metal2vulkan-runtime::Metrics::over_copy_bytes_imported	over_copy_bytes_imported: u64 = OverCopyBytesImported,
+macro-member	metal2vulkan-runtime::Metrics::over_copy_bytes_private	over_copy_bytes_private: u64 = OverCopyBytesPrivate,
+macro-member	metal2vulkan-runtime::Metrics::over_copy_bytes_shared	over_copy_bytes_shared: u64 = OverCopyBytesShared,
+macro-member	metal2vulkan-runtime::Metrics::partial_variant_ragged_grids	partial_variant_ragged_grids: u64 = PartialVariantRaggedGrids,
+macro-member	metal2vulkan-runtime::Metrics::partial_variant_whole_grids	partial_variant_whole_grids: u64 = PartialVariantWholeGrids,
+macro-member	metal2vulkan-runtime::Metrics::pass_home_barriers	pass_home_barriers: u64 = PassHomeBarriers,
+macro-member	metal2vulkan-runtime::Metrics::pass_start_barriers	pass_start_barriers: u64 = PassStartBarriers,
+macro-member	metal2vulkan-runtime::Metrics::passes	passes: u64 = Passes,
+macro-member	metal2vulkan-runtime::Metrics::pipeline_cache_hits	pipeline_cache_hits: u64 = PipelineCacheHits,
+macro-member	metal2vulkan-runtime::Metrics::pipeline_cache_lock_wait_max_nanos	pipeline_cache_lock_wait_max_nanos: u64 = PipelineCacheLockWaitMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::pipeline_cache_lock_wait_nanos	pipeline_cache_lock_wait_nanos: u64 = PipelineCacheLockWaitNanos,
+macro-member	metal2vulkan-runtime::Metrics::pipeline_cache_lock_waits	pipeline_cache_lock_waits: u64 = PipelineCacheLockWaits,
+macro-member	metal2vulkan-runtime::Metrics::pipeline_cache_looks_skipped	pipeline_cache_looks_skipped: u64 = PipelineCacheLooksSkipped,
+macro-member	metal2vulkan-runtime::Metrics::pipeline_cache_misses	pipeline_cache_misses: u64 = PipelineCacheMisses,
+macro-member	metal2vulkan-runtime::Metrics::pipeline_cache_writes_skipped	pipeline_cache_writes_skipped: u64 = PipelineCacheWritesSkipped,
+macro-member	metal2vulkan-runtime::Metrics::pipeline_caches_replaced	pipeline_caches_replaced: u64 = PipelineCachesReplaced,
+macro-member	metal2vulkan-runtime::Metrics::pipeline_creation_max_nanos	pipeline_creation_max_nanos: u64 = PipelineCreationMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::pipeline_creation_nanos	pipeline_creation_nanos: u64 = PipelineCreationNanos,
+macro-member	metal2vulkan-runtime::Metrics::pipeline_link_max_nanos	pipeline_link_max_nanos: u64 = PipelineLinkMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::pipeline_link_nanos	pipeline_link_nanos: u64 = PipelineLinkNanos,
+macro-member	metal2vulkan-runtime::Metrics::pipelines_created	pipelines_created: u64 = PipelinesCreated,
+macro-member	metal2vulkan-runtime::Metrics::pipelines_from_stage_fills	pipelines_from_stage_fills: u64 = PipelinesFromStageFills,
+macro-member	metal2vulkan-runtime::Metrics::pipelines_linked	pipelines_linked: u64 = PipelinesLinked,
+macro-member	metal2vulkan-runtime::Metrics::plane_copies_in	plane_copies_in: u64 = PlaneCopiesIn,
+macro-member	metal2vulkan-runtime::Metrics::plane_copies_out	plane_copies_out: u64 = PlaneCopiesOut,
+macro-member	metal2vulkan-runtime::Metrics::plane_copy_in_bytes	plane_copy_in_bytes: u64 = PlaneCopyInBytes,
+macro-member	metal2vulkan-runtime::Metrics::plane_copy_out_bytes	plane_copy_out_bytes: u64 = PlaneCopyOutBytes,
+macro-member	metal2vulkan-runtime::Metrics::preprocess_regions_remade	preprocess_regions_remade: u64 = PreprocessRegionsRemade,
+macro-member	metal2vulkan-runtime::Metrics::private_arena_allocations	private_arena_allocations: SiteAllocations,
+macro-member	metal2vulkan-runtime::Metrics::private_arena_blocks	private_arena_blocks: u64 = PrivateArenaBlocks,
+macro-member	metal2vulkan-runtime::Metrics::private_arena_dispatches	private_arena_dispatches: u64 = PrivateArenaDispatches,
+macro-member	metal2vulkan-runtime::Metrics::private_arena_pieces	private_arena_pieces: u64 = PrivateArenaPieces,
+macro-member	metal2vulkan-runtime::Metrics::private_long_reuses	private_long_reuses: u64 = PrivateLongReuses,
+macro-member	metal2vulkan-runtime::Metrics::private_makes_by_len	private_makes_by_len: [LenMakes; 6],
+macro-member	metal2vulkan-runtime::Metrics::private_remade_after_frees	private_remade_after_frees: u64 = PrivateRemadeAfterFrees,
+macro-member	metal2vulkan-runtime::Metrics::private_take_allocations	private_take_allocations: SiteAllocations,
+macro-member	metal2vulkan-runtime::Metrics::pulled_twins	pulled_twins: u64 = PulledTwins,
+macro-member	metal2vulkan-runtime::Metrics::pushes	pushes: u64 = Pushes,
+macro-member	metal2vulkan-runtime::Metrics::pushes_held	pushes_held: u64 = PushesHeld,
+macro-member	metal2vulkan-runtime::Metrics::queue_lock_wait_max_nanos	queue_lock_wait_max_nanos: u64 = QueueLockWaitMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::queue_lock_wait_nanos	queue_lock_wait_nanos: u64 = QueueLockWaitNanos,
+macro-member	metal2vulkan-runtime::Metrics::record_retries	record_retries: u64 = RecordRetries,
+macro-member	metal2vulkan-runtime::Metrics::render_content_make_max_nanos	render_content_make_max_nanos: u64 = RenderContentMakeMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::render_content_make_nanos	render_content_make_nanos: u64 = RenderContentMakeNanos,
+macro-member	metal2vulkan-runtime::Metrics::render_content_makes	render_content_makes: u64 = RenderContentMakes,
+macro-member	metal2vulkan-runtime::Metrics::render_makes_past_kernel_bound	render_makes_past_kernel_bound: u64 = RenderMakesPastKernelBound,
+macro-member	metal2vulkan-runtime::Metrics::render_records_read	render_records_read: u64 = RenderRecordsRead,
+macro-member	metal2vulkan-runtime::Metrics::render_records_stale	render_records_stale: u64 = RenderRecordsStale,
+macro-member	metal2vulkan-runtime::Metrics::render_translation_nanos	render_translation_nanos: u64 = RenderTranslationNanos,
+macro-member	metal2vulkan-runtime::Metrics::render_weight_past_kernel_bound_max	render_weight_past_kernel_bound_max: u64 = RenderWeightPastKernelBoundMax,
+macro-member	metal2vulkan-runtime::Metrics::rendering_interrupts	rendering_interrupts: u64 = RenderingInterrupts,
+macro-member	metal2vulkan-runtime::Metrics::renderings_before_first_draw	renderings_before_first_draw: u64 = RenderingsBeforeFirstDraw,
+macro-member	metal2vulkan-runtime::Metrics::renderings_not_begun	renderings_not_begun: u64 = RenderingsNotBegun,
+macro-member	metal2vulkan-runtime::Metrics::repeated_state_sets	repeated_state_sets: u64 = RepeatedStateSets,
+macro-member	metal2vulkan-runtime::Metrics::resolve_copies	resolve_copies: u64 = ResolveCopies,
+macro-member	metal2vulkan-runtime::Metrics::resolve_copy_bytes	resolve_copy_bytes: u64 = ResolveCopyBytes,
+macro-member	metal2vulkan-runtime::Metrics::resolves	resolves: u64 = Resolves,
+macro-member	metal2vulkan-runtime::Metrics::restoring_make_drain_nanos	restoring_make_drain_nanos: u64 = RestoringMakeDrainNanos,
+macro-member	metal2vulkan-runtime::Metrics::restoring_make_shared_wait_nanos	restoring_make_shared_wait_nanos: u64 = RestoringMakeSharedWaitNanos,
+macro-member	metal2vulkan-runtime::Metrics::restoring_make_wait_nanos	restoring_make_wait_nanos: u64 = RestoringMakeWaitNanos,
+macro-member	metal2vulkan-runtime::Metrics::restoring_make_wait_submissions	restoring_make_wait_submissions: u64 = RestoringMakeWaitSubmissions,
+macro-member	metal2vulkan-runtime::Metrics::restoring_makes	restoring_makes: u64 = RestoringMakes,
+macro-member	metal2vulkan-runtime::Metrics::restoring_makes_shared	restoring_makes_shared: u64 = RestoringMakesShared,
+macro-member	metal2vulkan-runtime::Metrics::ring_block_allocations	ring_block_allocations: SiteAllocations,
+macro-member	metal2vulkan-runtime::Metrics::ring_writes	ring_writes: u64 = RingWrites,
+macro-member	metal2vulkan-runtime::Metrics::rows_content_max_nanos	rows_content_max_nanos: u64 = RowsContentMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::rows_content_nanos	rows_content_nanos: u64 = RowsContentNanos,
+macro-member	metal2vulkan-runtime::Metrics::rows_contents	rows_contents: u64 = RowsContents,
+macro-member	metal2vulkan-runtime::Metrics::rows_dispatches	rows_dispatches: u64 = RowsDispatches,
+macro-member	metal2vulkan-runtime::Metrics::runtime_command_buffers	runtime_command_buffers: u64 = RuntimeCommandBuffers,
+macro-member	metal2vulkan-runtime::Metrics::sample_copies	sample_copies: u64 = SampleCopies,
+macro-member	metal2vulkan-runtime::Metrics::sample_interpolating_states	sample_interpolating_states: u64 = SampleInterpolatingStates,
+macro-member	metal2vulkan-runtime::Metrics::sampler_element_writes	sampler_element_writes: u64 = SamplerElementWrites,
+macro-member	metal2vulkan-runtime::Metrics::scheduled_to_gpu_start	scheduled_to_gpu_start: [u64; STAGE_BUCKETS],
+macro-member	metal2vulkan-runtime::Metrics::scheduled_to_gpu_start_behind_nanos	scheduled_to_gpu_start_behind_nanos: u64 = ScheduledToGpuStartBehindNanos,
+macro-member	metal2vulkan-runtime::Metrics::scheduled_to_gpu_start_nanos	scheduled_to_gpu_start_nanos: u64 = ScheduledToGpuStartNanos,
+macro-member	metal2vulkan-runtime::Metrics::segment_end_barriers	segment_end_barriers: u64 = SegmentEndBarriers,
+macro-member	metal2vulkan-runtime::Metrics::shared_coherence_failures	shared_coherence_failures: u64 = SharedCoherenceFailures,
+macro-member	metal2vulkan-runtime::Metrics::shared_event_flushed_bytes	shared_event_flushed_bytes: u64 = SharedEventFlushedBytes,
+macro-member	metal2vulkan-runtime::Metrics::shared_flush_nanos	shared_flush_nanos: u64 = SharedFlushNanos,
+macro-member	metal2vulkan-runtime::Metrics::shared_flushed_bytes	shared_flushed_bytes: u64 = SharedFlushedBytes,
+macro-member	metal2vulkan-runtime::Metrics::shared_flushes	shared_flushes: u64 = SharedFlushes,
+macro-member	metal2vulkan-runtime::Metrics::shared_invalidate_nanos	shared_invalidate_nanos: u64 = SharedInvalidateNanos,
+macro-member	metal2vulkan-runtime::Metrics::shared_invalidated_bytes	shared_invalidated_bytes: u64 = SharedInvalidatedBytes,
+macro-member	metal2vulkan-runtime::Metrics::shared_invalidates	shared_invalidates: u64 = SharedInvalidates,
+macro-member	metal2vulkan-runtime::Metrics::shared_long_reuses	shared_long_reuses: u64 = SharedLongReuses,
+macro-member	metal2vulkan-runtime::Metrics::shared_reach_flushed_bytes	shared_reach_flushed_bytes: u64 = SharedReachFlushedBytes,
+macro-member	metal2vulkan-runtime::Metrics::shared_remade_after_frees	shared_remade_after_frees: u64 = SharedRemadeAfterFrees,
+macro-member	metal2vulkan-runtime::Metrics::shared_retire_flushed_bytes	shared_retire_flushed_bytes: u64 = SharedRetireFlushedBytes,
+macro-member	metal2vulkan-runtime::Metrics::shared_staging_flushed_bytes	shared_staging_flushed_bytes: u64 = SharedStagingFlushedBytes,
+macro-member	metal2vulkan-runtime::Metrics::shared_take_allocations	shared_take_allocations: SiteAllocations,
+macro-member	metal2vulkan-runtime::Metrics::sparse_bind_pending_max_nanos	sparse_bind_pending_max_nanos: u64 = SparseBindPendingMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::sparse_bind_reads	sparse_bind_reads: u64 = SparseBindReads,
+macro-member	metal2vulkan-runtime::Metrics::sparse_binds	sparse_binds: u64 = SparseBinds,
+macro-member	metal2vulkan-runtime::Metrics::stage_fills	stage_fills: u64 = StageFills,
+macro-member	metal2vulkan-runtime::Metrics::stage_fills_unwritten	stage_fills_unwritten: u64 = StageFillsUnwritten,
+macro-member	metal2vulkan-runtime::Metrics::staging_region_allocations	staging_region_allocations: SiteAllocations,
+macro-member	metal2vulkan-runtime::Metrics::staging_sleeps	staging_sleeps: u64 = StagingSleeps,
+macro-member	metal2vulkan-runtime::Metrics::stamps_not_available	stamps_not_available: u64 = StampsNotAvailable,
+macro-member	metal2vulkan-runtime::Metrics::stencil_bit_draws	stencil_bit_draws: u64 = StencilBitDraws,
+macro-member	metal2vulkan-runtime::Metrics::submissions	submissions: u64 = Submissions,
+macro-member	metal2vulkan-runtime::Metrics::submissions_during_frees	submissions_during_frees: u64 = SubmissionsDuringFrees,
+macro-member	metal2vulkan-runtime::Metrics::submit_barriers	submit_barriers: u64 = SubmitBarriers,
+macro-member	metal2vulkan-runtime::Metrics::submit_call_max_nanos	submit_call_max_nanos: u64 = SubmitCallMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::submit_call_nanos	submit_call_nanos: u64 = SubmitCallNanos,
+macro-member	metal2vulkan-runtime::Metrics::submit_call_nanos_during_frees	submit_call_nanos_during_frees: u64 = SubmitCallNanosDuringFrees,
+macro-member	metal2vulkan-runtime::Metrics::submit_calls_over_100_ms	submit_calls_over_100_ms: u64 = SubmitCallsOver100Ms,
+macro-member	metal2vulkan-runtime::Metrics::submit_infos	submit_infos: u64 = SubmitInfos,
+macro-member	metal2vulkan-runtime::Metrics::submit_retries	submit_retries: u64 = SubmitRetries,
+macro-member	metal2vulkan-runtime::Metrics::surface_wait_max_nanos	surface_wait_max_nanos: u64 = SurfaceWaitMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::surface_wait_nanos	surface_wait_nanos: u64 = SurfaceWaitNanos,
+macro-member	metal2vulkan-runtime::Metrics::surface_wait_submissions	surface_wait_submissions: u64 = SurfaceWaitSubmissions,
+macro-member	metal2vulkan-runtime::Metrics::surface_waits	surface_waits: u64 = SurfaceWaits,
+macro-member	metal2vulkan-runtime::Metrics::surfaces_copied	surfaces_copied: u64 = SurfacesCopied,
+macro-member	metal2vulkan-runtime::Metrics::surfaces_in_place	surfaces_in_place: u64 = SurfacesInPlace,
+macro-member	metal2vulkan-runtime::Metrics::synchronizations	synchronizations: u64 = Synchronizations,
+macro-member	metal2vulkan-runtime::Metrics::take_lock_waits	take_lock_waits: Timed,
+macro-member	metal2vulkan-runtime::Metrics::take_makes	take_makes: Timed,
+macro-member	metal2vulkan-runtime::Metrics::take_maps	take_maps: Timed,
+macro-member	metal2vulkan-runtime::Metrics::take_unit_waits	take_unit_waits: Timed,
+macro-member	metal2vulkan-runtime::Metrics::takes	takes: Timed,
+macro-member	metal2vulkan-runtime::Metrics::takes_from_free_ranges	takes_from_free_ranges: u64 = TakesFromFreeRanges,
+macro-member	metal2vulkan-runtime::Metrics::tested_word_runs	tested_word_runs: u64 = TestedWordRuns,
+macro-member	metal2vulkan-runtime::Metrics::texture_allocations	texture_allocations: SiteAllocations,
+macro-member	metal2vulkan-runtime::Metrics::texture_block_allocations	texture_block_allocations: SiteAllocations,
+macro-member	metal2vulkan-runtime::Metrics::texture_clear_barriers	texture_clear_barriers: u64 = TextureClearBarriers,
+macro-member	metal2vulkan-runtime::Metrics::texture_clear_bytes	texture_clear_bytes: u64 = TextureClearBytes,
+macro-member	metal2vulkan-runtime::Metrics::texture_clears	texture_clears: u64 = TextureClears,
+macro-member	metal2vulkan-runtime::Metrics::texture_elements	texture_elements: Timed,
+macro-member	metal2vulkan-runtime::Metrics::texture_plans	texture_plans: Timed,
+macro-member	metal2vulkan-runtime::Metrics::textures_in_place_over_imports	textures_in_place_over_imports: u64 = TexturesInPlaceOverImports,
+macro-member	metal2vulkan-runtime::Metrics::tiled_fill_bytes	tiled_fill_bytes: u64 = TiledFillBytes,
+macro-member	metal2vulkan-runtime::Metrics::tiled_fills	tiled_fills: u64 = TiledFills,
+macro-member	metal2vulkan-runtime::Metrics::translation_at_encode_max_nanos	translation_at_encode_max_nanos: u64 = TranslationAtEncodeMaxNanos,
+macro-member	metal2vulkan-runtime::Metrics::translation_at_encode_nanos	translation_at_encode_nanos: u64 = TranslationAtEncodeNanos,
+macro-member	metal2vulkan-runtime::Metrics::translation_nanos	translation_nanos: u64 = TranslationNanos,
+macro-member	metal2vulkan-runtime::Metrics::translations	translations: u64 = Translations,
+macro-member	metal2vulkan-runtime::Metrics::translations_at_encode	translations_at_encode: u64 = TranslationsAtEncode,
+macro-member	metal2vulkan-runtime::Metrics::translations_loaded	translations_loaded: u64 = TranslationsLoaded,
+macro-member	metal2vulkan-runtime::Metrics::two_plane_contents	two_plane_contents: u64 = TwoPlaneContents,
+macro-member	metal2vulkan-runtime::Metrics::two_plane_launches	two_plane_launches: u64 = TwoPlaneLaunches,
+macro-member	metal2vulkan-runtime::Metrics::unfreed_bytes_max	unfreed_bytes_max: u64 = UnfreedBytesMax,
+macro-member	metal2vulkan-runtime::Metrics::unread_texture_declarations	unread_texture_declarations: u64 = UnreadTextureDeclarations,
+macro-member	metal2vulkan-runtime::Metrics::unslotted_attachment_reads	unslotted_attachment_reads: u64 = UnslottedAttachmentReads,
+macro-member	metal2vulkan-runtime::Metrics::untimed_command_buffers	untimed_command_buffers: u64 = UntimedCommandBuffers,
+macro-member	metal2vulkan-runtime::Metrics::upload_barriers	upload_barriers: u64 = UploadBarriers,
+macro-member	metal2vulkan-runtime::Metrics::upload_waits	upload_waits: u64 = UploadWaits,
+macro-member	metal2vulkan-runtime::Metrics::viewport_twins	viewport_twins: u64 = ViewportTwins,
+macro-member	metal2vulkan-runtime::Metrics::visibility_queries_split	visibility_queries_split: u64 = VisibilityQueriesSplit,
+macro-member	metal2vulkan-runtime::Metrics::visibility_results_summed	visibility_results_summed: u64 = VisibilityResultsSummed,
+macro-member	metal2vulkan-runtime::Metrics::waits_behind_counter	waits_behind_counter: u64 = WaitsBehindCounter,
+macro-member	metal2vulkan-runtime::Metrics::word_contents	word_contents: u64 = WordContents,
+macro-member	metal2vulkan-runtime::Metrics::word_pipeline_nanos	word_pipeline_nanos: u64 = WordPipelineNanos,
+macro-member	metal2vulkan-runtime::Metrics::word_pipelines_created	word_pipelines_created: u64 = WordPipelinesCreated,
+macro-member	metal2vulkan-runtime::Metrics::ycbcr_load_draws	ycbcr_load_draws: u64 = YCbCrLoadDraws,
+macro-member	metal2vulkan-runtime::Metrics::ycbcr_store_dispatches	ycbcr_store_dispatches: u64 = YCbCrStoreDispatches,
+macro-member	metal2vulkan-runtime::Metrics::ycbcr_store_draws	ycbcr_store_draws: u64 = YCbCrStoreDraws,
+macro-member	metal2vulkan-runtime::Metrics::ycbcr_unstored_textures	ycbcr_unstored_textures: u64 = YCbCrUnstoredTextures,
+macro-member	metal2vulkan-runtime::Metrics::zero_source_allocations	zero_source_allocations: SiteAllocations,
+macro-member	metal2vulkan-runtime::Metrics::zero_writes	zero_writes: Timed,
 macro-member	metal2vulkan-runtime::PixelFormat::A1BGR5Unorm	A1BGR5Unorm = 41, "MTLPixelFormatA1BGR5Unorm";
 macro-member	metal2vulkan-runtime::PixelFormat::A8Unorm	A8Unorm = 1, "MTLPixelFormatA8Unorm";
 macro-member	metal2vulkan-runtime::PixelFormat::ABGR4Unorm	ABGR4Unorm = 42, "MTLPixelFormatABGR4Unorm";
@@ -5613,6 +5617,7 @@ macro-member	metal2vulkan::vk::VertexInputRate::aliases	aliases
 macro-template	metal2vulkan-air::flag_set!	( $(#[$doc:meta])* $name:ident { $($(#[$fdoc:meta])* $flag:ident = $bit:expr),* $(,)? } $(#[$all:meta])* ALL ) => { $(#[$doc])* #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub struct $name(u8); impl $name { pub const NONE: $name = $name(0); $($(#[$fdoc])* pub const $flag: $name = $name($bit);)* $(#[$all])* pub const ALL: &'static [($name, &'static str)] = &[$(($name::$flag, stringify!($flag))),*]; pub const fn union(self, other: $name) -> $name { $name(self.0 | other.0) } pub const fn contains(self, other: $name) -> bool { self.0 & other.0 == other.0 } #[cfg(test)] pub const fn bits(self) -> u8 { self.0 } } };
 macro-template	metal2vulkan-air::ir_id!	($(#[$doc:meta])* $name:ident, $prefix:literal) => { $(#[$doc])* #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct $name(u32); impl $name { pub const fn new(index: u32) -> $name { $name(index) } pub const fn raw(self) -> u32 { self.0 } } impl Idx for $name { fn from_index(index: usize) -> Option<$name> { u32::try_from(index).ok().map($name::new) } fn index(self) -> usize { self.raw() as usize } } impl fmt::Debug for $name { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { write!(f, concat!($prefix, "{}"), self.0) } } };
 macro-template	metal2vulkan-air::metal_enum!	( $(#[$meta:meta])* $name:ident = $metal:literal { $($variant:ident = $value:literal, $mname:literal;)* } aliases { $($alias:literal => $target:ident;)* } ) => { $(#[$meta])* #[repr(u32)] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] pub enum $name { $( #[doc = concat!("`", $mname, "`.")] $variant = $value, )* } impl $name { pub const METAL_NAME: &'static str = $metal; pub const ALL: &'static [$name] = &[$($name::$variant),*]; const ALIASES: &'static [(&'static str, $name)] = &[$(($alias, $name::$target)),*]; pub const fn as_raw(self) -> u32 { self as u32 } pub const fn name(self) -> &'static str { match self { $($name::$variant => $mname,)* } } pub fn from_name(name: &str) -> Option<$name> { Self::ALL .iter() .copied() .find(|v| v.name() == name) .or_else(|| Self::ALIASES.iter().find(|(n, _)| *n == name).map(|(_, v)| *v)) } } impl From<$name> for u32 { fn from(value: $name) -> u32 { value.as_raw() } } impl TryFrom<u32> for $name { type Error = $crate::error::Error; fn try_from(value: u32) -> Result<$name, $crate::error::Error> { match value { $($value => Ok($name::$variant),)* _ => Err($crate::error::Error::InvalidRequest( $crate::error::RequestError::UnknownEnumValue { ty: $metal, value }, )), } } } };
+macro-template	metal2vulkan-runtime::counted!	( $(#[$struct_doc:meta])* $fields:ident, $kinds:ident, $count:ident; $($(#[$doc:meta])* $field:ident: $ty:ty $(= $kind:ident)?,)+ $(; $($(#[$own_doc:meta])* () => $own:ident,)+)? ) => { $(#[$struct_doc])* #[non_exhaustive] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] pub struct $fields { $($(#[$doc])* pub $field: $ty,)+ } #[doc = concat!("What the runtime counts of [`", stringify!($fields), "`].")] #[derive(Clone, Copy, PartialEq, Eq)] pub(crate) enum $kinds { $($($kind,)?)+ $($($(#[$own_doc])* $own,)+)? } const $count: usize = [$($($kinds::$kind,)?)+ $($($kinds::$own,)+)?].len(); impl Index<$kinds> for Kinds<$count> { type Output = AtomicU64; fn index(&self, kind: $kinds) -> &AtomicU64 { &self.0[kind as usize] } } impl $fields { fn counted(counts: &Kinds<$count>) -> $fields { $fields { $($($field: counts[$kinds::$kind].load(Relaxed),)?)+ ..$fields::default() } } } };
 macro-template	metal2vulkan-runtime::exposures!	($($exposure:expr => [$($feature:ident),* $(,)?];)*) => { impl VkFeature { pub const ALL: &'static [VkFeature] = &[$($(VkFeature::$feature),*),*]; pub(crate) fn of_member(member: &str) -> Option<VkFeature> { let (first, rest) = member.split_at_checked(1)?; let names = [$($((VkFeature::$feature, stringify!($feature))),*),*]; let named = |name: &str| { name.split_at(1).1 == rest && name.split_at(1).0.to_ascii_lowercase() == first }; names.into_iter().find(|(_, name)| named(name)).map(|(feature, _)| feature) } pub fn exposure(self) -> Exposure { match self { $($(VkFeature::$feature)|* => $exposure,)* } } } };
 macro-template	metal2vulkan-runtime::flag_set!	( $(#[$doc:meta])* $name:ident { $($(#[$fdoc:meta])* $flag:ident = $bit:expr),* $(,)? } $(#[$all:meta])* ALL ) => { $(#[$doc])* #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] pub struct $name(u8); impl $name { pub const NONE: $name = $name(0); $($(#[$fdoc])* pub const $flag: $name = $name($bit);)* $(#[$all])* pub const ALL: &'static [($name, &'static str)] = &[$(($name::$flag, stringify!($flag))),*]; pub const fn union(self, other: $name) -> $name { $name(self.0 | other.0) } pub const fn contains(self, other: $name) -> bool { self.0 & other.0 == other.0 } #[cfg(test)] pub const fn bits(self) -> u8 { self.0 } } };
 macro-template	metal2vulkan-runtime::id_type!	($(#[$doc:meta])* $name:ident) => { $(#[$doc])* #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct $name(pub u32); impl $name { pub const fn new(index: u32) -> $name { $name(index) } pub const fn index(self) -> usize { self.0 as usize } } };
@@ -7076,7 +7081,6 @@ struct	metal2vulkan-runtime::FaultRange	#[derive(Clone, Copy, Debug, PartialEq, 
 struct	metal2vulkan-runtime::Fence	#[derive(Clone)] pub struct Fence
 struct	metal2vulkan-runtime::FunctionDescriptor	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct FunctionDescriptor
 struct	metal2vulkan-runtime::FunctionHandle	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] pub struct FunctionHandle(u32)
-struct	metal2vulkan-runtime::Gauges	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct Gauges
 struct	metal2vulkan-runtime::HeapRange	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct HeapRange
 struct	metal2vulkan-runtime::HostBytes	#[derive(Clone, Copy, Debug)] pub struct HostBytes<'a>
 struct	metal2vulkan-runtime::IdleFrees	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct IdleFrees
@@ -7092,7 +7096,6 @@ struct	metal2vulkan-runtime::Library	#[derive(Clone, Debug, PartialEq, Eq)] #[no
 struct	metal2vulkan-runtime::LinkedFunction	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct LinkedFunction
 struct	metal2vulkan-runtime::LossTiming	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct LossTiming
 struct	metal2vulkan-runtime::MeshPipelineDescriptor	#[derive(Clone, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct MeshPipelineDescriptor
-struct	metal2vulkan-runtime::Metrics	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct Metrics
 struct	metal2vulkan-runtime::ModifiedRange	#[derive(Clone, Copy)] #[must_use = "a range is named by `did_modify`"] pub struct ModifiedRange<'a>
 struct	metal2vulkan-runtime::OverCopies	#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)] #[non_exhaustive] pub struct OverCopies
 struct	metal2vulkan-runtime::OverCopyKind	#[derive(Clone, Copy, Debug, PartialEq, Eq)] #[non_exhaustive] pub struct OverCopyKind

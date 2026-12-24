@@ -4135,7 +4135,8 @@ pub(crate) fn retire(
     if let Some((scheduled, start, end)) = stages {
         let counters = &core.counters;
         counters.stage(Stage::ScheduledToGpuStart, start.saturating_sub(scheduled));
-        counters.scheduled_behind(spans.covered(scheduled, start));
+        let behind = spans.covered(scheduled, start);
+        counters.count_by(Metric::ScheduledToGpuStartBehindNanos, behind);
         counters.stage(Stage::GpuRun, end.saturating_sub(start));
         let handled = times::host_time();
         let span = handled.saturating_sub(end);

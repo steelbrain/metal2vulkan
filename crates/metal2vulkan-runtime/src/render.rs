@@ -2962,7 +2962,7 @@ impl RenderCompiled {
         }
         match failed {
             Some(error) => {
-                self.core.counters.finish_failed();
+                self.core.counters.count(Metric::FailedFinishes);
                 Err(error)
             }
             None => Ok(()),

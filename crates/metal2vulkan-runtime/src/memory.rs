@@ -325,6 +325,24 @@ impl MemoryClass {
         }
     }
 
+    /// The gauges of when the oldest idle allocation of the class that the idle rule weighs became
+    /// idle, and of the bytes of its reserve, the idle allocations the rule does not weigh.
+    fn aging_gauges(self) -> (Gauge, Gauge) {
+        match self {
+            MemoryClass::Private => (Gauge::PrivateIdleSince, Gauge::PrivateReserveBytes),
+            MemoryClass::Shared => (Gauge::SharedIdleSince, Gauge::SharedReserveBytes),
+        }
+    }
+
+    /// The gauge of the bytes of the class's long allocations that hold a block of a take after the
+    /// one each was made for.
+    fn long_reused_gauge(self) -> Gauge {
+        match self {
+            MemoryClass::Private => Gauge::PrivateLongReusedBytes,
+            MemoryClass::Shared => Gauge::SharedLongReusedBytes,
+        }
+    }
+
     /// The gauge of the class's blocks taken and not given back.
     fn placed_gauge(self) -> Gauge {
         match self {
@@ -2419,9 +2437,12 @@ impl Pool {
             (self.counters).reused_idle(self.clock().saturating_sub(since.at));
         }
         if long {
-            (self.counters).long_reuse(class == MemoryClass::Shared);
+            self.counters.count(match class {
+                MemoryClass::Private => Metric::PrivateLongReuses,
+                MemoryClass::Shared => Metric::SharedLongReuses,
+            });
         }
-        self.counters.carved();
+        self.counters.count(Metric::TakesFromFreeRanges);
         if idle_since.is_some() || owed {
             self.wake(&mut state);
         }
@@ -2605,10 +2626,13 @@ impl Pool {
         }
         let info = allocation.info(class);
         if !mappings.map(&info) {
-            self.counters.map_refused();
+            self.counters.count(Metric::AllocationMapRefusals);
             return false;
         }
-        self.counters.mapped(on_take);
+        self.counters.count(match on_take {
+            true => Metric::AllocationsMappedOnTakes,
+            false => Metric::AllocationsMapped,
+        });
         let mut state = self.lock();
         if state.unmapped {
             drop(state);
@@ -2653,9 +2677,9 @@ impl Pool {
         for class in MemoryClass::ALL {
             let (weighed, reserve) = state.aging(class, Pass::At(Stamp::default()));
             let oldest = weighed.map_or(0, |(since, _)| since.at);
-            let shared = class == MemoryClass::Shared;
-            (self.counters).idle_since(shared, oldest);
-            (self.counters).reserve_bytes(shared, reserve);
+            let (since, bytes) = class.aging_gauges();
+            self.counters.set(since, oldest);
+            self.counters.set(bytes, reserve);
         }
     }
 
@@ -3104,8 +3128,7 @@ impl State {
         counters.set(class.idle_gauge(), share.idle);
         let in_use = self.shares.iter().map(|share| share.in_use).sum();
         counters.set(Gauge::AllocationsInUse, in_use);
-        let shared = class == MemoryClass::Shared;
-        counters.long_reused_bytes(shared, share.reused);
+        counters.set(class.long_reused_gauge(), share.reused);
         // The consumer's Private allocations: those holding a block it took, which no texture
         // block shares; and the units that hold a block, and the consumer's bytes in them: a
         // texture block's places count in `crate::places`, as its block fills its unit.
@@ -3636,7 +3659,8 @@ pub(crate) fn run(core: Arc<Core>) {
                 }
                 if !binding && !settling {
                     if let Some(since) = bind_since.take() {
-                        (core.counters).bind_pending(crate::host_time().saturating_sub(since));
+                        let nanos = crate::host_time().saturating_sub(since);
+                        (core.counters).most(Metric::SparseBindPendingMaxNanos, nanos);
                     }
                     let len = given.memory.len;
                     free_own(&core, given, Some(free));
@@ -4390,12 +4414,15 @@ fn make_allocation(
         ahead: false,
     };
     core.counters.count(Metric::BlocksMade);
-    core.counters.allocated(len);
+    core.counters.count_by(Metric::BlockBytesMade, len);
     if class == MemoryClass::Private {
         core.counters.made_private(len);
     }
     if core.pool.lock().freed[class.index()].remade(len, crate::host_time()) {
-        (core.counters).remade_after_free(class == MemoryClass::Shared);
+        core.counters.count(match class {
+            MemoryClass::Private => Metric::PrivateRemadeAfterFrees,
+            MemoryClass::Shared => Metric::SharedRemadeAfterFrees,
+        });
     }
     core.counters.rise_by(class.allocation_gauge(), len);
     if took.spilled {

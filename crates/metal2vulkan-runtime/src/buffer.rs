@@ -3,7 +3,7 @@
 
 use crate::alias::Placement;
 use crate::capture::Modified;
-use crate::counters::{Gauge, Part};
+use crate::counters::{Gauge, Metric, Part};
 use crate::device::{Core, Device};
 use crate::error::{Error, Refusal};
 use crate::hazard::HeapId;
@@ -342,7 +342,7 @@ impl Device {
                 }
                 None => (self.core().work).zero(self.core(), &block, offset + from, end)?,
             }
-            self.core().counters.zeroed(length - from);
+            (self.core().counters).count_by(Metric::BytesZeroed, length - from);
         }
         Ok(self.buffer(block, offset, length, contents, None, heap))
     }
@@ -409,7 +409,7 @@ impl Device {
             let end = start + (length - copied);
             let held = Held::Copy(Arc::clone(copy));
             core.work.fill(core, held, copy_buffer, start, end)?;
-            core.counters.zeroed(length - copied);
+            core.counters.count_by(Metric::BytesZeroed, length - copied);
         }
         if copied > 0 {
             core.work.made(&buffer.inner, copied)?;
