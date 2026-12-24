@@ -822,9 +822,9 @@ pub(crate) mod on_device {
     /// The most user-space instructions a commit that captures [`CAPTURED_BUFFERS`] Managed
     /// buffers executes on the committing thread, as lavapipe counts it
     /// ([`every_device_commits_a_capture_of_sixteen_buffers_within_the_instruction_budget`]):
-    /// 19 192 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), measured
-    /// at the runtime of 3c13d71e93, plus a tenth, rounded up.
-    const CAPTURE_INSTRUCTIONS: u64 = 21_112;
+    /// 12 781 in the lavapipe image (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), plus a
+    /// tenth, rounded up.
+    const CAPTURE_INSTRUCTIONS: u64 = 14_060;
     /// The Managed buffers that commit captures.
     const CAPTURED_BUFFERS: u64 = 16;
     /// The commits counted, each after one not counted.

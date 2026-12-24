@@ -11,7 +11,8 @@
 # directory and the Vulkan ICD come from RUSTFLAGS, CARGO_TARGET_DIR and VK_DRIVER_FILES, as for
 # the other device tests. NEXTEST_ARGS, where given, replace
 # `--release -p metal2vulkan-runtime --all-features`: for one, `--archive-file X --workspace-remap
-# DIR` for an archive of a release build. The lock budget's tests (`--cfg m2v_gpu` alone) count the
+# DIR` for an archive of an optimised build, on lavapipe one of the profile `budgets`
+# (`.cargo/config.toml`). The lock budget's tests (`--cfg m2v_gpu` alone) count the
 # event M2V_LOCK_EVENT names (crates/metal2vulkan-runtime/src/tests/locks.rs).
 #
 # A budget test measures only in an optimised build, with its counter open: otherwise it prints
@@ -25,11 +26,12 @@
 # and it exits 0 only on PASS. A new budget test joins the list below in the commit that adds it.
 #
 # The counts are the test program's: the library compiled with its tests in one program, where the
-# compiler inlines and places code by what the whole program holds. So a count may move at a
-# commit that changes no function on its path: a command buffer's first dispatch once counted 115
-# more after a change that left every function of a dispatch as it was in the library. Before a
-# moved count is laid to a commit, compare the library's own code at the commit and before it, a
-# few minutes each: with CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1,
+# compiler inlines and places code by what the program holds. In release's default codegen units a
+# count moves at commits that change no function on its path: a small draw's by 14 at one. The
+# profile `budgets` compiles the runtime in one unit, where that commit left the small draw's count
+# as it was; a small draw's row may still move by up to 26, and a commit's capture and a segment's
+# encoding by 1 in 100. Before a moved count is laid to a commit, compare the library's own code at
+# the commit and before it, a few minutes each: with CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1,
 # `cargo rustc --release -p metal2vulkan-runtime --lib --all-features -- --emit=asm=FILE`, and
 # each function's instructions and calls in the two files.
 set -uo pipefail

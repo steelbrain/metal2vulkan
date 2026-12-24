@@ -1345,8 +1345,9 @@ mod on_device {
 
     /// The bars of
     /// [`every_device_records_a_call_with_two_pipelines_within_the_instruction_budget`], for a
-    /// dispatch and for a draw: a tenth past the 2,027 and the 1,852 each retired on lavapipe.
-    const TWICE_BARS: [u64; 2] = [2_230, 2_037];
+    /// dispatch and for a draw: a tenth past the 2,186 and the 1,737 each retired on lavapipe, in the
+    /// lavapipe image.
+    const TWICE_BARS: [u64; 2] = [2_405, 1_911];
 
     /// [`a_dispatch_reads_texture_buffers_made_after_it_through_an_argument_buffer`] for a draw:
     /// `abt_frag_texel_buffer` writes texel 0 of the texture buffer its argument buffer holds, in

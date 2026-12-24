@@ -132,7 +132,7 @@ counts other code: on lavapipe a dispatch of twelve slots retired about 74 000 o
 the serde version in the lock moved, and about 3 150 optimised with either. So in an unoptimised build each
 such test prints `INSTRUCTIONS-NOT-MEASURED <device>: unoptimised build` and passes, and the debug
 suites measure none of them; a refused counter prints the same word with the refusal.
-`scripts/instruction-budgets` runs them with `--release`, or from an archive of a release build
+`scripts/instruction-budgets` runs them with `--release`, or from an archive of an optimised build
 (`--archive-file`), and passes only when every test it ran printed
 `INSTRUCTIONS-MEASURED <test> <device>: optimised build` and none printed
 `INSTRUCTIONS-NOT-MEASURED` or `SKIPPED`. Its last line is `INSTRUCTIONS-GATE PASS: ...` or
@@ -149,12 +149,14 @@ not shown to match: an Intel Core Ultra 9 275HX read a commit's capture of 16 Ma
 about 230 instructions above an AMD Ryzen 7 8745H, but that test's count moves by about 285
 between builds on one Zen 4. So `budgets` runs on an AMD Zen 4 alone, and refuses another CPU
 (`lavapipe-image budgets-cpu` says which it is), until a run on two CPU families at one commit
-shows every count agreeing. The gate runs there, over an archive of a release build made on the
-host:
+shows every count agreeing. The gate runs there, over an archive made on the host in the profile
+`budgets` (`.cargo/config.toml`): release, with the runtime in one codegen unit, since in the
+default units a change that touches no function of a draw moves a draw's count:
 
 ```sh
-RUSTFLAGS='--cfg m2v_cpu_icd' CARGO_TARGET_DIR=target/cpuicd cargo nextest archive --release \
-  -p metal2vulkan-runtime --all-features --archive-file target/cpuicd/budgets.tar.zst
+RUSTFLAGS='--cfg m2v_cpu_icd' CARGO_TARGET_DIR=target/cpuicd cargo nextest archive \
+  --cargo-profile budgets -p metal2vulkan-runtime --lib --all-features \
+  --archive-file target/cpuicd/budgets.tar.zst
 scripts/lavapipe-image/lavapipe-image ensure
 scripts/lavapipe-image/lavapipe-image budgets target/cpuicd/budgets.tar.zst
 ```

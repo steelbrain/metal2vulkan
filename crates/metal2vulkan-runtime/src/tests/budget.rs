@@ -6,6 +6,10 @@
 //! `INSTRUCTIONS-NOT-MEASURED <device>: unoptimised build` and passes. The build is decided when
 //! the test compiles, by `debug_assertions`, which an optimised profile leaves off.
 //!
+//! Lavapipe's counts and bars are those of the profile `budgets` (`.cargo/config.toml`), release
+//! with this crate in one codegen unit: in the default units a small draw's count moved by 14 at a
+//! commit that changed no function of a draw.
+//!
 //! Having measured, a budget test prints `INSTRUCTIONS-MEASURED <test> <device>: optimised build`
 //! ([`measured`]). Where the device lacks what the test runs, by the runtime's own typed refusal, it
 //! prints `INSTRUCTIONS-NOT-OFFERED <test> <device>: <what>` ([`not_offered`]).

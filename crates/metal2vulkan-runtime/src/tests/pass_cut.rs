@@ -1060,10 +1060,10 @@ mod on_device {
     /// The most user-space instructions a cut may retire on the encoding thread, with a pipeline
     /// state, two vertex buffers, a fragment buffer, a texture, a sampler state and 64 inline
     /// bytes bound: the end of the first piece and the start of the second, on a device opened
-    /// without the validation layer, in an optimised build: lavapipe's 6 632 in the lavapipe image
+    /// without the validation layer, in an optimised build: lavapipe's 6 428 in the lavapipe image
     /// (llvmpipe, LLVM 23.1.1, 128 bits, on an AMD Zen 4), plus a tenth, rounded up. No card
     /// measured it, so it holds where the device's type is a CPU's (lavapipe's) alone.
-    const CUT_INSTRUCTIONS: u64 = 7_296;
+    const CUT_INSTRUCTIONS: u64 = 7_071;
 
     /// The cuts [`cut_child`] counts, after as many that warm every list and pool.
     const CUTS: usize = 64;

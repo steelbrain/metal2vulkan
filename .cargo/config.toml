@@ -27,3 +27,13 @@ rustflags = ["-Zthreads=0", "-Zuse-sync-unwind=yes"]
 
 [profile.release]
 rustflags = ["-Zthreads=0"]
+
+# The build lavapipe's instruction budgets are counted in (`scripts/instruction-budgets`): release,
+# with the runtime in one codegen unit. In the default units a change that touches no function of a
+# draw moves a draw's count, as the compiler inlines by what else its unit holds. It is here and not
+# in the workspace's manifest, whose bytes the validation crate's product fingerprint holds.
+[profile.budgets]
+inherits = "release"
+
+[profile.budgets.package.metal2vulkan-runtime]
+codegen-units = 1

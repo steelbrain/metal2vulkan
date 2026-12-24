@@ -80,12 +80,13 @@ RUSTFLAGS='--cfg m2v_gpu' CARGO_TARGET_DIR=target/gpucfg scripts/instruction-bud
 ```
 
 On lavapipe the bars are counts of the lavapipe image's packages (below) on an AMD Zen 4 CPU, so
-the script runs there, on such a CPU alone, over an archive of a release build
+the script runs there, on such a CPU alone, over an archive of the `budgets` profile's build
 (docs/VALIDATION.md, "The instruction budgets"):
 
 ```sh
-RUSTFLAGS='--cfg m2v_cpu_icd' CARGO_TARGET_DIR=target/cpuicd cargo nextest archive --release \
-  -p metal2vulkan-runtime --all-features --archive-file target/cpuicd/budgets.tar.zst
+RUSTFLAGS='--cfg m2v_cpu_icd' CARGO_TARGET_DIR=target/cpuicd cargo nextest archive \
+  --cargo-profile budgets -p metal2vulkan-runtime --lib --all-features \
+  --archive-file target/cpuicd/budgets.tar.zst
 scripts/lavapipe-image/lavapipe-image ensure
 scripts/lavapipe-image/lavapipe-image budgets target/cpuicd/budgets.tar.zst
 ```

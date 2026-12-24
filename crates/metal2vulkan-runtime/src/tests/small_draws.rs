@@ -872,31 +872,32 @@ pub(crate) mod on_device {
 
     /// Each change, with the most instructions a draw after it may retire, its calls included: its
     /// buffers Shared, then Managed. Each is lavapipe's count in the lavapipe image (llvmpipe, LLVM
-    /// 23.1.1, 128 bits, on an AMD Zen 4) plus a tenth, rounded up.
+    /// 23.1.1, 128 bits, on an AMD Zen 4) plus a tenth, rounded up, the higher count of the two: a
+    /// few move by up to 26 between the two and between commits that change nothing of a draw.
     const CHANGES: [(Change, [u64; 2]); 14] = [
-        (Change::Nothing, [1_232, 1_232]),
-        (Change::Upload, [1_841, 1_841]),
-        (Change::Aliased, [2_320, 2_320]),
-        (Change::Offsets, [1_902, 1_902]),
-        (Change::Bytes, [1_999, 1_999]),
-        (Change::Buffer, [1_909, 1_938]),
-        (Change::Streams, [2_967, 2_967]),
-        (Change::Texture, [1_960, 1_960]),
-        (Change::Unnamed, [1_613, 1_613]),
-        (Change::Declared, [1_493, 1_549]),
-        (Change::DeclaredWrite, [1_507, 1_540]),
-        (Change::Empty, [1_272, 1_272]),
-        (Change::Repeated, [1_489, 1_489]),
-        (Change::Scissor, [1_866, 1_866]),
+        (Change::Nothing, [1_198, 1_198]),
+        (Change::Upload, [1_776, 1_776]),
+        (Change::Aliased, [2_225, 2_225]),
+        (Change::Offsets, [1_877, 1_877]),
+        (Change::Bytes, [1_935, 1_935]),
+        (Change::Buffer, [1_857, 1_857]),
+        (Change::Streams, [2_912, 2_912]),
+        (Change::Texture, [1_955, 1_955]),
+        (Change::Unnamed, [1_609, 1_609]),
+        (Change::Declared, [1_555, 1_555]),
+        (Change::DeclaredWrite, [1_581, 1_581]),
+        (Change::Empty, [1_202, 1_202]),
+        (Change::Repeated, [1_436, 1_436]),
+        (Change::Scissor, [1_830, 1_830]),
     ];
 
     /// The changes before an indexed draw whose own arguments are in a buffer, with their bars, as
     /// [`CHANGES`]'.
     const INDIRECT: [(Change, [u64; 2]); 4] = [
-        (Change::Nothing, [1_341, 1_399]),
-        (Change::Offsets, [2_016, 2_073]),
-        (Change::Bytes, [2_112, 2_170]),
-        (Change::Buffer, [2_022, 2_108]),
+        (Change::Nothing, [1_334, 1_334]),
+        (Change::Offsets, [2_017, 2_017]),
+        (Change::Bytes, [2_075, 2_075]),
+        (Change::Buffer, [1_986, 1_986]),
     ];
 
     impl Change {
@@ -1437,7 +1438,7 @@ declare {{ <4 x float>, i8 }} @air.read_texture_2d.v4f32(ptr addrspace(1), ptr a
     /// The most user-space instructions a draw and the pipeline state set before it may retire, two
     /// states in turn whose fragment function reads so many textures: lavapipe's count in the
     /// lavapipe image, as [`CHANGES`]' bars.
-    const STATES: [(usize, u64); 2] = [(1, 2_429), (16, 4_279)];
+    const STATES: [(usize, u64); 2] = [(1, 2_463), (16, 3_588)];
 
     /// The user-space instructions a draw and the pipeline state set before it retire on the
     /// encoding thread, two states of one layout in turn, the textures bound once and ordinary:
