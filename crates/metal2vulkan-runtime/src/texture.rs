@@ -59,7 +59,7 @@ use crate::made::Made;
 use crate::memory::{self, Block, BlockId, MemoryClass, Own, Took};
 use crate::over::{Reached, Span};
 use crate::pass::moved;
-use crate::places::Place;
+use crate::places::{Place, IMAGE_UNIT};
 use crate::reaper::{Free, Job};
 use crate::shadow::{self, Area};
 use crate::staging::{self, Band};
@@ -2348,7 +2348,10 @@ impl Device {
     /// `descriptor` takes in a heap ([`Device::new_heap_texture`]) on this device. They are the
     /// device's image's own memory requirements, not Metal's, so they differ by device: the size
     /// rounded up to, and the alignment raised to, the device's buffer-image granularity, so that
-    /// a buffer placed by the same answers never shares a granularity page with the texture.
+    /// a buffer placed by the same answers never shares a granularity page with the texture. The
+    /// size is a multiple of 256 too: a device may keep data of its own after an image's texels and
+    /// write it by whole lines of memory, past the size it answers (the crate's README, a new
+    /// texture's place).
     ///
     /// Every answer's alignment is at least the device's `nonCoherentAtomSize`, "the size and
     /// alignment in bytes that bounds concurrent access to host-mapped device memory": two
@@ -6927,10 +6930,11 @@ fn heap_fit(
             pixel_format: d.pixel_format,
         }));
     }
-    let granularity = core.granularity.max(1);
+    // Both powers of two.
+    let unit = core.granularity.max(IMAGE_UNIT);
     Ok(SizeAndAlign {
-        size: requirements.size.next_multiple_of(granularity),
-        align: requirements.alignment.max(granularity).max(core.atom),
+        size: requirements.size.next_multiple_of(unit),
+        align: requirements.alignment.max(core.granularity).max(core.atom),
     })
 }
 
@@ -6957,10 +6961,11 @@ fn image_requirements(
 }
 
 /// Where a heap texture's second plane ([`Image`]'s `plane`) lies past the texture's own first
-/// byte, the two in one heap range: the own image's bytes `own` rounded up to the plane's
-/// alignment. The heap's answers ([`Device::heap_texture_size_and_align`]) are both images'.
+/// byte, the two in one heap range: the own image's bytes `own` rounded up to [`IMAGE_UNIT`] and to
+/// the plane's alignment, both powers of two. The heap's answers
+/// ([`Device::heap_texture_size_and_align`]) are both images'.
 fn plane_offset(own: &vk::MemoryRequirements, plane: &vk::MemoryRequirements) -> u64 {
-    own.size.next_multiple_of(plane.alignment.max(1))
+    own.size.next_multiple_of(plane.alignment.max(IMAGE_UNIT))
 }
 
 /// The byte in its block's memory where a heap texture of `fit` at `offset` in `heap` lies: its

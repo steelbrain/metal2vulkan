@@ -26,6 +26,19 @@ use crate::error::{Error, Limit};
 use crate::memory::{BlockId, Memory, MemoryClass, SPARSE};
 use std::sync::Mutex;
 
+/// What the length of an image's memory is a multiple of, on every device, in a texture block and in
+/// a heap ([`crate::Device::heap_texture_size_and_align`]): 256 bytes.
+///
+/// A device may write past the bytes an image asks for. Mesa's ANV (26.2.4 and 26.2.6, on Iris Xe
+/// and UHD Graphics 770) puts a compressed image's compression data after its texels, 1 byte for
+/// each 256 of theirs, and answers a size that ends with the last of them: 4,112 bytes for a
+/// one-tile image. The device reads and writes that data by the whole 64-byte line, so another
+/// resource bound at the image's end lost what was written to the rest of the line. A device keeps
+/// that data for 64 KiB of texels in 256 bytes that start at a multiple of 256, so with the length
+/// rounded up to this no other resource has a byte in any of it. An image of 4 KiB tiles, or of a
+/// larger unit, with no such data has such a length already.
+pub(crate) const IMAGE_UNIT: u64 = 256;
+
 /// The length of the blocks a set takes for places no longer than it.
 const BLOCK_LEN: u64 = MemoryClass::Private.block_len();
 
@@ -140,10 +153,11 @@ impl Places {
         }
     }
 
-    /// A place of `len` bytes at a multiple of `align`, a power of two, and its block: in a block
-    /// of the block length, or, where `len` is longer, alone in the block taken for it. Where no
-    /// block has room, a Private block is taken from the pool, without the lock: of the block
-    /// length, or of `len` where that is longer. It joins the set with the place in it; where a
+    /// A place of `len` bytes, rounded up to [`IMAGE_UNIT`], at a multiple of `align`, a power of
+    /// two, and its block: in a block of the block length, or, where the length is longer, alone in
+    /// the block taken for it. Every place of a block has such a length, so each starts at a
+    /// multiple of the unit too. Where no block has room, a Private block is taken from the pool,
+    /// without the lock: of the block length, or of the place's where that is longer. It joins the set with the place in it; where a
     /// block of the set came to have room meanwhile, by a place freed or by another thread's take,
     /// the place goes there and the block taken goes back to the pool, so the set holds no block
     /// without a place, which no [`release`](Self::release) would give back.
@@ -155,6 +169,7 @@ impl Places {
         len: u64,
         align: u64,
     ) -> Result<(Place, Memory), Error> {
+        let len = len.next_multiple_of(IMAGE_UNIT);
         if let Some(placed) = place_in(&mut lock(&self.blocks), core, len, align) {
             return Ok(placed);
         }

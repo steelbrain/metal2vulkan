@@ -1,7 +1,7 @@
 //! Heap textures: under a device cfg, on every device of the cfg's kind, the heap size-and-align
-//! answer is the device's image's own size rounded to its buffer-image granularity; textures
-//! placed first-fit by that answer in one heap range of a Private block take no allocation and no
-//! texture block, and each keeps its own bytes; a texture may alias another; a placement past the
+//! answer is the device's image's own size rounded to its buffer-image granularity and to 256
+//! bytes; textures placed first-fit by that answer in one heap range of a Private block take no
+//! allocation and no texture block, and each keeps its own bytes; a texture may alias another; a placement past the
 //! heap's end, one off the image's alignment and a heap range past its block are refused; and
 //! every gauge reads zero after teardown. A Shared heap's textures are `sampling.rs`'s, and an
 //! exported block's heap `export.rs`'s. A compute encoder's `use_heap`
@@ -13,6 +13,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::places::IMAGE_UNIT;
     use crate::tests::command::on_device::{each_device, stocked, within};
     use crate::tests::draw::on_device::{put, texels_of};
     use crate::texture::TextureObject;
@@ -45,10 +46,10 @@ mod on_device {
             d.storage_mode = StorageMode::Shared;
             let fit = (device.heap_texture_size_and_align(&d))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let granularity = core.granularity.max(1);
+            let granularity = core.granularity.max(IMAGE_UNIT);
             assert!(
                 fit.align.is_power_of_two()
-                    && fit.align.is_multiple_of(granularity)
+                    && fit.align.is_multiple_of(core.granularity)
                     && fit.size.is_multiple_of(granularity)
                     && fit.size >= u64::from(SIDE * SIDE * 4),
                 "{name}: {fit:?}, granularity {granularity}"

@@ -8,7 +8,9 @@
 //! block of its own length; and the gauges count the texture blocks and the consumer's Private
 //! allocations apart, each held whole, what is placed in them, and the sparse ones. A block taken
 //! while another came to serve its place, by a place freed there or by another thread's take, goes
-//! back to the pool, so no block is held once every place is freed.
+//! back to the pool, so no block is held once every place is freed. No image starts in the 256
+//! bytes another ends in, in a block or by a heap's answers, and a small image's copy leaves what
+//! is written behind it.
 
 use crate::places::Ranges;
 
@@ -94,15 +96,18 @@ fn ranges_under_load_never_overlap_and_end_whole() {
 mod on_device {
     use crate::counters::Site;
     use crate::memory::{GateAt, IDLE_AGE_NANOS, IDLE_EVENTS};
+    use crate::places::IMAGE_UNIT;
+    use crate::tests::blit::on_device::pattern;
     use crate::tests::command::on_device::{
-        idle_clock_held, pass_events, stocked, within, PATIENCE,
+        each_device, idle_clock_held, pass_events, ran, stocked, within, PATIENCE,
     };
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::skips::skipped;
+    use crate::tests::surface::on_device::{bytes_of, fill, shared};
     use crate::texture::TextureObject;
     use crate::{
-        Device, DeviceOptions, Gauges, IndexClass, MemoryClass, PixelFormat, TextureDescriptor,
-        TextureType,
+        BufferLayout, Device, DeviceOptions, Gauges, IndexClass, MemoryClass, PixelFormat,
+        StorageMode, Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use std::sync::mpsc;
     use std::thread;
@@ -283,6 +288,11 @@ mod on_device {
         ]
     }
 
+    /// The length of the place of `texture`'s image: its size rounded up to [`IMAGE_UNIT`].
+    fn placed_len(texture: &Texture) -> u64 {
+        texture.image_size().next_multiple_of(IMAGE_UNIT)
+    }
+
     /// The Private units that hold a block, of either kind, and the bytes in use inside them.
     fn units(gauges: &Gauges) -> [u64; 2] {
         [gauges.private_units, gauges.private_unit_used_bytes]
@@ -340,7 +350,7 @@ mod on_device {
             let tiny = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 32, 32);
             let first = (device.new_texture(&tiny, Some(4096)))
                 .unwrap_or_else(|error| panic!("{name}: a small texture: {error}"));
-            let size = first.image_size();
+            let size = placed_len(&first);
             let gauges = counters.gauges();
             assert_eq!(
                 (texture_blocks(&gauges), units(&gauges)),
@@ -350,7 +360,7 @@ mod on_device {
             let d = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 512, 512);
             let second = (device.new_texture(&d, Some(4097)))
                 .unwrap_or_else(|error| panic!("{name}: a texture of 1 MiB: {error}"));
-            let placed = size + second.image_size();
+            let placed = size + placed_len(&second);
             let gauges = counters.gauges();
             assert_eq!(
                 (texture_blocks(&gauges), takes(&gauges), units(&gauges)),
@@ -463,7 +473,7 @@ mod on_device {
             let tiny = TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, 32, 32);
             let small = (device.new_texture(&tiny, Some(4097)))
                 .unwrap_or_else(|error| panic!("{name}: a small texture: {error}"));
-            let size = small.image_size();
+            let size = placed_len(&small);
             println!(
                 "places: {name}: a long texture of {} bytes in a block of {held}, {free} free \
                  past it; a small texture of {size} bytes",
@@ -477,7 +487,7 @@ mod on_device {
             );
             assert_eq!(
                 texture_blocks(&counters.gauges()),
-                [held + unit, long.image_size() + size, unit, 1],
+                [held + unit, placed_len(&long) + size, unit, 1],
                 "{name}: the long block, and the small texture's block of the block length"
             );
             // The small texture took the reserve: its next unit, so the allocations settle.
@@ -528,6 +538,143 @@ mod on_device {
             drop(device);
             within("the teardown", || counters.gauges() == Gauges::default());
         }
+    }
+
+    /// A small image and what lies behind it keep their own bytes: one command buffer copies a
+    /// buffer into each slice of a small 2D texture, then into the slices of a 1D array texture
+    /// placed next in the same block, whose alignment is a few bytes on a device that lays it out
+    /// in rows, and the 1D array reads back whole. Every image starts at a multiple of 256 bytes
+    /// and past the 256 the one before it ends in, and a heap's answer for each has such a size
+    /// ([`IMAGE_UNIT`]).
+    #[test]
+    fn every_device_keeps_what_is_written_behind_a_small_image() {
+        const WIDTH: u32 = 64;
+        const SLICES: u32 = 3;
+        each_device(|name, _, device| {
+            let _stocked = stocked(device.core());
+            let queue = device.new_command_queue(4).expect("a queue");
+            let of = |ty, format, width, height, slices, usage| {
+                let mut d = TextureDescriptor::new(ty, format, width, height);
+                (d.array_length, d.usage, d.storage_mode) = (slices, usage, StorageMode::Private);
+                d
+            };
+            let (read, target) = (TextureUsage::SHADER_READ, TextureUsage::RENDER_TARGET);
+            let array = TextureType::Type2DArray;
+            use PixelFormat as Format;
+            let small = [
+                (
+                    of(TextureType::Type2D, Format::RGBA8Unorm, 4, 4, 1, read),
+                    4,
+                ),
+                (
+                    of(TextureType::Type2D, Format::RGBA8Unorm, 9, 5, 1, target),
+                    4,
+                ),
+                (of(array, Format::RGBA8Unorm, 8, 4, 3, read), 4),
+                (of(array, Format::RGBA16Float, 8, 4, 2, target), 8),
+                (of(array, Format::R8Unorm, 9, 5, 5, target), 1),
+                (of(array, Format::Depth32Float, 8, 4, 3, target), 4),
+                (of(array, Format::Stencil8, 8, 4, 3, target), 1),
+            ];
+            let place_of = |slice, offset, bytes_per_row| {
+                let layout = BufferLayout {
+                    offset,
+                    bytes_per_row,
+                    bytes_per_image: 0,
+                };
+                let at = TexturePlace {
+                    slice,
+                    ..TexturePlace::default()
+                };
+                (layout, at)
+            };
+            let row = u64::from(WIDTH) * 4;
+            let rows = of(
+                TextureType::Type1DArray,
+                Format::RGBA8Unorm,
+                WIDTH,
+                1,
+                SLICES,
+                read,
+            );
+            let want = pattern((row * u64::from(SLICES)) as usize, 0x80);
+            for (d, texel) in small {
+                let case = format!("{name}: behind {:?} {:?}", d.texture_type, d.pixel_format);
+                let texture = |d: &TextureDescriptor| {
+                    (device.new_texture_for_views(d))
+                        .unwrap_or_else(|error| panic!("{case}: {error}"))
+                };
+                let (first, behind) = (texture(&d), texture(&rows));
+                let place = |texture: &Texture| {
+                    TextureObject::place(texture)
+                        .unwrap_or_else(|| panic!("{case}: an image of no place"))
+                };
+                let ((block, at), (behind_block, behind_at)) = (place(&first), place(&behind));
+                assert_eq!(block, behind_block, "{case}: one block");
+
+                let size = first.image_size();
+                let texels = u64::from(d.width * d.height) * texel;
+                let len = row * u64::from(SLICES) + texels;
+                let (_shared, source) = shared(&device, len);
+                fill(&source, |bytes| {
+                    bytes[..want.len()].copy_from_slice(&want);
+                    bytes[want.len()..].copy_from_slice(&pattern(texels as usize, 3));
+                });
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                let mut copy = |texture, slice, offset, bytes_per_row, size| {
+                    let (layout, at) = place_of(slice, offset, bytes_per_row);
+                    (encoder.copy_from_buffer(&source, layout, size, texture, at))
+                        .unwrap_or_else(|error| panic!("{case}: slice {slice}: {error}"));
+                };
+                for slice in 0..d.array_length {
+                    let row = u64::from(d.width) * texel;
+                    copy(&first, slice, len - texels, row, [d.width, d.height, 1]);
+                }
+                for slice in 0..SLICES {
+                    copy(&behind, slice, u64::from(slice) * row, row, [WIDTH, 1, 1]);
+                }
+                encoder.end_encoding();
+                ran(&case, &command_buffer);
+
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
+                for slice in 0..SLICES {
+                    let (layout, at) = place_of(slice, u64::from(slice) * row, row);
+                    let size = [WIDTH, 1, 1];
+                    (encoder.copy_from_texture_to_buffer(&behind, at, size, &source, layout))
+                        .unwrap_or_else(|error| panic!("{case}: out of slice {slice}: {error}"));
+                }
+                encoder.end_encoding();
+                fill(&source, |bytes| bytes[..want.len()].fill(0));
+                ran(&case, &command_buffer);
+                let read = &bytes_of(&source)[..want.len()];
+                let lost: Vec<usize> = (0..want.len()).filter(|&i| read[i] != want[i]).collect();
+                println!(
+                    "{case}: {size} bytes at {at}, the 1D array at {behind_at}, bytes lost {}",
+                    lost.len()
+                );
+                assert_eq!(lost, [0; 0], "{case}: the bytes lost, of the 1D array's");
+
+                let fits = [&d, &rows].map(|d| {
+                    (device.heap_texture_size_and_align(d))
+                        .unwrap_or_else(|error| panic!("{case}: {error}"))
+                });
+                assert!(
+                    fits.iter().all(|fit| fit.size.is_multiple_of(IMAGE_UNIT)),
+                    "{case}: a heap's answers {fits:?}"
+                );
+                assert_eq!(
+                    behind_at,
+                    (at + size).next_multiple_of(fits[1].align.max(IMAGE_UNIT)),
+                    "{case}: the first room past {size} bytes at {at}"
+                );
+                drop((first, behind));
+                within("the textures freed", || {
+                    device.counters().gauges().textures == 0
+                });
+            }
+        });
     }
 
     /// A place freed in an earlier texture block while a thread takes a new one serves that

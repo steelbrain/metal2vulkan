@@ -587,8 +587,8 @@ in its memory.
   that waits for no idle bytes waits for no free in flight too. `Gauges::shared_placed_bytes` and `private_placed_bytes` count the bytes of the blocks
   taken and not given back, so a class's allocation bytes less its placed and idle bytes are the
   free ranges between blocks; `shared_buffer_bytes` and `private_buffer_bytes` count live buffers'
-  lengths by their block's class, `texture_block_bytes` the placed textures' image sizes and
-  `texture_own_bytes` textures' allocations of their own, and `import_bytes`, `export_bytes` and
+  lengths by their block's class, `texture_block_bytes` the placed textures' image sizes, each
+  rounded up to 256 bytes, and `texture_own_bytes` textures' allocations of their own, and `import_bytes`, `export_bytes` and
   `surface_import_bytes` the imports', the exports' (exported blocks, and an opaque handle's
   surfaces in place) and the surface plane imports' bytes; `releases_waiting`
   counts the releases not yet done: those of textures and sampler states that wait for work in
@@ -2701,7 +2701,12 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   device takes from its pool. An image of 16 MiB or less goes at the first place with room at its
   alignment in the 16 MiB texture blocks, in the order they were taken; a longer one in a texture
   block of its own length, which holds no other image, so its memory goes back to the pool with
-  it. So a texture makes no allocation of its own. It has one only where the device requires one
+  it. A place's length is the image's size rounded up to a multiple of 256 bytes, on every device,
+  so no image starts in the 256 bytes another ends in: Mesa's ANV (26.2.6, on an Iris Xe) keeps a
+  compressed image's compression data right after its texels, answers a size that ends with it, and
+  the GPU writes that data by the whole 64-byte line, over what a neighbour wrote to the rest of the
+  line. A texture block holds images alone, and a heap's answers round the same way (below). So a
+  texture makes no allocation of its own. It has one only where the device requires one
   for it (`requiresDedicatedAllocation`; preferring one is no reason), where the blocks' memory
   type does not serve it, or where device-local memory has no texture block left. A place is free
   again once the image is freed, and a texture block that empties goes back to the pool, whose
@@ -2910,7 +2915,8 @@ that may reach one through a handle (`Metrics::two_plane_contents`,
   `Device::heap_texture_size_and_align(descriptor)` answers Metal's
   `heapTextureSizeAndAlignWithDescriptor:` with the device's own image requirements, not Metal's:
   the size rounded up to, and the alignment raised to, the device's `bufferImageGranularity`, so
-  a buffer placed by the same answers never shares a granularity page with the texture, and the
+  a buffer placed by the same answers never shares a granularity page with the texture, the size
+  rounded up to a multiple of 256 bytes too, as a texture's place in a texture block is, and the
   alignment raised to its `nonCoherentAtomSize` too, so no two resources placed by the answers
   share a line of memory the CPU and the GPU may write at once (Known gaps of memory blocks). The
   answers differ by device, so the consumer places by this device's, and are the same for every
