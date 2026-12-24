@@ -31,14 +31,17 @@
 mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::draw::on_device::{
-        descriptor, examples, floats, library, pass, read, run, state, target, Buffers, SIDE,
+        descriptor, examples, floats, library, pass, read, readable, run, state, target, Buffers,
+        SIDE,
     };
     use crate::tests::labels::Label;
+    use crate::tests::layouts::{global_barriers, Recording};
     use crate::{
         ClearColor, ColorAttachmentDescriptor, Device, DrawKind, Error, FunctionDescriptor, Gap,
-        Limit, LoadAction, MeshPipelineDescriptor, PixelFormat, PrimitiveType, Refusal, Region,
-        RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState,
-        StageSource, StorageMode, Texture, TextureDescriptor, TextureType, TextureUsage, Viewport,
+        IndexClass, Limit, LoadAction, MemoryClass, MeshPipelineDescriptor, PixelFormat,
+        PrimitiveType, Refusal, Region, RenderCommandEncoder, RenderPassDescriptor,
+        RenderPipelineDescriptor, RenderPipelineState, StageSource, StorageMode, Texture,
+        TextureDescriptor, TextureType, TextureUsage, Viewport,
     };
     use metal2vulkan::error::Feature;
     use metal2vulkan::library::Library;
@@ -270,6 +273,135 @@ mod on_device {
             }
         }
         out
+    }
+
+    /// The first mesh draw of each `VkCommandBuffer` has one global barrier before it there: Mesa's
+    /// RADV runs its task stage, here the runtime's launcher, on an engine that waits for earlier
+    /// work at a barrier of the draw's own command buffer alone (`crate::unordered`). A later mesh
+    /// draw has none of its own, nor one behind a copy, whose last barrier is such a one; a draw
+    /// before it in its pass costs the rendering's end; and draws without a mesh function record
+    /// none.
+    #[test]
+    fn the_first_mesh_draw_of_a_command_buffer_has_a_barrier_there() {
+        let Some(lines) = library(&engine_dir().join("mesh_lines.ll")) else {
+            return;
+        };
+        let Some(depths) = library(&engine_dir().join("attached_depth_reads.ll")) else {
+            return;
+        };
+        let color = ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint);
+        let _recording = Recording::start();
+        each_device(Label::MeshTaskBarrier, |name, _, device| {
+            let handle = device.core().device.handle();
+            let listed = (device.extensions().iter())
+                .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
+            let mut d = MeshPipelineDescriptor::new(function(&lines, "mesh_lines_mesh"));
+            d.fragment = Some(function(&lines, "mesh_lines_fragment"));
+            d.color_attachments[0] = Some(color);
+            let Some(mesh_state) = made(name, &device, &d, listed) else {
+                println!("SKIPPED: mesh_lines: {name}: no mesh set");
+                return;
+            };
+            let mut d = MeshPipelineDescriptor::new(function(&lines, "mesh_lines_mesh"));
+            d.fragment = Some(function(&depths, "adr_depth"));
+            d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Float));
+            d.depth_format = Some(PixelFormat::Depth32Float);
+            let depth_state = made(name, &device, &d, listed).expect("a mesh state");
+            let _grant = (device.grant_indices(IndexClass::Texture, 4096, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let depth = readable(&device, PixelFormat::Depth32Float, 1, 4096);
+            let mut d = RenderPipelineDescriptor::new(function(&lines, "mesh_lines_vertex"));
+            d.fragment = Some(function(&lines, "mesh_lines_fragment"));
+            d.color_attachments[0] = Some(color);
+            let vertex_state = state(name, &device, &d);
+            let mut buffers = Buffers::new(&device);
+            let ends = floats(&[-0.5, 0.0, 0.5, 0.0].repeat(4));
+            let ends = buffers.of(&device, &ends);
+            let grid = buffers.of(&device, &[1u32; 4].map(u32::to_le_bytes).concat());
+            let queue = device.new_command_queue(4).expect("a queue");
+            let event = device.new_event().expect("an event");
+            let block = (device.take_block(MemoryClass::Private, MemoryClass::Private.block_len()))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let filled = (device.new_buffer(block.id, 0, 256, None))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            // Each step: `v` a draw of the vertex function, `m` a mesh draw, `i` an indirect one,
+            // `f` a fill ahead of the pass, `/` the next pass, `|` a signal, behind which the next
+            // pass opens a `VkCommandBuffer`. `d` is a mesh draw whose fragment function reads the
+            // depth the pass's load clears, for which the rendering begins and ends ahead of it.
+            // Each row's global barriers and the renderings it ended early.
+            for (steps, globals, interrupts) in [
+                ("v/v", 0, 0),
+                ("m", 1, 0),
+                ("i", 1, 0),
+                ("mm/m/v", 1, 0),
+                ("vm", 1, 1),
+                ("v/m", 1, 0),
+                ("fm", 1, 0),
+                ("m|m", 3, 0),
+                ("d", 1, 2),
+            ] {
+                let usage = TextureUsage::RENDER_TARGET;
+                let color = target(&device, PixelFormat::RGBA32Uint, usage);
+                let float = target(&device, PixelFormat::RGBA32Float, usage);
+                let early = device.counters().metrics().rendering_interrupts;
+                let before = global_barriers(handle);
+                let cb = queue.command_buffer().expect("a command buffer");
+                for part in steps.split_inclusive(['/', '|']) {
+                    if part.starts_with('f') {
+                        let mut blit = cb.blit_command_encoder().expect("a blit encoder");
+                        ok(blit.fill_buffer(&filled, 0..256, 0x5a));
+                        blit.end_encoding();
+                    }
+                    let mut into = pass(&color, None);
+                    if part.starts_with('d') {
+                        into = pass(&float, None);
+                        into.depth_attachment.texture = Some(depth.clone());
+                        into.depth_attachment.load_action = LoadAction::Clear;
+                    }
+                    let mut encoder = (cb.render_command_encoder(&into))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    for step in part.chars() {
+                        match step {
+                            'v' => {
+                                ok(encoder.set_render_pipeline_state(&vertex_state));
+                                ok(encoder.set_vertex_buffer(Some(&ends), 0, 0));
+                                ok(encoder.draw_primitives(PrimitiveType::Line, 0, 8, 1, 0));
+                            }
+                            'm' | 'i' | 'd' => {
+                                let state = match step {
+                                    'd' => &depth_state,
+                                    _ => &mesh_state,
+                                };
+                                ok(encoder.set_render_pipeline_state(state));
+                                if step == 'd' {
+                                    ok(encoder.set_fragment_texture(Some(&depth), 0));
+                                }
+                                ok(encoder.set_mesh_buffer(Some(&ends), 0, 0));
+                                let threads = [8, 1, 1];
+                                ok(match step {
+                                    'i' => encoder
+                                        .draw_mesh_threadgroups_indirect(&grid, 0, [1; 3], threads),
+                                    _ => encoder.draw_mesh_threadgroups([1; 3], [1; 3], threads),
+                                });
+                            }
+                            _ => {}
+                        }
+                    }
+                    encoder.end_encoding();
+                    if part.ends_with('|') {
+                        ok(cb.encode_signal_event(&event, 1));
+                    }
+                }
+                run(name, &cb);
+                let seen = (
+                    global_barriers(handle) - before,
+                    device.counters().metrics().rendering_interrupts - early,
+                );
+                println!("mesh task barriers: {name}: {steps}: {seen:?}");
+                assert_eq!(seen, (globals, interrupts), "{name}: {steps}");
+            }
+        });
     }
 
     /// A pass of two `RGBA32Uint` colours, cleared to zeros.

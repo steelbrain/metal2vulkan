@@ -993,6 +993,7 @@ labels! {
     MeshDraw = "mesh_draw",
     MeshDrawUnaligned = "mesh_draw_unaligned",
     MeshLines = "mesh_lines",
+    MeshTaskBarrier = "mesh_task_barrier",
     MeshPieces = "mesh_pieces",
     MeshLayers = "mesh_layers",
     MeshMemory = "mesh_memory",
