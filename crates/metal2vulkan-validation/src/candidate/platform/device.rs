@@ -59,50 +59,6 @@ pub(super) fn with_validated_context<R>(
     })
 }
 
-/// The check of the device `device_type` opens on (the engine's validated context, which the
-/// run then uses) against the C3 venue profile `venue` and the identities the venue allows,
-/// `allowed` ([`profiles::venue_check`]): its identity (device name, vendor and device IDs, driver
-/// ID, version, and info) one of `allowed`, and its description as the context queried it, before a
-/// restriction or the enables, read at API 1.2. A restricted context runs a profile, not a venue's
-/// device, and is refused.
-pub fn venue_check(
-    device_type: DeviceType,
-    venue: &crate::c3::VenueProfile,
-    allowed: &[crate::c3::DeviceIdentity],
-) -> Result<crate::c3::VenueCheck, String> {
-    with_validated_context(device_type, |context| {
-        if let Some(restriction) = context.restriction {
-            return Err(format!(
-                "a context restricted to {} runs no venue's device",
-                restriction.stem
-            ));
-        }
-        // SAFETY: the context's physical device belongs to its live instance.
-        let properties = unsafe {
-            context
-                .instance
-                .get_physical_device_properties(context.physical)
-        };
-        let live = crate::c3::DeviceIdentity {
-            device: extension_name(&properties.device_name)
-                .to_string_lossy()
-                .into_owned(),
-            vendor_id: properties.vendor_id,
-            device_id: properties.device_id,
-            driver_id: context.driver.driver_id,
-            driver_version: properties.driver_version,
-            driver_info: context.driver.driver_info.clone(),
-        };
-        let queried = context.queried_description.as_ref().map_err(Clone::clone)?;
-        profiles::venue_check(
-            venue,
-            allowed,
-            &live,
-            &crate::acceptance::read_at(queried, ApiVersion::V1_2),
-        )
-    })
-}
-
 /// What device selection needs to know about one enumerated physical device.
 #[derive(Clone, Copy)]
 struct PhysicalCandidate {
@@ -250,14 +206,8 @@ pub(super) struct VulkanContext {
     /// engine executor derives its `Device` from it under its own policy.
     pub(super) opened_description: Result<metal2vulkan::device::DeviceDescription, String>,
     /// `DeviceDescription::query` on the opened physical device at API 1.2, before a restriction
-    /// replaces it or the enables restrict it: the device as it is, which a venue's run holds to
-    /// the venue's profile ([`venue_check`]).
+    /// replaces it or the enables restrict it: the device as it is.
     queried_description: Result<metal2vulkan::device::DeviceDescription, String>,
-    /// The ICD's `VkPhysicalDeviceDriverProperties`, the backend identity of every row.
-    pub(super) driver: DriverIdentity,
-    /// The committed profile `VK_LAYER_KHRONOS_profiles` restricts the device to, checked
-    /// ([`profiles::check_restricted`]).
-    pub(super) restriction: Option<&'static ProfileRestriction>,
     /// The robustness features the context could not enable
     /// (`enables::Enables::unmet_robustness`): every run on the context is refused naming them.
     pub(super) unmet_robustness: BTreeSet<VkFeature>,
@@ -268,16 +218,6 @@ pub(super) struct VulkanContext {
     /// The loader's word at the start of [`VulkanContext::device`]'s handle, as `vkCreateDevice`
     /// left it, put back before every call the loader serves itself ([`LoaderWord`]).
     loader_word: LoaderWord,
-}
-
-/// Which Vulkan implementation a context opened: rows from different ICDs are different backends,
-/// never relabeled as one another.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct DriverIdentity {
-    /// `VkDriverId` as its raw value (`VK_DRIVER_ID_MOLTENVK` is 14, `MESA_LLVMPIPE` 13).
-    pub(super) driver_id: i32,
-    pub(super) driver_name: String,
-    pub(super) driver_info: String,
 }
 
 /// Whether the messenger also writes each failing message to stderr as the layer reports it
@@ -1341,7 +1281,7 @@ impl VulkanContext {
         // `version`, the version passed here; the query only calls physical-device entry points.
         let mut description = unsafe { DeviceDescription::query(&instance, physical, version) }
             .map_err(|error| format!("query the device: {error}"));
-        // The device as it is, which a venue's run holds to the venue's profile.
+        // The device as it is, before a restriction or the enables.
         let queried_description = description.clone();
         // A restricted context runs only where, through the layer, the device reports P: checked
         // before the device is created. It translates for P (`check_restricted`).
@@ -1403,19 +1343,6 @@ impl VulkanContext {
             reason = "the loader word was recorded from the handle just returned"
         )]
         let queue = unsafe { device.get_device_queue(queue_family, 0) };
-        let mut driver_properties = vk::PhysicalDeviceDriverProperties::default();
-        let mut properties =
-            vk::PhysicalDeviceProperties2::default().push_next(&mut driver_properties);
-        unsafe { instance.get_physical_device_properties2(physical, &mut properties) };
-        let driver = DriverIdentity {
-            driver_id: driver_properties.driver_id.as_raw(),
-            driver_name: extension_name(&driver_properties.driver_name)
-                .to_string_lossy()
-                .into_owned(),
-            driver_info: extension_name(&driver_properties.driver_info)
-                .to_string_lossy()
-                .into_owned(),
-        };
         let enabled = enables::enabled_set(&enables);
         let opened_description = description
             .and_then(|description| crate::acceptance::opened_description(description, &enabled));
@@ -1444,8 +1371,6 @@ impl VulkanContext {
             opened,
             opened_description,
             queried_description,
-            driver,
-            restriction,
             unmet_robustness: enables.unmet_robustness,
             messenger,
             messages,
@@ -1537,9 +1462,9 @@ fn extension_name(raw: &[std::ffi::c_char]) -> &CStr {
     unsafe { CStr::from_ptr(raw.as_ptr()) }
 }
 
-/// The `VkFormatProperties3` supplement of a venue profile's `vulkaninfo --json` capture, which
+/// The `VkFormatProperties3` supplement of a device profile's `vulkaninfo --json` capture, which
 /// never writes that structure (`corpus-vulkan --capture-formats`): the device `device_type`
-/// selects, picked as a venue run picks it ([`select_enumerated`], from the same loader), and for
+/// selects, picked as a run picks it ([`select_enumerated`], from the same loader), and for
 /// every format the pinned registry names that the device exposes, its three
 /// `VkFormatFeatureFlags2` masks and the sample counts of a color attachment of it
 /// (`VkImageFormatProperties::sampleCounts` of a 2D, optimal-tiling image with `COLOR_ATTACHMENT`
@@ -1591,7 +1516,7 @@ unsafe fn describe_formats(
     let mut driver = vk::PhysicalDeviceDriverProperties::default();
     let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut driver);
     // SAFETY: the caller's contract; `VkPhysicalDeviceDriverProperties` is Vulkan 1.2, the
-    // floor of every device a venue runs.
+    // floor of every device a run opens.
     unsafe { instance.get_physical_device_properties2(physical, &mut properties) };
     let core = properties.properties;
     let device_api = mvk::ApiVersion::from_packed(core.api_version);
@@ -1689,7 +1614,7 @@ unsafe fn describe_formats(
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 mod tests {
     use super::VulkanContext;
-    use ash::vk::Handle;
+    use ash::vk::{self, Handle};
 
     /// `ICD_LOADER_MAGIC` (`vulkan/vk_icd.h`): what MoltenVK 1.4.1 writes over the loader's word.
     const ICD_LOADER_MAGIC: usize = 0x01CD_C0DE;
@@ -1717,31 +1642,32 @@ mod tests {
         drop(context);
     }
 
-    /// The formats supplement describes the device a venue run selects, and its masks are what the
+    /// The formats supplement describes the device a run selects, and its masks are what the
     /// product's own query reads for every format it queries: each format of the description is in
     /// the capture with the same three `VkFormatFeatureFlags2` masks, and each format the capture
     /// reports with a feature that the description queries is in it.
     #[test]
-    fn the_formats_capture_is_the_product_queried_formats_of_the_venue_device() {
+    fn the_formats_capture_is_the_product_queried_formats_of_the_device_a_run_opens() {
         use metal2vulkan::vk as mvk;
         let captured = super::capture_formats(crate::gpu::TEST_DEVICE).unwrap();
         let context = VulkanContext::new(crate::gpu::TEST_DEVICE).unwrap();
+        let mut driver = vk::PhysicalDeviceDriverProperties::default();
+        let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut driver);
         // SAFETY: `physical` belongs to the context's live instance.
-        let properties = unsafe {
-            context
-                .instance
-                .get_physical_device_properties(context.physical)
+        unsafe {
+            (context.instance).get_physical_device_properties2(context.physical, &mut properties)
         };
+        let properties = properties.properties;
         assert_eq!(captured["device"]["vendor_id"], properties.vendor_id);
         assert_eq!(captured["device"]["device_id"], properties.device_id);
         assert_eq!(
             captured["device"]["driver_version"],
             properties.driver_version
         );
-        assert_eq!(captured["device"]["driver_id"], context.driver.driver_id);
+        assert_eq!(captured["device"]["driver_id"], driver.driver_id.as_raw());
         assert_eq!(
             captured["device"]["driver_info"],
-            context.driver.driver_info.as_str()
+            driver.driver_info_as_c_str().unwrap().to_str().unwrap()
         );
         // SAFETY: as above; the instance was created at API 1.2.
         let description = unsafe {

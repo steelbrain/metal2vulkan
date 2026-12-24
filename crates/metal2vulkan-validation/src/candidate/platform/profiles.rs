@@ -676,54 +676,6 @@ fn capability_members(description: &DeviceDescription) -> Value {
     value
 }
 
-/// The check of a venue run's device against the venue's committed profile `venue` and the device
-/// identities the venue allows, `allowed`: `live` is the device's identity and `read` its
-/// description as the run's context queried it, read at API 1.2 as the profile is ([`read_at`]).
-/// The run stops on an identity none of `allowed` is, naming each field it differs in from the
-/// nearest allowed identity (the one it differs from in fewest fields, the first of those), and on
-/// a translation key ([`crate::c3::VenueProfile::key_of`]) that is not the profile's, with every
-/// description member that differs (both directions, [`differences`]) beside it as the explanation;
-/// members that differ while the key holds are no translation's input (an allowed device's
-/// allocation sizes among them), and are only reported.
-pub fn venue_check(
-    venue: &crate::c3::VenueProfile,
-    allowed: &[crate::c3::DeviceIdentity],
-    live: &crate::c3::DeviceIdentity,
-    read: &DeviceDescription,
-) -> Result<crate::c3::VenueCheck, String> {
-    if allowed.is_empty() {
-        return Err(format!(
-            "venue profile {}: the venue allows no device",
-            venue.stem
-        ));
-    }
-    let mut stops = allowed
-        .iter()
-        .map(|identity| identity.differences(live))
-        .min_by_key(Vec::len)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|difference| format!("identity {difference}"))
-        .collect::<Vec<_>>();
-    let described = differences(&venue.description, read)
-        .iter()
-        .map(ToString::to_string)
-        .collect::<Vec<_>>();
-    let key = crate::c3::VenueProfile::key_of(read)?;
-    if key == venue.fingerprint {
-        return Ok(crate::c3::VenueCheck {
-            stops,
-            unread: described,
-        });
-    }
-    stops.push(format!("translation key: {} ({key})", venue.fingerprint));
-    stops.extend(described);
-    Ok(crate::c3::VenueCheck {
-        stops,
-        unread: Vec::new(),
-    })
-}
-
 /// Every capability member where `queried` differs from `expected` (identity excluded): added and
 /// missing features and extensions, each format's differing feature flags, and every other member
 /// by its path.

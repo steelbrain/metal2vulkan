@@ -14,10 +14,6 @@
 //! - **Ledger coverage:** a row fails when its ledger peak is below 0.7 × the allocator peak, which
 //!   catches input-scaled growth sites the ledger is not charged for.
 //!
-//! The output-size gate held each row's words to the old engine's words for the same row. It is
-//! deleted with the old engine's census, its baseline; the C3F snapshot holds its final
-//! measurement.
-//!
 //! Pipeline-creation time (over 5 s is a bug) is measured wherever validation creates an engine
 //! pipeline on a driver: `corpus-pipeline`'s L4 sweep reports it per row, and the engine
 //! candidate's compute executor fails a run whose creation breaches it ([`creation_within`]);

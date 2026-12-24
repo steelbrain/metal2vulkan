@@ -19,7 +19,7 @@ mod runtime_textures;
 pub use acceptance::create_acceptance_pipeline;
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 pub use acceptance::opened_worker_device;
-pub use device::{capture_formats, echo_validation_messages, venue_check};
+pub use device::{capture_formats, echo_validation_messages};
 pub(crate) use loader_word::LoaderWord;
 pub use profiles::{requested_restriction, restrict_devices_to};
 pub use runtime::execute_runtime;

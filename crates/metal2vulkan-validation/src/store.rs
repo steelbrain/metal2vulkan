@@ -451,52 +451,6 @@ impl CorpusStore {
         self.commit_changes(files, Vec::new())
     }
 
-    /// Rewrite every venue row and refusal that recorded a rekey's `from` to
-    /// record its `to` ([`crate::c3::VenueRekey`], which the caller has checked), in one
-    /// recoverable transaction. Every other line of every shard keeps its bytes; a rewritten one is
-    /// serialized as the store writes rows. Returns how many rows and refusals each rekey rewrote.
-    /// A second run with the same list rewrites nothing.
-    pub fn rekey_venue_records(
-        &self,
-        rekeys: &[crate::c3::VenueRekey],
-    ) -> Result<Vec<(usize, usize)>, String> {
-        self.recover_transactions()?;
-        let mut counts = vec![(0, 0); rekeys.len()];
-        let mut files = Vec::new();
-        let rows_dir = PathBuf::from(CANDIDATE_DIRECTORY);
-        for path in shard_paths(&self.root.join(&rows_dir))? {
-            let mut rows: Vec<Stored<CandidateObservation>> = read_stored_if_exists(&path)?;
-            let rewritten = rekey_stored(&mut rows, rekeys, |row| &mut row.environment);
-            if rewritten.iter().any(|&n| n > 0) {
-                for (count, n) in counts.iter_mut().zip(&rewritten) {
-                    count.0 += n;
-                }
-                files.push((
-                    rows_dir.join(path.file_name().unwrap_or_default()),
-                    stored_jsonl(&rows)?,
-                ));
-            }
-        }
-        let refusals_dir = PathBuf::from(REFUSAL_DIRECTORY);
-        for path in shard_paths(&self.root.join(&refusals_dir))? {
-            let mut refusals: Vec<Stored<RefusalObservation>> = read_stored_if_exists(&path)?;
-            let rewritten = rekey_stored(&mut refusals, rekeys, |row| &mut row.environment);
-            if rewritten.iter().any(|&n| n > 0) {
-                for (count, n) in counts.iter_mut().zip(&rewritten) {
-                    count.1 += n;
-                }
-                files.push((
-                    refusals_dir.join(path.file_name().unwrap_or_default()),
-                    stored_jsonl(&refusals)?,
-                ));
-            }
-        }
-        if !files.is_empty() {
-            self.commit_changes(files, Vec::new())?;
-        }
-        Ok(counts)
-    }
-
     /// Every refusal, each of a known case with its AIR and inputs, no slot twice.
     pub fn read_refusals(&self) -> Result<Vec<RefusalObservation>, String> {
         let rows: Vec<RefusalObservation> =
@@ -756,9 +710,8 @@ fn sync_directory(path: &Path) -> Result<(), String> {
 
 /// A shard row and the line it was read from. A store writer writes every row it leaves untouched
 /// back as that line and serializes only the rows it adds, so a rewrite never re-spells a row it
-/// did not change. Re-serializing would: the schema reads fields it does not keep (an
-/// executor-v34 row's `containment.device_addresses`, which `coverage::ContainmentRecord` reads
-/// and drops), and a default can be spelled otherwise than the row was written.
+/// did not change. Re-serializing could: a row's keys can stand in another order than the writer
+/// sorts them into, and a default can be spelled otherwise than the row was written.
 struct Stored<T> {
     row: T,
     /// `None` for a row added since the shard was read.
@@ -770,26 +723,6 @@ impl<T> Stored<T> {
     fn new(row: T) -> Self {
         Stored { row, line: None }
     }
-}
-
-/// Apply the first rekey that matches each stored record's environment (the list's keys are
-/// distinct, so at most one does), dropping its read line so the shard serializes it anew; how
-/// many records each rekey rewrote.
-fn rekey_stored<T>(
-    stored: &mut [Stored<T>],
-    rekeys: &[crate::c3::VenueRekey],
-    environment: impl Fn(&mut T) -> &mut serde_json::Value,
-) -> Vec<usize> {
-    let mut counts = vec![0; rekeys.len()];
-    for record in stored.iter_mut() {
-        let env = environment(&mut record.row);
-        if let Some(i) = rekeys.iter().position(|rekey| rekey.matches(env)) {
-            rekeys[i].apply(env);
-            record.line = None;
-            counts[i] += 1;
-        }
-    }
-    counts
 }
 
 /// The rows of `stored`, in order.
@@ -1198,7 +1131,6 @@ mod tests {
     use crate::observation::{CandidateStatus, MetalStatus};
     use crate::observation_contract::ComparisonClass;
     use crate::ScratchDir;
-    use std::collections::BTreeMap;
 
     fn make_case(name: &str, initial: &str) -> AuthoredCase {
         let mut case = AuthoredCase {
@@ -1406,7 +1338,6 @@ mod tests {
             air_sha256: case.air_sha256.clone(),
             input_sha256: case.computed_input_sha256().unwrap(),
             golden_output_sha256: output_sha256.clone(),
-            spv_sha256: Some("33".repeat(32)),
             translator_fingerprint: "44".repeat(32),
             candidate_output_sha256: output_sha256,
             output_b64: "KgAAAA==".into(),
@@ -1616,40 +1547,14 @@ mod tests {
         assert!(error.contains("duplicate semantic case_id"), "{error}");
     }
 
-    /// Every store writer writes back the rows it does not change exactly as they were read. The
-    /// fast-math branch's install rewrote two committed MoltenVK rows of executor v34 and dropped
-    /// their `containment.device_addresses`, a field the schema reads and does not keep
-    /// (`coverage::ContainmentRecord`).
+    /// Every store writer writes back the rows it does not change exactly as they were read.
     #[test]
     fn a_store_write_leaves_every_row_it_does_not_change_byte_for_byte() {
-        use crate::coverage::{
-            BufferEncoding, Containment, ExecutedCensus, ImageEncoding, ModuleCensus,
-        };
         let scratch = ScratchDir::new("store-byte-stable").unwrap();
         let store = CorpusStore::new(scratch.path());
         let case = make_case("slot", "AAAAAA==");
         store.put_case(case.clone()).unwrap();
-        let mut old = candidate(&case, "env-old");
-        old.census = Some(ExecutedCensus {
-            device: None,
-            product: "p".into(),
-            restricted_to: None,
-            modules: vec![ModuleCensus {
-                stage: Stage::Kernel,
-                subgroup: Default::default(),
-                strategies: Default::default(),
-                precision: Default::default(),
-                containment: Some(Containment {
-                    buffers: BufferEncoding::Checked,
-                    images: ImageEncoding::Unused,
-                }),
-            }],
-            out_of_bounds: None,
-            rate_map_pass: None,
-            artifact: None,
-            output_words: None,
-        });
-        store.upsert_candidate(old).unwrap();
+        store.upsert_candidate(candidate(&case, "env-old")).unwrap();
         store
             .upsert_metal(MetalObservation {
                 timing: Some(crate::observation::test_timing()),
@@ -1664,37 +1569,38 @@ mod tests {
                 status: MetalStatus::Qualified,
             })
             .unwrap();
-        // The rows as an older executor wrote them: the containment states `device_addresses`,
-        // and the Metal row's keys are out of the order a write would sort them into.
+        // The rows with their keys out of the order a write would sort them into.
+        let reversed = |path: &Path| {
+            let row: serde_json::Map<String, serde_json::Value> =
+                serde_json::from_str(fs::read_to_string(path).unwrap().trim_end()).unwrap();
+            let line = format!(
+                "{{{}}}\n",
+                row.iter()
+                    .rev()
+                    .map(|(key, value)| {
+                        format!("{}:{value}", serde_json::Value::from(key.as_str()))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(",")
+            );
+            fs::write(path, &line).unwrap();
+            line
+        };
         let shard = shard_name(shard_index_for_hash(&case.air_sha256).unwrap());
         let shard_file = scratch.path().join("observations/vulkan").join(&shard);
         let written = fs::read_to_string(&shard_file).unwrap();
-        let legacy = written.replace(
-            r#""buffers":"checked","images""#,
-            r#""buffers":"checked","device_addresses":false,"images""#,
-        );
-        assert_ne!(legacy, written);
-        fs::write(&shard_file, &legacy).unwrap();
+        let candidate_line = reversed(&shard_file);
+        assert_ne!(candidate_line, written);
         let metal = scratch.path().join("observations/metal").join(&shard);
-        let row: serde_json::Map<String, serde_json::Value> =
-            serde_json::from_str(fs::read_to_string(&metal).unwrap().trim_end()).unwrap();
-        let reversed = format!(
-            "{{{}}}\n",
-            row.iter()
-                .rev()
-                .map(|(key, value)| format!("{}:{value}", serde_json::Value::from(key.as_str())))
-                .collect::<Vec<_>>()
-                .join(",")
-        );
-        fs::write(&metal, &reversed).unwrap();
+        let metal_line = reversed(&metal);
         assert_eq!(store.read_candidates().unwrap().len(), 1);
         assert_eq!(store.read_metal().unwrap().len(), 1);
 
-        // A row of another slot in the same shard: the legacy row stays as it was.
+        // A row of another slot in the same shard: the first row stays as it was.
         store.upsert_candidate(candidate(&case, "env-new")).unwrap();
         let lines = fs::read_to_string(&shard_file).unwrap();
         assert!(
-            lines.lines().any(|line| line == legacy.trim_end()),
+            lines.lines().any(|line| line == candidate_line.trim_end()),
             "{lines}"
         );
         assert_eq!(lines.lines().count(), 2);
@@ -1706,10 +1612,10 @@ mod tests {
             .unwrap();
         let metal_lines = fs::read_to_string(&metal).unwrap();
         assert_eq!(metal_lines.lines().count(), 2);
-        assert!(metal_lines.contains(&reversed), "{metal_lines}");
+        assert!(metal_lines.contains(&metal_line), "{metal_lines}");
 
         // A refusal, a case added to the bucket (which rewrites every shard of it),
-        // and the refusal's removal by a row in its slot: the legacy rows never change.
+        // and the refusal's removal by a row in its slot: the first rows never change.
         store
             .upsert_refusal(RefusalObservation {
                 ..refusal(&case, "env@engine")
@@ -1721,10 +1627,10 @@ mod tests {
             .unwrap();
         let lines = fs::read_to_string(&shard_file).unwrap();
         assert!(
-            lines.lines().any(|line| line == legacy.trim_end()),
+            lines.lines().any(|line| line == candidate_line.trim_end()),
             "{lines}"
         );
-        assert!(fs::read_to_string(&metal).unwrap().contains(&reversed));
+        assert!(fs::read_to_string(&metal).unwrap().contains(&metal_line));
         assert!(store.layout_errors().unwrap().is_empty());
     }
 
@@ -1799,7 +1705,7 @@ mod tests {
 
         let mut candidate = candidate(&case, "env");
         store.upsert_candidate(candidate.clone()).unwrap();
-        candidate.spv_sha256 = Some("44".repeat(32));
+        candidate.executor_abi = "v2".into();
         store.upsert_candidate(candidate.clone()).unwrap();
         assert_eq!(store.read_candidates().unwrap(), vec![candidate]);
     }
@@ -2019,110 +1925,7 @@ mod tests {
             refusal: crate::refusal::Refusal::of(
                 &crate::check::admission::NotSupported::NotEnabled(vec!["rayQuery".into()]),
             ),
-            artifact: None,
         }
-    }
-
-    /// A venue rekey rewrites exactly the records that recorded its stem at its `from` key, rows
-    /// and refusals: a record of the same profile at another key, one of another
-    /// profile at the same key, and one that recorded no venue keep their bytes, and a second run
-    /// rewrites nothing.
-    #[test]
-    fn a_venue_rekey_rewrites_exactly_the_records_at_its_from_key() {
-        use crate::c3::{RecordedKey, VenueRekey};
-        let scratch = ScratchDir::new("store-rekey").unwrap();
-        let store = CorpusStore::new(scratch.path());
-        let case = make_case("rekeyed", "AAAAAA==");
-        store.put_case(case.clone()).unwrap();
-        let key = |sha256: &str, fingerprint: &str| RecordedKey {
-            sha256: sha256.repeat(32),
-            fingerprint: fingerprint.repeat(32),
-        };
-        let (old, other, new) = (key("aa", "01"), key("aa", "02"), key("bb", "03"));
-        let venue = |stem: &str, recorded: &RecordedKey| {
-            serde_json::json!({
-                crate::c3::VENUE_PROFILE: {
-                    "profile": stem,
-                    "sha256": recorded.sha256,
-                    "fingerprint": recorded.fingerprint,
-                },
-            })
-        };
-        for (slot, environment) in [
-            ("a@engine", venue("profile-a", &old)),
-            ("a2@engine", venue("profile-a", &other)),
-            ("b@engine", venue("profile-b", &old)),
-            ("plain", serde_json::json!({})),
-            ("m@engine", venue("profile-a", &old)),
-        ] {
-            store
-                .upsert_candidate(CandidateObservation {
-                    environment,
-                    ..candidate(&case, slot)
-                })
-                .unwrap();
-        }
-        store
-            .upsert_refusal(RefusalObservation {
-                environment: serde_json::json!({
-                    crate::c3::VENUE_PROFILE: venue("profile-a", &old)[crate::c3::VENUE_PROFILE],
-                }),
-                ..refusal(&case, "r@engine")
-            })
-            .unwrap();
-        let lines = || {
-            let mut lines = Vec::new();
-            for dir in ["observations/vulkan", "observations/refusals/vulkan"] {
-                for path in shard_paths(&scratch.path().join(dir)).unwrap() {
-                    lines.extend(fs::read_to_string(path).unwrap().lines().map(String::from));
-                }
-            }
-            lines
-        };
-        let before = lines();
-        assert_eq!(before.len(), 6);
-        let rekeys = [VenueRekey {
-            stem: "profile-a".into(),
-            from: old.clone(),
-            to: new.clone(),
-        }];
-        assert_eq!(store.rekey_venue_records(&rekeys).unwrap(), [(2, 1)]);
-        let after = lines();
-        let kept = before.iter().filter(|line| after.contains(line)).count();
-        assert_eq!(kept, 3, "{after:#?}");
-        let fingerprint = |environment: &serde_json::Value| {
-            crate::c3::VenueProfile::recorded_fingerprint(environment).map(String::from)
-        };
-        let mut recorded = BTreeMap::new();
-        for row in store.read_candidates().unwrap() {
-            recorded.insert(row.environment_id.clone(), fingerprint(&row.environment));
-        }
-        for refused in store.read_refusals().unwrap() {
-            recorded.insert(
-                refused.environment_id.clone(),
-                fingerprint(&refused.environment),
-            );
-        }
-        assert_eq!(
-            recorded,
-            BTreeMap::from([
-                ("a@engine".to_string(), Some(new.fingerprint.clone())),
-                ("a2@engine".to_string(), Some(other.fingerprint.clone())),
-                ("b@engine".to_string(), Some(old.fingerprint.clone())),
-                ("m@engine".to_string(), Some(new.fingerprint.clone())),
-                ("plain".to_string(), None),
-                ("r@engine".to_string(), Some(new.fingerprint.clone())),
-            ])
-        );
-        assert_eq!(store.layout_errors().unwrap(), Vec::<String>::new());
-        assert_eq!(store.rekey_venue_records(&rekeys).unwrap(), [(0, 0)]);
-        assert_eq!(lines(), after);
-        let transactions = scratch.path().join(".transactions");
-        assert!(fs::read_dir(&transactions)
-            .into_iter()
-            .flatten()
-            .next()
-            .is_none());
     }
 
     /// A slot holds the last run's outcome, a row or a refusal, never both; a refusal follows its
@@ -2189,7 +1992,7 @@ mod tests {
 
     /// A run restricted to a profile the device cannot take is a typed device refusal,
     /// `not_supported{profile_exceeds_device}` naming each member, stored in the restricted slot,
-    /// read back as written, and kept apart from the venue's own slots.
+    /// read back as written, and kept apart from the environment's own slots.
     #[test]
     fn a_refused_restriction_is_stored_in_its_restricted_slot() {
         use crate::check::admission::NotSupported;
@@ -2230,7 +2033,7 @@ mod tests {
             .refusal
             .detail
             .contains("profile runtime-floor states 1 capabilities the device lacks: formats.VK_FORMAT_R8_SNORM"));
-        // The venue's own slot keeps its row.
+        // The environment's own slot keeps its row.
         assert_eq!(store.read_candidates().unwrap().len(), 1);
         assert!(store.layout_errors().unwrap().is_empty());
     }

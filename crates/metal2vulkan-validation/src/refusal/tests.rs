@@ -146,7 +146,6 @@ fn record(slot: &str) -> RefusalObservation {
         environment: serde_json::json!({"robustness": {"enabled": [], "unmet": []}}),
         executor_abi: "vulkan-engine-v1".into(),
         refusal: Refusal::of(&device_capability_missing()),
-        artifact: None,
     }
 }
 

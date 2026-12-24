@@ -7,37 +7,16 @@ use crate::case::out_of_bounds::{ContainmentForm, OutOfBoundsResource, OutOfBoun
 use crate::case::AuthoredCase;
 use crate::executor_contract::out_of_bounds::tests::Label as _;
 use crate::observation_contract::words::Verdict;
-use metal2vulkan::device::DeviceProfile;
+use metal2vulkan::device::{DeviceDescription, DeviceProfile};
 use std::collections::BTreeMap;
 
 const RADV: HostClass = HostClass(vk::DriverId::MESA_RADV);
 
-const FREE: SubgroupShape = SubgroupShape {
-    required_size: None,
-    full_subgroups: false,
-};
-
-fn pinned(size: u32, full_subgroups: bool) -> SubgroupShape {
-    SubgroupShape {
-        required_size: Some(size),
-        full_subgroups,
-    }
-}
-
-/// The containment of a module with buffers and no image, compiled with robust buffers.
-const ROBUST: Containment = Containment {
-    buffers: BufferEncoding::Robust,
-    images: ImageEncoding::Unused,
-};
-
-/// A module compiled under [`ROBUST`].
-fn module(stage: Stage, subgroup: SubgroupShape, strategies: &[&str]) -> ModuleCensus {
+fn module(stage: Stage, strategies: &[&str]) -> ModuleCensus {
     ModuleCensus {
         stage,
-        subgroup: Some(subgroup),
         strategies: strategies.iter().map(|name| name.to_string()).collect(),
         precision: BTreeSet::new(),
-        containment: Some(ROBUST),
     }
 }
 
@@ -45,20 +24,14 @@ fn module(stage: Stage, subgroup: SubgroupShape, strategies: &[&str]) -> ModuleC
 fn executed_census_round_trips() {
     let census = ExecutedCensus {
         out_of_bounds: None,
-        rate_map_pass: None,
         device: Some(ExecutionClass::Host(RADV)),
         product: "p".into(),
         restricted_to: None,
-        modules: vec![module(Stage::Kernel, pinned(32, true), &["simd.reduce"])],
-        artifact: None,
+        modules: vec![module(Stage::Kernel, &["simd.reduce"])],
         output_words: None,
     };
     let json = serde_json::to_value(&census).unwrap();
     assert_eq!(json["device"], serde_json::json!({"host": 3}));
-    assert_eq!(
-        json["modules"][0]["containment"],
-        serde_json::json!({"buffers": "robust", "images": "unused"})
-    );
     assert_eq!(
         serde_json::from_value::<ExecutedCensus>(json).unwrap(),
         census
@@ -101,14 +74,12 @@ fn a_conversion_note_holds_no_word_of_floats_stored_whole() {
                     PrecisionNote::DeviceColorConversion,
                     PrecisionNote::NativeTranscendentals,
                 ]),
-                ..module(Stage::Kernel, FREE, &[])
+                ..module(Stage::Kernel, &[])
             }],
             out_of_bounds: None,
-            rate_map_pass: None,
             device: Some(ExecutionClass::Host(RADV)),
             product: "p".into(),
             restricted_to: None,
-            artifact: None,
             output_words: None,
         };
         let (metal, device) = (0.5f32.to_le_bytes(), 0.0f32.to_le_bytes());
@@ -121,121 +92,6 @@ fn a_conversion_note_holds_no_word_of_floats_stored_whole() {
     assert_eq!(judged(vec![half]), Verdict::Mismatch);
     let beside = texture(2, "output", "rgba8_unorm");
     assert_eq!(judged(vec![whole, beside]), Verdict::Mismatch);
-}
-
-/// A rate-mapped pass drawn region by region records its region count and leaves the comparison
-/// class the modules'; a row recorded before regions reads without one, and an unknown field is
-/// refused.
-#[test]
-fn a_rate_mapped_pass_records_its_regions() {
-    let mut census = ExecutedCensus {
-        out_of_bounds: None,
-        rate_map_pass: Some(RateMapPassRun {
-            screen_size: [37, 23],
-            compiled_physical_size: [36, 23],
-            regions: 2,
-            precision: BTreeSet::new(),
-        }),
-        device: Some(ExecutionClass::Host(RADV)),
-        product: "p".into(),
-        restricted_to: None,
-        modules: vec![module(Stage::Fragment, FREE, &["arith.float"])],
-        artifact: None,
-        output_words: None,
-    };
-    assert_eq!(census.comparison_class(), ComparisonClass::Exact);
-    let json = serde_json::to_value(&census).unwrap();
-    assert_eq!(
-        json["rate_map_pass"],
-        serde_json::json!({
-            "screen_size": [37, 23],
-            "compiled_physical_size": [36, 23],
-            "regions": 2
-        })
-    );
-    assert_eq!(
-        serde_json::from_value::<ExecutedCensus>(json).unwrap(),
-        census
-    );
-    // The pass's near-equivalent is the row's, recorded beside the regions.
-    census.rate_map_pass = Some(RateMapPassRun {
-        screen_size: [37, 23],
-        compiled_physical_size: [36, 23],
-        regions: 2,
-        precision: [PrecisionNote::CubeGradientFootprint].into(),
-    });
-    assert_eq!(
-        census.comparison_class(),
-        ComparisonClass::derive([PrecisionNote::CubeGradientFootprint], ["arith.float"])
-    );
-    let json = serde_json::to_value(&census).unwrap();
-    assert_eq!(
-        json["rate_map_pass"]["precision"],
-        serde_json::json!(["CubeGradientFootprint"])
-    );
-    assert_eq!(
-        serde_json::from_value::<ExecutedCensus>(json).unwrap(),
-        census
-    );
-    // A pass over the identity records no note.
-    census.rate_map_pass = Some(RateMapPassRun {
-        screen_size: [32, 16],
-        compiled_physical_size: [32, 16],
-        regions: 1,
-        precision: BTreeSet::new(),
-    });
-    let json = serde_json::to_value(&census).unwrap();
-    assert_eq!(
-        json["rate_map_pass"],
-        serde_json::json!({
-            "screen_size": [32, 16],
-            "compiled_physical_size": [32, 16],
-            "regions": 1,
-        })
-    );
-    assert_eq!(
-        serde_json::from_value::<ExecutedCensus>(json).unwrap(),
-        census
-    );
-    // Every run states its regions; a field no version wrote is refused.
-    let row = serde_json::json!({
-        "screen_size": [37, 23],
-        "compiled_physical_size": [36, 23],
-    });
-    assert!(serde_json::from_value::<RateMapPassRun>(row.clone()).is_err());
-    for unknown in ["rate", "note"] {
-        let mut row = row.clone();
-        row["regions"] = serde_json::json!(2);
-        assert!(serde_json::from_value::<RateMapPassRun>(row.clone()).is_ok());
-        row[unknown] = serde_json::json!("x");
-        assert!(serde_json::from_value::<RateMapPassRun>(row).is_err());
-    }
-}
-
-/// A row of executor v34 states the module-level `device_addresses`, since superseded: it still
-/// reads, as the encodings alone (such a row is not current, so it is evidence for nothing), and a
-/// field no version wrote is still refused.
-#[test]
-fn a_v34_containment_reads_without_its_device_addresses() {
-    let read = |json| serde_json::from_value::<Containment>(json);
-    assert_eq!(
-        read(serde_json::json!({
-            "buffers": "checked",
-            "device_addresses": true,
-            "images": "unused"
-        }))
-        .unwrap(),
-        Containment {
-            buffers: BufferEncoding::Checked,
-            images: ImageEncoding::Unused,
-        }
-    );
-    assert!(read(serde_json::json!({
-        "buffers": "checked",
-        "images": "unused",
-        "device-addresses": true
-    }))
-    .is_err());
 }
 
 /// The tier table holds every committed profile as stated and, where it states a robustness
@@ -308,12 +164,11 @@ fn a_compile_records_the_containment_it_compiled_under() {
             .profile
     };
     let compile = |path: std::path::PathBuf, entry: &str, profile: &DeviceProfile| {
-        let bitcode = llvm_assemble(&path).unwrap_or_else(|error| panic!("{error:?}"));
+        let bitcode = llvm_assemble(&path);
         compile_module(&bitcode, entry, &CaseInputs::defaults(), profile)
             .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()))
-            .census
     };
-    let encoding = |buffers, images| Some(Containment { buffers, images });
+    let encoding = |buffers, images| Containment { buffers, images };
     use BufferEncoding as B;
     use ImageEncoding as I;
 
@@ -347,13 +202,11 @@ fn a_compile_records_the_containment_it_compiled_under() {
             leg(stem, leg_of),
         )
         .containment
-        .unwrap()
         .images
     };
     assert_eq!(write("lavapipe", Leg::Stated), I::Robust);
     assert_eq!(write("lavapipe", Leg::RobustnessOff), I::Checked);
-    let select_write = llvm_assemble(&engine_dir().join("a4_select_write.ll"))
-        .unwrap_or_else(|error| panic!("{error:?}"));
+    let select_write = llvm_assemble(&engine_dir().join("a4_select_write.ll"));
     let mut formatted = crate::engine::load_description("runtime-floor").unwrap();
     assert!(formatted
         .features
@@ -471,12 +324,9 @@ declare ptr addrspace(2) @air.get_read_sampler()
 /// `checked` without image robustness.
 #[test]
 fn an_image_encoding_names_what_its_device_is_left() {
-    use metal2vulkan_devtools::llvm_assemble;
+    use metal2vulkan_devtools::llvm_assemble_text;
     let table = committed_profiles().unwrap();
-    let scratch = crate::ScratchDir::new("coverage-image-encoding").unwrap();
-    let ll = scratch.path().join("image.ll");
-    std::fs::write(&ll, switched_read_kernel(false)).unwrap();
-    let bitcode = llvm_assemble(&ll).unwrap_or_else(|error| panic!("{error:?}"));
+    let bitcode = llvm_assemble_text(&switched_read_kernel(false));
     // `robustImageAccess` alone: `runtime-floor` without `robustImageAccess2` (below the
     // runtime's floor), and its robustness-off leg.
     let mut alone = crate::engine::load_description("runtime-floor").unwrap();
@@ -514,25 +364,15 @@ fn an_image_encoding_names_what_its_device_is_left() {
             "texture.read_clamped.switch",
         ),
     ] {
-        let census = compile_module(&bitcode, "switched", &CaseInputs::defaults(), profile)
-            .unwrap_or_else(|error| panic!("{label}: {error:?}"))
-            .census;
-        let containment = census.containment.expect("a compiled module's containment");
-        assert_eq!(containment.images, images, "{label}");
+        let compiled = compile_module(&bitcode, "switched", &CaseInputs::defaults(), profile)
+            .unwrap_or_else(|error| panic!("{label}: {error:?}"));
+        assert_eq!(compiled.containment.images, images, "{label}");
         assert!(
-            census.strategies.contains(read),
+            compiled.strategies.contains(read),
             "{label}: {:?}",
-            census.strategies
+            compiled.strategies
         );
     }
-    assert_eq!(
-        Containment {
-            buffers: BufferEncoding::Robust,
-            images: ImageEncoding::RobustWrites,
-        }
-        .label(),
-        "buffers:robust,images:robust_writes"
-    );
 }
 
 /// A vertex case's row compiles under the vertex descriptor its executors draw it with.
@@ -551,8 +391,7 @@ fn a_vertex_case_compiles_under_its_vertex_descriptor() {
             .unwrap()
             .profile
     };
-    let bitcode = llvm_assemble(&fixtures_dir().join("vertex_varying_triangle.ll"))
-        .unwrap_or_else(|error| panic!("{error:?}"));
+    let bitcode = llvm_assemble(&fixtures_dir().join("vertex_varying_triangle.ll"));
     let mut case =
         crate::case::narrow_vertex_test_case("aa".repeat(32), "vertex_varying_triangle".into());
     case.buffers.clear();
@@ -575,9 +414,7 @@ fn a_vertex_case_compiles_under_its_vertex_descriptor() {
     let buffers = |inputs: &CaseInputs, profile: &DeviceProfile| {
         compile_module(&bitcode, "vertex_varying_triangle", inputs, profile)
             .unwrap_or_else(|error| panic!("{error:?}"))
-            .census
             .containment
-            .unwrap()
             .buffers
     };
     for stem in ["lavapipe", "moltenvk-m3", "runtime-floor"] {
@@ -752,7 +589,7 @@ fn the_out_of_bounds_fixtures_contain_each_target_as_declared() {
     let mut wrong = Vec::new();
     for (fixture, targets) in fixtures {
         let path = engine_dir().join(format!("{fixture}.ll"));
-        let bitcode = llvm_assemble(&path).unwrap_or_else(|error| panic!("{error:?}"));
+        let bitcode = llvm_assemble(&path);
         let inputs = CaseInputs {
             out_of_bounds: targets.clone(),
             ..CaseInputs::defaults()
@@ -823,7 +660,7 @@ fn the_ob2_fixtures_contain_each_target_by_its_form_on_every_profile() {
     let mut wrong = Vec::new();
     for (fixture, declared, mechanism) in fixtures {
         let path = engine_dir().join(format!("{fixture}.ll"));
-        let bitcode = llvm_assemble(&path).unwrap_or_else(|error| panic!("{error:?}"));
+        let bitcode = llvm_assemble(&path);
         let inputs = CaseInputs {
             out_of_bounds: vec![declared.clone()],
             ..CaseInputs::defaults()
@@ -1000,7 +837,7 @@ fn the_ob3_fixtures_contain_each_target_by_its_fetch_on_every_profile() {
         "ob3_texture_array",
     ] {
         let path = engine_dir().join(format!("{fixture}.ll"));
-        let bitcode = llvm_assemble(&path).unwrap_or_else(|error| panic!("{error:?}"));
+        let bitcode = llvm_assemble(&path);
         let case = ob3_case(fixture);
         let inputs = case_inputs(&case, &bitcode).unwrap();
         for entry in table.iter() {

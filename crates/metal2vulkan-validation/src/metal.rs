@@ -1,4 +1,3 @@
-use crate::c3::reference::{admit_recording, MetalIdentity, References};
 use crate::case::AuthoredCase;
 use crate::check::admission::{
     admit, AdmittedCase, ExecutionRefused, ExecutionRequest, ExecutorError,
@@ -9,6 +8,7 @@ use crate::hash::sha256_bytes;
 use crate::literal::LiteralResources;
 use crate::observation::{CaseTiming, MetalObservation, MetalStatus, ReferenceGap};
 use crate::oracle_fuel::{OracleBound, DEFAULT_INVOCATION_FUEL};
+use crate::reference::{admit_recording, MetalIdentity, References};
 use crate::source::SourceRow;
 use crate::store::CorpusStore;
 use base64::Engine as _;

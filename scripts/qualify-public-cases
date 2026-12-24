@@ -4,15 +4,12 @@
 #
 #   scripts/qualify-public-cases <bin-dir>     # <bin-dir> holds the built validation binaries
 #
-# Executes the owned public cases with the engine (the only engine the validation binaries run
-# since cutover X2b) on the CPU Vulkan ICD (lavapipe), against their committed
+# Executes the owned public cases with the engine on the CPU Vulkan ICD (lavapipe), against their committed
 # Metal observations in the reference list's primary environment
-# (crates/metal2vulkan-validation/cutover/c3-references.json), then rebuilds the disposable index and
+# (crates/metal2vulkan-validation/references/metal.json), then rebuilds the disposable index and
 # requires each case's engine slot to be current. Run it from the repository root.
 #
-# Rows written here are ephemeral CI evidence under the operator environment `ci-lavapipe`, which
-# no C3 venue names: a runner's lavapipe is not a venue's declared device, so a
-# venue's environment would refuse it (`venue_mismatch`), and these rows are no venue's evidence.
+# Rows written here are ephemeral CI evidence under the operator environment `ci-lavapipe`.
 #
 # A public checkout has no private store, so `corpus-index` indexes only the rows of public
 # sources and reports the committed rows of private AIR it left out (`scope=public-only ...`);
@@ -25,7 +22,7 @@ export LP_NUM_THREADS=1
 
 environment=ci-lavapipe
 metal=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["primary"]["environment_id"])' \
-    crates/metal2vulkan-validation/cutover/c3-references.json)
+    crates/metal2vulkan-validation/references/metal.json)
 cases=(
     d9ce86618e0924966fbb1e7de63761ef471bb6e85b592a70193a26375ec0423f
     4659fedddd1695fba79c3faa797ec3be647e3fd1a87ecec23bde55ccbfbcf656

@@ -9,6 +9,7 @@ use crate::hash::sha256_bytes;
 use crate::observation::{MetalStatus, ReferenceGap};
 use crate::observation_contract::ComparisonClass;
 use crate::refusal::Refusal;
+use crate::store::CorpusStore;
 use metal2vulkan::pipeline::PrecisionNote;
 
 const METAL_ENV: &str = "metal-test";
@@ -120,7 +121,6 @@ fn row(
         air_sha256: case.air_sha256.clone(),
         input_sha256: case.computed_input_sha256().unwrap(),
         golden_output_sha256: sha256_bytes(golden),
-        spv_sha256: Some("33".repeat(32)),
         translator_fingerprint: "44".repeat(32),
         candidate_output_sha256: sha256_bytes(output),
         output_b64: b64(output),
@@ -144,22 +144,18 @@ fn row(
 fn under_note(
     mut row: CandidateObservation,
     note: PrecisionNote,
-    held_open_by: Option<crate::c3::AnswerGap>,
+    held_open_by: Option<crate::answer_gaps::AnswerGap>,
 ) -> CandidateObservation {
     row.census = Some(crate::coverage::ExecutedCensus {
         out_of_bounds: None,
-        rate_map_pass: None,
         device: None,
         product: "44".repeat(32),
         restricted_to: None,
         modules: vec![crate::coverage::ModuleCensus {
             stage: Stage::Kernel,
-            subgroup: Default::default(),
             strategies: Default::default(),
             precision: [note].into(),
-            containment: None,
         }],
-        artifact: None,
         output_words: None,
     });
     row.comparison = ComparisonClass::Unbounded([note].into());
@@ -183,7 +179,6 @@ fn refusal(case: &AuthoredCase, environment_id: &str) -> RefusalObservation {
         environment: serde_json::json!({"executor": "engine-compute"}),
         executor_abi: "v1".into(),
         refusal: Refusal::of(&NotSupported::NotEnabled(vec!["rayQuery".into()])),
-        artifact: None,
     }
 }
 
@@ -349,11 +344,6 @@ fn an_outcome_reads_the_exit_and_the_row_together() {
         (Ended::Code(exit_status::REFUSED), None, Outcome::Failed),
         (Ended::Code(HANG_EXIT_CODE), None, Outcome::Failed),
         (
-            Ended::Code(exit_status::VENUE_MISMATCH),
-            None,
-            Outcome::Failed,
-        ),
-        (
             Ended::Code(exit_status::NOT_SUPPORTED),
             Some(Match),
             Outcome::Failed,
@@ -388,16 +378,6 @@ fn an_outcome_reads_the_exit_and_the_row_together() {
             Outcome::NeedsMetal,
         ),
         (Ended::Code(HANG_EXIT_CODE), None, Outcome::WaitTimeout),
-        (
-            Ended::Code(exit_status::VENUE_MISMATCH),
-            None,
-            Outcome::VenueMismatch,
-        ),
-        (
-            Ended::Code(exit_status::VENUE_MISMATCH),
-            Some(Match),
-            Outcome::Failed,
-        ),
         (Ended::TimedOut, Some(Match), Outcome::Timeout),
         (Ended::Code(0), None, Outcome::Failed),
         (Ended::Code(0), Some(Mismatch), Outcome::Failed),
@@ -419,87 +399,6 @@ fn an_outcome_reads_the_exit_and_the_row_together() {
     assert_eq!(Outcome::NotSupported.class(), Class::Refusal);
     assert_eq!(Outcome::NotedDifference.class(), Class::NotedDifference);
     assert_eq!(Outcome::DeviceCrash.class(), Class::Failure);
-    assert_eq!(Outcome::VenueMismatch.class(), Class::Failure);
-    assert_eq!(Outcome::VenueMismatch.label(), "venue_mismatch");
-    for outcome in OUTCOMES {
-        assert_eq!(
-            stops_the_batch(outcome),
-            outcome == Outcome::VenueMismatch,
-            "{outcome:?}"
-        );
-    }
-}
-
-/// A run whose device is unlike its venue's profile (exit 7) is recorded with the executor's
-/// verdict line as its detail and stops any batch, on a CPU as on a GPU: the batch returns an error
-/// naming the case, and no later run starts (every later one would meet the same device); a resumed
-/// batch starts at the next run.
-#[cfg(unix)]
-#[test]
-fn a_venue_mismatch_is_recorded_and_stops_the_batch() {
-    let scratch = ScratchDir::new("batch-venue").unwrap();
-    let corpus = scratch.path().join("corpus");
-    let store = CorpusStore::new(&corpus);
-    let (first, second) = (case(1, "a"), case(2, "b"));
-    for case in [&first, &second] {
-        store.put_case(case.clone()).unwrap();
-    }
-    let started = scratch.path().join("started");
-    let executor = scratch.path().join("fake-corpus-vulkan");
-    executable(
-        &executor,
-        &format!(
-            r#"#!/bin/sh
-id=
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --case-id) id=$2; shift 2 ;;
-    *) shift 2 ;;
-  esac
-done
-echo "$id" >> '{started}'
-echo "venue_mismatch{{toy}}: the device differs from venue v's profile toy in 1 member(s): x"
-echo "recapture the profile" >&2
-exit {code}
-"#,
-            started = started.display(),
-            code = exit_status::VENUE_MISMATCH,
-        ),
-    );
-    let cases = [first.clone(), second.clone()];
-    let runs = plan(&cases, &[Pass::Engine], &[], None);
-    for config in [
-        BatchConfig {
-            jobs: 1,
-            ..config(scratch.path(), executor.clone(), Duration::from_secs(60))
-        },
-        gpu_config(scratch.path(), executor.clone(), Duration::from_secs(60)),
-    ] {
-        let _ = fs::remove_dir_all(&config.out);
-        let _ = fs::remove_file(&started);
-        let error = run_batch(&config, &runs, |_| {}).unwrap_err();
-        assert!(error.contains("the batch stopped"), "{error}");
-        assert!(error.contains(&first.case_id), "{error}");
-        assert_eq!(
-            fs::read_to_string(&started).unwrap(),
-            format!("{}\n", first.case_id),
-            "a run started after the venue mismatch"
-        );
-        let listed = read_done_list(&config.out.join(DONE_LIST)).unwrap();
-        assert_eq!(listed.len(), 1);
-        assert_eq!(listed[0].outcome, Outcome::VenueMismatch);
-        assert!(
-            listed[0].detail.starts_with("venue_mismatch{toy}"),
-            "{}",
-            listed[0].detail
-        );
-        let resumed = plan(&cases, &[Pass::Engine], &listed, None);
-        assert_eq!(resumed.len(), 1);
-        assert_eq!(resumed[0].case_id, second.case_id);
-        if let BatchDevice::Gpu(tripwire) = &config.device {
-            assert!(!tripwire.current.exists(), "a venue mismatch is no hang");
-        }
-    }
 }
 
 #[cfg(unix)]
@@ -856,7 +755,7 @@ fn the_report_counts_by_family_and_class_and_names_each_non_match() {
         metal(&noted, METAL_ENV, ORACLE_ABI, &golden),
     ];
     let slot = engine_slot(ENV, None);
-    let gap = crate::c3::AnswerGap::ClippedPrimitiveSplit;
+    let gap = crate::answer_gaps::AnswerGap::ClippedPrimitiveSplit;
     let held = under_note(
         row(&mismatching, &slot, &output, &golden),
         PrecisionNote::ClippedCoverageSplit,
@@ -927,7 +826,7 @@ fn the_report_counts_by_family_and_class_and_names_each_non_match() {
     expect(
         "batch-report selected=5 ran=5 pending=0 match=1 mismatch=1 noted_difference=1 \
          refusal=1 failure=1 not_supported=1 refused=0 device_crash=1 needs_metal=0 \
-         venue_mismatch=0 wait_timeout=0 timeout=0 failed=0",
+         wait_timeout=0 timeout=0 failed=0",
     );
     expect(
         "batch-family family=kernel.buffers cases=4 match=1 mismatch=1 noted_difference=1 \
@@ -1042,7 +941,7 @@ fn a_report_narrowed_to_requested_cases_counts_only_them() {
         lines.iter().any(|line| line
             == "batch-report selected=1 ran=1 pending=0 match=1 mismatch=0 \
                 noted_difference=0 refusal=0 failure=0 not_supported=0 refused=0 device_crash=0 \
-                needs_metal=0 venue_mismatch=0 wait_timeout=0 timeout=0 failed=0"),
+                needs_metal=0 wait_timeout=0 timeout=0 failed=0"),
         "{lines:#?}"
     );
     assert!(
@@ -1210,95 +1109,8 @@ fn a_noted_case_the_base_never_ran_is_counted() {
     );
 }
 
-/// Installing writes, for each case, the evidence of its last run that recorded any,
-/// through the store's validated writes: the slot's last row after a match or a mismatch, its last
-/// refusal after a typed refusal (which replaces a row the store held), nothing after a refusal
-/// before a device opened, and nothing no finished run lists. An out directory whose record names
-/// another backend is refused; the record comes back with what was installed (an out directory
-/// without one is Vulkan's).
-#[test]
-fn installed_evidence_is_each_slots_last_run() {
-    let scratch = ScratchDir::new("batch-install").unwrap();
-    let store = CorpusStore::new(scratch.path().join("corpus"));
-    let (first, second, third) = (case(1, "a"), case(2, "b"), case(3, "c"));
-    let unlisted = case(4, "d");
-    for case in [&first, &second, &third, &unlisted] {
-        store.put_case(case.clone()).unwrap();
-    }
-    let stated = engine_slot(ENV, None);
-    // The store holds a row the second case's last run replaces with a refusal.
-    store
-        .upsert_candidate(row(&second, &stated, &[0; 4], &[0; 4]))
-        .unwrap();
-    let out = scratch.path().join("out");
-    fs::create_dir_all(&out).unwrap();
-    let stale = row(&first, &stated, &[9, 0, 0, 0], &[0; 4]);
-    let fresh = under_note(
-        row(&first, &stated, &[9, 0, 0, 0], &[0; 4]),
-        PrecisionNote::DeviceSampling,
-        None,
-    );
-    let cut = row(&unlisted, &stated, &[0; 4], &[0; 4]);
-    let replaced = row(&second, &stated, &[0; 4], &[0; 4]);
-    let after_refusal = row(&third, &stated, &[0; 4], &[0; 4]);
-    let refused = refusal(&second, &stated);
-    let superseded = refusal(&third, &stated);
-    fs::write(
-        out.join(ROWS),
-        [&stale, &replaced, &fresh, &cut, &after_refusal]
-            .map(line)
-            .concat(),
-    )
-    .unwrap();
-    fs::write(
-        out.join(REFUSALS),
-        [&superseded, &refused].map(line).concat(),
-    )
-    .unwrap();
-    let runs = [
-        done(&first, Pass::Engine, Outcome::Mismatch, 1.0, ""),
-        done(&second, Pass::Engine, Outcome::Match, 1.0, ""),
-        done(&first, Pass::Engine, Outcome::NotedDifference, 1.0, ""),
-        done(&third, Pass::Engine, Outcome::NotSupported, 1.0, ""),
-        done(&second, Pass::Engine, Outcome::NotSupported, 1.0, ""),
-        done(&third, Pass::Engine, Outcome::Match, 1.0, ""),
-        done(&third, Pass::Engine, Outcome::Timeout, 1.0, ""),
-    ];
-    fs::write(
-        out.join(DONE_LIST),
-        runs.iter().map(DoneRun::line).collect::<String>(),
-    )
-    .unwrap();
-    assert_eq!(
-        install(&out, &store).unwrap(),
-        Installed {
-            rows: 2,
-            refusals: 1,
-            build: None,
-        }
-    );
-    let mut installed = store.read_candidates().unwrap();
-    installed.sort_by(|left, right| left.case_id.cmp(&right.case_id));
-    let mut expected = vec![fresh, after_refusal];
-    expected.sort_by(|left, right| left.case_id.cmp(&right.case_id));
-    assert_eq!(installed, expected);
-    assert_eq!(store.read_refusals().unwrap(), [refused]);
-
-    // A Metal batch's record: the Vulkan backend installs none of its runs.
-    let build = BatchBuild::current(BatchBackend::Metal, METAL_ENV, ENV, None, DeviceType::Gpu);
-    fs::write(out.join(BUILD), serde_json::to_vec(&build).unwrap()).unwrap();
-    assert!(install(&out, &store)
-        .unwrap_err()
-        .contains("runs of the metal backend"));
-}
-
-/// The store line of a row or a refusal.
-fn line<T: serde::Serialize>(value: &T) -> String {
-    serde_json::to_string(value).unwrap() + "\n"
-}
-
-/// An out directory belongs to one build and venue: a batch claims a fresh one, resumes its own,
-/// and refuses one another build or venue started, or one whose finished runs predate the record
+/// An out directory belongs to one build and environment: a batch claims a fresh one, resumes its own,
+/// and refuses one another build or environment started, or one whose finished runs predate the record
 /// (their build is unknown), so no done-list of an older build counts as this build's. A build
 /// that changed only this crate's sources (an oracle's or executor's fix, whose product,
 /// semantics, and ABIs are the same) is another build too, and so is a record from before this
@@ -1335,12 +1147,12 @@ fn an_out_directory_resumes_only_its_own_build() {
     .unwrap();
     BatchBuild::claim(&config).unwrap();
 
-    let other_venue = BatchConfig {
+    let other_environment = BatchConfig {
         environment_id: "elsewhere".into(),
         ..config.clone()
     };
-    let error = BatchBuild::claim(&other_venue).unwrap_err();
-    assert!(error.contains("another build or venue"), "{error}");
+    let error = BatchBuild::claim(&other_environment).unwrap_err();
+    assert!(error.contains("another build or environment"), "{error}");
     let other_device = BatchConfig {
         device: BatchDevice::Gpu(TripwirePaths {
             current: scratch.path().join("hang"),
@@ -1385,7 +1197,7 @@ fn an_out_directory_resumes_only_its_own_build() {
     older.executor_abi = "vulkan-engine-v1".into();
     fs::write(config.out.join(BUILD), serde_json::to_vec(&older).unwrap()).unwrap();
     let error = BatchBuild::claim(&config).unwrap_err();
-    assert!(error.contains("another build or venue"), "{error}");
+    assert!(error.contains("another build or environment"), "{error}");
     assert!(!older.is_this_build());
     for other in [
         BatchBuild {
@@ -1419,7 +1231,7 @@ fn an_out_directory_resumes_only_its_own_build() {
     )
     .unwrap();
     let error = BatchBuild::claim(&config).unwrap_err();
-    assert!(error.contains("another build or venue"), "{error}");
+    assert!(error.contains("another build or environment"), "{error}");
     // A record from before the fingerprint was recorded reads as no build's.
     let mut before_validation = serde_json::to_value(&recorded).unwrap();
     before_validation
@@ -1435,13 +1247,13 @@ fn an_out_directory_resumes_only_its_own_build() {
     assert_eq!(read.validation, "");
     assert!(!read.is_this_build());
     let error = BatchBuild::claim(&config).unwrap_err();
-    assert!(error.contains("another build or venue"), "{error}");
+    assert!(error.contains("another build or environment"), "{error}");
     fs::write(
         config.out.join(BUILD),
         serde_json::to_vec(&recorded).unwrap(),
     )
     .unwrap();
-    // The venue is not the build: a record of another venue is still this build's.
+    // The environment is not the build: a record of another one is still this build's.
     assert!(BatchBuild {
         environment_id: "elsewhere".into(),
         device_type: "gpu".into(),
@@ -1555,6 +1367,11 @@ echo "$id" >> '{started}'
             record
         );
     }
+}
+
+/// The store line of a row.
+fn line<T: serde::Serialize>(value: &T) -> String {
+    serde_json::to_string(value).unwrap() + "\n"
 }
 
 /// A Metal run's exit and row decide its outcome together: only exit 0 with a qualified row
@@ -1835,8 +1652,6 @@ exit 9
     let mut expected_rows = vec![row, gap_row];
     expected_rows.sort_by(|left, right| left.case_id.cmp(&right.case_id));
     assert_eq!(target_rows, expected_rows);
-    let error = install(&config.out, &target).unwrap_err();
-    assert!(error.contains("not vulkan"), "{error}");
     let vulkan_out = scratch.path().join("vulkan-out");
     fs::create_dir_all(&vulkan_out).unwrap();
     let error = metal::install(&vulkan_out, &target).unwrap_err();

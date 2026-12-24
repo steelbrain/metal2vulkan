@@ -1,16 +1,15 @@
 //! The authored compile census through real compile workers: `corpus-triage --audit
 //! authored-compile` serves the compile worker, compiles a committed public case's executor request
-//! in it, blesses, adds the committed C3 venues' profiles with an additions bless, reruns warm
+//! in it, blesses, adds the census profiles with an additions bless, reruns warm
 //! with no compile, and fails on a difference from the expectations, which an additions bless
 //! refuses to write; a worker that stops is a failed cell. The case is copied into an owned scratch
 //! corpus; nothing is read from the developer's private corpus or index.
 
 use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
 use metal2vulkan_validation::authored_compile::{
-    expectations_path, run, venue_profiles, ArtifactBuild, Cell, CellOutcome, Expectations,
+    census_profiles, expectations_path, run, ArtifactBuild, Cell, CellOutcome, Expectations,
     FailureClass, Mode, Options, ProfileStem, Row, WorkerCompiler,
 };
-use metal2vulkan_validation::c3::Venues;
 use metal2vulkan_validation::store::CorpusStore;
 use metal2vulkan_validation::worker::compile::CompileWorker;
 use metal2vulkan_validation::ScratchDir;
@@ -117,10 +116,10 @@ fn the_census_compiles_blesses_reruns_warm_and_fails_on_a_difference() {
     assert_eq!(summary(&output, "selected_cells"), "0", "{output}");
     assert_eq!(summary(&output, "cached_cells"), "1", "{output}");
 
-    // An additions bless adds every committed C3 venue's profile the file lacks, compiling
+    // An additions bless adds every census profile the file lacks, compiling
     // only their cells; run again, it changes nothing.
     let mut profiles = vec![ProfileStem::parse("lavapipe").unwrap()];
-    for profile in venue_profiles(&Venues::load(&Venues::committed_path()).unwrap()) {
+    for profile in census_profiles() {
         if !profiles.contains(&profile) {
             profiles.push(profile);
         }
@@ -137,13 +136,13 @@ fn the_census_compiles_blesses_reruns_warm_and_fails_on_a_difference() {
         .unwrap()
         .unwrap();
     assert_eq!(expected.profiles, profiles);
-    // Each venue's compiled cell holds the digest of what a run executes there, at this build; the
-    // file's own non-venue profile holds none.
+    // Each census profile's compiled cell holds the digest of what a run executes there, at this build; the
+    // file's own other profile holds none.
     assert_eq!(expected.build, Some(ArtifactBuild::this()));
     for (profile, cell) in profiles.iter().zip(expected.cases.values().next().unwrap()) {
-        let venue = profile.label() != "lavapipe";
+        let census = profile.label() != "lavapipe";
         if cell.outcome == CellOutcome::Compiled {
-            assert_eq!(cell.artifact.is_some(), venue, "{}", profile.label());
+            assert_eq!(cell.artifact.is_some(), census, "{}", profile.label());
         } else {
             assert_eq!(cell.artifact, None, "{}", profile.label());
         }
@@ -211,7 +210,7 @@ fn the_census_compiles_blesses_reruns_warm_and_fails_on_a_difference() {
 /// A kernel case's partial-threadgroups variant, which the runtime makes with every state of a
 /// kernel and runs for a `dispatchThreads` grid that is not a whole number of threadgroups, is
 /// compiled beside the case's own pipeline on each profile and recorded on a row of its own, the
-/// case's id then `/partial_threadgroups`: its own outcome, and on a C3 venue's profile its own
+/// case's id then `/partial_threadgroups`: its own outcome, and on a census profile its own
 /// digest. The case's kernel (`invert_word`) does not observe its threadgroup partition, so the
 /// runtime runs that variant alone for every dispatch: the case's own row compiles it too, and
 /// the two rows hold one digest.
@@ -225,10 +224,10 @@ fn the_census_records_a_kernels_partial_threadgroups_variant_on_its_own_row() {
     let case_id = CorpusStore::new(root).read_all_cases().unwrap()[0]
         .case_id
         .clone();
-    let venue = venue_profiles(&Venues::load(&Venues::committed_path()).unwrap())[0].label();
+    let census = census_profiles()[0].label();
     let (ok, output) = triage(
         root,
-        &["--bless", "--profile", "lavapipe", "--profile", &venue],
+        &["--bless", "--profile", "lavapipe", "--profile", &census],
     );
     assert!(ok, "{output}");
     // Two compiles on each profile: the case's own pipeline, then its variant.

@@ -17,7 +17,6 @@ fn input(device: DeviceType) -> DeviceInput {
         input_sha256: "11".repeat(32),
         wait_timeout_ms: 7_000,
         restricted_to: None,
-        venue: None,
         source_index: None,
     }
 }
@@ -72,18 +71,15 @@ fn run_restricted_to(restricted_to: Option<String>) -> DeviceRun {
     DeviceRun {
         timing: crate::observation::test_timing(),
         output: vec![0, 1, 2, 0xff],
-        spv_sha256: Some("ab".repeat(32)),
         translator_fingerprint: "cd".repeat(32),
         environment: serde_json::json!({}),
         comparison: ComparisonClass::Exact,
         census: ExecutedCensus {
             out_of_bounds: None,
-            rate_map_pass: None,
             device: None,
             product: TRANSLATOR_FINGERPRINT.into(),
             restricted_to,
             modules: Vec::new(),
-            artifact: None,
             output_words: None,
         },
     }
@@ -121,7 +117,6 @@ fn a_reported_run_carries_what_it_cost() {
     let opened = OpenedDevice {
         environment: serde_json::json!({}),
         translator_fingerprint: "cd".repeat(32),
-        artifact: None,
         timing: crate::observation::test_timing(),
     };
     let reported = serde_json::to_value(&opened).unwrap();
@@ -323,13 +318,6 @@ fn the_input_and_every_typed_result_cross_the_boundary() {
             device: DeviceType::Gpu,
             detail: "a nested worker's".into(),
         })),
-        Err(ExecutorError::VenueMismatch(
-            crate::check::admission::VenueMismatch {
-                environment_id: "venue".into(),
-                profile: "toy".into(),
-                differences: vec!["identity driver: 26.2.4 (26.2.5)".into()],
-            },
-        )),
     ];
     for input in [
         input(DeviceType::Cpu),
@@ -413,80 +401,6 @@ fn a_worker_run_under_another_restriction_is_refused() {
     }
 }
 
-/// A venue's worker holds its device to the venue's profile and records the profile in its run
-/// and in the device it refused a case on: one that recorded another profile, none where the parent
-/// named a venue, or one where the parent named none, is not this tool's evidence.
-#[cfg(unix)]
-#[test]
-fn a_worker_run_under_another_venue_profile_is_refused() {
-    let venue = |profile: &str| DeviceInput {
-        venue: Some(VenueRun {
-            environment_id: "venue".into(),
-            profile: profile.into(),
-            allowed: Vec::new(),
-        }),
-        ..input(DeviceType::Gpu)
-    };
-    let recorded = |profile: Option<&str>| {
-        let mut environment = serde_json::json!({"robustness": {"enabled": [], "unmet": []}});
-        if let Some(profile) = profile {
-            environment[crate::c3::VENUE_PROFILE] =
-                serde_json::json!({"profile": profile, "sha256": "00", "fingerprint": "11"});
-        }
-        environment
-    };
-    let refusal: Result<DeviceRun, ExecutorError> =
-        Err(NotSupported::NotImplemented("a family".into()).into());
-    let outcome = |report: &DeviceOutput, input: &DeviceInput| {
-        let scratch = ScratchDir::new("device-worker-test").unwrap();
-        let worker = reporting(&scratch, report);
-        match supervise(worker, input, no_tripwire, io::sink()) {
-            Ok(outcome) => outcome,
-            Err(HangExit) => panic!("the worker left through the hang protocol"),
-        }
-    };
-    for (asked, profile, holds) in [
-        (venue("toy"), Some("toy"), true),
-        (input(DeviceType::Gpu), None, true),
-        (venue("toy"), None, false),
-        (venue("toy"), Some("other"), false),
-        (input(DeviceType::Gpu), Some("toy"), false),
-    ] {
-        let mut reported = run();
-        reported.environment = recorded(profile);
-        let ran = outcome(&output(Ok(reported.clone())), &asked).result;
-        let refused = outcome(
-            &DeviceOutput {
-                refused_on: Some(OpenedDevice {
-                    timing: crate::observation::test_timing(),
-                    environment: recorded(profile),
-                    translator_fingerprint: "cd".repeat(32),
-                    artifact: None,
-                }),
-                ..output(refusal.clone())
-            },
-            &asked,
-        );
-        if holds {
-            assert_eq!(ran, Ok(reported), "{profile:?}");
-            assert_eq!(refused.result, refusal);
-            assert!(refused.refused_on.is_some());
-            continue;
-        }
-        for result in [ran, refused.result] {
-            let Err(ExecutorError::Failed(error)) = result else {
-                panic!("{profile:?}: {result:?}")
-            };
-            assert!(
-                error.starts_with("the device worker recorded venue profile"),
-                "{error}"
-            );
-            assert!(error.contains("not this tool's evidence"), "{error}");
-        }
-        assert_eq!(refused.refused_on, None);
-    }
-}
-
 /// A worker that exits without a report fails the run with what it wrote; one that reports
 /// nothing readable fails it too.
 #[cfg(unix)]
@@ -561,7 +475,6 @@ fn a_refusal_names_the_device_it_was_refused_on() {
             "profiles_layer": profile.map(|profile| serde_json::json!({"profile": profile})),
         }),
         translator_fingerprint: "cd".repeat(32),
-        artifact: None,
     };
     let outcome = |report: &DeviceOutput, input: &DeviceInput| {
         let scratch = ScratchDir::new("device-worker-test").unwrap();

@@ -1372,10 +1372,10 @@ fn read_identity() -> Result<MetalIdentity, String> {
     };
     Ok(MetalIdentity {
         device,
-        gpu_cores: crate::c3::reference::parse_gpu_cores(&ioreg?)?,
+        gpu_cores: crate::reference::parse_gpu_cores(&ioreg?)?,
         os: nonempty("sw_vers -productVersion", os?)?,
         os_build: nonempty("sw_vers -buildVersion", os_build?)?,
-        xcode_build: crate::c3::reference::parse_xcode_build(&plist)?,
-        metal_toolchain: crate::c3::reference::parse_metal_toolchain(&metal?)?,
+        xcode_build: crate::reference::parse_xcode_build(&plist)?,
+        metal_toolchain: crate::reference::parse_metal_toolchain(&metal?)?,
     })
 }

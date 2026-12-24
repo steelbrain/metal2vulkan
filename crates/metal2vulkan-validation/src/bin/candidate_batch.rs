@@ -1,4 +1,4 @@
-//! `corpus-vulkan --batch`, `--batch-report`, and `--batch-install`: the command line of
+//! `corpus-vulkan --batch` and `--batch-report`: the command line of
 //! [`metal2vulkan_validation::vulkan_batch`], which runs this executable once per case.
 
 use metal2vulkan_validation::gpu::tripwire::TripwirePaths;
@@ -7,7 +7,7 @@ use metal2vulkan_validation::gpu::DeviceType;
 use metal2vulkan_validation::source::corpus_root;
 use metal2vulkan_validation::store::CorpusStore;
 use metal2vulkan_validation::vulkan_batch::{
-    self, needs_metal, plan, qualified_cases, read_done_list, report, requested_cases, run_batch,
+    needs_metal, plan, qualified_cases, read_done_list, report, requested_cases, run_batch,
     BatchBackend, BatchBuild, BatchConfig, BatchDevice, BatchOutput, Class, Outcome, Pass,
     DONE_LIST,
 };
@@ -26,8 +26,7 @@ const USAGE: &str =
     [--case-id HASH]... [--gpu-wait-timeout SECONDS] [--profiles-layer P] [--source-index FILE]\n\
   corpus-vulkan --batch-report --out DIR --metal-environment-id ID --environment-id ID \\\n\
     [--corpus DIR] [--case-id HASH]... [--profiles-layer P] [--base-out DIR]\n\
-  corpus-vulkan --batch-install DIR --out DIR\n\
-Each mode records, reports, and installs the Vulkan backend's rows, never Metal's. With --profiles-layer P\n\
+Each mode records or reports the Vulkan backend's rows, never Metal's. With --profiles-layer P\n\
 every run is the executor's --profiles-layer P run (the device restricted to the committed profile\n\
 P, which it must hold), its rows in the ID@engine@P slots; the build record names P.\n\
 --batch runs every case with a current Metal row in --metal-environment-id (or each --case-id,\n\
@@ -39,7 +38,7 @@ run at a time (default: the available parallelism, in a container its CPU share)
 at a time (--jobs 1, the default): the batch refuses to start a run while the host's GPU hang\n\
 tripwire exists, and stops after a run whose device wait timed out, whose device worker crashed,\n\
 or that it killed at --run-timeout (writing the tripwire if no one did). DIR/build.json records\n\
-the build and venue of DIR's runs; a batch refuses a DIR of another build or venue, or one with\n\
+the build and environment of DIR's runs; a batch refuses a DIR of another build or environment, or one with\n\
 runs and no record.\n\
 Each finished run appends a line to DIR/done.tsv (case, pass, outcome, exit, seconds, detail),\n\
 each row it recorded to DIR/rows.jsonl, and each refusal it recorded after a device opened to\n\
@@ -55,26 +54,20 @@ runs by class (match, mismatch, noted_difference, refusal, failure), then the sa
 (batch-family: the stage and first resource family) and per scope (batch-scope: public or\n\
 private AIR), and every run that did not match (batch-run, with its scope and family, and a\n\
 refusal's recorded class). With --base-out BASE, an earlier batch's out directory of the same\n\
-venue (any build), the report sets its noted differences against BASE's: noted_change=N on the\n\
+environment (any build), the report sets its noted differences against BASE's: noted_change=N on the\n\
 batch-report line, the cases noted now whose run BASE did not note or whose output differs from\n\
 BASE's, and a batch-noted-change line for each case noted in either whose outcome or output differs.\n\
 A last line of done.tsv, rows.jsonl, or refusals.jsonl without its newline (an append cut\n\
-short) is dropped. --batch-install writes into the store at DIR, for each case, the\n\
-evidence of its last run that recorded any (its row, or its refusal) through the store's\n\
-validated writes, and prints batch-install rows=N refusals=N store=DIR this_build=yes|no|unrecorded:\n\
-whether DIR/build.json is this build (executor, product, semantics, oracle, and validation\n\
-sources), the only build whose rows are current once installed.";
+short) is dropped.";
 
 /// Run a batch mode if the command line names one (its first argument): `true` when it did (and
 /// it exited the process on an error), `false` for a single-case invocation, the workers' included.
 pub fn serve() -> bool {
     let mut args = std::env::args().skip(1);
-    let Some(mode) = args.next().filter(|arg| {
-        matches!(
-            arg.as_str(),
-            "--batch" | "--batch-report" | "--batch-install"
-        )
-    }) else {
+    let Some(mode) = args
+        .next()
+        .filter(|arg| matches!(arg.as_str(), "--batch" | "--batch-report"))
+    else {
         return false;
     };
     if let Err(error) = main(&mode, args.collect()) {
@@ -84,11 +77,10 @@ pub fn serve() -> bool {
     true
 }
 
-/// Run the batch mode `mode` (`--batch`, `--batch-report`, `--batch-install`) with `args`.
+/// Run the batch mode `mode` (`--batch`, `--batch-report`) with `args`.
 fn main(mode: &str, args: Vec<String>) -> Result<(), String> {
     let mut corpus = corpus_root();
     let mut out = None;
-    let mut install = None;
     let mut metal_environment_id = None;
     let mut environment_id = None;
     let mut jobs = None;
@@ -101,9 +93,6 @@ fn main(mode: &str, args: Vec<String>) -> Result<(), String> {
     let mut source_index = None;
     let mut base_out = None;
     let mut args = args.into_iter();
-    if mode == "--batch-install" {
-        install = Some(PathBuf::from(required(&mut args, mode)?));
-    }
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--corpus" => corpus = PathBuf::from(required(&mut args, "--corpus")?),
@@ -141,22 +130,6 @@ fn main(mode: &str, args: Vec<String>) -> Result<(), String> {
     let out = out.ok_or("--out DIR is required")?;
     let store = CorpusStore::new(&corpus);
     match mode {
-        "--batch-install" => {
-            let target = install.ok_or("--batch-install DIR is required")?;
-            let installed = vulkan_batch::install(&out, &CorpusStore::new(&target))?;
-            println!(
-                "batch-install rows={} refusals={} store={} this_build={}",
-                installed.rows,
-                installed.refusals,
-                target.display(),
-                match &installed.build {
-                    Some(build) if build.is_this_build() => "yes",
-                    Some(_) => "no",
-                    None => "unrecorded",
-                }
-            );
-            Ok(())
-        }
         "--batch-report" => {
             let metal_environment_id =
                 metal_environment_id.ok_or("--metal-environment-id is required")?;
@@ -195,11 +168,11 @@ fn main(mode: &str, args: Vec<String>) -> Result<(), String> {
                 qualified_cases(store.read_all_cases()?, &metals, &metal_environment_id),
                 &case_ids,
             );
-            // The base is any build's batch of this venue: its rows sit in the same slots.
+            // The base is any build's batch of this environment: its rows sit in the same slots.
             let base = match &base_out {
                 Some(base_out) => {
                     if let Some(recorded) = BatchBuild::read(base_out)? {
-                        let venue = (
+                        let theirs = (
                             recorded.backend,
                             recorded.metal_environment_id.as_str(),
                             recorded.environment_id.as_str(),
@@ -211,9 +184,9 @@ fn main(mode: &str, args: Vec<String>) -> Result<(), String> {
                             environment_id.as_str(),
                             restricted_to.as_deref(),
                         );
-                        if venue != ours {
+                        if theirs != ours {
                             return Err(format!(
-                                "{} holds a batch of another venue: {venue:?}, not {ours:?}",
+                                "{} holds a batch of another environment: {theirs:?}, not {ours:?}",
                                 base_out.display()
                             ));
                         }

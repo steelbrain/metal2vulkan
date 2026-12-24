@@ -31,8 +31,7 @@ fn main() {
             error @ (ExecutorError::Failed(_)
             | ExecutorError::NotSupported(_)
             | ExecutorError::DeviceCrash(_)
-            | ExecutorError::NeedsMetal(_)
-            | ExecutorError::VenueMismatch(_)),
+            | ExecutorError::NeedsMetal(_)),
         ) => {
             eprintln!("corpus-metal: {error}");
             std::process::exit(1);
@@ -95,7 +94,7 @@ fn run() -> Result<(), ExecutorError> {
                      --identity prints this host's Metal identity (device, GPU cores, macOS version\n\
                      and build, Xcode build, Metal toolchain) as JSON, then the environment ID it\n\
                      produces, and exits. A row is recorded under an environment of\n\
-                     the C3 reference list (validation/cutover/c3-references.json) only on a host\n\
+                     the reference list (references/metal.json) only on a host\n\
                      of the identity the list declares for it; any other host fails the case.\n\
                      A case that is not mechanically loop-free runs fuel-instrumented AIR, and only\n\
                      when fuel bounds every cycle; otherwise it is refused (exit 3).\n\

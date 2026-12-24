@@ -37,10 +37,6 @@ pub fn main() {
             println!("{needs}");
             std::process::exit(exit_status::NEEDS_METAL);
         }
-        Err(ExecutorError::VenueMismatch(mismatch)) => {
-            println!("{mismatch}");
-            std::process::exit(exit_status::VENUE_MISMATCH);
-        }
         Err(ExecutorError::Failed(error)) => {
             eprintln!("corpus-vulkan: {error}");
             std::process::exit(1);

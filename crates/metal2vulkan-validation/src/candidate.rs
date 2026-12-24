@@ -16,9 +16,6 @@ pub mod exit_status {
     /// A case with no current Metal observation to compare against
     /// (`needs_metal_qualification{...}`): qualify it on Metal first. Nothing ran.
     pub const NEEDS_METAL: i32 = 6;
-    /// A run recorded under a C3 venue whose device is unlike the venue's profile
-    /// (`venue_mismatch{...}`). Nothing was recorded, and a batch stops.
-    pub const VENUE_MISMATCH: i32 = 7;
 }
 
 /// Create a render row's pipeline on `device` from the binder layout its artifact carries, time
@@ -51,9 +48,9 @@ pub fn check_committed(stem: &str) -> Result<(), String> {
     platform::check_committed(stem)
 }
 
-/// The `VkFormatProperties3` supplement of a venue profile's `vulkaninfo --json` capture
+/// The `VkFormatProperties3` supplement of a device profile's `vulkaninfo --json` capture
 /// (`corpus-vulkan --capture-formats`): the identity of the device `device_type` selects, as a
-/// venue run selects it, and the three `VkFormatFeatureFlags2` masks of every format the pinned
+/// run selects it, and the three `VkFormatFeatureFlags2` masks of every format the pinned
 /// registry names that it exposes. Physical-device queries only.
 pub fn capture_formats(device_type: DeviceType) -> Result<serde_json::Value, String> {
     platform::capture_formats(device_type)
@@ -110,14 +107,6 @@ mod platform {
 
     pub fn capture_formats(_device_type: DeviceType) -> Result<serde_json::Value, String> {
         Err("device captures are supported only on Linux and macOS".into())
-    }
-
-    pub fn venue_check(
-        _device_type: DeviceType,
-        _venue: &crate::c3::VenueProfile,
-        _allowed: &[crate::c3::DeviceIdentity],
-    ) -> Result<crate::c3::VenueCheck, String> {
-        Err("candidate execution is supported only on Linux and macOS".into())
     }
 
     pub fn create_acceptance_pipeline(

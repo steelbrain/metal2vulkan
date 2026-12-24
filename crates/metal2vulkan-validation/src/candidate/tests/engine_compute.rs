@@ -9,7 +9,7 @@ use crate::candidate::engine::{ComputeCase, ComputeOutput, ComputeRun, LinkedMod
 use crate::check::admission::ExecutorError;
 use metal2vulkan::bind::Dispatch;
 use metal2vulkan::library::FunctionConstantValues;
-use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
+use metal2vulkan_devtools::{engine_dir, llvm_assemble, llvm_assemble_text};
 use std::collections::BTreeMap;
 
 const HEADER: &str = "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\ntarget triple = \"air64_v28-apple-macosx26.0.0\"\n\n";
@@ -36,19 +36,9 @@ done:\n\
     )
 }
 
-/// `llvm-as` of `text`, or `None` (skipped visibly) without the tool.
-fn assemble(text: &str) -> Option<Vec<u8>> {
-    let scratch = crate::ScratchDir::new("engine-test").unwrap();
-    let ll = scratch.path().join("k.ll");
-    std::fs::write(&ll, text).unwrap();
-    match llvm_assemble(&ll) {
-        Ok(bitcode) => Some(bitcode),
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            None
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected the kernel: {why}"),
-    }
+/// `llvm-as` of `text`.
+fn assemble(text: &str) -> Vec<u8> {
+    llvm_assemble_text(text)
 }
 
 /// A kernel over `out` (`[[buffer(0)]]`) and a device buffer array of two `device uint *`
@@ -124,7 +114,7 @@ fn a_kernel_runs_with_the_public_linked_modules() {
         defined_function_names, public_library_modules, ResolvedFunctionReference,
         ResolvedLinkedFunctions,
     };
-    let caller = llvm_assemble(&engine_dir().join("linked_mps_callbacks.ll")).unwrap();
+    let caller = llvm_assemble(&engine_dir().join("linked_mps_callbacks.ll"));
     let modules = public_library_modules().unwrap();
     let reference = |function: &str| ResolvedFunctionReference {
         function: function.into(),
@@ -187,7 +177,7 @@ fn a_kernel_runs_with_the_public_linked_modules() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_loop_runs_to_completion_as_compiled() {
-    let bitcode = assemble(&counting_kernel()).expect("llvm-as on the device lane");
+    let bitcode = assemble(&counting_kernel());
     let ok = run_through_runtime(&case("count", vec![0; 4], one_thread()), &bitcode).unwrap();
     assert_eq!(ok.output, 4u32.to_le_bytes());
 }
@@ -218,7 +208,7 @@ entry:\n\
             .next()
             .expect("the shared header")
     );
-    let bitcode = assemble(&text).expect("llvm-as on the device lane");
+    let bitcode = assemble(&text);
     let threads = 5u32;
     let dispatch = Dispatch::Threads {
         threads: [threads, 1, 1],
@@ -240,7 +230,7 @@ entry:\n\
 #[cfg(target_os = "linux")]
 #[test]
 fn a_device_buffer_array_binds_its_elements_at_consecutive_slots() {
-    let bitcode = assemble(&buffer_table_kernel()).expect("llvm-as on the device lane");
+    let bitcode = assemble(&buffer_table_kernel());
     let mut table = case("table", vec![0xff; 8], one_thread());
     let word = |value: u32| value.to_le_bytes().to_vec();
     table.buffers.insert(1, [word(40), word(1)].concat());
@@ -257,7 +247,7 @@ fn a_device_buffer_array_binds_its_elements_at_consecutive_slots() {
 #[test]
 fn an_argument_buffer_pointer_reaches_its_pointee() {
     let fixture = metal2vulkan_devtools::fixtures_dir().join("kernel_device_pointer_chain_phi.ll");
-    let bitcode = llvm_assemble(&fixture).unwrap();
+    let bitcode = llvm_assemble(&fixture);
     // `struct Node { device uint *next; uint value; }`: the pointer at 0, the value at 8.
     let node = |value: u32| {
         let mut bytes = vec![0; 16];
@@ -294,7 +284,7 @@ fn an_argument_buffer_pointer_reaches_its_pointee() {
 fn a_loaded_pointers_buffer_written_past_its_end_is_refused_uncontained() {
     use crate::case::out_of_bounds::{ContainmentForm, OutOfBoundsResource, OutOfBoundsTarget};
     use crate::check::admission::NotSupported;
-    let bitcode = llvm_assemble(&engine_dir().join("ob2_loaded_pointer.ll")).unwrap();
+    let bitcode = llvm_assemble(&engine_dir().join("ob2_loaded_pointer.ll"));
     let words = |words: &[u32]| -> Vec<u8> { words.iter().flat_map(|w| w.to_le_bytes()).collect() };
     let idx = [0u32, 1, 2, 3, 4, 5, 17, 63, 4, 6, 9, 12, 30, 44, 50, 63];
     let own = [0xD100_0001u32, 0xD100_0002, 0xD100_0003, 0xD100_0004];
@@ -348,7 +338,7 @@ fn a_loaded_pointers_buffer_written_past_its_end_is_refused_uncontained() {
 fn a_device_buffer_accessed_past_its_end_is_contained_through_the_runtime() {
     use crate::case::out_of_bounds::{ContainmentForm, OutOfBoundsResource, OutOfBoundsTarget};
     use crate::executor_contract::out_of_bounds::{Check, Medium};
-    let bitcode = llvm_assemble(&engine_dir().join("ob1_storage_buffer.ll")).unwrap();
+    let bitcode = llvm_assemble(&engine_dir().join("ob1_storage_buffer.ll"));
     let words = |words: &[u32]| -> Vec<u8> { words.iter().flat_map(|w| w.to_le_bytes()).collect() };
     let idx = [0u32, 1, 2, 3, 4, 5, 17, 63, 8, 9, 10, 11, 16, 17, 40, 79];
     let src = [0xA100_0001u32, 0xA100_0002, 0xA100_0003, 0xA100_0004];
@@ -453,7 +443,7 @@ fn run_on_runtime(
 #[cfg(target_os = "linux")]
 #[test]
 fn a_store_runs_through_the_runtime_under_the_validation_layer() {
-    let bitcode = llvm_assemble(&engine_dir().join("store_const.ll")).unwrap();
+    let bitcode = llvm_assemble(&engine_dir().join("store_const.ll"));
     let run = run_on_runtime(
         &case("store_const", vec![0xab; 8], one_thread()),
         &bitcode,
@@ -468,12 +458,7 @@ fn a_store_runs_through_the_runtime_under_the_validation_layer() {
         run.translator_fingerprint,
         crate::candidate::engine::runtime_fingerprint()
     );
-    assert_eq!(run.spv_sha256, None);
-    let [module] = &run.census.modules[..] else {
-        panic!("one module: {:?}", run.census.modules);
-    };
-    assert_eq!((module.subgroup, module.containment), (None, None));
-    assert_eq!(run.census.artifact, None);
+    assert_eq!(run.census.modules.len(), 1, "{:?}", run.census.modules);
 }
 
 /// A kernel that calls visible functions it does not define runs through the runtime with the
@@ -481,8 +466,8 @@ fn a_store_runs_through_the_runtime_under_the_validation_layer() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_kernel_runs_through_the_runtime_with_its_linked_visible_functions() {
-    let caller = llvm_assemble(&engine_dir().join("linked_visible_caller.ll")).unwrap();
-    let functions = llvm_assemble(&engine_dir().join("linked_visible_functions.ll")).unwrap();
+    let caller = llvm_assemble(&engine_dir().join("linked_visible_caller.ll"));
+    let functions = llvm_assemble(&engine_dir().join("linked_visible_functions.ll"));
     let names = |names: &[&str]| LinkedLibrary {
         functions: names.iter().map(|name| (*name).to_owned()).collect(),
     };
@@ -533,7 +518,7 @@ fn a_kernel_runs_through_the_runtime_with_its_linked_visible_functions() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_seq_cst_fence_runs_through_the_runtime() {
-    let bitcode = llvm_assemble(&engine_dir().join("a4_device_fence.ll")).unwrap();
+    let bitcode = llvm_assemble(&engine_dir().join("a4_device_fence.ll"));
     let threads = Dispatch::Threads {
         threads: [8, 1, 1],
         threads_per_group: [8, 1, 1],
@@ -567,7 +552,7 @@ fn a_seq_cst_fence_runs_through_the_runtime() {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_fence_of_another_order_is_made_through_the_runtime() {
-    let bitcode = llvm_assemble(&engine_dir().join("rlm_runtime_limits.ll")).unwrap();
+    let bitcode = llvm_assemble(&engine_dir().join("rlm_runtime_limits.ll"));
     let threads = Dispatch::Threads {
         threads: [8, 1, 1],
         threads_per_group: [8, 1, 1],
@@ -603,7 +588,7 @@ fn a_fence_of_another_order_is_made_through_the_runtime() {
 #[test]
 fn a_bound_texture_buffer_reads_and_writes_its_texels_through_the_runtime() {
     use crate::case::{ResourceRole, TextureFormat, TextureType};
-    let bitcode = llvm_assemble(&engine_dir().join("ob1_texel_buffer.ll")).unwrap();
+    let bitcode = llvm_assemble(&engine_dir().join("ob1_texel_buffer.ll"));
     let words =
         |values: &[u32]| -> Vec<u8> { values.iter().copied().flat_map(u32::to_le_bytes).collect() };
     let texels = |binding, role, values: &[u32]| crate::literal::LiteralTexture {
@@ -657,7 +642,7 @@ fn a_texture_buffer_accessed_past_its_end_is_contained_through_the_runtime() {
     use crate::case::out_of_bounds::{ContainmentForm, OutOfBoundsResource, OutOfBoundsTarget};
     use crate::case::{ResourceRole, TextureFormat, TextureType};
     use crate::executor_contract::out_of_bounds::Medium;
-    let bitcode = llvm_assemble(&engine_dir().join("ob1_texel_buffer.ll")).unwrap();
+    let bitcode = llvm_assemble(&engine_dir().join("ob1_texel_buffer.ll"));
     let words =
         |values: &[u32]| -> Vec<u8> { values.iter().copied().flat_map(u32::to_le_bytes).collect() };
     let texels = |binding, role, values: &[u32]| crate::literal::LiteralTexture {
@@ -720,7 +705,7 @@ fn a_texture_buffer_accessed_past_its_end_is_contained_through_the_runtime() {
 #[test]
 fn a_texture_buffer_member_reads_as_a_2d_member_does_through_the_runtime() {
     use crate::case::{ResourceRole, TextureFormat, TextureType};
-    let bitcode = llvm_assemble(&engine_dir().join("rlm_runtime_limits.ll")).unwrap();
+    let bitcode = llvm_assemble(&engine_dir().join("rlm_runtime_limits.ll"));
     let texels = (0..16u16)
         .flat_map(|value| (f32::from(value) * 0.5).to_le_bytes())
         .collect::<Vec<u8>>();

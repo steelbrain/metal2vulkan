@@ -13,10 +13,7 @@ use crate::l3::L3Failure;
 use metal2vulkan::device::{
     ApiVersion, DeviceDescription, DeviceProfile, EnableSet, Requirements, VkExtension,
 };
-use metal2vulkan::error::{
-    CanonError, Capability, Error, Feature, InputError, InputErrorKind, InternalKind, Limit,
-    Location, Needs, RuntimeInput,
-};
+use metal2vulkan::error::{Capability, Error, Feature, InternalKind, Limit, Needs, RuntimeInput};
 use metal2vulkan::library::{CompiledFunction, FunctionConstantValues};
 use metal2vulkan::pipeline::{CompileReport, EntryDescriptor, EntryRef, LoweringInputs};
 use metal2vulkan::Budget;
@@ -347,18 +344,6 @@ impl Outcome {
             }),
             _ => false,
         }
-    }
-
-    /// Whether a recorded `(label, key)` pair, as [`Outcome::key`] writes it, is a malformed input
-    /// the canonicalizer found ([`CanonError`]), whose rendering is the key whole (it carries no
-    /// payload). Every other label and key is not (C1's list reads it to admit guessed old output
-    /// on malformed input).
-    pub fn recorded_malformed(label: &str, key: &str) -> bool {
-        label == "invalid_input"
-            && [CanonError::UndefCondition, CanonError::CallTypeMismatch]
-                .into_iter()
-                .map(|kind| InputError::new(InputErrorKind::Canon(kind), Location::module()))
-                .any(|error| Outcome::from(&Error::InvalidInput(error)).key() == key)
     }
 
     /// The refusal a recorded `(label, key)` pair holds, as [`Outcome::key`] writes it: an
@@ -806,30 +791,19 @@ impl<'a> RowSource<'a> {
 
 impl RowSource<'_> {
     /// The bitcode: the decoded blob, or the text assembled with `llvm-as` (resolved like every
-    /// other tool: `METAL2VULKAN_LLVM_AS`, the Homebrew LLVM prefixes, then `PATH`) in a scratch
-    /// directory under the process's temporary directory, removed before this returns. A worker
-    /// that translates rows (the census's) runs with its parent's scratch as its
-    /// temporary directory, so a killed worker strands nothing. The assembler reads the text on
-    /// standard input, so neither the bitcode nor a rejection's detail names that directory.
+    /// other tool: `METAL2VULKAN_LLVM_AS`, the Homebrew LLVM prefixes, then `PATH`), which reads
+    /// the text on standard input, so neither the bitcode nor a rejection's detail names a place.
     pub fn bitcode(&self) -> Result<Vec<u8>, BitcodeError> {
-        use metal2vulkan_devtools::{llvm_assemble, AssembleError};
+        use metal2vulkan_devtools::{try_llvm_assemble_text, AssembleError};
         match self {
             RowSource::Retained(blob) => {
                 base64::Engine::decode(&base64::engine::general_purpose::STANDARD, blob.as_ref())
                     .map_err(|error| BitcodeError::CorruptBlob(error.to_string()))
             }
-            RowSource::Text(text) => {
-                let scratch =
-                    crate::ScratchDir::new("engine-row").map_err(BitcodeError::Tooling)?;
-                let ll = scratch.path().join("row.ll");
-                std::fs::write(&ll, text.as_bytes()).map_err(|error| {
-                    BitcodeError::Tooling(format!("write {}: {error}", ll.display()))
-                })?;
-                llvm_assemble(&ll).map_err(|error| match error {
-                    AssembleError::Missing(why) => BitcodeError::Tooling(why),
-                    AssembleError::Rejected(why) => BitcodeError::Rejected(why),
-                })
-            }
+            RowSource::Text(text) => try_llvm_assemble_text(text).map_err(|error| match error {
+                AssembleError::Missing(why) => BitcodeError::Tooling(why),
+                AssembleError::Rejected(why) => BitcodeError::Rejected(why),
+            }),
         }
     }
 }
@@ -1261,33 +1235,6 @@ mod tests {
         }
     }
 
-    /// A recorded `invalid_input` key of the canonicalizer's kinds reads back as malformed input,
-    /// and nothing else does.
-    #[test]
-    fn a_recorded_input_error_reads_back_as_malformed() {
-        for kind in [CanonError::CallTypeMismatch, CanonError::UndefCondition] {
-            let error = InputError::new(InputErrorKind::Canon(kind), Location::module());
-            let outcome = Outcome::from(&Error::InvalidInput(error));
-            assert!(
-                Outcome::recorded_malformed(outcome.label(), &outcome.key()),
-                "{outcome:?}"
-            );
-        }
-        assert!(Outcome::recorded_malformed(
-            "invalid_input",
-            "Canon::CallTypeMismatch"
-        ));
-        for (label, key) in [
-            ("invalid_descriptor", "Canon::CallTypeMismatch"),
-            ("unsupported", "Canon::CallTypeMismatch"),
-            ("invalid_input", "Abi::BadValue"),
-            ("invalid_input", "Canon"),
-            ("invalid_input", ""),
-        ] {
-            assert!(!Outcome::recorded_malformed(label, key), "{label} {key}");
-        }
-    }
-
     #[test]
     fn variant_paths_drop_payload_values() {
         assert_eq!(
@@ -1329,19 +1276,11 @@ mod tests {
         assert!(error.contains("unknown profile"), "{error}");
     }
 
-    /// The walking-skeleton kernel translates and passes L3 on the floor profile; a missing
-    /// `llvm-as` skips visibly.
+    /// The walking-skeleton kernel translates and passes L3 on the floor profile.
     #[test]
     fn owned_store_const_fixture_translates_and_passes_l3() {
-        use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
-        let bitcode = match llvm_assemble(&engine_dir().join("store_const.ll")) {
-            Ok(bytes) => bytes,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected store_const.ll: {why}"),
-        };
+        use metal2vulkan_devtools::{engine_dir, llvm_assemble};
+        let bitcode = llvm_assemble(&engine_dir().join("store_const.ll"));
         let profile = load_profile("runtime-floor").unwrap();
         let attempt = translate_new(&bitcode, "store_const", &profile, None);
         assert_eq!(attempt.outcome, Outcome::Translated, "{attempt:?}");
@@ -1361,15 +1300,8 @@ mod tests {
     /// each translates.
     #[test]
     fn a_fragment_function_of_more_colors_than_the_device_draws_is_refused() {
-        use metal2vulkan_devtools::{engine_dir, llvm_assemble, AssembleError};
-        let bitcode = match llvm_assemble(&engine_dir().join("color_groups.ll")) {
-            Ok(bytes) => bytes,
-            Err(AssembleError::Missing(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected color_groups.ll: {why}"),
-        };
+        use metal2vulkan_devtools::{engine_dir, llvm_assemble};
+        let bitcode = llvm_assemble(&engine_dir().join("color_groups.ll"));
         let four = {
             let mut description = load_description("runtime-floor").unwrap();
             description.limits.max_color_attachments = 4;
@@ -1404,10 +1336,6 @@ mod tests {
         let profile = load_profile("moltenvk-m3").unwrap();
         let text = std::fs::read_to_string(engine_dir().join("kernel_stage_in.ll")).unwrap();
         let source = RowSource::of(None, text);
-        if let Err(BitcodeError::Tooling(why)) = source.bitcode() {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
         for entry in ["stage_in_fetch", "stage_in_region", "stage_in_region_short"] {
             let attempt = translate_row(&source, entry, &profile, None);
             assert_eq!(attempt.outcome, Outcome::Translated, "{entry}: {attempt:?}");
@@ -1416,7 +1344,7 @@ mod tests {
 
     /// A row that retains no bitcode is assembled from its AIR text and translates exactly as the
     /// same bytes retained would; text `llvm-as` rejects is a recorded, non-defect `no_bitcode`; a
-    /// corrupt blob is transient `tooling`. A missing `llvm-as` skips visibly.
+    /// corrupt blob is transient `tooling`.
     #[test]
     fn rows_without_retained_bitcode_are_assembled_from_their_text() {
         use metal2vulkan_devtools::engine_dir;
@@ -1424,14 +1352,7 @@ mod tests {
         let text = std::fs::read_to_string(engine_dir().join("store_const.ll")).unwrap();
         let source = RowSource::of(None, text.clone());
         assert_eq!(source, RowSource::Text(Cow::Borrowed(text.as_str())));
-        let bitcode = match source.bitcode() {
-            Ok(bytes) => bytes,
-            Err(BitcodeError::Tooling(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(other) => panic!("store_const.ll did not assemble: {other:?}"),
-        };
+        let bitcode = source.bitcode().unwrap();
         let assembled = translate_row(&source, "store_const", &profile, None);
         assert_eq!(assembled.outcome, Outcome::Translated, "{assembled:?}");
         // A row with a blob gives the blob, never its text.
@@ -1471,7 +1392,7 @@ mod tests {
     /// scratch directory, named for the process and a counter, and `llvm-as` named a module without
     /// a `source_filename` line after the file it read, so the row's bitcode, its work units and
     /// ledger peak, and a rejection's detail changed from one run to the next. Two attempts on one
-    /// row record the same bitcode, outcome, cost, and detail. A missing `llvm-as` skips visibly.
+    /// row record the same bitcode, outcome, cost, and detail.
     #[test]
     fn a_public_rows_attempt_does_not_follow_its_scratch_directory() {
         use metal2vulkan_devtools::engine_dir;
@@ -1483,14 +1404,7 @@ mod tests {
             .map(|line| format!("{line}\n"))
             .collect();
         let source = RowSource::of(None, text);
-        let bitcode = match source.bitcode() {
-            Ok(bytes) => bytes,
-            Err(BitcodeError::Tooling(why)) => {
-                eprintln!("SKIPPED: {why}");
-                return;
-            }
-            Err(other) => panic!("store_const.ll did not assemble: {other:?}"),
-        };
+        let bitcode = source.bitcode().unwrap();
         assert!(
             source.bitcode().unwrap() == bitcode,
             "one row's text assembled to two bitcodes"

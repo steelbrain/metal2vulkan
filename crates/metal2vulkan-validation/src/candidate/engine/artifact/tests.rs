@@ -141,7 +141,7 @@ fn the_runtime_sources_are_the_committed_ones() {
         ("metal2vulkan/src/lower/texture/mod.rs", packed),
         ("metal2vulkan/src/memory/abi_index.rs", compile),
         ("metal2vulkan/src/memory/alloca.rs", compile),
-        ("metal2vulkan/src/memory/contain.rs", "the containment encoding, a function of the device profile (the venue's profile key holds it), shared by compile and the vertex layout"),
+        ("metal2vulkan/src/memory/contain.rs", "the containment encoding, a function of the device profile (the profile's key holds it), shared by compile and the vertex layout"),
         ("metal2vulkan/src/memory/leaf.rs", compile),
         ("metal2vulkan/src/memory/plan.rs", compile),
         ("metal2vulkan/src/memory/provenance.rs", compile),

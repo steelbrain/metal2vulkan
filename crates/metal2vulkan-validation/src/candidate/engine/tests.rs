@@ -18,17 +18,16 @@ fn device(stem: &str) -> Device {
     Device::from_queries(description).unwrap()
 }
 
-/// A noted verdict is a noted difference unless the C3 reviewed list holds its case under an
-/// answer gap the case's structure meets: then it stays a mismatch naming the gap, and so does a
-/// mismatching verdict of such a case, whose words no gap's note holds (as C3 reads a mismatch's
-/// reason from the list first). Judged over the committed list's every answer gap over a public
+/// A noted verdict is a noted difference unless the answer-gap list holds its case under a gap the
+/// case's structure meets: then it stays a mismatch naming the gap, and so does a mismatching
+/// verdict of such a case, whose words no gap's note holds. Judged over the committed list's every answer gap over a public
 /// fixture and its committed case, and a committed public case it does not hold, whose
 /// mismatching verdict is a mismatch no gap holds; a matching verdict is a match for either.
 #[test]
 fn a_difference_under_notes_is_noted_unless_an_answer_gap_holds_its_case_open() {
     let root = crate::source::corpus_root();
     let cases = CorpusStore::new(&root).read_all_cases().unwrap();
-    let list = ReviewedList::load(&ReviewedList::committed_path()).unwrap();
+    let list = AnswerGaps::load(&AnswerGaps::committed_path()).unwrap();
     let check = |case: &AuthoredCase| {
         crate::check::check_case(&root, case.clone())
             .unwrap_or_else(|errors| panic!("{}: {errors:?}", case.name))
@@ -38,7 +37,7 @@ fn a_difference_under_notes_is_noted_unless_an_answer_gap_holds_its_case_open() 
     };
     let unexplained = (CandidateStatus::Mismatch, None);
     let mut public = 0;
-    for entry in &list.answer_gaps {
+    for entry in &list.entries {
         let case = (cases.iter())
             .find(|case| case.case_id == entry.case_id)
             .unwrap();
@@ -104,7 +103,7 @@ fn a_mismatch_is_held_open_by_the_gap_whose_note_reaches_every_unexcused_word() 
         .unwrap();
     let checked = crate::check::check_case(&root, case.clone())
         .unwrap_or_else(|errors| panic!("{}: {errors:?}", case.name));
-    let empty = ReviewedList::default();
+    let empty = AnswerGaps::default();
     let status = |judgement: &Judgement| {
         difference_status(&checked, judgement, || Ok(empty.clone())).unwrap()
     };
@@ -610,17 +609,10 @@ fn the_cases_own_function_links_and_its_libraries_follow_the_stages() {
 #[test]
 fn an_observing_kernel_cases_row_compiles_the_module_its_own_dispatch_runs() {
     use crate::acceptance::{compile_pipeline, retained, AcceptancePipeline};
-    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble, AssembleError};
+    use metal2vulkan_devtools::{fixtures_dir, llvm_assemble};
 
     let fixture = fixtures_dir().join("kernel_dispatch_threads_boundary_barrier.ll");
-    let bitcode = match llvm_assemble(&fixture) {
-        Ok(bitcode) => bitcode,
-        Err(AssembleError::Missing(why)) => {
-            eprintln!("SKIPPED: {why}");
-            return;
-        }
-        Err(AssembleError::Rejected(why)) => panic!("llvm-as rejected {fixture:?}: {why}"),
-    };
+    let bitcode = llvm_assemble(&fixture);
     let mut case = map_kernel(&kernel_case()).unwrap();
     case.entry = "kernel_dispatch_threads_boundary_barrier".into();
     let threads_per_group = [8, 2, 1];

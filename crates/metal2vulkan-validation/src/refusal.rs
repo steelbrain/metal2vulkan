@@ -9,13 +9,6 @@
 //! removes the other. A refusal before any device opened (a tooling requirement, a case the
 //! executor cannot map) is not a fact about a device and is not stored: the case was not run.
 //!
-//! C3 reads these records: a current refusal is `refused`, not `missing`, and a device gap C1's
-//! reviewed list holds for the venue's profile is `device_gap` (`c3`). A refusal is current by the
-//! rows' rule: the build (the executor ABI and the translator fingerprint of the recorded
-//! profile), the case's inputs, and the venue's declared device and driver.
-
-use crate::c1::reviewed::GapClass;
-use crate::candidate::engine::artifact::ExecutedArtifact;
 use crate::check::admission::NotSupported;
 use crate::observation::{validate_hash, CaseTiming};
 use serde::{Deserialize, Serialize};
@@ -44,18 +37,17 @@ impl RefusalClass {
         }
     }
 
-    /// The class of the product's typed outcome `label` and `key` (`engine::Outcome`): a device
-    /// gap exactly when C1's vocabulary calls it one ([`GapClass::DeviceCapability`]).
-    pub fn of_product(label: &str, key: &str) -> Self {
-        match GapClass::of(label, key) {
-            Some(GapClass::DeviceCapability) => Self::Device,
+    /// The class of the product's typed outcome `label` (`engine::Outcome::label`): the device's
+    /// where it is `device_capability_missing`.
+    pub fn of_product(label: &str) -> Self {
+        match label {
+            "device_capability_missing" => Self::Device,
             _ => Self::Product,
         }
     }
 }
 
-/// The product's typed outcome of a product refusal (`engine::Outcome::label` and `key`): the key
-/// C1's reviewed list holds device gaps by.
+/// The product's typed outcome of a product refusal (`engine::Outcome::label` and `key`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProductOutcome {
@@ -91,7 +83,7 @@ impl Refusal {
             } => {
                 let (label, key) = (outcome.label(), outcome.key());
                 (
-                    RefusalClass::of_product(label, &key),
+                    RefusalClass::of_product(label),
                     Some(ProductOutcome {
                         label: label.into(),
                         key,
@@ -122,15 +114,13 @@ impl Refusal {
             return Err("a refusal needs its outcome label and its detail".into());
         }
         match (&self.product, self.class) {
-            (Some(product), class)
-                if class != RefusalClass::of_product(&product.label, &product.key) =>
-            {
+            (Some(product), class) if class != RefusalClass::of_product(&product.label) => {
                 Err(format!(
                     "a refusal of class {} names the product outcome {} {}, which is {}",
                     class.as_str(),
                     product.label,
                     product.key,
-                    RefusalClass::of_product(&product.label, &product.key).as_str()
+                    RefusalClass::of_product(&product.label).as_str()
                 ))
             }
             (None, RefusalClass::Product) => {
@@ -158,11 +148,6 @@ pub struct RefusalObservation {
     pub environment: serde_json::Value,
     pub executor_abi: String,
     pub refusal: Refusal,
-    /// What the run had compiled when it refused, by content, and under which product runtime, as a
-    /// row records it ([`crate::coverage::ExecutedCensus::artifact`]). `None` for a refusal of an
-    /// executor before ABI v129.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub artifact: Option<ExecutedArtifact>,
     /// What the refused attempt cost in time ([`CaseTiming`]): the attempt prepared the case and
     /// compiled before it refused, which is a case the suite ran, so the row records what that
     /// cost. The figure is the device worker's reading around the attempt, as a run's is. Every
@@ -195,9 +180,6 @@ impl RefusalObservation {
         }
         if !self.environment.is_object() {
             return Err("refusal environment must be a JSON object".into());
-        }
-        if let Some(artifact) = &self.artifact {
-            artifact.validate()?;
         }
         self.refusal.validate()
     }

@@ -376,7 +376,7 @@ pub struct Judgement {
     pub unexcused: usize,
     /// For each note that holds a word for review ([`Allowance::Recorded`] with `holds`), the
     /// unexcused words it reaches: it excuses none of them, but an answer gap of the note holds
-    /// them open (`c3::AnswerGap::held_by_words`).
+    /// them open (`AnswerGap::held_by_words`).
     pub recorded: BTreeMap<PrecisionNote, usize>,
     /// The differing words the scan could not follow ([`Family::Unknown`]): every note reaches
     /// them.

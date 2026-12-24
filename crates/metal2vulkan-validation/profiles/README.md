@@ -23,18 +23,13 @@ validation uses them for per-profile checks.
 | `intel-uhd770-rpls-anv` | local `vulkaninfo --json`, plus its supplement | Intel(R) Graphics (RPL-S), the UHD Graphics 770 of an i9-13900, ANV, CachyOS | Mesa 26.2.4 | 1.4.354 |
 | `nvidia-rtx5080-laptop` | local `vulkaninfo --json`, plus its supplement | NVIDIA GeForce RTX 5080 Laptop GPU, CachyOS | 615.71.09 | 1.4.351 |
 
-**Venue profiles.** The profile a venue names
-(`crates/metal2vulkan-validation/cutover/c3-venues.json`), and the capture of each further device a venue allows, is a
-`vulkaninfo` capture of that device with its `corpus-vulkan --capture-formats` supplement:
-`moltenvk-m3`, `gate-lavapipe`,
-`gate-lavapipe-x86_64`, `amd-780m-radv`, `intel-irisxe-rplp-anv` (with `intel-uhd770-rpls-anv`,
-the venue's RPL-S device), `nvidia-rtx5080-laptop`. The venue list
-refuses a file that is not such a capture, whose device identity is not the one the venue
-declares for it, or that derives another translation key than the venue's profile. The gpuinfo
-files above are census profiles of devices in the wild; no venue names them. Nor does it
-name `amd-780m-hawkpoint-radv`, the Radeon 780M of Hawk Point: the GPU of `amd-780m-radv` under
-another `deviceID` (0x1900), whose capture under the same RADV build differs from `amd-780m-radv`'s
-only there, so it takes the 780M's measured driver facts and derives the same translation key.
+**Captures of our own devices.** `moltenvk-m3`, `gate-lavapipe`, `gate-lavapipe-x86_64`,
+`amd-780m-radv`, `amd-780m-hawkpoint-radv`, `intel-irisxe-rplp-anv`, `intel-uhd770-rpls-anv` and
+`nvidia-rtx5080-laptop` are each a `vulkaninfo` capture of the device with its
+`corpus-vulkan --capture-formats` supplement. The gpuinfo files above are profiles of devices in the
+wild. `amd-780m-hawkpoint-radv`, the Radeon 780M of Hawk Point, is the GPU of `amd-780m-radv` under
+another `deviceID` (0x1900): its capture under the same RADV build differs only there, so it takes
+the 780M's measured driver facts and derives the same translation key.
 
 Reading notes for consumers of these files:
 
@@ -68,10 +63,10 @@ Reading notes for consumers of these files:
 - A file states no deviation from the specifications, and the product reads none: its profile is
   derived from the file's Vulkan queries alone (`Device::from_queries`). The product refuses a file
   that holds the former top-level `m2v_deviations` object.
-- The top-level object `m2v_color_attachment_sample_counts` of a venue profile, keyed by profile
+- The top-level object `m2v_color_attachment_sample_counts` of a capture of our own, keyed by profile
   name, states each color attachment format's own sample counts (`VkSampleCountFlagBits` names):
   the `sampleCounts` of a 2D, optimal-tiling image of the format with `COLOR_ATTACHMENT` usage,
-  which no profiles-schema structure holds (`VkImageFormatProperties`). The venue capture's
+  which no profiles-schema structure holds (`VkImageFormatProperties`). The capture's
   `corpus-vulkan --capture-formats` supplement measures them. A file without it
   states no format's own counts, only the device-wide `framebuffer*SampleCounts`.
 - `provenance.unmapped` lists report fields the converter could not represent (pointer members,

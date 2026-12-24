@@ -1,0 +1,136 @@
+{
+  "entries": [
+    {
+      "case_id": "815967a0d256a36cebbcd935c1d526bdea06a0e088062d77a3116d95b209e095",
+      "name": "an-atomic-between-a-simdgroup-sum-and-a-discard-keeps-the-dropped-quads",
+      "gap": "fragment_subgroup_under_two_quads",
+      "note": "An atomic between a simdgroup sum and a discard of whole quads keeps the sum ahead of the discard, so on Apple M4 and M3 Max the kept quad's simdgroup counts the dropped quads beside it and the case reads (1, 0, 0, 0). A device whose fragment subgroups hold fewer than two quads (its description's fragment subgroup size below 8 lanes; arm64 lavapipe's 4) cannot place a dropped quad in the kept quad's subgroup, so it reads (0, 0, 0, 0). Metal permits a partly occupied simdgroup, so that answer is a valid Metal answer, just not the M3's; and Vulkan gives no way to widen a fragment subgroup."
+    },
+    {
+      "case_id": "77e912c10141f6cb2a9d9da776d9708362262ce914317c89dd04c66fd54e7bc4",
+      "name": "sample-mask-in-per-pixel-2x",
+      "gap": "clipped_primitive_split",
+      "note": "A pixel-rate function returns [[sample_mask]] over the generated full-screen triangle at 2 samples into a 2x2 target. Apple's rasterizer splits a triangle it clips into pieces whose runs read their piece's coverage; over this draw at 2 samples it splits no pixel, and the M3 Max and the M4 read 0x3 in every sample. A Vulkan device reads the whole primitive's coverage."
+    },
+    {
+      "case_id": "8fe4716830d3a98bb1462ddf078422670132bca83ee4c813c52228177f75a72c",
+      "name": "sample-mask-in-per-pixel-4x",
+      "gap": "clipped_primitive_split",
+      "note": "A pixel-rate function returns [[sample_mask]] over the generated full-screen triangle at 4 samples into a 2x2 target. Apple's rasterizer splits a triangle it clips into pieces whose runs read their piece's coverage; a color-only function over this draw reads 0xf in every sample on the M3 Max and the M4, while a memory writer's runs read 0xd and 0x2 at pixels (0, 0) and (1, 1). A Vulkan device reads the whole primitive's coverage."
+    },
+    {
+      "case_id": "dc298a48024272b9907b66c67434dc294c50838d7ee81d215de4a1460861eb79",
+      "name": "sample-mask-in-per-sample-2x",
+      "gap": "clipped_primitive_split",
+      "note": "A sample-rate function returns [[sample_mask]] beside [[sample_id]] over the generated full-screen triangle at 2 samples. Every device refuses it (a stage output beside the per-sample loop, NotRepresentable); its answer still reads the coverage Apple's clipper may split: the M3 Max and the M4 read 0x3."
+    },
+    {
+      "case_id": "85a52f7ad728caab16e36e636c9efe0cfc8a587f68945eaab192f5f820573d80",
+      "name": "sample-mask-in-per-sample-4x",
+      "gap": "clipped_primitive_split",
+      "note": "A sample-rate function returns [[sample_mask]] beside [[sample_id]] over the generated full-screen triangle at 4 samples. Every device refuses it (a stage output beside the per-sample loop, NotRepresentable); its answer still reads the coverage Apple's clipper may split: the M3 Max and the M4 read 0xf in every run here, where a memory writer's runs over the same draw read 0xd and 0x2."
+    },
+    {
+      "case_id": "a2d29777446c2bb3eaf58c6194410c73fe56770a37c3f910e4be9ddb0b917ed4",
+      "name": "fetch-beside-the-coverage-mask-in-at-4x",
+      "gap": "clipped_primitive_split",
+      "note": "A framebuffer-fetch function reads [[sample_mask]] over the generated full-screen triangle at 4 samples into a 2x2 target. Its answer reads the coverage Apple's clipper may split into pieces, which no Vulkan rasterizer reproduces."
+    },
+    {
+      "case_id": "00619d339490f7ae9eaa67711c5bdb6ba8b01c50d6ebd69410a33e6eca4ee0d0",
+      "name": "coverage-loop-records-each-sample-at-2x",
+      "gap": "clipped_primitive_split",
+      "note": "A memory writer that reads [[sample_mask]] and [[sample_id]] runs once per covered sample over the generated full-screen triangle at 2 samples in a 1x1 pass without attachments. Apple's rasterizer splits a triangle it clips into pieces whose runs read their piece's coverage; over this draw at 2 samples it splits no pixel, and the M4 reads 0x3 in both runs, as a Vulkan device's loop does. A Vulkan device reads the whole primitive's coverage."
+    },
+    {
+      "case_id": "334671e3800c1313eac001c0615fe56a0b09ab70c7090cf3b3bfb272eadcf8b9",
+      "name": "coverage-loop-records-each-sample-at-4x",
+      "gap": "clipped_primitive_split",
+      "note": "The same memory writer at 4 samples. Apple's rasterizer splits the clipped triangle's pixel: the M4 reads 0x3 in samples 0 and 1 and 0xc in samples 2 and 3, each run once. A Vulkan device reads the whole primitive's coverage."
+    },
+    {
+      "case_id": "980657fb3fcbadf869b6f9dcdddf1b6ed1b62db15b241645af242625e093b50e",
+      "name": "coverage-loop-union-of-runs-at-2x",
+      "gap": "clipped_primitive_split",
+      "note": "What any split of a pixel leaves alone, at 2 samples: the union of the coverages the runs read, the union of their samples, the number of runs, and whether a run's sample was outside its coverage. The M4 reads 0x3, 0x3, 2, 0. Listed because it meets the split's structure; no split moves its answer. A Vulkan device reads the whole primitive's coverage."
+    },
+    {
+      "case_id": "5ecfd96567e81520ea4a0534b5781b83e89d1d7656fce5819f20f5797d125d52",
+      "name": "coverage-loop-union-of-runs-at-4x",
+      "gap": "clipped_primitive_split",
+      "note": "What any split of a pixel leaves alone, at 4 samples, where Apple's rasterizer splits the pixel: the M4 reads 0xf, 0xf, 4, 0. Listed because it meets the split's structure; no split moves its answer. A Vulkan device reads the whole primitive's coverage."
+    },
+    {
+      "case_id": "305b0f26046a131ada76b6f8d469b51c82ca928ec64aa963367d50f55334a57f",
+      "name": "coverage-loop-sample-varying-at-2x",
+      "gap": "clipped_primitive_split",
+      "note": "A [[sample_perspective]] varying read at each run's sample beside [[sample_mask]], at 2 samples, where Apple's rasterizer splits no pixel of this draw: the M4 reads uv (0.75, 0.25) at sample 0 and (0.25, 0.75) at sample 1, each beside the coverage 0x3. A Vulkan device reads the whole primitive's coverage."
+    },
+    {
+      "case_id": "722202f0e4f7172f265f75422d37bbafb26b9763e6a4caab1489e61c5ab8451f",
+      "name": "coverage-read-by-each-run-of-a-memory-writer-at-2x",
+      "gap": "clipped_primitive_split",
+      "note": "A memory writer that reads [[sample_mask]] and no sample index, drawn by the generated full-screen triangle at 2 samples in a 1x1 pass without attachments: word 0 ORs the coverages its runs read, 0x3 on the M3, the pixel's coverage, which a Vulkan device's runs over the whole primitive's coverage also give. Documented Metal names no run count for a memory-writing fragment, and the device runs one as it runs it (PrecisionNote::DeviceFragmentRuns), so the case compares no run count. Listed by its structure; the gap is named only for a mismatching row."
+    },
+    {
+      "case_id": "bc5c29ad7fd0f978d1a4541cc63b38f71f54fe2f5eeb604af6f3760de5933b83",
+      "name": "coverage-read-by-each-run-of-a-memory-writer-at-4x",
+      "gap": "clipped_primitive_split",
+      "note": "The same at 4 samples, where Apple's rasterizer splits the clipped triangle's pixel into runs of 0x3 and of 0xc: word 0, their OR, is 0xf on the M3, the pixel's coverage. Documented Metal names no run count for a memory-writing fragment, and the device runs one as it runs it (PrecisionNote::DeviceFragmentRuns), so the case compares no run count. Listed by its structure; the gap is named only for a mismatching row."
+    },
+    {
+      "case_id": "870c5c61ed694d0355c3efe41cc59a5148886cc6ac2784f38ce3690be26a6d41",
+      "name": "coverage-and-pixel-center-read-by-each-run-at-4x",
+      "gap": "clipped_primitive_split",
+      "note": "The same beside [[position]] at 4 samples: word 18 ORs the position each run reads, the pixel center, 0x202 on the M3. Documented Metal names no run count for a memory-writing fragment, and the device runs one as it runs it (PrecisionNote::DeviceFragmentRuns), so the case compares no run count. Listed by its structure; the gap is named only for a mismatching row."
+    },
+    {
+      "case_id": "a997be267654b9c1d11c139af4e477dfeb1ff40244962ae93e5fb2c6d363fbdd",
+      "name": "coverage-beside-the-pixel-center-ored-over-its-runs-at-4x",
+      "gap": "clipped_primitive_split",
+      "note": "The same function's word 0, the OR of the coverages its runs read: 0xf on the M3, the pixel's coverage. Documented Metal names no run count for a memory-writing fragment, and the device runs one as it runs it (PrecisionNote::DeviceFragmentRuns), so the case compares no run count. Listed by its structure; the gap is named only for a mismatching row."
+    },
+    {
+      "case_id": "796308cc7cbcc39fc0b5076de5ec331f0551e1a06399712fcceb9cc8ea0fbe74",
+      "name": "coverage-read-by-each-sample-run-at-2x",
+      "gap": "clipped_primitive_split",
+      "note": "A memory writer that reads [[sample_mask]] and [[sample_id]] and no [[position]] at 2 samples, unsplit: each sample's run reads 0x3, once. A Vulkan device's loop reads the whole primitive's coverage; MoltenVK, which runs the function as written, reads Metal's."
+    },
+    {
+      "case_id": "255d3ae73e9154417071416b77e523c1717ff4ce4f1d5010bc9ec8c70a50557c",
+      "name": "coverage-read-by-each-sample-run-at-4x",
+      "gap": "clipped_primitive_split",
+      "note": "The same at 4 samples, split: samples 0 and 1 read 0x3, samples 2 and 3 read 0xc, each run once. A Vulkan device's loop reads the whole primitive's coverage; MoltenVK, which runs the function as written, reads Metal's."
+    },
+    {
+      "case_id": "50b31f70155ada377256adeec6e38064a1be1da92863ee5ededdb1edb061a56b",
+      "name": "coverage-beside-a-sample-varying-at-2x",
+      "gap": "clipped_primitive_split",
+      "note": "A memory writer that reads [[sample_mask]] beside a [[sample_perspective]] varying and no sample index at 2 samples, unsplit: each run reads its sample's uv beside 0x3. A Vulkan device's loop reads the whole primitive's coverage; MoltenVK, which runs the function as written, reads Metal's."
+    },
+    {
+      "case_id": "929d5c70c475e3a7968edf62eebfa394a8bd774ca78eea2611c2636ba7a233bc",
+      "name": "coverage-beside-a-sample-varying-at-4x",
+      "gap": "clipped_primitive_split",
+      "note": "The same at 4 samples, split: the runs at samples 0 and 1 read 0x3 and those at samples 2 and 3 read 0xc, each beside its sample's uv. A Vulkan device's loop reads the whole primitive's coverage; MoltenVK, which runs the function as written, reads Metal's."
+    },
+    {
+      "case_id": "e3fb278b7ebfbd8dff22412f79cb13e0c6d85560b23f34c4390e3f268da1d788",
+      "name": "divide-an-overdraw-step-by-a-quad-the-clip-diagonal-crosses",
+      "gap": "quads_split_by_clipping",
+      "note": "The fragment function counts its quad's active lanes (quad_active_threads_mask) under the generated full-screen triangle in a 2x2 target, exactly one quad, and divides a step by the count. Metal and the RADV, ANV, NVIDIA and MoltenVK count 4 at every pixel. Both lavapipes count 1 at pixel (0, 0) and 3 at the others, in both legs: lavapipe's clipper emits the triangle clipped to the viewport as a fan of triangles (Mesa's draw module, draw_pipe_clip.c emit_poly, with no guard band for triangles), so the quad on the fan's seam runs once per piece, each with the other piece's pixels as helpers. Metal permits a partly occupied quad, so lavapipe's answer is one Metal allows, not the M3 Max's; no Vulkan mechanism keeps the clipped triangle one primitive."
+    },
+    {
+      "case_id": "7c0b2d6349d10e832b505478180ce212672d1bb5378957e1d95697a5607bc836",
+      "name": "memory-write-per-sample-4x",
+      "gap": "fragment_runs",
+      "note": "A fragment function that writes memory counts its runs with an atomic at 4 samples in a 2x2 target: the M3 Max answers 0x10, once per covered sample, and lavapipe 0x6. Documented Metal names no run count for a memory-writing fragment, and the device runs one as it runs it (PrecisionNote::DeviceFragmentRuns, the on-subject note, which stays a note with no bound), so the count is the device's own answer. The word is reached only through the unknown family, where every recorded note reaches it."
+    },
+    {
+      "case_id": "e416e70ea86213308f64a305af143298c913e5fac043ae48b6fac4f5ac30cf85",
+      "name": "memory-write-per-sample-2x",
+      "gap": "fragment_runs",
+      "note": "A fragment function that writes memory counts its runs with an atomic at 2 samples in a 2x2 target: the M3 Max answers 0x8, once per covered sample; the RTX 3090 and the Iris Xe answer 0x4, once per pixel; lavapipe offers no 2-sample colour attachment of its format, so the case does not run there. Documented Metal names no run count for a memory-writing fragment: MSL's section 5.5 says a function \"may execute per-sample instead of per-pixel\" where it uses a sample-qualified input, [[sample_id]] or [[color(m)]], and this function declares one sample-qualified varying it never reads. The device runs it as it runs it (PrecisionNote::DeviceFragmentRuns, the on-subject note, which stays a note with no bound), so the count is the device's own answer."
+    }
+  ]
+}

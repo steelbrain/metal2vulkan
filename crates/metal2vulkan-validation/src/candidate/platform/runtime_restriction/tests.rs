@@ -123,7 +123,6 @@ fn a_restricted_run_on_a_device_without_the_profile_is_a_recorded_refusal() {
         environment: opened.environment.clone(),
         executor_abi: ENGINE_EXECUTOR_ABI.into(),
         refusal: Refusal::of(&not_supported),
-        artifact: None,
     };
     record.validate_content().unwrap();
     assert_eq!(record.refusal.class, RefusalClass::Device);

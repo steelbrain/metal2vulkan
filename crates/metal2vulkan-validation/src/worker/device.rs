@@ -43,7 +43,6 @@
 
 use super::compile::CompileWorker;
 use super::{bounded, report, MonitoredChild, ProcessControl, Reported};
-use crate::candidate::engine::artifact::ExecutedArtifact;
 use crate::case::AuthoredCase;
 use crate::check::admission::{DeviceCrash, ExecutorError};
 use crate::coverage::ExecutedCensus;
@@ -88,23 +87,10 @@ pub(crate) struct DeviceInput {
     /// worker restricts its own to it before it opens a device, and the census of its run must name
     /// it.
     pub(crate) restricted_to: Option<String>,
-    /// The C3 venue the parent records the run under, if any: the worker holds the device it opens
-    /// to the venue's profile before it runs anything, and its run or refusal must record that
-    /// profile.
-    pub(crate) venue: Option<VenueRun>,
     /// The read-only source index the parent reads private sources through
     /// (`source::use_source_index`, `--source-index`), if any: the worker's admission reads them
     /// through it too, falling back to the whole shard wherever it is wrong.
     pub(crate) source_index: Option<PathBuf>,
-}
-
-/// The C3 venue a run records under: its operator environment, the committed profile the venue
-/// names, and the device identities it allows ([`crate::c3::Venue::devices`]).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct VenueRun {
-    pub(crate) environment_id: String,
-    pub(crate) profile: String,
-    pub(crate) allowed: Vec<crate::c3::DeviceIdentity>,
 }
 
 /// What one device run read back: the device-side fields of the observation the parent stores.
@@ -113,9 +99,6 @@ pub struct DeviceRun {
     /// The selected output bytes.
     #[serde(with = "base64_bytes")]
     pub output: Vec<u8>,
-    /// SHA-256 of the pipeline's SPIR-V bytes (before specialization), where the executor compiled
-    /// it itself: `None` for a run through the runtime, which keeps its modules to itself.
-    pub spv_sha256: Option<String>,
     pub translator_fingerprint: String,
     pub environment: serde_json::Value,
     pub comparison: ComparisonClass,
@@ -135,9 +118,6 @@ pub struct OpenedDevice {
     pub environment: serde_json::Value,
     /// The engine's fingerprint of the opened device's profile under this product.
     pub translator_fingerprint: String,
-    /// What the run had compiled when it refused, which the refusal records.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub artifact: Option<ExecutedArtifact>,
     /// What the refused attempt cost in time ([`CaseTiming`]), which the refusal records. The
     /// worker's clock is read around everything after the case was prepared, which is every
     /// attempt that gets this far — a refusal of the restricted device itself names one before it
@@ -375,11 +355,9 @@ fn reported_run(
             );
         }
         opened_under(&opened, input)?;
-        recorded_venue(&opened.environment, input)?;
         *refused_on = Some(opened);
     }
     let run = result.result?;
-    recorded_venue(&run.environment, input)?;
     if run.census.restricted_to != input.restricted_to {
         let profile = |restriction: &Option<String>| match restriction {
             Some(profile) => format!("restricted to profile {profile}"),
@@ -409,20 +387,6 @@ fn opened_under(opened: &OpenedDevice, input: &DeviceInput) -> Result<(), String
             "the device worker refused the case on a device restricted to {restricted_to:?}, and \
              this tool asked for {:?}; its refusal is not this tool's evidence",
             input.restricted_to
-        ));
-    }
-    Ok(())
-}
-
-/// Whether a worker's run or refusal recorded the venue profile `input` names, or none where it
-/// names no venue: the worker checked its device against that profile before it ran.
-fn recorded_venue(environment: &serde_json::Value, input: &DeviceInput) -> Result<(), String> {
-    let recorded = crate::c3::VenueProfile::recorded_stem(environment);
-    let asked = input.venue.as_ref().map(|venue| venue.profile.as_str());
-    if recorded != asked {
-        return Err(format!(
-            "the device worker recorded venue profile {recorded:?}, and this tool asked for \
-             {asked:?}; its run is not this tool's evidence"
         ));
     }
     Ok(())

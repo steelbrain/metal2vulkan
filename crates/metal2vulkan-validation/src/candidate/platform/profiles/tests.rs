@@ -147,7 +147,7 @@ fn a_profile_beyond_the_device_is_named_member_by_member() {
 }
 
 /// The floor is Vulkan 1.2 core, which every Vulkan 1.2 device has: Intel's Iris Xe on ANV, which
-/// reads no storage image without its format, takes it as the other Linux venue captures do.
+/// reads no storage image without its format, takes it as the other Linux captures do.
 #[test]
 fn every_device_capture_takes_the_floor() {
     let floor = read_at(&committed("runtime-floor"), AT_1_2);
@@ -531,65 +531,15 @@ fn a_restriction_the_device_cannot_take_names_its_members() {
     assert_eq!(gaps_of("nvidia-rtx50-linux", &native), Vec::<String>::new());
 }
 
-/// A venue run stops on its device's identity or translation key, never on a description member
-/// no translation reads: a host whose memory sizes `maxMemoryAllocationSize` otherwise than the
-/// capture's host reads another allocation size, which the run reports and proceeds past. A
-/// member translation reads moves the key and stops it, with every differing member as the
-/// explanation; another driver stops it on the identity.
+/// Two Raptor Lake Xe-LP devices, one translation key: the Iris Xe of RPL-P (ANV 26.2.6) and the UHD
+/// Graphics 770 of RPL-S (ANV 26.2.4). Their committed captures describe the same capabilities but
+/// for `maxMemoryAllocationSize`, which the driver sizes from its host's memory and no translation
+/// reads (`DeviceDescription::allocation`), so the two derive one key.
 #[test]
-fn a_venue_run_stops_on_identity_or_key_and_reports_unread_members() {
-    let venue = crate::c3::VenueProfile::committed("gate-lavapipe").unwrap();
-    let allowed = std::slice::from_ref(&venue.identity);
-    assert_eq!(
-        venue_check(&venue, allowed, &venue.identity, &venue.description).unwrap(),
-        crate::c3::VenueCheck::default()
-    );
-
-    let mut live = venue.description.clone();
-    live.allocation.max_memory_allocation_size /= 2;
-    let check = venue_check(&venue, allowed, &venue.identity, &live).unwrap();
-    assert!(check.stops.is_empty(), "{check:?}");
-    assert_eq!(check.unread.len(), 1, "{check:?}");
-    assert!(
-        check.unread[0].starts_with("allocation.max_memory_allocation_size: "),
-        "{check:?}"
-    );
-
-    let mut lacking = live.clone();
-    assert!(lacking.features.remove(&VkFeature::ShaderInt16));
-    let check = venue_check(&venue, allowed, &venue.identity, &lacking).unwrap();
-    assert!(check.unread.is_empty(), "{check:?}");
-    assert!(check.stops[0].starts_with("translation key: "), "{check:?}");
-    assert!(
-        check
-            .stops
-            .contains(&"features.ShaderInt16: expected listed, queried absent".to_string()),
-        "{check:?}"
-    );
-    assert_eq!(check.stops.len(), 3, "{check:?}");
-
-    let mut other = venue.identity.clone();
-    other.driver_info = "Mesa 26.0.9".into();
-    let check = venue_check(&venue, allowed, &other, &venue.description).unwrap();
-    assert_eq!(check.unread, Vec::<String>::new());
-    assert_eq!(check.stops.len(), 1, "{check:?}");
-    assert!(
-        check.stops[0].starts_with("identity driver_info: "),
-        "{check:?}"
-    );
-}
-
-/// Two Raptor Lake Xe-LP devices, one translation key: the Iris Xe of RPL-P (ANV 26.2.6), which
-/// `intel-irisxe-rplp-anv` was captured on, and the UHD Graphics 770 of RPL-S (ANV 26.2.4). Their
-/// committed captures describe the same capabilities but for `maxMemoryAllocationSize`, which the
-/// driver sizes from its host's memory and no translation reads (`DeviceDescription::allocation`),
-/// so the two derive one key. The venue allows the RPL-P alone: the RPL-P runs there; the RPL-S
-/// stops on its name, device ID and driver build, and its allocation size is read as unread.
-#[test]
-fn the_intel_venue_allows_the_rplp_alone_and_stops_the_rpls() {
-    let venue = crate::c3::VenueProfile::committed("intel-irisxe-rplp-anv").unwrap();
-    let rpls = crate::c3::VenueProfile::committed("intel-uhd770-rpls-anv").unwrap();
-    let described = differences(&venue.description, &rpls.description)
+fn an_allocation_size_moves_no_translation_key() {
+    let rplp = committed("intel-irisxe-rplp-anv");
+    let rpls = committed("intel-uhd770-rpls-anv");
+    let described = differences(&rplp, &rpls)
         .iter()
         .map(ToString::to_string)
         .collect::<Vec<_>>();
@@ -598,36 +548,10 @@ fn the_intel_venue_allows_the_rplp_alone_and_stops_the_rpls() {
         described[0].starts_with("allocation.max_memory_allocation_size: "),
         "{described:?}"
     );
-    assert_eq!(rpls.fingerprint, venue.fingerprint);
-    let allowed = std::slice::from_ref(&venue.identity);
-    let check = venue_check(&venue, allowed, &venue.identity, &venue.description).unwrap();
-    assert_eq!(
-        check,
-        crate::c3::VenueCheck {
-            stops: Vec::new(),
-            unread: Vec::new()
-        }
-    );
-    let check = venue_check(&venue, allowed, &rpls.identity, &rpls.description).unwrap();
-    let identity = [
-        format!(
-            "identity device: {} ({})",
-            venue.identity.device, rpls.identity.device
-        ),
-        format!(
-            "identity device_id: {} ({})",
-            venue.identity.device_id, rpls.identity.device_id
-        ),
-        format!(
-            "identity driver_version: {} ({})",
-            venue.identity.driver_version, rpls.identity.driver_version
-        ),
-        format!(
-            "identity driver_info: {} ({})",
-            venue.identity.driver_info, rpls.identity.driver_info
-        ),
-    ];
-    assert_eq!(check.stops, identity, "{check:?}");
-    // Its key is the venue's, so its host's allocation size is unread, not a stop.
-    assert_eq!(check.unread, described, "{check:?}");
+    let key = |description| {
+        crate::acceptance::derived_profile(description)
+            .unwrap()
+            .fingerprint()
+    };
+    assert_eq!(key(rplp), key(rpls));
 }

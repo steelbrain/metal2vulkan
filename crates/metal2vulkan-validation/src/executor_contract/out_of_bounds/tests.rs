@@ -498,7 +498,6 @@ fn an_in_layout_target_has_no_guard_and_its_own_read_rule() {
     }
 }
 
-const SPV_SHA256: &str = "3333333333333333333333333333333333333333333333333333333333333333";
 const TRANSLATOR: &str = "5555555555555555555555555555555555555555555555555555555555555555";
 
 fn b64(bytes: &[u8]) -> String {
@@ -536,7 +535,6 @@ fn candidate_row(
         air_sha256: metal.air_sha256.clone(),
         input_sha256: metal.input_sha256.clone(),
         golden_output_sha256: metal.metal_output_sha256.clone(),
-        spv_sha256: Some(SPV_SHA256.into()),
         translator_fingerprint: TRANSLATOR.into(),
         candidate_output_sha256: crate::hash::sha256_bytes(output),
         output_b64: b64(output),
@@ -550,8 +548,6 @@ fn candidate_row(
             restricted_to: None,
             modules: vec![],
             out_of_bounds: Some(run),
-            rate_map_pass: None,
-            artifact: None,
             output_words: None,
         }),
         status,
@@ -566,7 +562,6 @@ fn dependencies<'a>(
     crate::observation::CandidateDependencies {
         case,
         metal,
-        spv_sha256: Some(SPV_SHA256),
         translator_fingerprint: TRANSLATOR,
         environment_id: "vk-env",
         executor_abi: "executor-v1",

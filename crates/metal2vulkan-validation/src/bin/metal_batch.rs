@@ -34,8 +34,8 @@ hang tripwire exists, and stops after a run whose device wait timed out, that a 
 that it killed at --run-timeout (writing the tripwire if no one did). Each run reads its case\n\
 from the one case shard its AIR selects, and its private sources through --source-index\n\
 (default: --corpus's .index.sqlite, when it has one), falling back to the source's shard\n\
-wherever the index is missing, stale, or wrong. DIR/build.json records the build and venue of\n\
-DIR's runs; a batch refuses a DIR of another build or venue. Each finished run appends a line to\n\
+wherever the index is missing, stale, or wrong. DIR/build.json records the build and environment of\n\
+DIR's runs; a batch refuses a DIR of another build or environment. Each finished run appends a line to\n\
 DIR/done.tsv (case, metal, outcome, exit, seconds, detail) and each Metal row it recorded to\n\
 DIR/rows.jsonl: a qualification's, or a reference gap's (outcome reference_gap: the device\n\
 cannot run the case). A case done.tsv lists is skipped, so a rerun resumes.\n\

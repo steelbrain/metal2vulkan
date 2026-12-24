@@ -127,7 +127,7 @@ impl Corpus {
                 jobs: 3,
                 mode,
                 required: parse(required),
-                // The first profile keeps its cells' artifact digests, as a venue's does.
+                // The first profile keeps its cells' artifact digests, as a census profile's does.
                 artifacts: parse(&PROFILES[..1]),
             },
             compiler,
@@ -1228,7 +1228,7 @@ fn an_additions_bless_refuses_a_changed_cell_and_writes_nothing() {
     corpus.run(&compiler, Some(&PROFILES), true, None).unwrap();
     let before = std::fs::read_to_string(corpus.expectations()).unwrap();
 
-    // A new product: alpha regresses, beta now compiles, and a new case and venue arrive.
+    // A new product: alpha regresses, beta now compiles, and a new case and profile arrive.
     compiler.set("alpha", PROFILES[1], refused("not_supported{not_enabled}"));
     compiler.set("beta", PROFILES[0], Ok(CellOutcome::Compiled));
     corpus.store().put_case(case("delta")).unwrap();
@@ -1271,7 +1271,7 @@ fn an_additions_bless_refuses_a_changed_cell_and_writes_nothing() {
     );
 }
 
-/// An additions bless that adds a new venue's profile records each of its cells, compiling only
+/// An additions bless that adds a new profile records each of its cells, compiling only
 /// that profile's cells; the file's own cells keep theirs, and a check over the written file, warm
 /// or cold, finds no difference.
 #[test]
@@ -1331,10 +1331,10 @@ fn an_added_profile_leg_records_its_cells() {
     }
 }
 
-/// An additions bless adds a new venue's profiles the file lacks, compiling only their cells,
+/// An additions bless adds the profiles the file lacks, compiling only their cells,
 /// and keeps the file's own; it names no profile itself, and needs the file.
 #[test]
-fn an_additions_bless_adds_a_new_venues_profile_legs() {
+fn an_additions_bless_adds_the_profiles_the_file_lacks() {
     let corpus = Corpus::new(&["alpha", "beta"]);
     let compiler = Scripted::default();
     let missing = corpus.additions(&compiler, &PROFILES, None).unwrap_err();
@@ -1387,14 +1387,14 @@ fn an_additions_bless_adds_a_new_venues_profile_legs() {
     assert!(named.contains("--bless-additions"), "{named}");
 }
 
-/// A profile an additions bless adds goes after the file's own, wherever the venue list puts
+/// A profile an additions bless adds goes after the file's own, wherever the required list puts
 /// it, and stays there: the written file is what a bless renders (the committed-file test's
 /// check), and another additions bless over it writes nothing.
 #[test]
 fn an_added_profile_leg_keeps_its_place_in_later_runs() {
     let corpus = Corpus::new(&["alpha", "beta"]);
     let compiler = Scripted::default();
-    // The file holds the second profile; the venue list names the first before it.
+    // The file holds the second profile; the required list names the first before it.
     corpus
         .run(&compiler, Some(&PROFILES[1..]), true, None)
         .unwrap();
@@ -1523,10 +1523,10 @@ fn a_cell_holds_its_artifact_digest_at_a_named_build() {
     }
 }
 
-/// The census keeps a digest only on the profiles that record them (a venue's), and writes
+/// The census keeps a digest only on the profiles that record them, and writes
 /// the build it computed them at.
 #[test]
-fn a_bless_records_digests_on_the_venues_profile_legs_only() {
+fn a_bless_records_digests_on_the_named_profiles_only() {
     let corpus = Corpus::new(&["alpha", "beta"]);
     let compiler = Scripted::default();
     for name in ["alpha", "beta"] {
@@ -1543,7 +1543,7 @@ fn a_bless_records_digests_on_the_venues_profile_legs_only() {
     assert_eq!(
         alpha[0].artifact,
         Some(digest('1')),
-        "the venue's profile keeps it"
+        "the named profile keeps it"
     );
     assert_eq!(alpha[1].artifact, None, "another profile does not");
     let beta = &written.cases[&Row::case(case("beta").case_id)];
@@ -1740,8 +1740,8 @@ fn a_kernels_variant_is_a_row_of_its_own() {
         ])
     );
     let current = CurrentArtifacts::of(&written, &ArtifactBuild::this());
-    let venue = ProfileStem::parse(PROFILES[0]).unwrap();
-    assert_eq!(current.get(&alpha, &venue), Some(digest('1').as_str()));
+    let named = ProfileStem::parse(PROFILES[0]).unwrap();
+    assert_eq!(current.get(&alpha, &named), Some(digest('1').as_str()));
 
     let warm = corpus.run(&compiler, None, false, None).unwrap();
     assert!(

@@ -24,8 +24,8 @@ seed of the line it compares with in its output.
 `authored-compile.tsv` is the authored compile census's expectation file: one line
 per committed case, and one per kernel case's partial-threadgroups variant (its case id then
 `/partial_threadgroups`), each with its outcome on each profile of its header, `compiled` or the
-executor's refusal label. Only `corpus-triage --audit authored-compile` writes it: each train's
-gate adds new rows and venues' profiles and drops removed rows (`--bless-additions`), and a change
+executor's refusal label. Only `corpus-triage --audit authored-compile` writes it: each
+landing's gate adds new rows and census profiles and drops removed rows (`--bless-additions`), and a change
 that moves a row's outcome commits the file blessed with it (`--bless`; docs/VALIDATION.md,
 "Audits", its `authored-compile` row).
 

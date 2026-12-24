@@ -1,12 +1,6 @@
-//! What the rewrite's launch leaves out of scope, and how the cutover criteria account for it
-//! (the user's decision of 2026-10-03).
-//!
-//! The user decided that ray tracing is out of scope for the rewrite's launch: the existing
-//! ray-tracing lowering stays as it is, no new ray-tracing work is done, and ray tracing is
-//! reported apart everywhere, so that it neither hides another gap nor counts as a defect. C1's
-//! report and C3's device records account such a row or case in its own bucket, counted per
-//! profile and per venue: it does not keep the criterion from holding, and it is not a signed-off
-//! device gap either (C1's reviewed list refuses an entry for it).
+//! What the authored-case work leaves out of scope: ray tracing. The ray-tracing lowering stays as it
+//! is, and its refusals are reported apart, so that they neither hide another gap nor count as a
+//! defect.
 //!
 //! A row or case is out of scope by its **typed refusal**, never by a name or a hash: the product's
 //! [`Unsupported`] refusal names a Metal [`Feature`] of the ray-tracing family
@@ -22,8 +16,8 @@
 //!
 //! One question, three forms of the same typed refusal: the product's [`Error`]
 //! ([`OutOfScope::of_error`]), the validation outcome the census and the executors carry
-//! ([`OutOfScope::of_outcome`]), and that outcome as recorded, its label and key in an index row,
-//! a reviewed list's entry, or a refusal record ([`OutOfScope::of_recorded`]). The recorded forms
+//! ([`OutOfScope::of_outcome`]), and that outcome as recorded, its label and key in an index row or
+//! a refusal record ([`OutOfScope::of_recorded`]). The recorded forms
 //! are compared with the outcome vocabulary's own rendering of the typed values
 //! ([`crate::engine::feature_key`], [`crate::engine::capability_key`]), never with a spelling of
 //! their own, so all three agree (tested).
@@ -33,12 +27,11 @@ use metal2vulkan::device::{VkExtension, VkFeature, VkLimit};
 use metal2vulkan::error::{Capability, Error, Feature, LowerFamily, Needs, Unsupported};
 use serde::{Deserialize, Serialize};
 
-/// A family of Metal the rewrite's launch leaves out of scope.
+/// A family of Metal whose refusals are reported apart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OutOfScope {
-    /// Ray tracing (the user's decision of 2026-10-03): ray intersection, acceleration
-    /// structures, intersection functions, and their device capabilities.
+    /// Ray tracing: ray intersection, acceleration structures, intersection functions, and their device capabilities.
     RayTracing,
 }
 

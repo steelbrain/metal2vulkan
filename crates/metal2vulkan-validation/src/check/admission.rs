@@ -333,37 +333,6 @@ impl fmt::Display for NeedsMetal {
     }
 }
 
-/// A run recorded under a C3 venue found the device it opened unlike the venue's committed profile:
-/// another identity, or a description that differs, either way, in a member the profile reads.
-/// Nothing is recorded; the batch stops, since every later run would meet the same device. The
-/// venue's profile is recaptured from the device (with the venue's declared identity, if the driver
-/// moved) before the venue records again.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct VenueMismatch {
-    /// The operator environment the run records under.
-    pub environment_id: String,
-    /// The venue's committed profile.
-    pub profile: String,
-    /// Each difference, `member: profile's (device's)` for the identity and `path: expected …,
-    /// queried …` for the description.
-    pub differences: Vec<String>,
-}
-
-impl fmt::Display for VenueMismatch {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "venue_mismatch{{{}}}: the device differs from venue {}'s profile {} in {} member(s): \
-             {}; recapture the profile from the device before the venue records",
-            self.profile,
-            self.environment_id,
-            self.profile,
-            self.differences.len(),
-            self.differences.join("; ")
-        )
-    }
-}
-
 /// Why an executor produced no observation.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ExecutorError {
@@ -377,8 +346,6 @@ pub enum ExecutorError {
     DeviceCrash(DeviceCrash),
     /// A candidate has no current Metal observation to compare against; see [`NeedsMetal`].
     NeedsMetal(NeedsMetal),
-    /// A venue's run opened a device unlike its profile; see [`VenueMismatch`].
-    VenueMismatch(VenueMismatch),
 }
 
 impl fmt::Display for ExecutorError {
@@ -389,7 +356,6 @@ impl fmt::Display for ExecutorError {
             Self::NotSupported(not_supported) => not_supported.fmt(formatter),
             Self::DeviceCrash(crash) => crash.fmt(formatter),
             Self::NeedsMetal(needs) => needs.fmt(formatter),
-            Self::VenueMismatch(mismatch) => mismatch.fmt(formatter),
         }
     }
 }

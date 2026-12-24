@@ -189,21 +189,16 @@ pub struct CandidateObservation {
     pub air_sha256: String,
     pub input_sha256: String,
     pub golden_output_sha256: String,
-    /// SHA-256 of the executed SPIR-V, where the executor compiled it itself: `None` for a row
-    /// the runtime ran, which keeps its modules to itself.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub spv_sha256: Option<String>,
     pub translator_fingerprint: String,
     pub candidate_output_sha256: String,
     pub output_b64: String,
     pub environment_id: String,
     pub environment: serde_json::Value,
     pub executor_abi: String,
-    /// The class the status was decided under: `Exact` for the old engine, derived from the
-    /// executed modules' precision notes and strategy census for the new one.
+    /// The class the status was decided under, derived from the executed modules' precision notes
+    /// and strategy census: `Exact` for a row without a census.
     pub comparison: ComparisonClass,
-    /// What the engine's executed modules selected, and where they ran; absent for the old
-    /// engine.
+    /// What the executed modules record, and where they ran.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub census: Option<ExecutedCensus>,
     /// What the row's execution on its Vulkan device cost in time ([`CaseTiming`]), as the device
@@ -213,13 +208,13 @@ pub struct CandidateObservation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timing: Option<CaseTiming>,
     pub status: CandidateStatus,
-    /// The C3 answer gap that holds a difference open as a mismatch: any difference of outputs of
-    /// one length, where the C3 reviewed list holds the case under the gap and the case's
+    /// The answer gap that holds a difference open as a mismatch: any difference of outputs of
+    /// one length, where the answer-gap list holds the case under the gap and the case's
     /// structure meets it; else a mismatch whose gap's note reaches every differing word no note
-    /// excuses (`c3::AnswerGap::held_by_words`). Decided by
+    /// excuses (`AnswerGap::held_by_words`). Decided by
     /// `candidate::engine::difference_status`. `None` for every other row.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub held_open_by: Option<crate::c3::AnswerGap>,
+    pub held_open_by: Option<crate::answer_gaps::AnswerGap>,
 }
 
 /// How a candidate's output compares with Metal's, word by word
@@ -357,7 +352,6 @@ impl MetalObservation {
 pub struct CandidateDependencies<'a> {
     pub case: &'a AuthoredCase,
     pub metal: &'a MetalObservation,
-    pub spv_sha256: Option<&'a str>,
     pub translator_fingerprint: &'a str,
     pub environment_id: &'a str,
     pub executor_abi: &'a str,
@@ -377,16 +371,12 @@ impl CandidateObservation {
         ] {
             validate_hash(field, value)?;
         }
-        if let Some(spv_sha256) = &self.spv_sha256 {
-            validate_hash("spv_sha256", spv_sha256)?;
-        }
         validate_hash("translator_fingerprint", &self.translator_fingerprint)?;
         validate_slot_fields(&self.environment_id, &self.executor_abi)?;
         if !self.environment.is_object() {
             return Err("candidate environment must be a JSON object".into());
         }
         self.validate_restriction()?;
-        self.validate_census_artifact()?;
         let output = base64::engine::general_purpose::STANDARD
             .decode(&self.output_b64)
             .map_err(|error| format!("invalid candidate output_b64: {error}"))?;
@@ -498,23 +488,12 @@ impl CandidateObservation {
         }
     }
 
-    /// The census's artifact, where the row records one, is well formed.
-    fn validate_census_artifact(&self) -> Result<(), String> {
-        let Some(census) = &self.census else {
-            return Ok(());
-        };
-        if let Some(artifact) = &census.artifact {
-            artifact.validate()?;
-        }
-        Ok(())
-    }
-
     /// Whether the recorded status is the verdict on `golden`, the Metal output, for an
     /// observation of `case`: each word judged by the recorded notes that reach it
     /// ([`ExecutedCensus::judge`]), for a case with out-of-bounds targets after their containment
     /// property over the recorded census; a noted verdict an answer gap holds open is a mismatch,
     /// and a mismatch names a gap the list holds, or else the gap its words decide, if any
-    /// (`c3::AnswerGap::held_by_words`).
+    /// (`AnswerGap::held_by_words`).
     pub fn status_holds(&self, case: &AuthoredCase, golden: &[u8]) -> bool {
         let Ok(output) = base64::engine::general_purpose::STANDARD.decode(&self.output_b64) else {
             return false;
@@ -528,7 +507,7 @@ impl CandidateObservation {
             }
             (CandidateStatus::Mismatch, Verdict::Mismatch) => match self.held_open_by {
                 Some(gap) if !gap.decided_by_words() => !judgement.lengths_differ,
-                held => held == crate::c3::AnswerGap::held_by_words(&judgement),
+                held => held == crate::answer_gaps::AnswerGap::held_by_words(&judgement),
             },
             _ => false,
         }
@@ -566,7 +545,6 @@ impl CandidateObservation {
             && self.air_sha256 == dependencies.case.air_sha256
             && self.input_sha256 == dependencies.metal.input_sha256
             && self.golden_output_sha256 == dependencies.metal.metal_output_sha256
-            && self.spv_sha256.as_deref() == dependencies.spv_sha256
             && self.translator_fingerprint == dependencies.translator_fingerprint
             && self.environment_id == dependencies.environment_id
             && self.executor_abi == dependencies.executor_abi
@@ -845,7 +823,6 @@ mod tests {
             air_sha256: case.air_sha256.clone(),
             input_sha256,
             golden_output_sha256: metal.metal_output_sha256.clone(),
-            spv_sha256: Some("33".repeat(32)),
             translator_fingerprint: "55".repeat(32),
             candidate_output_sha256: output_sha256,
             output_b64: metal.output_b64.clone(),
@@ -869,23 +846,15 @@ mod tests {
             .validate_content()
             .unwrap_err()
             .contains("translator_fingerprint"));
-        let spv_sha256 = "33".repeat(32);
         let dependencies = CandidateDependencies {
             case: &case,
             metal: &metal,
-            spv_sha256: Some(&spv_sha256),
             translator_fingerprint: &candidate.translator_fingerprint,
             environment_id: "vk-env",
             executor_abi: "executor-v1",
         };
         assert!(candidate.dependency_matches(&dependencies));
 
-        let changed_spv = "44".repeat(32);
-        let changed = CandidateDependencies {
-            spv_sha256: Some(&changed_spv),
-            ..dependencies
-        };
-        assert!(!candidate.dependency_matches(&changed));
         let changed_fingerprint = "66".repeat(32);
         let changed = CandidateDependencies {
             translator_fingerprint: &changed_fingerprint,
@@ -932,7 +901,6 @@ mod tests {
             air_sha256: case.air_sha256.clone(),
             input_sha256: case.computed_input_sha256().unwrap(),
             golden_output_sha256: output_sha256.clone(),
-            spv_sha256: Some("33".repeat(32)),
             translator_fingerprint: "55".repeat(32),
             candidate_output_sha256: output_sha256,
             output_b64: "AQAAAA==".into(),
@@ -966,7 +934,6 @@ mod tests {
                 air_sha256: case.air_sha256.clone(),
                 input_sha256: case.computed_input_sha256().unwrap(),
                 golden_output_sha256: output_sha256.clone(),
-                spv_sha256: Some("33".repeat(32)),
                 translator_fingerprint: "55".repeat(32),
                 candidate_output_sha256: output_sha256.clone(),
                 output_b64: "AQAAAA==".into(),
@@ -976,12 +943,10 @@ mod tests {
                 comparison: ComparisonClass::Exact,
                 census: Some(ExecutedCensus {
                     out_of_bounds: None,
-                    rate_map_pass: None,
                     device: Some(crate::coverage::ExecutionClass::CpuIcd),
                     product: "77".repeat(32),
                     restricted_to: restricted_to.map(str::to_owned),
                     modules: Vec::new(),
-                    artifact: None,
                     output_words: None,
                 }),
                 status: CandidateStatus::Match,
@@ -1048,7 +1013,6 @@ mod tests {
             air_sha256: case.air_sha256,
             input_sha256,
             golden_output_sha256: empty_sha256.clone(),
-            spv_sha256: Some("33".repeat(32)),
             translator_fingerprint: "55".repeat(32),
             candidate_output_sha256: empty_sha256,
             output_b64: String::new(),
@@ -1109,18 +1073,14 @@ mod tests {
         // What the executed module records: a half result rounded twice (a `half` fma).
         let census = crate::coverage::ExecutedCensus {
             out_of_bounds: None,
-            rate_map_pass: None,
             device: None,
             product: "p".into(),
             restricted_to: None,
             modules: vec![crate::coverage::ModuleCensus {
                 stage: Stage::Fragment,
-                subgroup: Default::default(),
                 strategies: ["arith.float".to_string()].into(),
                 precision: [PrecisionNote::F16FmaDoubleRounding].into(),
-                containment: None,
             }],
-            artifact: None,
             output_words: None,
         };
         let one_ulp = census.comparison_class();
@@ -1134,7 +1094,6 @@ mod tests {
             air_sha256: case.air_sha256.clone(),
             input_sha256: metal.input_sha256.clone(),
             golden_output_sha256: metal.metal_output_sha256.clone(),
-            spv_sha256: Some("33".repeat(32)),
             translator_fingerprint: "55".repeat(32),
             candidate_output_sha256: sha256_bytes(output),
             output_b64: b64(output),
@@ -1146,12 +1105,10 @@ mod tests {
             status,
             held_open_by: None,
         };
-        let spv_sha256 = "33".repeat(32);
         let translator_fingerprint = "55".repeat(32);
         let dependencies = CandidateDependencies {
             case: &case,
             metal: &metal,
-            spv_sha256: Some(&spv_sha256),
             translator_fingerprint: &translator_fingerprint,
             environment_id: "vk-env",
             executor_abi: "executor-v1",
@@ -1211,7 +1168,7 @@ mod tests {
             }
             row.validate_content().is_ok()
         };
-        let gap = Some(crate::c3::AnswerGap::ClippedPrimitiveSplit);
+        let gap = Some(crate::answer_gaps::AnswerGap::ClippedPrimitiveSplit);
         assert!(valid(
             &far,
             &unbounded,
@@ -1264,7 +1221,7 @@ mod tests {
         noted_listed.held_open_by = gap;
         assert!(noted_listed.dependency_matches(&dependencies));
         // A gap a row's words decide is current only where the words decide it.
-        listed.held_open_by = Some(crate::c3::AnswerGap::HelperThreadWords);
+        listed.held_open_by = Some(crate::answer_gaps::AnswerGap::HelperThreadWords);
         assert!(!listed.dependency_matches(&dependencies));
 
         // A gap a row's words decide holds the differing bytes of a run that recorded one of its
@@ -1273,7 +1230,7 @@ mod tests {
         grouped.modules[0].precision = [PrecisionNote::FragmentSimdgroupGrouping].into();
         let held_by_words = |output: &[u8], census: &crate::coverage::ExecutedCensus| {
             let mut row = row(output, census.comparison_class(), CandidateStatus::Mismatch);
-            row.held_open_by = Some(crate::c3::AnswerGap::HelperThreadWords);
+            row.held_open_by = Some(crate::answer_gaps::AnswerGap::HelperThreadWords);
             row.census = Some(census.clone());
             row.validate_content().is_ok()
         };
@@ -1382,7 +1339,6 @@ mod tests {
             air_sha256: case.air_sha256.clone(),
             input_sha256: input_sha256.clone(),
             golden_output_sha256: output_sha256.clone(),
-            spv_sha256: Some("33".repeat(32)),
             translator_fingerprint: "55".repeat(32),
             candidate_output_sha256: output_sha256.clone(),
             output_b64: "AQAAAA==".into(),
@@ -1399,7 +1355,6 @@ mod tests {
         let dependencies = CandidateDependencies {
             case: &case,
             metal: &golden,
-            spv_sha256: Some(&"33".repeat(32)),
             translator_fingerprint: &"55".repeat(32),
             environment_id: "vk-env",
             executor_abi: "executor-v1",

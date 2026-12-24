@@ -61,7 +61,9 @@ pub fn read_rows(path: &Path) -> Result<Vec<MetalObservation>, String> {
 /// case order, as the single-case qualification writes it into its store. Only a qualification
 /// and a reference gap record a row; a row no finished run lists (an append cut before its
 /// done-list line) is not installed. The out directory must be a Metal batch's, and each row of its
-/// environment. The record is returned, as a candidate install returns it.
+/// environment. The record is returned: only rows of
+/// this build ([`BatchBuild::is_this_build`]) are current once installed, which the caller checks
+/// before it commits them.
 pub fn install(out: &Path, store: &CorpusStore) -> Result<Installed, String> {
     let build = BatchBuild::read(out)?;
     let environment_id = match &build {

@@ -256,7 +256,7 @@ CARGO_TARGET_DIR=target/gpuhazards RUSTFLAGS='--cfg m2v_gpu --cfg m2v_gpu_hazard
   absolute path; JSON: what ran, on what, when), frees nothing and exits with status 86. While the
   file exists every GPU open is refused, as it is while one exists at `~/.cache/m2v-gpu/hang` or
   `/tmp/m2v-gpu.hang`, its older locations; a CPU device never checks it.
-  `scripts/rerecord-venue` and `scripts/device-lane/device-lane` read the same three paths.
+  `scripts/device-lane/device-lane` reads the same three paths.
 - **If a hang is suspected** (the tripwire, a device-lost, a display blink, an unresponsive UI):
   stop launching GPU work; read the tripwire; check for other GPU users on the host
   (`pgrep -fl '[c]argo'`), since another workload may fault the GPU on purpose; check the system
@@ -733,7 +733,7 @@ Each case runs first on Metal, then on Vulkan, and the observations are compared
 cargo run -p metal2vulkan-validation --release --bin corpus-metal -- \
   --case-id CASE --environment-id METAL_ENV --device-type gpu
 cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
-  --case-id CASE --environment-id VENUE --device-type cpu|gpu
+  --case-id CASE --environment-id ENV --device-type cpu|gpu
 ```
 
 - **Metal qualification** (`corpus-metal`) runs the case three times through Metal and records its
@@ -854,7 +854,7 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   validation layer through the loader's and the layer's variables, and any message the layer logs
   fails the row. The pipeline state's make is held to 500 MiB of peak live allocations and 20 s.
   Its row records the state's precision notes, the runtime's fingerprint and an out-of-bounds
-  case's facts, and no SPIR-V, status, subgroup shape, module containment or artifact. The comparison bounds `ReductionOrder` by the
+  case's facts. The comparison bounds `ReductionOrder` by the
   simdgroup float sums and products the case's AIR calls, the operations the translator's census
   names for that note.
 - **The verdict.** A row's output is judged against Metal's one 32-bit little-endian word at a
@@ -884,10 +884,9 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   32-bit `float` channels: the texture holds each written value as it is. A
   row whose differing words are all within bounds is a `Match`; one with a noted word and no
   unexcused word is a `NotedDifference`, counted in its own `noted_difference` column; a word no
-  reaching note excuses makes it a `Mismatch`. A difference of a case the C3 reviewed list holds under an answer gap its structure meets, noted
+  reaching note excuses makes it a `Mismatch`. A difference of a case `references/answer-gaps.json` holds under a gap its structure meets, noted
   or a mismatch, stays a `Mismatch`, its row and batch line naming the gap (`held_open_by`) before
-  any gap its words decide, as C3 reads it: the user's decision of
-  2026-10-06 keeps answer gaps open until an exact emulation exists. Two gaps are decided by a
+  any gap its words decide: a gap stays open until an exact emulation exists. Two gaps are decided by a
   row's words, never listed by case: a mismatch whose every unexcused word is reached by
   `FragmentSimdgroupGrouping`, or every one by `QuadsSplitByClipping`, is held open as
   `helper_thread_words`, and one whose every unexcused word is reached by
@@ -912,13 +911,13 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
     holds 8 pixels, the pixels of Apple's lanes 0 to 7, so a fill from lanes 8 to 31 reads a lane
     that holds no pixel, an inactive lane whose read Metal leaves undefined.
 - **Batches.** `--batch --out OUT` runs every selected case, one process per case, each killed
-  whole after `--run-timeout`, resuming from `OUT/done.tsv`; `--batch-report` and
-  `--batch-install STORE` read and install the results. A batch starts no GPU run while the
+  whole after `--run-timeout`, resuming from `OUT/done.tsv`; `--batch-report` reads
+  the results, and `corpus-metal --batch-install STORE` installs a Metal batch's rows. A batch starts no GPU run while the
   tripwire exists. The report prints, per case and in total, the words matched exactly, within
   each note's bound and only noted, by note, the unexcused words, and the cases with a differing
   word the scan could not follow. A noted difference is never a match and nothing bounds its
   words, so a change to one shows in no count: `--batch-report --base-out BASE`, with `BASE` an
-  earlier batch's out directory of the same venue, adds `noted_change=N` to the `batch-report`
+  earlier batch's out directory of the same environment, adds `noted_change=N` to the `batch-report`
   line, the cases noted now whose run `BASE` did not note or whose output differs from `BASE`'s,
   and a `batch-noted-change` line, with its outcome and output digest on each side and the words
   that differ, for each case noted in either batch whose outcome or output differs.
@@ -938,22 +937,10 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   digest, fingerprint or census key reads it, two rows that differ only in their figures are one
   row, and a row recorded before the figure existed carries none.
 
-### Venues
+### The Metal reference
 
-`cutover/c3-venues.json` lists the venues the cases must pass on: each is one translation key under
-one driver, with its environment ID, committed profile and devices. Today: lavapipe on arm64 and
-x86 (the public cases), and the AMD Radeon 780M under RADV, Intel's Raptor Lake Xe graphics under
-ANV, and the NVIDIA GeForce RTX 5080 Laptop GPU (every Metal-qualified case).
-`cutover/c3-references.json` names the Metal environment that is the reference (the Apple M3 Max),
-with its declared identity; each case is judged against its row.
-
-`corpus-status --c3` judges every venue's slot of every case: `match`, `reviewed`,
-`device_gap`, `out_of_scope_ray_tracing`, `reference_gap`, `mismatch`, `refused`, `stale` or
-`missing`; a noted difference reads `mismatch` there, since C3 asks for a match. A row recorded
-on a device or driver its venue does not allow is rejected. A change that moves a venue's profile
-fingerprint without changing any artifact is handled by rekeying its records
-(`corpus-status --venue-keys`, then `--rekey-venues`); a change that moves artifacts needs a
-re-record on that venue.
+`references/metal.json` names the Metal environment that is the reference (the Apple M3 Max), with
+its declared identity; each case is judged against its row.
 
 ### Command replay
 
@@ -974,7 +961,7 @@ re-record on that venue.
 5. Run the gate's format, clippy and the narrow tests.
 6. Check the golden drift: only the intended cells move.
 7. Where cases cover the change, rerun them on Metal (only if the Metal side changed) and on the
-   affected venues.
+   affected devices.
 
 ## What stays private
 

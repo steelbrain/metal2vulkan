@@ -58,7 +58,7 @@
 //!   removed row. `--bless` rewrites the file and prints the same differences; it never writes a
 //!   failure. `--bless-additions` ([`Mode::BlessAdditions`], what each train's gate runs) fails as
 //!   a check does on any failure and on any changed cell of a row and profile the file already
-//!   holds, and otherwise writes the file with new rows and every C3 venue's missing profiles
+//!   holds, and otherwise writes the file with new rows and every census profile the file lacks
 //!   added and removed rows dropped: a new row has no baseline to flip from, and a removed row
 //!   cannot regress.
 //! - **The layoutless trace.** The census checks the case checker's layoutless trace
@@ -121,7 +121,7 @@ mod tests;
 /// 1: the first census. 2: each recorded cell holds its uncovered count (pipelines the census does
 ///    not compile), which the expectation file records and a run compares.
 /// 3: each recorded cell holds the digest of what a run of its case executes there,
-///    which the expectation file records on the C3 venues' profiles, at the build its
+///    which the expectation file records on the census profiles, at the build its
 ///    `artifacts_at` line names.
 /// 4: a case the runtime runs compiles its own pipeline although the executor's context does not
 ///    replay its templates, each executed command buffer uncovered (`engine::case_compiles`).
@@ -243,9 +243,8 @@ pub fn profile_key(census: &CensusKey) -> String {
     profile_key_under(census, CHECKER)
 }
 
-/// The code that checks a case before the census compiles it: this crate, every source of it, as
-/// for the facts a case's check derives (`c3::reference::CASE_FACTS_ABI`), since the check reaches
-/// through most of this crate. Only a case that checks is compiled, and a cached cell is not
+/// The code that checks a case before the census compiles it: this crate, every source of it,
+/// since the check reaches through most of this crate. Only a case that checks is compiled, and a cached cell is not
 /// checked again, so a cell one checker recorded is not read under another, which may refuse the
 /// case.
 const CHECKER: &str = env!("METAL2VULKAN_VALIDATION_FINGERPRINT");
@@ -318,8 +317,8 @@ impl CellOutcome {
     }
 }
 
-/// A case's cell on one profile, as the expectation file records it: its outcome, and, on a C3
-/// venue's profile, the digest of what a run of the case executes there
+/// A case's cell on one profile, as the expectation file records it: its outcome, and, on a
+/// census profile, the digest of what a run of the case executes there
 /// ([`CellResult::artifact`]): for a compiled case. A cell whose outcome changed is a
 /// [`Difference::Changed`], and so is one whose digest changed at the build the file's digests
 /// were computed at ([`ArtifactBuild`]).
@@ -982,7 +981,7 @@ fn refusal(label: String) -> Result<CellOutcome, CellFailure> {
 
 /// The build an expectation file's artifact digests were computed at: the product's source
 /// fingerprint (`TRANSLATOR_FINGERPRINT`) and the executor's ABI, which covers how it builds its
-/// requests. The digests are a cache of the census at that build: C3's currency trusts them only at
+/// requests. The digests are a cache of the census at that build: they are compared only at
 /// it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArtifactBuild {
@@ -1068,7 +1067,7 @@ impl Expectations {
              # case, its id, and one per kernel case's partial-threadgroups variant, its id and\n\
              # `/partial_threadgroups`; then the row's cell on each profile of the header: \
              `compiled`,\n\
-             # or the executor's stable refusal label. On a C3 venue's profile, a compiled cell is\n\
+             # or the executor's stable refusal label. On a census profile, a compiled cell is\n\
              # followed by ` artifact=SHA256`, the digest of what the row compiles there (on a \
              case's own\n\
              # row, what a run of the case executes), computed at the build the `artifacts_at` \
@@ -1201,9 +1200,8 @@ impl Expectations {
     }
 }
 
-/// This build's artifact digests: each case's digest on each C3 venue's profile, as an
-/// expectation file records them when its `artifacts_at` line names this build. They are what C3's
-/// currency holds a venue's record of another build to (`c3::VenueKeys`). A file at another build
+/// This build's artifact digests: each case's digest on each census profile, as an
+/// expectation file records them when its `artifacts_at` line names this build. A file at another build
 /// (a branch's copy of master's, until the gate blesses the merged tree), one without digests, and
 /// no file all hold none, and the currency then holds every record to the build that recorded it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1427,19 +1425,18 @@ pub enum Mode {
     BlessAdditions,
 }
 
-/// The profiles of every C3 venue (`validation/cutover/c3-venues.json`), in list order, once each.
-/// What [`Mode::BlessAdditions`] adds to the file when it lacks one.
-pub fn venue_profiles(venues: &crate::c3::Venues) -> Vec<ProfileStem> {
-    let mut profiles = Vec::new();
-    for venue in &venues.venues {
-        let wanted = ProfileStem {
-            stem: venue.profile.clone(),
-        };
-        if !profiles.contains(&wanted) {
-            profiles.push(wanted);
-        }
-    }
-    profiles
+/// The profiles the census compiles every case on: a capture of each lavapipe the suites run on, and
+/// one device of each vendor. What [`Mode::BlessAdditions`] adds to the file when it lacks one.
+pub fn census_profiles() -> Vec<ProfileStem> {
+    [
+        "gate-lavapipe",
+        "amd-780m-radv",
+        "intel-irisxe-rplp-anv",
+        "gate-lavapipe-x86_64",
+        "nvidia-rtx5080-laptop",
+    ]
+    .map(|stem| ProfileStem { stem: stem.into() })
+    .into()
 }
 
 /// What one census run is asked to do.
@@ -1461,9 +1458,9 @@ pub struct Options<'a> {
     /// Whether and how the run writes the expectation file.
     pub mode: Mode,
     /// The profiles a [`Mode::BlessAdditions`] run adds when the file does not name them
-    /// ([`venue_profiles`] for the census; a test's own): unused by the other modes.
+    /// ([`census_profiles`] for the census; a test's own): unused by the other modes.
     pub required: Vec<ProfileStem>,
-    /// The profiles whose cells keep their artifact digest: the C3 venues' ([`venue_profiles`]) for
+    /// The profiles whose cells keep their artifact digest: [`census_profiles`] for
     /// the census, a test's own. Every other cell is written without one.
     pub artifacts: Vec<ProfileStem>,
 }
@@ -1748,39 +1745,38 @@ pub fn run(options: &Options<'_>, compiler: &dyn CaseCompiler) -> Result<Report,
     if options.mode != Mode::Check && options.cases.is_some() {
         return Err("a bless rewrites every case's row; --case selects a probe's cases".into());
     }
-    let stems = match (&options.profiles, &expected) {
-        (Some(_), _) if options.mode == Mode::BlessAdditions => {
-            return Err(
-                "--bless-additions compiles the expectation file's profiles and adds every C3 \
-                 venue's; --profile names a full bless's"
+    let stems =
+        match (&options.profiles, &expected) {
+            (Some(_), _) if options.mode == Mode::BlessAdditions => return Err(
+                "--bless-additions compiles the expectation file's profiles and adds the census \
+                 profiles it lacks; --profile names a full bless's"
                     .into(),
-            )
-        }
-        (Some(_), _) if options.mode == Mode::Check && options.cases.is_none() => {
-            return Err(
-                "--profile names the profiles of a bless or a probe (--case); a check \
+            ),
+            (Some(_), _) if options.mode == Mode::Check && options.cases.is_none() => {
+                return Err(
+                    "--profile names the profiles of a bless or a probe (--case); a check \
                         compiles the expectation file's"
-                    .into(),
-            )
-        }
-        (Some(profiles), _) => profiles.clone(),
-        (None, Some(expected)) if options.mode == Mode::BlessAdditions => {
-            let mut stems = expected.profiles.clone();
-            for stem in &options.required {
-                if !stems.contains(stem) {
-                    stems.push(stem.clone());
-                }
+                        .into(),
+                )
             }
-            stems
-        }
-        (None, Some(expected)) => expected.profiles.clone(),
-        (None, None) => {
-            return Err(format!(
-                "{} does not exist: bless it first with --bless and a --profile per profile",
-                options.expectations.display()
-            ))
-        }
-    };
+            (Some(profiles), _) => profiles.clone(),
+            (None, Some(expected)) if options.mode == Mode::BlessAdditions => {
+                let mut stems = expected.profiles.clone();
+                for stem in &options.required {
+                    if !stems.contains(stem) {
+                        stems.push(stem.clone());
+                    }
+                }
+                stems
+            }
+            (None, Some(expected)) => expected.profiles.clone(),
+            (None, None) => {
+                return Err(format!(
+                    "{} does not exist: bless it first with --bless and a --profile per profile",
+                    options.expectations.display()
+                ))
+            }
+        };
     if stems.is_empty() || stems.iter().collect::<BTreeSet<_>>().len() != stems.len() {
         return Err("name each profile once, and at least one".into());
     }

@@ -248,14 +248,12 @@ fn run(
                 Some(ShaderStage::Vertex) => Stage::Fragment,
                 _ => Stage::Vertex,
             },
-            subgroup: None,
             strategies: draw
                 .reductions
                 .iter()
                 .map(|&name| name.to_owned())
                 .collect(),
             precision: state.precision_notes().into_iter().collect(),
-            containment: None,
         },
     ))
 }
@@ -1204,7 +1202,7 @@ mod tests {
     use metal2vulkan::metal::{CompareFunction, StencilOperation};
     use std::collections::BTreeMap;
 
-    /// On a device without `VK_EXT_shader_stencil_export` (the profile of the RTX 5080 venue),
+    /// On a device without `VK_EXT_shader_stencil_export` (the profile of an RTX 5080),
     /// whose runtime draws a fragment function's `[[stencil]]` output by bits, a draw under a
     /// stencil test that compares by a function other than `Always` and `Never` on a face needs the
     /// extension, as the runtime refuses it at the draw, whatever the faces' operations (`Keep`,

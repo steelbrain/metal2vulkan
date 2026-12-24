@@ -1,7 +1,7 @@
 //! The tier table and a compile of one entry for it, for the tests that check the product's
 //! containment and guards on every committed profile: each committed profile as stated and in its
-//! robustness-off leg ([`committed_profiles`]), and the census and out-of-bounds containment of an
-//! entry compiled for one ([`compile_module`]).
+//! robustness-off leg ([`committed_profiles`]), and the census names and containment of an entry
+//! compiled for one ([`compile_module`]).
 
 use super::*;
 use crate::candidate::engine::{function_constants, graphics};
@@ -11,13 +11,33 @@ use crate::check::loop_free::DecodedModule;
 use crate::engine::{bounded_detail, Outcome};
 use crate::executor_contract::out_of_bounds::{self, Mechanism};
 use crate::literal::LiteralResources;
-use metal2vulkan::device::{Device, DeviceProfile};
+use metal2vulkan::device::{Device, DeviceDescription, DeviceProfile};
 use metal2vulkan::error::Error;
 use metal2vulkan::library::FunctionConstantValues;
 use metal2vulkan::pipeline::{EntryDescriptor, EntryRef, LoweringInputs};
 use metal2vulkan::pipeline::{StageInputDescriptor, VertexDescriptor};
 use metal2vulkan::Budget;
 use std::time::{Duration, Instant};
+
+/// Which robustness a tier-table entry compiles a committed profile under.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Leg {
+    /// The profile as committed, with the robustness features it states: the robust image
+    /// encodings where it states them.
+    Stated,
+    /// The profile without any of [`ROBUSTNESS_FEATURES`]: the in-shader image encodings. A
+    /// profile has this leg only when it states one of them.
+    RobustnessOff,
+}
+
+/// `description` without any robustness feature ([`ROBUSTNESS_FEATURES`]): its robustness-off
+/// leg, or `None` when it states none, so that leg is its stated one.
+pub fn robustness_off(description: &DeviceDescription) -> Option<DeviceDescription> {
+    let mut off = description.clone();
+    off.features
+        .retain(|feature| !ROBUSTNESS_FEATURES.contains(feature));
+    (off.features.len() != description.features.len()).then_some(off)
+}
 
 /// A committed device profile in the tier table, in one [`Leg`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -190,16 +210,18 @@ pub struct TargetContainment {
     pub mechanism: Mechanism,
 }
 
-/// A module a compile produced ([`compile_module`]): its census, and how it contains each
-/// out-of-bounds target of the case it was compiled for.
+/// A module a compile produced ([`compile_module`]): its `StrategyCensus` names, the containment
+/// encodings it compiled under, and how it contains each out-of-bounds target of the case it was
+/// compiled for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompiledModule {
-    pub census: ModuleCensus,
+    pub strategies: BTreeSet<String>,
+    pub containment: Containment,
     pub out_of_bounds: Vec<TargetContainment>,
 }
 
 /// Compile entry `entry` of `bitcode` with `inputs` for `profile` (the 20-s attempt deadline)
-/// into the census of its module: default lowering inputs without a vertex descriptor, and the
+/// into what its module selects: default lowering inputs without a vertex descriptor, and the
 /// ones a render pipeline's vertex stage takes from the descriptor otherwise
 /// (`DeviceProfile::vertex_entry_inputs`); with how the module contains each out-of-bounds
 /// target of `inputs` on `profile`'s device (`out_of_bounds::containment`). A
@@ -241,20 +263,6 @@ pub fn compile_module(
     };
     let (compiled, _) = profile.compile_entry(&descriptor, &lowering, &budget);
     let function = compiled.map_err(refusal)?;
-    use metal2vulkan::pipeline::Stage as Sym;
-    let stage = match function.stage() {
-        Sym::Kernel => Stage::Kernel,
-        Sym::Vertex => Stage::Vertex,
-        Sym::Fragment => Stage::Fragment,
-        // An object or mesh function compiles on a profile that enables mesh shading.
-        Sym::Object => Stage::Object,
-        Sym::Mesh => Stage::Mesh,
-        other => {
-            return Err(CompileError::Failed(format!(
-                "a {other:?} function has no authored stage"
-            )))
-        }
-    };
     let attributes = out_of_bounds::Fetch::of_function(&function);
     let module = out_of_bounds::ModuleFacts {
         stage: function.stage(),
@@ -278,18 +286,59 @@ pub fn compile_module(
         .collect::<Result<_, _>>()?;
     let linked = profile.link_standalone(&function).map_err(refusal)?;
     Ok(CompiledModule {
-        census: ModuleCensus {
-            stage,
-            subgroup: Some(SubgroupShape {
-                required_size: function.required_subgroup_size(),
-                full_subgroups: function.requires_full_subgroups(),
-            }),
-            strategies: function.strategies().entries.keys().cloned().collect(),
-            precision: function.precision_notes().iter().copied().collect(),
-            containment: Some(Containment::of_compile(profile, &linked.words)),
-        },
+        strategies: function.strategies().entries.keys().cloned().collect(),
+        containment: Containment::of_compile(profile, &linked.words),
         out_of_bounds,
     })
+}
+
+/// How buffers reached through descriptor views (and texel buffers) are contained: the shader
+/// checks every one, on every profile. Its out-of-bounds targets' mechanism
+/// (`executor_contract::out_of_bounds`) states each access's check, where this module-wide label
+/// says what the descriptor views take.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum BufferEncoding {
+    /// The module declares no buffer (no variable in the `StorageBuffer` or `Uniform` storage
+    /// class, no texel buffer), so no buffer encoding applies to it, whatever its profile's.
+    Unused,
+    /// Checked in the shader.
+    Checked,
+}
+
+/// How image reads and writes are contained (`DeviceProfile::device_reads_texels` and
+/// `device_drops_texel_writes`, which the product's texture family reads). A texel buffer is no
+/// image here: buffer robustness, not image robustness, contains it, so it counts toward
+/// [`BufferEncoding`] alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ImageEncoding {
+    /// The module declares no image type (`OpTypeImage`) but a texel buffer's, so it accesses no
+    /// image and no image encoding applies to it, whatever its profile's.
+    Unused,
+    /// Reads clamped and writes guarded in the shader: no image robustness is enabled.
+    Checked,
+    /// `robustImageAccess` without the second level: writes are left to the device, which discards
+    /// them out of bounds; reads are clamped in the shader, since the device's out-of-bounds texel
+    /// is not Metal's.
+    RobustWrites,
+    /// `robustImageAccess2` is enabled: reads and writes are left to the device, no clamp, no
+    /// guard.
+    Robust,
+}
+
+/// The containment encodings a module compiled under: the leaf encodings of its descriptor
+/// accesses. They are those of the profile it compiled for, which every lowering that reads them
+/// reads (the access targets' checks, `lower::texture::slot`).
+///
+/// Census names do not all show the encoding they compiled under, so this is taken from the
+/// compile, not from the names. These encodings do not govern an access by
+/// device address (a `BufferForm::Psb` slot or a wide pointer) or to the private arena, which is
+/// checked in the shader whatever the profile, nor one to the threadgroup arena, which no profile
+/// checks; the census names each apart from a descriptor access of the same strategy, so the name,
+/// not the module, says which accesses these encodings apply to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Containment {
+    pub buffers: BufferEncoding,
+    pub images: ImageEncoding,
 }
 
 impl Containment {
@@ -312,24 +361,6 @@ impl Containment {
                 ImageEncoding::Checked
             },
         }
-    }
-
-    /// `buffers:<b>,images:<i>`, as the report prints it.
-    pub(crate) fn label(self) -> String {
-        format!(
-            "buffers:{},images:{}",
-            match self.buffers {
-                BufferEncoding::Unused => "unused",
-                BufferEncoding::Checked => "checked",
-                BufferEncoding::Robust => "robust",
-            },
-            match self.images {
-                ImageEncoding::Unused => "unused",
-                ImageEncoding::Checked => "checked",
-                ImageEncoding::RobustWrites => "robust_writes",
-                ImageEncoding::Robust => "robust",
-            },
-        )
     }
 }
 

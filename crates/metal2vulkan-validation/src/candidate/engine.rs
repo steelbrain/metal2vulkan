@@ -31,19 +31,16 @@
 //! back as a typed `ExecutorError::DeviceCrash`.
 
 use crate::acceptance::{LinkedLibrary, PipelineRequest, RequestFunction};
-use crate::c3::{AnswerGap, ReviewedList, VenueProfile, Venues, VENUE_PROFILE};
+use crate::answer_gaps::{AnswerGap, AnswerGaps};
 use crate::case::out_of_bounds::{OutOfBoundsResource, OutOfBoundsTarget};
 use crate::case::{
     ArgumentBufferSamplerResource, AuthoredCase, OutputSelection, SamplerResource, Stage,
 };
-use crate::check::admission::{
-    admit, AdmittedCase, ExecutionRequest, ExecutorError, NotSupported, VenueMismatch,
-};
+use crate::check::admission::{admit, AdmittedCase, ExecutionRequest, ExecutorError, NotSupported};
 use crate::check::interface::AirInterface;
 use crate::check::CheckedCase;
 use crate::companion::{Companion, Spelling};
 use crate::coverage::ExecutedCensus;
-use crate::cutover::List as _;
 use crate::engine::{bounded_detail, Outcome, RowSource};
 use crate::executor_contract::out_of_bounds::{self, OutOfBoundsRun, TargetRun};
 use crate::executor_contract::stage_inputs;
@@ -66,7 +63,7 @@ use crate::worker::compile::{
     compile_compute_request, compile_render_request, CompileWorker, NotCompiled, WorkerCompile,
     WorkerDevice,
 };
-use crate::worker::device::{DeviceInput, DeviceOutcome, DeviceRun, OpenedDevice, VenueRun};
+use crate::worker::device::{DeviceInput, DeviceOutcome, DeviceRun, OpenedDevice};
 use crate::worker::WorkerFailure;
 use base64::Engine as _;
 use metal2vulkan::bind::{Dispatch, DrawCall, StageInRegion};
@@ -235,10 +232,6 @@ pub enum ComputeOutput {
 #[derive(Clone, Debug)]
 pub struct ComputeRun {
     pub output: Vec<u8>,
-    /// SHA-256 of the pipeline's SPIR-V bytes (before specialization), where the executor
-    /// compiled it itself; `None` for a run through the runtime, which keeps its modules to
-    /// itself.
-    pub spv_sha256: Option<String>,
     /// [`engine_fingerprint`] of the profile the case compiled for, or [`runtime_fingerprint`]
     /// for a run through the runtime.
     pub translator_fingerprint: String,
@@ -259,7 +252,6 @@ pub struct ComputeRun {
 pub struct RefusedOn {
     pub environment: serde_json::Value,
     pub translator_fingerprint: String,
-    pub artifact: Option<artifact::ExecutedArtifact>,
 }
 
 /// What one run on an opened device came to: the run, or why it produced none; and, for a typed
@@ -1595,26 +1587,7 @@ pub fn case_compile(prepared: &PreparedCase) -> Result<CaseCompile<'_>, Executor
 /// The device worker's half of [`execute_prepared`] (`worker::device`): admit and prepare `input`'s
 /// case again, require the parent's checked input, then open the device, compile in a compile
 /// worker of this executable, bind, execute, and read back.
-///
-/// A run recorded under a C3 venue first holds the device to the venue's profile
-/// ([`checked_venue`]): on any difference nothing runs, and the run or refusal of a device that is
-/// the profile's records it ([`VenueProfile::record`]).
 pub(crate) fn run_on_device(input: &DeviceInput) -> DeviceOutcome {
-    let venue = match checked_venue(input) {
-        Ok(venue) => venue,
-        Err(error) => {
-            return DeviceOutcome {
-                result: Err(error),
-                refused_on: None,
-            }
-        }
-    };
-    let recorded = |mut environment: serde_json::Value| {
-        if let (Some(venue), Some(object)) = (&venue, environment.as_object_mut()) {
-            object.insert(VENUE_PROFILE.into(), venue.record());
-        }
-        environment
-    };
     // What the attempt cost in time, read around the attempt itself: the case's compiles, its
     // device work and its readback, with the worker's own admission and preparation of the case
     // outside it, so the figure is the case on the device and nothing else. The clock is the one
@@ -1631,17 +1604,15 @@ pub(crate) fn run_on_device(input: &DeviceInput) -> DeviceOutcome {
             DeviceOutcome {
                 result: attempt.result.map(|run| DeviceRun {
                     output: run.output,
-                    spv_sha256: run.spv_sha256,
                     translator_fingerprint: run.translator_fingerprint,
-                    environment: recorded(run.environment),
+                    environment: run.environment,
                     comparison: run.comparison,
                     census: run.census,
                     timing,
                 }),
                 refused_on: attempt.refused_on.map(|opened| OpenedDevice {
-                    environment: recorded(opened.environment),
+                    environment: opened.environment,
                     translator_fingerprint: opened.translator_fingerprint,
-                    artifact: opened.artifact,
                     timing,
                 }),
             }
@@ -1651,38 +1622,6 @@ pub(crate) fn run_on_device(input: &DeviceInput) -> DeviceOutcome {
             refused_on: None,
         },
     }
-}
-
-/// The committed profile of the C3 venue `input`'s run records under, held to the device the run
-/// opens (`platform::venue_check`): `None` for a run no venue's, the profile when the device's
-/// identity is one the venue allows and its translation key is the profile's, and
-/// [`ExecutorError::VenueMismatch`] naming every difference otherwise. Description members that
-/// differ while the key holds are no translation's input: they are written to stderr (which the
-/// runner relays) and the run proceeds.
-fn checked_venue(input: &DeviceInput) -> Result<Option<VenueProfile>, ExecutorError> {
-    let Some(venue) = &input.venue else {
-        return Ok(None);
-    };
-    let profile = VenueProfile::committed(&venue.profile)?;
-    let check = super::platform::venue_check(input.device, &profile, &venue.allowed)?;
-    if !check.stops.is_empty() {
-        return Err(ExecutorError::VenueMismatch(VenueMismatch {
-            environment_id: venue.environment_id.clone(),
-            profile: venue.profile.clone(),
-            differences: check.stops,
-        }));
-    }
-    if !check.unread.is_empty() {
-        eprintln!(
-            "venue {}: the device differs from profile {} in {} member(s) no translation reads \
-             (the run proceeds): {}",
-            venue.environment_id,
-            venue.profile,
-            check.unread.len(),
-            check.unread.join("; ")
-        );
-    }
-    Ok(Some(profile))
 }
 
 /// The device worker's admission and preparation of `input`'s case, checked against the parent's
@@ -1763,22 +1702,6 @@ pub fn execute_prepared(
     // The device half runs in a device worker: a driver fault ends the worker, and comes back as
     // `ExecutorError::DeviceCrash`, never as this process's death.
     let restricted_to = super::requested_restriction();
-    // A run on the device as it is under a C3 venue's environment is that venue's evidence, held
-    // to its committed profile; a restricted run's slot is no venue's.
-    let venue = match restricted_to {
-        Some(_) => None,
-        None => Venues::load(&Venues::committed_path())?
-            .venue_of(environment_id)
-            .map(|venue| VenueRun {
-                environment_id: environment_id.into(),
-                profile: venue.profile.clone(),
-                allowed: venue
-                    .devices
-                    .iter()
-                    .map(|device| device.identity.clone())
-                    .collect(),
-            }),
-    };
     let input = DeviceInput {
         root: root.to_path_buf(),
         case: case.clone(),
@@ -1786,7 +1709,6 @@ pub fn execute_prepared(
         input_sha256: checked.primary.input_sha256.clone(),
         wait_timeout_ms: u64::try_from(wait_timeout().as_millis()).unwrap_or(u64::MAX),
         restricted_to,
-        venue,
         source_index: crate::source::source_index(),
     };
     let DeviceOutcome { result, refused_on } = crate::worker::device::execute(worker, &input);
@@ -1805,7 +1727,6 @@ pub fn execute_prepared(
                     environment: opened.environment,
                     executor_abi: ENGINE_EXECUTOR_ABI.into(),
                     refusal: Refusal::of(&not_supported),
-                    artifact: opened.artifact,
                     timing: Some(opened.timing),
                 })?;
             }
@@ -1831,14 +1752,13 @@ pub fn execute_prepared(
         run.census.out_of_bounds.as_ref(),
     );
     let (status, held_open_by) = difference_status(&checked, &judgement, || {
-        ReviewedList::load(&ReviewedList::committed_path())
+        AnswerGaps::load(&AnswerGaps::committed_path())
     })?;
     let observation = CandidateObservation {
         case_id: case.case_id.clone(),
         air_sha256: case.air_sha256.clone(),
         input_sha256: checked.primary.input_sha256.clone(),
         golden_output_sha256: metal.metal_output_sha256.clone(),
-        spv_sha256: run.spv_sha256.clone(),
         translator_fingerprint: run.translator_fingerprint.clone(),
         candidate_output_sha256,
         output_b64: base64::engine::general_purpose::STANDARD.encode(&run.output),
@@ -1857,7 +1777,6 @@ pub fn execute_prepared(
     let dependencies = CandidateDependencies {
         case,
         metal: &metal,
-        spv_sha256: run.spv_sha256.as_deref(),
         translator_fingerprint: &run.translator_fingerprint,
         environment_id: &slot,
         executor_abi: ENGINE_EXECUTOR_ABI,
@@ -1870,20 +1789,18 @@ pub fn execute_prepared(
 }
 
 /// The status of a run of `checked` whose words were judged `judgement`, and the answer gap that
-/// holds it open: a match; or, for a difference of outputs of one length, the C3 reviewed list's
+/// holds it open: a match; or, for a difference of outputs of one length, the committed list's
 /// answer gap first (`list`, read only then): where the list holds the case under a gap its
 /// structure meets ([`AnswerGap::met_by`]), a noted or a mismatching verdict is a mismatch naming
-/// the gap (the user's decision of 2026-10-06), as C3 reads a mismatch's reason from the list
-/// before the row's words (`ReviewedList::holding_open`, the one lookup both make). Otherwise a
-/// mismatch is held open by the gap whose note reaches every word no note excuses
-/// ([`AnswerGap::held_by_words`]), if one does, and a noted verdict is a noted difference. Outputs
-/// of different lengths, or a run whose out-of-bounds targets escaped, are a mismatch the list
-/// holds open under no gap. Which venues' devices have the gap is C3's to judge; here the case's
-/// difference is a mismatch on every device, which hides none.
+/// the gap. Otherwise a mismatch is held open by the gap whose note reaches every word no note
+/// excuses ([`AnswerGap::held_by_words`]), if one does, and a noted verdict is a noted difference.
+/// Outputs of different lengths, or a run whose out-of-bounds targets escaped, are a mismatch the
+/// list holds open under no gap. The case's difference is a mismatch on every device, one whose
+/// driver answers as Metal does included, which hides none.
 pub fn difference_status(
     checked: &CheckedCase,
     judgement: &Judgement,
-    list: impl FnOnce() -> Result<ReviewedList, String>,
+    list: impl FnOnce() -> Result<AnswerGaps, String>,
 ) -> Result<(CandidateStatus, Option<AnswerGap>), String> {
     let verdict = judgement.verdict();
     if verdict == Verdict::Match {

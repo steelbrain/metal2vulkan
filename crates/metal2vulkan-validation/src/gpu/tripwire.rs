@@ -296,7 +296,7 @@ mod tests {
     #[test]
     fn the_scripts_read_the_crates_tripwires() {
         let root = metal2vulkan_devtools::workspace_dir();
-        for script in ["scripts/rerecord-venue", "scripts/device-lane/device-lane"] {
+        for script in ["scripts/device-lane/device-lane"] {
             let text = std::fs::read_to_string(root.join(script)).unwrap();
             for path in [
                 "$XDG_STATE_HOME",

@@ -4,9 +4,8 @@
 //! TODO section numbers, and the tree keeps no plan, status or journal. The authored cases'
 //! `rationale` and `no_effect`, and a refusal record's `detail`, are prose a reader meets, so
 //! the rule reaches them. None of the three is part of any identity, cache key or validity
-//! rule (`computed_case_id` hashes `AuthoredCase::semantic`, `computed_input_sha256` its own
-//! `Inputs`, and `index::refusal_staleness` reads a refusal's ABI, fingerprint, venue and
-//! identity), so this check is over wording alone.
+//! rule (`computed_case_id` hashes `AuthoredCase::semantic`, and `computed_input_sha256` its own
+//! `Inputs`), so this check is over wording alone.
 //!
 //! The walk reads `corpus/cases` and `corpus/observations` by name and never the corpus root.
 //! Do not widen it to the root as a tidy-up: `corpus/local/` is a private corpus that is not
@@ -51,7 +50,7 @@ const CODES: [&str; 18] = [
 
 /// Tokens shaped like a code that are content and must never trip the check: Apple devices and
 /// chips, an alpha-8 plane, a kernel's own bound, the C standard, a channel count, the
-/// validation ladder's rungs (which live in `src/c1.rs` and `src/c3.rs`), a SPIR-V image format
+/// validation ladder's rungs, a SPIR-V image format
 /// and Direct3D.
 const CONTENT: [&str; 13] = [
     "M3", "M4", "A8", "A14", "K4", "C99", "C4", "C1", "C3", "R32f", "D3D11", "D3D12", "D3D",

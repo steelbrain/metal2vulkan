@@ -21,7 +21,7 @@ as tightly packed selected regions, not backend-specific row-pitched storage.
 | `corpus-harvest` | Extract and sanitize AIR from macOS metallibs into deterministic private shards |
 | `corpus-index` | Sync (incrementally) or check the disposable SQLite index; `--rebuild` for recovery |
 | `corpus-case-check` | Validate or install a manifest; `--recheck-all` re-checks every installed case |
-| `corpus-status` | Report the missing-evidence queue; `--c3` gives each case's verdict on every venue |
+| `corpus-status` | Report the missing-evidence queue, and each case whose evidence is not current |
 | `corpus-triage` | Run the structural, capability and bounded translation audits over indexed rows |
 | `corpus-pipeline` | Ask a Vulkan driver to create each translated pipeline, without dispatching |
 | `corpus-metal` | Qualify cases on Metal (`--device-type gpu`) |

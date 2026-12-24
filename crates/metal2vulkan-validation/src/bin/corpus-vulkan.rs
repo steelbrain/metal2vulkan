@@ -8,8 +8,8 @@ fn main() {
     // Every pipeline this process or a run it starts creates compiles cold, so the ceiling times a
     // compile, not a hit in the driver's disk cache.
     metal2vulkan_validation::budgets::turn_driver_shader_caches_off();
-    // The batch modes run this executable once per case and --capture-formats writes a venue
-    // profile's format supplement; every other invocation, the workers' included, is the
+    // The batch modes run this executable once per case and --capture-formats writes a
+    // device profile's format supplement; every other invocation, the workers' included, is the
     // single-case executor.
     let mut args = std::env::args().skip(1);
     if args.next().as_deref() == Some("--capture-formats") {
@@ -26,8 +26,8 @@ fn main() {
 
 const CAPTURE_USAGE: &str =
     "usage: corpus-vulkan --capture-formats OUT.json --device-type cpu|gpu\n\
-Writes the VkFormatProperties3 supplement of a venue profile's `vulkaninfo --json` capture:\n\
-the identity of the device a venue run on this host selects, and the three\n\
+Writes the VkFormatProperties3 supplement of a device profile's `vulkaninfo --json` capture:\n\
+the identity of the device a run on this host selects, and the three\n\
 VkFormatFeatureFlags2 masks of every format the pinned registry names that it exposes, for\n\
 scripts/regen-device-profiles --formats NAME=OUT.json. Physical-device queries only.";
 

@@ -140,14 +140,12 @@ fn run(
                 ShaderStage::Object => Stage::Object,
                 _ => Stage::Mesh,
             },
-            subgroup: None,
             strategies: draw
                 .reductions
                 .iter()
                 .map(|&name| name.to_owned())
                 .collect(),
             precision: state.precision_notes().into_iter().collect(),
-            containment: None,
         },
     ))
 }

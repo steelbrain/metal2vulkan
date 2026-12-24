@@ -1,5 +1,4 @@
-//! The reference list and its identities, and the case facts the index keeps, over synthetic
-//! inputs; and the committed list.
+//! The reference list and its identities over synthetic inputs, and the committed list.
 
 use super::testing::{identity, primary};
 use super::*;
@@ -142,70 +141,48 @@ fn a_reference_environment_records_only_on_a_host_of_its_identity() {
     admit_recording(&references, "scratch-env", &updated).unwrap();
 }
 
-/// A case's facts checked once are kept in the reader's index under this build's key, so the next
-/// reader reads them and checks nothing; facts of another build's key are deleted when a reader
-/// opens the index; and a reader given no index, or a path without one, keeps nothing (and creates
-/// no index), so every reader checks again. The root and its index are a scratch directory of
-/// their own: the committed public fixture's case checks against the checkout's fixtures.
+/// A case is judged by the reference's own row, and has a reference gap only where that row records
+/// one: a row of an environment the list does not declare is no answer, and neither is one that
+/// takes the reference's ID with another device's identity.
 #[test]
-fn case_facts_are_kept_in_the_index_under_the_builds_key() {
-    let committed = crate::store::CorpusStore::new(crate::source::corpus_root())
-        .read_all_cases()
-        .unwrap();
-    let case = committed
-        .iter()
-        .find(|case| {
-            case.public_source
-                .as_deref()
-                .is_some_and(|source| source.ends_with("bcu_address.ll"))
-        })
-        .expect("a committed case over bcu_address.ll");
-    let scratch = crate::ScratchDir::new("case-facts").unwrap();
-    let root = scratch.path().join("with-index");
-    std::fs::create_dir_all(&root).unwrap();
-    let index = crate::index::default_index_path(&root);
-    {
-        let connection = rusqlite::Connection::open(&index).unwrap();
-        connection.execute_batch(CASE_FACTS_TABLE).unwrap();
-        connection
-            .execute(
-                "INSERT INTO case_reference_facts (case_id, abi, facts) VALUES (?1, ?2, ?3)",
-                ["another case", "case-reference-facts-v0:old", "{}"],
-            )
-            .unwrap();
-    }
-    let kept_rows = || {
-        rusqlite::Connection::open(&index)
-            .unwrap()
-            .query_row(
-                "SELECT count(*), coalesce(sum(abi = ?1), 0) FROM case_reference_facts",
-                [CASE_FACTS_ABI],
-                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
-            )
-            .unwrap()
+fn a_case_is_judged_by_the_references_own_row_alone() {
+    use crate::observation::MetalStatus;
+    let mut case = crate::case::narrow_vertex_test_case("ab".repeat(32), "entry".into());
+    case.case_id = "cd".repeat(32);
+    let references = super::testing::references();
+    let judge = Judge::new(&references);
+    let row = |environment: &ReferenceEnvironment| MetalObservation {
+        timing: None,
+        case_id: case.case_id.clone(),
+        air_sha256: case.air_sha256.clone(),
+        input_sha256: case.computed_input_sha256().unwrap(),
+        metal_output_sha256: crate::hash::sha256_bytes(&[]),
+        output_b64: String::new(),
+        environment_id: environment.environment_id.clone(),
+        environment: super::testing::recorded(environment),
+        oracle_abi: ORACLE_ABI.into(),
+        status: MetalStatus::ReferenceGap(ReferenceGap {
+            apple_family: 10,
+            message: "supported by GPUFamily10 and later".into(),
+        }),
     };
-
-    let first = CheckedFacts::new(&root, Some(&index));
-    assert_eq!(kept_rows(), (0, 0), "another build's facts are deleted");
-    let answer_gaps = first.answer_gaps(case);
-    assert!(answer_gaps.is_some());
-    assert_eq!(first.answer_gaps(case), answer_gaps);
-    assert_eq!(first.checked(), 1, "checked once");
-    drop(first);
-    assert_eq!(kept_rows(), (1, 1), "kept when the reader is dropped");
-
-    let second = CheckedFacts::new(&root, Some(&index));
-    assert_eq!(second.answer_gaps(case), answer_gaps);
-    assert_eq!(second.checked(), 0, "read from the index, not checked");
-    drop(second);
-
-    let absent = scratch.path().join("absent.sqlite");
-    for index in [None, Some(absent.as_path())] {
-        for _ in 0..2 {
-            let reader = CheckedFacts::new(&root, index);
-            assert_eq!(reader.answer_gaps(case), answer_gaps);
-            assert_eq!(reader.checked(), 1, "nothing kept without an index");
-        }
+    let reference = row(&primary());
+    let unlisted = row(&ReferenceEnvironment {
+        environment_id: "other-gpu-macos3.0".into(),
+        identity: identity("Other GPU", "3.0"),
+    });
+    let impostor = row(&ReferenceEnvironment {
+        environment_id: primary().environment_id,
+        identity: identity("Other GPU", "1.0"),
+    });
+    for other in [&unlisted, &impostor] {
+        assert_eq!(judge.judging(&[other]), None);
+        assert_eq!(judge.reference_gap(&case, [other]), None);
     }
-    assert!(!absent.exists(), "no index is created");
+    let all = [&unlisted, &impostor, &reference];
+    assert_eq!(judge.judging(&all), Some(&reference));
+    assert_eq!(
+        judge.reference_gap(&case, all).map(|gap| gap.apple_family),
+        Some(10)
+    );
 }

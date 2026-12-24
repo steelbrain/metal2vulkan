@@ -31,9 +31,8 @@
 //! submission (`ComputePipelineState::prepare_dispatch`).
 //!
 //! The row records what the runtime answers: the state's precision notes and the runtime's
-//! fingerprint (`engine::runtime_fingerprint`). It records no SPIR-V, status, subgroup shape,
-//! module containment or artifact: the runtime keeps its modules to itself. Its census's
-//! strategies are the float reductions the case's AIR calls (`check::interface::float_reductions`),
+//! fingerprint (`engine::runtime_fingerprint`): the runtime keeps its modules to itself. Its
+//! census's strategies are the float reductions the case's AIR calls (`check::interface::float_reductions`),
 //! which bound `PrecisionNote::ReductionOrder` per operation, as the translator's census of the
 //! same operations does.
 //!
@@ -263,7 +262,6 @@ pub(super) fn attempt_on(
         let refused_on = matches!(result, Err(ExecutorError::NotSupported(_))).then(|| RefusedOn {
             environment: environment.clone(),
             translator_fingerprint: runtime_fingerprint(),
-            artifact: None,
         });
         RunAttempt { result, refused_on }
     };
@@ -623,14 +621,12 @@ fn run(
         output,
         ModuleCensus {
             stage: Stage::Kernel,
-            subgroup: None,
             strategies: kernel
                 .reductions
                 .iter()
                 .map(|&name| name.to_owned())
                 .collect(),
             precision: state.precision_notes().into_iter().collect(),
-            containment: None,
         },
     );
     run.census.out_of_bounds = out_of_bounds.map(|facts| guards::with_escaped(facts, &escaped));
@@ -647,17 +643,14 @@ pub(super) fn ran(
 ) -> ComputeRun {
     let census = ExecutedCensus {
         out_of_bounds: None,
-        rate_map_pass: None,
         device: Some(execution_class(identity)),
         product: TRANSLATOR_FINGERPRINT.into(),
         restricted_to: identity.restricted_to.clone(),
         modules: vec![module],
-        artifact: None,
         output_words: None,
     };
     ComputeRun {
         output,
-        spv_sha256: None,
         translator_fingerprint: runtime_fingerprint(),
         environment: environment.clone(),
         comparison: census.comparison_class(),

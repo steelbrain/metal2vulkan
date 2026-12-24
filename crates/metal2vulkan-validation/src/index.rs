@@ -1615,7 +1615,6 @@ const CANDIDATE_TABLE: &str = "CREATE TABLE candidate_observations (
                environment_id TEXT NOT NULL,
                input_sha256 TEXT NOT NULL,
                golden_output_sha256 TEXT NOT NULL,
-               spv_sha256 TEXT NOT NULL,
                translator_fingerprint TEXT NOT NULL,
                executor_abi TEXT NOT NULL,
                status TEXT NOT NULL,
@@ -1624,7 +1623,8 @@ const CANDIDATE_TABLE: &str = "CREATE TABLE candidate_observations (
 
 /// Give an older index's candidate table this build's columns ([`CANDIDATE_TABLE`]). The table
 /// keeps nothing across syncs (each sync clears it and refills it from the shards), so a table
-/// without `translator_fingerprint`, or with the former `backend` column, is made again.
+/// without `translator_fingerprint`, or with the former `backend` or `spv_sha256` column, is made
+/// again.
 fn ensure_candidate_columns(connection: &Connection) -> Result<(), String> {
     let mut statement = connection
         .prepare("PRAGMA table_info(candidate_observations)")
@@ -1635,7 +1635,10 @@ fn ensure_candidate_columns(connection: &Connection) -> Result<(), String> {
         .collect::<Result<HashSet<_>, _>>()
         .map_err(|error| format!("read candidate index columns: {error}"))?;
     drop(statement);
-    if columns.contains("translator_fingerprint") && !columns.contains("backend") {
+    if columns.contains("translator_fingerprint")
+        && !columns.contains("backend")
+        && !columns.contains("spv_sha256")
+    {
         return Ok(());
     }
     connection
@@ -1768,8 +1771,8 @@ fn insert_compact_rows(
         }
         transaction
             .execute(
-                "INSERT INTO candidate_observations (case_id, environment_id, input_sha256, golden_output_sha256, spv_sha256, translator_fingerprint, executor_abi, status) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![observation.case_id, observation.environment_id, observation.input_sha256, observation.golden_output_sha256, observation.spv_sha256.as_deref().unwrap_or_default(), observation.translator_fingerprint, observation.executor_abi, format!("{:?}", observation.status).to_ascii_lowercase()],
+                "INSERT INTO candidate_observations (case_id, environment_id, input_sha256, golden_output_sha256, translator_fingerprint, executor_abi, status) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![observation.case_id, observation.environment_id, observation.input_sha256, observation.golden_output_sha256, observation.translator_fingerprint, observation.executor_abi, format!("{:?}", observation.status).to_ascii_lowercase()],
             )
             .map_err(|error| format!("index candidate observation: {error}"))?;
     }
@@ -1893,7 +1896,7 @@ fn logical_snapshot(index: &Path) -> Result<Vec<String>, String> {
         "SELECT 'case|' || quote(case_id) || '|' || quote(air_sha256) || '|' || quote(name) || '|' || quote(input_sha256) FROM cases ORDER BY case_id",
         "SELECT 'metal|' || quote(case_id) || '|' || quote(environment_id) || '|' || quote(input_sha256) || '|' || quote(output_sha256) || '|' || quote(oracle_abi) FROM metal_observations ORDER BY case_id, environment_id",
         "SELECT 'metal-gap|' || quote(case_id) || '|' || quote(environment_id) || '|' || quote(input_sha256) || '|' || quote(apple_family) || '|' || quote(oracle_abi) FROM metal_reference_gaps ORDER BY case_id, environment_id",
-        "SELECT 'candidate|' || quote(case_id) || '|' || quote(environment_id) || '|' || quote(input_sha256) || '|' || quote(golden_output_sha256) || '|' || quote(spv_sha256) || '|' || quote(translator_fingerprint) || '|' || quote(executor_abi) || '|' || quote(status) FROM candidate_observations ORDER BY case_id, environment_id",
+        "SELECT 'candidate|' || quote(case_id) || '|' || quote(environment_id) || '|' || quote(input_sha256) || '|' || quote(golden_output_sha256) || '|' || quote(translator_fingerprint) || '|' || quote(executor_abi) || '|' || quote(status) FROM candidate_observations ORDER BY case_id, environment_id",
         "SELECT 'source-shard|' || quote(shard) || '|' || quote(size) || '|' || quote(modified_ns) FROM indexed_source_shards ORDER BY shard",
     ];
     let mut snapshot = Vec::new();
@@ -1988,12 +1991,11 @@ pub fn status_counts(index: &Path) -> Result<Vec<(String, u64)>, String> {
 }
 
 /// The evidence census of the store at `root`: each case's Metal and candidate slots judged by
-/// the one currency rule (`candidate_slot_state`), venue records held to `venues`, and each case's
-/// Metal dependency the one reference row `references` judges it by (`c3::reference`).
+/// the one currency rule (`candidate_slot_state`), each case's Metal dependency the one reference
+/// row `references` judges it by (`reference`).
 pub fn evidence_status(
     root: &Path,
-    venues: &crate::c3::VenueKeys,
-    references: &crate::c3::reference::References,
+    references: &crate::reference::References,
 ) -> Result<Vec<EvidenceRow>, String> {
     let store = CorpusStore::new(root);
     let mut cases = store.read_all_cases()?;
@@ -2003,13 +2005,13 @@ pub fn evidence_status(
             .then_with(|| left.name.cmp(&right.name))
     });
     let metals = store.read_metal()?;
-    // The engine slots only: the old engine's rows are no evidence (cutover X2b).
+    // The engine slots only: a row in a bare slot is an executor's this tree no longer holds.
     let vulkan = store
         .read_candidates()?
         .into_iter()
         .filter(|row| is_engine_slot(&row.environment_id))
         .collect::<Vec<_>>();
-    let (judge, _) = crate::c3::reference::Judge::new(references, &cases, &metals);
+    let judge = crate::reference::Judge::new(references);
     let mut rows = Vec::new();
     for case in cases {
         let case_metals = metals
@@ -2033,8 +2035,7 @@ pub fn evidence_status(
             }
         };
         // Missing without a row; stale while any row is; else current where a reference row
-        // judges the case, a reference gap where the primary recorded one, and stale otherwise: no
-        // row C3 counts.
+        // judges the case, a reference gap where the primary recorded one, and stale otherwise.
         let states = case_metals
             .iter()
             .map(|observation| metal_state(observation))
@@ -2053,7 +2054,7 @@ pub fn evidence_status(
         } else {
             EvidenceState::Stale
         };
-        let vulkan_state = candidate_state(&case, &current_metals, &vulkan, venues);
+        let vulkan_state = candidate_state(&case, &current_metals, &vulkan);
         let mut slots = case_metals
             .iter()
             .map(|observation| EvidenceSlot {
@@ -2069,7 +2070,7 @@ pub fn evidence_status(
                 .map(|observation| EvidenceSlot {
                     backend: "vulkan",
                     environment_id: observation.environment_id.clone(),
-                    state: candidate_slot_state(&case, &current_metals, observation, venues),
+                    state: candidate_slot_state(&case, &current_metals, observation),
                 }),
         );
         slots.sort_by(|left, right| {
@@ -2094,7 +2095,6 @@ fn candidate_state(
     case: &crate::case::AuthoredCase,
     metals: &[&crate::observation::MetalObservation],
     candidates: &[crate::observation::CandidateObservation],
-    venues: &crate::c3::VenueKeys,
 ) -> EvidenceState {
     let candidates = candidates
         .iter()
@@ -2105,7 +2105,7 @@ fn candidate_state(
     }
     let states = candidates
         .iter()
-        .map(|candidate| candidate_slot_state(case, metals, candidate, venues))
+        .map(|candidate| candidate_slot_state(case, metals, candidate))
         .collect::<Vec<_>>();
     summarize_existing_states(&states)
 }
@@ -2159,9 +2159,8 @@ fn decode_hash256(hex: &str) -> Option<[u8; 32]> {
     Some(out)
 }
 
-/// One dependency a record's currency is judged on. Each kind of record lists one check per
-/// dependency (`candidate_staleness`, `refusal_staleness`), and [`Staleness::judge`] is the one
-/// decision over the list: a new dependency is a variant here and one check in each list.
+/// One dependency a row's currency is judged on: one check each in `candidate_staleness`, over
+/// which [`Staleness::judge`] is the one decision.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Dependency {
     /// The executor ABI: the engine executor's. A row of the old engine's executor, deleted,
@@ -2169,14 +2168,8 @@ pub enum Dependency {
     Executor,
     /// The product build: the translator fingerprint this product derives from the device facts
     /// the record holds (missing or malformed facts count as another), and the product its census
-    /// names. A venue's engine record of another build holds it while what it executed is
-    /// this build's artifact of its case on its profile, under this product's runtime version
-    /// ([`crate::c3::VenueKeys::artifact_is_current`]).
+    /// names.
     Product,
-    /// The venue profile: a record in a venue's native slot recorded the key of the committed
-    /// profile its venue holds that slot to ([`crate::c3::VenueKeys::holds`]). A record in any
-    /// other slot is no venue's, and holds it.
-    Venue,
     /// Every other dependency: its content or comparison class, its case's AIR or inputs, or, for
     /// a row, a current Metal row it compared against with the status it records.
     Other,
@@ -2184,26 +2177,19 @@ pub enum Dependency {
 
 impl Dependency {
     /// Every dependency, in the order a [`Staleness`] lists them.
-    pub const ALL: [Dependency; 4] = [
-        Dependency::Executor,
-        Dependency::Product,
-        Dependency::Venue,
-        Dependency::Other,
-    ];
+    pub const ALL: [Dependency; 3] = [Dependency::Executor, Dependency::Product, Dependency::Other];
 
     fn bit(self) -> u8 {
         1 << self as u8
     }
 }
 
-/// What a candidate row or a refusal record recorded that this build does not: the verdict of the
-/// one currency rule that the evidence census, `corpus-status`, the C3 report, and the coverage
-/// report all judge records by, the set of [`Dependency`]s whose check failed. A record is current
+/// What a candidate row recorded that this build does not: the verdict of the one currency rule
+/// that the evidence census, `corpus-status`, and the coverage report all judge rows by, the set of [`Dependency`]s whose check failed. A record is current
 /// exactly when it differs in nothing ([`Staleness::is_current`]). Execution coverage is therefore
 /// a claim about what a build executes: a row is current under the product, translation semantics,
 /// and executor that recorded it, so a rows-only commit at the recorded product keeps it current,
-/// and a product change after it makes it stale unless the row is a venue's whose artifact this
-/// build compiles byte for byte.
+/// and a product change after it makes it stale.
 #[derive(Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Staleness {
     /// One bit per stale [`Dependency`] ([`Dependency::bit`]).
@@ -2259,14 +2245,11 @@ impl std::fmt::Debug for Staleness {
 /// [`Staleness`] of one candidate row of `case` under this build. `metals` are the
 /// case's current Metal rows (`MetalObservation::dependency_matches` under the current oracle):
 /// the row's Metal dependency holds when one of them is the row it compared against and the
-/// recorded status is the verdict of its class on that row's output. `venues` holds each venue's
-/// native slots to its profile's key, and holds a venue's row of another build current for its
-/// product while it executed this build's artifact.
+/// recorded status is the verdict of its class on that row's output.
 pub(crate) fn candidate_staleness(
     case: &crate::case::AuthoredCase,
     metals: &[&crate::observation::MetalObservation],
     candidate: &crate::observation::CandidateObservation,
-    venues: &crate::c3::VenueKeys,
 ) -> Staleness {
     let census_product = candidate
         .census
@@ -2274,24 +2257,12 @@ pub(crate) fn candidate_staleness(
         .is_none_or(|census| census.product == crate::observation::TRANSLATOR_FINGERPRINT);
     let same_build =
         census_product && this_build(&candidate.environment, &candidate.translator_fingerprint);
-    let executed = candidate
-        .census
-        .as_ref()
-        .and_then(|census| census.artifact.as_ref());
     Staleness::judge([
         (
             Dependency::Executor,
             candidate.executor_abi == ENGINE_EXECUTOR_ABI,
         ),
-        (
-            Dependency::Product,
-            same_build
-                || venues.artifact_is_current(&candidate.environment_id, &case.case_id, executed),
-        ),
-        (
-            Dependency::Venue,
-            venues.holds(&candidate.environment_id, &candidate.environment),
-        ),
+        (Dependency::Product, same_build),
         // Every other dependency, the build's own facts taken as the row records them.
         (
             Dependency::Other,
@@ -2299,7 +2270,6 @@ pub(crate) fn candidate_staleness(
                 candidate.dependency_matches(&CandidateDependencies {
                     case,
                     metal,
-                    spv_sha256: candidate.spv_sha256.as_deref(),
                     translator_fingerprint: &candidate.translator_fingerprint,
                     environment_id: &candidate.environment_id,
                     executor_abi: &candidate.executor_abi,
@@ -2317,9 +2287,8 @@ pub(crate) fn candidate_slot_state(
     case: &crate::case::AuthoredCase,
     metals: &[&crate::observation::MetalObservation],
     candidate: &crate::observation::CandidateObservation,
-    venues: &crate::c3::VenueKeys,
 ) -> EvidenceState {
-    if !candidate_staleness(case, metals, candidate, venues).is_current() {
+    if !candidate_staleness(case, metals, candidate).is_current() {
         return EvidenceState::Stale;
     }
     match candidate.status {
@@ -2327,57 +2296,6 @@ pub(crate) fn candidate_slot_state(
         crate::observation::CandidateStatus::Mismatch => EvidenceState::Failed,
         crate::observation::CandidateStatus::NotedDifference => EvidenceState::NotedDifference,
     }
-}
-
-/// [`Staleness`] of a refusal record of `case` (`crate::refusal`) under this build, by
-/// the rule a row is held to: the new executor's ABI, the translator fingerprint this product
-/// derives from the profile fingerprint it recorded (or, for a venue's refusal made after it
-/// compiled, this build's artifact), for a venue's refusal the venue profile `venues` holds its
-/// slot to, and a well-formed record of this case's AIR and inputs. A refusal compares
-/// nothing with Metal, so no Metal row is a dependency.
-pub(crate) fn refusal_staleness(
-    case: &crate::case::AuthoredCase,
-    refusal: &crate::refusal::RefusalObservation,
-    venues: &crate::c3::VenueKeys,
-) -> Staleness {
-    Staleness::judge([
-        (
-            Dependency::Executor,
-            refusal.executor_abi == ENGINE_EXECUTOR_ABI,
-        ),
-        (
-            Dependency::Product,
-            this_build(&refusal.environment, &refusal.translator_fingerprint)
-                || venues.artifact_is_current(
-                    &refusal.environment_id,
-                    &case.case_id,
-                    refusal.artifact.as_ref(),
-                ),
-        ),
-        (
-            Dependency::Venue,
-            venues.holds(&refusal.environment_id, &refusal.environment),
-        ),
-        (
-            Dependency::Other,
-            refusal.validate_content().is_ok()
-                && refusal.case_id == case.case_id
-                && refusal.air_sha256 == case.air_sha256
-                && case
-                    .computed_input_sha256()
-                    .is_ok_and(|digest| digest == refusal.input_sha256),
-        ),
-    ])
-}
-
-/// Whether a refusal record of `case` is current under this build ([`refusal_staleness`]). The C3
-/// report judges refusals by it (`c3`).
-pub(crate) fn refusal_is_current(
-    case: &crate::case::AuthoredCase,
-    refusal: &crate::refusal::RefusalObservation,
-    venues: &crate::c3::VenueKeys,
-) -> bool {
-    refusal_staleness(case, refusal, venues).is_current()
 }
 
 #[cfg(test)]
@@ -2485,7 +2403,6 @@ mod tests {
             air_sha256: case.air_sha256.clone(),
             input_sha256,
             golden_output_sha256: output_sha256.clone(),
-            spv_sha256: Some("33".repeat(32)),
             translator_fingerprint: engine_fingerprint_of(&[7; 32]),
             candidate_output_sha256: output_sha256,
             output_b64: output_b64.into(),
@@ -3058,19 +2975,13 @@ mod tests {
         let parsed: CandidateObservation = serde_json::from_str(&line).unwrap();
         assert_eq!(parsed, recorded);
         parsed.validate_content().unwrap();
-        let state = |candidate: &CandidateObservation| {
-            candidate_slot_state(
-                &case,
-                &[&metal],
-                candidate,
-                &crate::c3::VenueKeys::default(),
-            )
-        };
+        let state =
+            |candidate: &CandidateObservation| candidate_slot_state(&case, &[&metal], candidate);
         assert_eq!(state(&without), EvidenceState::Current);
         assert_eq!(state(&parsed), EvidenceState::Current);
     }
 
-    /// A row the old engine's executor (deleted in cutover X2a) recorded: its executor ABI and
+    /// A row an executor this tree no longer holds recorded: its executor ABI and
     /// target facts, in its environment's bare slot.
     fn old_engine_row(case: &AuthoredCase) -> CandidateObservation {
         let (_, mut row) = synthetic_observations(case);
@@ -3081,195 +2992,12 @@ mod tests {
         row
     }
 
-    /// A synthetic `vulkaninfo` venue profile of a Vulkan 1.3 device, edited by `edit`: what
-    /// [`crate::c3::VenueProfile::parse`] reads, owned by the test. It states the device addresses
-    /// and 64-bit integers the default policy's identity domains need.
-    fn venue_profile(edit: impl FnOnce(&mut serde_json::Value)) -> crate::c3::VenueProfile {
-        let mut document = serde_json::json!({
-            "provenance": {"source": "vulkaninfo"},
-            "capabilities": {"device": {
-                "extensions": {"VK_KHR_format_feature_flags2": 2},
-                "features": {
-                    "VkPhysicalDeviceFeatures": {"shaderInt16": true, "shaderInt64": true},
-                    "VkPhysicalDeviceVulkan12Features": {"bufferDeviceAddress": true},
-                },
-                "properties": {
-                    "VkPhysicalDeviceProperties": {
-                        "deviceName": "Toy GPU", "vendorID": 4098, "deviceID": 5567,
-                        "driverVersion": 109060100,
-                        "limits": {
-                            "maxComputeWorkGroupInvocations": 1024,
-                            "maxPushConstantsSize": 256,
-                        },
-                    },
-                    "VkPhysicalDeviceDriverProperties": {
-                        "driverID": "VK_DRIVER_ID_MESA_RADV", "driverInfo": "Mesa 26.2.4",
-                    },
-                },
-                "formats": {"VK_FORMAT_R8_UNORM": {
-                    "VkFormatProperties": {
-                        "linearTilingFeatures": [],
-                        "optimalTilingFeatures": [
-                            "VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT",
-                            "VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT",
-                        ],
-                        "bufferFeatures": [],
-                    },
-                    "VkFormatProperties3": {
-                        "linearTilingFeatures": [],
-                        "optimalTilingFeatures": [
-                            "VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT",
-                            "VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT",
-                        ],
-                        "bufferFeatures": [],
-                    },
-                }},
-            }},
-            "profiles": {"VP_M2V_toy": {"api-version": "1.3.250", "capabilities": ["device"]}},
-        });
-        edit(&mut document);
-        crate::c3::VenueProfile::parse("toy", document.to_string().as_bytes()).unwrap()
-    }
-
-    /// The one currency rule holds a venue's record to its venue's committed profile: the key a
-    /// venue run records is the fingerprint of the device profile its committed profile derives,
-    /// which every member the translator reads moves (a feature, an extension, a format's 32-bit
-    /// bit, and one only `VkFormatProperties3` states), so a record of the old profile reads stale,
-    /// row and refusal alike; a member the translator never reads moves nothing, and a record
-    /// outside the venue's slots is asked nothing.
-    #[test]
-    fn a_venue_record_is_current_only_under_its_venue_profiles_key() {
-        let base = venue_profile(|_| {});
-        fn block(document: &mut serde_json::Value) -> &mut serde_json::Value {
-            &mut document["capabilities"]["device"]
-        }
-        fn r8<'a>(
-            document: &'a mut serde_json::Value,
-            structure: &str,
-        ) -> &'a mut serde_json::Value {
-            &mut block(document)["formats"]["VK_FORMAT_R8_UNORM"][structure]
-                ["optimalTilingFeatures"]
-        }
-        type Edit = fn(&mut serde_json::Value);
-        let edits: [(&str, Edit); 4] = [
-            ("a feature", |document| {
-                block(document)["features"]["VkPhysicalDeviceFeatures"]
-                    ["fragmentStoresAndAtomics"] = true.into();
-            }),
-            ("an extension", |document| {
-                block(document)["extensions"]["VK_EXT_shader_stencil_export"] = 1.into();
-            }),
-            ("a 32-bit format bit", |document| {
-                for (structure, bit) in [
-                    (
-                        "VkFormatProperties",
-                        "VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
-                    ),
-                    (
-                        "VkFormatProperties3",
-                        "VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_LINEAR_BIT",
-                    ),
-                ] {
-                    r8(document, structure)
-                        .as_array_mut()
-                        .unwrap()
-                        .push(bit.into());
-                }
-            }),
-            ("a 64-bit-only format bit", |document| {
-                r8(document, "VkFormatProperties3")
-                    .as_array_mut()
-                    .unwrap()
-                    .push("VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT".into());
-            }),
-        ];
-        let case = synthetic_public_case();
-        let (metal, mut row) = engine_observation(&case, [7; 32]);
-        row.environment[crate::c3::VENUE_PROFILE] = base.record();
-        let keys = |profile: &crate::c3::VenueProfile| {
-            let mut keys = crate::c3::VenueKeys::default();
-            keys.insert("toy-env", &profile.fingerprint, "toy");
-            keys
-        };
-        let state = |row: &CandidateObservation, keys: &crate::c3::VenueKeys| {
-            candidate_slot_state(&case, &[&metal], row, keys)
-        };
-        assert_eq!(state(&row, &keys(&base)), EvidenceState::Current);
-        let refusal = crate::refusal::RefusalObservation {
-            timing: Some(crate::observation::test_timing()),
-            case_id: case.case_id.clone(),
-            air_sha256: case.air_sha256.clone(),
-            input_sha256: case.computed_input_sha256().unwrap(),
-            translator_fingerprint: row.translator_fingerprint.clone(),
-            environment_id: row.environment_id.clone(),
-            environment: row.environment.clone(),
-            executor_abi: ENGINE_EXECUTOR_ABI.into(),
-            refusal: crate::refusal::Refusal::of(
-                &crate::check::admission::NotSupported::NotImplemented("a family".into()),
-            ),
-            artifact: None,
-        };
-        assert!(refusal_is_current(&case, &refusal, &keys(&base)));
-        for (what, edit) in edits {
-            let moved = venue_profile(edit);
-            assert_ne!(moved.fingerprint, base.fingerprint, "{what} moves no key");
-            assert_eq!(
-                state(&row, &keys(&moved)),
-                EvidenceState::Stale,
-                "a row of the profile before {what} changed"
-            );
-            assert!(
-                !refusal_is_current(&case, &refusal, &keys(&moved)),
-                "a refusal of the profile before {what} changed"
-            );
-        }
-        // A member the translator never reads, and the file's provenance: the same key.
-        let unread = venue_profile(|document| {
-            block(document)["properties"]["VkPhysicalDeviceDiscardRectanglePropertiesEXT"] =
-                serde_json::json!({"maxDiscardRectangles": 4});
-            document["provenance"]["captured"] = "another day".into();
-        });
-        assert_ne!(unread.sha256, base.sha256);
-        assert_eq!(unread.fingerprint, base.fingerprint);
-        assert_eq!(state(&row, &keys(&unread)), EvidenceState::Current);
-        // Nor a 64-bit-only bit of a device read at Vulkan 1.2 without
-        // `VK_KHR_format_feature_flags2`: the venue's executor reads no `VkFormatProperties3`
-        // there, and neither does translation.
-        let without = |edit: Edit| {
-            venue_profile(|document| {
-                block(document)["extensions"] = serde_json::json!({});
-                edit(document);
-            })
-            .fingerprint
-        };
-        assert_eq!(without(|_| {}), without(edits[3].1));
-        assert_ne!(without(|_| {}), without(edits[2].1));
-        // A venue's record without the key.
-        let mut unkeyed = row.clone();
-        unkeyed
-            .environment
-            .as_object_mut()
-            .unwrap()
-            .remove(crate::c3::VENUE_PROFILE);
-        assert_eq!(state(&unkeyed, &keys(&base)), EvidenceState::Stale);
-        assert_eq!(
-            state(&unkeyed, &crate::c3::VenueKeys::default()),
-            EvidenceState::Current
-        );
-    }
-
     #[test]
     fn engine_evidence_is_judged_by_its_recorded_profile_and_abi() {
         let case = synthetic_public_case();
         let (metal, mut candidate) = engine_observation(&case, [7; 32]);
-        let state = |candidate: &CandidateObservation| {
-            candidate_slot_state(
-                &case,
-                &[&metal],
-                candidate,
-                &crate::c3::VenueKeys::default(),
-            )
-        };
+        let state =
+            |candidate: &CandidateObservation| candidate_slot_state(&case, &[&metal], candidate);
         assert_eq!(state(&candidate), EvidenceState::Current);
         candidate.environment["profile_fingerprint"] = crate::hash::hex_encode([0xab; 32]).into();
         assert_eq!(state(&candidate), EvidenceState::Stale);
@@ -3288,11 +3016,11 @@ mod tests {
             assert_eq!(state(&malformed_row), EvidenceState::Stale);
         }
         // The old engine's rows are held to the same one rule, and are stale in its executor and
-        // its product (cutover X2b).
+        // its product.
         let old = old_engine_row(&case);
         assert_eq!(state(&old), EvidenceState::Stale);
         assert_eq!(
-            candidate_staleness(&case, &[&metal], &old, &crate::c3::VenueKeys::default()),
+            candidate_staleness(&case, &[&metal], &old),
             Staleness::of([Dependency::Executor, Dependency::Product])
         );
         // A current row whose output differs from Metal's is a failure, not staleness.
@@ -3304,55 +3032,39 @@ mod tests {
 
     /// The one currency rule names what a record differs from this build in: a row of this build is
     /// current; one at another executor version is stale for the executor, one at another product
-    /// (its translator fingerprint, or the product its census names) for the product, one in a
-    /// venue's slot without the key of the profile its venue holds the slot to for the venue
-    /// profile, and one whose Metal row is not current for another dependency. A refusal is held to
-    /// the same rule.
+    /// (its translator fingerprint, or the product its census names) for the product, and one whose
+    /// Metal row is not current for another dependency.
     #[test]
     fn the_currency_rule_names_what_a_record_differs_in() {
         use crate::coverage::{ExecutedCensus, ExecutionClass};
         let case = synthetic_public_case();
         let (metal, candidate) = engine_observation(&case, [7; 32]);
-        let none = crate::c3::VenueKeys::default();
-        // The candidate's own slot held to a key it did not record.
-        let mut keyed = crate::c3::VenueKeys::default();
-        keyed.insert("toy-env", &"77".repeat(32), "toy");
-        assert_eq!(
-            keyed.expected(&candidate.environment_id),
-            Some("77".repeat(32).as_str())
-        );
-        let staleness = |candidate: &CandidateObservation| {
-            candidate_staleness(&case, &[&metal], candidate, &none)
-        };
-        let only = |executor: bool, product: bool, venue: bool, other: bool| {
+        let staleness =
+            |candidate: &CandidateObservation| candidate_staleness(&case, &[&metal], candidate);
+        let only = |executor: bool, product: bool, other: bool| {
             Staleness::judge([
                 (Dependency::Executor, !executor),
                 (Dependency::Product, !product),
-                (Dependency::Venue, !venue),
                 (Dependency::Other, !other),
             ])
         };
         assert!(staleness(&candidate).is_current());
         assert_eq!(
-            candidate_slot_state(&case, &[&metal], &candidate, &none),
+            candidate_slot_state(&case, &[&metal], &candidate),
             EvidenceState::Current
-        );
-        assert_eq!(
-            candidate_staleness(&case, &[&metal], &candidate, &keyed),
-            only(false, false, true, false)
         );
         let mut executor = candidate.clone();
         executor.executor_abi = "vulkan-engine-v1".into();
-        assert_eq!(staleness(&executor), only(true, false, false, false));
+        assert_eq!(staleness(&executor), only(true, false, false));
         let mut product = candidate.clone();
         product.translator_fingerprint = "66".repeat(32);
-        assert_eq!(staleness(&product), only(false, true, false, false));
+        assert_eq!(staleness(&product), only(false, true, false));
         let mut both = product.clone();
         both.executor_abi = "vulkan-engine-v1".into();
-        assert_eq!(staleness(&both), only(true, true, false, false));
+        assert_eq!(staleness(&both), only(true, true, false));
         for row in [&executor, &product, &both] {
             assert_eq!(
-                candidate_slot_state(&case, &[&metal], row, &none),
+                candidate_slot_state(&case, &[&metal], row),
                 EvidenceState::Stale
             );
         }
@@ -3363,222 +3075,18 @@ mod tests {
             restricted_to: None,
             modules: Vec::new(),
             out_of_bounds: None,
-            rate_map_pass: None,
-            artifact: None,
             output_words: None,
         };
         let mut censused = candidate.clone();
         censused.census = Some(census(crate::observation::TRANSLATOR_FINGERPRINT));
         assert!(staleness(&censused).is_current());
         censused.census = Some(census("an older build"));
-        assert_eq!(staleness(&censused), only(false, true, false, false));
+        assert_eq!(staleness(&censused), only(false, true, false));
         // No current Metal row: another dependency.
         assert_eq!(
-            candidate_staleness(&case, &[], &candidate, &none),
-            only(false, false, false, true)
+            candidate_staleness(&case, &[], &candidate),
+            only(false, false, true)
         );
-
-        let environment = candidate.environment.clone();
-        let refusal = crate::refusal::RefusalObservation {
-            timing: Some(crate::observation::test_timing()),
-            case_id: case.case_id.clone(),
-            air_sha256: case.air_sha256.clone(),
-            input_sha256: case.computed_input_sha256().unwrap(),
-            translator_fingerprint: candidate.translator_fingerprint.clone(),
-            environment_id: candidate.environment_id.clone(),
-            environment,
-            executor_abi: ENGINE_EXECUTOR_ABI.into(),
-            refusal: crate::refusal::Refusal::of(
-                &crate::check::admission::NotSupported::NotImplemented("a family".into()),
-            ),
-            artifact: None,
-        };
-        let judged =
-            |refusal: &crate::refusal::RefusalObservation| refusal_staleness(&case, refusal, &none);
-        assert!(judged(&refusal).is_current());
-        assert!(refusal_is_current(&case, &refusal, &none));
-        assert_eq!(
-            refusal_staleness(&case, &refusal, &keyed),
-            only(false, false, true, false)
-        );
-        let mut executor = refusal.clone();
-        executor.executor_abi = "vulkan-engine-v1".into();
-        assert_eq!(judged(&executor), only(true, false, false, false));
-        let mut product = refusal.clone();
-        product.translator_fingerprint = "66".repeat(32);
-        assert_eq!(judged(&product), only(false, true, false, false));
-    }
-
-    /// Artifact-keyed currency, over a synthetic store and its census file at two builds. A venue's
-    /// row and refusal recorded at another build hold the product while this build's file records
-    /// the digest they executed, on their slot's profile, under this runtime version. A moved
-    /// digest, another runtime version, no recorded digest, a file at another build (a branch's
-    /// copy of master's), no file, and a slot no venue keys all leave the record to the build that
-    /// recorded it: stale for its product, and current only there.
-    #[test]
-    fn a_venue_record_of_another_build_is_current_while_it_executed_this_builds_artifact() {
-        use crate::authored_compile::{
-            expectations_path, ArtifactBuild, Cell, CellOutcome, CurrentArtifacts, Expectations,
-            ProfileStem, Row,
-        };
-        use crate::candidate::engine::artifact::ExecutedArtifact;
-        use crate::coverage::{ExecutedCensus, ExecutionClass};
-        use metal2vulkan::cache::RUNTIME_VERSION;
-        let scratch = ScratchDir::new("index-artifact-currency").unwrap();
-        let root = scratch.path();
-        let case = synthetic_public_case();
-        let profile = venue_profile(|_| {});
-        let (mut metal, mut this_build) = engine_observation(&case, [7; 32]);
-        this_build.environment[crate::c3::VENUE_PROFILE] = profile.record();
-        // Recorded by the primary Metal reference, the row each candidate is judged against.
-        let primary = crate::c3::reference::testing::primary();
-        metal.environment_id = primary.environment_id.clone();
-        metal.environment = crate::c3::reference::testing::recorded(&primary);
-        let references = crate::c3::reference::testing::references();
-        let digest = "ab".repeat(32);
-        let moved = "cd".repeat(32);
-        let executed = |sha256: Option<&str>, runtime_version| {
-            Some(ExecutedArtifact {
-                runtime_version,
-                sha256: sha256.map(Into::into),
-            })
-        };
-        // The venue's row as another build recorded it: another product in its census and in
-        // its translator fingerprint.
-        let at_another_build = |artifact: Option<ExecutedArtifact>| {
-            let mut row = this_build.clone();
-            row.translator_fingerprint = "66".repeat(32);
-            row.census = Some(ExecutedCensus {
-                device: Some(ExecutionClass::CpuIcd),
-                product: "an older build".into(),
-                restricted_to: None,
-                modules: Vec::new(),
-                out_of_bounds: None,
-                rate_map_pass: None,
-                artifact,
-                output_words: None,
-            });
-            row
-        };
-        let row = at_another_build(executed(Some(&digest), RUNTIME_VERSION));
-        let store = CorpusStore::new(root);
-        store.put_case(case.clone()).unwrap();
-        store.upsert_metal(metal.clone()).unwrap();
-        store.upsert_candidate(row.clone()).unwrap();
-
-        let stated = ProfileStem { stem: "toy".into() };
-        let another_build = ArtifactBuild {
-            product: "77".repeat(32),
-            executor: ENGINE_EXECUTOR_ABI.into(),
-        };
-        // The corpus's census file at `build`, with `stated` the case's digest.
-        let bless = |build: &ArtifactBuild, stated_digest: &str| {
-            let cell = |digest: &str| Cell {
-                outcome: CellOutcome::Compiled,
-                artifact: Some(digest.into()),
-            };
-            Expectations {
-                build: Some(build.clone()),
-                profiles: vec![stated.clone()],
-                cases: std::collections::BTreeMap::from([(
-                    Row::case(case.case_id.clone()),
-                    vec![cell(stated_digest)],
-                )]),
-            }
-            .write(&expectations_path(root))
-            .unwrap();
-        };
-        // What the binaries judge by: the venue's key, and the corpus's file at this build.
-        let keys = || {
-            let mut keys = crate::c3::VenueKeys::default();
-            keys.insert("toy-env", &profile.fingerprint, "toy");
-            keys.with_artifacts(CurrentArtifacts::load(root).unwrap())
-        };
-        let judged = || {
-            evidence_status(root, &keys(), &references)
-                .unwrap()
-                .remove(0)
-                .vulkan
-        };
-        let staleness =
-            |row: &CandidateObservation| candidate_staleness(&case, &[&metal], row, &keys());
-        let product = Staleness::of([Dependency::Product]);
-
-        // No file: the build that recorded it.
-        assert_eq!(
-            CurrentArtifacts::load(root).unwrap(),
-            CurrentArtifacts::default()
-        );
-        assert_eq!(judged(), EvidenceState::Stale);
-        assert_eq!(staleness(&row), product);
-        // This build's file records what it executed: current.
-        bless(&ArtifactBuild::this(), &digest);
-        assert_eq!(judged(), EvidenceState::Current);
-        assert!(staleness(&row).is_current());
-        // Under another runtime version, or without a digest: its build's.
-        for artifact in [
-            executed(Some(&digest), RUNTIME_VERSION + 1),
-            executed(None, RUNTIME_VERSION),
-            None,
-        ] {
-            assert_eq!(staleness(&at_another_build(artifact)), product);
-        }
-        // Another executor is the executor's, whatever it executed.
-        let mut executor = row.clone();
-        executor.executor_abi = "vulkan-engine-v1".into();
-        assert_eq!(staleness(&executor), Staleness::of([Dependency::Executor]));
-        // The digest moved: stale.
-        bless(&ArtifactBuild::this(), &moved);
-        assert_eq!(judged(), EvidenceState::Stale);
-        assert_eq!(staleness(&row), product);
-        // The file is at another build, with the very digest: its digests are not this build's,
-        // and the row is its own build's.
-        bless(&another_build, &digest);
-        assert_eq!(
-            CurrentArtifacts::load(root).unwrap(),
-            CurrentArtifacts::default()
-        );
-        assert_eq!(judged(), EvidenceState::Stale);
-        // A row of this build is current whatever the file says.
-        store.upsert_candidate(this_build.clone()).unwrap();
-        assert_eq!(judged(), EvidenceState::Current);
-        bless(&ArtifactBuild::this(), &moved);
-        assert_eq!(judged(), EvidenceState::Current);
-
-        // The slot is judged on its profile's digest; a slot no venue keys, on its build alone.
-        bless(&ArtifactBuild::this(), &digest);
-        let stated_slot = engine_environment_id("toy-env");
-        let current = |slot: &str, sha256: &str| {
-            keys().artifact_is_current(
-                slot,
-                &case.case_id,
-                executed(Some(sha256), RUNTIME_VERSION).as_ref(),
-            )
-        };
-        assert!(current(&stated_slot, &digest));
-        assert!(!current(&stated_slot, &moved));
-        assert!(!current("another-env@engine", &digest));
-
-        // A refusal the venue's run made after it compiled is held to the same digest.
-        let mut refusal = crate::refusal::RefusalObservation {
-            timing: Some(crate::observation::test_timing()),
-            case_id: case.case_id.clone(),
-            air_sha256: case.air_sha256.clone(),
-            input_sha256: case.computed_input_sha256().unwrap(),
-            translator_fingerprint: "66".repeat(32),
-            environment_id: stated_slot.clone(),
-            environment: this_build.environment.clone(),
-            executor_abi: ENGINE_EXECUTOR_ABI.into(),
-            refusal: crate::refusal::Refusal::of(
-                &crate::check::admission::NotSupported::NotImplemented("a family".into()),
-            ),
-            artifact: executed(Some(&digest), RUNTIME_VERSION),
-        };
-        assert!(refusal_is_current(&case, &refusal, &keys()));
-        refusal.artifact = executed(Some(&moved), RUNTIME_VERSION);
-        assert_eq!(refusal_staleness(&case, &refusal, &keys()), product);
-        bless(&another_build, &moved);
-        assert!(!refusal_is_current(&case, &refusal, &keys()));
     }
 
     /// The currency rule's one decision: a record is stale in exactly the dependencies whose check
@@ -3601,33 +3109,26 @@ mod tests {
         );
     }
 
-    /// The census keeps the engines apart: an engine slot neither stales nor stands in for the
-    /// old engine's summary, and each slot names its engine.
-    /// The evidence census summarizes the engine slots and omits the old engine's rows
-    /// (cutover X2b).
+    /// The evidence census summarizes the engine slots and omits the rows of bare slots.
     #[test]
     fn evidence_status_omits_the_old_engines_rows() {
         let scratch = ScratchDir::new("index-evidence-engines").unwrap();
         let case = synthetic_public_case();
         let (mut metal, _) = synthetic_observations(&case);
         let old = old_engine_row(&case);
-        let primary = crate::c3::reference::testing::primary();
+        let primary = crate::reference::testing::primary();
         metal.environment_id = primary.environment_id.clone();
-        metal.environment = crate::c3::reference::testing::recorded(&primary);
-        let references = crate::c3::reference::testing::references();
+        metal.environment = crate::reference::testing::recorded(&primary);
+        let references = crate::reference::testing::references();
         let (_, mut new) = engine_observation(&case, [7; 32]);
         let store = CorpusStore::new(scratch.path());
         store.put_case(case.clone()).unwrap();
         store.upsert_metal(metal).unwrap();
         store.upsert_candidate(old).unwrap();
         store.upsert_candidate(new.clone()).unwrap();
-        let row = evidence_status(
-            scratch.path(),
-            &crate::c3::VenueKeys::default(),
-            &references,
-        )
-        .unwrap()
-        .remove(0);
+        let row = evidence_status(scratch.path(), &references)
+            .unwrap()
+            .remove(0);
         assert_eq!(row.metal, EvidenceState::Current);
         assert_eq!(row.vulkan, EvidenceState::Current);
         let slots = row
@@ -3654,13 +3155,9 @@ mod tests {
         // A stale engine row makes the backend's summary stale.
         new.translator_fingerprint = engine_fingerprint_of(&[9; 32]);
         store.upsert_candidate(new).unwrap();
-        let row = evidence_status(
-            scratch.path(),
-            &crate::c3::VenueKeys::default(),
-            &references,
-        )
-        .unwrap()
-        .remove(0);
+        let row = evidence_status(scratch.path(), &references)
+            .unwrap()
+            .remove(0);
         assert_eq!(row.vulkan, EvidenceState::Stale);
     }
 
@@ -3678,7 +3175,7 @@ mod tests {
         let message =
             "simdgroup_matrix<T,16,16x16> operations are supported by GPUFamily10 and later";
         // Recorded by the primary reference, the only one whose gap is read.
-        let primary = crate::c3::reference::testing::primary();
+        let primary = crate::reference::testing::primary();
         store
             .upsert_metal(MetalObservation {
                 metal_output_sha256: crate::hash::sha256_bytes(&[]),
@@ -3688,7 +3185,7 @@ mod tests {
                     message: message.into(),
                 }),
                 environment_id: primary.environment_id.clone(),
-                environment: crate::c3::reference::testing::recorded(&primary),
+                environment: crate::reference::testing::recorded(&primary),
                 ..metal
             })
             .unwrap();
@@ -3711,13 +3208,9 @@ mod tests {
                 .any(|row| row.air_sha256 == case.air_sha256)
         };
         assert!(!queued(&index));
-        let row = evidence_status(
-            scratch.path(),
-            &crate::c3::VenueKeys::default(),
-            &crate::c3::reference::testing::references(),
-        )
-        .unwrap()
-        .remove(0);
+        let row = evidence_status(scratch.path(), &crate::reference::testing::references())
+            .unwrap()
+            .remove(0);
         assert_eq!(row.metal, EvidenceState::ReferenceGap);
         assert_eq!(row.slots[0].state, EvidenceState::ReferenceGap);
         assert_eq!(EvidenceState::ReferenceGap.as_str(), "reference_gap");

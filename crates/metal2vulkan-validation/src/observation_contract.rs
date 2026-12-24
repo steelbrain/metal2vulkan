@@ -2,9 +2,8 @@ mod comparison;
 pub mod words;
 
 pub use comparison::{
-    allowance, census_names, lane_within, reduction_table, reorder_ulps, value_difference,
-    Allowance, ComparisonClass, FloatLane, LaneTolerance, ObservationLanes, SumFormat, UlpTable,
-    ValueDifference, REDUCTIONS,
+    allowance, census_names, lane_within, reduction_table, reorder_ulps, Allowance,
+    ComparisonClass, FloatLane, LaneTolerance, ObservationLanes, SumFormat, UlpTable, REDUCTIONS,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -212,7 +212,6 @@ impl Refused {
             refused_on: Some(RefusedOn {
                 environment: device,
                 translator_fingerprint: runtime_fingerprint(),
-                artifact: None,
             }),
         }
     }
