@@ -1099,6 +1099,57 @@ pub struct RenderPipelineSpec<'a> {
     /// under `Point` and `Unspecified` ([`super::cases::topology_classes`]). Nothing else this
     /// suite has measured depends on the class, the drawn primitive type included.
     pub input_primitive_topology: PrimitiveTopologyClass,
+    /// The descriptor's private fixed-function state ([`PrivateState`]).
+    pub private: PrivateState,
+}
+
+/// The private fixed-function state of `MTLRenderPipelineDescriptor` OpenGL on Metal sets: Apple
+/// SPI, each `None` or `false` where the descriptor is left at its default and the setter is never
+/// sent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PrivateState {
+    /// `setSampleMask:`.
+    pub sample_mask: Option<u64>,
+    /// `setAlphaTestEnabled:` with `setAlphaTestFunction:` of this raw `MTLCompareFunction`. The
+    /// reference is the encoder's ([`RenderStep::AlphaTestReference`]).
+    pub alpha_test: Option<u64>,
+    /// `setLogicOperationEnabled:` with `setLogicOperation:` of this raw operation.
+    pub logic_operation: Option<u64>,
+    /// `setOpenGLModeEnabled:`.
+    pub open_gl_mode: bool,
+}
+
+impl PrivateState {
+    /// The descriptor's defaults.
+    pub const NONE: Self = Self {
+        sample_mask: None,
+        alpha_test: None,
+        logic_operation: None,
+        open_gl_mode: false,
+    };
+
+    /// The words a case's input fingerprint covers: the name of each setter sent, and its value.
+    fn words(&self) -> Vec<u8> {
+        let Self {
+            sample_mask,
+            alpha_test,
+            logic_operation,
+            open_gl_mode,
+        } = *self;
+        let mut bytes = Vec::new();
+        for (name, value) in [
+            ("setSampleMask:", sample_mask),
+            ("setAlphaTestFunction:", alpha_test),
+            ("setLogicOperation:", logic_operation),
+            ("setOpenGLModeEnabled:", open_gl_mode.then_some(1)),
+        ] {
+            if let Some(value) = value {
+                bytes.extend(name.as_bytes());
+                bytes.extend(value.to_le_bytes());
+            }
+        }
+        bytes
+    }
 }
 
 impl<'a> RenderPipelineSpec<'a> {
@@ -1134,7 +1185,15 @@ impl<'a> RenderPipelineSpec<'a> {
             alpha_to_coverage: false,
             alpha_to_one: false,
             input_primitive_topology: PrimitiveTopologyClass::Unspecified,
+            private: PrivateState::NONE,
         }
+    }
+
+    /// The pipeline whose descriptor holds the private state `private`.
+    #[must_use]
+    pub const fn with_private(mut self, private: PrivateState) -> Self {
+        self.private = private;
+        self
     }
 
     /// The pipeline whose descriptor carries `label`, which the made state answers back.
@@ -1274,6 +1333,10 @@ impl<'a> RenderPipelineSpec<'a> {
         if self.input_primitive_topology != PrimitiveTopologyClass::Unspecified {
             bytes.push(0xf8);
             bytes.extend(self.input_primitive_topology.as_raw().to_le_bytes());
+        }
+        if self.private != PrivateState::NONE {
+            bytes.push(0xf7);
+            bytes.extend(self.private.words());
         }
         bytes
     }
@@ -2174,6 +2237,11 @@ pub enum RenderStep {
         stride: u64,
         index: u32,
     } => "setVertexBufferOffsetAttributeStride",
+    /// `setLineWidth:`, Apple SPI: the width of the encoder's later lines, by its `f32` bits.
+    LineWidth { bits: u32 } => "setLineWidth",
+    /// `setAlphaTestReferenceValue:`, Apple SPI: what a state of [`PrivateState::alpha_test`]
+    /// compares color 0's alpha with, by its `f32` bits.
+    AlphaTestReference { bits: u32 } => "setAlphaTestReferenceValue",
 }
 }
 
@@ -2304,6 +2372,9 @@ pub struct RenderPass {
     /// it: `MTLRenderPassDescriptor` takes the positions and `MTLRenderCommandEncoder` has no such
     /// call, so a pass cannot move its samples once it is open.
     pub positions: Vec<SamplePosition>,
+    /// `defaultRasterSampleCount` of a pass that states its `size`, whose samples it is where the
+    /// pass has no attachment.
+    pub raster_samples: u32,
 }
 
 impl RenderPass {
@@ -2319,6 +2390,7 @@ impl RenderPass {
             array_length: 0,
             steps: Vec::new(),
             positions: Vec::new(),
+            raster_samples: 1,
         }
     }
 
@@ -2328,6 +2400,14 @@ impl RenderPass {
         let mut pass = Self::clearing(Vec::new());
         pass.size = Some(size);
         pass
+    }
+
+    /// The pass of `samples` samples where it has no attachment (`defaultRasterSampleCount`),
+    /// which a pass that states its size alone sends.
+    #[must_use]
+    pub fn sampled(mut self, samples: u32) -> Self {
+        self.raster_samples = samples;
+        self
     }
 
     /// The pass with `steps` encoded into it.
@@ -2441,6 +2521,10 @@ impl RenderPass {
         if self.visibility_type != VisibilityResultType::Reset {
             bytes.extend(VISIBILITY_RESULT_TYPE.as_bytes());
             bytes.extend(self.visibility_type.raw().to_le_bytes());
+        }
+        if self.raster_samples != 1 {
+            bytes.extend(b"defaultRasterSampleCount");
+            bytes.extend(self.raster_samples.to_le_bytes());
         }
         bytes
     }

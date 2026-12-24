@@ -191,6 +191,7 @@ pub mod pixel_downscales;
 pub mod pixel_samplers;
 pub mod primitive_places;
 pub mod primitive_type_crossings;
+pub mod private_render_state;
 pub mod pvrtc_cpu_order;
 pub mod pvrtc_rows;
 pub mod quad_helpers;
@@ -500,6 +501,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         vertex_fetch_reach::all(),
         vertex_constant_step::all(),
         vertex_step_rate::all(),
+        private_render_state::all(),
         stage_in_unread::all(),
         blit_indirect_commands::all(),
         boxed([blit_draw_commands::BlitDrawCommands]),

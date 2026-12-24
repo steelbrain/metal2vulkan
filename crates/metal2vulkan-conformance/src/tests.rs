@@ -5183,8 +5183,8 @@ fn the_report_says_how_many_answers_came_from_another_chip() {
 #[test]
 fn the_runtime_side_states_each_field_as_itself() {
     use crate::render::{
-        Blend, ColorState, RenderPipelineSpec, StageFunction, TessellationState, VertexAttribute,
-        VertexBufferLayout, VertexLayout, VertexStride,
+        Blend, ColorState, PrivateState, RenderPipelineSpec, StageFunction, TessellationState,
+        VertexAttribute, VertexBufferLayout, VertexLayout, VertexStride,
     };
     use crate::rt_side::fields::pipeline_fields;
     use metal2vulkan::metal::{
@@ -5233,6 +5233,12 @@ fn the_runtime_side_states_each_field_as_itself() {
             .indexed_by(TessellationControlPointIndexType::UInt16)
             .wound(Winding::CounterClockwise),
     );
+    spec.private = PrivateState {
+        sample_mask: Some(0b101),
+        alpha_test: Some(4),
+        logic_operation: Some(10),
+        open_gl_mode: true,
+    };
 
     let made = pipeline_fields(&spec).expect("three attachments of eight");
     assert_eq!(
@@ -5294,6 +5300,18 @@ fn the_runtime_side_states_each_field_as_itself() {
         (layout.stride, layout.step_function, layout.step_rate),
         (Some(16), VertexStepFunction::PerInstance, 2)
     );
+
+    let private = made.private;
+    assert_eq!(private.sample_mask, 0b101);
+    assert_eq!(
+        (private.alpha_test_enabled, private.alpha_test_function),
+        (true, 4)
+    );
+    assert_eq!(
+        (private.logic_operation_enabled, private.logic_operation),
+        (true, 10)
+    );
+    assert!(private.open_gl_mode_enabled);
 
     // A ninth colour attachment is refused rather than dropped.
     let nine = [Some(masked); 9];

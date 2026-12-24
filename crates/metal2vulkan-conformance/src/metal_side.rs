@@ -8961,6 +8961,58 @@ fn queried_descriptor(query: &HeapTextureQuery) -> Retained<MTLTextureDescriptor
     descriptor
 }
 
+/// Send `descriptor` the private setters `state` states, and no other.
+fn set_private_state(
+    descriptor: &MTLRenderPipelineDescriptor,
+    state: &crate::render::PrivateState,
+) -> Answer<()> {
+    let crate::render::PrivateState {
+        sample_mask,
+        alpha_test,
+        logic_operation,
+        open_gl_mode,
+    } = *state;
+    let on = objc2::runtime::Bool::YES;
+    if let Some(mask) = sample_mask {
+        require_selector(descriptor, objc2::sel!(setSampleMask:), "setSampleMask:")?;
+        // SAFETY: the descriptor answers the selector, whose one argument is an `NSUInteger`.
+        let () = unsafe { objc2::msg_send![descriptor, setSampleMask: mask as usize] };
+    }
+    if let Some(function) = alpha_test {
+        require_selector(
+            descriptor,
+            objc2::sel!(setAlphaTestFunction:),
+            "setAlphaTestFunction:",
+        )?;
+        // SAFETY: the descriptor answers the pair, a `BOOL` and an `MTLCompareFunction`.
+        let () = unsafe { objc2::msg_send![descriptor, setAlphaTestEnabled: on] };
+        let function = MTLCompareFunction(function as usize);
+        // SAFETY: as above.
+        let () = unsafe { objc2::msg_send![descriptor, setAlphaTestFunction: function] };
+    }
+    if let Some(operation) = logic_operation {
+        require_selector(
+            descriptor,
+            objc2::sel!(setLogicOperation:),
+            "setLogicOperation:",
+        )?;
+        // SAFETY: the descriptor answers the pair, a `BOOL` and an `NSUInteger`.
+        let () = unsafe { objc2::msg_send![descriptor, setLogicOperationEnabled: on] };
+        // SAFETY: as above.
+        let () = unsafe { objc2::msg_send![descriptor, setLogicOperation: operation as usize] };
+    }
+    if open_gl_mode {
+        require_selector(
+            descriptor,
+            objc2::sel!(setOpenGLModeEnabled:),
+            "setOpenGLModeEnabled:",
+        )?;
+        // SAFETY: the descriptor answers the selector, whose one argument is a `BOOL`.
+        let () = unsafe { objc2::msg_send![descriptor, setOpenGLModeEnabled: on] };
+    }
+    Ok(())
+}
+
 /// The usage a render target's descriptor states.
 fn target_usage(spec: &TargetSpec) -> MTLTextureUsage {
     if spec.unknown_usage {
@@ -9467,6 +9519,7 @@ impl MetalSide {
             alpha_to_coverage,
             alpha_to_one,
             input_primitive_topology,
+            private,
         } = spec;
         let function = |stage: &StageFunction<'_>| {
             let named = stage.library.unwrap_or(library);
@@ -9502,6 +9555,7 @@ impl MetalSide {
         if let Some(state) = tessellation {
             set_tessellation(&descriptor, state);
         }
+        set_private_state(&descriptor, private)?;
         if let Some(layout) = vertex_layout {
             descriptor.setVertexDescriptor(Some(&vertex_descriptor(layout)));
         }
@@ -10121,7 +10175,11 @@ impl MetalSide {
         if let Some(size) = pass.size {
             descriptor.setRenderTargetWidth(size[0] as usize);
             descriptor.setRenderTargetHeight(size[1] as usize);
-            descriptor.setDefaultRasterSampleCount(1);
+            // Never over attachments of more samples: a pass that stated 1 over 4-sample ones, its
+            // render area smaller than theirs, hung the GPU, by which of its parts is not known.
+            if self.pass_samples(pass)? == 1 {
+                descriptor.setDefaultRasterSampleCount(pass.raster_samples as usize);
+            }
         }
         if !pass.positions.is_empty() {
             // The one place the Metal leg encodes `setSamplePositions:count:`, so the guard that
@@ -10179,6 +10237,23 @@ impl MetalSide {
                 encoder.setDepthStencilState(Some(state));
             }
             RenderStep::StencilReference(value) => encoder.setStencilReferenceValue(*value),
+            RenderStep::LineWidth { bits } => {
+                require_selector(encoder, objc2::sel!(setLineWidth:), "setLineWidth:")?;
+                let width = f32::from_bits(*bits);
+                // SAFETY: the encoder answers the selector, which takes one `float` and returns
+                // nothing.
+                let () = unsafe { objc2::msg_send![encoder, setLineWidth: width] };
+            }
+            RenderStep::AlphaTestReference { bits } => {
+                require_selector(
+                    encoder,
+                    objc2::sel!(setAlphaTestReferenceValue:),
+                    "setAlphaTestReferenceValue:",
+                )?;
+                let value = f32::from_bits(*bits);
+                // SAFETY: as `setLineWidth:`'s.
+                let () = unsafe { objc2::msg_send![encoder, setAlphaTestReferenceValue: value] };
+            }
             RenderStep::VertexBuffer {
                 buffer,
                 offset,

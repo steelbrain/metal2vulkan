@@ -389,6 +389,7 @@ one.
 | `mesh_members` | What a fragment function reads of a mesh function's vertex and primitive data where a function constant takes members away, and where it does not | run on Metal |
 | `rate_map_decoders` | What a kernel's `rasterization_rate_map_decoder` answers for whole pixels, both ways, on a map of two layers | run on Metal |
 | `imageblock_cells` | What an explicit imageblock's cells hold where a kernel stores past the layout's data size | run on Metal |
+| `private_render_state` | What AppKit's and OpenGL's private render state draws: `setLineWidth:`'s pixels at whole, fractional, zero and non-finite widths, on lines and on triangles filled as lines; `setSampleMask:`'s samples; the alpha test at each comparison against the encoder's reference; the logic operations' codes; and the states `setOpenGLModeEnabled:` makes | run on Metal, through the private setters |
 
 A carried answer is our own measurement of this chip, stated in the shape the case emits, and its
 case forbids re-recording with the reason why. Record mode refuses such a case rather than

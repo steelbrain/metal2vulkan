@@ -98,6 +98,7 @@ pub mod replay;
 pub mod report;
 pub mod rt_side;
 pub mod run;
+pub mod scene;
 pub mod scheduled_handlers;
 pub mod shader_programs;
 pub mod shared_events;

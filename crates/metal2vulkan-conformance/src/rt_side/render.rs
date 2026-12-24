@@ -238,6 +238,7 @@ impl RtSide<'_> {
         descriptor.alpha_to_coverage = apart.alpha_to_coverage;
         descriptor.alpha_to_one = apart.alpha_to_one;
         descriptor.input_primitive_topology = apart.input_primitive_topology;
+        descriptor.private = apart.private;
         let on = self.on;
         let state = (on.device)
             .new_render_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
@@ -487,7 +488,7 @@ impl RtSide<'_> {
         if let Some(size) = pass.size {
             descriptor.render_target_width = size[0];
             descriptor.render_target_height = size[1];
-            descriptor.default_raster_sample_count = 1;
+            descriptor.default_raster_sample_count = pass.raster_samples;
         }
         descriptor.render_target_array_length = pass.array_length;
         for (at, color) in pass.colors.iter().enumerate() {
@@ -592,6 +593,14 @@ impl RtSide<'_> {
             }
             RenderStep::StencilReference(value) => {
                 encoder.set_stencil_reference_value(*value);
+                Ok(())
+            }
+            RenderStep::LineWidth { bits } => {
+                encoder.set_line_width(f32::from_bits(*bits));
+                Ok(())
+            }
+            RenderStep::AlphaTestReference { bits } => {
+                encoder.set_alpha_test_reference_value(f32::from_bits(*bits));
                 Ok(())
             }
             RenderStep::DepthBias(v) => {

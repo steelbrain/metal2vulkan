@@ -5,14 +5,14 @@
 
 use crate::case::{Answer, Failure, StageInput, TextureRole};
 use crate::render::{
-    Blend, ColorState, RenderPipelineSpec, TessellationState, VertexAttribute, VertexBufferLayout,
-    VertexLayout, VertexStride,
+    Blend, ColorState, PrivateState, RenderPipelineSpec, TessellationState, VertexAttribute,
+    VertexBufferLayout, VertexLayout, VertexStride,
 };
 use metal2vulkan::metal::TextureUsage;
 use metal2vulkan::pipeline::{
-    ColorAttachmentDescriptor, StageInputAttributeDescriptor, StageInputDescriptor,
-    StageInputLayoutDescriptor, VertexAttributeDescriptor, VertexBufferLayoutDescriptor,
-    VertexDescriptor,
+    ColorAttachmentDescriptor, PrivateRenderState, StageInputAttributeDescriptor,
+    StageInputDescriptor, StageInputLayoutDescriptor, VertexAttributeDescriptor,
+    VertexBufferLayoutDescriptor, VertexDescriptor,
 };
 
 /// The usage a texture's role is.
@@ -44,6 +44,7 @@ pub(crate) struct PipelineFields {
     pub alpha_to_coverage: bool,
     pub alpha_to_one: bool,
     pub input_primitive_topology: metal2vulkan::metal::PrimitiveTopologyClass,
+    pub private: PrivateRenderState,
 }
 
 /// [`PipelineFields`] of `spec`: `Err` where the spec names a colour attachment past the eight a
@@ -66,6 +67,7 @@ pub(crate) fn pipeline_fields(spec: &RenderPipelineSpec<'_>) -> Answer<PipelineF
         alpha_to_coverage,
         alpha_to_one,
         input_primitive_topology,
+        private,
     } = *spec;
     let mut color_attachments: [Option<ColorAttachmentDescriptor>; 8] = Default::default();
     for (at, color) in colors.iter().enumerate() {
@@ -87,7 +89,32 @@ pub(crate) fn pipeline_fields(spec: &RenderPipelineSpec<'_>) -> Answer<PipelineF
         alpha_to_coverage,
         alpha_to_one,
         input_primitive_topology,
+        private: private_state(&private),
     })
+}
+
+/// The runtime's private state for `state`: each field Metal's default where no setter is sent.
+fn private_state(state: &PrivateState) -> PrivateRenderState {
+    let PrivateState {
+        sample_mask,
+        alpha_test,
+        logic_operation,
+        open_gl_mode,
+    } = *state;
+    let mut made = PrivateRenderState::new();
+    if let Some(mask) = sample_mask {
+        made.sample_mask = mask;
+    }
+    if let Some(function) = alpha_test {
+        made.alpha_test_enabled = true;
+        made.alpha_test_function = function;
+    }
+    if let Some(operation) = logic_operation {
+        made.logic_operation_enabled = true;
+        made.logic_operation = operation;
+    }
+    made.open_gl_mode_enabled = open_gl_mode;
+    made
 }
 
 /// The runtime's `TessellationDescriptor` for `state`: every field the case names, since the
