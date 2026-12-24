@@ -2,9 +2,28 @@
 
 use std::marker::PhantomData;
 
-use super::{invariant, ix, metered, to_u32, Graph, Ledger, NodeId, Work, NONE};
+use super::{invariant, ix, metered, table, tables, to_u32, Graph, Ledger, NodeId, Work, NONE};
 use crate::budget::Meter;
 use crate::error::Error;
+
+/// The tables of [`Cfg::nodes`]. Node -> where its successors start, one past the last node's end.
+const SUCC_START: usize = 0;
+/// Node -> where its predecessors start, one past the last node's end.
+const PRED_START: usize = 1;
+/// Node -> DFS preorder number, `NONE` when unreachable.
+const PRE: usize = 2;
+/// Preorder number -> node.
+const ORDER: usize = 3;
+/// Preorder number -> preorder number of the DFS-tree parent (`NONE` for the entry).
+const DFS_PARENT: usize = 4;
+/// Preorder number -> one past the last preorder number of its DFS subtree.
+const SUBTREE_END: usize = 5;
+/// The reachable nodes in reverse postorder.
+const RPO: usize = 6;
+/// Node -> index in [`RPO`], `NONE` when unreachable.
+const RPO_NUMBER: usize = 7;
+/// How many tables there are.
+const TABLES: usize = 8;
 
 /// A frozen control-flow graph: successors and predecessors in compressed (CSR) arrays, plus the
 /// facts of one iterative depth-first search from the entry.
@@ -22,22 +41,15 @@ use crate::error::Error;
 #[derive(Clone, Debug)]
 pub struct Cfg<N> {
     entry: u32,
-    succ_start: Vec<u32>,
-    succ: Vec<u32>,
-    pred_start: Vec<u32>,
-    pred: Vec<u32>,
-    /// Node -> DFS preorder number, `NONE` when unreachable.
-    pre: Vec<u32>,
-    /// Preorder number -> node.
-    order: Vec<u32>,
-    /// Preorder number -> preorder number of the DFS-tree parent (`NONE` for the entry).
-    dfs_parent: Vec<u32>,
-    /// Preorder number -> one past the last preorder number of its DFS subtree.
-    subtree_end: Vec<u32>,
-    /// Reachable nodes in reverse postorder.
-    rpo: Vec<u32>,
-    /// Node -> index in `rpo`, `NONE` when unreachable.
-    rpo_number: Vec<u32>,
+    /// The number of nodes, reachable or not.
+    count: usize,
+    /// The number of nodes reachable from the entry.
+    reachable: usize,
+    /// The tables a node, a preorder number, or a reverse postorder number indexes
+    /// ([`SUCC_START`] and those after it), each of `count + 1` entries.
+    nodes: Vec<u32>,
+    /// The successors of every node, then as many predecessors.
+    edges: Vec<u32>,
     ledger_bytes: usize,
     node: PhantomData<fn() -> N>,
 }
@@ -72,7 +84,10 @@ impl<N: NodeId> Cfg<N> {
         }
 
         // Successor CSR: count, then fill, refusing a graph whose successors change.
-        let mut succ_start = keep.filled(meter, count + 1, 0u32)?;
+        let stride = count + 1;
+        let mut nodes = keep.filled(meter, stride.saturating_mul(TABLES), 0u32)?;
+        let [succ_start, pred_start, pre, order, dfs_parent, subtree_end, rpo, rpo_number] =
+            tables::<TABLES>(&mut nodes, stride);
         let mut total: u32 = 0;
         for v in 0..n {
             let mut degree: u32 = 0;
@@ -95,20 +110,22 @@ impl<N: NodeId> Cfg<N> {
             succ_start[ix(v) + 1] = total;
             work.step(meter, 1)?;
         }
-        let edges = ix(total);
-        let mut succ = keep.with_capacity::<u32>(meter, edges)?;
+        let mut edges = keep.filled(meter, ix(total).saturating_mul(2), 0u32)?;
+        let (succ, pred) = edges.split_at_mut(ix(total));
+        let mut at = 0usize;
         for v in 0..n {
             let end = ix(succ_start[ix(v) + 1]);
             for s in graph.successors(N::from_node_index(v)) {
-                if succ.len() >= end {
+                if at >= end {
                     return Err(invariant(format!(
                         "successors of node {v} changed between calls"
                     )));
                 }
-                succ.push(s.node_index());
+                succ[at] = s.node_index();
+                at += 1;
                 work.step(meter, 1)?;
             }
-            if succ.len() != end {
+            if at != end {
                 return Err(invariant(format!(
                     "successors of node {v} changed between calls"
                 )));
@@ -116,8 +133,7 @@ impl<N: NodeId> Cfg<N> {
         }
 
         // Predecessor CSR by counting sort over sources (ascending source order).
-        let mut pred_start = keep.filled(meter, count + 1, 0u32)?;
-        for &s in &succ {
+        for &s in succ.iter() {
             pred_start[ix(s) + 1] += 1;
         }
         for v in 0..count {
@@ -125,7 +141,6 @@ impl<N: NodeId> Cfg<N> {
         }
         let mut cursor = scratch.filled(meter, count, 0u32)?;
         cursor.copy_from_slice(&pred_start[..count]);
-        let mut pred = keep.filled(meter, edges, 0u32)?;
         for v in 0..n {
             for &s in &succ[ix(succ_start[ix(v)])..ix(succ_start[ix(v) + 1])] {
                 let at = &mut cursor[ix(s)];
@@ -136,17 +151,15 @@ impl<N: NodeId> Cfg<N> {
         }
 
         // Iterative DFS: preorder, DFS parents, subtree intervals, postorder.
-        let mut pre = keep.filled(meter, count, NONE)?;
-        let mut order = keep.with_capacity::<u32>(meter, count)?;
-        let mut dfs_parent = keep.with_capacity::<u32>(meter, count)?;
-        let mut subtree_end = keep.filled(meter, count, 0u32)?;
-        let mut rpo = keep.with_capacity::<u32>(meter, count)?;
-        let mut rpo_number = keep.filled(meter, count, NONE)?;
+        pre.fill(NONE);
+        rpo_number.fill(NONE);
         let mut stack = scratch.with_capacity::<(u32, u32)>(meter, count)?;
 
+        // How many nodes the search has entered and left.
+        let (mut entered, mut left) = (1usize, 0usize);
         pre[ix(entry)] = 0;
-        order.push(entry);
-        dfs_parent.push(NONE);
+        order[0] = entry;
+        dfs_parent[0] = NONE;
         stack.push((entry, succ_start[ix(entry)]));
         while let Some(top) = stack.last_mut() {
             let (v, at) = *top;
@@ -154,43 +167,42 @@ impl<N: NodeId> Cfg<N> {
                 top.1 += 1;
                 let w = succ[ix(at)];
                 if pre[ix(w)] == NONE {
-                    let number = to_u32(order.len(), "preorder number")?;
-                    pre[ix(w)] = number;
-                    order.push(w);
-                    dfs_parent.push(pre[ix(v)]);
+                    pre[ix(w)] = to_u32(entered, "preorder number")?;
+                    order[entered] = w;
+                    dfs_parent[entered] = pre[ix(v)];
+                    entered += 1;
                     stack.push((w, succ_start[ix(w)]));
                 }
             } else {
                 stack.pop();
-                subtree_end[ix(pre[ix(v)])] = to_u32(order.len(), "preorder number")?;
-                rpo.push(v);
+                subtree_end[ix(pre[ix(v)])] = to_u32(entered, "preorder number")?;
+                rpo[left] = v;
+                left += 1;
             }
             work.step(meter, 1)?;
         }
-        rpo.reverse();
-        for (i, &v) in rpo.iter().enumerate() {
+        rpo[..left].reverse();
+        for (i, &v) in rpo[..left].iter().enumerate() {
             rpo_number[ix(v)] = to_u32(i, "RPO number")?;
         }
-        subtree_end.truncate(order.len());
 
         drop(stack);
         drop(cursor);
         work.finish(meter)?;
         Ok(Cfg {
             entry,
-            succ_start,
-            succ,
-            pred_start,
-            pred,
-            pre,
-            order,
-            dfs_parent,
-            subtree_end,
-            rpo,
-            rpo_number,
+            count,
+            reachable: entered,
+            nodes,
+            edges,
             ledger_bytes: keep.bytes,
             node: PhantomData,
         })
+    }
+
+    /// Table `k` of the nodes, its first `len` entries.
+    fn table(&self, k: usize, len: usize) -> &[u32] {
+        table(&self.nodes, self.count + 1, k, len)
     }
 
     /// The entry node.
@@ -200,18 +212,18 @@ impl<N: NodeId> Cfg<N> {
 
     /// The number of nodes, reachable or not.
     pub fn node_count(&self) -> usize {
-        self.pre.len()
+        self.count
     }
 
     /// The number of edges, parallel edges counted separately.
     #[cfg(test)]
     pub fn edge_count(&self) -> usize {
-        self.succ.len()
+        self.edges.len() / 2
     }
 
     /// The number of nodes reachable from the entry.
     pub fn reachable_count(&self) -> usize {
-        self.order.len()
+        self.reachable
     }
 
     /// The successors of `node`, in branch order, with duplicates.
@@ -230,47 +242,49 @@ impl<N: NodeId> Cfg<N> {
 
     /// Whether `node` is reachable from the entry.
     pub fn is_reachable(&self, node: N) -> bool {
-        self.pre[ix(node.node_index())] != NONE
+        self.pre_raw()[ix(node.node_index())] != NONE
     }
 
     /// Reachable nodes in reverse postorder (the entry first).
     pub fn rpo(&self) -> impl ExactSizeIterator<Item = N> + '_ {
-        self.rpo.iter().map(|&v| N::from_node_index(v))
+        self.table(RPO, self.reachable)
+            .iter()
+            .map(|&v| N::from_node_index(v))
     }
 
     /// The position of `node` in [`Cfg::rpo`], or `None` when it is unreachable.
     pub fn rpo_number(&self, node: N) -> Option<u32> {
-        Some(self.rpo_number[ix(node.node_index())]).filter(|&r| r != NONE)
+        Some(self.table(RPO_NUMBER, self.count)[ix(node.node_index())]).filter(|&r| r != NONE)
     }
 
     /// Reachable nodes in DFS preorder (the entry first).
     pub fn preorder(&self) -> impl ExactSizeIterator<Item = N> + '_ {
-        self.order.iter().map(|&v| N::from_node_index(v))
+        self.order_raw().iter().map(|&v| N::from_node_index(v))
     }
 
     /// The DFS preorder number of `node`, or `None` when it is unreachable.
     #[cfg(test)]
     pub fn preorder_number(&self, node: N) -> Option<u32> {
-        Some(self.pre[ix(node.node_index())]).filter(|&p| p != NONE)
+        Some(self.pre_raw()[ix(node.node_index())]).filter(|&p| p != NONE)
     }
 
     /// The parent of `node` in the DFS tree (`None` for the entry and unreachable nodes).
     #[cfg(test)]
     pub fn dfs_parent(&self, node: N) -> Option<N> {
-        let p = self.pre[ix(node.node_index())];
+        let p = self.pre_raw()[ix(node.node_index())];
         if p == NONE {
             return None;
         }
-        let parent = self.dfs_parent[ix(p)];
-        (parent != NONE).then(|| N::from_node_index(self.order[ix(parent)]))
+        let parent = self.dfs_parent_raw()[ix(p)];
+        (parent != NONE).then(|| N::from_node_index(self.order_raw()[ix(parent)]))
     }
 
     /// Whether `ancestor` is `node` or a proper ancestor of it in the DFS tree. False when either
     /// is unreachable.
     pub fn is_dfs_ancestor(&self, ancestor: N, node: N) -> bool {
-        let a = self.pre[ix(ancestor.node_index())];
-        let b = self.pre[ix(node.node_index())];
-        a != NONE && b != NONE && a <= b && b < self.subtree_end[ix(a)]
+        let a = self.pre_raw()[ix(ancestor.node_index())];
+        let b = self.pre_raw()[ix(node.node_index())];
+        a != NONE && b != NONE && a <= b && b < self.subtree_end_raw()[ix(a)]
     }
 
     /// Whether the edge `from -> to` is retreating: both reachable and `to` a DFS ancestor of
@@ -287,11 +301,14 @@ impl<N: NodeId> Cfg<N> {
     // Raw accessors for the other algorithms of this module.
 
     pub(super) fn succ_raw(&self, v: u32) -> &[u32] {
-        &self.succ[ix(self.succ_start[ix(v)])..ix(self.succ_start[ix(v) + 1])]
+        let start = self.table(SUCC_START, self.count + 1);
+        &self.edges[ix(start[ix(v)])..ix(start[ix(v) + 1])]
     }
 
     pub(super) fn pred_raw(&self, v: u32) -> &[u32] {
-        &self.pred[ix(self.pred_start[ix(v)])..ix(self.pred_start[ix(v) + 1])]
+        let start = self.table(PRED_START, self.count + 1);
+        let pred = &self.edges[self.edges.len() / 2..];
+        &pred[ix(start[ix(v)])..ix(start[ix(v) + 1])]
     }
 
     pub(super) fn entry_raw(&self) -> u32 {
@@ -300,22 +317,22 @@ impl<N: NodeId> Cfg<N> {
 
     /// Node -> preorder number (`NONE` if unreachable).
     pub(super) fn pre_raw(&self) -> &[u32] {
-        &self.pre
+        self.table(PRE, self.count)
     }
 
     /// Preorder number -> node.
     pub(super) fn order_raw(&self) -> &[u32] {
-        &self.order
+        self.table(ORDER, self.reachable)
     }
 
     /// Preorder number -> parent preorder number (`NONE` for the entry).
     pub(super) fn dfs_parent_raw(&self) -> &[u32] {
-        &self.dfs_parent
+        self.table(DFS_PARENT, self.reachable)
     }
 
     /// Preorder number -> end of its DFS subtree interval.
     pub(super) fn subtree_end_raw(&self) -> &[u32] {
-        &self.subtree_end
+        self.table(SUBTREE_END, self.reachable)
     }
 }
 

@@ -228,6 +228,21 @@ fn metered<T>(
     result
 }
 
+/// The `K` tables of `stride` entries each that lie one after another in `words`.
+///
+/// A graph's facts are many tables of its node count, and most graphs are of a few nodes: the
+/// tables of one graph share one block of memory rather than taking one each.
+fn tables<const K: usize>(words: &mut [u32], stride: usize) -> [&mut [u32]; K] {
+    let mut rest = words.chunks_exact_mut(stride.max(1));
+    std::array::from_fn(|_| rest.next().unwrap_or_default())
+}
+
+/// Table `k` of [`tables`], its first `len` entries.
+fn table(words: &[u32], stride: usize, k: usize, len: usize) -> &[u32] {
+    let start = k * stride;
+    &words[start..start + len]
+}
+
 /// A slice index from a `u32` table entry.
 fn ix(v: u32) -> usize {
     v as usize

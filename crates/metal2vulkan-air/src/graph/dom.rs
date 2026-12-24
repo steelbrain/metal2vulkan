@@ -2,9 +2,25 @@
 
 use std::marker::PhantomData;
 
-use super::{ix, metered, to_u32, Cfg, Graph, Ledger, NodeId, Work, NONE};
+use super::{ix, metered, table, tables, to_u32, Cfg, Graph, Ledger, NodeId, Work, NONE};
 use crate::budget::Meter;
 use crate::error::Error;
+
+/// The tables of [`DomTree::nodes`]. Node -> immediate dominator node (`NONE` for the root and
+/// unreachable nodes).
+const IDOM: usize = 0;
+/// Node -> dominator-tree preorder number (`NONE` when unreachable).
+const PRE: usize = 1;
+/// Node -> one past the last dominator-tree preorder number of its subtree.
+const END: usize = 2;
+/// Dominator-tree preorder number -> node.
+const ORDER: usize = 3;
+/// Node -> where its children start in [`CHILDREN`], one past the last node's end.
+const CHILD_START: usize = 4;
+/// The children of every node, in ascending CFG DFS preorder.
+const CHILDREN: usize = 5;
+/// How many tables there are.
+const TABLES: usize = 6;
 
 /// The dominator tree of the reachable part of a [`Cfg`], computed by Semi-NCA (Georgiadis;
 /// the variant LLVM uses): semidominators by path-compressed `eval` in reverse DFS preorder, then
@@ -15,17 +31,12 @@ use crate::error::Error;
 /// nodes are not in the tree: they dominate nothing and nothing dominates them.
 #[derive(Clone, Debug)]
 pub struct DomTree<N> {
-    /// Node -> immediate dominator node (`NONE` for the root and unreachable nodes).
-    idom: Vec<u32>,
-    /// Node -> dominator-tree preorder number (`NONE` when unreachable).
-    pre: Vec<u32>,
-    /// Node -> one past the last dominator-tree preorder number of its subtree.
-    end: Vec<u32>,
-    /// Dominator-tree preorder number -> node.
-    order: Vec<u32>,
-    /// Children CSR (children in ascending CFG DFS preorder).
-    child_start: Vec<u32>,
-    children: Vec<u32>,
+    /// The number of nodes, reachable or not, and of those reachable from the entry.
+    count: usize,
+    reachable: usize,
+    /// The tables a node or a tree preorder number indexes ([`IDOM`] and those after it), each of
+    /// `count + 1` entries.
+    nodes: Vec<u32>,
     ledger_bytes: usize,
     node: PhantomData<fn() -> N>,
 }
@@ -82,17 +93,19 @@ impl<N: NodeId> DomTree<N> {
         // Semi-NCA over DFS preorder numbers. `ancestor` is the compressed link forest (initially
         // the DFS-tree parent); `label` is the vertex of minimum semidominator on the compressed
         // path; `idom` starts as the DFS parent.
-        let mut ancestor = scratch.with_capacity::<u32>(meter, r)?;
-        ancestor.extend_from_slice(cfg.dfs_parent_raw());
+        let mut working = scratch.filled(meter, count.saturating_mul(5), 0u32)?;
+        let [ancestor, idom_pre, semi, label, cursor] = tables(&mut working, count);
+        let (ancestor, idom_pre) = (&mut ancestor[..r], &mut idom_pre[..r]);
+        let (semi, label) = (&mut semi[..r], &mut label[..r]);
+        ancestor.copy_from_slice(cfg.dfs_parent_raw());
         if let Some(root) = ancestor.first_mut() {
             *root = 0;
         }
-        let mut idom_pre = scratch.with_capacity::<u32>(meter, r)?;
-        idom_pre.extend_from_slice(&ancestor);
-        let mut semi = scratch.with_capacity::<u32>(meter, r)?;
-        semi.extend(0..to_u32(r, "reachable count")?);
-        let mut label = scratch.with_capacity::<u32>(meter, r)?;
-        label.extend_from_slice(&semi);
+        idom_pre.copy_from_slice(ancestor);
+        for (number, slot) in (0..to_u32(r, "reachable count")?).zip(semi.iter_mut()) {
+            *slot = number;
+        }
+        label.copy_from_slice(semi);
         let mut path = scratch.with_capacity::<u32>(meter, r)?;
 
         for i in (1..r).rev() {
@@ -108,9 +121,9 @@ impl<N: NodeId> DomTree<N> {
                 let u = eval(
                     pv,
                     last_linked,
-                    &mut ancestor,
-                    &mut label,
-                    &semi,
+                    ancestor,
+                    label,
+                    semi,
                     &mut path,
                     &mut work,
                     meter,
@@ -130,8 +143,13 @@ impl<N: NodeId> DomTree<N> {
         }
 
         // Node-indexed idom, children CSR, then a preorder walk for intervals.
-        let mut idom = keep.filled(meter, count, NONE)?;
-        let mut child_start = keep.filled(meter, count + 1, 0u32)?;
+        let stride = count + 1;
+        let mut nodes = keep.filled(meter, stride.saturating_mul(TABLES), 0u32)?;
+        let [idom, pre, end, tree_order, child_start, children] =
+            tables::<TABLES>(&mut nodes, stride);
+        for unreached in [&mut *idom, &mut *pre, &mut *end] {
+            unreached.fill(NONE);
+        }
         for i in 1..r {
             let parent = order[ix(idom_pre[i])];
             idom[ix(order[i])] = parent;
@@ -140,9 +158,7 @@ impl<N: NodeId> DomTree<N> {
         for v in 0..count {
             child_start[v + 1] += child_start[v];
         }
-        let mut cursor = scratch.with_capacity::<u32>(meter, count)?;
-        cursor.extend_from_slice(&child_start[..count]);
-        let mut children = keep.filled(meter, r.saturating_sub(1), 0u32)?;
+        cursor.copy_from_slice(&child_start[..count]);
         for &v in order.iter().skip(1) {
             let at = &mut cursor[ix(idom[ix(v)])];
             children[ix(*at)] = v;
@@ -151,59 +167,61 @@ impl<N: NodeId> DomTree<N> {
         }
 
         let root = cfg.entry_raw();
-        let mut pre = keep.filled(meter, count, NONE)?;
-        let mut end = keep.filled(meter, count, NONE)?;
-        let mut tree_order = keep.with_capacity::<u32>(meter, r)?;
         let mut stack = scratch.with_capacity::<(u32, u32)>(meter, r)?;
         pre[ix(root)] = 0;
-        tree_order.push(root);
+        tree_order[0] = root;
+        // How many nodes the walk has entered.
+        let mut entered = 1usize;
         stack.push((root, child_start[ix(root)]));
         while let Some(top) = stack.last_mut() {
             let (v, at) = *top;
             if at < child_start[ix(v) + 1] {
                 top.1 += 1;
                 let c = children[ix(at)];
-                pre[ix(c)] = to_u32(tree_order.len(), "preorder number")?;
-                tree_order.push(c);
+                pre[ix(c)] = to_u32(entered, "preorder number")?;
+                tree_order[entered] = c;
+                entered += 1;
                 stack.push((c, child_start[ix(c)]));
             } else {
                 stack.pop();
-                end[ix(v)] = to_u32(tree_order.len(), "preorder number")?;
+                end[ix(v)] = to_u32(entered, "preorder number")?;
             }
             work.step(meter, 1)?;
         }
 
-        drop((ancestor, idom_pre, semi, label, path, cursor, stack));
+        drop((working, path, stack));
         work.finish(meter)?;
         Ok(DomTree {
-            idom,
-            pre,
-            end,
-            order: tree_order,
-            child_start,
-            children,
+            count,
+            reachable: r,
+            nodes,
             ledger_bytes: keep.bytes,
             node: PhantomData,
         })
     }
 
+    /// Table `k`, its first `len` entries.
+    fn table(&self, k: usize, len: usize) -> &[u32] {
+        table(&self.nodes, self.count + 1, k, len)
+    }
+
     /// Whether `node` is in the tree (reachable from the entry).
     pub fn is_reachable(&self, node: N) -> bool {
-        self.pre[ix(node.node_index())] != NONE
+        self.table(PRE, self.count)[ix(node.node_index())] != NONE
     }
 
     /// The immediate dominator of `node`; `None` for the root and unreachable nodes.
     pub fn idom(&self, node: N) -> Option<N> {
-        let d = self.idom[ix(node.node_index())];
+        let d = self.table(IDOM, self.count)[ix(node.node_index())];
         (d != NONE).then(|| N::from_node_index(d))
     }
 
     /// Whether `a` dominates `b` (reflexive). False when either is unreachable. O(1).
     pub fn dominates(&self, a: N, b: N) -> bool {
         let a = ix(a.node_index());
-        let pb = self.pre[ix(b.node_index())];
-        let pa = self.pre[a];
-        pa != NONE && pb != NONE && pa <= pb && pb < self.end[a]
+        let pb = self.table(PRE, self.count)[ix(b.node_index())];
+        let pa = self.table(PRE, self.count)[a];
+        pa != NONE && pb != NONE && pa <= pb && pb < self.table(END, self.count)[a]
     }
 
     /// Whether `a` dominates `b` and `a != b`. O(1).
@@ -214,14 +232,17 @@ impl<N: NodeId> DomTree<N> {
     /// The children of `node` in the tree, in ascending CFG DFS preorder.
     pub fn children(&self, node: N) -> impl ExactSizeIterator<Item = N> + '_ {
         let v = ix(node.node_index());
-        self.children[ix(self.child_start[v])..ix(self.child_start[v + 1])]
+        let start = self.table(CHILD_START, self.count + 1);
+        self.table(CHILDREN, self.reachable)[ix(start[v])..ix(start[v + 1])]
             .iter()
             .map(|&c| N::from_node_index(c))
     }
 
     /// Reachable nodes in a preorder walk of the tree (parents before children).
     pub fn preorder(&self) -> impl ExactSizeIterator<Item = N> + '_ {
-        self.order.iter().map(|&v| N::from_node_index(v))
+        self.table(ORDER, self.reachable)
+            .iter()
+            .map(|&v| N::from_node_index(v))
     }
 
     /// Bytes this structure keeps charged to the ledger it was built under.
