@@ -640,8 +640,11 @@ pub fn emit(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, c: &Command) -> B
             let to = fb.binary(BinOp::IAdd, command, at)?;
             let address = emit_address(cx, fb, address)?;
             let address = or_nil(fb, address, nil(cx)?)?;
-            let bias = fb.u64_value(SLOT_ADDRESS_BIAS)?;
-            let word = fb.binary(BinOp::ISub, address, bias)?;
+            // Added as its negative, a sign extension of 32 bits: AMD's Windows compiler writes the
+            // constant of a 64-bit add or subtraction as a 32-bit literal, which the hardware
+            // sign-extends, so a subtracted 2^31 would be 4 GiB off.
+            let bias = fb.u64_value(SLOT_ADDRESS_BIAS.wrapping_neg())?;
+            let word = fb.binary(BinOp::IAdd, address, bias)?;
             stores.push((to, word, 8));
         }
         Write::Indexed {
