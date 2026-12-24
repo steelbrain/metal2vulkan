@@ -1,7 +1,8 @@
-// Whether IOSurfaceLock, called right behind a commit and with no wait of the program's own, sees
-// what the command buffer's kernel writes to a texture over the surface, however the kernel
-// reaches the texture: bound at a slot, or through an argument buffer, from the encoder or from an
-// indirect command buffer, resident by useResource: or by a residency set.
+// Whether IOSurfaceLock, called with no wait for the command buffer's completion, sees what the
+// command buffer's kernel writes to a texture over the surface, however the kernel reaches the
+// texture: bound at a slot, or through an argument buffer, from the encoder or from an indirect
+// command buffer, resident by useResource: or by a residency set. Each way is asked twice: with
+// the lock right behind the commit, and behind waitUntilScheduled.
 //
 //   xcrun clang -O2 -fobjc-arc -framework Metal -framework Foundation -framework IOSurface \
 //     -o /tmp/p surface_lock_without_a_wait.m && /tmp/p
@@ -22,7 +23,7 @@ static NSString *const source = @""
     "kernel void held(constant Held &h [[buffer(0)]],\n"
     "                 uint2 at [[thread_position_in_grid]]) { h.t.write(float4(1), at); }\n";
 
-enum { SIDE = 64, FILLS = 64, ROUNDS = 5 };
+enum { SIDE = 64, FILLS = 64, ROUNDS = 3 };
 enum Way { Bound, HeldDeclared, HeldResident, CommandsDeclared, CommandsReadAlone, CommandsResident, Ways };
 static const char *const names[] = {"bound at a slot",
                                     "argument buffer, useResource: Read | Write",
@@ -55,7 +56,7 @@ int main(void) {
             if (states[at] == nil) { printf("no state: %s\n", error.description.UTF8String); return 1; }
         }
         id<MTLBuffer> ahead = [device newBufferWithLength:64 << 20 options:MTLResourceStorageModePrivate];
-        for (int way = 0; way < Ways; way++) for (int round = 0; round < ROUNDS; round++) @autoreleasepool {
+        for (int scheduled = 0; scheduled < 2; scheduled++) for (int way = 0; way < Ways; way++) for (int round = 0; round < ROUNDS; round++) @autoreleasepool {
             IOSurfaceRef surface = IOSurfaceCreate((__bridge CFDictionaryRef) @{
                 (id)kIOSurfaceWidth : @(SIDE), (id)kIOSurfaceHeight : @(SIDE),
                 (id)kIOSurfaceBytesPerElement : @4, (id)kIOSurfacePixelFormat : @((uint32_t)'BGRA')});
@@ -107,6 +108,7 @@ int main(void) {
             }
             [encoder endEncoding];
             [work commit];
+            if (scheduled) [work waitUntilScheduled];
             IOSurfaceLock(surface, kIOSurfaceLockReadOnly, NULL);
             MTLCommandBufferStatus status = work.status;
             unsigned locked = count(surface);
@@ -115,7 +117,7 @@ int main(void) {
             IOSurfaceLock(surface, kIOSurfaceLockReadOnly, NULL);
             unsigned done = count(surface);
             IOSurfaceUnlock(surface, kIOSurfaceLockReadOnly, NULL);
-            printf("%s: status %lu as the lock returned, %u of %u texels written; %u once completed; error %ld\n", names[way],
+            printf("%s, lock behind %s: status %lu as the lock returned, %u of %u texels written; %u once completed; error %ld\n", names[way], scheduled ? "waitUntilScheduled" : "commit",
                    (unsigned long)status, locked, SIDE * SIDE, done, (long)work.error.code);
             CFRelease(surface);
         }

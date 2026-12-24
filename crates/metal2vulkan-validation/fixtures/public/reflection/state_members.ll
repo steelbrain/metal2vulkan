@@ -19,28 +19,17 @@ define void @reflection_state_members(ptr addrspace(1) noundef readonly align 8 
   %6 = getelementptr inbounds %struct.StateMembers, ptr addrspace(1) %0, i64 0, i32 2, i32 0
   %7 = load ptr addrspace(1), ptr addrspace(1) %6, align 8, !tbaa.struct !38, !alias.scope !33, !noalias !36
   tail call void @air.set_pipeline_state_render_command(ptr addrspace(1) captures(none) %5, i32 %2, ptr addrspace(1) readonly %7) #3
-  %8 = getelementptr inbounds %struct.StateMembers, ptr addrspace(1) %0, i64 0, i32 3, i32 0
-  %9 = load ptr addrspace(1), ptr addrspace(1) %8, align 8, !tbaa.struct !41, !alias.scope !33, !noalias !36
-  tail call void @air.set_depth_stencil_state_render_command(ptr addrspace(1) captures(none) %5, i32 %2, ptr addrspace(1) readonly %9) #3
-  %10 = and i32 %2, 1
-  %11 = zext i32 %10 to i64
-  %12 = getelementptr inbounds %struct.StateMembers, ptr addrspace(1) %0, i64 0, i32 4, i32 0, i64 %11, i32 0
-  %13 = load ptr addrspace(1), ptr addrspace(1) %12, align 8, !tbaa.struct !41, !alias.scope !33, !noalias !36
-  tail call void @air.set_depth_stencil_state_render_command(ptr addrspace(1) captures(none) %5, i32 %2, ptr addrspace(1) readonly %13) #3
-  %14 = getelementptr inbounds %struct.StateMembers, ptr addrspace(1) %0, i64 0, i32 5, i32 0
-  %15 = load ptr addrspace(1), ptr addrspace(1) %14, align 8, !tbaa !44, !alias.scope !33, !noalias !36
-  %16 = tail call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %15, i32 0) #4
-  %17 = zext i32 %2 to i64
-  %18 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %17
-  store i32 %16, ptr addrspace(1) %18, align 4, !tbaa !47, !alias.scope !36, !noalias !33
+  %8 = getelementptr inbounds %struct.StateMembers, ptr addrspace(1) %0, i64 0, i32 5, i32 0
+  %9 = load ptr addrspace(1), ptr addrspace(1) %8, align 8, !tbaa !41, !alias.scope !33, !noalias !36
+  %10 = tail call i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none) %9, i32 0) #4
+  %11 = zext i32 %2 to i64
+  %12 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %11
+  store i32 %10, ptr addrspace(1) %12, align 4, !tbaa !44, !alias.scope !36, !noalias !33
   ret void
 }
 
 ; Function Attrs: mustprogress nounwind willreturn
 declare void @air.set_pipeline_state_render_command(ptr addrspace(1) captures(none), i32, ptr addrspace(1) readonly) local_unnamed_addr #1
-
-; Function Attrs: mustprogress nounwind willreturn
-declare void @air.set_depth_stencil_state_render_command(ptr addrspace(1) captures(none), i32, ptr addrspace(1) readonly) local_unnamed_addr #1
 
 ; Function Attrs: mustprogress nofree nounwind willreturn memory(argmem: read)
 declare i32 @air.get_width_texture_2d(ptr addrspace(1) readonly captures(none), i32) local_unnamed_addr #2
@@ -99,11 +88,8 @@ attributes #4 = { nounwind willreturn memory(argmem: read) }
 !38 = !{i64 0, i64 8, !39}
 !39 = !{!40, !40, i64 0}
 !40 = !{!"__metal_render_pipeline_state_t", !31, i64 0}
-!41 = !{i64 0, i64 8, !42}
-!42 = !{!43, !43, i64 0}
-!43 = !{!"__metal_depth_stencil_state_t", !31, i64 0}
-!44 = !{!45, !46, i64 0}
-!45 = !{!"_ZTSN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE", !46, i64 0}
-!46 = !{!"__metal_texture_2d_t", !31, i64 0}
-!47 = !{!48, !48, i64 0}
-!48 = !{!"int", !31, i64 0}
+!41 = !{!42, !43, i64 0}
+!42 = !{!"_ZTSN5metal9texture2dIfLNS_6accessE0ELNS_16memory_coherenceE0EvEE", !43, i64 0}
+!43 = !{!"__metal_texture_2d_t", !31, i64 0}
+!44 = !{!45, !45, i64 0}
+!45 = !{!"int", !31, i64 0}
