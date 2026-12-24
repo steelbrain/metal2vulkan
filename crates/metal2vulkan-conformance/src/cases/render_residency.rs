@@ -638,10 +638,7 @@ mod tests {
     /// barrier calls were answered between them and neither draw moved.
     #[test]
     fn metal_drew_both_halves_of_the_barrier_case_as_their_bindings_say() {
-        let Some(bytes) = recorded(RenderBarriers.name(), SIDE) else {
-            println!("render-state-render-barriers: no recording in the tree yet");
-            return;
-        };
+        let bytes = recorded(RenderBarriers.name(), SIDE).expect("Metal's recording");
         let mut differ = Vec::new();
         for y in 0..SIDE {
             for x in 0..SIDE {
@@ -711,10 +708,7 @@ mod tests {
     /// `useHeap` forms changed nothing the pass observes.
     #[test]
     fn metal_drew_the_heap_case_as_its_binding_says() {
-        let Some(bytes) = recorded(HeapResidency.name(), SMALL) else {
-            println!("render-state-heap-residency: no recording in the tree yet");
-            return;
-        };
+        let bytes = recorded(HeapResidency.name(), SMALL).expect("Metal's recording");
         for y in 0..SMALL {
             for x in 0..SMALL {
                 assert_eq!(

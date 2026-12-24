@@ -2806,10 +2806,8 @@ mod tests {
     /// says it should.**
     #[test]
     fn metal_compared_each_depth_as_its_function_says() {
-        let Some(bytes) = recorded(DepthCompares.name(), "texels", COLOR_PLANE as usize) else {
-            println!("depthstencil-depth-compares: no recording in the tree yet");
-            return;
-        };
+        let bytes = recorded(DepthCompares.name(), "texels", COLOR_PLANE as usize)
+            .expect("Metal's recording");
         for (input, depth) in DEPTH_INPUTS.iter().enumerate() {
             for (at, function) in COMPARES.iter().enumerate() {
                 let want = holds(
@@ -2859,10 +2857,8 @@ mod tests {
     /// reading is a consistent rule; a mixture of the two is the failure.
     #[test]
     fn metal_compared_each_depth_code_in_one_domain_throughout() {
-        let Some(bytes) = recorded(DepthCodes.name(), "texels", COLOR_PLANE as usize) else {
-            println!("depthstencil-depth-codes: no recording in the tree yet");
-            return;
-        };
+        let bytes =
+            recorded(DepthCodes.name(), "texels", COLOR_PLANE as usize).expect("Metal's recording");
         let equal = COMPARES
             .iter()
             .position(|f| *f == CompareFunction::Equal)
@@ -2927,10 +2923,8 @@ mod tests {
     /// should.**
     #[test]
     fn metal_compared_each_stencil_as_its_function_and_mask_say() {
-        let Some(bytes) = recorded(StencilCompares.name(), "texels", COLOR_PLANE as usize) else {
-            println!("depthstencil-stencil-compares: no recording in the tree yet");
-            return;
-        };
+        let bytes = recorded(StencilCompares.name(), "texels", COLOR_PLANE as usize)
+            .expect("Metal's recording");
         for (input, reference) in STENCIL_INPUTS.iter().enumerate() {
             for (at, function) in COMPARES.iter().enumerate() {
                 assert_eq!(
@@ -2961,11 +2955,8 @@ mod tests {
     /// value, and what each `writeMask` lets through.**
     #[test]
     fn metal_applied_each_stencil_operation_as_its_rule_says() {
-        let Some(bytes) = recorded(StencilOperations.name(), "stencil", STENCIL_PLANE as usize)
-        else {
-            println!("depthstencil-stencil-operations: no recording in the tree yet");
-            return;
-        };
+        let bytes = recorded(StencilOperations.name(), "stencil", STENCIL_PLANE as usize)
+            .expect("Metal's recording");
         // The pass slot and the failure slot answer by the same rule: the slot decides which
         // operation fires, not what the operation does.
         for (slot, base) in [
@@ -3078,10 +3069,8 @@ mod tests {
     /// **Metal's recorded stencil holds what the two faces, read apart, say it should.**
     #[test]
     fn metal_took_each_winding_through_its_own_face() {
-        let Some(bytes) = recorded(Faces.name(), "stencil", STENCIL_PLANE as usize) else {
-            println!("depthstencil-faces: no recording in the tree yet");
-            return;
-        };
+        let bytes =
+            recorded(Faces.name(), "stencil", STENCIL_PLANE as usize).expect("Metal's recording");
         let first = cell_stencil(&bytes, 0);
         assert!(
             first == FACE_START + 1 || first == FACE_START - 1,
@@ -3113,10 +3102,8 @@ mod tests {
     /// the two tests, and the depth write under a failed stencil test say they should.**
     #[test]
     fn metal_reached_the_depth_failure_slot_and_only_it() {
-        let Some(stencil) = recorded(DepthSlot.name(), "stencil", STENCIL_PLANE as usize) else {
-            println!("depthstencil-depth-slot: no recording in the tree yet");
-            return;
-        };
+        let stencil = recorded(DepthSlot.name(), "stencil", STENCIL_PLANE as usize)
+            .expect("Metal's recording");
         let color = recorded(DepthSlot.name(), "texels", COLOR_PLANE as usize)
             .expect("a recording with a stencil but no colour");
         // The slot: every operation at every stored value, under a depth comparison that fails and
@@ -3437,10 +3424,8 @@ mod tests {
     /// say it should.**
     #[test]
     fn metal_picked_the_face_from_the_winding_under_every_cull_mode() {
-        let Some(bytes) = recorded(FacesFacing.name(), "stencil", STENCIL_PLANE as usize) else {
-            println!("depthstencil-facing-faces: no recording in the tree yet");
-            return;
-        };
+        let bytes = recorded(FacesFacing.name(), "stencil", STENCIL_PLANE as usize)
+            .expect("Metal's recording");
         let first = cell_stencil(&bytes, 0);
         assert!(
             first == FACE_START + 1 || first == FACE_START - 1,
@@ -3475,10 +3460,8 @@ mod tests {
     /// operation, say it should.**
     #[test]
     fn metal_crossed_the_two_masks_as_its_rule_says() {
-        let Some(bytes) = recorded(MaskCrossings.name(), "stencil", STENCIL_PLANE as usize) else {
-            println!("depthstencil-mask-crossings: no recording in the tree yet");
-            return;
-        };
+        let bytes = recorded(MaskCrossings.name(), "stencil", STENCIL_PLANE as usize)
+            .expect("Metal's recording");
         for (at, row) in CROSSINGS.iter().enumerate() {
             assert_eq!(
                 cell_stencil(&bytes, at),

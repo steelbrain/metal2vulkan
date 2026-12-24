@@ -1526,9 +1526,7 @@ mod tests {
     #[test]
     fn metals_srgb_alpha_channel_is_the_normalized_model() {
         let srgb = case_of(Subject::Format(PixelFormat::RGBA8UnormSRGB));
-        let Some(blended) = recorded(&srgb) else {
-            return;
-        };
+        let blended = recorded(&srgb).expect("Metal's recording");
         let unorm = case_of(Subject::Format(PixelFormat::RGBA8Unorm));
         let held = srgb.layout();
         let mut checked = 0usize;

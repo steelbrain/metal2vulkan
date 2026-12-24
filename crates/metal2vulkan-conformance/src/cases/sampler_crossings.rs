@@ -1100,9 +1100,8 @@ mod tests {
     /// and the remaining 98 lanes are predicted from those fifteen.
     #[test]
     fn the_recorded_axes_address_independently() {
-        let Some(outcomes) = recorded("sampler-axis-mode-triples", TRIPLES[0].0) else {
-            return;
-        };
+        let outcomes =
+            recorded("sampler-axis-mode-triples", TRIPLES[0].0).expect("Metal's recording");
         assert!(!outcomes.is_empty());
         for (row, _) in TRIPLES {
             for bytes in recorded("sampler-axis-mode-triples", row).expect("a recorded row") {
@@ -1147,9 +1146,7 @@ mod tests {
     fn the_nine_mode_triples_are_nine_answers() {
         let mut seen = BTreeSet::new();
         for (row, _) in TRIPLES {
-            let Some(outcomes) = recorded("sampler-axis-mode-triples", row) else {
-                return;
-            };
+            let outcomes = recorded("sampler-axis-mode-triples", row).expect("Metal's recording");
             assert!(
                 seen.insert(outcomes[0].clone()),
                 "{row} answered as another row"
@@ -1170,9 +1167,7 @@ mod tests {
             let name = case_name_of(border);
             let want = border_channels(border);
             for (row, modes) in BORDER_TRIPLES {
-                let Some(outcomes) = recorded(name, row) else {
-                    return;
-                };
+                let outcomes = recorded(name, row).expect("Metal's recording");
                 for bytes in outcomes {
                     for (k, &r) in AXIS_COORDS.iter().enumerate() {
                         for (j, &t) in AXIS_COORDS.iter().enumerate() {
@@ -1221,9 +1216,7 @@ mod tests {
         for (colour, border) in BORDERS {
             let name = case_name_of(border);
             let want = border_channels(border);
-            let Some(outcomes) = recorded(name, "zero-s-border-r") else {
-                return;
-            };
+            let outcomes = recorded(name, "zero-s-border-r").expect("Metal's recording");
             for bytes in outcomes {
                 // s outside, t and r inside: the ClampToZero axis alone decides.
                 let zero = runtime_sample(&bytes, axis_lane(1, 0, 0));
@@ -1248,9 +1241,7 @@ mod tests {
         for (row, _) in BORDER_TRIPLES {
             let mut seen = BTreeSet::new();
             for (_, border) in BORDERS {
-                let Some(outcomes) = recorded(case_name_of(border), row) else {
-                    return;
-                };
+                let outcomes = recorded(case_name_of(border), row).expect("Metal's recording");
                 assert!(
                     seen.insert(outcomes[0].clone()),
                     "{row}: two border colours answered alike"
@@ -1302,9 +1293,10 @@ mod tests {
     fn the_recorded_clamp_of_zero_reads_the_magnifying_filter() {
         for (_, mip) in MIP_FILTERS {
             let name = mip_case(mip);
-            let Some(_) = recorded(name, "nearest-nearest-clamp-0") else {
-                return;
-            };
+            assert!(
+                recorded(name, "nearest-nearest-clamp-0").is_some(),
+                "Metal's recording"
+            );
             let row = |pair: &str, clamp: f32| {
                 recorded(name, &format!("{pair}-clamp-{}", clamp_name(clamp)))
                     .expect("a recorded row")[0]
@@ -1358,9 +1350,10 @@ mod tests {
     #[test]
     fn the_recorded_not_mipmapped_clamp_moves_the_filter_and_not_the_level() {
         let name = mip_case(SamplerMipFilter::NotMipmapped);
-        let Some(_) = recorded(name, "nearest-nearest-clamp-0") else {
-            return;
-        };
+        assert!(
+            recorded(name, "nearest-nearest-clamp-0").is_some(),
+            "Metal's recording"
+        );
         let row = |pair: &str, clamp: f32| {
             recorded(name, &format!("{pair}-clamp-{}", clamp_name(clamp))).expect("a recorded row")
                 [0]
@@ -1432,9 +1425,10 @@ mod tests {
             let mut moved = false;
             for (_, mip) in MIP_FILTERS {
                 let name = mip_case(mip);
-                let Some(_) = recorded(name, "nearest-nearest-clamp-0") else {
-                    return;
-                };
+                assert!(
+                    recorded(name, "nearest-nearest-clamp-0").is_some(),
+                    "Metal's recording"
+                );
                 for (pair, _, _) in FILTER_PAIRS {
                     let at = |clamp: f32| {
                         recorded(name, &format!("{pair}-clamp-{}", clamp_name(clamp)))
@@ -1469,9 +1463,10 @@ mod tests {
     #[test]
     fn the_recorded_comparison_filters_the_results_and_not_the_depth() {
         let name = "sampler-compare-filter-pairs";
-        let Some(_) = recorded(name, "nearest-less") else {
-            return;
-        };
+        assert!(
+            recorded(name, "nearest-less").is_some(),
+            "Metal's recording"
+        );
         let lanes = compare_lanes().len();
         let mut fractions = 0;
         for (function, _) in COMPARE_FUNCTIONS {
@@ -1517,9 +1512,10 @@ mod tests {
     #[test]
     fn never_and_always_are_the_two_values_no_filter_moves() {
         let name = "sampler-compare-filter-pairs";
-        let Some(_) = recorded(name, "nearest-never") else {
-            return;
-        };
+        assert!(
+            recorded(name, "nearest-never").is_some(),
+            "Metal's recording"
+        );
         for (function, want) in [("never", 0.0f32), ("always", 1.0f32)] {
             let nearest = recorded(name, &format!("nearest-{function}")).expect("a row");
             let linear = recorded(name, &format!("linear-{function}")).expect("a row");
@@ -1542,9 +1538,10 @@ mod tests {
     #[test]
     fn the_filter_moves_the_other_six_comparisons() {
         let name = "sampler-compare-filter-pairs";
-        let Some(_) = recorded(name, "nearest-less") else {
-            return;
-        };
+        assert!(
+            recorded(name, "nearest-less").is_some(),
+            "Metal's recording"
+        );
         for (function, _) in COMPARE_FUNCTIONS {
             if function == "never" || function == "always" {
                 continue;

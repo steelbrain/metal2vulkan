@@ -529,10 +529,7 @@ mod tests {
     #[test]
     fn metal_s_recorded_coverages_hold_the_fitted_rule_s_pixels() {
         let case = WidePoints;
-        let Ok(recording) = crate::recording::read(case.name()) else {
-            println!("{}: no recording in the tree yet", case.name());
-            return;
-        };
+        let recording = crate::recording::read(case.name()).unwrap_or_else(|e| panic!("{e}"));
         let mut checked = 0usize;
         let mut differ = Vec::new();
         for answer in &recording.answers {

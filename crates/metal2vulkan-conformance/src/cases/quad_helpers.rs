@@ -58,7 +58,7 @@
 use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{call, drawn_or_refused, made, Abort, Case, Input, MetalSource, Side};
 use crate::degradation::Degradation;
-use crate::fixture::{Fixture, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
@@ -417,6 +417,7 @@ pub fn all() -> Vec<QuadHelpers> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture::RUNTIME_TEXT;
     use std::collections::BTreeSet;
 
     /// The fixture's hash of `(x, y)`.
@@ -605,10 +606,8 @@ mod tests {
     #[test]
     fn metal_s_recorded_answers_count_the_helpers() {
         let words = words();
-        let Ok(recording) = crate::recording::read(QuadHelpers.name()) else {
-            println!("quad-helpers: no recording in the tree yet");
-            return;
-        };
+        let recording =
+            crate::recording::read(QuadHelpers.name()).unwrap_or_else(|e| panic!("{e}"));
         let mut checked = 0usize;
         let mut differ = Vec::new();
         for recorded in &recording.answers {

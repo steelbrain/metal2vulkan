@@ -994,9 +994,7 @@ mod tests {
         for declared in Declared::ALL {
             let mut seen: BTreeMap<&str, Vec<Vec<u32>>> = BTreeMap::new();
             for row in rows() {
-                let Some(answer) = recorded(&row) else {
-                    continue;
-                };
+                let answer = recorded(&row).expect("Metal's recording");
                 let words = answer[&declared.index()].clone();
                 let name = row.format(declared).name();
                 match seen.get(name) {
@@ -1016,10 +1014,7 @@ mod tests {
                 }
             }
         }
-        if checked == 0 {
-            println!("no recording of this family in the tree yet");
-            return;
-        }
+        assert!(checked > 0, "no recording of this family in the tree");
         assert!(
             differ.is_empty(),
             "{} reading(s) of {checked} moved on an attribute whose format did not: {}",
@@ -1036,9 +1031,7 @@ mod tests {
     fn every_thread_reported_its_own_index() {
         let mut checked = 0usize;
         for row in rows() {
-            let Some(answer) = recorded(&row) else {
-                continue;
-            };
+            let answer = recorded(&row).expect("Metal's recording");
             // The thread index is the last word of the row, which `index_layout` compares; the
             // `half2` slice ends one word before it, so reading it here means reading the leaf's
             // own bytes rather than re-deriving the layout.
@@ -1054,9 +1047,7 @@ mod tests {
                 row.name()
             );
         }
-        if checked == 0 {
-            println!("no recording of this family in the tree yet");
-        }
+        assert!(checked > 0, "no recording of this family in the tree");
     }
 
     /// No two rows answered the same words on attribute 0, in Metal's own recording.
@@ -1072,10 +1063,7 @@ mod tests {
                 recorded(&row).map(|answer| (row, answer[&Declared::Float4.index()].clone()))
             })
             .collect();
-        if held.is_empty() {
-            println!("no recording of this family in the tree yet");
-            return;
-        }
+        assert!(!held.is_empty(), "no recording of this family in the tree");
         let mut same = Vec::new();
         for (at, (one, left)) in held.iter().enumerate() {
             for (other, right) in &held[at + 1..] {
@@ -1115,9 +1103,10 @@ mod tests {
         for row in rows() {
             let Some(mine) = recorded(&row) else { continue };
             let name = row.format(Declared::Float4).name();
-            let Some(theirs) = vertex_formats::recorded_float4_bits(name) else {
-                continue;
-            };
+            // The vertex path's recording names Metal's other enumeration of the same formats.
+            let theirs = name.replace("MTLAttributeFormat", "MTLVertexFormat");
+            let theirs = vertex_formats::recorded_float4_bits(&theirs)
+                .unwrap_or_else(|| panic!("no vertex recording of {name}"));
             compared += 1;
             for (thread, words) in mine[&Declared::Float4.index()].iter().enumerate() {
                 if words[..] != theirs[thread][..] {
@@ -1128,10 +1117,7 @@ mod tests {
                 }
             }
         }
-        if compared == 0 {
-            println!("no recording of both families in the tree yet");
-            return;
-        }
+        assert!(compared > 0, "no recording of both families in the tree");
         for line in differ.iter().take(20) {
             println!("STAGE-IN-DIFFERS: {line}");
         }

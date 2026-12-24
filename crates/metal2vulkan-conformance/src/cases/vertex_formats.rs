@@ -843,8 +843,7 @@ mod tests {
             recorded(case, VertexFormat::UChar4Normalized),
             recorded(case, VertexFormat::UChar4NormalizedBGRA),
         ) else {
-            println!("{}: no recording in the tree yet", case.name());
-            return;
+            panic!("{}: no recording in the tree", case.name());
         };
         assert_eq!(rgba.len(), ROWS);
         let mut differ = Vec::new();
@@ -887,9 +886,7 @@ mod tests {
             if !signed_normalized(held.coding) {
                 continue;
             }
-            let Some(rows) = recorded(case, format) else {
-                continue;
-            };
+            let rows = recorded(case, format).expect("Metal's recording");
             let pair = minus_one_rows(held.coding).expect("a signed coding names its pair");
             for row in pair {
                 checked += 1;
@@ -902,10 +899,7 @@ mod tests {
                 }
             }
         }
-        if checked == 0 {
-            println!("{}: no recording in the tree yet", case.name());
-            return;
-        }
+        assert!(checked > 0, "{}: no recording in the tree", case.name());
         assert!(
             differ.is_empty(),
             "{} signed normalized reading(s) of {checked} are not -1.0: {}",
@@ -929,10 +923,11 @@ mod tests {
                 held.push((format, rows));
             }
         }
-        if held.is_empty() {
-            println!("{}: no recording in the tree yet", case.name());
-            return;
-        }
+        assert!(
+            !held.is_empty(),
+            "{}: no recording in the tree",
+            case.name()
+        );
         let mut same = Vec::new();
         for (at, (one, left)) in held.iter().enumerate() {
             for (other, right) in &held[at + 1..] {
@@ -972,10 +967,7 @@ mod tests {
     #[test]
     fn halfs_specials_are_metals_own_widening() {
         let case = &all()[0];
-        let Some(rows) = recorded(case, VertexFormat::Half) else {
-            println!("{}: no recording in the tree yet", case.name());
-            return;
-        };
+        let rows = recorded(case, VertexFormat::Half).expect("Metal's recording");
         let list = codes(Coding::Half);
         let mut differ = Vec::new();
         let mut canonicalized = 0usize;
@@ -1022,10 +1014,7 @@ mod tests {
     #[test]
     fn floats_specials_reach_the_shader_as_the_bytes_they_were() {
         let case = &all()[0];
-        let Some(rows) = recorded(case, VertexFormat::Float) else {
-            println!("{}: no recording in the tree yet", case.name());
-            return;
-        };
+        let rows = recorded(case, VertexFormat::Float).expect("Metal's recording");
         let list = codes(Coding::Single);
         let mut differ = Vec::new();
         for (row, held) in rows.iter().enumerate() {
@@ -1113,10 +1102,10 @@ mod tests {
                 }
             }
         }
-        if compared == 0 {
-            println!("no recording of both step functions in the tree yet");
-            return;
-        }
+        assert!(
+            compared > 0,
+            "no recording of both step functions in the tree"
+        );
         for line in differ.iter().take(20) {
             println!("INSTANCE-STEP-DIFFERS: {line}");
         }
@@ -1153,10 +1142,10 @@ mod tests {
                 differ.push(format.name());
             }
         }
-        if compared == 0 {
-            println!("no recording of both step functions in the tree yet");
-            return;
-        }
+        assert!(
+            compared > 0,
+            "no recording of both step functions in the tree"
+        );
         assert!(
             differ.is_empty(),
             "{} format(s) of {compared} differ between the two step functions: {}",

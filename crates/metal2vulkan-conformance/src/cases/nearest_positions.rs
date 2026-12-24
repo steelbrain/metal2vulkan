@@ -511,18 +511,11 @@ mod tests {
     ///
     /// The rule is fitted, the case carries Metal's bytes, and this test says whether the two
     /// agree. It reads the recording rather than
-    /// a device, so it runs where there is no GPU at all; where no recording is in the tree yet it
-    /// says so and stops, since a test that silently passes on a missing file proves nothing.
+    /// a device, so it runs where there is no GPU at all.
     #[test]
     fn metal_s_recorded_samples_are_the_fitted_rule_s_texels() {
         let case = NearestPositions;
-        let Ok(recording) = crate::recording::read(case.name()) else {
-            println!(
-                "{}: no recording in the tree yet, so nothing to cross-check",
-                case.name()
-            );
-            return;
-        };
+        let recording = crate::recording::read(case.name()).unwrap_or_else(|e| panic!("{e}"));
         let us = lane_us();
         let row = (0.5 * HEIGHT as f32).floor();
         let mut checked = 0usize;
@@ -579,10 +572,7 @@ mod tests {
     #[test]
     fn metal_s_clamp_to_zero_border_test_has_one_crossing_a_ladder() {
         let case = NearestPositions;
-        let Ok(recording) = crate::recording::read(case.name()) else {
-            println!("{}: no recording in the tree yet", case.name());
-            return;
-        };
+        let recording = crate::recording::read(case.name()).unwrap_or_else(|e| panic!("{e}"));
         let lanes = lane_us().len();
         let ladder = edge_us();
         for recorded in &recording.answers {
@@ -644,10 +634,7 @@ mod tests {
     #[test]
     fn metal_flushes_a_subnormal_coordinate_to_the_first_texel() {
         let case = NearestPositions;
-        let Ok(recording) = crate::recording::read(case.name()) else {
-            println!("{}: no recording in the tree yet", case.name());
-            return;
-        };
+        let recording = crate::recording::read(case.name()).unwrap_or_else(|e| panic!("{e}"));
         let first = lane_us().len() + 2 * EDGE_RUNGS as usize;
         let mut rows = 0usize;
         for recorded in &recording.answers {
@@ -705,10 +692,7 @@ mod tests {
     #[test]
     fn metal_reads_a_texel_at_the_three_coordinates_just_below_zero() {
         let case = NearestPositions;
-        let Ok(recording) = crate::recording::read(case.name()) else {
-            println!("{}: no recording in the tree yet", case.name());
-            return;
-        };
+        let recording = crate::recording::read(case.name()).unwrap_or_else(|e| panic!("{e}"));
         let us = us();
         // The three lanes are the coordinate one, two and three units in the last place below
         // `+0.0`, which `f32::next_down` reaches from `+0.0` and nothing else in the set does.

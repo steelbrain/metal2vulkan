@@ -394,9 +394,7 @@ mod tests {
                 _ => 4,
             };
             for (row, spec) in rows() {
-                let Some(outcomes) = recorded(case.name(), &row) else {
-                    return;
-                };
+                let outcomes = recorded(case.name(), &row).expect("Metal's recording");
                 let clamp = (spec.lod_min_clamp, spec.lod_max_clamp);
                 let filter = |minify: bool| match minify {
                     true => spec.min_filter,

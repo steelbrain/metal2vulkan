@@ -861,8 +861,7 @@ mod tests {
             for (filter, store) in DepthFilters::cells() {
                 let name = cell_name(filter, store);
                 let Some(bytes) = recorded(case.name(), &name, DEPTH_PLANE as usize) else {
-                    println!("{}: no recording of {name} in the tree yet", case.name());
-                    return;
+                    panic!("{}: no recording of {name} in the tree", case.name());
                 };
                 for (at, pattern) in PATTERNS.iter().enumerate() {
                     assert_eq!(

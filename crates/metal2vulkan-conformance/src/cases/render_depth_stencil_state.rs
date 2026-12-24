@@ -1216,10 +1216,7 @@ mod tests {
     /// **Metal's recorded target holds what the bias each draw was given says it should.**
     #[test]
     fn metal_biased_each_depth_draw_as_its_bias_says() {
-        let Some(bytes) = recorded(DepthBias.name()) else {
-            println!("render-state-depth-bias: no recording in the tree yet");
-            return;
-        };
+        let bytes = recorded(DepthBias.name()).expect("Metal's recording");
         let cells = bias_cells();
         let held: Vec<bool> = cells
             .iter()
@@ -1264,10 +1261,7 @@ mod tests {
     /// **Metal's recorded target holds what each clip mode says it should.**
     #[test]
     fn metal_clipped_or_clamped_the_near_triangle_as_the_mode_says() {
-        let Some(bytes) = recorded(DepthClip.name()) else {
-            println!("render-state-depth-clip: no recording in the tree yet");
-            return;
-        };
+        let bytes = recorded(DepthClip.name()).expect("Metal's recording");
         // The control draws, so a case whose other cells came out clear is reading the clip mode
         // rather than a broken setup.
         assert!(
@@ -1354,10 +1348,7 @@ mod tests {
     /// **Metal's recorded target holds what each pair of stencil references says it should.**
     #[test]
     fn metal_tested_each_face_against_the_reference_it_was_given() {
-        let Some(bytes) = recorded(StencilReferences.name()) else {
-            println!("render-state-stencil-references: no recording in the tree yet");
-            return;
-        };
+        let bytes = recorded(StencilReferences.name()).expect("Metal's recording");
         let draws = reference_draws();
         let held: Vec<bool> = draws
             .iter()

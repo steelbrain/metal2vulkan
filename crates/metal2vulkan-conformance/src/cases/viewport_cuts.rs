@@ -875,10 +875,7 @@ mod tests {
     /// is one or the other. Which one is the case's question, and the recording its answer.
     #[test]
     fn metal_drew_each_fractional_viewport_within_its_pixels() {
-        let Some(texels) = recorded(FRACTIONAL, FRACTIONAL_SIZE) else {
-            println!("{FRACTIONAL}: no recording in the tree yet");
-            return;
-        };
+        let texels = recorded(FRACTIONAL, FRACTIONAL_SIZE).expect("Metal's recording");
         let viewports = fractional_viewports();
         let mut wrong = Vec::new();
         for y in 0..FRACTIONAL_SIZE[1] {
@@ -909,10 +906,7 @@ mod tests {
     /// their viewport.
     #[test]
     fn metal_lit_the_line_edges_only_where_a_viewport_reaches() {
-        let Some(texels) = recorded(LINES, LINE_SIZE) else {
-            println!("{LINES}: no recording in the tree yet");
-            return;
-        };
+        let texels = recorded(LINES, LINE_SIZE).expect("Metal's recording");
         let mut wrong = Vec::new();
         let mut lit = [0usize; 3];
         for y in 0..LINE_SIZE[1] {

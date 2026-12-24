@@ -1175,10 +1175,7 @@ mod tests {
             .iter()
             .find(|row| matches!(row.shape, Shape::Composited))
             .expect("the composited row");
-        let Ok(recording) = crate::recording::read(row.case) else {
-            println!("{}: no recording in the tree yet", row.case);
-            return;
-        };
+        let recording = crate::recording::read(row.case).unwrap_or_else(|e| panic!("{e}"));
         let mut want = vec![texel_rows(&composited_on_the_m3(), COMPOSITED[0])];
         for color in LAYER_COLORS {
             want.push(texel_rows(
@@ -1293,10 +1290,7 @@ mod tests {
             let Shape::Small { read, .. } = row.shape else {
                 continue;
             };
-            let Ok(recording) = crate::recording::read(row.case) else {
-                println!("{}: no recording in the tree yet", row.case);
-                continue;
-            };
+            let recording = crate::recording::read(row.case).unwrap_or_else(|e| panic!("{e}"));
             let outside = match read {
                 Small::DrawBarrierRead => texel(DRAWN),
                 _ => texel(CLEAR),

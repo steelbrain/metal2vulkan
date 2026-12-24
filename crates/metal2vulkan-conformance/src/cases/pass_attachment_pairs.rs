@@ -1261,8 +1261,7 @@ mod tests {
             let site = cell.site();
             for which in INDICES {
                 let Some(bytes) = recorded(case, &site, which) else {
-                    println!("{case}: no recording of {site} in the tree yet");
-                    return;
+                    panic!("{case}: no recording of {site} in the tree");
                 };
                 assert_eq!(bytes.len(), plane_bytes(cell.formats[which]) as usize);
                 for y in 0..SIDE {
@@ -1291,9 +1290,8 @@ mod tests {
         let case = "pass-two-attachments-resolves";
         for cell in RESOLVE_CELLS {
             for which in INDICES.into_iter().filter(|w| resolves(cell.stores[*w])) {
-                let Some(bytes) = recorded(case, cell.name, which) else {
-                    println!("{case}: no recording of {} in the tree yet", cell.name);
-                    return;
+                let Some(bytes) = recorded(case, &cell.site(), which) else {
+                    panic!("{case}: no recording of {} in the tree", cell.site());
                 };
                 let format = cell.formats[which];
                 let channels = texel_floats(format) as usize;

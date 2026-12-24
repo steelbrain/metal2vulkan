@@ -1050,10 +1050,7 @@ mod tests {
     /// rather than only in a pass.
     #[test]
     fn the_recorded_clamps_moved_the_level() {
-        let Some(rows) = mip_rows() else {
-            println!("sampler-mip-*: no recording in the tree yet, so nothing to cross-check");
-            return;
-        };
+        let rows = mip_rows().expect("Metal's recording");
         let mut moved: BTreeMap<&str, Vec<String>> = BTreeMap::new();
         for ((case, row), outcomes) in &rows {
             for bytes in outcomes {
@@ -1080,10 +1077,7 @@ mod tests {
     /// vacuous axis.
     #[test]
     fn the_three_mip_filters_are_not_one_answer() {
-        let Some(rows) = mip_rows() else {
-            println!("sampler-mip-*: no recording in the tree yet");
-            return;
-        };
+        let rows = mip_rows().expect("Metal's recording");
         let mut apart = Vec::new();
         for (row, _) in all()
             .iter()
@@ -1121,10 +1115,7 @@ mod tests {
             .expect("the r-address case");
         let mut answers: BTreeMap<String, Vec<u8>> = BTreeMap::new();
         for (row, _) in case.rows() {
-            let Some(outcomes) = recorded(case.name(), &row) else {
-                println!("{}: no recording in the tree yet", case.name());
-                return;
-            };
+            let outcomes = recorded(case.name(), &row).expect("Metal's recording");
             answers.insert(row, outcomes[0].clone());
         }
         let distinct: BTreeSet<&Vec<u8>> = answers.values().collect();
@@ -1155,10 +1146,7 @@ mod tests {
     fn the_eight_comparisons_are_not_one_answer() {
         let mut answers: BTreeMap<&str, Vec<u8>> = BTreeMap::new();
         for (name, _) in COMPARE_FUNCTIONS {
-            let Some(outcomes) = recorded(name, "compare") else {
-                println!("{name}: no recording in the tree yet");
-                return;
-            };
+            let outcomes = recorded(name, "compare").expect("Metal's recording");
             answers.insert(name, outcomes[0].clone());
         }
         let distinct: BTreeSet<&Vec<u8>> = answers.values().collect();
@@ -1191,10 +1179,7 @@ mod tests {
             .expect("the border case");
         let mut answers: BTreeMap<String, Vec<u8>> = BTreeMap::new();
         for (row, _) in case.rows() {
-            let Some(outcomes) = recorded(case.name(), &row) else {
-                println!("{}: no recording in the tree yet", case.name());
-                return;
-            };
+            let outcomes = recorded(case.name(), &row).expect("Metal's recording");
             answers.insert(row, outcomes[0].clone());
         }
         assert_eq!(answers.len(), BORDERS.len() * BORDER_MODES.len());
@@ -1232,9 +1217,7 @@ mod tests {
     /// out: the allowances admit the nearest answer wherever the recording differs from it.
     #[test]
     fn the_cubic_allowances_are_the_lanes_nearest_moves() {
-        let Some(outcomes) = recorded("sampler-cubic-filter", "cubic") else {
-            return;
-        };
+        let outcomes = recorded("sampler-cubic-filter", "cubic").expect("Metal's recording");
         let allowed: Vec<usize> = cubic_as_nearest().iter().map(|&(lane, _)| lane).collect();
         for bytes in outcomes {
             for lane in 0..(SIDE * SIDE) as usize {
@@ -1255,10 +1238,7 @@ mod tests {
             .expect("the reduction case");
         let mut answers: BTreeMap<String, Vec<u8>> = BTreeMap::new();
         for (row, _) in case.rows() {
-            let Some(outcomes) = recorded(case.name(), &row) else {
-                println!("{}: no recording in the tree yet", case.name());
-                return;
-            };
+            let outcomes = recorded(case.name(), &row).expect("Metal's recording");
             answers.insert(row, outcomes[0].clone());
         }
         let average = answers

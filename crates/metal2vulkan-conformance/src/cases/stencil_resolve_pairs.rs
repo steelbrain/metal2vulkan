@@ -1268,8 +1268,7 @@ mod tests {
                     &name,
                     STENCIL_PLANE as usize,
                 ) else {
-                    println!("{}: no recording of {name} in the tree yet", case.name());
-                    return;
+                    panic!("{}: no recording of {name} in the tree", case.name());
                 };
                 for (at, pattern) in PATTERNS.iter().enumerate() {
                     assert_eq!(

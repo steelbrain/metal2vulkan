@@ -51,7 +51,7 @@
 //! and no loop in the fixtures runs more than eight iterations.
 
 use crate::case::{call, drawn_or_refused, made, Abort, Case, Input, MetalSource, Side};
-use crate::fixture::{Fixture, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
@@ -501,6 +501,7 @@ impl Case for Reconvergence {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture::RUNTIME_TEXT;
     use std::collections::BTreeSet;
 
     /// The fixtures' hash of `(x, y)`.
@@ -601,10 +602,7 @@ mod tests {
         let mut checked = 0usize;
         let mut differ = Vec::new();
         for case in all() {
-            let Ok(recording) = crate::recording::read(case.name()) else {
-                println!("{}: no recording in the tree yet", case.name());
-                continue;
-            };
+            let recording = crate::recording::read(case.name()).unwrap_or_else(|e| panic!("{e}"));
             for recorded in &recording.answers {
                 for outcome in &recorded.outcomes {
                     for draw in case.draws {

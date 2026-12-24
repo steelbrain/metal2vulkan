@@ -1657,10 +1657,7 @@ mod tests {
     /// base instance: a convention that moved between draws is the finding.
     #[test]
     fn metal_drew_each_point_form_as_its_parameters_say() {
-        let Some(bytes) = recorded(Points.name(), POINT_SIZE) else {
-            println!("render-draw-forms-points: no recording in the tree yet");
-            return;
-        };
+        let bytes = recorded(Points.name(), POINT_SIZE).expect("Metal's recording");
         // Mark 4's draw is one instance from base instance 7, so its `iid` channel is 7 under the
         // including convention and 0 under the other.
         let probe = texel(&bytes, 0, 6, POINT_SIZE);
@@ -1703,10 +1700,7 @@ mod tests {
     /// the two halves of every band carry the two provoking vertices the list or the strip implies.
     #[test]
     fn metal_filled_each_triangle_band_as_its_assembly_says() {
-        let Some(bytes) = recorded(Triangles.name(), TRIANGLE_SIZE) else {
-            println!("render-draw-forms-triangles: no recording in the tree yet");
-            return;
-        };
+        let bytes = recorded(Triangles.name(), TRIANGLE_SIZE).expect("Metal's recording");
         let rows = triangle_rows();
         // Which bands each draw is expected in, from its own table entry.
         let mut bands: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
@@ -1804,10 +1798,7 @@ mod tests {
     /// number here would be adopting whatever this run measured as the rule.
     #[test]
     fn metal_drew_each_line_form_on_its_own_row() {
-        let Some(bytes) = recorded(Lines.name(), LINE_SIZE) else {
-            println!("render-draw-forms-lines: no recording in the tree yet");
-            return;
-        };
+        let bytes = recorded(Lines.name(), LINE_SIZE).expect("Metal's recording");
         let positions = line_positions();
         let mut covered: BTreeMap<u32, BTreeSet<(u32, u32)>> = BTreeMap::new();
         for y in 0..LINE_SIZE[1] {
@@ -1889,10 +1880,7 @@ mod tests {
     /// that never ran, and this one fails unless rows 0 and 15 hold their draws' own pixels.
     #[test]
     fn metal_drew_nothing_for_every_empty_form() {
-        let Some(bytes) = recorded(Empty.name(), EMPTY_SIZE) else {
-            println!("render-draw-forms-empty: no recording in the tree yet");
-            return;
-        };
+        let bytes = recorded(Empty.name(), EMPTY_SIZE).expect("Metal's recording");
         let rows = empty_rows();
         let writing: Vec<&Row> = rows
             .iter()

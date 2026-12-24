@@ -420,10 +420,7 @@ mod tests {
     #[test]
     fn metal_answered_as_the_module_says() {
         let case = RenderedPatches;
-        let Ok(recording) = crate::recording::read(case.name()) else {
-            println!("{}: no recording in the tree yet", case.name());
-            return;
-        };
+        let recording = crate::recording::read(case.name()).unwrap_or_else(|e| panic!("{e}"));
         let texel = |pass: &str, x: u32, y: u32| -> [u8; 4] {
             // The corner patch covers row 5 to 1 texel, row 6 to 3 and row 7 to 5.
             let corner = y >= 5 && x <= 2 * (y - 5);

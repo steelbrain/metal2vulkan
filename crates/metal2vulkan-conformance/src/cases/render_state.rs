@@ -1105,10 +1105,7 @@ mod tests {
     /// **Metal's recorded target holds, in every texel, what the boxes map says it should.**
     #[test]
     fn metal_confined_each_box_draw_as_its_boxes_say() {
-        let Some(bytes) = recorded(Boxes.name(), SIDE) else {
-            println!("render-state-boxes: no recording in the tree yet");
-            return;
-        };
+        let bytes = recorded(Boxes.name(), SIDE).expect("Metal's recording");
         let mut differ = Vec::new();
         for y in 0..SIDE {
             for x in 0..SIDE {
@@ -1133,10 +1130,7 @@ mod tests {
     /// the facing convention read from the first cell rather than assumed.
     #[test]
     fn metal_culled_each_facing_draw_as_its_state_says() {
-        let Some(bytes) = recorded(Facing.name(), SIDE) else {
-            println!("render-state-facing: no recording in the tree yet");
-            return;
-        };
+        let bytes = recorded(Facing.name(), SIDE).expect("Metal's recording");
         let draws = facing_draws();
         // What each cell holds, read as one of three answers: its own colour, the clear, or
         // something neither -- which would be a draw that leaked out of its scissor rectangle.
@@ -1256,10 +1250,7 @@ mod tests {
     /// vertex and fragment slots no function of the pipeline reads changed nothing.
     #[test]
     fn metal_drew_the_unread_slot_case_as_its_bindings_say() {
-        let Some(bytes) = recorded(UnreadSlots.name(), SMALL) else {
-            println!("render-state-unread-slots: no recording in the tree yet");
-            return;
-        };
+        let bytes = recorded(UnreadSlots.name(), SMALL).expect("Metal's recording");
         for y in 0..SMALL {
             for x in 0..SMALL {
                 assert_eq!(

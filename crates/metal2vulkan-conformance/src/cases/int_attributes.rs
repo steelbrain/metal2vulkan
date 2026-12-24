@@ -406,10 +406,7 @@ mod tests {
     #[test]
     fn metal_s_recorded_conversions_are_the_rule_s_values() {
         let case = IntAttributes;
-        let Ok(recording) = crate::recording::read(case.name()) else {
-            println!("{}: no recording in the tree yet", case.name());
-            return;
-        };
+        let recording = crate::recording::read(case.name()).unwrap_or_else(|e| panic!("{e}"));
         let mut checked = 0usize;
         let mut differ = Vec::new();
         for answer in &recording.answers {
@@ -462,10 +459,7 @@ mod tests {
     #[test]
     fn the_two_step_functions_recorded_the_same_values() {
         let case = IntAttributes;
-        let Ok(recording) = crate::recording::read(case.name()) else {
-            println!("{}: no recording in the tree yet", case.name());
-            return;
-        };
+        let recording = crate::recording::read(case.name()).unwrap_or_else(|e| panic!("{e}"));
         let mut compared = 0usize;
         for answer in &recording.answers {
             for outcome in &answer.outcomes {

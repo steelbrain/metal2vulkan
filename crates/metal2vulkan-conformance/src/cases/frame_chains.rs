@@ -436,10 +436,7 @@ mod tests {
     /// Where it differs, the step-level families say which hand-over broke.
     #[test]
     fn metals_recorded_chain_is_the_composition_of_its_links() {
-        let Ok(recording) = crate::recording::read(FrameChain.name()) else {
-            println!("frame-length-chain: no recording in the tree yet");
-            return;
-        };
+        let recording = crate::recording::read(FrameChain.name()).unwrap_or_else(|e| panic!("{e}"));
         let answer = recording.answers.first().expect("no answer");
         assert_eq!(answer.outcomes.len(), 1, "more than one outcome");
         let node = answer.outcomes[0]

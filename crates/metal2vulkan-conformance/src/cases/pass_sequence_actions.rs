@@ -1371,8 +1371,7 @@ mod tests {
         for cell in color_cells() {
             let site = cell.site();
             let Some(bytes) = recorded(case, &site, None) else {
-                println!("{case}: no recording of {site} in the tree yet");
-                return;
+                panic!("{case}: no recording of {site} in the tree");
             };
             assert_eq!(bytes.len(), COLOR_PLANE as usize);
             for at in 0..TEXELS {
@@ -1408,8 +1407,7 @@ mod tests {
                 recorded(case, &cell.site(), None),
                 recorded(case, &twin.site(), None),
             ) else {
-                println!("{case}: no recording of {} in the tree yet", cell.site());
-                return;
+                panic!("{case}: no recording of {} in the tree", cell.site());
             };
             let leaves = cell.dont_care_texels();
             for at in 0..TEXELS {
@@ -1440,8 +1438,7 @@ mod tests {
         for cell in aspect_cells() {
             let site = cell.site();
             let Some(depth) = recorded(case, &site, Some("depth")) else {
-                println!("{case}: no recording of {site} in the tree yet");
-                return;
+                panic!("{case}: no recording of {site} in the tree");
             };
             let stencil = recorded(case, &site, Some("stencil")).expect("the stencil plane");
             assert_eq!(depth.len(), (4 * TEXELS) as usize);

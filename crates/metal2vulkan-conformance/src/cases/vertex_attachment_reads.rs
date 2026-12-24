@@ -1150,10 +1150,7 @@ mod tests {
     #[test]
     fn metal_keeps_each_write_in_the_target() {
         for row in &ROWS {
-            let Ok(recording) = crate::recording::read(row.case) else {
-                println!("{}: no recording in the tree yet", row.case);
-                continue;
-            };
+            let recording = crate::recording::read(row.case).unwrap_or_else(|e| panic!("{e}"));
             let want = texel_rows(&target_after(row), SIDE);
             for answer in &recording.answers {
                 for outcome in &answer.outcomes {
