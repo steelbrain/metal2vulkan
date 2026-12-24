@@ -3661,11 +3661,13 @@ same colour with the larger mantissas.
   Xe (Mesa 26.2.6), and stayed within 1% on an RTX 3090 (NVIDIA 620.85.02) and a Radeon 780M
   (RADV, Mesa 26.3.2); a sample of a plane itself takes 1.9 to 2.6 times as long, its four texels
   fetched and filtered in the function. With none alive the function runs its own content.
-- A filtered sample of a `BGR10_XR_sRGB` texture through a handle or an argument buffer's
-  sampler, of a 1D, 3D or cube one, through an anisotropic sampler, or in a function of more than 16 samples that may filter
-  such textures at slots, decodes the device's filter of the codes, where Metal filters the
-  decoded values. Between texels of unlike codes the two lie far apart, up to 0.45 and of unlike
-  sign between random codes (`PrecisionNote::SrgbTexelDecode`, docs/API.md). A read, a gather
+- A filtered sample of a `BGR10_XR_sRGB` texture (Metal's pixel format 555) through a handle or an
+  argument buffer's sampler, of a 1D, 3D or cube one, through an anisotropic sampler, or in a
+  function of more than 16 samples that may filter such textures at slots, decodes the device's
+  filter of the codes, where Metal filters the
+  decoded values. Between texels of unlike codes the two lie far apart, by up to 0.66
+  (between a code near 93 and code 1023), and can differ in sign (`PrecisionNote::SrgbTexelDecode`,
+  docs/API.md). A read, a gather
   and a nearest sample inside the texture mix no texels. Every other such sample reads and decodes
   its footprint in the function and filters the decoded values, a lane of one level within 5.5
   steps of `1 / 8192` of Metal's, and Metal's own value at a texel's centre; a lod bias and the
@@ -3710,7 +3712,7 @@ same colour with the larger mantissas.
   the bound as it stands, so 32 samples hold no filter there. Sixteen samples add 63 ms on the RTX
   5080 at most, and 32 add 115 ms. The Iris Xe's driver takes longest: the filter adds 56 ms at 4
   samples, 131 ms at 8, 256 ms at 12 and 407 ms at 16, once for each such content. The bound
-  stays at 16 there too, as past it the colours between texels are wrong, by up to 0.45 (above), in
+  stays at 16 there too, as past it the colours between texels are wrong, by up to 0.66 (above), in
   every frame; no recording of ours makes a texture of the format. A texture of another format at
   the same slot runs the content without the filter.
 - The first draw or dispatch of a state that may reach a `BGR10_XR_sRGB` texture makes the state's

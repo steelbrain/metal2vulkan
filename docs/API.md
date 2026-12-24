@@ -2657,8 +2657,8 @@ category, and says what makes an operation carry the note and what may differ. E
   format, or the sRGB form of a BC, PVRTC, ETC2, EAC or ASTC format, through the texture's or its
   decoded twin's sRGB view), so it holds where a command binds such a texture, at an argument
   buffer's texture access, and for a render pipeline that reads an sRGB color attachment as an
-  input attachment, on every device. A `BGR10_XR_sRGB` texture's image holds UNORM codes, and a
-  function lowered for one (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`)
+  input attachment, on every device. A `BGR10_XR_sRGB` texture's image (Metal's pixel format 555)
+  holds UNORM codes, and a function lowered for one (`LoweringInputs::xr_srgb_slots`, `LoweringInputs::xr_srgb_handles`)
   takes the signed sRGB transfer, by the device's division and `Pow` to the nearest `1 / 8192`.
   Metal filters the decoded values, and so does a function of at most 16 samples that may
   filter such 2D and 2D array textures at slots: it decodes each texel by a polynomial within 4.3
@@ -2674,7 +2674,7 @@ category, and says what makes an operation carry the note and what may differ. E
   Known gaps of textures, has the figures). A sample through a handle or an argument
   buffer's sampler, of a 1D, 3D or cube texture or through an anisotropic sampler, and each sample of a function of more, decodes the device's filter
   of the codes: one that mixes texels of unlike codes lies far from Metal's and can take the other
-  sign (up to 0.45 apart inside a texture of random codes). A read, a gather and a nearest sample
+  sign (by up to 0.66, between a code near 93 and code 1023). A read, a gather and a nearest sample
   inside the texture mix none. Where a storage
   texture holds the format through its UNORM alias (at a slot), the module decodes the codes (or the
   device's filter of them) by the MSL transfer through the device's `Pow`, at every such access on
