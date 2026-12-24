@@ -2242,6 +2242,11 @@ pub enum RenderStep {
     /// `setProvokingVertexMode:`, Apple SPI: the vertex the flat inputs of the encoder's later draws
     /// are read from, 0 a primitive's first and 1 its last.
     ProvokingVertexMode(value: u64) => "setProvokingVertexMode",
+    /// `setPrimitiveRestartEnabled:index:` with `YES`, Apple SPI: the index the encoder's later
+    /// indexed strips restart at. The answer to a `NO` is the device's, so no step sends one.
+    PrimitiveRestartIndex(value: u64) => "setPrimitiveRestartEnabledIndex",
+    /// `setPrimitiveRestartEnabled:`, Apple SPI.
+    PrimitiveRestart(value: bool) => "setPrimitiveRestartEnabled",
     /// `setAlphaTestReferenceValue:`, Apple SPI: what a state of [`PrivateState::alpha_test`]
     /// compares color 0's alpha with, by its `f32` bits.
     AlphaTestReference { bits: u32 } => "setAlphaTestReferenceValue",

@@ -607,6 +607,15 @@ impl RtSide<'_> {
                 };
                 encoder.set_provoking_vertex_mode(mode).map_err(of_rt)
             }
+            RenderStep::PrimitiveRestartIndex(index) => {
+                // Metal reads the index's low 32 bits.
+                let restart = rt::PrimitiveRestart::Index(*index as u32);
+                encoder.set_primitive_restart(restart).map_err(of_rt)
+            }
+            // Of either `BOOL`.
+            RenderStep::PrimitiveRestart(_) => {
+                (encoder.set_primitive_restart(rt::PrimitiveRestart::AllOnes)).map_err(of_rt)
+            }
             RenderStep::DrawMeshThreadgroups { groups, mesh } => {
                 (encoder.draw_mesh_threadgroups(*groups, [1; 3], *mesh)).map_err(of_rt)
             }

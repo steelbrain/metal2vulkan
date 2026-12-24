@@ -10267,6 +10267,32 @@ impl MetalSide {
                 let () =
                     unsafe { objc2::msg_send![encoder, setProvokingVertexMode: *mode as usize] };
             }
+            RenderStep::PrimitiveRestartIndex(index) => {
+                require_selector(
+                    encoder,
+                    objc2::sel!(setPrimitiveRestartEnabled:index:),
+                    "setPrimitiveRestartEnabled:index:",
+                )?;
+                // SAFETY: the encoder answers the selector, which takes one `BOOL` and one
+                // `NSUInteger` and returns nothing.
+                let () = unsafe {
+                    objc2::msg_send![
+                        encoder,
+                        setPrimitiveRestartEnabled: true,
+                        index: *index as usize
+                    ]
+                };
+            }
+            RenderStep::PrimitiveRestart(enabled) => {
+                require_selector(
+                    encoder,
+                    objc2::sel!(setPrimitiveRestartEnabled:),
+                    "setPrimitiveRestartEnabled:",
+                )?;
+                // SAFETY: the encoder answers the selector, which takes one `BOOL` and returns
+                // nothing.
+                let () = unsafe { objc2::msg_send![encoder, setPrimitiveRestartEnabled: *enabled] };
+            }
             RenderStep::DrawMeshThreadgroups { groups, mesh } => encoder
                 .drawMeshThreadgroups_threadsPerObjectThreadgroup_threadsPerMeshThreadgroup(
                     size(*groups),

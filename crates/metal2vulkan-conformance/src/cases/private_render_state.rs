@@ -1,6 +1,7 @@
 //! `private-render-state-*`: the private fixed-function state OpenGL on Metal sets, Apple SPI of
-//! `MTLRenderPipelineDescriptor` and `MTLRenderCommandEncoder`: the line width, the sample mask, the
-//! alpha test, the logic operation, the OpenGL mode, the provoking vertex and the fill mode of points.
+//! `MTLRenderPipelineDescriptor` and `MTLRenderCommandEncoder`: the line width, the restart index,
+//! the sample mask, the alpha test, the logic operation, the OpenGL mode, the provoking vertex and
+//! the fill mode of points.
 //!
 //! - `private-render-state-line-width`: lines along the axes, at widths of whole pixels up to 6,
 //!   which every device with `wideLines` draws. A horizontal line from `x = 2 + 1/16` to
@@ -9,6 +10,13 @@
 //!   The width each encoder starts at, that it holds across draws and pipeline states, and that a
 //!   width Metal takes for its least (0, a negative one, a NaN) still draws a line through centres.
 //!   A triangle's edge under the fill mode Lines, the two other edges cut off by the scissor.
+//! - `private-render-state-primitive-restart`: where indexed strips restart: at the all-ones index of
+//!   an encoder that sets nothing, at the index `setPrimitiveRestartEnabled:index:` sets, the
+//!   all-ones one then a vertex, at the all-ones one where the index set is past 16 bits, and there
+//!   again after `setPrimitiveRestartEnabled:` of either `BOOL` and in the next encoder; in direct
+//!   and indirect draws, under both index types, past a new pipeline state, in lists, which never
+//!   restart, and in the commands of an indirect command buffer, which take no encoder's index. A
+//!   vertex is placed by the low four bits of its index, and no edge meets a pixel's centre.
 //! - `private-render-state-sample-mask`: the samples of a 4-sample target a mask keeps, beside a
 //!   mask the fragment function writes, over a depth target with no fragment function, and at one
 //!   sample.
@@ -33,8 +41,9 @@
 //!   triangles; that lines and points draw as they are; and that the mode holds across draws and
 //!   ends with its encoder. Every triangle's vertices lie at pixels' centres.
 //!
-//! The rules are the probes' (`line_widths.m`, `logic_operation.m`, `opengl_mode.m`). Nothing here
-//! can fault a GPU: small targets, no loop, every fetch inside its buffer.
+//! The rules are the probes' (`line_widths.m`, `primitive_restart.m`, `logic_operation.m`,
+//! `opengl_mode.m`). Nothing here can fault a GPU: small targets, no loop, every fetch inside its
+//! buffer.
 
 use crate::case::{Abort, Case, Handle, MeshFunctions, STAGE_VERTEX};
 use crate::degradation::Degradation;
@@ -55,6 +64,10 @@ use metal2vulkan::metal::{
 pub fn all() -> Vec<Box<dyn Case>> {
     vec![
         Box::new(Scene::new("private-render-state-line-width", line_width)),
+        Box::new(Scene::new(
+            "private-render-state-primitive-restart",
+            primitive_restart,
+        )),
         Box::new(Scene::new("private-render-state-sample-mask", sample_mask)),
         Box::new(Scene::new("private-render-state-alpha-test", alpha_test)),
         Box::new(Scene::new(
@@ -221,6 +234,279 @@ fn line_width(b: &mut Bench<'_>) {
             ]);
             b.render(&[held.pass(color, steps)])?;
             held.shows(b, "drawn")
+        });
+    }
+}
+
+// ---- The restart index ---------------------------------------------------------------------------
+
+/// The fixture whose vertex function places a vertex by the low four bits of its index.
+const RESTARTS: &str = "primitive_restart";
+/// The sides of what a strip is drawn over.
+const BAND: [u32; 2] = [32, 8];
+/// A strip over four blocks of the band.
+const BLOCKS: &[u32] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+/// A strip over the third block and half of the first, the all-ones index of 16 bits between.
+const ONES: &[u32] = &[4, 5, 6, 7, 0xffff, 0, 1, 2];
+/// [`ONES`] with the all-ones index of 32 bits.
+const WIDE_ONES: &[u32] = &[4, 5, 6, 7, 0xffff_ffff, 0, 1, 2];
+
+/// Indices a draw reads.
+#[derive(Clone, Copy)]
+struct Drawn {
+    primitive: PrimitiveType,
+    index_type: IndexType,
+    count: u32,
+    indices: Handle,
+}
+
+impl Drawn {
+    fn of(
+        b: &mut Bench<'_>,
+        primitive: PrimitiveType,
+        index_type: IndexType,
+        indices: &[u32],
+    ) -> Result<Drawn, Abort> {
+        let bytes: Vec<u8> = (indices.iter())
+            .flat_map(|index| match index_type {
+                IndexType::UInt16 => index.to_le_bytes()[..2].to_vec(),
+                IndexType::UInt32 => index.to_le_bytes().to_vec(),
+            })
+            .collect();
+        Ok(Drawn {
+            primitive,
+            index_type,
+            count: indices.len() as u32,
+            indices: b.buffer(&bytes)?,
+        })
+    }
+
+    fn direct(self) -> RenderStep {
+        RenderStep::DrawIndexed {
+            primitive: self.primitive,
+            count: self.count,
+            index_type: self.index_type,
+            indices: self.indices,
+            offset: 0,
+            instances: 1,
+            base_vertex: 0,
+            base_instance: 0,
+        }
+    }
+
+    fn indirect(self, b: &mut Bench<'_>) -> Result<RenderStep, Abort> {
+        Ok(RenderStep::DrawIndexedIndirect {
+            primitive: self.primitive,
+            index_type: self.index_type,
+            indices: self.indices,
+            index_offset: 0,
+            arguments: b.words(&[self.count, 1, 0, 0, 0])?,
+            offset: 0,
+        })
+    }
+
+    /// The draw as the one command of an indirect command buffer that inherits the pipeline state.
+    fn executed(self, b: &mut Bench<'_>) -> Result<[RenderStep; 2], Abort> {
+        let mut descriptor = IcbDescriptor::new();
+        descriptor.command_types = IndirectCommandType::DRAW_INDEXED;
+        descriptor.inherit_pipeline_state = true;
+        descriptor.inherit_buffers = true;
+        let command = EncodedCommand::Render(vec![RenderCommandStep::DrawIndexed {
+            primitive: self.primitive,
+            count: self.count,
+            index_type: self.index_type,
+            indices: self.indices,
+            offset: 0,
+            instances: 1,
+            base_vertex: 0,
+            base_instance: 0,
+        }]);
+        Ok([
+            RenderStep::UseBuffer {
+                buffer: self.indices,
+                write: false,
+                stages: STAGE_VERTEX,
+            },
+            RenderStep::ExecuteCommands {
+                commands: b.commands(&descriptor, &[command])?,
+                first: 0,
+                count: 1,
+            },
+        ])
+    }
+}
+
+/// Render `passes` one after another into one target of bands, each a list of steps under the state,
+/// and emit one more than the place each pixel's triangle takes its flat values from, 0 where no
+/// triangle covers it.
+fn restarted(b: &mut Bench<'_>, passes: Vec<Vec<RenderStep>>) -> Result<(), Abort> {
+    let size = [BAND[0], 2 * BAND[1]];
+    let target = b.target(&TargetSpec::plain(PixelFormat::RGBA32Uint, size))?;
+    let work: Vec<RenderWork> = (passes.into_iter().enumerate())
+        .map(|(at, steps)| {
+            let color = match at {
+                0 => PassColor::cleared(target, [0.0; 4]),
+                _ => PassColor::loaded(target),
+            };
+            RenderWork::Pass(RenderPass::clearing(vec![color]).drawing(steps))
+        })
+        .collect();
+    b.render(&work)?;
+    let texels = b.texels(target, size, Element::U32, 4)?;
+    let places = texels.chunks(16).map(|texel| texel[0]).collect();
+    b.shows("places", places, Element::U8, size[0]);
+    Ok(())
+}
+
+/// The state of the fixture's functions, and another one of them.
+fn restart_states(b: &mut Bench<'_>) -> Result<[RenderStep; 2], Abort> {
+    let colors = [Some(ColorState::new(PixelFormat::RGBA32Uint))];
+    let functions = ("primitive_restart_place", "primitive_restart_shade");
+    let spec = RenderPipelineSpec::new(functions.0, functions.1, &colors);
+    Ok([
+        RenderStep::Pipeline(b.pipeline(RESTARTS, &spec.for_indirect_commands())?),
+        RenderStep::Pipeline(b.pipeline(RESTARTS, &spec)?),
+    ])
+}
+
+/// The viewport of band `at`.
+fn band(at: u32) -> RenderStep {
+    let [width, height] = BAND.map(f64::from);
+    let origin = [0.0, f64::from(at) * height];
+    RenderStep::Viewports(vec![ViewportRect::new(origin, [width, height])])
+}
+
+fn primitive_restart(b: &mut Bench<'_>) {
+    use IndexType::{UInt16, UInt32};
+    use PrimitiveType::{Triangle, TriangleStrip};
+    use RenderStep::{PrimitiveRestart, PrimitiveRestartIndex};
+    /// A row's name, what its encoder sets, and what it draws.
+    type Row = (
+        &'static str,
+        &'static [RenderStep],
+        (PrimitiveType, IndexType, &'static [u32]),
+    );
+    const AT_3: RenderStep = PrimitiveRestartIndex(3);
+    // No strip here holds a place 9 but `BLOCKS`.
+    const AT_9: RenderStep = PrimitiveRestartIndex(9);
+    let rows: [Row; 18] = [
+        ("unset-ones-16", &[], (TriangleStrip, UInt16, ONES)),
+        ("unset-ones-32", &[], (TriangleStrip, UInt32, WIDE_ONES)),
+        (
+            "unset-narrow-ones-in-32",
+            &[],
+            (TriangleStrip, UInt32, ONES),
+        ),
+        ("index-16", &[AT_3], (TriangleStrip, UInt16, BLOCKS)),
+        ("index-32", &[AT_3], (TriangleStrip, UInt32, BLOCKS)),
+        ("ones-a-vertex-16", &[AT_9], (TriangleStrip, UInt16, ONES)),
+        (
+            "ones-a-vertex-32",
+            &[AT_9],
+            (TriangleStrip, UInt32, WIDE_ONES),
+        ),
+        (
+            "ones-set-16",
+            &[PrimitiveRestartIndex(0xffff)],
+            (TriangleStrip, UInt16, ONES),
+        ),
+        (
+            "narrow-ones-set-32",
+            &[PrimitiveRestartIndex(0xffff)],
+            (TriangleStrip, UInt32, ONES),
+        ),
+        (
+            "past-16-bits",
+            &[PrimitiveRestartIndex(0x1_0003)],
+            (TriangleStrip, UInt16, BLOCKS),
+        ),
+        (
+            "past-16-bits-ones",
+            &[PrimitiveRestartIndex(0x1_0003)],
+            (TriangleStrip, UInt16, ONES),
+        ),
+        ("last-set", &[AT_9, AT_3], (TriangleStrip, UInt16, BLOCKS)),
+        (
+            "off-after-an-index",
+            &[AT_3, PrimitiveRestart(false)],
+            (TriangleStrip, UInt16, BLOCKS),
+        ),
+        (
+            "off-after-an-index-ones",
+            &[AT_9, PrimitiveRestart(false)],
+            (TriangleStrip, UInt16, ONES),
+        ),
+        (
+            "on-after-an-index",
+            &[AT_3, PrimitiveRestart(true)],
+            (TriangleStrip, UInt16, BLOCKS),
+        ),
+        (
+            "on-after-an-index-ones",
+            &[AT_9, PrimitiveRestart(true)],
+            (TriangleStrip, UInt16, ONES),
+        ),
+        ("list-16", &[AT_3], (Triangle, UInt16, BLOCKS)),
+        ("list-32", &[AT_3], (Triangle, UInt32, BLOCKS)),
+    ];
+    for (name, set, (primitive, index_type, indices)) in rows {
+        b.row(name, |b| {
+            let drawn = Drawn::of(b, primitive, index_type, indices)?;
+            let mut steps = vec![restart_states(b)?[0].clone()];
+            steps.extend_from_slice(set);
+            steps.extend([band(0), drawn.direct(), band(1), drawn.indirect(b)?]);
+            restarted(b, vec![steps])
+        });
+    }
+    // An index holds past a draw, a new pipeline state and a list, for either index type; the next
+    // encoder restarts at all ones.
+    b.row("held", |b| {
+        let [state, other] = restart_states(b)?;
+        let narrow = Drawn::of(b, TriangleStrip, UInt16, BLOCKS)?;
+        let list = Drawn::of(b, Triangle, UInt16, &[0, 1, 2])?;
+        let wide = Drawn::of(b, TriangleStrip, UInt32, BLOCKS)?;
+        restarted(
+            b,
+            vec![vec![
+                AT_3,
+                state,
+                band(0),
+                narrow.direct(),
+                other,
+                list.direct(),
+                band(1),
+                wide.direct(),
+            ]],
+        )
+    });
+    b.row("next-encoder", |b| {
+        let [state, _] = restart_states(b)?;
+        let drawn = Drawn::of(b, TriangleStrip, UInt16, BLOCKS)?;
+        restarted(
+            b,
+            vec![
+                vec![state.clone(), AT_3, band(0), drawn.direct()],
+                vec![state, band(1), drawn.direct()],
+            ],
+        )
+    });
+    // A command's strip restarts at all ones, the encoder's after it at the encoder's index.
+    for (name, set, index_type, indices) in [
+        ("commands-unset-ones", None, UInt16, ONES),
+        ("commands-16", Some(AT_3), UInt16, BLOCKS),
+        ("commands-32", Some(AT_3), UInt32, BLOCKS),
+        ("commands-ones-16", Some(AT_9), UInt16, ONES),
+        ("commands-ones-32", Some(AT_9), UInt32, WIDE_ONES),
+    ] {
+        b.row(name, |b| {
+            let [state, _] = restart_states(b)?;
+            let drawn = Drawn::of(b, TriangleStrip, index_type, indices)?;
+            let mut steps = vec![state];
+            steps.extend(set);
+            steps.push(band(0));
+            steps.extend(drawn.executed(b)?);
+            steps.extend([band(1), drawn.direct()]);
+            restarted(b, vec![steps])
         });
     }
 }
