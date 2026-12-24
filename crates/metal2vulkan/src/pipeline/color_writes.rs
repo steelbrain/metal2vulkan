@@ -10,20 +10,17 @@
 //! ANV, RADV and lavapipe round the `f32` product with ties to even, NVIDIA's 615.71.09 on the RTX
 //! 5080 Laptop GPU stores an 8-bit channel's lower code on a tie and up to two `f32` steps above
 //! one (0.5 as `0x7f`, where Metal stores `0x80`), and each encodes sRGB by its own approximation,
-//! so near a tie they may store another code (measured). The map names each channel's rule so the
-//! fragment function can record where the device makes the conversion
-//! (`PrecisionNote::DeviceColorConversion`); it rounds none of them.
+//! so near a tie they may store another code (measured), which link notes
+//! (`PrecisionNote::DeviceColorConversion`).
 //!
 //! The map names each rule as far as it changes the function's words ([`words`]): a channel the
 //! function rounds itself keeps its rule ([`ChannelWrite::FloatNearestEven`]), a 32-bit float
 //! channel blended in the shader keeps its blend rule ([`ChannelWrite::FloatBlend`]), and every
-//! other channel is [`ChannelWrite::Device`], whose conversion the device makes, whatever the
-//! format, the blend or the device. Where the function rounds and blends no channel of an
-//! attachment, the device converts all four in the map, the ones its format lacks too. So a
-//! fragment function linked into pipelines that differ only there compiles under one map, once: a
-//! sweep of blend states (one of them of factors one and zero) does, and so do formats whose
-//! writes lower to the same words, such as `BGRA8Unorm`, `R8Unorm` and `RGBA16Float` at Metal's
-//! default rounding. What each pipeline's own attachments make of the outputs is the pipeline's,
+//! other channel has none, whatever the format, the blend or the device. So a fragment function
+//! linked into pipelines that differ only there compiles under one map, once: a sweep of blend
+//! states (one of them of factors one and zero) does, and so do formats whose writes lower to the
+//! same words, such as `BGRA8Unorm`, `R8Unorm`, `R32Float` and `RGBA16Float` at Metal's default
+//! rounding. What each pipeline's own attachments make of the outputs is the pipeline's,
 //! outside the shared module. Link notes it ([`conversion_notes`]): the device's conversion, the
 //! device's rounding of a blend, and the device's NaN in a half-float channel. It reads the
 //! function's float outputs (`StageIo::float_colors`) and its integer ones
@@ -58,8 +55,8 @@
 //! `Device::compile_render_pipeline` derives the map for a `Function` fragment stage from every
 //! color attachment of the pipeline's descriptor ([`held_colors`]); the fragment function
 //! records the entries of the attachments it writes (`StageIo::held_colors`), and link derives
-//! them again from the pipeline it links into ([`check`]): a fragment compiled for another map,
-//! a standalone one compiled without the descriptor included, is `NeedsInput(ColorWrites)`. The
+//! them again from the pipeline it links into ([`check`]): a fragment compiled for another map
+//! is `NeedsInput(ColorWrites)`. The
 //! notes link adds ([`conversion_notes`]) are the linked fragment stage's
 //! (`StageModule::precision_notes`), not the function's own.
 
@@ -375,24 +372,17 @@ fn float_shader_blend(
 /// `rules` as far as they change the fragment function's words (`lower::stage_io::color_write`):
 /// the rule itself for a channel the function rounds to nearest even
 /// ([`ChannelWrite::FloatNearestEven`]) or blends in the shader ([`ChannelWrite::FloatBlend`]),
-/// and [`ChannelWrite::Device`] for every other rule. The device's conversion stores such a
-/// channel, and the function writes it as computed. A unorm, snorm or sRGB channel's rule, a
-/// small float's, a half-float channel's at Metal's default rounding, and one rounded after a
-/// blend of other factors all give the same words. So does a channel the format lacks, which
-/// nothing stores: where the function rounds and blends none, all four are the device's.
+/// and none for every other channel. The function writes such a channel as computed, whether the
+/// device's conversion or its blend stores it, or nothing does.
 fn words(rules: [Option<ChannelWrite>; 4]) -> [Option<ChannelWrite>; 4] {
-    let own = |rule: &ChannelWrite| {
-        matches!(
-            rule,
-            ChannelWrite::FloatNearestEven { .. } | ChannelWrite::FloatBlend { .. }
-        )
-    };
-    let device = Some(ChannelWrite::Device);
-    if rules.iter().flatten().any(own) {
-        rules.map(|rule| rule.filter(own).or(rule.and(device)))
-    } else {
-        [rules.iter().flatten().next().and(device); 4]
-    }
+    rules.map(|rule| {
+        rule.filter(|rule| {
+            matches!(
+                rule,
+                ChannelWrite::FloatNearestEven { .. } | ChannelWrite::FloatBlend { .. }
+            )
+        })
+    })
 }
 
 /// How a lane of a fragment function's float output (a `half` where `half`, else a `float`)

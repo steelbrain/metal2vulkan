@@ -15,9 +15,9 @@
 //! channel with a rule is Metal's pipeline error, which link refuses (`ColorAttachment`): nothing
 //! converts it.
 //!
-//! The map names only what changes these words (`color_writes::words`): every channel that
-//! neither rounds in the shader nor runs a 32-bit float shader blend (`ChannelWrite::FloatBlend`)
-//! is `ChannelWrite::Device`. So one module serves every format whose writes lower alike. What a
+//! The map names only what changes these words (`color_writes::words`): a channel that neither
+//! rounds in the shader nor runs a 32-bit float shader blend (`ChannelWrite::FloatBlend`) has no
+//! rule in it. So one module serves every format whose writes lower alike. What a
 //! pipeline's own attachment makes of each output is the pipeline's,
 //! and link notes it (`color_writes::conversion_notes`): the device's conversion
 //! (`PrecisionNote::DeviceColorConversion`), the device's rounding of a blend Metal rounds to
@@ -27,7 +27,7 @@
 //! attachment held widened by the device's conversion, whose NaN is the device's; measured:
 //! NVIDIA's stores `0x7fff`, ANV and RADV store `0xfe00`, lavapipe quiets or canonicalizes a
 //! `half` NaN, MoltenVK canonicalizes it). For that the function records each `float` and `half`
-//! output to an attachment of the map (`StageIo::float_colors`): its lanes, whether it is a
+//! output (`StageIo::float_colors`): its lanes, whether it is a
 //! `half`, and whether every return of it holds a constant none of whose lanes is a NaN
 //! (`stage_io::returns_no_nan`), which stores none.
 //!
@@ -63,9 +63,6 @@ pub(crate) fn plan(
     }
     let held = cx.inputs.held(color);
     let rules = held.rules;
-    if rules == [None; 4] {
-        return Ok(());
-    }
     if held.blends_float() && matches!(f.float_fmt(), Some(FloatFmt::F32 | FloatFmt::Half)) {
         use crate::device::VkFeature as VF;
         use crate::error::{
@@ -124,7 +121,9 @@ pub(crate) fn plan(
         }
     }
     let io = &mut cx.families.stage_io.interface;
-    io.hold(color).rules = rules;
+    if rules != [None; 4] {
+        io.hold(color).rules = rules;
+    }
     let half = match f.float_fmt() {
         Some(FloatFmt::F32) => false,
         Some(FloatFmt::Half) => true,

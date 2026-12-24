@@ -723,15 +723,11 @@ pub struct LoweringInputs {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct HeldColor {
-    /// How the attachment takes each channel of a float output (red, green, blue, alpha; `None`
-    /// for a channel the format lacks beside one the function rounds or blends), where its format
-    /// converts it (a normalized, sRGB or small
-    /// float format) or the function blends it: a half-float channel's rule under
-    /// `TextureWriteRoundingMode::NearestEven` ([`ChannelWrite::FloatNearestEven`]), which the
-    /// function rounds itself, a 32-bit float shader-blended channel
+    /// The rule of each channel of a float output (red, green, blue, alpha) the function rounds or
+    /// blends itself: a half-float channel's under `TextureWriteRoundingMode::NearestEven`
+    /// ([`ChannelWrite::FloatNearestEven`]), and a 32-bit float shader-blended channel's
     /// ([`ChannelWrite::FloatBlend`]), which reads the destination through its ordered input
-    /// attachment, and [`ChannelWrite::Device`] for every other channel, which the device's
-    /// conversion stores as the function writes it. The notes of a pipeline's own conversions
+    /// attachment. `None` for every other channel, which the function writes as computed. The notes of a pipeline's own conversions
     /// (`PrecisionNote::DeviceColorConversion`, `PrecisionNote::BlendedWriteRounding`,
     /// `PrecisionNote::DeviceNanEncoding`) are its linked fragment stage's, which link derives from
     /// Metal's rules for its attachments.

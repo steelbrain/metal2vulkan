@@ -181,9 +181,8 @@ pub struct StageIo {
     /// pipeline's (`NeedsInput(ColorWrites)`).
     #[cfg_attr(feature = "serde", serde(default))]
     pub held_colors: BTreeMap<u32, HeldColor>,
-    /// The `float` and `half` outputs the fragment function writes to the attachments of
-    /// `held_colors` that have rules through output variables, by color index ([`FloatColor`]). Link reads them
-    /// to note the device's conversion of each output under the pipeline's own attachment
+    /// The `float` and `half` outputs of dual-source index 0 the fragment function writes, by color
+    /// index ([`FloatColor`]). Link reads them to note the device's conversion of each output under the pipeline's own attachment
     /// (`color_writes::conversion_notes`). Those notes are the pipeline's, outside the module that
     /// pipelines of other formats of the same words share.
     #[cfg_attr(feature = "serde", serde(default))]

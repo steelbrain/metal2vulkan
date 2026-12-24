@@ -5,8 +5,8 @@
 //! - On the Radeon 780M's profile, at the default rounding (`TowardZero`), the fixture's `float4`
 //!   and `half4` fills compiled for a `BGRA8Unorm` attachment and for an `RGBA16Float` one have
 //!   the same fragment module, word for word, and the same vertex module. Neither rounds in the
-//!   shader, so the two take one colour-write map (`HeldColor::rules`, every channel
-//!   the device's conversion) and one lowering; the notes of each format's conversion are its
+//!   shader, so the two take one colour-write map (`HeldColor::rules`, no
+//!   channel with a rule) and one lowering; the notes of each format's conversion are its
 //!   pipeline's (`Linked::fragment_notes`).
 //! - The module differs where the format or the rounding mode lowers to other code: a `float4`
 //!   into `RGBA16Float` under `NearestEven`, which rounds each channel in the shader; the

@@ -1,7 +1,5 @@
-//! [`HeldColor::rules`] of the 32-bit float attachments: a blend of factors other than one and zero
-//! is the device's arithmetic (`ChannelWrite::Device`, which a pipeline records as
-//! `PrecisionNote::DeviceColorConversion`) where the device does not store Metal's color writes,
-//! and nothing otherwise.
+//! [`HeldColor::rules`]: a rule for each channel the fragment function rounds or blends itself,
+//! and none where the device converts or blends what the function writes.
 
 use super::*;
 use crate::metal::{BlendFactor, PixelFormat};
@@ -22,11 +20,11 @@ fn attachment(pf: PixelFormat, blend: Option<bool>) -> ColorAttachmentDescriptor
     c
 }
 
-/// Every committed profile's map for the 32-bit float formats: each channel the device's under a
-/// source-over blend, and no entry without a blend or under factors one and zero; an integer format takes none either way.
+/// No committed profile's map has an entry for a 32-bit float format, unblended, under factors one
+/// and zero or under a source-over blend, which each blends itself, nor for an integer format.
 #[test]
-fn a_blended_32_bit_float_channel_is_the_devices() {
-    let mut device_blends = 0;
+fn a_32_bit_float_attachment_the_device_blends_takes_no_rule() {
+    let mut devices = 0;
     for (stem, dev) in crate::metal::format::tests::committed_devices() {
         let p = dev.profile();
         for pf in [
@@ -42,13 +40,7 @@ fn a_blended_32_bit_float_channel_is_the_devices() {
                     p,
                 )
             };
-            let blended = map(Some(true));
-            assert_eq!(
-                blended[&0].rules,
-                [Some(ChannelWrite::Device); 4],
-                "{stem} {pf:?}"
-            );
-            device_blends += 1;
+            assert!(map(Some(true)).is_empty(), "{stem} {pf:?} source-over");
             assert!(map(None).is_empty(), "{stem} {pf:?} unblended");
             assert!(map(Some(false)).is_empty(), "{stem} {pf:?} one and zero");
         }
@@ -59,17 +51,15 @@ fn a_blended_32_bit_float_channel_is_the_devices() {
             p,
         );
         assert!(integer.is_empty(), "{stem} RGBA32Uint");
+        devices += 1;
     }
-    assert!(
-        device_blends > 0,
-        "no committed profile blends on the device"
-    );
+    assert!(devices > 0, "no committed profile");
 }
 
 /// A fragment function's map is the same over a sweep of blend states of an `RGBA8Unorm`
 /// attachment -- no blend, one and zero, source-over -- on every committed profile: Metal's unorm
 /// rule, which the attachment takes where it stores the output as written, writes the device's
-/// words (the function rounds no unorm channel), so it is named the device's ([`words`]) and the
+/// words (the function rounds no unorm channel), so the map does not name it ([`words`]) and the
 /// sweep compiles the function once. Whether the attachment takes Metal's rule still follows its blend
 /// ([`takes_metal_rule`]), which link reads for the blend of one and zero.
 #[test]
@@ -90,7 +80,7 @@ fn a_blend_sweep_of_a_rule_the_device_converts_compiles_under_one_map() {
         let [unblended, one_zero, over] = sweep(PixelFormat::RGBA8Unorm);
         assert_eq!(unblended.0, over.0, "{stem}: unblended and source-over");
         assert_eq!(one_zero.0, over.0, "{stem}: one and zero and source-over");
-        assert_eq!(over.0[&0].rules, [Some(ChannelWrite::Device); 4], "{stem}");
+        assert!(over.0.is_empty(), "{stem}: a rule");
         converted += 1;
         assert_eq!(
             [unblended.1, one_zero.1, over.1],
@@ -138,9 +128,10 @@ fn float_32_bit_attachments_use_shader_blend_without_native_blend_support() {
     let (no_ord, fb_loop) = (dev(false, &[]), dev(false, &[ro, fl]));
     let tz = TextureWriteRoundingMode::TowardZero;
     let cw = |c: ColorAttachmentDescriptor, (a2c, a2o): (bool, bool), d: &Device| {
-        held_colors(&[Some(c)], (a2c, a2o, tz), d.profile())[&0].rules
+        let held = held_colors(&[Some(c)], (a2c, a2o, tz), d.profile());
+        held.get(&0).copied().unwrap_or_default().rules
     };
-    let dw = Some(ChannelWrite::Device);
+    let unruled = [None; 4];
     let fb = |source, destination, operation, has_alpha| {
         Some(ChannelWrite::FloatBlend {
             source,
@@ -163,7 +154,7 @@ fn float_32_bit_attachments_use_shader_blend_without_native_blend_support() {
     let (r1, r2) = (|x| [x, None, None, None], |x| [x, x, None, None]);
     let r3 = |x| [x, x, x, None];
     let rg = att(RG32, M::ALL, one, omsa, O::Add);
-    let (rg_w, rg_d) = (fb(one, omsa, O::Add, false), [dw; 4]);
+    let (rg_w, rg_d) = (fb(one, omsa, O::Add, false), unruled);
     let (add_w, add_a) = (fb(one, one, O::Add, false), fb(one, one, O::Add, true));
     let mut rgba = att(RGBA32, M::ALL, sa, F::DestinationAlpha, O::ReverseSubtract);
     rgba.source_alpha_blend_factor = F::SourceColor;
@@ -190,21 +181,21 @@ fn float_32_bit_attachments_use_shader_blend_without_native_blend_support() {
     chk(rg_un, ff, rg_fb);
     chk(att(RG32, M::GREEN, one, omsa, O::Add), ff, g_fb);
     chk(att(R32, M::ALL, one, omsa, O::Add), ff, r1(rg_w));
-    chk(att(R32, M::ALL, one, omsa, O::Add), ft, [dw; 4]);
+    chk(att(R32, M::ALL, one, omsa, O::Add), ft, unruled);
     chk(rgba, ff, rgba_fb);
-    assert_eq!(cw(rgba, ff, &native), [dw; 4]);
-    chk(rgba, tf, [dw; 4]);
-    chk(rgba, ft, [dw; 4]);
+    assert_eq!(cw(rgba, ff, &native), unruled);
+    chk(rgba, tf, unruled);
+    chk(rgba, ft, unruled);
     chk(rgba_u0, ff, rgba_fb);
     chk(rgba_u1, ff, rgba_fb);
     chk(rgba_rgb, tf, r3(rgb_w));
-    chk(att(RGBA32, M::ALL, one, one, O::Add), ft, [dw; 4]);
+    chk(att(RGBA32, M::ALL, one, one, O::Add), ft, unruled);
     chk(att(RGBA32, rgb, one, one, O::Add), ft, r3(add_a));
     chk(att(RG32, M::ALL, F::BlendColor, omsa, O::Add), ff, rg_d);
     let s1c = F::OneMinusSource1Color;
     chk(att(RG32, M::ALL, s1c, omsa, O::Add), ff, rg_d);
     let mut s4 = [None; 8];
     s4[4] = Some(rg);
-    let w4 = held_colors(&s4, (false, false, tz), mali.profile())[&4].rules;
-    assert_eq!(w4, rg_d);
+    let past = held_colors(&s4, (false, false, tz), mali.profile());
+    assert!(past.is_empty(), "past the attachments read in place");
 }

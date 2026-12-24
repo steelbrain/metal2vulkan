@@ -160,19 +160,19 @@ fn a_safe_one_zero_blend_of_a_sixteen_bit_float_attachment_blends() {
 /// A fragment function links only under the color writes its pipeline gives the attachments it
 /// writes. On lavapipe, RADV and MoltenVK a `float4` output to an `RGBA8Unorm` attachment takes the unorm
 /// rule, blended with (one, zero) too (`color_writes::takes_metal_rule`); under another blend, and
-/// for alpha-to-coverage's alpha, the channel is the device's. The map names the unorm rule the
-/// device's all the same, since the lowering writes the two alike, so the four pipelines give one
-/// map and a fragment compiled for one links into the others. So does an `RGBA16Float` attachment
-/// at Metal's default rounding, whose half-float rule the lowering writes alike too, and an
-/// `RGBA16Unorm` one; an `RGBA32Float` one takes no entry. A fragment compiled for one map links
-/// into a pipeline of that map alone: compiled for another, or without the map, it is
-/// `NeedsInput(ColorWrites)`.
+/// for alpha-to-coverage's alpha, the channel is the device's. The map names neither, since the
+/// lowering writes the two alike, so the four pipelines give one map, an empty one, and a fragment
+/// compiled for one links into the others, as one compiled for no pipeline does. So does an
+/// `RGBA16Float` attachment at Metal's default rounding, an `RGBA16Unorm` one and an `RGBA32Float`
+/// one. A fragment compiled for one map links into a pipeline of that map alone: under
+/// `TextureWriteRoundingMode::NearestEven`, whose half-float channels the function rounds, the one
+/// is `NeedsInput(ColorWrites)` in the other's pipeline.
 #[test]
 fn color_writes_are_the_pipelines() {
     use crate::error::RuntimeInput;
     use crate::metal::BlendFactor;
+    use crate::pipeline::color_writes::HALF_NEAREST;
     use crate::pipeline::descriptor::ColorAttachmentDescriptor;
-    use crate::pipeline::lower_inputs::ChannelWrite as C;
     let f4 = io_ty(IoNumeric::Float, 4);
     let va = artifact(iface(Stage::Vertex, vec![], vec![]), None);
     let fa = io_stage(Stage::Fragment, stage_io(vec![], vec![color(0, 0, f4)]));
@@ -202,6 +202,10 @@ fn color_writes_are_the_pipelines() {
         ColorAttachmentDescriptor::new(PixelFormat::RGBA16Float),
         false,
     );
+    let mut nearest = RenderLinkInputs::new();
+    nearest.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA16Float));
+    nearest.texture_write_rounding_mode = crate::metal::TextureWriteRoundingMode::NearestEven;
+    let nearest = LinkInputs::Render(Box::new(nearest));
     for stem in ["lavapipe", "amd-780m-radv", "moltenvk-m3"] {
         let p = profile(stem).expect("profile");
         let writes = |inputs: &LinkInputs| match inputs {
@@ -216,7 +220,6 @@ fn color_writes_are_the_pipelines() {
             }
             _ => unreachable!(),
         };
-        let device = Some(C::Device);
         let coverage = render(
             ColorAttachmentDescriptor::new(PixelFormat::RGBA8Unorm),
             true,
@@ -236,45 +239,40 @@ fn color_writes_are_the_pipelines() {
             ),
             _ => unreachable!(),
         };
-        for (inputs, want, metal) in [
-            (&plain, Some([device; 4]), true),
-            (&replaced, Some([device; 4]), true),
-            (&blended, Some([device; 4]), false),
-            (&coverage, Some([device; 4]), true),
-            (&half_float, Some([device; 4]), true),
-            (&float, None, false),
+        for (inputs, metal) in [
+            (&plain, true),
+            (&replaced, true),
+            (&blended, false),
+            (&coverage, true),
+            (&half_float, true),
+            (&wide, true),
+            (&float, false),
         ] {
-            assert_eq!(writes(inputs).get(&0).map(|c| c.rules), want, "{stem}");
+            assert!(writes(inputs).is_empty(), "{stem}");
             assert_eq!(takes(inputs), metal, "{stem}");
             link(&[&va, &fa], inputs, &p).unwrap_or_else(|e| panic!("{stem}: {e}"));
         }
         let needs = Err(Error::NeedsInput(RuntimeInput::ColorWrites));
-        // Compiled for one attachment's map, linked into the pipelines of that map and of
-        // another's.
-        let for_plain = compiled_for(&fa, &plain, &p);
-        for inputs in [&plain, &replaced, &blended, &coverage, &half_float] {
-            crate::pipeline::link::link(&[&va, &for_plain], inputs, &p)
-                .unwrap_or_else(|e| panic!("{stem}: {e}"));
+        // Compiled for no pipeline, and for one of the map every one of them gives.
+        for made in [&fa, &compiled_for(&fa, &plain, &p)] {
+            for inputs in [&plain, &replaced, &blended, &coverage, &half_float, &float] {
+                crate::pipeline::link::link(&[&va, made], inputs, &p)
+                    .unwrap_or_else(|e| panic!("{stem}: {e}"));
+            }
         }
-        // Compiled without the map, and for another format.
+        let for_nearest = compiled_for(&fa, &nearest, &p);
         assert_eq!(
-            crate::pipeline::link::link(&[&va, &fa], &plain, &p).map(|_| ()),
-            needs,
+            writes(&nearest).get(&0).map(|c| c.rules),
+            Some([Some(HALF_NEAREST); 4]),
             "{stem}"
         );
-        assert_eq!(
-            writes(&wide).get(&0).map(|c| c.rules),
-            Some([device; 4]),
-            "{stem}"
-        );
-        let for_wide = compiled_for(&fa, &wide, &p);
-        crate::pipeline::link::link(&[&va, &for_wide], &plain, &p)
-            .unwrap_or_else(|e| panic!("{stem}: {e}"));
-        assert_eq!(
-            crate::pipeline::link::link(&[&va, &for_wide], &float, &p).map(|_| ()),
-            needs,
-            "{stem}"
-        );
+        for (made, inputs) in [(&fa, &nearest), (&for_nearest, &half_float)] {
+            assert_eq!(
+                crate::pipeline::link::link(&[&va, made], inputs, &p).map(|_| ()),
+                needs,
+                "{stem}"
+            );
+        }
     }
 }
 
@@ -362,10 +360,9 @@ fn formats_of_the_same_words_share_a_fragment_and_keep_their_notes() {
 /// nearest even in the function on every profile, MoltenVK's included, where they store the output
 /// as written (no blend, or factors one and zero), alpha-to-coverage's alpha included where the
 /// attachment stores it, which a function rounding it announces as `CoverageReadsRoundedAlpha` in
-/// a pipeline covering by alpha (an alpha the write mask does not store keeps the default mode's
-/// rule, read by the coverage as computed); after another blend, one and one included, the device
-/// rounds the blend's result (`HALF_BLENDED`), which writes the device's words: the map names it
-/// the device's, and link announces `BlendedWriteRounding` for the pipeline. Another format's
+/// a pipeline covering by alpha (an alpha the write mask does not store has no rule, and the
+/// coverage reads it as computed); after another blend, one and one included, the device rounds the
+/// blend's result (`HALF_BLENDED`) and the map has no rule, and link announces `BlendedWriteRounding` for the pipeline. Another format's
 /// writes are the default mode's. A fragment compiled under the default mode does not
 /// link into such a pipeline (`NeedsInput(ColorWrites)`), and one compiled under the pipeline's
 /// mode does.
@@ -375,7 +372,6 @@ fn half_colors_round_to_nearest_even_under_mode_two() {
     use crate::metal::{BlendFactor, TextureWriteRoundingMode as Mode};
     use crate::pipeline::color_writes::{pipeline_writes, HALF_NEAREST};
     use crate::pipeline::descriptor::ColorAttachmentDescriptor;
-    use crate::pipeline::lower_inputs::ChannelWrite;
     use crate::pipeline::stage_io::FloatColor;
     use crate::pipeline::PrecisionNote;
     let f4 = io_ty(IoNumeric::Float, 4);
@@ -411,7 +407,6 @@ fn half_colors_round_to_nearest_even_under_mode_two() {
         .union(crate::metal::ColorWriteMask::GREEN)
         .union(crate::metal::ColorWriteMask::BLUE);
     let nearest = Some(HALF_NEAREST);
-    let device = Some(ChannelWrite::Device);
     for stem in ["moltenvk-m3", "lavapipe", "amd-780m-radv"] {
         let p = profile(stem).expect("profile");
         let writes = |inputs: &LinkInputs| match inputs {
@@ -426,31 +421,23 @@ fn half_colors_round_to_nearest_even_under_mode_two() {
                 &p,
             )
             .get(&0)
-            .map(|held| held.rules),
+            .map_or([None; 4], |held| held.rules),
             _ => unreachable!(),
         };
-        // The default mode's own rule of the alpha the coverage reads: the output as written.
-        let unstored = crate::pipeline::color_writes::held_colors(
-            &[Some(rgb)],
-            (true, false, Mode::TowardZero),
-            &p,
-        )[&0]
-            .rules[3];
-        assert_ne!(unstored, nearest, "{stem}");
         // Whether the device's blend rounds what Metal's blend rounds to nearest even.
         for (c, coverage, want, blend_rounds) in [
             (half, false, [nearest; 4], false),
             (replace, false, [nearest; 4], false),
-            (blend, false, [device; 4], true),
-            (add, false, [device; 4], true),
-            (blend, true, [device; 4], true),
+            (blend, false, [None; 4], true),
+            (add, false, [None; 4], true),
+            (blend, true, [None; 4], true),
             (half, true, [nearest; 4], false),
             (replace, true, [nearest; 4], false),
             (rgb, false, [nearest; 4], false),
-            (rgb, true, [nearest, nearest, nearest, unstored], false),
+            (rgb, true, [nearest, nearest, nearest, None], false),
         ] {
             let inputs = render(c, coverage, Mode::NearestEven);
-            assert_eq!(writes(&inputs), Some(want), "{stem} {c:?} {coverage}");
+            assert_eq!(writes(&inputs), want, "{stem} {c:?} {coverage}");
             let fragment = compiled_for(&rounding, &inputs, &p);
             let l = crate::pipeline::link::link(&[&va, &fragment], &inputs, &p)
                 .unwrap_or_else(|e| panic!("{stem}: {e}"));
