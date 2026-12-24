@@ -6,7 +6,7 @@
 //! | case | what it asks |
 //! |---|---|
 //! | `texture-uses-swizzled` | textures made with a swizzle, their texels copied in from a buffer: a blit copies them out as they lie; a kernel's read and a fragment function's sample of the texture see them swizzled; and so of four views of it: one that states no swizzle, one that states the identity, one that states another, and a view of that one. The three pairs of swizzles tell a view's swizzle composed over its texture's from one in its place: the recording holds the second, the runtime answers the first, as Apple documents it, and docs/API.md's accepted differences say so. The case takes either; that the runtime composes is held by its own test of Apple's example |
-//! | `texture-uses-memoryless-views` | whether Metal makes a view of a memoryless texture, in its own format and in another: nil of each |
+//! | `texture-uses-memoryless-views` | whether Metal makes a view of a memoryless texture, in its own format and in another, by each of its calls: nil of each |
 //! | `texture-uses-memoryless-draw`, `texture-uses-memoryless-dispatch` | the status and the error of a command buffer whose draw or dispatch reads a memoryless texture at a texture slot, and that the next command buffer of the queue runs |
 //! | `texture-uses-copy-between-draws` | a pass draws, a blit copies a buffer into every sample of a stencil texture, and a second pass draws with the first's pipeline state: both draws land |
 //! | `texture-uses-host-pages` | a texture over a no-copy buffer's pages, made after the pages were written: the making leaves the bytes, a kernel reads them, and a draw into the texture changes its texels alone, the bytes between its rows kept |
@@ -297,6 +297,14 @@ const fn swizzled_view(call: ViewCall, swizzle: TextureSwizzleChannels) -> ViewR
     }
 }
 
+/// Every call that makes a view of a texture.
+const VIEW_CALLS: [ViewCall; 4] = [
+    ViewCall::PixelFormat,
+    ViewCall::LevelsSlices,
+    ViewCall::Swizzled,
+    ViewCall::Descriptor,
+];
+
 /// The memoryless texture.
 fn memoryless() -> TargetSpec {
     TargetSpec::read(COLOR.0, [SIDE; 2]).viewed().memoryless()
@@ -580,6 +588,14 @@ impl TextureUses {
                 let answer = side.texture(&request);
                 made_or_nil(answer)
             });
+            for call in VIEW_CALLS {
+                let request = ViewRequest {
+                    format,
+                    ..swizzled_view(call, TextureSwizzleChannels::DEFAULT)
+                };
+                let answer = made_or_nil(side.texture_view(texture, &request));
+                sites.value(format!("{name}/{}", call.selector()), answer);
+            }
         }
         Ok(())
     }
@@ -927,6 +943,10 @@ impl Case for TextureUses {
             }
             Row::MemorylessViews | Row::MemorylessDraw | Row::MemorylessDispatch => {
                 inputs.push(Input::bytes("memoryless", &memoryless().words()));
+                if self.0 == Row::MemorylessViews {
+                    let calls = VIEW_CALLS.map(ViewCall::selector).join("\n");
+                    inputs.push(Input::bytes("calls", calls.as_bytes()));
+                }
                 inputs.push(Input::bytes("target", &target_words));
                 inputs.push(Input::bytes("positions", &positions()));
             }

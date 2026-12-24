@@ -28,6 +28,9 @@
 //!   **texture**, after which the host reads the texels in the buffer's contents.
 //! - `texture-host-writes-between`: `replaceRegion:` of a part of a Shared and of a Managed texture
 //!   between two GPU writes of other parts keeps both.
+//! - `texture-host-one-row`: one row handed to `replaceRegion:` and taken by `getBytes:` at a
+//!   `bytesPerRow` of 0, of two 1D textures, of a row of a 2D texture and of one over a buffer, each
+//!   Shared and Managed: the texels arrive and come back, and the rows beside them stay.
 //! - `texture-copies-texture-buffer`: copies between a texture buffer, over a buffer and in a heap,
 //!   and a buffer, a 2D texture and another texture buffer, both ways.
 //! - `texture-copies-multisample`: `copyFromTexture:` between two 4-sample textures: a region of one
@@ -203,6 +206,11 @@ impl Program {
 
     /// The host's write of texels counting from `seed`.
     fn replace(&mut self, part: Part, seed: u8) {
+        self.replace_at(part, seed, part.row());
+    }
+
+    /// The same, its rows `bytes_per_row` apart as the call states them.
+    fn replace_at(&mut self, part: Part, seed: u8, bytes_per_row: u64) {
         self.work.step(Step::ReplaceRegion {
             texture: part.texture,
             level: part.level,
@@ -210,7 +218,7 @@ impl Program {
             region: part.rect(),
             bytes: counting(seed, part.bytes()),
             rows: part.size[1],
-            bytes_per_row: part.row(),
+            bytes_per_row,
             bytes_per_image: 0,
         });
     }
@@ -250,12 +258,17 @@ impl Program {
 
     /// The host's read of `part`, of a texture it reaches.
     fn get(&mut self, name: impl Into<String>, part: Part) {
+        self.get_at(name, part, part.row());
+    }
+
+    /// The same, its rows `bytes_per_row` apart as the call states them.
+    fn get_at(&mut self, name: impl Into<String>, part: Part, bytes_per_row: u64) {
         self.work.step(Step::GetBytes {
             texture: part.texture,
             level: part.level,
             slice: part.slice,
             region: part.rect(),
-            bytes_per_row: part.row(),
+            bytes_per_row,
             bytes_per_image: 0,
             length: (part.bytes() + TAIL) as usize,
             before: GUARD,
@@ -603,6 +616,54 @@ fn over_buffer(storage: Storage) -> Program {
     p
 }
 
+/// One row of a texture, at a `bytesPerRow` of 0: with no second row there is no distance to state.
+fn host_one_row() -> Program {
+    const RGBA32: u32 = PixelFormat::RGBA32Float.as_raw();
+    let mut p = Program::new();
+    for storage in [Storage::Shared, Storage::Managed] {
+        let buffer = p.work.unwritten(4 * WIDE_PITCH, storage);
+        let over = p.work.add(Resource::TextureOverBuffer {
+            buffer,
+            spec: TextureSpec::texture_2d(RGBA8, 16, 4).stored(storage),
+            offset: 0,
+            bytes_per_row: WIDE_PITCH,
+        });
+        let line = |format| {
+            let mut spec = TextureSpec::texture_2d(format, 16, 1).stored(storage);
+            spec.kind = TextureKind::Type1D;
+            spec
+        };
+        let (bytes, floats) = (p.texture(line(R8)), p.texture(line(RGBA32)));
+        let plain = p.texture(TextureSpec::texture_2d(RGBA8, 16, 4).stored(storage));
+        for (at, (what, texture, height, texel)) in [
+            ("1d-r8", bytes, 1, 1),
+            ("1d-rgba32", floats, 1, 16),
+            ("2d", plain, 4, 4),
+            ("over-buffer", over, 4, 4),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let name = |part: &str| format!("{}/{what}/{part}", storage.word());
+            let whole = Part::new(texture, 16, height, texel);
+            let row = Part::new(texture, 16, 1, texel).at(0, height / 2);
+            let seed = at as u8 * 40;
+            p.put(whole, seed);
+            p.commit();
+            p.replace_at(row, seed + 13, 0);
+            p.take(name("copied"), whole);
+            p.commit();
+            p.put(row, seed + 27);
+            if storage == Storage::Managed {
+                p.work.step(Step::SynchronizeResource { resource: texture });
+            }
+            p.commit();
+            p.get_at(name("read"), row, 0);
+        }
+    }
+    p
+}
+
 fn host_writes_between() -> Program {
     let mut p = Program::new();
     for storage in [Storage::Shared, Storage::Managed] {
@@ -915,7 +976,7 @@ pub struct TextureProgram {
 }
 
 /// Every case of the family.
-const CASES: [TextureProgram; 13] = [
+const CASES: [TextureProgram; 14] = [
     TextureProgram {
         name: "texture-heap-neighbours",
         program: heap_neighbours,
@@ -951,6 +1012,10 @@ const CASES: [TextureProgram; 13] = [
     TextureProgram {
         name: "texture-host-writes-between",
         program: host_writes_between,
+    },
+    TextureProgram {
+        name: "texture-host-one-row",
+        program: host_one_row,
     },
     TextureProgram {
         name: "texture-copies-texture-buffer",

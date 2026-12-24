@@ -659,6 +659,15 @@ fn gpu_times(command_buffer: &rt::CommandBuffer) -> [f64; 2] {
     ]
 }
 
+/// What a view the runtime does not make answers: nil where the consumer answers nil, as Metal's
+/// creator does, else the refusal.
+fn viewed(error: rt::Error) -> Failure {
+    match error {
+        rt::Error::Refused(rt::Refusal::MemorylessView) => Failure::named("Nil", error.to_string()),
+        error => Failure::of_rt(&error),
+    }
+}
+
 /// The status word once `command_buffer`'s wait returned, or `None` where it did not within
 /// `bound`; the refusal's text where the runtime refused the wait. The runtime's wait has no
 /// bound, so it runs on a thread of its own, which a wait that never returns leaves behind.
@@ -1263,7 +1272,7 @@ impl Side for RtSide<'_> {
                 index,
             ),
         }
-        .map_err(|error| Failure::of_rt(&error))?;
+        .map_err(viewed)?;
         Ok(self.keep_texture(view))
     }
 
@@ -1501,13 +1510,7 @@ impl Side for RtSide<'_> {
                 )
             }
         }
-        .map_err(|error| match error {
-            // The refusal the consumer answers nil for, as Metal's creator does.
-            rt::Error::Refused(rt::Refusal::MemorylessView) => {
-                Failure::named("Nil", error.to_string())
-            }
-            error => Failure::of_rt(&error),
-        })?;
+        .map_err(viewed)?;
         for upload in request.uploads {
             let [x, y, z] = upload.origin;
             let [w, h, d] = upload.size;

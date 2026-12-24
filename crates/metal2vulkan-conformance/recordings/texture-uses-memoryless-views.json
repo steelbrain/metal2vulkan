@@ -40,6 +40,16 @@
                       }
                     },
                     {
+                      "name": "calls",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "90bdf31e333b4ad50a0dc4e12c3537b1c95f666943afee4d1ec4dcf48ff60846"
+                        }
+                      }
+                    },
+                    {
                       "name": "target",
                       "observed": {
                         "value": "absent",
@@ -86,7 +96,111 @@
                   }
                 },
                 {
+                  "name": "own/newTextureViewWithPixelFormat:",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "own/newTextureViewWithPixelFormat:textureType:levels:slices:",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "own/newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "own/newTextureViewWithDescriptor:",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  }
+                },
+                {
                   "name": "view-in-other-format",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "other/newTextureViewWithPixelFormat:",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "other/newTextureViewWithPixelFormat:textureType:levels:slices:",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "other/newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": {
+                          "bool": false
+                        }
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "other/newTextureViewWithDescriptor:",
                   "observed": {
                     "value": {
                       "variant": {
