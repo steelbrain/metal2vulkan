@@ -80,7 +80,12 @@
 //! primitive, index or clip distance outside the declared arrays is not stored (Metal does not
 //! define it; Vulkan's out-of-bounds output store is undefined behavior). `set_point_size` stores
 //! a size past Metal's largest point, 511 pixels, as 511 and one not greater than 0 as 1.0, as a
-//! vertex function's `[[point_size]]` is stored (`stage_io::metal_point_size`). Vertex data and
+//! vertex function's `[[point_size]]` is stored (`stage_io::metal_point_size`). A point of a size
+//! not greater than 0 draws nothing, as an Apple M3 Max draws one of size 0 or NaN: a point mesh
+//! whose sizes are not all constants above 0 has one clip distance past its own
+//! ([`MeshPlan::point_clip`]), which `set_point_size` stores at its vertex, -1 where the point draws
+//! nothing and 0 where it draws. The position cannot say it, as a vertex function's does: threads
+//! set a vertex's size and position in any order. Vertex data and
 //! primitive data are user outputs keyed by their field's user key (a fragment input with the same
 //! key reads them, the Metal linking rule); primitive data is decorated `PerPrimitiveEXT` and
 //! listed as `IoRole::PrimitiveVarying`.
@@ -99,7 +104,7 @@ use crate::air::abi::{
     MeshField, MeshFieldRole, MeshOutputs, MeshTopology, ParamBinding, ParamRole,
 };
 use crate::air::intrinsics::{AirIntrinsic, Elem, MemFlags, Mesh as MeshOp, NumTy};
-use crate::air::ir::{Callee, Inst, InstId, InstKind, Value};
+use crate::air::ir::{Callee, Const, Inst, InstId, InstKind, Value};
 use crate::air::Entry;
 use crate::bind::mesh_arguments::{METAL_MESH_GRID_AXIS, METAL_MESH_GRID_TOTAL};
 use crate::device::requirements::{VkExtension, VkFeature, VkLimit};
@@ -228,6 +233,11 @@ pub struct MeshPlan {
     pub outputs: Vec<Output>,
     /// A point mesh whose vertex type has no `point_size`: it draws nothing (the module docs).
     pub unsized_points: bool,
+    /// The element of the clip distances that drops a point whose size is not greater than 0, the
+    /// one past the function's own (the module docs); `None` where no size of the entry can be
+    /// that, where nothing draws points, and where the function's own take every one the device
+    /// has.
+    pub point_clip: Option<u32>,
     /// An object or mesh function's payload arena's bytes (`arena::payload_bytes` of
     /// [`payload_extent`]), `None` without a payload (`StageInterface::payload`).
     pub payload: Option<u32>,
@@ -292,6 +302,14 @@ pub enum MeshStrategy {
     /// vertex or primitive data, culled, primitive id): the output's index in
     /// [`MeshPlan::outputs`].
     Element { output: usize },
+    /// `set_point_size` of a point mesh with a [`MeshPlan::point_clip`]: the vertex's size
+    /// (`output`) and its element `index` of the clip distances (`clip`), which drops a point whose
+    /// size is not greater than 0.
+    PointSize {
+        output: usize,
+        clip: usize,
+        index: u32,
+    },
     /// `set_clip_distance(index, vertex, value)`: element `index` of the vertex's clip distances.
     ClipDistance { output: usize, count: u32 },
     /// `set_render_target_array_index` or `set_viewport_array_index`: the primitive's `Layer` or
@@ -319,6 +337,7 @@ impl FamilyStrategy for MeshStrategy {
         Cow::Borrowed(match self {
             MeshStrategy::Grid => "mesh.grid",
             MeshStrategy::Element { .. } => "mesh.element",
+            MeshStrategy::PointSize { .. } => "mesh.point_size",
             MeshStrategy::ClipDistance { .. } => "mesh.clip_distance",
             MeshStrategy::TargetIndex { .. } => "mesh.target_index",
             MeshStrategy::Indices { lanes: 1 } => "mesh.index",
@@ -334,6 +353,8 @@ impl FamilyStrategy for MeshStrategy {
             MeshStrategy::GatedOff | MeshStrategy::Unread => 0,
             MeshStrategy::Grid | MeshStrategy::Count => 8,
             MeshStrategy::Element { .. } => 32,
+            // Two element stores and the select of the distance.
+            MeshStrategy::PointSize { .. } => 80,
             MeshStrategy::ClipDistance { .. } => 40,
             // Two element stores, the push word's load, and the compare and select.
             MeshStrategy::TargetIndex { .. } => 88,
@@ -550,7 +571,12 @@ pub fn plan_entry(cx: &mut SelectCx<'_>) -> Result<(), Error> {
     if staged_index_bytes(cx) > 0 {
         workgroup_limit(cx).check(0)?;
     }
+    let point_clip = match point_size && shape.topology == MeshTopology::Point {
+        true => point_clip(cx, out),
+        false => None,
+    };
     let plan = &mut cx.families.mesh;
+    plan.point_clip = point_clip;
     plan.mesh = Some(shape);
     plan.unsized_points = shape.topology == MeshTopology::Point && !point_size;
     let culled = plan.output(Output {
@@ -581,6 +607,58 @@ fn uint(lanes: u8) -> Element {
         numeric: IoNumeric::Uint,
         lanes,
     }
+}
+
+/// The clip distances mesh type `out` declares, 0 without any or with them gated off.
+fn own_clip_distances(out: &MeshOutputs) -> u32 {
+    (out.vertex.iter())
+        .find_map(|f| match f.role {
+            MeshFieldRole::ClipDistance { array_size } if !f.gated_off => {
+                Some(array_size.unwrap_or(1))
+            }
+            _ => None,
+        })
+        .unwrap_or(0)
+}
+
+/// [`MeshPlan::point_clip`] of a point mesh of type `out` whose vertices have a size.
+fn point_clip(cx: &SelectCx<'_>, out: &MeshOutputs) -> Option<u32> {
+    let above_zero = |size: Option<&Value>| {
+        let Some(Value::Const(size)) = size else {
+            return false;
+        };
+        match cx.entry.module.consts().get(*size).map(|c| &c.value) {
+            Some(Const::Float(bits)) => f32::from_bits(*bits as u32) > 0.0,
+            _ => false,
+        }
+    };
+    let may_drop = cx.body.insts.iter().any(|(_, inst)| match &inst.kind {
+        InstKind::Call(call) => {
+            matches!(
+                call.callee,
+                Callee::Air {
+                    op: AirIntrinsic::Mesh(MeshOp::PointSize),
+                    ..
+                }
+            ) && !above_zero(call.args.get(2))
+        }
+        _ => false,
+    });
+    let p = cx.profile.fields();
+    let own = own_clip_distances(out);
+    (may_drop && p.fragment.clip_distance && own < p.limits.max_clip_distances).then_some(own)
+}
+
+/// The per-vertex clip distances of a mesh function whose type declares `own`, with the one that
+/// drops a point ([`MeshPlan::point_clip`]) past them.
+fn clip_output(cx: &mut SelectCx<'_>, own: u32) -> usize {
+    let count = cx.families.mesh.point_clip.map_or(own, |at| at + 1);
+    contract(cx, StageBuiltin::ClipDistance { count });
+    cx.families.mesh.output(Output {
+        kind: OutputKind::Builtin(B::ClipDistance),
+        element: Element::Floats(count),
+        per_primitive: false,
+    })
 }
 
 /// The per-vertex `PointSize` output.
@@ -862,9 +940,17 @@ pub fn select(cx: &mut SelectCx<'_>, _at: InstId, inst: &Inst) -> Result<MeshStr
                 output: builtin(cx, B::Position, float(4), false),
             }
         }
-        MeshOp::PointSize => MeshStrategy::Element {
-            output: size_output(cx),
-        },
+        MeshOp::PointSize => {
+            let output = size_output(cx);
+            match cx.families.mesh.point_clip {
+                Some(index) => MeshStrategy::PointSize {
+                    output,
+                    clip: clip_output(cx, own_clip_distances(out)),
+                    index,
+                },
+                None => MeshStrategy::Element { output },
+            }
+        }
         MeshOp::ClipDistance => {
             let count = out.vertex.iter().find_map(|f| match f.role {
                 MeshFieldRole::ClipDistance { array_size } => Some(array_size.unwrap_or(1)),
@@ -885,9 +971,8 @@ pub fn select(cx: &mut SelectCx<'_>, _at: InstId, inst: &Inst) -> Result<MeshStr
                 VkLimit::MaxClipDistances,
                 u64::from(count),
             )?;
-            contract(cx, StageBuiltin::ClipDistance { count });
             MeshStrategy::ClipDistance {
-                output: builtin(cx, B::ClipDistance, Element::Floats(count), false),
+                output: clip_output(cx, count),
                 count,
             }
         }
@@ -1217,6 +1302,23 @@ pub fn emit(
                 _ => value,
             };
             store_output(cx, fb, output, at, None, value)
+        }
+        MeshStrategy::PointSize {
+            output,
+            clip,
+            index,
+        } => {
+            let at = arg(cx, fb, args, 1)?;
+            let size = arg(cx, fb, args, 2)?;
+            let stored = crate::lower::stage_io::metal_point_size(fb, size)?;
+            store_output(cx, fb, output, at, None, stored)?;
+            let f32_ = fb.f32_ty()?;
+            let zero = fb.scalar_value(f32_, 0)?;
+            let outside = fb.scalar_value(f32_, u64::from((-1.0f32).to_bits()))?;
+            let positive = fb.binary(BinOp::FOrdGreaterThan, size, zero)?;
+            let distance = fb.select(positive, zero, outside)?;
+            let index = fb.u32_value(index)?;
+            store_output(cx, fb, clip, at, Some(index), distance)
         }
         MeshStrategy::ClipDistance { output, count } => {
             // A distance's index precedes its vertex.

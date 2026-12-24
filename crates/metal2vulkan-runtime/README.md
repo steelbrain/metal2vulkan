@@ -7503,13 +7503,15 @@ cache is answered compile-required on both.
   stored as Metal's largest point, 511 pixels, where it is past it, which the device draws through
   `largePoints` (Floor) and clamps to its `pointSizeRange` (`PrecisionNote::DevicePointSize` where
   the range ends below 511), or 1.0 for a function without one. A point whose size is not greater
-  than 0 draws nothing, as Metal draws a point of size 0 (`point-sizes`, an Apple M3 Max; a negative
-  or a NaN size, and a mesh function's point: Known gaps of render pipeline states).
+  than 0 draws nothing, as Metal draws a point of size 0 (`point-sizes` and `mesh-point-sizes`, an
+  Apple M3 Max; a negative or a NaN size: Known gaps of render pipeline states).
   Vulkan's `PointSize` takes no such size and a device clamps a small one up to its range, so the
   `VkPipeline`s of the point class take the vertex function's module for points
   (`SpecKey::PointClass`), which puts such a vertex outside the clip volume, 65536 widths of the
   viewport from it; the function's other outputs and its writes keep their values, and a line or a
-  triangle of the same state keeps its vertices. A size between 0 and 1 is as wide as the device's
+  triangle of the same state keeps its vertices. A mesh function's threads set a vertex's size and
+  its position in any order, so its module drops such a point by one clip distance past the
+  function's own. A size between 0 and 1 is as wide as the device's
   smallest point, where Metal covers a pixel only where the smaller square holds its centre. Metal
   draws a point of a function without `[[point_size]]` only under a state whose descriptor names the
   point class, 1 pixel wide; under any other class it rasterizes nothing and runs the vertex function all the same (Metal
@@ -7578,11 +7580,13 @@ cache is answered compile-required on both.
   own, grew the process by 316 MiB in 3.8 s on ANV (Mesa 26.2.6, the Iris Xe of RPL-P), 180 MiB in
   2.5 s on NVIDIA's driver (620.70.06, an RTX 3090) and 58 MiB in 0.6 s on RADV (Mesa 26.2.6, a
   Radeon 780M).
-- A mesh function's point of a size not greater than 0 is drawn 1 pixel wide, the size its module
-  writes for it, where an Apple M3 Max under macOS 27.0.1 draws nothing of one of size 0 or NaN. A
-  vertex function's draws nothing, as Metal's of size 0; of a negative or a NaN size, whose answer
-  Metal documents nowhere, that Mac drew a fixed four by four pixels and the whole target, wherever
-  the point lay, and this runtime draws nothing.
+- A point of a negative or a NaN size draws nothing. Metal documents no answer. An Apple M3 Max
+  under macOS 27.0.1 drew a vertex function's of a negative size as a fixed four by four pixels
+  and of a NaN size over the whole target, wherever the point lay, and a mesh function's of size
+  -1 as a large square and of a NaN size not at all (`mesh-point-sizes`).
+- A mesh function's point of a size not greater than 0 is drawn 1 pixel wide where the function
+  declares as many clip distances as the device takes (`maxClipDistances`), or the device has none
+  (`shaderClipDistance`): the module drops such a point by a clip distance of its own.
 - Refused at creation by `Gap::RenderPipeline`, naming its `RenderPipelineKind`: depth and
   stencil attachment formats that differ, as of separate depth and stencil textures
   (`DepthStencilFormats`: Vulkan's pipeline takes one format for both,
