@@ -63,6 +63,7 @@ pub(crate) mod on_device {
     use crate::tests::compute::on_device::{add, step, step_reading_unbound, words, WORDS};
     use crate::tests::draw::on_device as draw;
     use crate::tests::draw::on_device::{bytes_of, write};
+    use crate::tests::opencl_mode;
     use crate::tests::skips::{other_form, skipped};
     use crate::tests::storage_element::on_device::{place_id, ARGUMENT_FRAGMENT, ARGUMENT_KERNELS};
     use crate::texture::TextureObject;
@@ -74,6 +75,7 @@ pub(crate) mod on_device {
         Resource, ResourceUsage, ScissorRect, StageSource, StorageMode, StoreAction, Texture,
         TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
+    use metal2vulkan_devtools::opencl_arguments::{arguments, module, THREADS};
     use metal2vulkan_devtools::{engine_dir, fixtures_dir, llvm_assemble_text};
     use std::cell::Cell;
     use std::sync::atomic::Ordering;
@@ -889,6 +891,89 @@ pub(crate) mod on_device {
             }
             assert!(lost.is_empty(), "{name}: {lost:#?}");
             drop((texture, scratch, source, state, event, buffer, queue));
+            (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
+        });
+    }
+
+    /// A Managed buffer a kernel reaches through a buffer slot past Metal's table (`crate::past`)
+    /// and a texture over its device copy in an image of its own, in one command buffer: what the
+    /// kernel writes of the buffer, the texture holds at its next use, and what a blit writes of the
+    /// texture, the kernel reads through the slot and the texture keeps beside the kernel's words.
+    #[test]
+    fn every_device_keeps_a_managed_buffer_bound_past_the_table_and_its_texture_alike() {
+        let all = arguments(33, 0);
+        let library = (Library::from_air(&llvm_assemble_text(&module(&all)))).expect("the library");
+        // Argument `k` binds 3 past its index: the last one past the table.
+        let last = all.len() as u32 - 1;
+        assert!(last + 3 >= crate::encoder::BUFFER_SLOTS);
+        each_device_in_both_forms(|name, _, device| {
+            if device.core().unified_memory() {
+                other_form(name, "unified memory: no copy of a Managed buffer");
+                return;
+            }
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let pitch = pitch(&device);
+            let cpu = (device.take_block(MemoryClass::Shared, 1))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let buffer =
+                (crate::tests::managed::on_device::new_managed(&device, cpu.id, 0, LEN, 0))
+                    .unwrap_or_else(|e| panic!("{name}: {e}"));
+            (device.grant_indices(IndexClass::Texture, 4096, 1)).expect("a grant");
+            let texture = (buffer.new_texture(&descriptor(), Some(4096), 0, pitch))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(texture.managed_over().is_some(), "{name}: its own image");
+            let state = opencl_mode::state(&device, &library, "__entry_many");
+            let [zeros, sums] = [(); 2].map(|()| opencl_mode::words_buffer(&device, &[0; 16]));
+            let scratch = plain(name, &device, &texels(0));
+            let source = plain(name, &device, &texels(0x35));
+            let queue = device.new_command_queue(2).expect("a queue");
+            let dispatch = |cb: &CommandBuffer| {
+                let mut encoder =
+                    (cb.compute_command_encoder(DispatchType::Serial)).expect("an encoder");
+                ok(encoder.set_compute_pipeline_state(&state));
+                // The global offset in each dimension, and their count.
+                ok(encoder.set_bytes(&[0, 0, 0, 1u32].map(u32::to_le_bytes).concat(), 0));
+                for slot in 1..last + 3 {
+                    ok(encoder.set_buffer(Some(if slot == 3 { &sums } else { &zeros }), 0, slot));
+                }
+                ok(encoder.set_buffer(Some(&buffer), 0, last + 3));
+                ok(encoder.dispatch_threads([THREADS, 1, 1], [THREADS, 1, 1]));
+                encoder.end_encoding();
+            };
+            // The kernel's words of the buffer whose bytes are `now`, and the sums it answers.
+            let dispatched = |now: &mut [u8]| {
+                let (words, _) = now.as_chunks_mut::<4>();
+                std::array::from_fn::<u32, { THREADS as usize }, _>(|i| {
+                    let x = u32::from_le_bytes(words[i]);
+                    let stepped = x.wrapping_mul(2).wrapping_add(last);
+                    words[THREADS as usize + i] = stepped.to_le_bytes();
+                    x.wrapping_mul(last + 1)
+                })
+            };
+            let mut now: Vec<u8> = (0..LEN).map(|i| (i % 241) as u8).collect();
+            write(&buffer, &now);
+            ok(buffer.did_modify_range(0, LEN));
+            run(name, &queue, |cb| blit(cb, &texture, &scratch));
+            for blitted in [false, true] {
+                run(name, &queue, |cb| {
+                    if blitted {
+                        blit(cb, &source, &texture);
+                    }
+                    dispatch(cb);
+                    blit(cb, &texture, &scratch);
+                });
+                if blitted {
+                    lay(&mut now, &texels(0x35), 0, pitch);
+                }
+                let want = dispatched(&mut now);
+                let read = &opencl_mode::words(&sums)[2 * THREADS as usize..][..want.len()];
+                assert_eq!(read, want, "{name}: the kernel's reads, {blitted}");
+                assert!(
+                    image(name, &scratch) == rows(&now, 0, pitch),
+                    "{name}: the texture, {blitted}"
+                );
+            }
+            drop((texture, scratch, source, zeros, sums, state, buffer, queue));
             (device.release_block(cpu)).unwrap_or_else(|e| panic!("{name}: {e}"));
         });
     }
