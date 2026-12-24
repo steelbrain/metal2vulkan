@@ -632,7 +632,7 @@ worker under the 20-second and 500-MiB ceilings, resumable in bounded batches (`
 
 | Audit | What it answers |
 |---|---|
-| `authoring-capabilities [--reclassify-all]` | For every indexed AIR identity, whether a case can express and both executors can run its structure (`ToolingRequirement`s). Closed only when `classified == total`, `remaining == 0` and `unresolved == 0`; a warm rerun reads no source shard. A row Metal cannot build (`metal_refused`) or the runtime refuses, typed (`runtime_refused`: a requirement whose limit is `Limit::Runtime`, each held both ways by a lavapipe device test where the runtime has a call for it) is closed without that executor's run and counted apart; a tooling gap of its own still keeps it open |
+| `authoring-capabilities [--reclassify-all]` | For every indexed AIR identity, whether a case can express and both executors can run its structure (`ToolingRequirement`s). Closed only when `classified == total`, `remaining == 0` and `unresolved == 0`; a warm rerun reads no source shard. A row Metal cannot build (`metal_refused`) or the runtime refuses, typed (`runtime_refused`: a requirement whose limit is `Limit::Runtime`, which `candidate::tests::runtime_limits` holds by the refusal itself on the test device, or by the call the runtime does not publish) is closed without that executor's run and counted apart; a tooling gap of its own still keeps it open |
 | `translation --profile P...` | Each row translated for each committed profile, recorded as a typed outcome class under the current product fingerprint (`--current-fingerprint`, `--retry-failures`, `--hash-file PATH` select rows). It fails when a row breaks a ceiling |
 | `budgets --profile P...` | The budget gates from recorded rows: no row above 20 s or 500 MiB, no stopped worker, and each row's ledger peak at least 0.7 of its allocator peak |
 | `specialization --profile P...` | Rows translated under planned function-constant value sets and the pipeline inputs their AIR states, not only with none |
@@ -776,25 +776,22 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   (`Gap::BicubicTexels`), and runs on Metal alone; a bound texture buffer runs
   on both executors (the runtime makes it over its buffer's bytes); a kernel's visible-function
   table runs on both: the run makes it of the state, as the oracle does, each authored entry the
-  handle of its linked function, and binds it at its index. A kernel's explicit imageblock runs
+  handle of its linked function, and binds it at its index; so does a vertex or fragment
+  function's. A kernel's explicit imageblock runs
   on both executors at the size the case sets (`setImageblockWidth:height:`). A kernel's stage
-  inputs of a fixed stride run on both executors under the stage-input descriptor and the
+  inputs run on both executors under the stage-input descriptor and the
   stage-in region the oracle sets (`executor_contract::stage_inputs`), each input's data its own
-  buffer at the slot its location takes. A tile function's implicit imageblock carries
+  buffer at the slot its location takes, bound at the input's stride where its layout's is
+  dynamic. A tile function's implicit imageblock carries
   `kernel_imageblock`, a kernel's acceleration structure or intersection-function table
-  `kernel_acceleration_structure`, a stage input of a dynamic stride `dynamic_stage_in_stride`
-  (the runtime's compute encoder binds no stride), and a rasterization-rate map, a render pass's
+  `kernel_acceleration_structure`, and a rasterization-rate map, a render pass's
   or one whose data a buffer holds, `rasterization_rate_map`: each the runtime's limit, run on
-  Metal alone. The runtime's
-  indirect command buffer holds kernel-encoded indexed draws that inherit the pipeline state and
-  bind their own buffers; one of compute commands carries `indirect_compute_commands`, one that
-  allows other draws `indirect_draw_types`, one whose commands set their own pipeline state or
-  inherit the encoder's buffers `indirect_command_inheritance`, a command the host encodes
-  `host_encoded_indirect_commands`, and a pipeline state an argument buffer holds, which the
-  runtime gives no `gpuResourceID`, `argument_buffer_pipeline_state`: each the runtime's limit,
-  run on Metal alone. A command buffer of the runtime's form carries `indirect_indexed_draws`, a
-  gap of this executor, which maps no indirect command buffer, so the checker takes no case of
-  it. A pixel format the runtime makes no image of on the device, and a sample count it makes no
+  Metal alone. The runtime makes
+  no indirect command buffer of compute commands (`indirect_compute_commands`) or of mesh draws
+  (`indirect_mesh_draws`), and gives a pipeline state no `gpuResourceID` for an argument buffer to
+  hold (`argument_buffer_pipeline_state`): each the runtime's limit, run on Metal alone. It makes
+  one of any other render commands, which this executor does not map
+  (`indirect_render_commands`): the candidate's own limit, run on Metal alone too. A pixel format the runtime makes no image of on the device, and a sample count it makes no
   texture of (`Limit::TextureSamples`), records `not_enabled`. A vertex or fragment case of any
   sample count draws through the runtime the same way (`engine::runs_render_through_runtime`): its own
   stage's buffers, bound textures and samplers, argument buffers of buffers, textures and samplers
@@ -820,8 +817,8 @@ cargo run -p metal2vulkan-validation --release --bin corpus-vulkan -- \
   oracle's pass of none: `renderTargetWidth` and `renderTargetHeight` 1, `defaultRasterSampleCount`
   the case's samples. A depth/stencil attachment of both aspects or an out-of-bounds target other
   than an attribute buffer is refused `not_supported{executor_not_implemented}`: the runtime
-  route makes no such draw. A vertex buffer's dynamic stride carries `dynamic_vertex_stride` and a
-  fragment function's imageblock `fragment_imageblock`, each the runtime's limit. An indexed
+  route makes no such draw. A vertex buffer of a dynamic stride is bound at the input's. A
+  fragment function's imageblock carries `fragment_imageblock`, the runtime's limit. An indexed
   draw past its index buffer, which the runtime refuses as Metal's validation does
   (`Refusal::IndexBufferOffset`), carries `index_buffer_past_end`, and a depth/stencil attachment
   of both aspects, the oracle's two textures, which the runtime renders into in no one pass yet

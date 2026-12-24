@@ -74,6 +74,7 @@ pub(crate) fn case(entry: &str, buffer: Vec<u8>, dispatch: Dispatch) -> ComputeC
         stage_input: None,
         stage_in_region: None,
         stage_input_locations: BTreeMap::new(),
+        bound_strides: BTreeMap::new(),
         entry: entry.into(),
         constants: FunctionConstantValues::defaults(),
         buffers: BTreeMap::from([(0, buffer)]),

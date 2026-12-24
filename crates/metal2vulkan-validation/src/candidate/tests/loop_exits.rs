@@ -69,6 +69,7 @@ fn run(entry: &str, bitcode: &[u8], n: u32, limits: [u32; 2]) -> (Vec<u32>, usiz
         stage_input: None,
         stage_in_region: None,
         stage_input_locations: BTreeMap::new(),
+        bound_strides: BTreeMap::new(),
         entry: entry.into(),
         constants: FunctionConstantValues::defaults(),
         buffers: BTreeMap::from([

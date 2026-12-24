@@ -52,7 +52,7 @@ use crate::candidate::engine::argument_buffers::{self, FieldKey};
 use crate::candidate::engine::guards::{self, GuardCount, GuardReach, MIN_GUARD};
 use crate::candidate::engine::{
     product_refusal, runtime_fingerprint, select_output, ComputeCase, ComputeOutput, ComputeRun,
-    RefusedOn, RunAttempt, RuntimeKernel,
+    LinkedModule, RefusedOn, RunAttempt, RuntimeKernel,
 };
 use crate::case::out_of_bounds::OutOfBoundsResource;
 use crate::case::Stage;
@@ -63,9 +63,10 @@ use crate::gpu::wait::new_runtime::{wait_until_retired, Retired};
 use crate::gpu::wait::{with_submission_label, SubmissionBackend, SubmissionLabel};
 use crate::gpu::DeviceType;
 use crate::hash::sha256_bytes;
+use crate::library_module::ResolvedFunctionTable;
 use crate::observation::TRANSLATOR_FINGERPRINT;
 use ash::vk;
-use metal2vulkan::library::Library;
+use metal2vulkan::library::{FunctionConstantValues, Library};
 use metal2vulkan::pipeline::{
     ComputePipelineDescriptor, FunctionDescriptor, LinkedFunction, NumberedSampler, StageSource,
 };
@@ -266,6 +267,27 @@ pub(super) fn attempt_on(
         RunAttempt { result, refused_on }
     };
     layered.instance(|instance| opened(instance, device_type, executor, &layered, attempt))
+}
+
+/// `body` on the runtime's device of `device_type`, for a test that asks it for objects: opened and
+/// torn down as [`attempt_on`]'s, under no profile. `Err` where no such device opens.
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), target_os = "linux"))]
+pub(crate) fn on_runtime_device(
+    device_type: DeviceType,
+    body: impl FnOnce(&rt::Device),
+) -> Result<(), String> {
+    if device_type == DeviceType::Gpu {
+        crate::gpu::tripwire::refuse_if_tripped()?;
+    }
+    let executor = "runtime-objects";
+    let Ok(layered) = runtime_restriction::layered(device_type, executor)? else {
+        return Err("a profile restricts the device".into());
+    };
+    layered.instance(|instance| {
+        opened(instance, device_type, executor, &layered, |device, _, _| {
+            body(device)
+        })
+    })
 }
 
 /// `body` on the runtime's device of `device_type` from `instance`, made under `layered`, with the
@@ -491,7 +513,13 @@ fn run(
         case.creation_bound,
     )
     .map_err(ExecutorError::Failed)?;
-    let tables = function_tables(&state, case, kernel)?;
+    let tables = function_tables(
+        kernel.tables,
+        kernel.linked,
+        &case.constants,
+        |descriptor| state.new_visible_function_table(descriptor),
+        |function| state.function_handle(function),
+    )?;
     let members = case
         .argument_buffer_buffers
         .iter()
@@ -683,34 +711,37 @@ pub(super) fn sampler_grant(device: &rt::Device) -> Result<rt::IndexGrant, Execu
         .map_err(|error| runtime_error("grant the sampler indices", error))
 }
 
-/// Each visible-function table `kernel` binds, by Metal buffer index, made of `state` as the
-/// Metal oracle makes it (`metal::platform::function_tables`): `newVisibleFunctionTableWithDescriptor:`
-/// of the table's size, and `setFunction:atIndex:` of each authored entry with the handle of its
-/// linked function, made with the case's constants as the state links it
-/// ([`descriptor`]); an entry the case does not author stays null. Each linked module is decoded
-/// once.
-fn function_tables(
-    state: &rt::ComputePipelineState,
-    case: &ComputeCase,
-    kernel: &RuntimeKernel<'_>,
+/// Each of `tables`, by Metal buffer index, made of a pipeline state as the Metal oracle makes it
+/// (`metal::platform::function_tables`): `newVisibleFunctionTableWithDescriptor:` of the table's
+/// size (`new_table`), and `setFunction:atIndex:` of each authored entry with the handle of its
+/// linked function (`function_handle`), a function of `linked_modules` made with `constants` as the
+/// state links it; an entry the case does not author stays null. Each linked module is decoded once.
+pub(super) fn function_tables(
+    tables: &[ResolvedFunctionTable],
+    linked_modules: &[LinkedModule],
+    constants: &FunctionConstantValues,
+    new_table: impl Fn(
+        &rt::VisibleFunctionTableDescriptor,
+    ) -> Result<rt::VisibleFunctionTable, rt::Error>,
+    function_handle: impl Fn(&LinkedFunction) -> Option<rt::FunctionHandle>,
 ) -> Result<Vec<(u32, rt::VisibleFunctionTable)>, ExecutorError> {
     let mut libraries: BTreeMap<&str, Library> = BTreeMap::new();
-    let mut tables = Vec::new();
-    for table in kernel.tables {
+    let mut bound = Vec::new();
+    for table in tables {
         let descriptor = rt::VisibleFunctionTableDescriptor::new(u64::from(table.size));
-        let made = (state.new_visible_function_table(&descriptor))
+        let made = new_table(&descriptor)
             .map_err(|error| runtime_error("a visible-function table", error))?;
         for entry in &table.entries {
             let sha = entry.module.module_sha256.as_str();
             let library = match libraries.entry(sha) {
                 std::collections::btree_map::Entry::Occupied(found) => found.into_mut(),
                 std::collections::btree_map::Entry::Vacant(slot) => {
-                    let module = (kernel.linked.iter())
+                    let module = (linked_modules.iter())
                         .find(|module| module.module_sha256 == sha)
                         .ok_or_else(|| {
                             ExecutorError::Failed(format!(
-                                "table {} entry {} names module {sha}, which the kernel does not \
-                                 link",
+                                "table {} entry {} names module {sha}, which the function does \
+                                 not link",
                                 table.binding, entry.index
                             ))
                         })?;
@@ -722,8 +753,8 @@ fn function_tables(
             };
             let function =
                 (library.function(&entry.function)).map_err(|error| product_refusal(&error))?;
-            let linked = LinkedFunction::new(function).with_constants(case.constants.clone());
-            let handle = state.function_handle(&linked).ok_or_else(|| {
+            let linked = LinkedFunction::new(function).with_constants(constants.clone());
+            let handle = function_handle(&linked).ok_or_else(|| {
                 ExecutorError::Failed(format!(
                     "the state answers no handle for linked function {}",
                     entry.function
@@ -732,9 +763,9 @@ fn function_tables(
             (made.set_function(Some(handle), entry.index))
                 .map_err(|error| runtime_error("a visible-function table's entry", error))?;
         }
-        tables.push((table.binding, made));
+        bound.push((table.binding, made));
     }
-    Ok(tables)
+    Ok(bound)
 }
 
 /// The case's `MTLComputePipelineDescriptor` as the Metal oracle makes it
@@ -1001,9 +1032,17 @@ fn dispatched(
                 .set_compute_pipeline_state(state)
                 .map_err(fail("the pipeline state"))?;
             for (&index, placed) in buffers {
-                encoder
-                    .set_buffer(Some(&placed.buffer), 0, index)
-                    .map_err(fail("a buffer"))?;
+                let buffer = Some(&placed.buffer);
+                match case.bound_strides.get(&index) {
+                    None => encoder.set_buffer(buffer, 0, index),
+                    Some(&stride) => encoder.set_buffer_with_attribute_stride(
+                        buffer,
+                        0,
+                        u64::from(stride),
+                        index,
+                    ),
+                }
+                .map_err(fail("a buffer"))?;
             }
             for (&index, texture) in &bound.textures {
                 encoder

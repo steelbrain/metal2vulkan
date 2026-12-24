@@ -63,6 +63,7 @@ fn kernel(
         stage_input: None,
         stage_in_region: None,
         stage_input_locations: BTreeMap::new(),
+        bound_strides: BTreeMap::new(),
         entry: entry.into(),
         constants: FunctionConstantValues::defaults(),
         buffers: if out.is_empty() {

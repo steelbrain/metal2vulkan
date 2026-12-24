@@ -126,6 +126,9 @@ pub struct ComputeCase {
     /// Metal buffer index: an out-of-bounds target of that data is its
     /// `OutOfBoundsResource::AttributeBuffer`.
     pub stage_input_locations: BTreeMap<u32, u32>,
+    /// The stride each slot of a dynamic stage-input layout is bound with
+    /// (`stage_inputs::bound_strides`).
+    pub bound_strides: BTreeMap<u32, u32>,
     /// Initial bytes of each argument-buffer buffer, by `(owner Metal index, field offset)`:
     /// a buffer the owner's argument buffer points to (loaded pointers). The run writes its guest
     /// address into the owner's bytes at the field offset, the pointer Metal's argument encoder
@@ -415,9 +418,6 @@ pub fn compute_case(
     };
     let mut stage_input_locations = BTreeMap::new();
     for fetch in &fetches {
-        if fetch.dynamic {
-            return Err(gap("a stage input of a dynamic stride"));
-        }
         let Some(input) =
             (resources.kernel_stage_inputs.iter()).find(|input| input.location == fetch.location)
         else {
@@ -460,6 +460,7 @@ pub fn compute_case(
         stage_input,
         stage_in_region,
         stage_input_locations,
+        bound_strides: stage_inputs::bound_strides(&fetches),
         argument_buffer_buffers,
         argument_buffer_textures,
         argument_buffer_samplers,
@@ -490,9 +491,8 @@ pub fn compute_case(
 
 /// Refuse the families of `case`'s own literals that stop this executor
 /// (`executor_contract::case_requirements`): argument-buffer intersection-function tables, linked
-/// intersection functions, the runtime's limits (a render stage's function tables, acceleration
-/// structures and intersection-function tables, implicit imageblocks, stage inputs of a dynamic
-/// stride, rate maps, sparse textures, texture buffers and dynamic vertex strides among them), and
+/// intersection functions, the runtime's limits (acceleration structures and intersection-function
+/// tables, implicit imageblocks, rate maps and sparse textures among them), and
 /// the render executor's own (device buffer
 /// arrays, a vertex case's depth/stencil attachment, a rasterization-disabled vertex case's render
 /// targets; it draws a tessellation case's patches). The checker computed them with the source's
@@ -853,6 +853,7 @@ fn run_render_on_runtime(prepared: &PreparedCase, render: &graphics::RenderCase)
             bitcode: &own,
             companion: companion.as_deref(),
             linked: &prepared.linked,
+            tables: &primary.linked_functions.visible,
             buffers: &buffers,
             texture_usages: &texture_usages,
             member_usages: &member_usages,
@@ -900,6 +901,8 @@ fn run_mesh_on_runtime(prepared: &PreparedCase, mesh: &mesh::MeshCase) -> RunAtt
             bitcode: &own,
             companion: companion.as_deref(),
             linked: &prepared.linked,
+            // Metal's encoder has no object or mesh setter for one, so no case authors one.
+            tables: &[],
             buffers: &buffers,
             texture_usages: &texture_usages,
             member_usages: &member_usages,
@@ -913,12 +916,14 @@ fn run_mesh_on_runtime(prepared: &PreparedCase, mesh: &mesh::MeshCase) -> RunAtt
 /// case, and for a mesh draw that takes no generated stage), the modules its own function links, its own stage's buffers' bytes by Metal index (each
 /// bound buffer padded to its declared size, as the oracle makes it), the usage of each texture
 /// slot its own stage binds (`runtime_texture_usages`) and of each argument-buffer texture by its
-/// field (`runtime_member_usages`), and the float reductions it executes
-/// (`check::interface::float_reductions`).
+/// field (`runtime_member_usages`), the float reductions it executes
+/// (`check::interface::float_reductions`), and the visible-function tables its own stage binds,
+/// each entry naming a function of `linked`.
 pub struct RuntimeDraw<'a> {
     pub bitcode: &'a [u8],
     pub companion: Option<&'a [u8]>,
     pub linked: &'a [LinkedModule],
+    pub tables: &'a [ResolvedFunctionTable],
     pub buffers: &'a BTreeMap<u32, Vec<u8>>,
     pub texture_usages: &'a BTreeMap<u32, metal2vulkan::metal::TextureUsage>,
     pub member_usages: &'a BTreeMap<argument_buffers::FieldKey, metal2vulkan::metal::TextureUsage>,

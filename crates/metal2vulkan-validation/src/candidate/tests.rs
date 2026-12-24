@@ -44,6 +44,9 @@ mod engine_mesh;
 #[cfg(all(any(m2v_gpu, m2v_cpu_icd), target_os = "linux"))]
 mod loop_exits;
 mod pipeline_contracts;
+// What each requirement whose limit is the runtime's rests on: its refusal on either device, or
+// that it publishes no call.
+mod runtime_limits;
 // The widest-pin rule's emulated form against its pinned form on a GPU: exact integer answers.
 #[cfg(all(m2v_gpu, target_os = "linux"))]
 mod widest_pin;

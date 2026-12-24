@@ -97,6 +97,8 @@ pub struct VertexBuffer {
     pub buffer_index: u32,
     pub format: AttributeFormat,
     pub stride: u32,
+    /// Its layout's stride is `MTLBufferLayoutStrideDynamic`, and the draw binds it at `stride`.
+    pub dynamic_stride: bool,
     pub step: metal::VertexStepFunction,
     pub bytes: Vec<u8>,
 }
@@ -304,6 +306,7 @@ pub fn vertex_buffers(
                 buffer_index,
                 format: input.format,
                 stride: input.stride,
+                dynamic_stride: input.dynamic_stride,
                 step,
                 bytes: input.bytes.clone(),
             })
@@ -792,15 +795,16 @@ impl RenderTemplate {
 }
 
 /// The vertex descriptor of `buffers` as the Metal oracle builds it (none without any buffer):
-/// each buffer's layout at its index with its stride and step, and its attribute at offset 0 in
-/// its format.
+/// each buffer's layout at its index with its stride, or `MTLBufferLayoutStrideDynamic`, and
+/// step, and its attribute at offset 0 in its format.
 pub fn vertex_descriptor(buffers: &[VertexBuffer]) -> Option<VertexDescriptor> {
     if buffers.is_empty() {
         return None;
     }
     let mut layout = VertexDescriptor::new();
     for buffer in buffers {
-        let mut buffer_layout = VertexBufferLayoutDescriptor::new(Some(buffer.stride));
+        let mut buffer_layout =
+            VertexBufferLayoutDescriptor::new((!buffer.dynamic_stride).then_some(buffer.stride));
         buffer_layout.step_function = buffer.step;
         layout.layouts.insert(buffer.buffer_index, buffer_layout);
         layout.attributes.insert(

@@ -231,12 +231,21 @@ fn stage_inputs_map_onto_their_slots_descriptor_and_region() {
         regioned.stage_in_region,
         Some(StageInRegion::new(region.origin, region.size))
     );
+    // Under a dynamic stride the layout states none and the slot is bound with the input's.
+    assert!(regioned.bound_strides.is_empty());
     case.kernel_stage_inputs[0].dynamic_stride = true;
+    let dynamic = compute_case(&case, &interface).expect("a case of a dynamic stride");
+    let stride = |mapped: &ComputeCase| {
+        let layouts = &mapped.stage_input.as_ref().expect("a descriptor").layouts;
+        layouts[&fetch.slot].stride
+    };
     assert_eq!(
-        compute_case(&case, &interface),
-        Err(NotSupported::Requirements(
-            [ToolingRequirement::DynamicStageInStride].into()
-        ))
+        (stride(&regioned), stride(&dynamic)),
+        (Some(fetch.stride), None)
+    );
+    assert_eq!(
+        dynamic.bound_strides,
+        BTreeMap::from([(fetch.slot, fetch.stride)])
     );
     // A case without stage inputs binds no slot for them and sets no region.
     let plain = map_kernel(&kernel_case()).expect("a plain case");
@@ -1033,14 +1042,13 @@ fn a_restricted_row_has_its_own_engine_slot() {
 }
 
 /// The committed public cases over an indirect command buffer or a pipeline state an argument
-/// buffer holds stop this executor as they are prepared, device-free, by the runtime's limits the
-/// vocabulary names: compute commands, draws other than indexed ones, inheritance other than the
-/// pipeline state's alone, commands the host encodes, and pipeline states in an argument buffer.
+/// buffer holds stop this executor as they are prepared, device-free, by the limits the vocabulary
+/// names: compute commands and pipeline states in an argument buffer, the runtime's, and render
+/// commands other than mesh draws, this executor's own.
 #[test]
 fn committed_command_buffer_and_pipeline_state_cases_refuse_by_their_requirements() {
     use ToolingRequirement::{
-        ArgumentBufferPipelineState, HostEncodedIndirectCommands, IndirectCommandInheritance,
-        IndirectComputeCommands, IndirectDrawTypes,
+        ArgumentBufferPipelineState, IndirectComputeCommands, IndirectRenderCommands,
     };
     let root = metal2vulkan_devtools::validation_dir().join("corpus");
     let cases = CorpusStore::new(&root).read_all_cases().unwrap();
@@ -1059,27 +1067,23 @@ fn committed_command_buffer_and_pipeline_state_cases_refuse_by_their_requirement
         ),
         (
             "gpu-encoded-buffers-keep-the-host-encoded-dispatches",
-            vec![IndirectComputeCommands, HostEncodedIndirectCommands],
+            vec![IndirectComputeCommands],
         ),
         (
             "gpu-encoded-vertex-buffers-run-the-host-encoded-draws",
-            vec![IndirectDrawTypes, HostEncodedIndirectCommands],
+            vec![IndirectRenderCommands],
         ),
         (
             "gpu-encoded-draws-run-the-host-encoded-vertex-buffers",
-            vec![IndirectDrawTypes, HostEncodedIndirectCommands],
+            vec![IndirectRenderCommands],
         ),
         (
             "gpu-encoded-draws-run-the-inherited-vertex-buffers",
-            vec![IndirectDrawTypes, IndirectCommandInheritance],
+            vec![IndirectRenderCommands],
         ),
         (
             "patch-draws-a-kernel-encodes-at-factor-scales-and-the-host-encodes",
-            vec![
-                IndirectDrawTypes,
-                IndirectCommandInheritance,
-                HostEncodedIndirectCommands,
-            ],
+            vec![IndirectRenderCommands],
         ),
     ] {
         let case = cases

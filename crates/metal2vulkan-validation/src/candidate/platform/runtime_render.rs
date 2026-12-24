@@ -9,7 +9,8 @@
 //! vertex buffer and index buffer; each bound and argument-buffer texture and sampler as the Metal
 //! oracle makes them (`runtime_textures`), each argument buffer holding each member's `gpuAddress`
 //! or `gpuResourceID` at its field and each member buffer and texture used for reading and
-//! writing, as a kernel's run makes and uses them (`runtime`); each
+//! writing, as a kernel's run makes and uses them (`runtime`); each visible-function table of the
+//! case's own function made of the state and bound at that stage (`runtime::function_tables`); each
 //! color attachment a Shared 2D texture of its format and extent, written from the case's bytes
 //! and loaded and stored by the pass, and the oracle's 1x1 `R8Unorm` attachment where
 //! rasterization is disabled, which no draw writes; the depth/stencil attachment's one aspect as
@@ -148,6 +149,21 @@ fn run(
         device.new_render_pipeline_state(&descriptor, |samplers| numbered(samplers))
     })?;
     stencil_output_drawn(case, device.translator().profile())?;
+    // The stage of the case's own function, which links and binds its tables.
+    let own = match case.companion_stage() {
+        Some(ShaderStage::Vertex) => ShaderStage::Fragment,
+        _ => ShaderStage::Vertex,
+    };
+    let own_function = case
+        .function(own)
+        .ok_or_else(|| ExecutorError::Failed(format!("the case draws no {own:?} function")))?;
+    let tables = runtime::function_tables(
+        draw.tables,
+        draw.linked,
+        &own_function.constants,
+        |descriptor| state.new_visible_function_table(descriptor),
+        |function| state.function_handle(function, own),
+    )?;
     let mut indices = Indices::new();
     let stages = case
         .stages()
@@ -158,12 +174,11 @@ fn run(
         .iter()
         .map(|buffer| {
             let what = format!("vertex buffer {}", buffer.buffer_index);
-            Ok((
-                buffer.buffer_index,
-                Placed::new(device, &what, &buffer.bytes)?,
-            ))
+            let stride = buffer.dynamic_stride.then_some(u64::from(buffer.stride));
+            let placed = Placed::new(device, &what, &buffer.bytes)?;
+            Ok((buffer.buffer_index, (placed, stride)))
         })
-        .collect::<Result<BTreeMap<u32, Placed>, ExecutorError>>()?;
+        .collect::<Result<BTreeMap<u32, (Placed, Option<u64>)>, ExecutorError>>()?;
     let index_buffer = case
         .index_buffer
         .as_deref()
@@ -197,10 +212,23 @@ fn run(
                     .set_render_pipeline_state(&state)
                     .map_err(fail("the pipeline state"))?;
                 stages.bind(&mut encoder)?;
-                for (&index, placed) in &vertex_buffers {
-                    encoder
-                        .set_vertex_buffer(Some(&placed.buffer), 0, index)
-                        .map_err(fail("a vertex buffer"))?;
+                for (&index, (placed, stride)) in &vertex_buffers {
+                    let buffer = Some(&placed.buffer);
+                    match *stride {
+                        None => encoder.set_vertex_buffer(buffer, 0, index),
+                        Some(stride) => encoder
+                            .set_vertex_buffer_with_attribute_stride(buffer, 0, stride, index),
+                    }
+                    .map_err(fail("a vertex buffer"))?;
+                }
+                for (index, table) in &tables {
+                    match own {
+                        ShaderStage::Vertex => {
+                            encoder.set_vertex_visible_function_table(Some(table), *index)
+                        }
+                        _ => encoder.set_fragment_visible_function_table(Some(table), *index),
+                    }
+                    .map_err(fail("a visible-function table"))?;
                 }
                 encoder
                     .set_depth_stencil_state(Some(&depth_stencil))
@@ -244,8 +272,8 @@ fn run(
         environment,
         output,
         ModuleCensus {
-            stage: match case.companion_stage() {
-                Some(ShaderStage::Vertex) => Stage::Fragment,
+            stage: match own {
+                ShaderStage::Fragment => Stage::Fragment,
                 _ => Stage::Vertex,
             },
             strategies: draw

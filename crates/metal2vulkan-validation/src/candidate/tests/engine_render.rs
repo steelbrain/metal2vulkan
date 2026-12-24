@@ -71,6 +71,7 @@ fn drawn<T>(
         bitcode: own,
         companion,
         linked: &[],
+        tables: &[],
         buffers: &function.resources.buffers,
         texture_usages: &texture_usages,
         member_usages: &member_usages,

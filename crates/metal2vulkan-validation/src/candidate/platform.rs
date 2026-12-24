@@ -23,6 +23,8 @@ pub use device::{capture_formats, echo_validation_messages};
 pub(crate) use loader_word::LoaderWord;
 pub use profiles::{requested_restriction, restrict_devices_to};
 pub use runtime::execute_runtime;
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd), target_os = "linux"))]
+pub(crate) use runtime::on_runtime_device;
 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
 pub(crate) use runtime::LayerOn;
 pub use runtime_acceptance::RuntimeKernels;

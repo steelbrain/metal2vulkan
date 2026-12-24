@@ -284,9 +284,9 @@ fn corpus_with_templates(name: &str) -> (ScratchDir, metal2vulkan_validation::ca
     (scratch, case)
 }
 
-/// A case over an indirect command buffer, which no candidate runs (here the runtime's limits on
-/// compute commands and on commands the host encodes), is refused in the census by those
-/// requirements, as a run's preparation refuses it: one cell per device, no compile.
+/// A case over an indirect command buffer, which no candidate runs (here the runtime's limit on
+/// compute commands), is refused in the census by that requirement, as a run's preparation refuses
+/// it: one cell per device, no compile.
 #[test]
 fn the_census_refuses_command_buffer_cases_by_their_requirements() {
     use metal2vulkan_validation::authored_compile::compile_case;
@@ -306,9 +306,7 @@ fn the_census_refuses_command_buffer_cases_by_their_requirements() {
     assert_eq!(
         cells[0].outcome,
         Ok(CellOutcome::Refused(
-            "not_supported{tooling_requirement:indirect_compute_commands,\
-             host_encoded_indirect_commands}"
-                .into()
+            "not_supported{tooling_requirement:indirect_compute_commands}".into()
         )),
         "{cells:?}"
     );

@@ -169,7 +169,11 @@ mod tests;
 ///    whose only stop is `layoutless_buffer_handle` records its probe beside that refusal.
 /// 18: a cell is its outcome alone: neither the table nor the expectation file holds a digest of
 ///    what a run executes.
-pub const AUTHORED_COMPILE_CENSUS_VERSION: u32 = 18;
+/// 19: a draw's visible-function tables and a stage or vertex input of a dynamic stride compile,
+///    where they were refused as `render_function_table`, `dynamic_stage_in_stride` and
+///    `dynamic_vertex_stride`; and an indirect command buffer of render commands without mesh
+///    draws is refused as `indirect_render_commands`, one with them as `indirect_mesh_draws`.
+pub const AUTHORED_COMPILE_CENSUS_VERSION: u32 = 19;
 
 /// The expectation file's name under the corpus root (`validation/corpus`).
 pub const EXPECTATIONS: &str = "authored-compile.tsv";

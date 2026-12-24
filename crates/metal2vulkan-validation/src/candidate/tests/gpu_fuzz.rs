@@ -132,6 +132,7 @@ pub(super) mod device {
             stage_input: None,
             stage_in_region: None,
             stage_input_locations: BTreeMap::new(),
+            bound_strides: BTreeMap::new(),
             entry: kernel.entry.to_owned(),
             constants: FunctionConstantValues::defaults(),
             buffers,

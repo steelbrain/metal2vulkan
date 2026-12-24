@@ -117,13 +117,13 @@ fn assert_engine_refuses(case: &AuthoredCase, requirement: ToolingRequirement) {
     );
 }
 
-/// A command buffer of the one shape the runtime builds (indexed draws alone that inherit the
-/// pipeline state and bind their own buffers, none host-encoded) carries `indirect_indexed_draws`
-/// alone (`executor_contract::tests::engine_case_families_follow_the_case_literals` holds each
-/// departure from the shape to its runtime limit), which the checker cannot evidence and the
-/// engine candidate refuses typed.
+/// A command buffer of render commands, a shape the runtime makes, carries
+/// `indirect_render_commands` alone
+/// (`executor_contract::tests::engine_case_families_follow_the_case_literals` holds the shapes it
+/// refuses to their own limits): the checker takes its case, Metal's answer being the evidence, and
+/// the engine candidate refuses it typed.
 #[test]
-fn the_runtime_s_command_shape_is_a_typed_gap_of_the_engine_candidate() {
+fn a_command_buffer_the_runtime_makes_is_a_typed_gap_of_the_engine_candidate() {
     use crate::case::indirect_commands::{CommandBufferResource, CommandDescriptor, RenderDraws};
     use crate::executor_contract::{case_requirements, evidence_gap};
     use ToolingRequirement as R;
@@ -151,12 +151,9 @@ fn the_runtime_s_command_shape_is_a_typed_gap_of_the_engine_candidate() {
         execute: None,
     });
     let requirements = case_requirements(&case);
-    assert_eq!(requirements, [R::IndirectIndexedDraws].into());
-    assert_eq!(
-        evidence_gap(&requirements).as_deref(),
-        Some("engine_candidate: indirect_indexed_draws (the candidate is stopped)")
-    );
-    assert_engine_refuses(&case, R::IndirectIndexedDraws);
+    assert_eq!(requirements, [R::IndirectRenderCommands].into());
+    assert_eq!(evidence_gap(&requirements), None);
+    assert_engine_refuses(&case, R::IndirectRenderCommands);
 }
 
 #[test]

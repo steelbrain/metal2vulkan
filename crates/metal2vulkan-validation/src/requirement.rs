@@ -43,12 +43,17 @@ pub enum Limit {
     /// `metal2vulkan-runtime` answers the structure with a typed refusal, or offers no call for it
     /// and the consumer refuses it itself (its README's known gaps): the Metal oracle runs it, the
     /// engine's candidate refuses it, typed, and its rows are classified and closed without a
-    /// candidate run, counted apart and never as unresolved. A device test holds each such
-    /// requirement to the refusal both ways on lavapipe where the runtime has a call for it: the
-    /// shape the requirement's check accepts gets the named refusal, and the same shape without it
-    /// is made. The day the runtime builds the shape that test fails, and the limit goes back to
-    /// [`Limit::Tooling`] while the executor's support is built.
+    /// candidate run, counted apart and never as unresolved. `candidate::tests::runtime_limits`
+    /// holds each such requirement: to the refusal, on the test device, where the runtime has a
+    /// call for the shape, and else to the runtime publishing none. The day the runtime builds the
+    /// shape that test fails, and the limit becomes [`Limit::Candidate`] until the candidate maps
+    /// it.
     Runtime,
+    /// The runtime builds the structure and the engine's candidate does not map it: the Metal
+    /// oracle runs it, its cases stay Metal-qualified, the candidate refuses them, typed, and
+    /// their rows are closed: work for this crate that keeps no case from being written. No
+    /// source's structure raises one, so no census row carries it.
+    Candidate,
 }
 
 impl Limit {
@@ -57,6 +62,7 @@ impl Limit {
             Self::Tooling => "tooling",
             Self::Metal => "metal",
             Self::Runtime => "runtime",
+            Self::Candidate => "candidate",
         }
     }
 }
@@ -153,16 +159,6 @@ pub enum ToolingRequirement {
     /// other object or mesh case the engine's candidate draws through the runtime
     /// (`platform::runtime_mesh`).
     MeshThreadgroupMemory,
-    /// A visible function table bound to a vertex or fragment function (`executor_contract`'s
-    /// `engine_source_requirements` and `case_requirements`): function pointers called from a
-    /// render pipeline, which Metal lets a program ask for through
-    /// `supportsFunctionPointersFromRender`, an Apple6-family feature. The runtime's render
-    /// pipeline state reads no function table (its make is
-    /// `metal2vulkan_runtime::Gap::RenderPipeline` of `DrawInput` of `DrawInputCause::Slot`, a known gap its README states,
-    /// which is its guard), so the limit is the runtime's ([`Limit::Runtime`]) and the engine's
-    /// candidate does not run the case. The Metal oracle draws it, so a case of it stays
-    /// Metal-qualified ([`Self::qualifies_on_metal`]).
-    RenderFunctionTable,
     /// An indexed draw that reads past its index buffer: a case's out-of-bounds target of a draw's
     /// index buffer (`executor_contract::case_requirements`). The runtime refuses a draw whose
     /// indices run past the buffer, as Metal's validation stops it
@@ -211,49 +207,28 @@ pub enum ToolingRequirement {
     /// [`Self::RenderAccelerationStructure`]). The runtime makes no acceleration structure, and its
     /// compute encoder binds neither, so no call of it runs such a kernel.
     KernelAccelerationStructure,
-    /// A compute kernel's `[[stage_in]]` input of a layout of `MTLBufferLayoutStrideDynamic`
-    /// (`executor_contract::case_requirements`), whose data the case binds with the stride form.
-    /// The runtime builds such a layout (`ComputeCommandEncoder::set_buffer_with_attribute_stride`),
-    /// and the engine's candidate does not yet bind a slot with the stride form, which is its guard.
-    /// A kernel's stage inputs of a fixed stride and its dispatch's stage-in region run through the
-    /// runtime.
-    DynamicStageInStride,
     /// A rasterization-rate map (`executor_contract::case_requirements`): a render pass's, or one
     /// whose parameter data a buffer or an argument buffer's buffer holds. The runtime makes no
     /// rate map, and its render pass descriptor has no field for one, so no call of it makes one.
     RasterizationRateMap,
-    /// A vertex buffer bound at the stride its draw sets, a dynamic layout stride
-    /// (`executor_contract::case_requirements`). The runtime builds such a layout
-    /// (`RenderCommandEncoder::set_vertex_buffer_with_attribute_stride`), and the engine's
-    /// candidate does not yet bind a vertex buffer with the stride form, which is its guard.
-    DynamicVertexStride,
     /// An indirect command buffer of compute commands a case holds
-    /// (`executor_contract::case_requirements`). The runtime builds no compute command:
-    /// `Device::new_indirect_command_buffer` makes indexed draw commands alone
+    /// (`executor_contract::case_requirements`). The runtime makes none:
+    /// `Device::new_indirect_command_buffer` makes render draws alone
     /// (`metal2vulkan_runtime::Gap::IndirectCommandBuffers` of `IndirectCommandsKind::CommandTypes`
-    /// for any other type), a known gap its README states, which is its guard. A compute pipeline
+    /// for a dispatch), a known gap its README states, which is its guard. A compute pipeline
     /// state made for indirect command buffers is made, and dispatches.
     IndirectComputeCommands,
-    /// An indirect command buffer of render commands whose descriptor allows draws other than
-    /// indexed draws alone (`executor_contract::case_requirements`): draws of primitives, patch or
-    /// indexed patch draws, or mesh draws of threadgroups or threads. The runtime's indirect
-    /// command buffer holds indexed draws alone
-    /// (`metal2vulkan_runtime::Gap::IndirectCommandBuffers` of `IndirectCommandsKind::CommandTypes`
-    /// for any other type), and the translator refuses a kernel's encoding of any draw but an
-    /// indexed triangle draw (`Unsupported{GpuEncodedIndirectCommands, NotImplemented}`), known
-    /// gaps its README states, which are its guard.
-    IndirectDrawTypes,
-    /// An indirect command buffer of render commands that set their own pipeline state
-    /// (`inheritPipelineState` false) or draw with the executing encoder's buffers
-    /// (`inheritBuffers` true) (`executor_contract::case_requirements`). The engine's candidate
-    /// maps neither. The runtime builds both.
-    IndirectCommandInheritance,
-    /// A command the host encodes into an indirect command buffer before its producer runs
-    /// (`executor_contract::case_requirements`, the command buffer's `commands`). The engine's
-    /// candidate maps none. The runtime encodes a render command on the CPU
-    /// (`metal2vulkan_runtime::IndirectRenderCommand`) and has no
-    /// `indirectComputeCommandAtIndex:`, a known gap its README states, which is its guard.
-    HostEncodedIndirectCommands,
+    /// An indirect command buffer of render commands whose descriptor allows mesh draws, of
+    /// threadgroups or threads (`executor_contract::case_requirements`). The runtime makes none
+    /// (`metal2vulkan_runtime::Gap::IndirectCommandBuffers` of
+    /// `IndirectCommandsKind::CommandTypes`), a known gap its README states, which is its guard.
+    IndirectMeshDraws,
+    /// An indirect command buffer of render commands whose descriptor allows no mesh draw
+    /// (`executor_contract::case_requirements`): plain, indexed, patch or indexed patch draws, with
+    /// their own pipeline state and buffers or the encoder's, encoded by a function or by the
+    /// host. The runtime makes it; the engine's candidate maps no case's indirect command buffer
+    /// ([`Limit::Candidate`]).
+    IndirectRenderCommands,
     /// A render or compute pipeline state an argument buffer holds
     /// (`executor_contract::case_requirements`, the case's `pipeline_states`). The runtime's
     /// pipeline states answer no `gpuResourceID`, so no call of it gives the word a program writes
@@ -277,15 +252,6 @@ pub enum ToolingRequirement {
     /// The Metal oracle runs it, so a case of it stays Metal-qualified
     /// ([`Self::qualifies_on_metal`]).
     BicubicTexels,
-    /// An indirect command buffer of the one shape the runtime builds, which no runtime limit
-    /// above names (`executor_contract::case_requirements`): render commands of indexed draws
-    /// alone that inherit the pipeline state and bind their own buffers, none of them encoded by
-    /// the host. `Device::new_indirect_command_buffer` makes it, but the engine's candidate maps no
-    /// case's indirect command buffer, so no executor pair evidences such a case: this crate's
-    /// gap ([`Limit::Tooling`]). The case checker raises it from the case's literals, never a
-    /// source's structure, so no census row carries it. Mapping the shape waits on a guest count:
-    /// it is built when a guest reaches an indirect command buffer.
-    IndirectIndexedDraws,
     /// A texture or sampler handle a function loads from a buffer argument that binds no argument
     /// buffer (`air.buffer` with no `air.indirect_buffer` layout: a `void *` or plain-data buffer read
     /// as a struct of handles) by a load no case places (`executor_contract::layoutless_handles`):
@@ -308,7 +274,7 @@ const AUTHORING: &[Executor] = &Executor::ALL;
 const ENGINE: &[Executor] = &[Executor::EngineCandidate];
 
 impl ToolingRequirement {
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 37] = [
         Self::FunctionConstantLiteral,
         Self::VertexAttributeLiteral,
         Self::TessellationAttributeLiteral,
@@ -332,7 +298,6 @@ impl ToolingRequirement {
         Self::MeshCompanion,
         Self::DepthOutsideUnitRange,
         Self::MeshThreadgroupMemory,
-        Self::RenderFunctionTable,
         Self::IndexBufferPastEnd,
         Self::UlongTextureAtomic,
         Self::SeparateDepthStencil,
@@ -340,16 +305,12 @@ impl ToolingRequirement {
         Self::FragmentImageblock,
         Self::SparseTexture,
         Self::KernelAccelerationStructure,
-        Self::DynamicStageInStride,
         Self::RasterizationRateMap,
-        Self::DynamicVertexStride,
         Self::IndirectComputeCommands,
-        Self::IndirectDrawTypes,
-        Self::IndirectCommandInheritance,
-        Self::HostEncodedIndirectCommands,
+        Self::IndirectMeshDraws,
+        Self::IndirectRenderCommands,
         Self::ArgumentBufferPipelineState,
         Self::BicubicTexels,
-        Self::IndirectIndexedDraws,
         Self::LayoutlessBufferHandle,
     ];
 
@@ -380,7 +341,6 @@ impl ToolingRequirement {
             Self::MeshCompanion => "mesh_companion",
             Self::DepthOutsideUnitRange => "depth_outside_unit_range",
             Self::MeshThreadgroupMemory => "mesh_threadgroup_memory",
-            Self::RenderFunctionTable => "render_function_table",
             Self::IndexBufferPastEnd => "index_buffer_past_end",
             Self::UlongTextureAtomic => "ulong_texture_atomic",
             Self::SeparateDepthStencil => "separate_depth_stencil",
@@ -388,16 +348,12 @@ impl ToolingRequirement {
             Self::FragmentImageblock => "fragment_imageblock",
             Self::SparseTexture => "sparse_texture",
             Self::KernelAccelerationStructure => "kernel_acceleration_structure",
-            Self::DynamicStageInStride => "dynamic_stage_in_stride",
             Self::RasterizationRateMap => "rasterization_rate_map",
-            Self::DynamicVertexStride => "dynamic_vertex_stride",
             Self::IndirectComputeCommands => "indirect_compute_commands",
-            Self::IndirectDrawTypes => "indirect_draw_types",
-            Self::IndirectCommandInheritance => "indirect_command_inheritance",
-            Self::HostEncodedIndirectCommands => "host_encoded_indirect_commands",
+            Self::IndirectMeshDraws => "indirect_mesh_draws",
+            Self::IndirectRenderCommands => "indirect_render_commands",
             Self::ArgumentBufferPipelineState => "argument_buffer_pipeline_state",
             Self::BicubicTexels => "bicubic_texels",
-            Self::IndirectIndexedDraws => "indirect_indexed_draws",
             Self::LayoutlessBufferHandle => "layoutless_buffer_handle",
         }
     }
@@ -417,11 +373,10 @@ impl ToolingRequirement {
     ///   implementation's private layout where the engine's module decodes this crate's, and a
     ///   depth outside `[0, 1]` a case gives a depth image, which the runtime puts nowhere
     ///   ([`ToolingRequirement::DepthOutsideUnitRange`]), and an object or mesh function's
-    ///   threadgroup memory argument, a render function's function table, an indexed draw past
+    ///   threadgroup memory argument, an indexed draw past
     ///   its index buffer, a 64-bit texture atomic, separate depth and stencil attachments and a
     ///   bicubic sample of a format with no bicubic treatment, which the runtime refuses
     ///   ([`ToolingRequirement::MeshThreadgroupMemory`],
-    ///   [`ToolingRequirement::RenderFunctionTable`],
     ///   [`ToolingRequirement::IndexBufferPastEnd`], [`ToolingRequirement::UlongTextureAtomic`],
     ///   [`ToolingRequirement::SeparateDepthStencil`], [`ToolingRequirement::BicubicTexels`]).
     ///
@@ -452,7 +407,6 @@ impl ToolingRequirement {
             | Self::RasterizationRateMapPlacement
             | Self::DepthOutsideUnitRange
             | Self::MeshThreadgroupMemory
-            | Self::RenderFunctionTable
             | Self::IndexBufferPastEnd
             | Self::UlongTextureAtomic
             | Self::SeparateDepthStencil
@@ -460,49 +414,30 @@ impl ToolingRequirement {
             | Self::FragmentImageblock
             | Self::SparseTexture
             | Self::KernelAccelerationStructure
-            | Self::DynamicStageInStride
             | Self::RasterizationRateMap
-            | Self::DynamicVertexStride
             | Self::IndirectComputeCommands
-            | Self::IndirectDrawTypes
-            | Self::IndirectCommandInheritance
-            | Self::HostEncodedIndirectCommands
+            | Self::IndirectMeshDraws
+            | Self::IndirectRenderCommands
             | Self::ArgumentBufferPipelineState
-            | Self::BicubicTexels
-            | Self::IndirectIndexedDraws => ENGINE,
+            | Self::BicubicTexels => ENGINE,
         }
     }
 
     /// Whether a case carrying this requirement is still a case to keep: the Metal oracle runs it
     /// and its observation is evidence for a candidate that runs the family again, so the checker
     /// accepts it with no candidate (`executor_contract::evidence_gap`), and the engine's candidate
-    /// refuses it, typed. Exactly the runtime's limits ([`Limit::Runtime`]): their cases are
-    /// qualified on Metal.
+    /// refuses it, typed. Exactly the runtime's limits and the candidate's own
+    /// ([`Limit::Runtime`], [`Limit::Candidate`]): their cases are qualified on Metal.
     pub const fn qualifies_on_metal(self) -> bool {
-        matches!(self.limit(), Limit::Runtime)
+        matches!(self.limit(), Limit::Runtime | Limit::Candidate)
     }
 
-    /// Whose limit this requirement records. Every requirement is this crate's tooling's except
-    /// [`ToolingRequirement::KernelMinLodClamp`], which Apple's compiler cannot build a pipeline
-    /// for, and [`ToolingRequirement::DepthOutsideUnitRange`],
-    /// [`ToolingRequirement::MeshThreadgroupMemory`], [`ToolingRequirement::RenderFunctionTable`],
-    /// [`ToolingRequirement::IndexBufferPastEnd`], [`ToolingRequirement::UlongTextureAtomic`],
-    /// [`ToolingRequirement::SeparateDepthStencil`], [`ToolingRequirement::KernelImageblock`],
-    /// [`ToolingRequirement::FragmentImageblock`], [`ToolingRequirement::SparseTexture`],
-    /// [`ToolingRequirement::KernelAccelerationStructure`],
-    /// [`ToolingRequirement::DynamicStageInStride`], [`ToolingRequirement::RasterizationRateMap`],
-    /// [`ToolingRequirement::DynamicVertexStride`], [`ToolingRequirement::IndirectComputeCommands`],
-    /// [`ToolingRequirement::IndirectDrawTypes`], [`ToolingRequirement::IndirectCommandInheritance`],
-    /// [`ToolingRequirement::HostEncodedIndirectCommands`],
-    /// [`ToolingRequirement::ArgumentBufferPipelineState`] and
-    /// [`ToolingRequirement::BicubicTexels`], which the runtime refuses or does not build, or, for [`ToolingRequirement::DynamicStageInStride`], which the engine's candidate
-    /// does not bind yet.
+    /// Whose limit this requirement records: this crate's tooling's, but for what the match names.
     pub const fn limit(self) -> Limit {
         match self {
             Self::KernelMinLodClamp => Limit::Metal,
             Self::DepthOutsideUnitRange
             | Self::MeshThreadgroupMemory
-            | Self::RenderFunctionTable
             | Self::IndexBufferPastEnd
             | Self::UlongTextureAtomic
             | Self::SeparateDepthStencil
@@ -510,15 +445,12 @@ impl ToolingRequirement {
             | Self::FragmentImageblock
             | Self::SparseTexture
             | Self::KernelAccelerationStructure
-            | Self::DynamicStageInStride
             | Self::RasterizationRateMap
-            | Self::DynamicVertexStride
             | Self::IndirectComputeCommands
-            | Self::IndirectDrawTypes
-            | Self::IndirectCommandInheritance
-            | Self::HostEncodedIndirectCommands
+            | Self::IndirectMeshDraws
             | Self::ArgumentBufferPipelineState
             | Self::BicubicTexels => Limit::Runtime,
+            Self::IndirectRenderCommands => Limit::Candidate,
             _ => Limit::Tooling,
         }
     }
@@ -532,7 +464,8 @@ impl ToolingRequirement {
     /// a tooling gap ([`Limit::Tooling`]), and every requirement stops an executor the census
     /// closes on. A [`Limit::Metal`] requirement closes its row without a reference: no tooling
     /// can give Metal an answer its compiler cannot build. A [`Limit::Runtime`] requirement closes
-    /// its row without a candidate run: the product refuses the structure, typed.
+    /// its row without a candidate run: the product refuses the structure, typed. So does a
+    /// [`Limit::Candidate`] one: the case can be written, and Metal's answer stored.
     pub fn blocks_closure(self) -> bool {
         self.limit() == Limit::Tooling
     }
@@ -670,19 +603,6 @@ mod tests {
             .is_err());
     }
 
-    /// A render function's function table: the Metal oracle draws it, so its cases stay
-    /// Metal-qualified; the runtime's render pipeline state reads none, so the engine's candidate
-    /// runs none, the runtime's limit, which closes its rows.
-    #[test]
-    fn a_render_function_table_stops_only_the_candidate() {
-        let requirement = ToolingRequirement::RenderFunctionTable;
-        assert_eq!(requirement.stops(), [Executor::EngineCandidate]);
-        assert_eq!(requirement.limit(), Limit::Runtime, "{requirement}");
-        assert!(!requirement.blocks_closure(), "{requirement}");
-        assert!(requirement.qualifies_on_metal(), "{requirement}");
-        assert_eq!("render_function_table".parse(), Ok(requirement));
-    }
-
     /// An indexed draw past its index buffer: the Metal oracle draws it, so its cases stay
     /// Metal-qualified; the runtime refuses the draw as Metal's validation does, so the engine's
     /// candidate runs none, the runtime's limit, which closes its rows.
@@ -735,15 +655,16 @@ mod tests {
         assert_eq!("bicubic_texels".parse(), Ok(requirement));
     }
 
-    /// The runtime's own indirect command shape, which the engine's candidate does not map: a
-    /// tooling gap, so the checker takes no case of it.
+    /// An indirect command buffer the runtime makes and the engine's candidate does not map: its
+    /// cases stay Metal-qualified, and no row of it keeps the census open.
     #[test]
-    fn the_runtime_s_indirect_command_shape_stops_the_candidate_as_a_tooling_gap() {
-        let requirement = ToolingRequirement::IndirectIndexedDraws;
+    fn an_indirect_command_buffer_the_runtime_makes_is_the_candidate_s_own_limit() {
+        let requirement = ToolingRequirement::IndirectRenderCommands;
         assert_eq!(requirement.stops(), [Executor::EngineCandidate]);
-        assert_eq!(requirement.limit(), Limit::Tooling, "{requirement}");
-        assert!(!requirement.qualifies_on_metal(), "{requirement}");
-        assert_eq!("indirect_indexed_draws".parse(), Ok(requirement));
+        assert_eq!(requirement.limit(), Limit::Candidate, "{requirement}");
+        assert!(!requirement.blocks_closure(), "{requirement}");
+        assert!(requirement.qualifies_on_metal(), "{requirement}");
+        assert_eq!("indirect_render_commands".parse(), Ok(requirement));
     }
 
     /// The families the runtime builds no call for, or refuses at creation on every device: the
@@ -763,30 +684,14 @@ mod tests {
                 "kernel_acceleration_structure",
             ),
             (
-                ToolingRequirement::DynamicStageInStride,
-                "dynamic_stage_in_stride",
-            ),
-            (
                 ToolingRequirement::RasterizationRateMap,
                 "rasterization_rate_map",
-            ),
-            (
-                ToolingRequirement::DynamicVertexStride,
-                "dynamic_vertex_stride",
             ),
             (
                 ToolingRequirement::IndirectComputeCommands,
                 "indirect_compute_commands",
             ),
-            (ToolingRequirement::IndirectDrawTypes, "indirect_draw_types"),
-            (
-                ToolingRequirement::IndirectCommandInheritance,
-                "indirect_command_inheritance",
-            ),
-            (
-                ToolingRequirement::HostEncodedIndirectCommands,
-                "host_encoded_indirect_commands",
-            ),
+            (ToolingRequirement::IndirectMeshDraws, "indirect_mesh_draws"),
             (
                 ToolingRequirement::ArgumentBufferPipelineState,
                 "argument_buffer_pipeline_state",
@@ -803,7 +708,7 @@ mod tests {
     /// Every requirement stops some executor, and an executor's name is as stable as a
     /// requirement's. A requirement that stops the Metal oracle stops every executor: when Metal
     /// cannot run a case, no candidate has an observation to be compared with. Only a tooling gap
-    /// keeps the census open; the runtime's limit stops the candidate alone.
+    /// keeps the census open; the runtime's limit and the candidate's stop the candidate alone.
     #[test]
     fn every_requirement_stops_an_executor_and_a_metal_stop_is_an_authoring_stop() {
         for requirement in ToolingRequirement::ALL {
@@ -823,7 +728,7 @@ mod tests {
                     assert_eq!(stops, Executor::ALL, "{requirement}");
                     assert!(!requirement.blocks_closure(), "{requirement}");
                 }
-                Limit::Runtime => {
+                Limit::Runtime | Limit::Candidate => {
                     assert_eq!(stops, [Executor::EngineCandidate], "{requirement}");
                     assert!(requirement.qualifies_on_metal(), "{requirement}");
                     assert!(!requirement.blocks_closure(), "{requirement}");
@@ -846,7 +751,6 @@ mod tests {
             [
                 ToolingRequirement::DepthOutsideUnitRange,
                 ToolingRequirement::MeshThreadgroupMemory,
-                ToolingRequirement::RenderFunctionTable,
                 ToolingRequirement::IndexBufferPastEnd,
                 ToolingRequirement::UlongTextureAtomic,
                 ToolingRequirement::SeparateDepthStencil,
@@ -854,13 +758,9 @@ mod tests {
                 ToolingRequirement::FragmentImageblock,
                 ToolingRequirement::SparseTexture,
                 ToolingRequirement::KernelAccelerationStructure,
-                ToolingRequirement::DynamicStageInStride,
                 ToolingRequirement::RasterizationRateMap,
-                ToolingRequirement::DynamicVertexStride,
                 ToolingRequirement::IndirectComputeCommands,
-                ToolingRequirement::IndirectDrawTypes,
-                ToolingRequirement::IndirectCommandInheritance,
-                ToolingRequirement::HostEncodedIndirectCommands,
+                ToolingRequirement::IndirectMeshDraws,
                 ToolingRequirement::ArgumentBufferPipelineState,
                 ToolingRequirement::BicubicTexels,
             ]
@@ -875,7 +775,9 @@ mod tests {
         // name parses.
         assert!(serde_json::from_str::<Executor>("\"old_engine_candidate\"").is_err());
         // So are the texture-buffer requirements: the runtime makes texture buffers, bound and in
-        // argument buffers, and the engine's candidate runs them.
+        // argument buffers, and the engine's candidate runs them; a render function's function
+        // tables and the two dynamic strides, which it runs too; and the four shapes of an
+        // indirect command buffer of render commands, which are one, the runtime making them all.
         let retired = [
             "static_sampler_pixel_address",
             "tile_grid",
@@ -883,6 +785,13 @@ mod tests {
             "texture_buffer",
             "texture_buffer_member",
             "texture_buffer_literal",
+            "render_function_table",
+            "dynamic_stage_in_stride",
+            "dynamic_vertex_stride",
+            "indirect_draw_types",
+            "indirect_command_inheritance",
+            "host_encoded_indirect_commands",
+            "indirect_indexed_draws",
         ];
         for retired in retired {
             assert!(retired.parse::<ToolingRequirement>().is_err(), "{retired}");
