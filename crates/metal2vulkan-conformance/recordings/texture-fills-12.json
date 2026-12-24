@@ -118,28 +118,5 @@
       ],
       "validated": "not_run"
     }
-  ],
-  "times": [
-    {
-      "venue": "native Metal",
-      "chip": "apple-m3-max",
-      "os_build": "26A434",
-      "rounds": 8,
-      "measured": "8 round(s) of the whole selection, in the case set's own order, each round on a fresh device, our shader cache carried over between the cases of a round; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 3.18 and ours at 2.63; the legs run one after the other, so the per-call margin is judged only when both are 26.0 or under and within 2.0x of each other",
-      "instrument": 236,
-      "times": {
-        "case": "texture-fills-12",
-        "calls": 0,
-        "in_calls": 0,
-        "on_cpu": 0,
-        "blocked": 0,
-        "elsewhere": 0,
-        "spend": 0,
-        "spend_least": 0,
-        "spend_most": 0,
-        "stopped": "the case forbids running its Metal leg here: Metal fills a texture through private API alone, so no public call exists to record it from",
-        "per_call": []
-      }
-    }
   ]
 }

@@ -810,10 +810,8 @@ mod tests {
         );
         let committed = crate::recording::read(case.name())
             .unwrap_or_else(|why| panic!("{}: {why}", case.name()));
-        // Metal's answer alone: the cost and timing halves of the file are our own measurements on
-        // a venue, taken by another leg, and a case states nothing about either.
         assert_eq!(
-            committed.without_times(),
+            committed,
             stated,
             "{}: its committed recording is not the answer the case states",
             case.name()

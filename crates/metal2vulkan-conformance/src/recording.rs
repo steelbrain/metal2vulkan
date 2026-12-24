@@ -300,14 +300,6 @@ pub struct Recording {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shaders: Vec<ShaderRef>,
     pub answers: Vec<Answer>,
-    /// What Metal's calls cost in time over the case, per venue and machine ([`crate::times`]):
-    /// the per-call and per-case figures a `times` run measured.
-    ///
-    /// It is here because **Metal's own cost on a given macOS build cannot be re-taken later**:
-    /// what Metal charged for a call on 26A434 is gone the moment the machine updates. Nothing
-    /// compares a stored figure with a live one.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub times: Vec<crate::times::TimeRecord>,
 }
 
 impl Recording {
@@ -319,38 +311,7 @@ impl Recording {
             suite_version: SUITE_VERSION,
             shaders,
             answers,
-            times: Vec::new(),
         }
-    }
-
-    /// `self`, a recording already written, with everything a fresh run of Metal **measures**
-    /// taken from `fresh` and everything else kept.
-    ///
-    /// The carry is inverted on purpose: keeping is the default and dropping takes an explicit
-    /// line here. Listing the halves to keep instead is the shape that loses one: a half added
-    /// later would be dropped by every re-record with nothing in any output saying so. A half
-    /// measured by another command is the normal case and not the exception: the answers come
-    /// from `record`, the times from `times`, and nothing re-taken here refreshes or invalidates
-    /// the rest.
-    #[must_use]
-    pub fn carrying_the_answers_of(mut self, fresh: Recording) -> Recording {
-        self.format = fresh.format;
-        self.suite_version = fresh.suite_version;
-        self.case = fresh.case;
-        self.shaders = fresh.shaders;
-        self.answers = fresh.answers;
-        self
-    }
-
-    /// The same recording with the times half dropped: **Metal's answer alone**.
-    ///
-    /// A time is a measurement of a run, written by the `times` command. A case states nothing
-    /// about it, so a test that ties a committed recording to the answer its case states compares
-    /// this and not the whole file.
-    #[must_use]
-    pub fn without_times(mut self) -> Self {
-        self.times = Vec::new();
-        self
     }
 
     /// The answer at the release the committed answers are of ([`MACOS_RELEASE`]), or why there

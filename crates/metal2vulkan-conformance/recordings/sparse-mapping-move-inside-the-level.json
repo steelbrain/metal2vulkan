@@ -583,41 +583,5 @@
       ],
       "validated": "ran"
     }
-  ],
-  "times": [
-    {
-      "venue": "native Metal",
-      "chip": "apple-m3-max",
-      "os_build": "26A434",
-      "rounds": 8,
-      "measured": "8 round(s) of the whole selection, in the case set's own order, each round on a fresh device, our shader cache carried over between the cases of a round; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 26.12 and ours at 26.12; the legs run one after the other, so the per-call margin is judged only when both are 26.0 or under and within 2.0x of each other",
-      "instrument": 297,
-      "times": {
-        "case": "sparse-mapping-move-inside-the-level",
-        "calls": 1,
-        "in_calls": 5362958,
-        "on_cpu": 545583,
-        "blocked": 4798541,
-        "elsewhere": 4149459,
-        "spend": 9702500,
-        "spend_least": 9017083,
-        "spend_most": 14984375,
-        "per_call": [
-          {
-            "call": "sparse_mapping",
-            "least_calls": 1,
-            "most_calls": 1,
-            "wall": 5362958,
-            "on_cpu": 545583,
-            "blocked": 4798541,
-            "wall_least": 5028833,
-            "wall_most": 10706708,
-            "wall_total": 5362958,
-            "on_cpu_total": 545583,
-            "blocked_total": 4798541
-          }
-        ]
-      }
-    }
   ]
 }

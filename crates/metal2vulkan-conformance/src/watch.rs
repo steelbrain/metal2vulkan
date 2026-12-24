@@ -2,29 +2,25 @@
 //!
 //! Two parts of the suite need to do something **at each call** without changing what the call
 //! does: [`crate::validated`] announces the call's name so the parent process can attribute
-//! Metal's own output to it, and [`crate::times`] measures what the call cost. Both want the same
-//! narrow span — around the Metal or Vulkan call and nothing else — and neither wants to reach
-//! inside `metal_side::MetalSide` or a runtime's side, because a span
-//! placed separately in each of them is two spans that can drift apart, and a cost comparison of
-//! two legs measured in different places is not a comparison.
+//! Metal's own output to it, and [`crate::repeat`] notes whether a case draws or works on a
+//! texture. Neither wants to reach inside `metal_side::MetalSide` or a runtime's side.
 //!
 //! So there is **one** forwarding impl, parameterised by what happens at the boundary, and `case.rs`
 //! writes it beside [`Side`] from the same list of calls. `Side`'s methods mostly carry a default
 //! that answers [`Failure::unavailable`](crate::case::Failure::unavailable), so a forward left out
-//! of a list of its own would answer "no such call" where the wrapped side answers fine, read as a
-//! free call in the cost table, and compile.
+//! of a list of its own would answer "no such call" where the wrapped side answers fine, and
+//! compile.
 //!
 //! # What the span covers, and what it deliberately does not
 //!
 //! The span opens on entry to the `Side` method and closes when it returns, so it holds the Metal
 //! or Vulkan call plus the side's own handle bookkeeping, and **excludes** building the transcript,
-//! reading a fixture, hashing an input and everything else the harness does between calls. That is
-//! the narrowest boundary both legs share.
+//! reading a fixture, hashing an input and everything else the harness does between calls.
 //!
 //! The calls the list marks `unwatched` are forwarded without a span, because none is a call to the
 //! implementation under test: [`Side::venue`] and `Side::macos_release` answer labels, and
 //! [`Side::announced`] drains the notices our own side collected, which Metal has no counterpart
-//! for at all. Timing them would put the harness's own bookkeeping in the table.
+//! for at all.
 
 use crate::case::Side;
 
@@ -88,6 +84,8 @@ mod tests {
     };
     use crate::transcript::Value;
     use metal2vulkan::metal::PixelFormat;
+    use std::cell::RefCell;
+    use std::rc::Rc;
 
     /// A shader source no side reads: the stub answers without looking at it.
     fn stub_source() -> ShaderSource<'static> {
@@ -212,65 +210,81 @@ mod tests {
         }
     }
 
-    /// One span per call, named for the call, in the order the calls were made — and the answers
-    /// are the wrapped side's own, including a typed error.
-    ///
-    /// The last part is what makes the wrapper safe to put under a measurement: a wrapper that
-    /// swallowed an error would turn a refusal into a cheap call and the cost table would read it
-    /// as good news.
+    /// What a [`Log`] wrote down: a call's span opened, and closed.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Event {
+        Opened(&'static str),
+        Closed(&'static str),
+        /// What a side under it wrote while it was asked.
+        Asked,
+    }
+
+    /// A watcher that writes down each span's two ends, in order.
+    #[derive(Clone, Default)]
+    struct Log(Rc<RefCell<Vec<Event>>>);
+
+    /// One call's span in a [`Log`].
+    struct Open(Log, &'static str);
+
+    impl Watcher for Log {
+        type Span = Open;
+
+        fn enter(&self, call: &'static str) -> Open {
+            self.0.borrow_mut().push(Event::Opened(call));
+            Open(self.clone(), call)
+        }
+    }
+
+    impl Drop for Open {
+        fn drop(&mut self) {
+            self.0 .0.borrow_mut().push(Event::Closed(self.1));
+        }
+    }
+
+    /// One span per call, named for the call, in the order the calls were made, a refused call's
+    /// included, and the answers are the wrapped side's own, including a typed error.
     #[test]
     fn a_span_is_opened_for_each_call_and_the_answer_is_the_sides_own() {
-        let timer = crate::times::Timer::new();
-        let mut side = Watching::with(Stub::default(), timer.clone());
+        let log = Log::default();
+        let mut side = Watching::with(Stub::default(), log.clone());
         assert_eq!(side.library(&stub_source()), Ok(Handle(7)));
         assert!(side.compute_pipeline(Handle(7), "main").is_err());
         assert_eq!(side.buffer(&[1, 2, 3]), Ok(Handle(1)));
         assert_eq!(side.wait(Handle(0)), Ok(Value::Uint(0)));
-        let observed = timer.take();
-        let names: Vec<&str> = observed.iter().map(|one| one.call).collect();
-        assert_eq!(names, ["library", "compute_pipeline", "buffer", "wait"]);
-        // The refused call is measured like any other: a refusal has a cost and hiding it would
-        // make a gap look free.
-        assert_eq!(observed.len(), 4);
+        let spans = ["library", "compute_pipeline", "buffer", "wait"]
+            .map(|call| [Event::Opened(call), Event::Closed(call)]);
+        assert_eq!(*log.0.borrow(), spans.concat());
     }
 
     /// `venue` and `announced` are forwarded with **no** span, because neither is a call to the
-    /// implementation under test. Timing them would put the harness's own bookkeeping in the
-    /// table, and `announced` has no Metal counterpart at all.
+    /// implementation under test.
     #[test]
     fn the_two_calls_that_are_not_the_implementations_open_no_span() {
-        let timer = crate::times::Timer::new();
-        let mut side = Watching::with(Stub::default(), timer.clone());
+        let log = Log::default();
+        let mut side = Watching::with(Stub::default(), log.clone());
         let _ = side.venue();
         let _ = side.announced();
-        assert!(
-            timer.is_empty(),
-            "venue or announced opened a span: {:?}",
-            timer.take()
-        );
+        assert_eq!(*log.0.borrow(), []);
     }
 
-    /// The span closes when the call returns, not before: a call that takes a known time is
-    /// measured as at least that long.
-    ///
-    /// Without this the wrapper could record a zero for every call and every table would read as
-    /// free — the one failure of a timing layer that looks like success.
+    /// The span closes when the call returns, not before: what the wrapped side does lies between
+    /// its two ends.
     #[test]
     fn a_span_covers_the_call_rather_than_closing_early() {
-        /// A side whose one call sleeps, so the span has something to measure.
-        struct Slow(std::time::Duration);
-        impl Side for Slow {
+        /// A side whose one call writes in the log the watcher writes in.
+        struct Writes(Log);
+        impl Side for Writes {
             fn venue(&self) -> Venue {
                 Venue {
-                    device: "slow".to_owned(),
-                    driver: "slow".to_owned(),
-                    api: "slow".to_owned(),
+                    device: "writes".to_owned(),
+                    driver: "writes".to_owned(),
+                    api: "writes".to_owned(),
                     lossless_compression: true,
                     host: None,
                 }
             }
             fn library(&mut self, _source: &ShaderSource<'_>) -> Answer<Handle> {
-                std::thread::sleep(self.0);
+                self.0 .0.borrow_mut().push(Event::Asked);
                 Ok(Handle(0))
             }
             fn compute_pipeline(&mut self, _library: Handle, _entry: &str) -> Answer<Handle> {
@@ -341,28 +355,16 @@ mod tests {
                 Vec::new()
             }
         }
-        let slept = std::time::Duration::from_millis(20);
-        let timer = crate::times::Timer::new();
-        let mut side = Watching::with(Slow(slept), timer.clone());
+        let log = Log::default();
+        let mut side = Watching::with(Writes(log.clone()), log.clone());
         let _ = side.library(&stub_source());
-        let observed = timer.take();
-        let [one] = observed.as_slice() else {
-            panic!("one call, one observation: {observed:?}");
-        };
-        let slept = u64::try_from(slept.as_nanos()).unwrap();
-        assert!(
-            one.wall >= slept,
-            "the span read {} ns for a call that slept {slept} ns, so it closed before the call \
-             returned",
-            one.wall
-        );
-        // Asleep is not on the CPU, so nearly all of it must land in `blocked` rather than in the
-        // caller's own CPU time. That is the attribution the whole design turns on.
-        assert!(
-            one.blocked() > one.on_cpu,
-            "a sleeping call read {} ns on cpu and {} ns blocked",
-            one.on_cpu,
-            one.blocked()
+        assert_eq!(
+            *log.0.borrow(),
+            [
+                Event::Opened("library"),
+                Event::Asked,
+                Event::Closed("library")
+            ]
         );
     }
 }

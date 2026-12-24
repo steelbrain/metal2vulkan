@@ -297,28 +297,5 @@
       ],
       "validated": "not_run"
     }
-  ],
-  "times": [
-    {
-      "venue": "native Metal",
-      "chip": "apple-m3-max",
-      "os_build": "26A434",
-      "rounds": 8,
-      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 7.63",
-      "instrument": 288,
-      "times": {
-        "case": "sample-positions-8x-custom-mixed",
-        "calls": 0,
-        "in_calls": 0,
-        "on_cpu": 0,
-        "blocked": 0,
-        "elsewhere": 0,
-        "spend": 0,
-        "spend_least": 0,
-        "spend_most": 0,
-        "stopped": "the case forbids running its Metal leg here: the oracle renders no 8 samples (an Apple M3 Max answers supportsTextureSampleCount: no for 8), so a record run there must not encode an 8-sample texture",
-        "per_call": []
-      }
-    }
   ]
 }

@@ -5,7 +5,6 @@
 //! conformance record [case ...]
 //! conformance replay [--cpu] [--runs N] [case ...]
 //! conformance repeat [--cpu] [case ...]
-//! conformance times [--runs N] [--write] [--show] [case ...]
 //! conformance cases
 //! ```
 //!
@@ -37,11 +36,6 @@
 //! `repeat` takes the cases that draw or work on a texture again and again on devices seconds old,
 //! and fails where a case does not answer as it first did on its device
 //! ([`metal2vulkan_conformance::repeat`]). It compares with no recording.
-//!
-//! `times` takes what each call of the selection costs on native Metal on this Mac
-//! ([`metal2vulkan_conformance::times`]) and prints it; `--write` keeps the figures in the cases'
-//! own recordings, because Metal's cost on a given macOS build is the one half that cannot be
-//! re-taken later. The figures gate nothing.
 
 use metal2vulkan_conformance::device::Venues;
 use metal2vulkan_conformance::known_gaps::Expectation;
@@ -54,7 +48,6 @@ const USAGE: &str = "\
 conformance record [case ...]
 conformance replay [--cpu] [--runs N] [case ...]
 conformance repeat [--cpu] [case ...]
-conformance times [--runs N] [--write] [--show] [case ...]
 conformance cases
 
 A verb is required. `cases` lists the case set and takes no device; every other verb runs work on
@@ -84,30 +77,23 @@ fn command() -> Result<bool, String> {
     };
     let mut venues = Venues::Gpu;
     let mut names = Vec::new();
-    // The rounds `times` takes when nothing says otherwise.
-    let mut runs = 8;
-    // Whether `--runs` was stated, so `replay` can default to one pass while `times` keeps its
-    // eight. A sentinel in `runs` itself would make "the default" a number a reader has to look up
-    // in two places.
-    let mut asked_runs = false;
-    let mut write = false;
-    let mut show = false;
+    // One pass where nothing says otherwise: the point of a replay is one honest pass over a venue,
+    // and a venue is shared. More than one is asked for, and what it buys is the run-to-run
+    // comparison.
+    let mut passes = 1;
     let mut words = words.peekable();
     while let Some(word) = words.next() {
         match word.as_str() {
             "--cpu" => venues = Venues::Cpu,
             "--gpu" => venues = Venues::Gpu,
-            "--write" => write = true,
-            "--show" => show = true,
             "--runs" => {
                 let value = words.next().ok_or("--runs wants a number")?;
-                runs = value
+                passes = value
                     .parse()
                     .map_err(|_| format!("--runs {value}: not a number"))?;
-                if runs == 0 {
+                if passes == 0 {
                     return Err("--runs 0: a run that happens no times reads nothing".to_owned());
                 }
-                asked_runs = true;
             }
             flag if flag.starts_with('-') => return Err(format!("unknown flag {flag}")),
             name => names.push(name.to_owned()),
@@ -122,13 +108,8 @@ fn command() -> Result<bool, String> {
             Ok(true)
         }
         "record" => record(&cases),
-        "times" => times(&cases, runs, write, show),
         metal2vulkan_conformance::validated::LEG_VERB => validated_leg(&cases),
         "replay" => {
-            // `--runs` defaults to one pass for `replay`, not to `times`' eight: the point of a
-            // replay is one honest pass over a venue, and a venue is shared. More than one pass
-            // is asked for, and what it buys is the run-to-run comparison below.
-            let passes = if asked_runs { runs } else { 1 };
             let (report, stability) = run::replay_rt_on_under(venues, &cases, passes)?;
             print!("{}", report.render());
             print!("{}", stability.render());
@@ -269,62 +250,4 @@ fn validated_leg(cases: &[Box<dyn metal2vulkan_conformance::case::Case>]) -> Res
 #[cfg(not(target_os = "macos"))]
 fn validated_leg(_cases: &[Box<dyn metal2vulkan_conformance::case::Case>]) -> Result<bool, String> {
     Err("Metal's API validation layer is on macOS, where Metal is".to_owned())
-}
-
-/// Measure what the selection costs in **time** on native Metal and print the table, writing the
-/// figures into the cases' own recordings with `--write`.
-#[cfg(target_os = "macos")]
-fn times(
-    cases: &[Box<dyn metal2vulkan_conformance::case::Case>],
-    runs: u32,
-    write: bool,
-    show: bool,
-) -> Result<bool, String> {
-    use metal2vulkan_conformance::clocks::{host_load, LegLoad};
-    let before = host_load();
-    let metal = run::metal_times(cases, runs)?;
-    let load = LegLoad {
-        before,
-        after: host_load(),
-    };
-    // The host's load belongs in the words a record carries: a figure taken on a busy host is not
-    // the figure a quiet one gives, and a reader of the recording cannot otherwise tell which they
-    // have.
-    let words = format!(
-        "{runs} round(s) of the whole selection, in the case set's own order; a figure is the \
-         median of the rounds' own medians; {}",
-        match load.typical() {
-            Some(at) => format!("Metal's leg ran at a one-minute load average of {at:.2}"),
-            None => "this host answers no load average".to_owned(),
-        }
-    );
-    print!("{}", metal2vulkan_conformance::times::render(&metal, show));
-    if !write {
-        println!("nothing written; pass --write to keep these figures in the recordings");
-        return Ok(true);
-    }
-    let mut written_all = true;
-    let mut wrote = 0;
-    for (case, written) in run::record_times(&metal, &words) {
-        match written {
-            Ok(_) => wrote += 1,
-            Err(why) => {
-                written_all = false;
-                println!("{case}: not recorded: {why}");
-            }
-        }
-    }
-    println!("{wrote} case(s) carry their timing");
-    Ok(written_all)
-}
-
-/// There is no Metal to time off macOS.
-#[cfg(not(target_os = "macos"))]
-fn times(
-    _cases: &[Box<dyn metal2vulkan_conformance::case::Case>],
-    _runs: u32,
-    _write: bool,
-    _show: bool,
-) -> Result<bool, String> {
-    Err("times measures native Metal, on macOS".to_owned())
 }

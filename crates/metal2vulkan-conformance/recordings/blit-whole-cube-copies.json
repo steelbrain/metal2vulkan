@@ -215,41 +215,5 @@
       ],
       "validated": "ran"
     }
-  ],
-  "times": [
-    {
-      "venue": "native Metal",
-      "chip": "apple-m3-max",
-      "os_build": "26A434",
-      "rounds": 8,
-      "measured": "8 round(s) of the whole selection, in the case set's own order; a figure is the median of the rounds' own medians; Metal's leg ran at a one-minute load average of 51.32",
-      "instrument": 295,
-      "times": {
-        "case": "blit-whole-cube-copies",
-        "calls": 1,
-        "in_calls": 5136042,
-        "on_cpu": 405667,
-        "blocked": 4730375,
-        "elsewhere": 4365042,
-        "spend": 9819208,
-        "spend_least": 9198334,
-        "spend_most": 16092334,
-        "per_call": [
-          {
-            "call": "work",
-            "least_calls": 1,
-            "most_calls": 1,
-            "wall": 5136042,
-            "on_cpu": 405667,
-            "blocked": 4730375,
-            "wall_least": 4878584,
-            "wall_most": 11020084,
-            "wall_total": 5136042,
-            "on_cpu_total": 405667,
-            "blocked_total": 4730375
-          }
-        ]
-      }
-    }
   ]
 }

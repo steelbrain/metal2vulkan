@@ -538,24 +538,6 @@ pub const NATIVE_NOTES: &[crate::degradation::Degradation] = {
     ]
 };
 
-/// The codes of `announced` the times half's degraded-set rule counts, sorted and once each:
-/// every one but the device's native answers ([`NATIVE_NOTES`]).
-///
-/// **What the rule is for.** A notice can say the device lacked the exact form and the runtime did
-/// something cheaper, so a time taken with it is of a different amount of work, and pooling it
-/// with one taken without it would read the device's gap as a saving ([`crate::times::fold`]). A
-/// native note never says that: the device's native form of the operation is the only form the
-/// runtime builds, so the work is the same whether the note fired or not.
-pub fn degrading(announced: impl IntoIterator<Item = String>) -> Vec<String> {
-    let mut codes: Vec<String> = announced
-        .into_iter()
-        .filter(|code| !NATIVE_NOTES.iter().any(|kind| kind.code() == code))
-        .collect();
-    codes.sort();
-    codes.dedup();
-    codes
-}
-
 /// The suite's standing declarations: one [`notice_allowance`] per [`NATIVE_NOTES`] kind, which
 /// [`crate::compare::compare_run`] holds beside every case's own allowances.
 ///

@@ -5155,63 +5155,6 @@ fn the_report_says_how_many_answers_came_from_another_chip() {
     assert!(report.is_compliant());
 }
 
-/// The degraded-set rule counts no native note ([`crate::replay::degrading`]). The device's native
-/// form is the only one the runtime builds, so a run that announced one did the same work as one
-/// that did not; a notice that is not native is kept, sorted and once.
-#[test]
-fn the_degraded_set_rule_counts_no_native_note() {
-    let native = crate::replay::NATIVE_NOTES[0].code().to_owned();
-    assert_eq!(
-        crate::replay::degrading([native, "b".to_owned(), "a".to_owned(), "b".to_owned()]),
-        ["a", "b"]
-    );
-}
-
-/// Re-recording a case's Metal answer keeps every other half of its recording: its times, and any
-/// half this test does not name.
-#[test]
-fn re_recording_a_metal_answer_keeps_the_rest_of_the_record() {
-    let held = crate::recording::read(crate::cases::pass_bytes::all()[0].name())
-        .expect("a committed recording");
-    assert!(
-        !held.times.is_empty(),
-        "the committed recording carries no times, so this test would carry nothing"
-    );
-    // A fresh Metal recording of the same case, with different answers, which is what re-recording
-    // produces. `record::write` is not called here: it would write over a committed recording.
-    let fresh = Recording::new(held.case.clone(), Vec::new(), Vec::new());
-    let kept = held.clone().carrying_the_answers_of(fresh);
-    // What Metal measures is replaced...
-    assert!(
-        kept.answers.is_empty(),
-        "the fresh answers are the ones kept"
-    );
-    assert!(kept.shaders.is_empty());
-    // ...and the times survive.
-    assert_eq!(kept.times, held.times);
-    // **And so does every other part of the record, including one this test does not name.** The
-    // check runs over the serialised form rather than over named fields, so a half added later is
-    // covered by it before anyone thinks to come back here. That is the property the inverted carry
-    // exists for: keeping is the default, and dropping takes an explicit line.
-    let before = serde_json::to_value(&held).expect("it serialises");
-    let after = serde_json::to_value(&kept).expect("it serialises");
-    let measured = ["shaders", "answers", "format", "suite_version"];
-    let before = before.as_object().expect("a record is an object");
-    let after = after.as_object().expect("a record is an object");
-    for (key, value) in before {
-        if measured.contains(&key.as_str()) {
-            continue;
-        }
-        assert_eq!(after.get(key), Some(value), "{key} was not carried");
-    }
-    for key in after.keys() {
-        assert!(
-            before.contains_key(key) || measured.contains(&key.as_str()),
-            "{key} appeared from nowhere"
-        );
-    }
-}
-
 /// Every field of a [`crate::render::ColorState`] reaches the color attachment descriptor the
 /// runtime side gives the runtime (`rt_side::fields::color_descriptor`), checked field by field with
 /// no device.
@@ -5819,13 +5762,10 @@ fn a_moved_fingerprint_and_a_name_that_outlived_its_case_both_fail() {
 /// operation twice.* A record is written by one measurement and read by every later one, so any
 /// asymmetry between the two — a field the writer omits and the reader defaults differently, a map
 /// that serialises in an order its type does not fix, a number that round-trips through a narrower
-/// form — drifts a little on each pass and is invisible on any single one. The cost half alone added
-/// five fields that serialise only when non-empty, which is exactly the shape that hides such a
-/// drift.
+/// form — drifts a little on each pass and is invisible on any single one.
 ///
-/// This holds the whole committed set rather than one synthetic record, because the interesting
-/// combinations are the ones real measurements produced: a case with ceilings and no `composed`, one
-/// with `moving` and no contrast, one with every map empty.
+/// This holds the whole committed set rather than one synthetic record: the combinations are the ones
+/// real recordings hold.
 #[test]
 fn reading_a_recording_and_writing_it_back_changes_no_byte() {
     let mut checked = 0;
@@ -6173,8 +6113,7 @@ fn a_refusal_of_what_the_device_offers_is_the_runtime_s() {
 #[test]
 fn every_object_of_the_consumer_s_own_is_named_in_rt_s_readme() {
     use crate::known_gaps::ConsumerObject;
-    let path =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../metal2vulkan-runtime/README.md");
+    let path = metal2vulkan_devtools::workspace_dir().join("crates/metal2vulkan-runtime/README.md");
     let readme = std::fs::read_to_string(&path)
         .unwrap_or_else(|error| panic!("reading {}: {error}", path.display()));
     let section: String = (readme.lines())

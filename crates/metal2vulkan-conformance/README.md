@@ -270,25 +270,6 @@ host-specific.
 A Metal-less host reads the validated fact out of the recording like everything else, so the axis
 is as portable as the rest of a case.
 
-## Metal's times
-
-`conformance times` takes what each call of the selection costs on native Metal on this Mac and
-prints it. The figures gate nothing.
-
-```sh
-conformance times --runs 8                  # Metal's leg, print the table
-conformance times --runs 8 --show           # and every case's own row
-conformance times --runs 8 --write          # keep the figures in the cases' recordings
-```
-
-The leg is measured at `watch::Watching`'s span: around the Metal call and the side's own handle
-bookkeeping, outside the transcript, the fixtures and the input fingerprint. The table splits each
-call's wall time into the calling thread's own CPU and the time it was blocked. The instrument's own
-cost a call is measured on the host and printed above the table; it is never subtracted.
-
-`--write` keeps the figures in the case's own recording, because Metal's cost on a given macOS build
-cannot be re-taken once the machine updates. `--show` adds every case's own figures to the table.
-
 ## This crate is not the validation suite
 
 The harvested corpus, the stored observations, the corpus index, the censuses and audits and the

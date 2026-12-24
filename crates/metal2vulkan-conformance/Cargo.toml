@@ -26,19 +26,15 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 
-# The two CPU clocks the cost table reads, the calling thread's and the whole process's, and the
-# load average (`src/clocks.rs`), and the host pages of a no-copy buffer (`src/host_pages.rs`), on
-# unix. `std` exposes none of them.
+# The host pages of a no-copy buffer (`src/host_pages.rs`), which `std` does not give.
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
-# The same on Windows: `GetThreadTimes`, `GetProcessTimes`, and `VirtualAlloc` with `VirtualFree`.
-# Windows keeps no load average.
+# The same on Windows: `VirtualAlloc` with `VirtualFree`.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_System_Memory",
-    "Win32_System_Threading",
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
