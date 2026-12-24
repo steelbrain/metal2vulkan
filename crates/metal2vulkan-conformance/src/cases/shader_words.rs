@@ -14,12 +14,12 @@ use crate::transcript::Element::{self, F32, U32, U8};
 use metal2vulkan::metal::{AttributeFormat, DataType, StepFunction};
 
 /// Every case of this module.
-pub fn all() -> [ShaderPrograms; 6] {
+pub fn all() -> [ShaderPrograms; 7] {
     CASES
 }
 
 /// The cases of this module.
-const CASES: [ShaderPrograms; 6] = [
+const CASES: [ShaderPrograms; 7] = [
     ShaderPrograms {
         name: "shader-constant-tables",
         rows: tables,
@@ -43,6 +43,11 @@ const CASES: [ShaderPrograms; 6] = [
     ShaderPrograms {
         name: "shader-packed-words",
         rows: packed,
+        allowances: Vec::new,
+    },
+    ShaderPrograms {
+        name: "shader-imageblock-integers",
+        rows: imageblocks,
         allowances: Vec::new,
     },
     ShaderPrograms {
@@ -82,6 +87,7 @@ fn tables() -> Vec<Row> {
         run(&["ct_walk"], vec![0, 1, 5, 16, 17, 100, 1000, 4608]),
         run(&["ct_stepped"], vec![0, 1, 2, 7, 4095, 4088, 4570, 2047]),
         run(&["ct_pick"], (0..12).map(|i| 5 * i + 3).collect()),
+        run(&["ct_either"], (0..8).map(|i| 9 * i + 5).collect()),
         run(&["ct_exchanged_rows"], (0..8).collect()),
         Row::new("ct_table_or_buffer", TABLES, &["ct_table_or_buffer"], 8).buffers([
             given(0, [1, 3, 15, 0, 4, 28, 5, 2]),
@@ -90,10 +96,12 @@ fn tables() -> Vec<Row> {
         ]),
     ];
     for swapped in [false, true] {
-        let mut row = run(&["ct_references"], (0..8).collect())
-            .constants([ConstantValue::bool_at(0, swapped)]);
-        row.name = format!("ct_references/{swapped}");
-        rows.push(row);
+        for entries in [&["ct_references"], &["ct_returned"]] {
+            let mut row =
+                run(entries, (0..8).collect()).constants([ConstantValue::bool_at(0, swapped)]);
+            row.name = format!("{}/{swapped}", entries[0]);
+            rows.push(row);
+        }
     }
     let mut beside = |entries: &'static [&'static str], held: bool, at: [u32; 8]| {
         rows.push(
@@ -348,6 +356,21 @@ fn pointers() -> Vec<Row> {
             ]),
     );
     rows
+}
+
+/// An imageblock's slices of 16-bit integers, written to textures of 8-bit ones, which take the
+/// nearest value each holds. The last row of texels is written without a slice: the runtime refuses
+/// an integer slice to a texture no other operation types (its README's known gaps).
+fn imageblocks() -> Vec<Row> {
+    vec![Row::new(
+        "ii_slices",
+        "shader_programs/imageblock_integers",
+        &["ii_slices"],
+        16,
+    )
+    .over([4, 4, 1], [4, 4, 1])
+    .imageblock([4, 4])
+    .textures([(0, Image::WrittenSigned), (1, Image::WrittenUnsigned)])]
 }
 
 /// The value of a `half`'s bits, a NaN's excepted.

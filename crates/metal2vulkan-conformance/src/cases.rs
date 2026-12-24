@@ -91,6 +91,7 @@ pub mod depth_texel_reads;
 pub mod device_queries;
 pub mod discard_hoist;
 pub mod draw_state_changes;
+pub mod drawn_words;
 pub mod dynamic_libraries;
 pub mod edge_functions;
 pub mod empty_command_buffers;
@@ -164,6 +165,7 @@ pub mod mesh_pipeline_descriptors;
 pub mod mesh_pipeline_reflection;
 pub mod mesh_point_sizes;
 pub mod mesh_resources;
+pub mod mesh_simd_groups;
 pub mod nan_integer_conversions;
 pub mod nearest_positions;
 pub mod norm_storage_writes;
@@ -221,6 +223,7 @@ pub mod sampler_bind_clamps;
 pub mod sampler_crossings;
 pub mod sampler_filtering;
 pub mod scheduled_handlers;
+pub mod shader_calls;
 pub mod shader_handles;
 pub mod shader_stencil;
 pub mod shader_words;
@@ -427,6 +430,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed([mesh_depth_bias::MeshDepthBias]),
         boxed([mesh_point_sizes::MeshPointSizes]),
         boxed([mesh_resources::MeshResources]),
+        boxed([mesh_simd_groups::MeshSimdGroups]),
         boxed([mesh_clip_distances::MeshClipDistances]),
         boxed([mesh_ids_and_indices::MeshIdsAndIndices]),
         boxed([mesh_narrower_inputs::MeshNarrowerInputs]),
@@ -526,6 +530,9 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(srgb_fetch::all()),
         boxed(shader_handles::all()),
         boxed(shader_words::all()),
+        boxed(shader_calls::all()),
+        boxed(drawn_words::all()),
+        boxed([drawn_words::PackedPipelines]),
         boxed(shader_stencil::all()),
         boxed([shader_stencil::counted()]),
         boxed(extended_swizzles::all()),

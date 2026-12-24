@@ -19,7 +19,7 @@ use crate::archives::{
 use crate::argument_encoders::{ArgumentDescriptorSpec, ArgumentWrite, EncoderFacts};
 use crate::case::{
     Answer, ArgumentSlot, Bindings, CommandCopier, CommandCopies, CommandDraw, CoordinateProbe,
-    CopyState, EncodedRange, Failure, FragmentFill, FragmentFilled, Handle, HostCall,
+    CopyState, EncodedRange, Failure, FragmentFill, FragmentFilled, Handle, HostCall, Linking,
     MappedCoordinates, MeshCommand, MeshFunctions, MeshReflectionSpec, MeshStep, PassOutcome,
     RangeWrite, RateMapFacts, RateMapForm, RateMapLayer, RateMapRequest, SamplerSpec, ShaderSource,
     Side, StageInRegion, StageInput, TextureRole, TextureSpec, TileFacts, TilePipelineSpec,
@@ -2403,6 +2403,109 @@ impl Side for MetalSide {
             .newComputePipelineStateWithFunction_error(&function)
             .map_err(|error| Failure::named("NewComputePipelineState", error.to_string()))?;
         Ok(keep(&mut self.pipelines, pipeline))
+    }
+
+    fn compute_pipeline_linking(
+        &mut self,
+        library: Handle,
+        entry: &str,
+        linking: &Linking<'_>,
+    ) -> Answer<Handle> {
+        let named = |library: &ProtocolObject<dyn MTLLibrary>, name: &str| {
+            library
+                .newFunctionWithName(&NSString::from_str(name))
+                .ok_or_else(|| Failure::named("NewFunctionWithName", name.to_owned()))
+        };
+        let defining = self.held_library(linking.library)?;
+        let functions = (linking.functions.iter())
+            .map(|name| named(&defining, name))
+            .collect::<Answer<Vec<_>>>()?;
+        let linked = MTLLinkedFunctions::linkedFunctions();
+        linked.setFunctions(Some(&NSArray::from_retained_slice(&functions)));
+        let descriptor = MTLComputePipelineDescriptor::new();
+        let library = self.held_library(library)?;
+        descriptor.setComputeFunction(Some(&*named(&library, entry)?));
+        descriptor.setLinkedFunctions(Some(&linked));
+        descriptor.setMaxCallStackDepth(linking.depth as usize);
+        let state = self
+            .device
+            .newComputePipelineStateWithDescriptor_options_reflection_error(
+                &descriptor,
+                MTLPipelineOption::None,
+                None,
+            )
+            .map_err(|error| Failure::named("NewComputePipelineState", error.to_string()))?;
+        Ok(keep(&mut self.pipelines, state))
+    }
+
+    fn compute_pipeline_loading(
+        &mut self,
+        caller: &ShaderSource<'_>,
+        exporter: &ShaderSource<'_>,
+    ) -> Answer<Handle> {
+        let serial = self.pipelines.len();
+        let at = |what: &str| (self.scratch.dir()).join(format!("loading-{serial}-{what}"));
+        // The install name is the file's own path, where Metal looks for the library.
+        let (dynamic, linked) = (at("dynamic.metallib"), at("linked.metallib"));
+        let build = || -> Result<(), String> {
+            let assembled = |source: &ShaderSource<'_>, what: &str| -> Result<_, String> {
+                let (text, air) = (at(&format!("{what}.air.ll")), at(&format!("{what}.air")));
+                std::fs::write(&text, source.air_text)
+                    .map_err(|error| format!("{}: {error}", text.display()))?;
+                let arguments = [text.as_os_str(), "-o".as_ref(), air.as_os_str()];
+                xcrun("metal-as", &arguments)?;
+                Ok(air)
+            };
+            let (exporter, caller) = (
+                assembled(exporter, "exporter")?,
+                assembled(caller, "caller")?,
+            );
+            xcrun(
+                "metal",
+                &[
+                    "-dynamiclib".as_ref(),
+                    "-install_name".as_ref(),
+                    dynamic.as_os_str(),
+                    exporter.as_os_str(),
+                    "-o".as_ref(),
+                    dynamic.as_os_str(),
+                ],
+            )?;
+            xcrun(
+                "metal",
+                &[
+                    caller.as_os_str(),
+                    dynamic.as_os_str(),
+                    "-o".as_ref(),
+                    linked.as_os_str(),
+                ],
+            )
+        };
+        build().map_err(|why| Failure::named("MetalToolFailed", why))?;
+        let (dynamic, linked) = (file_url(&dynamic)?, file_url(&linked)?);
+        let preloaded = self
+            .device
+            .newDynamicLibraryWithURL_error(&dynamic)
+            .map_err(|error| Failure::named("NewDynamicLibraryWithURL", error.to_string()))?;
+        let library = self
+            .device
+            .newLibraryWithURL_error(&linked)
+            .map_err(|error| Failure::named("NewLibraryWithURL", error.to_string()))?;
+        let function = library
+            .newFunctionWithName(&NSString::from_str(caller.entry))
+            .ok_or_else(|| Failure::named("NewFunctionWithName", caller.entry.to_owned()))?;
+        let descriptor = MTLComputePipelineDescriptor::new();
+        descriptor.setComputeFunction(Some(&function));
+        descriptor.setPreloadedLibraries(&NSArray::from_retained_slice(&[preloaded]));
+        let state = self
+            .device
+            .newComputePipelineStateWithDescriptor_options_reflection_error(
+                &descriptor,
+                MTLPipelineOption::None,
+                None,
+            )
+            .map_err(|error| Failure::named("NewComputePipelineState", error.to_string()))?;
+        Ok(keep(&mut self.pipelines, state))
     }
 
     fn visible_function_table(

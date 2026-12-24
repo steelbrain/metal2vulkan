@@ -56,7 +56,8 @@
 //! pipeline's two stage lists are a pipeline-descriptor question, which
 //! [`crate::compute_descriptors`] and [`crate::render_descriptors`] own, and the loading of an
 //! install name at creation time needs a file at the name — which would make the case's answer
-//! depend on a path. Both are named as reached by nothing.
+//! depend on a path. A kernel whose calls reach a loaded library's functions is a row of
+//! [`super::shader_calls`]; the render pipeline's lists are named as reached by nothing.
 //!
 //! # Why this family is safe
 //!

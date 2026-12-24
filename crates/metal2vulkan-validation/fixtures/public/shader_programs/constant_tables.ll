@@ -17,12 +17,12 @@ target triple = "air64_v28-apple-macosx26.0.0"
 define void @ct_large(ptr addrspace(1) noundef readonly captures(none) "air-buffer-no-alias" %0, ptr addrspace(1) noundef writeonly captures(none) "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #0 {
   %4 = zext i32 %2 to i64
   %5 = getelementptr inbounds i32, ptr addrspace(1) %0, i64 %4
-  %6 = load i32, ptr addrspace(1) %5, align 4, !tbaa !37, !alias.scope !41, !noalias !44
+  %6 = load i32, ptr addrspace(1) %5, align 4, !tbaa !39, !alias.scope !43, !noalias !46
   %7 = zext i32 %6 to i64
   %8 = getelementptr inbounds [4608 x i32], ptr addrspace(2) @_ZL11large_table, i64 0, i64 %7
-  %9 = load i32, ptr addrspace(2) %8, align 4, !tbaa !37
+  %9 = load i32, ptr addrspace(2) %8, align 4, !tbaa !39
   %10 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %4
-  store i32 %9, ptr addrspace(1) %10, align 4, !tbaa !37, !alias.scope !44, !noalias !41
+  store i32 %9, ptr addrspace(1) %10, align 4, !tbaa !39, !alias.scope !46, !noalias !43
   ret void
 }
 
@@ -30,15 +30,15 @@ define void @ct_large(ptr addrspace(1) noundef readonly captures(none) "air-buff
 define void @ct_walk(ptr addrspace(1) noundef readonly captures(none) "air-buffer-no-alias" %0, ptr addrspace(1) noundef writeonly captures(none) "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #1 {
   %4 = zext i32 %2 to i64
   %5 = getelementptr inbounds i32, ptr addrspace(1) %0, i64 %4
-  %6 = load i32, ptr addrspace(1) %5, align 4, !tbaa !37, !alias.scope !46, !noalias !49
-  %7 = tail call i32 @air.min.u.i32(i32 %6, i32 4608) #10
+  %6 = load i32, ptr addrspace(1) %5, align 4, !tbaa !39, !alias.scope !48, !noalias !51
+  %7 = tail call i32 @air.min.u.i32(i32 %6, i32 4608) #11
   %8 = icmp eq i32 %7, 0
   br i1 %8, label %9, label %12
 
 9:                                                ; preds = %12, %3
   %10 = phi i32 [ 0, %3 ], [ %19, %12 ]
   %11 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %4
-  store i32 %10, ptr addrspace(1) %11, align 4, !tbaa !37, !alias.scope !49, !noalias !46
+  store i32 %10, ptr addrspace(1) %11, align 4, !tbaa !39, !alias.scope !51, !noalias !48
   ret void
 
 12:                                               ; preds = %12, %3
@@ -47,18 +47,18 @@ define void @ct_walk(ptr addrspace(1) noundef readonly captures(none) "air-buffe
   %15 = phi ptr addrspace(2) [ %17, %12 ], [ @_ZL11large_table, %3 ]
   %16 = mul i32 %14, 3
   %17 = getelementptr inbounds i32, ptr addrspace(2) %15, i64 1
-  %18 = load i32, ptr addrspace(2) %15, align 4, !tbaa !37
+  %18 = load i32, ptr addrspace(2) %15, align 4, !tbaa !39
   %19 = add i32 %18, %16
   %20 = add i32 %13, -1
   %21 = icmp eq i32 %20, 0
-  br i1 %21, label %9, label %12, !llvm.loop !51
+  br i1 %21, label %9, label %12, !llvm.loop !53
 }
 
 ; Function Attrs: mustprogress nofree norecurse nosync nounwind
 define void @ct_stepped(ptr addrspace(1) noundef readonly captures(none) "air-buffer-no-alias" %0, ptr addrspace(1) noundef writeonly captures(none) "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #2 {
   %4 = zext i32 %2 to i64
   %5 = getelementptr inbounds i32, ptr addrspace(1) %0, i64 %4
-  %6 = load i32, ptr addrspace(1) %5, align 4, !tbaa !37, !alias.scope !53, !noalias !56
+  %6 = load i32, ptr addrspace(1) %5, align 4, !tbaa !39, !alias.scope !55, !noalias !58
   %7 = and i32 %6, 7
   %8 = add nuw nsw i32 %7, 1
   %9 = zext i32 %6 to i64
@@ -68,7 +68,7 @@ define void @ct_stepped(ptr addrspace(1) noundef readonly captures(none) "air-bu
 
 12:                                               ; preds = %14
   %13 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %4
-  store i32 %20, ptr addrspace(1) %13, align 4, !tbaa !37, !alias.scope !56, !noalias !53
+  store i32 %20, ptr addrspace(1) %13, align 4, !tbaa !39, !alias.scope !58, !noalias !55
   ret void
 
 14:                                               ; preds = %14, %3
@@ -76,12 +76,12 @@ define void @ct_stepped(ptr addrspace(1) noundef readonly captures(none) "air-bu
   %16 = phi i32 [ 0, %3 ], [ %22, %14 ]
   %17 = phi i32 [ 0, %3 ], [ %20, %14 ]
   %18 = mul i32 %17, 5
-  %19 = load i32, ptr addrspace(2) %15, align 4, !tbaa !37
+  %19 = load i32, ptr addrspace(2) %15, align 4, !tbaa !39
   %20 = add i32 %18, %19
   %21 = getelementptr inbounds i32, ptr addrspace(2) %15, i64 %11
   %22 = add nuw nsw i32 %16, 1
   %23 = icmp eq i32 %22, 5
-  br i1 %23, label %12, label %14, !llvm.loop !58
+  br i1 %23, label %12, label %14, !llvm.loop !60
 }
 
 ; Function Attrs: mustprogress nofree norecurse nosync nounwind willreturn memory(argmem: readwrite)
@@ -102,13 +102,30 @@ define void @ct_pick(ptr addrspace(1) noundef readonly captures(none) "air-buffe
   %8 = phi ptr addrspace(2) [ @_ZL11large_table, %6 ], [ @_ZL11other_table, %5 ], [ @_ZL11short_table, %3 ]
   %9 = zext i32 %2 to i64
   %10 = getelementptr inbounds i32, ptr addrspace(1) %0, i64 %9
-  %11 = load i32, ptr addrspace(1) %10, align 4, !tbaa !37, !alias.scope !59, !noalias !62
+  %11 = load i32, ptr addrspace(1) %10, align 4, !tbaa !39, !alias.scope !61, !noalias !64
   %12 = and i32 %11, 15
   %13 = zext i32 %12 to i64
   %14 = getelementptr inbounds i32, ptr addrspace(2) %8, i64 %13
-  %15 = load i32, ptr addrspace(2) %14, align 4, !tbaa !37
+  %15 = load i32, ptr addrspace(2) %14, align 4, !tbaa !39
   %16 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %9
-  store i32 %15, ptr addrspace(1) %16, align 4, !tbaa !37, !alias.scope !62, !noalias !59
+  store i32 %15, ptr addrspace(1) %16, align 4, !tbaa !39, !alias.scope !64, !noalias !61
+  ret void
+}
+
+; Function Attrs: mustprogress nofree norecurse nosync nounwind willreturn memory(argmem: readwrite)
+define void @ct_either(ptr addrspace(1) noundef readonly captures(none) "air-buffer-no-alias" %0, ptr addrspace(1) noundef writeonly captures(none) "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #0 {
+  %4 = zext i32 %2 to i64
+  %5 = getelementptr inbounds i32, ptr addrspace(1) %0, i64 %4
+  %6 = load i32, ptr addrspace(1) %5, align 4, !tbaa !39, !alias.scope !66, !noalias !69
+  %7 = and i32 %6, 16
+  %8 = icmp eq i32 %7, 0
+  %9 = select i1 %8, ptr addrspace(2) @_ZL11short_table, ptr addrspace(2) @_ZL11large_table
+  %10 = and i32 %6, 15
+  %11 = zext i32 %10 to i64
+  %12 = getelementptr inbounds i32, ptr addrspace(2) %9, i64 %11
+  %13 = load i32, ptr addrspace(2) %12, align 4, !tbaa !39
+  %14 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %4
+  store i32 %13, ptr addrspace(1) %14, align 4, !tbaa !39, !alias.scope !69, !noalias !66
   ret void
 }
 
@@ -117,16 +134,16 @@ define void @ct_exchanged_rows(ptr addrspace(1) noundef readonly captures(none) 
   %4 = alloca [8 x i32], align 4
   %5 = alloca [8 x i32], align 4
   %6 = bitcast ptr %4 to ptr
-  call void @llvm.lifetime.start.p0(i64 32, ptr nonnull %6) #11
+  call void @llvm.lifetime.start.p0(i64 32, ptr nonnull %6) #12
   %7 = bitcast ptr %5 to ptr
-  call void @llvm.lifetime.start.p0(i64 32, ptr nonnull %7) #11
+  call void @llvm.lifetime.start.p0(i64 32, ptr nonnull %7) #12
   br label %17
 
 8:                                                ; preds = %17
   %9 = getelementptr inbounds [8 x i32], ptr %4, i64 0, i64 0
   %10 = zext i32 %2 to i64
   %11 = getelementptr inbounds i32, ptr addrspace(1) %0, i64 %10
-  %12 = load i32, ptr addrspace(1) %11, align 4, !tbaa !37, !alias.scope !64, !noalias !67
+  %12 = load i32, ptr addrspace(1) %11, align 4, !tbaa !39, !alias.scope !71, !noalias !74
   %13 = and i32 %12, 7
   %14 = icmp eq i32 %13, 0
   br i1 %14, label %33, label %15
@@ -141,15 +158,15 @@ define void @ct_exchanged_rows(ptr addrspace(1) noundef readonly captures(none) 
   %20 = and i32 %19, 15
   %21 = zext i32 %20 to i64
   %22 = getelementptr inbounds [16 x i32], ptr addrspace(2) @_ZL11short_table, i64 0, i64 %21
-  %23 = load i32, ptr addrspace(2) %22, align 4, !tbaa !37
+  %23 = load i32, ptr addrspace(2) %22, align 4, !tbaa !39
   %24 = zext i32 %18 to i64
   %25 = getelementptr inbounds [8 x i32], ptr %4, i64 0, i64 %24
-  store i32 %23, ptr %25, align 4, !tbaa !37
+  store i32 %23, ptr %25, align 4, !tbaa !39
   %26 = getelementptr inbounds [8 x i32], ptr %5, i64 0, i64 %24
-  store i32 0, ptr %26, align 4, !tbaa !37
+  store i32 0, ptr %26, align 4, !tbaa !39
   %27 = add nuw nsw i32 %18, 1
   %28 = icmp eq i32 %27, 8
-  br i1 %28, label %8, label %17, !llvm.loop !69
+  br i1 %28, label %8, label %17, !llvm.loop !76
 
 29:                                               ; preds = %39, %15
   %30 = phi i32 [ %40, %39 ], [ 0, %15 ]
@@ -161,17 +178,17 @@ define void @ct_exchanged_rows(ptr addrspace(1) noundef readonly captures(none) 
   %34 = phi ptr [ %9, %8 ], [ %31, %39 ]
   %35 = zext i32 %13 to i64
   %36 = getelementptr inbounds i32, ptr %34, i64 %35
-  %37 = load i32, ptr %36, align 4, !tbaa !37
+  %37 = load i32, ptr %36, align 4, !tbaa !39
   %38 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %10
-  store i32 %37, ptr addrspace(1) %38, align 4, !tbaa !37, !alias.scope !67, !noalias !64
-  call void @llvm.lifetime.end.p0(i64 32, ptr nonnull %7) #11
-  call void @llvm.lifetime.end.p0(i64 32, ptr nonnull %6) #11
+  store i32 %37, ptr addrspace(1) %38, align 4, !tbaa !39, !alias.scope !74, !noalias !71
+  call void @llvm.lifetime.end.p0(i64 32, ptr nonnull %7) #12
+  call void @llvm.lifetime.end.p0(i64 32, ptr nonnull %6) #12
   ret void
 
 39:                                               ; preds = %42
   %40 = add nuw nsw i32 %30, 1
   %41 = icmp eq i32 %40, %13
-  br i1 %41, label %33, label %29, !llvm.loop !70
+  br i1 %41, label %33, label %29, !llvm.loop !77
 
 42:                                               ; preds = %42, %29
   %43 = phi i32 [ 0, %29 ], [ %44, %42 ]
@@ -179,21 +196,21 @@ define void @ct_exchanged_rows(ptr addrspace(1) noundef readonly captures(none) 
   %45 = and i32 %44, 7
   %46 = zext i32 %45 to i64
   %47 = getelementptr inbounds i32, ptr %32, i64 %46
-  %48 = load i32, ptr %47, align 4, !tbaa !37
+  %48 = load i32, ptr %47, align 4, !tbaa !39
   %49 = mul i32 %48, 3
   %50 = add i32 %49, %43
   %51 = zext i32 %43 to i64
   %52 = getelementptr inbounds i32, ptr %31, i64 %51
-  store i32 %50, ptr %52, align 4, !tbaa !37
+  store i32 %50, ptr %52, align 4, !tbaa !39
   %53 = icmp eq i32 %44, 8
-  br i1 %53, label %39, label %42, !llvm.loop !71
+  br i1 %53, label %39, label %42, !llvm.loop !78
 }
 
 ; Function Attrs: mustprogress nofree norecurse nosync nounwind
 define void @ct_table_or_buffer(ptr addrspace(1) noundef readonly captures(none) "air-buffer-no-alias" %0, ptr addrspace(1) noundef writeonly captures(none) "air-buffer-no-alias" %1, ptr addrspace(2) noundef readonly captures(none) "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #2 {
   %5 = zext i32 %3 to i64
   %6 = getelementptr inbounds i32, ptr addrspace(1) %0, i64 %5
-  %7 = load i32, ptr addrspace(1) %6, align 4, !tbaa !37, !alias.scope !72, !noalias !75
+  %7 = load i32, ptr addrspace(1) %6, align 4, !tbaa !39, !alias.scope !79, !noalias !82
   %8 = and i32 %7, 1
   %9 = icmp eq i32 %8, 0
   br i1 %9, label %18, label %10
@@ -206,7 +223,7 @@ define void @ct_table_or_buffer(ptr addrspace(1) noundef readonly captures(none)
   %15 = add i32 %3, 8
   %16 = zext i32 %15 to i64
   %17 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %16
-  store i32 1, ptr addrspace(1) %17, align 4, !tbaa !37, !alias.scope !78, !noalias !79
+  store i32 1, ptr addrspace(1) %17, align 4, !tbaa !39, !alias.scope !85, !noalias !86
   br label %26
 
 18:                                               ; preds = %4
@@ -217,7 +234,7 @@ define void @ct_table_or_buffer(ptr addrspace(1) noundef readonly captures(none)
   %23 = add i32 %3, 8
   %24 = zext i32 %23 to i64
   %25 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %24
-  store i32 2, ptr addrspace(1) %25, align 4, !tbaa !37, !alias.scope !78, !noalias !79
+  store i32 2, ptr addrspace(1) %25, align 4, !tbaa !39, !alias.scope !85, !noalias !86
   br label %26
 
 26:                                               ; preds = %18, %10
@@ -226,7 +243,7 @@ define void @ct_table_or_buffer(ptr addrspace(1) noundef readonly captures(none)
 
 28:                                               ; preds = %30
   %29 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %5
-  store i32 %37, ptr addrspace(1) %29, align 4, !tbaa !37, !alias.scope !78, !noalias !79
+  store i32 %37, ptr addrspace(1) %29, align 4, !tbaa !39, !alias.scope !85, !noalias !86
   ret void
 
 30:                                               ; preds = %30, %26
@@ -235,28 +252,28 @@ define void @ct_table_or_buffer(ptr addrspace(1) noundef readonly captures(none)
   %33 = mul i32 %32, 7
   %34 = zext i32 %31 to i64
   %35 = getelementptr inbounds i32, ptr addrspace(2) %27, i64 %34
-  %36 = load i32, ptr addrspace(2) %35, align 4, !tbaa !37
+  %36 = load i32, ptr addrspace(2) %35, align 4, !tbaa !39
   %37 = add i32 %33, %36
   %38 = add nuw nsw i32 %31, 1
   %39 = icmp eq i32 %38, 4
-  br i1 %39, label %28, label %30, !llvm.loop !80
+  br i1 %39, label %28, label %30, !llvm.loop !87
 }
 
 ; Function Attrs: mustprogress nofree norecurse nosync nounwind willreturn
 define void @ct_table_or_loaded(ptr addrspace(1) noundef readonly captures(none) "air-buffer-no-alias" %0, ptr addrspace(1) noundef writeonly captures(none) "air-buffer-no-alias" %1, ptr addrspace(2) noundef readonly align 8 captures(none) dereferenceable(8) "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #3 {
   %5 = getelementptr inbounds %struct.Weighted, ptr addrspace(2) %2, i64 0, i32 0
-  %6 = load ptr addrspace(2), ptr addrspace(2) %5, align 8, !tbaa !81, !alias.scope !84, !noalias !87
+  %6 = load ptr addrspace(2), ptr addrspace(2) %5, align 8, !tbaa !88, !alias.scope !91, !noalias !94
   %7 = icmp eq ptr addrspace(2) %6, null
   %8 = select i1 %7, ptr addrspace(2) @_ZL11short_table, ptr addrspace(2) %6
   %9 = zext i32 %3 to i64
   %10 = getelementptr inbounds i32, ptr addrspace(1) %0, i64 %9
-  %11 = load i32, ptr addrspace(1) %10, align 4, !tbaa !37, !alias.scope !90, !noalias !91
+  %11 = load i32, ptr addrspace(1) %10, align 4, !tbaa !39, !alias.scope !97, !noalias !98
   %12 = and i32 %11, 15
   %13 = zext i32 %12 to i64
   %14 = getelementptr inbounds i32, ptr addrspace(2) %8, i64 %13
-  %15 = load i32, ptr addrspace(2) %14, align 4, !tbaa !37
+  %15 = load i32, ptr addrspace(2) %14, align 4, !tbaa !39
   %16 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %9
-  store i32 %15, ptr addrspace(1) %16, align 4, !tbaa !37, !alias.scope !92, !noalias !93
+  store i32 %15, ptr addrspace(1) %16, align 4, !tbaa !39, !alias.scope !99, !noalias !100
   ret void
 }
 
@@ -264,44 +281,44 @@ define void @ct_table_or_loaded(ptr addrspace(1) noundef readonly captures(none)
 define void @ct_kept_beside_loaded(ptr addrspace(1) noundef readonly captures(none) "air-buffer-no-alias" %0, ptr addrspace(1) noundef writeonly captures(none) "air-buffer-no-alias" %1, ptr addrspace(2) noundef readonly align 8 captures(none) dereferenceable(8) "air-buffer-no-alias" %2, i32 noundef %3) local_unnamed_addr #4 {
   %5 = alloca [2 x ptr addrspace(2)], align 8
   %6 = bitcast ptr %5 to ptr
-  call void @llvm.lifetime.start.p0(i64 16, ptr nonnull %6) #11
+  call void @llvm.lifetime.start.p0(i64 16, ptr nonnull %6) #12
   %7 = getelementptr inbounds [2 x ptr addrspace(2)], ptr %5, i64 0, i64 0
-  store ptr addrspace(2) @_ZL11short_table, ptr %7, align 8, !tbaa !94
+  store ptr addrspace(2) @_ZL11short_table, ptr %7, align 8, !tbaa !101
   %8 = getelementptr inbounds [2 x ptr addrspace(2)], ptr %5, i64 0, i64 1
   %9 = getelementptr inbounds %struct.Weighted, ptr addrspace(2) %2, i64 0, i32 0
-  %10 = load ptr addrspace(2), ptr addrspace(2) %9, align 8, !tbaa !81, !alias.scope !95, !noalias !98
-  store ptr addrspace(2) %10, ptr %8, align 8, !tbaa !94
+  %10 = load ptr addrspace(2), ptr addrspace(2) %9, align 8, !tbaa !88, !alias.scope !102, !noalias !105
+  store ptr addrspace(2) %10, ptr %8, align 8, !tbaa !101
   %11 = zext i32 %3 to i64
   %12 = getelementptr inbounds i32, ptr addrspace(1) %0, i64 %11
-  %13 = load i32, ptr addrspace(1) %12, align 4, !tbaa !37, !alias.scope !101, !noalias !102
+  %13 = load i32, ptr addrspace(1) %12, align 4, !tbaa !39, !alias.scope !108, !noalias !109
   %14 = and i32 %13, 1
   %15 = zext i32 %14 to i64
   %16 = getelementptr inbounds [2 x ptr addrspace(2)], ptr %5, i64 0, i64 %15
-  %17 = load ptr addrspace(2), ptr %16, align 8, !tbaa !94
+  %17 = load ptr addrspace(2), ptr %16, align 8, !tbaa !101
   %18 = lshr i32 %13, 1
   %19 = and i32 %18, 15
   %20 = zext i32 %19 to i64
   %21 = getelementptr inbounds i32, ptr addrspace(2) %17, i64 %20
-  %22 = load i32, ptr addrspace(2) %21, align 4, !tbaa !37
+  %22 = load i32, ptr addrspace(2) %21, align 4, !tbaa !39
   %23 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %11
-  store i32 %22, ptr addrspace(1) %23, align 4, !tbaa !37, !alias.scope !103, !noalias !104
-  call void @llvm.lifetime.end.p0(i64 16, ptr nonnull %6) #11
+  store i32 %22, ptr addrspace(1) %23, align 4, !tbaa !39, !alias.scope !110, !noalias !111
+  call void @llvm.lifetime.end.p0(i64 16, ptr nonnull %6) #12
   ret void
 }
 
 ; Function Attrs: convergent mustprogress nofree norecurse nosync nounwind willreturn
 define void @ct_references(ptr addrspace(1) noundef readonly captures(none) "air-buffer-no-alias" %0, ptr addrspace(1) noundef writeonly captures(none) "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #5 {
-  %4 = load i8, ptr addrspace(2) @_ZL7swapped, align 1, !tbaa !105, !range !107
+  %4 = load i8, ptr addrspace(2) @_ZL7swapped, align 1, !tbaa !112, !range !114
   %5 = icmp eq i8 %4, 0
   %6 = select i1 %5, ptr addrspace(2) @_ZL11short_table, ptr addrspace(2) @_ZL11other_table
   %7 = select i1 %5, ptr addrspace(2) @_ZL11other_table, ptr addrspace(2) @_ZL11short_table
   %8 = zext i32 %2 to i64
   %9 = getelementptr inbounds i32, ptr addrspace(1) %0, i64 %8
-  %10 = load i32, ptr addrspace(1) %9, align 4, !tbaa !37, !alias.scope !108, !noalias !111
+  %10 = load i32, ptr addrspace(1) %9, align 4, !tbaa !39, !alias.scope !115, !noalias !118
   %11 = and i32 %10, 7
-  %12 = tail call fastcc i32 @_ZL7applied8Featuresj(ptr addrspace(2) %6, ptr addrspace(2) %7, i32 noundef %11) #12
+  %12 = tail call fastcc i32 @_ZL7applied8Featuresj(ptr addrspace(2) %6, ptr addrspace(2) %7, i32 noundef %11) #13
   %13 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %8
-  store i32 %12, ptr addrspace(1) %13, align 4, !tbaa !37, !alias.scope !111, !noalias !108
+  store i32 %12, ptr addrspace(1) %13, align 4, !tbaa !39, !alias.scope !118, !noalias !115
   ret void
 }
 
@@ -309,31 +326,70 @@ define void @ct_references(ptr addrspace(1) noundef readonly captures(none) "air
 define internal fastcc i32 @_ZL7applied8Featuresj(ptr addrspace(2) readonly captures(none) %0, ptr addrspace(2) readonly captures(none) %1, i32 noundef %2) unnamed_addr #6 {
   %4 = zext i32 %2 to i64
   %5 = getelementptr inbounds i32, ptr addrspace(2) %0, i64 %4
-  %6 = load i32, ptr addrspace(2) %5, align 4, !tbaa !37
+  %6 = load i32, ptr addrspace(2) %5, align 4, !tbaa !39
   %7 = shl i32 %6, 1
   %8 = add i32 %2, 1
   %9 = zext i32 %8 to i64
   %10 = getelementptr inbounds i32, ptr addrspace(2) %1, i64 %9
-  %11 = load i32, ptr addrspace(2) %10, align 4, !tbaa !37
+  %11 = load i32, ptr addrspace(2) %10, align 4, !tbaa !39
   %12 = add i32 %7, %11
   ret i32 %12
 }
 
+; Function Attrs: convergent mustprogress nofree norecurse nosync nounwind willreturn
+define void @ct_returned(ptr addrspace(1) noundef readonly captures(none) "air-buffer-no-alias" %0, ptr addrspace(1) noundef writeonly captures(none) "air-buffer-no-alias" %1, i32 noundef %2) local_unnamed_addr #5 {
+  %4 = zext i32 %2 to i64
+  %5 = getelementptr inbounds i32, ptr addrspace(1) %0, i64 %4
+  %6 = load i32, ptr addrspace(1) %5, align 4, !tbaa !39, !alias.scope !120, !noalias !123
+  %7 = tail call fastcc { ptr addrspace(2), ptr addrspace(2) } @_ZL6chosenj(i32 noundef %6) #13
+  %8 = extractvalue { ptr addrspace(2), ptr addrspace(2) } %7, 0
+  %9 = extractvalue { ptr addrspace(2), ptr addrspace(2) } %7, 1
+  %10 = and i32 %6, 7
+  %11 = zext i32 %10 to i64
+  %12 = getelementptr inbounds i32, ptr addrspace(2) %8, i64 %11
+  %13 = load i32, ptr addrspace(2) %12, align 4, !tbaa !39
+  %14 = shl i32 %13, 1
+  %15 = and i32 %6, 3
+  %16 = zext i32 %15 to i64
+  %17 = getelementptr inbounds i32, ptr addrspace(2) %9, i64 %16
+  %18 = load i32, ptr addrspace(2) %17, align 4, !tbaa !39
+  %19 = add i32 %14, %18
+  %20 = getelementptr inbounds i32, ptr addrspace(1) %1, i64 %4
+  store i32 %19, ptr addrspace(1) %20, align 4, !tbaa !39, !alias.scope !123, !noalias !120
+  ret void
+}
+
+; Function Attrs: mustprogress nofree noinline norecurse nosync nounwind willreturn memory(read)
+define internal fastcc { ptr addrspace(2), ptr addrspace(2) } @_ZL6chosenj(i32 noundef %0) unnamed_addr #7 {
+  %2 = icmp ugt i32 %0, 3
+  %3 = load i8, ptr addrspace(2) @_ZL7swapped, align 1, !tbaa !112, !range !114
+  %4 = icmp eq i8 %3, 0
+  %5 = select i1 %4, ptr addrspace(2) @_ZL11short_table, ptr addrspace(2) @_ZL11other_table
+  %6 = select i1 %4, ptr addrspace(2) @_ZL11other_table, ptr addrspace(2) @_ZL11short_table
+  %7 = select i1 %4, ptr addrspace(2) getelementptr inbounds ([16 x i32], ptr addrspace(2) @_ZL11other_table, i64 0, i64 4), ptr addrspace(2) getelementptr inbounds ([16 x i32], ptr addrspace(2) @_ZL11short_table, i64 0, i64 4)
+  %8 = select i1 %4, ptr addrspace(2) @_ZL11short_table, ptr addrspace(2) @_ZL11other_table
+  %9 = select i1 %2, ptr addrspace(2) %5, ptr addrspace(2) %7
+  %10 = select i1 %2, ptr addrspace(2) %6, ptr addrspace(2) %8
+  %11 = insertvalue { ptr addrspace(2), ptr addrspace(2) } undef, ptr addrspace(2) %9, 0
+  %12 = insertvalue { ptr addrspace(2), ptr addrspace(2) } %11, ptr addrspace(2) %10, 1
+  ret { ptr addrspace(2), ptr addrspace(2) } %12
+}
+
 ; Function Attrs: mustprogress nofree nosync nounwind willreturn memory(none)
-declare i32 @air.min.u.i32(i32, i32) local_unnamed_addr #7
+declare i32 @air.min.u.i32(i32, i32) local_unnamed_addr #8
 
 ; Function Attrs: mustprogress nofree norecurse nosync nounwind willreturn memory(write)
-define internal void @_GLOBAL__sub_I__() #8 section "air.static_init" {
-  %1 = load i8, ptr addrspace(2) @_Z7swapped.MTL_FC_INIT_0_b, align 1, !tbaa !105, !range !107
-  store i8 %1, ptr addrspace(2) @_ZL7swapped, align 1, !tbaa !105
+define internal void @_GLOBAL__sub_I__() #9 section "air.static_init" {
+  %1 = load i8, ptr addrspace(2) @_Z7swapped.MTL_FC_INIT_0_b, align 1, !tbaa !112, !range !114
+  store i8 %1, ptr addrspace(2) @_ZL7swapped, align 1, !tbaa !112
   ret void
 }
 
 ; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.lifetime.start.p0(i64 immarg, ptr captures(none)) #9
+declare void @llvm.lifetime.start.p0(i64 immarg, ptr captures(none)) #10
 
 ; Function Attrs: nocallback nofree nosync nounwind willreturn memory(argmem: readwrite)
-declare void @llvm.lifetime.end.p0(i64 immarg, ptr captures(none)) #9
+declare void @llvm.lifetime.end.p0(i64 immarg, ptr captures(none)) #10
 
 attributes #0 = { mustprogress nofree norecurse nosync nounwind willreturn memory(argmem: readwrite) "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
 attributes #1 = { mustprogress nofree nosync nounwind "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
@@ -342,20 +398,21 @@ attributes #3 = { mustprogress nofree norecurse nosync nounwind willreturn "appr
 attributes #4 = { mustprogress nofree nosync nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
 attributes #5 = { convergent mustprogress nofree norecurse nosync nounwind willreturn "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
 attributes #6 = { mustprogress nofree noinline norecurse nosync nounwind willreturn memory(argmem: read) "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
-attributes #7 = { mustprogress nofree nosync nounwind willreturn memory(none) }
-attributes #8 = { mustprogress nofree norecurse nosync nounwind willreturn memory(write) "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
-attributes #9 = { nocallback nofree nosync nounwind willreturn memory(argmem: readwrite) }
-attributes #10 = { nounwind willreturn memory(none) }
-attributes #11 = { nounwind }
-attributes #12 = { nobuiltin "no-builtins" }
+attributes #7 = { mustprogress nofree noinline norecurse nosync nounwind willreturn memory(read) "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
+attributes #8 = { mustprogress nofree nosync nounwind willreturn memory(none) }
+attributes #9 = { mustprogress nofree norecurse nosync nounwind willreturn memory(write) "approx-func-fp-math"="true" "frame-pointer"="all" "min-legal-vector-width"="0" "no-builtins" "no-infs-fp-math"="true" "no-nans-fp-math"="true" "no-signed-zeros-fp-math"="true" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "unsafe-fp-math"="true" }
+attributes #10 = { nocallback nofree nosync nounwind willreturn memory(argmem: readwrite) }
+attributes #11 = { nounwind willreturn memory(none) }
+attributes #12 = { nounwind }
+attributes #13 = { nobuiltin "no-builtins" }
 
 !llvm.module.flags = !{!0, !1, !2, !3, !4, !5, !6, !7, !8}
-!air.kernel = !{!9, !15, !16, !17, !18, !19, !23, !28, !29}
-!air.compile_options = !{!30, !31, !32}
-!air.function_constants = !{!33}
-!llvm.ident = !{!34}
-!air.version = !{!35}
-!air.language_version = !{!36}
+!air.kernel = !{!9, !15, !16, !17, !18, !19, !20, !24, !29, !30, !31}
+!air.compile_options = !{!32, !33, !34}
+!air.function_constants = !{!35}
+!llvm.ident = !{!36}
+!air.version = !{!37}
+!air.language_version = !{!38}
 
 !0 = !{i32 2, !"SDK Version", [2 x i32] [i32 27, i32 3]}
 !1 = !{i32 1, !"wchar_size", i32 4}
@@ -375,98 +432,110 @@ attributes #12 = { nobuiltin "no-builtins" }
 !15 = !{ptr @ct_walk, !10, !11}
 !16 = !{ptr @ct_stepped, !10, !11}
 !17 = !{ptr @ct_pick, !10, !11}
-!18 = !{ptr @ct_exchanged_rows, !10, !11}
-!19 = !{ptr @ct_table_or_buffer, !10, !20}
-!20 = !{!12, !13, !21, !22}
-!21 = !{i32 2, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"given"}
-!22 = !{i32 3, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}
-!23 = !{ptr @ct_table_or_loaded, !10, !24}
-!24 = !{!12, !13, !25, !22}
-!25 = !{i32 2, !"air.indirect_buffer", !"air.buffer_size", i32 8, !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !26, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Weighted", !"air.arg_name", !"args"}
-!26 = !{i32 0, i32 8, i32 0, !"uint", !"weights", !"air.indirect_argument", !27}
-!27 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"weights"}
-!28 = !{ptr @ct_kept_beside_loaded, !10, !24}
-!29 = !{ptr @ct_references, !10, !11}
-!30 = !{!"air.compile.denorms_disable"}
-!31 = !{!"air.compile.fast_math_enable"}
-!32 = !{!"air.compile.framebuffer_fetch_enable"}
-!33 = !{ptr addrspace(2) @_Z7swapped.MTL_FC_INIT_0_b, !"bool", !"swapped", i32 0}
-!34 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
-!35 = !{i32 2, i32 8, i32 0}
-!36 = !{!"Metal", i32 4, i32 0, i32 0}
-!37 = !{!38, !38, i64 0}
-!38 = !{!"int", !39, i64 0}
-!39 = !{!"omnipotent char", !40, i64 0}
-!40 = !{!"Simple C++ TBAA"}
-!41 = !{!42}
-!42 = distinct !{!42, !43, !"air-alias-scope-arg(0)"}
-!43 = distinct !{!43, !"air-alias-scopes(ct_large)"}
-!44 = !{!45}
-!45 = distinct !{!45, !43, !"air-alias-scope-arg(1)"}
+!18 = !{ptr @ct_either, !10, !11}
+!19 = !{ptr @ct_exchanged_rows, !10, !11}
+!20 = !{ptr @ct_table_or_buffer, !10, !21}
+!21 = !{!12, !13, !22, !23}
+!22 = !{i32 2, !"air.buffer", !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"given"}
+!23 = !{i32 3, !"air.thread_position_in_grid", !"air.arg_type_name", !"uint", !"air.arg_name", !"i"}
+!24 = !{ptr @ct_table_or_loaded, !10, !25}
+!25 = !{!12, !13, !26, !23}
+!26 = !{i32 2, !"air.indirect_buffer", !"air.buffer_size", i32 8, !"air.location_index", i32 2, i32 1, !"air.read", !"air.address_space", i32 2, !"air.struct_type_info", !27, !"air.arg_type_size", i32 8, !"air.arg_type_align_size", i32 8, !"air.arg_type_name", !"Weighted", !"air.arg_name", !"args"}
+!27 = !{i32 0, i32 8, i32 0, !"uint", !"weights", !"air.indirect_argument", !28}
+!28 = !{i32 0, !"air.buffer", !"air.location_index", i32 0, i32 1, !"air.read", !"air.address_space", i32 2, !"air.arg_type_size", i32 4, !"air.arg_type_align_size", i32 4, !"air.arg_type_name", !"uint", !"air.arg_name", !"weights"}
+!29 = !{ptr @ct_kept_beside_loaded, !10, !25}
+!30 = !{ptr @ct_references, !10, !11}
+!31 = !{ptr @ct_returned, !10, !11}
+!32 = !{!"air.compile.denorms_disable"}
+!33 = !{!"air.compile.fast_math_enable"}
+!34 = !{!"air.compile.framebuffer_fetch_enable"}
+!35 = !{ptr addrspace(2) @_Z7swapped.MTL_FC_INIT_0_b, !"bool", !"swapped", i32 0}
+!36 = !{!"Apple metal version 32023.928 (metalfe-32023.928.1)"}
+!37 = !{i32 2, i32 8, i32 0}
+!38 = !{!"Metal", i32 4, i32 0, i32 0}
+!39 = !{!40, !40, i64 0}
+!40 = !{!"int", !41, i64 0}
+!41 = !{!"omnipotent char", !42, i64 0}
+!42 = !{!"Simple C++ TBAA"}
+!43 = !{!44}
+!44 = distinct !{!44, !45, !"air-alias-scope-arg(0)"}
+!45 = distinct !{!45, !"air-alias-scopes(ct_large)"}
 !46 = !{!47}
-!47 = distinct !{!47, !48, !"air-alias-scope-arg(0)"}
-!48 = distinct !{!48, !"air-alias-scopes(ct_walk)"}
-!49 = !{!50}
-!50 = distinct !{!50, !48, !"air-alias-scope-arg(1)"}
-!51 = distinct !{!51, !52}
-!52 = !{!"llvm.loop.mustprogress"}
-!53 = !{!54}
-!54 = distinct !{!54, !55, !"air-alias-scope-arg(0)"}
-!55 = distinct !{!55, !"air-alias-scopes(ct_stepped)"}
-!56 = !{!57}
-!57 = distinct !{!57, !55, !"air-alias-scope-arg(1)"}
-!58 = distinct !{!58, !52}
-!59 = !{!60}
-!60 = distinct !{!60, !61, !"air-alias-scope-arg(0)"}
-!61 = distinct !{!61, !"air-alias-scopes(ct_pick)"}
-!62 = !{!63}
-!63 = distinct !{!63, !61, !"air-alias-scope-arg(1)"}
+!47 = distinct !{!47, !45, !"air-alias-scope-arg(1)"}
+!48 = !{!49}
+!49 = distinct !{!49, !50, !"air-alias-scope-arg(0)"}
+!50 = distinct !{!50, !"air-alias-scopes(ct_walk)"}
+!51 = !{!52}
+!52 = distinct !{!52, !50, !"air-alias-scope-arg(1)"}
+!53 = distinct !{!53, !54}
+!54 = !{!"llvm.loop.mustprogress"}
+!55 = !{!56}
+!56 = distinct !{!56, !57, !"air-alias-scope-arg(0)"}
+!57 = distinct !{!57, !"air-alias-scopes(ct_stepped)"}
+!58 = !{!59}
+!59 = distinct !{!59, !57, !"air-alias-scope-arg(1)"}
+!60 = distinct !{!60, !54}
+!61 = !{!62}
+!62 = distinct !{!62, !63, !"air-alias-scope-arg(0)"}
+!63 = distinct !{!63, !"air-alias-scopes(ct_pick)"}
 !64 = !{!65}
-!65 = distinct !{!65, !66, !"air-alias-scope-arg(0)"}
-!66 = distinct !{!66, !"air-alias-scopes(ct_exchanged_rows)"}
-!67 = !{!68}
-!68 = distinct !{!68, !66, !"air-alias-scope-arg(1)"}
-!69 = distinct !{!69, !52}
-!70 = distinct !{!70, !52}
-!71 = distinct !{!71, !52}
-!72 = !{!73}
-!73 = distinct !{!73, !74, !"air-alias-scope-arg(0)"}
-!74 = distinct !{!74, !"air-alias-scopes(ct_table_or_buffer)"}
-!75 = !{!76, !77}
-!76 = distinct !{!76, !74, !"air-alias-scope-arg(1)"}
-!77 = distinct !{!77, !74, !"air-alias-scope-arg(2)"}
-!78 = !{!76}
-!79 = !{!73, !77}
-!80 = distinct !{!80, !52}
-!81 = !{!82, !83, i64 0}
-!82 = !{!"_ZTS8Weighted", !83, i64 0}
-!83 = !{!"any pointer", !39, i64 0}
-!84 = !{!85}
-!85 = distinct !{!85, !86, !"air-alias-scope-arg(2)"}
-!86 = distinct !{!86, !"air-alias-scopes(ct_table_or_loaded)"}
-!87 = !{!88, !89}
-!88 = distinct !{!88, !86, !"air-alias-scope-arg(0)"}
-!89 = distinct !{!89, !86, !"air-alias-scope-arg(1)"}
-!90 = !{!88}
-!91 = !{!89, !85}
-!92 = !{!89}
-!93 = !{!88, !85}
-!94 = !{!83, !83, i64 0}
-!95 = !{!96}
-!96 = distinct !{!96, !97, !"air-alias-scope-arg(2)"}
-!97 = distinct !{!97, !"air-alias-scopes(ct_kept_beside_loaded)"}
-!98 = !{!99, !100}
-!99 = distinct !{!99, !97, !"air-alias-scope-arg(0)"}
-!100 = distinct !{!100, !97, !"air-alias-scope-arg(1)"}
-!101 = !{!99}
-!102 = !{!100, !96}
-!103 = !{!100}
-!104 = !{!99, !96}
-!105 = !{!106, !106, i64 0}
-!106 = !{!"bool", !39, i64 0}
-!107 = !{i8 0, i8 2}
-!108 = !{!109}
-!109 = distinct !{!109, !110, !"air-alias-scope-arg(0)"}
-!110 = distinct !{!110, !"air-alias-scopes(ct_references)"}
-!111 = !{!112}
-!112 = distinct !{!112, !110, !"air-alias-scope-arg(1)"}
+!65 = distinct !{!65, !63, !"air-alias-scope-arg(1)"}
+!66 = !{!67}
+!67 = distinct !{!67, !68, !"air-alias-scope-arg(0)"}
+!68 = distinct !{!68, !"air-alias-scopes(ct_either)"}
+!69 = !{!70}
+!70 = distinct !{!70, !68, !"air-alias-scope-arg(1)"}
+!71 = !{!72}
+!72 = distinct !{!72, !73, !"air-alias-scope-arg(0)"}
+!73 = distinct !{!73, !"air-alias-scopes(ct_exchanged_rows)"}
+!74 = !{!75}
+!75 = distinct !{!75, !73, !"air-alias-scope-arg(1)"}
+!76 = distinct !{!76, !54}
+!77 = distinct !{!77, !54}
+!78 = distinct !{!78, !54}
+!79 = !{!80}
+!80 = distinct !{!80, !81, !"air-alias-scope-arg(0)"}
+!81 = distinct !{!81, !"air-alias-scopes(ct_table_or_buffer)"}
+!82 = !{!83, !84}
+!83 = distinct !{!83, !81, !"air-alias-scope-arg(1)"}
+!84 = distinct !{!84, !81, !"air-alias-scope-arg(2)"}
+!85 = !{!83}
+!86 = !{!80, !84}
+!87 = distinct !{!87, !54}
+!88 = !{!89, !90, i64 0}
+!89 = !{!"_ZTS8Weighted", !90, i64 0}
+!90 = !{!"any pointer", !41, i64 0}
+!91 = !{!92}
+!92 = distinct !{!92, !93, !"air-alias-scope-arg(2)"}
+!93 = distinct !{!93, !"air-alias-scopes(ct_table_or_loaded)"}
+!94 = !{!95, !96}
+!95 = distinct !{!95, !93, !"air-alias-scope-arg(0)"}
+!96 = distinct !{!96, !93, !"air-alias-scope-arg(1)"}
+!97 = !{!95}
+!98 = !{!96, !92}
+!99 = !{!96}
+!100 = !{!95, !92}
+!101 = !{!90, !90, i64 0}
+!102 = !{!103}
+!103 = distinct !{!103, !104, !"air-alias-scope-arg(2)"}
+!104 = distinct !{!104, !"air-alias-scopes(ct_kept_beside_loaded)"}
+!105 = !{!106, !107}
+!106 = distinct !{!106, !104, !"air-alias-scope-arg(0)"}
+!107 = distinct !{!107, !104, !"air-alias-scope-arg(1)"}
+!108 = !{!106}
+!109 = !{!107, !103}
+!110 = !{!107}
+!111 = !{!106, !103}
+!112 = !{!113, !113, i64 0}
+!113 = !{!"bool", !41, i64 0}
+!114 = !{i8 0, i8 2}
+!115 = !{!116}
+!116 = distinct !{!116, !117, !"air-alias-scope-arg(0)"}
+!117 = distinct !{!117, !"air-alias-scopes(ct_references)"}
+!118 = !{!119}
+!119 = distinct !{!119, !117, !"air-alias-scope-arg(1)"}
+!120 = !{!121}
+!121 = distinct !{!121, !122, !"air-alias-scope-arg(0)"}
+!122 = distinct !{!122, !"air-alias-scopes(ct_returned)"}
+!123 = !{!124}
+!124 = distinct !{!124, !122, !"air-alias-scope-arg(1)"}

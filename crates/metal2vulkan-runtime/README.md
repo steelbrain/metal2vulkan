@@ -7320,7 +7320,7 @@ cache is answered compile-required on both.
   Apple silicon only (sections 5.6 and 6.14), so a device that answers `supportsImageBlocks` NO
   gives a guest no imageblock to use. The conformance case `compute-imageblock-sizes` holds one encoder's
   dispatches before any size and at two sizes equal to Metal's.
-- A kernel that writes an integer slice of an explicit imageblock to a texture slot no other
+- A kernel that writes an integer slice of an explicit imageblock to a texture slot no earlier
   operation of the kernel gives a type is refused at its state's creation
   (`NeedsInput(StorageTextureFormat)`): Metal compiles it for whichever integer format is bound,
   and the runtime states a slot's format for a texture's storage alias alone. Metal gives

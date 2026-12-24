@@ -59,6 +59,13 @@ kernel void ct_pick(device const uint *in [[buffer(0)]], device uint *out [[buff
     out[i] = p[in[i] & 15];
 }
 
+// One of two tables, chosen without a branch, one of them the large one.
+kernel void ct_either(device const uint *in [[buffer(0)]], device uint *out [[buffer(1)]],
+                      uint i [[thread_position_in_grid]]) {
+    constant uint *p = (in[i] & 16) != 0 ? large_table : short_table;
+    out[i] = p[in[i] & 15];
+}
+
 // Two rows of thread memory whose pointers are exchanged each turn, started from a table.
 kernel void ct_exchanged_rows(device const uint *in [[buffer(0)]], device uint *out [[buffer(1)]],
                               uint i [[thread_position_in_grid]]) {
@@ -137,4 +144,19 @@ kernel void ct_references(device const uint *in [[buffer(0)]], device uint *out 
                           uint i [[thread_position_in_grid]]) {
     Features f = swapped ? Features{other_table, short_table} : Features{short_table, other_table};
     out[i] = applied(f, in[i] & 7);
+}
+
+// The struct of a function's result, whose tables the same constant chooses.
+[[gnu::noinline]]
+static Features chosen(uint n) {
+    if (n > 3) {
+        return swapped ? Features{other_table, short_table} : Features{short_table, other_table};
+    }
+    return swapped ? Features{short_table + 4, other_table} : Features{other_table + 4, short_table};
+}
+
+kernel void ct_returned(device const uint *in [[buffer(0)]], device uint *out [[buffer(1)]],
+                        uint i [[thread_position_in_grid]]) {
+    Features f = chosen(in[i]);
+    out[i] = f.mode[in[i] & 7] * 2 + f.blend[in[i] & 3];
 }

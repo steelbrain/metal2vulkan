@@ -19,8 +19,8 @@
 
 use crate::allowance::Allowance;
 use crate::case::{
-    made, Abort, ArgumentSlot, Case, Failure, Handle, Input, MetalSource, SamplerSpec, Side,
-    StageInput,
+    made, Abort, ArgumentSlot, Case, Failure, Handle, Input, Linking, MetalSource, SamplerSpec,
+    Side, StageInput,
 };
 use crate::compute_pass::{
     ComputePass, ComputeStep, Dispatching, PassResource, USAGE_READ, USAGE_WRITE,
@@ -49,6 +49,10 @@ pub struct Row {
     fixture: &'static str,
     /// The kernels, dispatched in order under the same bindings.
     entries: &'static [&'static str],
+    /// The visible functions the kernels call, where they call any.
+    linked: Option<Linked>,
+    /// The fixture of the dynamic library the kernels' own was linked against, where it was.
+    dynamic: Option<&'static str>,
     /// The values the kernels are specialized with, which may be none; `None` for kernels without a
     /// function constant.
     constants: Option<Vec<ConstantValue>>,
@@ -58,6 +62,8 @@ pub struct Row {
     samplers: Vec<(u32, State)>,
     /// The bytes of `[[threadgroup(0)]]`, or 0 for a kernel without it.
     threadgroup: u32,
+    /// `setImageblockWidth:height:`, for a kernel with an imageblock.
+    imageblock: Option<[u32; 2]>,
     grid: [u32; 3],
     threads: [u32; 3],
 }
@@ -74,12 +80,15 @@ impl Row {
             name: name.into(),
             fixture,
             entries,
+            linked: None,
+            dynamic: None,
             constants: None,
             stage_input: None,
             buffers: Vec::new(),
             textures: Vec::new(),
             samplers: Vec::new(),
             threadgroup: 0,
+            imageblock: None,
             grid: [threads, 1, 1],
             threads: [threads, 1, 1],
         }
@@ -103,6 +112,18 @@ impl Row {
         self
     }
 
+    /// The row with its kernels' calls linked.
+    pub fn linking(mut self, linked: Linked) -> Self {
+        self.linked = Some(linked);
+        self
+    }
+
+    /// The row with the dynamic library `fixture`, whose kernel is its own name, loaded.
+    pub fn loading(mut self, fixture: &'static str) -> Self {
+        self.dynamic = Some(fixture);
+        self
+    }
+
     /// The row with its kernels specialized.
     pub fn constants(mut self, constants: impl IntoIterator<Item = ConstantValue>) -> Self {
         self.constants = Some(constants.into_iter().collect());
@@ -118,6 +139,12 @@ impl Row {
     /// The row with `bytes` bytes of `[[threadgroup(0)]]`.
     pub fn threadgroup_memory(mut self, bytes: u32) -> Self {
         self.threadgroup = bytes;
+        self
+    }
+
+    /// The row with an imageblock of `size`.
+    pub fn imageblock(mut self, size: [u32; 2]) -> Self {
+        self.imageblock = Some(size);
         self
     }
 
@@ -139,6 +166,15 @@ impl Row {
         };
         for entry in self.entries {
             text("entry", &format!("{}:{entry}", self.fixture));
+        }
+        if let Some(linked) = &self.linked {
+            for function in linked.functions {
+                text("linked", &format!("{}:{function}", linked.fixture));
+            }
+            text("depth", &linked.depth.to_le_bytes());
+        }
+        if let Some(fixture) = self.dynamic {
+            text("dynamic", &fixture);
         }
         for value in self.constants.iter().flatten() {
             text("constant", &value.words());
@@ -188,6 +224,9 @@ impl Row {
             text("sampler", &format!("{index}:{state:?}"));
         }
         text("threadgroup", &self.threadgroup.to_le_bytes());
+        if let Some(size) = self.imageblock {
+            text("imageblock", &u32s(size));
+        }
         text("grid", &u32s(self.grid.into_iter().chain(self.threads)));
         out
     }
@@ -211,6 +250,22 @@ impl Row {
         }
         images
     }
+}
+
+/// The fixture of a dynamic library: its kernel is the fixture's own name.
+fn exporter(name: &'static str) -> Fixture {
+    let entry = name.rsplit('/').next().unwrap_or(name);
+    Fixture { name, entry }
+}
+
+/// The visible functions a row's kernels call.
+#[derive(Clone, Copy, Debug)]
+pub struct Linked {
+    /// The fixture that defines them, whose kernel is its own name.
+    pub fixture: &'static str,
+    pub functions: &'static [&'static str],
+    /// How deep the calls go.
+    pub depth: u32,
 }
 
 /// One buffer of a row.
@@ -323,6 +378,9 @@ pub enum Image {
     Depth,
     /// 4 by 4 `RGBA32Float` of zeros, written, and compared after the pass.
     Written(u32),
+    /// 4 by 4 `RGBA8Sint` and `RGBA8Uint` of zeros, written, and compared after the pass.
+    WrittenSigned,
+    WrittenUnsigned,
     /// Two slices of 4 by 4 `R32Uint`, read, written and updated atomically: slice 0 holds the
     /// texel's place, slice 1 the largest word.
     Stacked,
@@ -367,10 +425,21 @@ impl Image {
             Image::Square => square(|x, y, c| 1 + c + 4 * x + 16 * y, 4, 4),
             Image::Depth => f32s([0.25, 0.5]),
             Image::Written(_) => vec![0; 4 * 4 * 16],
+            Image::WrittenSigned | Image::WrittenUnsigned => vec![0; 4 * 4 * 4],
             Image::Stacked => u32s((0..16).chain([u32::MAX; 16])),
             Image::StackedSigned => u32s((0..16).chain([1 << 31; 16])),
             Image::Line => u32s(100..132),
             Image::FlatLevels | Image::StackedLevels | Image::DeepLevels => Vec::new(),
+        }
+    }
+
+    /// What a compared image is compared as: its number, a channel, and a row's bytes.
+    fn compared(self) -> Option<(u32, Element, u32)> {
+        match self {
+            Image::Written(n) => Some((n, Element::F32, 64)),
+            Image::WrittenSigned => Some((0, Element::I8, 16)),
+            Image::WrittenUnsigned => Some((1, Element::U8, 16)),
+            _ => None,
         }
     }
 
@@ -409,6 +478,17 @@ impl Image {
                     .used(TextureUsage::SHADER_WRITE)
                     .loaded(&whole([4, 4], 16)),
             ),
+            Image::WrittenSigned | Image::WrittenUnsigned => {
+                let format = match self {
+                    Image::WrittenSigned => PixelFormat::RGBA8Sint,
+                    _ => PixelFormat::RGBA8Uint,
+                };
+                side.texture(
+                    &TextureRequest::read_2d(format.as_raw(), 4, 4)
+                        .used(TextureUsage::SHADER_WRITE)
+                        .loaded(&whole([4, 4], 4)),
+                )
+            }
             Image::Stacked | Image::StackedSigned => {
                 let format = match self {
                     Image::Stacked => PixelFormat::R32Uint,
@@ -487,21 +567,20 @@ fn kept<K: PartialEq>(held: &[(K, Handle)], key: &K) -> Option<Handle> {
 }
 
 impl Bench {
+    /// The library of the fixture `name`, which has the function `entry`.
     fn library(
         &mut self,
         side: &mut dyn Side,
         sites: &mut Sites,
-        row: &Row,
+        name: &'static str,
+        entry: &'static str,
     ) -> Result<Handle, Abort> {
-        if let Some(library) = kept(&self.libraries, &row.fixture) {
+        if let Some(library) = kept(&self.libraries, &name) {
             return Ok(library);
         }
-        let fixture = Fixture {
-            name: row.fixture,
-            entry: row.entries[0],
-        };
-        let library = fixture.library(side, sites, &format!("library/{}", row.fixture))?;
-        self.libraries.push((row.fixture, library));
+        let fixture = Fixture { name, entry };
+        let library = fixture.library(side, sites, &format!("library/{name}"))?;
+        self.libraries.push((name, library));
         Ok(library)
     }
 
@@ -511,19 +590,44 @@ impl Bench {
         side: &mut dyn Side,
         sites: &mut Sites,
         row: &Row,
-        entry: &str,
+        entry: &'static str,
     ) -> Result<Handle, Abort> {
         let key = format!("{entry}/{:?}", row.constants);
         if let Some(pipeline) = kept(&self.pipelines, &key) {
             return Ok(pipeline);
         }
-        let library = self.library(side, sites, row)?;
-        let answered = match (&row.stage_input, &row.constants) {
-            (Some(input), _) => side.compute_pipeline_with_stage_input(library, entry, input),
-            (None, Some(values)) => side.compute_pipeline_with_constants(library, entry, values),
-            (None, None) => side.compute_pipeline(library, entry),
+        let at = format!("{}/pipeline/{entry}", row.name);
+        if let Some(dynamic) = row.dynamic {
+            let loaded = |fixture: Fixture| {
+                fixture.loaded().map_err(|why| Abort {
+                    at: at.clone(),
+                    failure: Failure::named("FixtureNotRead", why),
+                })
+            };
+            let name = row.fixture;
+            let (caller, exporter) = (loaded(Fixture { name, entry })?, loaded(exporter(dynamic))?);
+            let answered = side.compute_pipeline_loading(&caller.source(), &exporter.source());
+            let pipeline = made(sites, &at, answered)?;
+            self.pipelines.push((key, pipeline));
+            return Ok(pipeline);
+        }
+        let library = self.library(side, sites, row.fixture, row.entries[0])?;
+        let answered = match (&row.linked, &row.stage_input, &row.constants) {
+            (Some(linked), ..) => {
+                let linking = Linking {
+                    library: self.library(side, sites, linked.fixture, linked.functions[0])?,
+                    functions: linked.functions,
+                    depth: linked.depth,
+                };
+                side.compute_pipeline_linking(library, entry, &linking)
+            }
+            (None, Some(input), _) => side.compute_pipeline_with_stage_input(library, entry, input),
+            (None, None, Some(values)) => {
+                side.compute_pipeline_with_constants(library, entry, values)
+            }
+            (None, None, None) => side.compute_pipeline(library, entry),
         };
-        let pipeline = made(sites, &format!("{}/pipeline/{entry}", row.name), answered)?;
+        let pipeline = made(sites, &at, answered)?;
         self.pipelines.push((key, pipeline));
         Ok(pipeline)
     }
@@ -645,6 +749,9 @@ impl Bench {
                 index: 0,
             });
         }
+        if let Some([width, height]) = row.imageblock {
+            steps.push(ComputeStep::ImageblockSize { width, height });
+        }
         // Every resource an argument buffer names, or whose address one holds.
         let named = |written| match written {
             true => USAGE_READ | USAGE_WRITE,
@@ -669,7 +776,7 @@ impl Bench {
                 steps.push(ComputeStep::UseResource {
                     resource: PassResource::Texture(*held),
                     usage: match image {
-                        Image::Written(_) => USAGE_WRITE,
+                        _ if image.compared().is_some() => USAGE_WRITE,
                         _ => named(image.written()),
                     },
                 });
@@ -732,13 +839,13 @@ impl Bench {
             ));
         }
         for (image, held) in &images {
-            if let Image::Written(n) = image {
+            if let Some((n, element, pitch)) = image.compared() {
                 let left = made(
                     sites,
                     &format!("{}/read-back/written-{n}", row.name),
-                    side.read_texture(*held, [4, 4], 64),
+                    side.read_texture(*held, [4, 4], pitch),
                 )?;
-                let layout = ByteLayout::rows(4, Element::F32, 16, 64, Gaps::Compared);
+                let layout = ByteLayout::rows(4, element, 16, pitch, Gaps::Compared);
                 node = node.with(Node::leaf(
                     format!("written/{n}"),
                     Observed::bytes(left, layout),
@@ -763,14 +870,14 @@ impl Case for ShaderPrograms {
         let mut seen: Vec<(&str, &str)> = Vec::new();
         let mut shaders = Vec::new();
         for row in (self.rows)() {
-            for entry in row.entries {
-                if !seen.contains(&(row.fixture, *entry)) {
-                    seen.push((row.fixture, *entry));
-                    let fixture = Fixture {
-                        name: row.fixture,
-                        entry,
-                    };
-                    shaders.extend(fixture.shaders(&[*entry])?);
+            let linked = row.linked.iter();
+            let linked = linked.flat_map(|of| of.functions.iter().map(|name| (of.fixture, *name)));
+            let own = row.entries.iter().map(|entry| (row.fixture, *entry));
+            let dynamic = (row.dynamic.iter()).map(|name| (*name, exporter(name).entry));
+            for (name, entry) in own.chain(linked).chain(dynamic) {
+                if !seen.contains(&(name, entry)) {
+                    seen.push((name, entry));
+                    shaders.extend(Fixture { name, entry }.shaders(&[entry])?);
                 }
             }
         }

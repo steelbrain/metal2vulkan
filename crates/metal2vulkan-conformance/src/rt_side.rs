@@ -788,6 +788,65 @@ impl Side for RtSide<'_> {
         Ok(keep(&mut self.pipelines, state))
     }
 
+    fn compute_pipeline_linking(
+        &mut self,
+        library: Handle,
+        entry: &str,
+        linking: &crate::case::Linking<'_>,
+    ) -> Answer<Handle> {
+        let on = self.on;
+        let mut linked = metal2vulkan::pipeline::LinkedFunctions::new();
+        for name in linking.functions {
+            let function = (self.held_library(linking.library)?.function(name))
+                .map_err(|error| on.translation_failure(&error))?;
+            linked = linked.with_function(function);
+        }
+        let function = (self.held_library(library)?.function(entry))
+            .map_err(|error| on.translation_failure(&error))?;
+        let function = rt::FunctionDescriptor::new(function).with_linked(linked);
+        let mut descriptor =
+            rt::ComputePipelineDescriptor::new(rt::StageSource::Function(function));
+        descriptor.max_call_stack_depth = linking.depth;
+        let state = (on.device)
+            .new_compute_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
+            .map_err(|error| on.failure(&error))?;
+        Ok(keep(&mut self.pipelines, state))
+    }
+
+    fn compute_pipeline_loading(
+        &mut self,
+        caller: &ShaderSource<'_>,
+        exporter: &ShaderSource<'_>,
+    ) -> Answer<Handle> {
+        use metal2vulkan::library::DynamicLibrary;
+        // The name the caller's linker wrote into its module's table.
+        const INSTALL_NAME: &str = "/metal2vulkan/conformance/libdynamic_functions.metallib";
+        let on = self.on;
+        let library = |source: &ShaderSource<'_>, install_name, dependencies: &[&str]| {
+            // 2 is a kernel's metallib `TYPE` code.
+            let entries = [(source.entry, 2)];
+            let bytes =
+                crate::archives::container(source.bitcode, &entries, install_name, dependencies);
+            rt::Library::parse(&bytes)
+        };
+        let exported = library(exporter, Some(INSTALL_NAME), &[])
+            .and_then(|library| DynamicLibrary::new(library, &metal2vulkan::Budget::standard()))
+            .map_err(|error| on.translation_failure(&error))?;
+        let function = library(caller, None, &[INSTALL_NAME])
+            .and_then(|library| library.function(caller.entry))
+            .map_err(|error| on.translation_failure(&error))?;
+        let libraries = metal2vulkan::pipeline::DynamicLibraries::new()
+            .with_preloaded(exported.clone())
+            .with_loaded(INSTALL_NAME, exported);
+        let descriptor = rt::ComputePipelineDescriptor::new(rt::StageSource::Function(
+            rt::FunctionDescriptor::new(function).with_libraries(libraries),
+        ));
+        let state = (on.device)
+            .new_compute_pipeline_state(&descriptor, |samplers| Ok(on.sampler_ids(samplers)))
+            .map_err(|error| on.failure(&error))?;
+        Ok(keep(&mut self.pipelines, state))
+    }
+
     fn static_threadgroup_memory_length(&mut self, pipeline: Handle) -> Answer<u64> {
         let state = self.held_pipeline(pipeline)?;
         Ok(u64::from(state.static_threadgroup_memory_length()))

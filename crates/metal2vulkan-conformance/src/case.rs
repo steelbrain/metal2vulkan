@@ -788,6 +788,17 @@ pub fn host_vector_isa() -> String {
     }
 }
 
+/// The visible functions a kernel calls ([`Side::compute_pipeline_linking`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Linking<'a> {
+    /// The library that defines them.
+    pub library: Handle,
+    /// `MTLLinkedFunctions.functions`, by name, in order.
+    pub functions: &'a [&'a str],
+    /// `maxCallStackDepth`: how deep the kernel's calls go.
+    pub depth: u32,
+}
+
 /// One line of `side!` as the trait declares it. A `required` call has no default and a call with
 /// a body has that one; every other answers [`Failure::unavailable`] with its own name, or with the
 /// text after `=`.
@@ -909,6 +920,25 @@ side! { pub trait Side {
         library: Handle,
         entry: &str,
         constants: &[crate::function_facts::ConstantValue],
+    ) -> Answer<Handle>;
+
+    /// `newComputePipelineStateWithDescriptor:options:reflection:error:` of the library's `entry`,
+    /// whose `linkedFunctions` are the visible functions `linking` names, in the handle space of
+    /// [`Side::compute_pipeline`].
+    fn compute_pipeline_linking(
+        &mut self,
+        library: Handle,
+        entry: &str,
+        linking: &Linking<'_>,
+    ) -> Answer<Handle>;
+
+    /// `newComputePipelineStateWithDescriptor:options:reflection:error:` of the kernel `caller`
+    /// names, whose library was linked against a dynamic library made of `exporter`, which is also
+    /// the one `preloadedLibraries` holds; in the handle space of [`Side::compute_pipeline`].
+    fn compute_pipeline_loading(
+        &mut self,
+        caller: &ShaderSource<'_>,
+        exporter: &ShaderSource<'_>,
     ) -> Answer<Handle>;
 
     /// `staticThreadgroupMemoryLength` of a compute pipeline state: the bytes the kernel's own
