@@ -14,6 +14,9 @@
 //!   vertex layout gives every control point.
 //! - `draw-facts-raster-order`: a buffer's word read and written by every overlapping fragment of one
 //!   draw, in the primitives' order.
+//! - `draw-facts-float-atomics`: the sums of a fragment function that adds to and subtracts from two
+//!   `atomic_float`s, over triangles whose edges cut quads: one a covered pixel and none a helper,
+//!   which goes on to its derivative.
 //! - `draw-facts-covered-line`: a line of a 4-sample state that covers by its fragments' alpha.
 //! - `draw-facts-mesh-layers`: the layer each primitive of a mesh function names, in a pass of
 //!   four, which every device's `maxMeshOutputLayers` holds.
@@ -25,7 +28,9 @@
 //! The rules are the probes' (`front_facing_lines_points.m`, `misaligned_buffer_binds.m`). No edge
 //! passes through a pixel's centre, every line runs forward along a row of centres, and a weight is
 //! compared as a count of 32nds, which every weight here is. Nothing here can fault a GPU: small
-//! targets, no loop, every fetch inside its buffer.
+//! targets, every fetch inside its buffer, and no loop but the exchange a float atomic is where a
+//! device has no such operation, which a helper must not enter: without that rule one could run on
+//! for ever.
 
 use crate::case::{Abort, Case, Handle, MeshFunctions};
 use crate::degradation::Degradation;
@@ -65,6 +70,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
             Degradation::TessellationTriangleOrder,
         ])),
         Box::new(Scene::new("draw-facts-raster-order", raster_order)),
+        Box::new(Scene::new("draw-facts-float-atomics", float_atomics)),
         Box::new(Scene::new("draw-facts-covered-line", covered_line)),
         Box::new(Scene::new("draw-facts-mesh-layers", mesh_layers)),
         Box::new(Scene::new(
@@ -459,6 +465,44 @@ fn raster_order(b: &mut Bench<'_>) {
             ]))])?;
             let words = b.read(words, 64)?;
             b.shows("words", words, Element::U32, SIZE[0]);
+            Ok(())
+        });
+    }
+}
+
+// ---- Float atomics beside helpers ----------------------------------------------------------------
+
+fn float_atomics(b: &mut Bench<'_>) {
+    const SIZE: [u32; 2] = [64, 64];
+    const TRIANGLES: u32 = 64;
+    let format = PixelFormat::RGBA32Float;
+    // MSL has no atomic narrower than 32 bits, so `atomic_float` is the one such call to ask.
+    for (name, fragment) in [
+        ("every-pixel", "ffa_both"),
+        ("after-a-discard", "ffa_after_discard"),
+    ] {
+        b.row(name, |b| {
+            let colors = [Some(ColorState::new(format))];
+            let spec = RenderPipelineSpec::new("ffa_cells", fragment, &colors);
+            let pipeline = b.pipeline("fragment_float_atomics", &spec)?;
+            let words = b.floats(&[0.0; 2])?;
+            let target = b.target(&TargetSpec::plain(format, SIZE))?;
+            b.render(&[RenderWork::Pass(
+                RenderPass::clearing(vec![PassColor::cleared(target, [0.0; 4])]).drawing(vec![
+                    RenderStep::Pipeline(pipeline),
+                    RenderStep::fragment_buffer(words, 0),
+                    draw(PrimitiveType::Triangle, 3 * TRIANGLES),
+                ]),
+            )])?;
+            let sums = b.read(words, 8)?;
+            b.shows("sums", sums, Element::F32, 2);
+            // A pixel drawn holds the derivatives of its own place, 1 and 1 but for the
+            // interpolation's rounding, which counts of 64ths leave out.
+            let texels = b.texels(target, SIZE, Element::F32, 4)?;
+            let texels = (texels.as_chunks::<4>().0.iter())
+                .map(|word| (f32::from_le_bytes(*word) * 64.0).round() as u8)
+                .collect();
+            b.shows("derivatives-in-64ths", texels, Element::U8, SIZE[0] * 4);
             Ok(())
         });
     }
