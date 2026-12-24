@@ -70,7 +70,7 @@ fn the_public_fixture_reads_its_map_at_offset_0_of_a_buffer() {
     );
     assert_ne!(offset, ll);
     assert_eq!(
-        rate_map_placement_requirement(&offset, &reflection),
+        rate_map_placement(&offset, &reflection).requirement(),
         PLACEMENT
     );
 }
@@ -212,7 +212,7 @@ fn map_data_elsewhere_is_not_placed() {
     ] {
         let ll = kernel(params, prelude, map);
         assert_eq!(
-            rate_map_placement_requirement(&ll, &reflection(&[])),
+            rate_map_placement(&ll, &reflection(&[])).requirement(),
             PLACEMENT,
             "{ll}"
         );
@@ -233,7 +233,7 @@ fn map_data_elsewhere_is_not_placed() {
         ("i8 addrspace(2)* addrspace(2)*", None),
     ] {
         assert_eq!(
-            rate_map_placement_requirement(&member(owner), &reflection(&[(1, 0)])),
+            rate_map_placement(&member(owner), &reflection(&[(1, 0)])).requirement(),
             expected,
             "{owner}"
         );
@@ -278,7 +278,7 @@ fn a_map_an_argument_buffer_member_holds_is_placed() {
         );
         // A member the reflection does not declare a buffer is not placed.
         assert_eq!(
-            rate_map_placement_requirement(&ll, &reflection(&[(0, 16)])),
+            rate_map_placement(&ll, &reflection(&[(0, 16)])).requirement(),
             PLACEMENT,
             "{ll}"
         );
@@ -291,7 +291,7 @@ fn a_map_an_argument_buffer_member_holds_is_placed() {
     );
     // A member array's dynamic element.
     assert_eq!(
-        rate_map_placement_requirement(&ll, &reflection(&[(0, 40), (0, 48)])),
+        rate_map_placement(&ll, &reflection(&[(0, 40), (0, 48)])).requirement(),
         PLACEMENT
     );
     // A pointer loaded through a loaded pointer.
@@ -302,13 +302,13 @@ fn a_map_an_argument_buffer_member_holds_is_placed() {
         "%m",
     );
     assert_eq!(
-        rate_map_placement_requirement(&ll, &reflection(&[(0, 0)])),
+        rate_map_placement(&ll, &reflection(&[(0, 0)])).requirement(),
         PLACEMENT
     );
     // An argument buffer's own memory is no map.
     let ll = kernel("", "", "%0");
     assert_eq!(
-        rate_map_placement_requirement(&ll, &reflection(&[(0, 0)])),
+        rate_map_placement(&ll, &reflection(&[(0, 0)])).requirement(),
         PLACEMENT
     );
 }
@@ -386,7 +386,7 @@ fn a_map_a_thread_memory_array_holds_is_placed_by_its_stores() {
     ] {
         let ll = kernel(params, &array(extra), "%m");
         assert_eq!(
-            rate_map_placement_requirement(&ll, &reflection(&[])),
+            rate_map_placement(&ll, &reflection(&[])).requirement(),
             PLACEMENT,
             "{why}"
         );
@@ -399,7 +399,7 @@ fn a_map_a_thread_memory_array_holds_is_placed_by_its_stores() {
         "%m",
     );
     assert_eq!(
-        rate_map_placement_requirement(&ll, &reflection(&[])),
+        rate_map_placement(&ll, &reflection(&[])).requirement(),
         PLACEMENT
     );
 }
@@ -434,14 +434,14 @@ fn a_callee_parameter_is_placed_by_every_call() {
          @decode(ptr addrspace(2) %o, <2 x float> zeroinitializer)\n",
     );
     assert_eq!(
-        rate_map_placement_requirement(&one_offset, &reflection(&[])),
+        rate_map_placement(&one_offset, &reflection(&[])).requirement(),
         PLACEMENT
     );
 
     // A function no direct call reaches (a visible function) may be passed anything.
     let indirect = entry("");
     assert_eq!(
-        rate_map_placement_requirement(&indirect, &reflection(&[])),
+        rate_map_placement(&indirect, &reflection(&[])).requirement(),
         PLACEMENT
     );
     // So may one a table names, whatever its direct calls pass.
@@ -450,13 +450,13 @@ fn a_callee_parameter_is_placed_by_every_call() {
         placed = placed
     );
     assert_eq!(
-        rate_map_placement_requirement(&named, &reflection(&[])),
+        rate_map_placement(&named, &reflection(&[])).requirement(),
         PLACEMENT
     );
     // Without the entry the reflection names, nothing is placed.
     let mut other = reflection(&[]);
     other.entry_point = Some("other".into());
-    assert_eq!(rate_map_placement_requirement(&placed, &other), PLACEMENT);
+    assert_eq!(rate_map_placement(&placed, &other).requirement(), PLACEMENT);
 }
 
 /// A call site in a function the entry does not call still passes its value: `@vf`, which `@main`
@@ -471,7 +471,7 @@ fn every_defined_function_s_call_sites_count() {
               @air.map_physical_to_screen_coordinates.v2f32.p2i8.i32(<2 x float> \
               zeroinitializer, ptr addrspace(2) %map, i32 0)\n  ret <2 x float> %r\n}\n";
     assert_eq!(
-        rate_map_placement_requirement(ll, &reflection(&[])),
+        rate_map_placement(ll, &reflection(&[])).requirement(),
         PLACEMENT
     );
     // Without `@vf`'s call, the map is the entry's buffer.
@@ -629,7 +629,7 @@ fn a_value_two_paths_share_keeps_both_offsets() {
         ] {
             let ll = kernel(", i1 %c", &select(root, arms), "%m");
             assert_eq!(
-                rate_map_placement_requirement(&ll, &reflection(&members)),
+                rate_map_placement(&ll, &reflection(&members)).requirement(),
                 PLACEMENT,
                 "{ll}"
             );
@@ -641,7 +641,7 @@ fn a_value_two_paths_share_keeps_both_offsets() {
             "%m",
         );
         assert_eq!(
-            rate_map_placement_requirement(&ll, &reflection(&members)),
+            rate_map_placement(&ll, &reflection(&members)).requirement(),
             None,
             "{ll}"
         );
@@ -665,7 +665,7 @@ fn a_pointer_stepped_around_a_loop_is_not_placed() {
     let stepped = "  %k = getelementptr inbounds i8, ptr addrspace(2) %m, i64 16\n";
     let ll = looped(stepped, "%m");
     assert_eq!(
-        rate_map_placement_requirement(&ll, &reflection(&[])),
+        rate_map_placement(&ll, &reflection(&[])).requirement(),
         PLACEMENT
     );
     // Each value changes at most `MAX_POINTERS + 2` times before it may be anything, and each
@@ -688,7 +688,7 @@ fn a_pointer_stepped_around_a_loop_is_not_placed() {
     }
     // The pointer 16 bytes in, on the way round.
     assert_eq!(
-        rate_map_placement_requirement(&looped(back, "%n"), &reflection(&[])),
+        rate_map_placement(&looped(back, "%n"), &reflection(&[])).requirement(),
         PLACEMENT
     );
 }
@@ -724,7 +724,7 @@ fn a_thread_memory_array_is_read_by_whole_slots() {
                 assert_eq!(&rate_map_placement(&ll, &reflection(&[])), expected, "{ll}")
             }
             None => assert_eq!(
-                rate_map_placement_requirement(&ll, &reflection(&[])),
+                rate_map_placement(&ll, &reflection(&[])).requirement(),
                 PLACEMENT,
                 "{ll}"
             ),
@@ -761,14 +761,14 @@ fn memory_a_device_pointer_views_holds_no_placed_map() {
     ] {
         let ll = kernel("", prelude, map);
         assert_eq!(
-            rate_map_placement_requirement(&ll, &reflection(&[(0, 0)])),
+            rate_map_placement(&ll, &reflection(&[(0, 0)])).requirement(),
             PLACEMENT,
             "{why}"
         );
     }
     let ll = kernel("", member, "%l");
     assert_eq!(
-        rate_map_placement_requirement(&ll, &reflection(&[(0, 0)])),
+        rate_map_placement(&ll, &reflection(&[(0, 0)])).requirement(),
         None
     );
     // A constant map buffer cast to a device pointer.
@@ -778,7 +778,7 @@ fn memory_a_device_pointer_views_holds_no_placed_map() {
         "%0",
     );
     assert_eq!(
-        rate_map_placement_requirement(&ll, &reflection(&[])),
+        rate_map_placement(&ll, &reflection(&[])).requirement(),
         PLACEMENT
     );
     // Another member's buffer, viewed as device memory, does not hold the map.
@@ -833,7 +833,7 @@ fn a_known_writable_view_survives_an_unknown_one_beside_it() {
     ] {
         let ll = module(main, other);
         assert_eq!(
-            rate_map_placement_requirement(&ll, &reflection(&[])),
+            rate_map_placement(&ll, &reflection(&[])).requirement(),
             PLACEMENT,
             "{ll}"
         );
@@ -914,7 +914,7 @@ fn writable_views_keep_their_roots_through_dynamic_offsets() {
     ] {
         let ll = kernel(params, prelude, map);
         assert_eq!(
-            rate_map_placement_requirement(&ll, &reflection(&members)),
+            rate_map_placement(&ll, &reflection(&members)).requirement(),
             PLACEMENT,
             "{why}"
         );
@@ -978,7 +978,7 @@ fn a_map_pointer_that_escapes_is_not_placed() {
     ] {
         let ll = kernel(params, prelude, "%0");
         assert_eq!(
-            rate_map_placement_requirement(&ll, &reflection(&[])),
+            rate_map_placement(&ll, &reflection(&[])).requirement(),
             PLACEMENT,
             "{why}"
         );
@@ -990,7 +990,7 @@ fn a_map_pointer_that_escapes_is_not_placed() {
               zeroinitializer, ptr addrspace(2) %0, i32 0)\n  ret void\n}\ndefine internal ptr \
               addrspace(2) @id(ptr addrspace(2) %p) {\n  ret ptr addrspace(2) %p\n}\n";
     assert_eq!(
-        rate_map_placement_requirement(ll, &reflection(&[])),
+        rate_map_placement(ll, &reflection(&[])).requirement(),
         PLACEMENT
     );
     // Compared, or stored into a followed thread-memory array, it stays placed.
@@ -1063,7 +1063,7 @@ fn a_member_read_as_bytes_is_viewed_over_the_slots_it_touches() {
             "%l",
         );
         assert_eq!(
-            rate_map_placement_requirement(&ll, &reflection(&[(0, 32)])),
+            rate_map_placement(&ll, &reflection(&[(0, 32)])).requirement(),
             PLACEMENT,
             "{why}"
         );
@@ -1129,7 +1129,7 @@ fn a_vector_of_pointers_is_followed_as_its_elements() {
             kernel(", ptr addrspace(1) %b", &format!("{vector}{rest}"), "%0")
         );
         assert_eq!(
-            rate_map_placement_requirement(&ll, &reflection(&[])),
+            rate_map_placement(&ll, &reflection(&[])).requirement(),
             PLACEMENT,
             "{why}"
         );
@@ -1160,7 +1160,7 @@ fn a_typed_pointer_parameter_with_attributes_is_a_pointer() {
               @w(i8 addrspace(2)* nocapture readonly %p) {\n  %d = addrspacecast i8 addrspace(2)* \
               %p to i8 addrspace(1)*\n  store i8 0, i8 addrspace(1)* %d, align 1\n  ret void\n}\n";
     assert_eq!(
-        rate_map_placement_requirement(ll, &reflection(&[])),
+        rate_map_placement(ll, &reflection(&[])).requirement(),
         PLACEMENT
     );
     // Without the callee's view, the typed buffer is placed.
@@ -1278,7 +1278,7 @@ fn an_untrusted_device_write_places_no_map() {
             kernel(params, &format!("{prelude}{write}"), "%0")
         );
         assert_eq!(
-            rate_map_placement_requirement(&ll, &reflection(&[])),
+            rate_map_placement(&ll, &reflection(&[])).requirement(),
             PLACEMENT,
             "{why}"
         );
@@ -1303,7 +1303,7 @@ fn an_untrusted_device_write_places_no_map() {
             kernel(params, &format!("{forged}{rest}"), "%0")
         );
         assert_eq!(
-            rate_map_placement_requirement(&ll, &reflection(&[])),
+            rate_map_placement(&ll, &reflection(&[])).requirement(),
             PLACEMENT,
             "{why}"
         );
@@ -1342,7 +1342,7 @@ fn an_untrusted_device_write_places_no_map() {
         "%0",
     );
     assert_eq!(
-        rate_map_placement_requirement(&ll, &reflection(&[])),
+        rate_map_placement(&ll, &reflection(&[])).requirement(),
         PLACEMENT
     );
     // The argument buffer's bytes at a slot the product reflects no member at are data.
@@ -1353,7 +1353,7 @@ fn an_untrusted_device_write_places_no_map() {
         "%0",
     );
     assert_eq!(
-        rate_map_placement_requirement(&ll, &reflection(&[(1, 0)])),
+        rate_map_placement(&ll, &reflection(&[(1, 0)])).requirement(),
         PLACEMENT
     );
     // A function the entry does not reach.
@@ -1450,7 +1450,7 @@ fn a_member_slot_the_shader_may_write_is_not_trusted() {
     ] {
         let ll = kernel(params, &format!("{prelude}{write}"), "%0");
         assert_eq!(
-            rate_map_placement_requirement(&ll, &reflection(&[(1, 0)])),
+            rate_map_placement(&ll, &reflection(&[(1, 0)])).requirement(),
             PLACEMENT,
             "{why}"
         );
@@ -1528,7 +1528,7 @@ fn an_unknown_write_target_is_not_trusted() {
     ] {
         let ll = format!("{globals}{}{rest}", kernel(params, prelude, "%0"));
         assert_eq!(
-            rate_map_placement_requirement(&ll, &reflection(&[])),
+            rate_map_placement(&ll, &reflection(&[])).requirement(),
             PLACEMENT,
             "{why}"
         );
@@ -1581,7 +1581,7 @@ fn a_write_through_a_cast_of_a_device_pointer_is_a_device_write() {
     ] {
         let ll = kernel(", i64 %n", prelude, "%0");
         assert_eq!(
-            rate_map_placement_requirement(&ll, &reflection(&[])),
+            rate_map_placement(&ll, &reflection(&[])).requirement(),
             PLACEMENT,
             "{why}"
         );
@@ -1646,7 +1646,7 @@ fn a_pointer_loaded_across_two_member_slots_is_not_trusted() {
             "%0",
         );
         assert_eq!(
-            rate_map_placement_requirement(&ll, &reflection(&[(1, 0), (1, 8)])),
+            rate_map_placement(&ll, &reflection(&[(1, 0), (1, 8)])).requirement(),
             PLACEMENT,
             "{why}"
         );
@@ -1806,7 +1806,7 @@ fn a_map_the_module_may_hold_is_not_placed() {
             kernel(", i1 %c, i64 %i", prelude, map).replacen(") {\n", ") {\nentry:\n", 1)
         );
         assert_eq!(
-            rate_map_placement_requirement(&ll, &reflection(&[])),
+            rate_map_placement(&ll, &reflection(&[])).requirement(),
             PLACEMENT,
             "{why}"
         );
@@ -1823,7 +1823,7 @@ fn a_map_the_module_may_hold_is_not_placed() {
         )
     );
     assert_eq!(
-        rate_map_placement_requirement(&ll, &reflection(&[])),
+        rate_map_placement(&ll, &reflection(&[])).requirement(),
         PLACEMENT,
         "a callee's parameter"
     );
@@ -1856,7 +1856,7 @@ fn a_constant_the_module_does_not_hold_is_not_trusted() {
     ] {
         let ll = format!("{globals}{}", kernel(", i64 %n", prelude, "%0"));
         assert_eq!(
-            rate_map_placement_requirement(&ll, &reflection(&[])),
+            rate_map_placement(&ll, &reflection(&[])).requirement(),
             PLACEMENT,
             "{why}"
         );
@@ -1892,7 +1892,7 @@ fn a_parameter_no_call_fills_is_unknown() {
     ] {
         let ll = format!("{}{callee}", kernel(", i64 %n", prelude, "%0"));
         assert_eq!(
-            rate_map_placement_requirement(&ll, &reflection(&[])),
+            rate_map_placement(&ll, &reflection(&[])).requirement(),
             PLACEMENT,
             "{why}"
         );
@@ -1927,7 +1927,7 @@ fn operands_are_read_by_the_module_text_s_grammar() {
         )
     );
     assert_eq!(
-        rate_map_placement_requirement(&ll, &reflection(&[])),
+        rate_map_placement(&ll, &reflection(&[])).requirement(),
         PLACEMENT,
         "a type named like a parameter"
     );
@@ -1940,7 +1940,7 @@ fn operands_are_read_by_the_module_text_s_grammar() {
         "%0",
     );
     assert_eq!(
-        rate_map_placement_requirement(&ll, &reflection(&[])),
+        rate_map_placement(&ll, &reflection(&[])).requirement(),
         PLACEMENT,
         "a quoted name holding a `;`"
     );
@@ -1991,7 +1991,7 @@ fn a_value_no_path_gives_is_unknown() {
         "%s",
     );
     assert_eq!(
-        rate_map_placement_requirement(&ll, &reflection(&[])),
+        rate_map_placement(&ll, &reflection(&[])).requirement(),
         PLACEMENT,
         "the map"
     );
@@ -2018,7 +2018,7 @@ fn a_value_no_path_gives_is_unknown() {
         callees("")
     );
     assert_eq!(
-        rate_map_placement_requirement(&ll, &reflection(&[])),
+        rate_map_placement(&ll, &reflection(&[])).requirement(),
         PLACEMENT,
         "through a callee"
     );
@@ -2029,7 +2029,7 @@ fn a_value_no_path_gives_is_unknown() {
         callees("  call void @f(ptr addrspace(2) %p)\n")
     );
     assert_eq!(
-        rate_map_placement_requirement(&ll, &reflection(&[])),
+        rate_map_placement(&ll, &reflection(&[])).requirement(),
         PLACEMENT,
         "a parameter only a cycle of calls fills"
     );
@@ -2059,7 +2059,7 @@ fn a_value_no_path_gives_is_unknown() {
         )
     };
     assert_eq!(
-        rate_map_placement_requirement(&write("%u"), &reflection(&[])),
+        rate_map_placement(&write("%u"), &reflection(&[])).requirement(),
         PLACEMENT,
         "a write target"
     );

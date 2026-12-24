@@ -14,7 +14,7 @@ use std::path::Path;
 /// bumps it says what changed; this comment keeps no history.
 macro_rules! analyzer_version {
     () => {
-        "structural-triage-v95"
+        "structural-triage-v96"
     };
 }
 
@@ -62,7 +62,8 @@ pub struct StructuralTriage {
     pub uses_indirect_commands: bool,
     /// The entry is a fragment function with an explicit imageblock (the reflection's
     /// `fragment_imageblock`: `air.imageblock_data` views of a master layout). Descriptive, like
-    /// `uses_indirect_commands`: every executor runs the family.
+    /// `uses_indirect_commands`: the row's requirement is
+    /// [`ToolingRequirement::FragmentImageblock`].
     #[serde(default)]
     pub fragment_imageblock: bool,
     /// The entry's argument buffers hold a compute or render pipeline-state member (the
@@ -72,9 +73,9 @@ pub struct StructuralTriage {
     pub pipeline_state_members: bool,
     /// The entry is a tile function: a kernel with implicit imageblock attachments (the
     /// reflection's `implicit_imageblock_attachments`, which the checker pairs with render targets
-    /// and `imageblock.implicit_coverage`). Descriptive, like `fragment_imageblock`: every executor
-    /// runs the family, and the focused audit selects it by this fact
-    /// ([`AuditTarget::TileFunctions`]) whatever its requirements.
+    /// and `imageblock.implicit_coverage`). Descriptive, like `fragment_imageblock`: the focused
+    /// audit selects the family by this fact ([`AuditTarget::TileFunctions`]) whatever its
+    /// requirements.
     #[serde(default)]
     pub tile_function: bool,
     /// An object or mesh entry's draw: its stage, its payload, and the stages a row of it needs
@@ -1231,7 +1232,8 @@ entry:
         command_call.tooling_requirements.clear();
         command_resource.tooling_requirements.clear();
         assert!(visible.tooling_requirements.is_empty());
-        // A fragment imageblock row: its family is described, and no requirement selects it.
+        // A fragment imageblock row: its family is described, and the runtime's limit alone
+        // selects it.
         let mut imageblock_row = source(include_str!(
             "../fixtures/public/fragment_custom_imageblock.ll"
         ));
@@ -1239,12 +1241,15 @@ entry:
         imageblock_row.entry = "fragment_custom_imageblock".into();
         let imageblock = classify(&imageblock_row).unwrap();
         assert!(imageblock.fragment_imageblock);
-        assert!(imageblock.tooling_requirements.is_empty());
+        assert_eq!(
+            imageblock.tooling_requirements,
+            [ToolingRequirement::FragmentImageblock]
+        );
         // A row holding pipeline states: its family is described, and no requirement selects it.
         let pipelines = classify(&source(&pipeline_state_kernel("main"))).unwrap();
         assert!(pipelines.pipeline_state_members);
         assert!(pipelines.tooling_requirements.is_empty());
-        // A tile function row: described, and no requirement selects it.
+        // A tile function row: described, and the runtime's limit alone selects it.
         let mut tile_row = source(include_str!(
             "../fixtures/public/kernel_implicit_imageblock_three_widths.ll"
         ));
@@ -1253,7 +1258,10 @@ entry:
         let tile = classify(&tile_row).unwrap();
         assert!(tile.tile_function);
         assert!(!imageblock.tile_function);
-        assert!(tile.tooling_requirements.is_empty());
+        assert_eq!(
+            tile.tooling_requirements,
+            [ToolingRequirement::KernelImageblock]
+        );
         // A row that maps coordinates through rate maps a pointer array holds: described, and no
         // requirement selects it.
         let mut rate_map_row = source(include_str!(
@@ -2353,30 +2361,6 @@ define void @{name}(ptr addrspace(2) %ab, ptr addrspace(1) %out) {{
         assert!(!classify(&plain).unwrap().pipeline_state_members);
     }
 
-    /// Every executor runs a fragment function's explicit imageblock (the new
-    /// engine's candidate in the storage image its plan names), so its row carries no
-    /// requirement and stays described by its descriptive fact, which a row without the family
-    /// does not have.
-    #[test]
-    fn a_fragment_imageblock_row_is_described_not_required() {
-        let mut row = source(include_str!(
-            "../fixtures/public/fragment_custom_imageblock.ll"
-        ));
-        let (stage, entry) = crate::air::stage_entry_from_ll(&row.air_ll).expect("an entry");
-        row.stage = stage.into();
-        row.entry = entry;
-        let classified = classify(&row).unwrap();
-        assert_eq!(classified.tooling_requirements, []);
-        assert!(classified.fragment_imageblock);
-        let mut plain = source(include_str!(
-            "../fixtures/public/fragment_constant_color.ll"
-        ));
-        let (stage, entry) = crate::air::stage_entry_from_ll(&plain.air_ll).expect("an entry");
-        plain.stage = stage.into();
-        plain.entry = entry;
-        assert!(!classify(&plain).unwrap().fragment_imageblock);
-    }
-
     /// An object or mesh row is described by its draw: its stage, its payload, and the stages a row
     /// of it needs that nothing supplies, as the requirement it carries says (the object function
     /// draws with the generated launch observer of its payload, the mesh function with a generated
@@ -2511,24 +2495,41 @@ define void @{name}(ptr addrspace(2) %ab, ptr addrspace(1) %out) {{
         }
     }
 
-    /// A tile function (a kernel's implicit imageblock over render targets) carries
-    /// no requirement and stays described by its descriptive fact, which a kernel without the
-    /// family does not have.
+    /// A family every case of which the engine's candidate refuses, for the runtime builds none of
+    /// it, is its row's requirement too, beside the fact that describes it; a row without the
+    /// family has neither.
     #[test]
-    fn a_tile_function_row_is_described_not_required() {
-        let mut row = source(include_str!(
-            "../fixtures/public/kernel_implicit_imageblock_three_widths.ll"
-        ));
-        row.stage = "Kernel".into();
-        row.entry = "kernel_implicit_imageblock_three_widths".into();
-        let classified = classify(&row).unwrap();
-        assert_eq!(classified.tooling_requirements, []);
-        assert!(classified.tile_function);
-        let mut plain = source(include_str!("../fixtures/public/kernel_imageblock_word.ll"));
-        let (stage, entry) = crate::air::stage_entry_from_ll(&plain.air_ll).expect("an entry");
-        plain.stage = stage.into();
-        plain.entry = entry;
-        assert!(!classify(&plain).unwrap().tile_function);
+    fn a_family_the_runtime_does_not_build_is_its_rows_requirement() {
+        use ToolingRequirement as R;
+        let row = |fixture: &str| {
+            let path = metal2vulkan_devtools::fixtures_dir().join(fixture);
+            let mut row = source(&std::fs::read_to_string(path).unwrap());
+            let (stage, entry) = crate::air::stage_entry_from_ll(&row.air_ll).expect("an entry");
+            row.stage = stage.into();
+            row.entry = entry;
+            classify(&row).unwrap()
+        };
+        let requirements = |row: &StructuralTriage, expected: &[ToolingRequirement]| {
+            assert_eq!(row.tooling_requirements, expected);
+            assert!(!expected.iter().any(|requirement| requirement.blocks_closure()));
+        };
+        let imageblock = row("fragment_custom_imageblock.ll");
+        requirements(&imageblock, &[R::FragmentImageblock]);
+        assert!(imageblock.fragment_imageblock);
+        let tile = row("kernel_implicit_imageblock_three_widths.ll");
+        requirements(&tile, &[R::KernelImageblock]);
+        assert!(tile.tile_function);
+        let traced = row("kernel_primitive_as_word.ll");
+        requirements(&traced, &[R::KernelAccelerationStructure]);
+        let mapped = row("kernel_rate_map_physical_to_screen.ll");
+        requirements(&mapped, &[R::RasterizationRateMap]);
+        assert!(mapped.rasterization_rate_map);
+        for plain in ["fragment_constant_color.ll", "kernel_imageblock_word.ll"] {
+            let plain = row(plain);
+            requirements(&plain, &[]);
+            assert!(!plain.fragment_imageblock && !plain.tile_function);
+            assert!(!plain.rasterization_rate_map);
+        }
     }
 
     #[test]

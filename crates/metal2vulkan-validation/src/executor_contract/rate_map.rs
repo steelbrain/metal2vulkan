@@ -137,14 +137,6 @@ pub fn maps_coordinates(calls: &BTreeMap<String, usize>) -> bool {
         .any(|call| MAP_CALLS.iter().any(|prefix| call.starts_with(prefix)))
 }
 
-/// [`rate_map_placement`]'s requirement.
-pub fn rate_map_placement_requirement(
-    source_ll: &str,
-    reflection: &ShaderInterface,
-) -> Option<ToolingRequirement> {
-    rate_map_placement(source_ll, reflection).requirement()
-}
-
 /// Where the coordinate-mapping calls of `source_ll` read their maps, for the entry `reflection`
 /// describes; see the module documentation.
 pub fn rate_map_placement(source_ll: &str, reflection: &ShaderInterface) -> RateMapPlacement {
