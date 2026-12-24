@@ -112,6 +112,9 @@ pub struct TargetSpec {
     /// private: a texture of its own memory that keeps a CPU copy beside the GPU's, the storage a
     /// program names for a render target it also reaches from the CPU.
     pub managed: bool,
+    /// Whether the target is of memoryless storage (`MTLStorageModeMemoryless`) rather than any
+    /// other: it holds nothing once its pass ends, and no blit, view or shader access reaches it.
+    pub memoryless: bool,
     /// `MTLTextureUsagePixelFormatView` beside the usages above: the target may be viewed as
     /// another pixel format of its texel size.
     pub pixel_format_view: bool,
@@ -412,6 +415,7 @@ impl TargetSpec {
             unknown_usage: false,
             shared: false,
             managed: false,
+            memoryless: false,
             pixel_format_view: false,
             surface: None,
             over_buffer: None,
@@ -437,6 +441,7 @@ impl TargetSpec {
             unknown_usage: false,
             shared: false,
             managed: false,
+            memoryless: false,
             pixel_format_view: false,
             surface: None,
             over_buffer: None,
@@ -493,6 +498,15 @@ impl TargetSpec {
     #[must_use]
     pub const fn managed(mut self) -> Self {
         self.managed = true;
+        self.shared = false;
+        self
+    }
+
+    /// The target of memoryless storage (`MTLStorageModeMemoryless`).
+    #[must_use]
+    pub const fn memoryless(mut self) -> Self {
+        self.memoryless = true;
+        self.managed = false;
         self.shared = false;
         self
     }
@@ -555,6 +569,9 @@ impl TargetSpec {
         }
         if self.managed {
             bytes.extend(b"storageMode:managed");
+        }
+        if self.memoryless {
+            bytes.extend(b"storageMode:memoryless");
         }
         // Written **only where the target has one**, as a pass writes its optional attachments:
         // a target of its own memory then fingerprints to exactly the bytes it always has, so
@@ -2517,6 +2534,16 @@ pub enum RenderWork {
         /// Which level, slice and plane of the texture the read copies ([`ReadAt`]).
         at: ReadAt,
     } => "copyFromTextureToBuffer",
+    /// `copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:
+    /// destinationSlice:destinationLevel:destinationOrigin:` of `size` texels to the origin of the
+    /// texture's first level and slice, every sample of each where it is a multisample one.
+    WriteTexture {
+        from: Handle,
+        offset: u64,
+        row_pitch: u32,
+        size: [u32; 2],
+        texture: Handle,
+    } => "copyFromBufferToTexture",
     /// One compute dispatch.
     Dispatch(value: Dispatch) => "dispatchThreads",
     /// `copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:`.

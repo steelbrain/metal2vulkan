@@ -3029,6 +3029,19 @@ impl Side for MetalSide {
         self.buffer(&address.to_le_bytes())
     }
 
+    fn managed_buffer(&mut self, length: usize) -> Answer<Handle> {
+        let buffer = self
+            .device
+            .newBufferWithLength_options(length.max(1), MTLResourceOptions::StorageModeManaged)
+            .ok_or_else(|| {
+                Failure::named(
+                    "NewBufferWithLength",
+                    format!("{length} managed bytes returned nil"),
+                )
+            })?;
+        Ok(keep(&mut self.buffers, buffer))
+    }
+
     fn host_buffer(&mut self, spec: &crate::host_pages::HostBufferSpec) -> Answer<Handle> {
         if let Some(why) = spec.unmappable() {
             return Err(Failure::named("UnmappableHostBuffer", why));
@@ -3143,6 +3156,8 @@ impl Side for MetalSide {
             }) => {
                 let held: Retained<ProtocolObject<dyn MTLBuffer>> =
                     Retained::from(self.held(buffer)?);
+                // A texture over a buffer is of the buffer's own storage.
+                descriptor.setStorageMode(held.storageMode());
                 held.newTextureWithDescriptor_offset_bytesPerRow(
                     &descriptor,
                     offset as usize,
@@ -4808,7 +4823,7 @@ impl Side for MetalSide {
         let refused = vec![None; resident.len() + 2];
         let error = command_buffer
             .error()
-            .map(|error| Value::unit_variant(format!("code {}", error.code())));
+            .map(|error| Value::unit_variant(crate::work::error_word(error.code())));
         let status = Value::unit_variant(status_word(command_buffer.status()));
         keep(&mut self.command_buffers, command_buffer);
         Ok(PassOutcome {
@@ -5834,7 +5849,7 @@ impl Side for MetalSide {
         waited(&command_buffer);
         let error = command_buffer
             .error()
-            .map(|error| Value::unit_variant(format!("code {}", error.code())));
+            .map(|error| Value::unit_variant(crate::work::error_word(error.code())));
         let status = Value::unit_variant(status_word(command_buffer.status()));
         keep(&mut self.command_buffers, command_buffer);
         Ok(ComputePassOutcome {
@@ -5863,6 +5878,7 @@ impl Side for MetalSide {
         };
         descriptor.setUsage(target_usage(spec));
         descriptor.setStorageMode(match (spec.shared, spec.managed) {
+            _ if spec.memoryless => MTLStorageMode::Memoryless,
             (true, _) => MTLStorageMode::Shared,
             (false, true) => MTLStorageMode::Managed,
             (false, false) => MTLStorageMode::Private,
@@ -5989,6 +6005,48 @@ impl Side for MetalSide {
                     *row_pitch,
                     *plane,
                 )?,
+                RenderWork::WriteTexture {
+                    from,
+                    offset,
+                    row_pitch,
+                    size,
+                    texture,
+                } => {
+                    let source: Retained<ProtocolObject<dyn MTLBuffer>> =
+                        Retained::from(self.held(*from)?);
+                    let texture: Retained<ProtocolObject<dyn MTLTexture>> =
+                        Retained::from(self.held_texture(*texture)?);
+                    let bytes = u64::from(*row_pitch) * u64::from(size[1]);
+                    let held = u64::try_from(source.length()).unwrap_or(0);
+                    if offset.checked_add(bytes).is_none_or(|end| end > held) {
+                        return Err(Failure::named(
+                            "PastTheBuffer",
+                            format!("{bytes} bytes at {offset} of a buffer of {held}"),
+                        ));
+                    }
+                    let blit = blit_encoder(&command_buffer)?;
+                    // SAFETY: the buffer holds `size[1]` rows of `row_pitch` bytes from `offset`,
+                    // checked just above, and the region is inside the texture, as the case
+                    // states.
+                    unsafe {
+                        blit.copyFromBuffer_sourceOffset_sourceBytesPerRow_sourceBytesPerImage_sourceSize_toTexture_destinationSlice_destinationLevel_destinationOrigin(
+                            &source,
+                            *offset as usize,
+                            *row_pitch as usize,
+                            0,
+                            MTLSize {
+                                width: size[0] as usize,
+                                height: size[1] as usize,
+                                depth: 1,
+                            },
+                            &texture,
+                            0,
+                            0,
+                            MTLOrigin { x: 0, y: 0, z: 0 },
+                        );
+                    }
+                    blit.endEncoding();
+                }
                 RenderWork::Dispatch(dispatch) => {
                     self.encode_dispatch(&command_buffer, dispatch)?;
                 }
@@ -9198,7 +9256,7 @@ impl MetalSide {
         waited(&command_buffer);
         let error = command_buffer
             .error()
-            .map(|error| Value::unit_variant(format!("code {}", error.code())));
+            .map(|error| Value::unit_variant(crate::work::error_word(error.code())));
         let status = Value::unit_variant(status_word(command_buffer.status()));
         keep(&mut self.command_buffers, command_buffer);
         PassOutcome {

@@ -441,6 +441,8 @@ pub struct RtSide<'a> {
     pipelines: Vec<rt::ComputePipelineState>,
     /// Each buffer, with the block it lies in, which it alone takes.
     buffers: Vec<(rt::Buffer, rt::Block)>,
+    /// The managed buffers, each with the block of its device copy where the device keeps one.
+    managed: Vec<(Handle, Option<rt::Block>)>,
     textures: Vec<rt::Texture>,
     command_buffers: Vec<rt::CommandBuffer>,
     samplers: Vec<rt::SamplerState>,
@@ -485,6 +487,7 @@ impl<'a> RtSide<'a> {
             libraries: Vec::new(),
             pipelines: Vec::new(),
             buffers: Vec::new(),
+            managed: Vec::new(),
             textures: Vec::new(),
             command_buffers: Vec::new(),
             samplers: Vec::new(),
@@ -834,6 +837,20 @@ impl Side for RtSide<'_> {
     /// frees the memory, and a buffer over the whole block, its bytes the pages' own. Metal's
     /// private read-only bit (`MTLResourceOptions` bit 24) has no counterpart in the runtime, so
     /// that form answers its call unavailable.
+    fn managed_buffer(&mut self, length: usize) -> Answer<Handle> {
+        let (buffer, blocks) = work::buffer_of(
+            self.on,
+            length as u64,
+            crate::texture_query::Storage::Managed,
+        )?;
+        let mut blocks = blocks.into_iter();
+        let bytes = (blocks.next())
+            .ok_or_else(|| Failure::named("NoBlock", "a managed buffer lies in none"))?;
+        let handle = keep(&mut self.buffers, (buffer, bytes));
+        self.managed.push((handle, blocks.next()));
+        Ok(handle)
+    }
+
     fn host_buffer(&mut self, spec: &crate::host_pages::HostBufferSpec) -> Answer<Handle> {
         if let Some(why) = spec.unmappable() {
             return Err(Failure::named("UnmappableHostBuffer", why));
@@ -1390,7 +1407,6 @@ impl Side for RtSide<'_> {
         descriptor.swizzle = request.swizzle;
         let pf = descriptor.pixel_format;
         let index = |usage| self.on.texture_index(pf, usage);
-        let of_rt = |error: rt::Error| Failure::of_rt(&error);
         let texture = match request.over {
             None => self
                 .on
@@ -1400,12 +1416,14 @@ impl Side for RtSide<'_> {
                 buffer,
                 offset,
                 bytes_per_row,
-            }) => (self.held(buffer)?).new_texture(
-                &descriptor,
-                index(request.usage),
-                offset,
-                bytes_per_row,
-            ),
+            }) => {
+                let held = self.held(buffer)?;
+                // A texture over a buffer is of the buffer's own storage.
+                if (self.managed.iter()).any(|(managed, _)| *managed == buffer) {
+                    descriptor.storage_mode = rt::StorageMode::Managed;
+                }
+                held.new_texture(&descriptor, index(request.usage), offset, bytes_per_row)
+            }
             Some(Over::View { texture }) => {
                 let parent = self.held_texture(texture)?;
                 parent.new_texture_view_with_swizzle(
@@ -1418,7 +1436,13 @@ impl Side for RtSide<'_> {
                 )
             }
         }
-        .map_err(of_rt)?;
+        .map_err(|error| match error {
+            // The refusal the consumer answers nil for, as Metal's creator does.
+            rt::Error::Refused(rt::Refusal::MemorylessView) => {
+                Failure::named("Nil", error.to_string())
+            }
+            error => Failure::of_rt(&error),
+        })?;
         for upload in request.uploads {
             let [x, y, z] = upload.origin;
             let [w, h, d] = upload.size;

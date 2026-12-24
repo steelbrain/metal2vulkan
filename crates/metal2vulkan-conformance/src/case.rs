@@ -935,6 +935,11 @@ side! { pub trait Side {
     /// pointer, as a program writes one with no argument encoder.
     fn buffer_of_address(&mut self, of: Handle) -> Answer<Handle>;
 
+    /// `newBufferWithLength:options:` of managed storage, zeroed. The host's bytes of one are its
+    /// own until a synchronize, so a case writes and reads one by commands.
+    fn managed_buffer(&mut self, length: usize) -> Answer<Handle>
+        = "newBufferWithLength:options: of MTLStorageModeManaged";
+
     /// `newBufferWithBytesNoCopy:length:options:deallocator:` over pages **the side maps**, every
     /// byte the spec's pattern ([`crate::host_pages::HostBufferSpec`]).
     ///

@@ -175,6 +175,7 @@ impl RtSide<'_> {
             return Ok(self.keep_texture(texture));
         }
         descriptor.storage_mode = match (spec.shared, spec.managed) {
+            _ if spec.memoryless => rt::StorageMode::Memoryless,
             (true, _) => rt::StorageMode::Shared,
             (false, true) => rt::StorageMode::Managed,
             (false, false) => rt::StorageMode::Private,
@@ -310,6 +311,30 @@ impl RtSide<'_> {
                         *into_offset,
                         *length,
                     );
+                    blit.end_encoding();
+                    copied.map_err(of_rt)
+                })(),
+                RenderWork::WriteTexture {
+                    from,
+                    offset,
+                    row_pitch,
+                    size,
+                    texture,
+                } => (|| {
+                    let (from, texture) = (self.held(*from)?, self.held_texture(*texture)?);
+                    let layout = rt::BufferLayout {
+                        offset: *offset,
+                        bytes_per_row: u64::from(*row_pitch),
+                        bytes_per_image: 0,
+                    };
+                    let place = rt::TexturePlace {
+                        slice: 0,
+                        level: 0,
+                        origin: [0; 3],
+                    };
+                    let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
+                    let copied =
+                        blit.copy_from_buffer(from, layout, [size[0], size[1], 1], texture, place);
                     blit.end_encoding();
                     copied.map_err(of_rt)
                 })(),

@@ -4352,6 +4352,24 @@ named states the rule in full.
   an M3 Max, macOS 27.0.1). No program can tell but by the reflection: a dispatcher binds what the
   reflection it reads names, and the kernel reads and writes the same arguments
   (the conformance cases `opencl-arguments-*`).
+- **A view made with a swizzle reads through it over its texture's own swizzle**
+  (`metal2vulkan-runtime`'s `Texture::new_texture_view_with_swizzle`), as Apple documents
+  `newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:`: "The swizzle pattern of the
+  view is combined with that of the parent texture to generate the final swizzle pattern", with the
+  example of the table's third row. An Apple M3 Max (macOS 27.0.1; no Mac with an Intel GPU was
+  asked) reads through the view's swizzle in the place of its texture's, a kernel's read and a
+  fragment function's sample alike (the conformance case `texture-uses-swizzled`):
+
+  | Texture's swizzle | View's swizzle | The runtime, as documented | M3 Max |
+  |---|---|---|---|
+  | `(G, B, A, R)` | `(A, R, G, B)` | `(R, G, B, A)` | `(A, R, G, B)` |
+  | `(0, R, 1, G)` | `(G, 1, R, 0)` | `(R, 1, 0, 0)` | `(G, 1, R, 0)` |
+  | `(R, 1, 1, G)` | `(R, G, A, B)` | `(R, 1, G, 1)` | `(R, G, A, B)` |
+
+  So a view that states the identity over a swizzled texture reads the texture's swizzle in the
+  runtime and the texel as it lies on the M3 Max. A view of the call that states no swizzle reads
+  the texture's swizzle in both. A view of a swizzled view composes over it in the runtime, and
+  reads through its own swizzle alone on the M3 Max.
 - **A kernel's write through a texture view whose swizzle permutes its format's channels is
   stored as written** (`metal2vulkan-runtime`'s `Texture::new_texture_view_with_swizzle`), where
   an Apple M3 Max (macOS 27.0.1) stores it through the swizzle (a write of `(0x33, 0x66, 0xb3,
