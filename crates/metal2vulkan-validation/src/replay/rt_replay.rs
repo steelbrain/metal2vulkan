@@ -1301,6 +1301,56 @@ fn a_triangle_plays_under_each_provoking_vertex_mode() {
     none_skipped(&report);
 }
 
+/// `setPrimitiveRestartEnabled:index:` and `setPrimitiveRestartEnabled:` play: a strip of the
+/// triangle's three vertices draws nothing where it restarts at the second one's index, and draws
+/// after a `NO` and after the call without an index. Nothing is skipped. A device without a restart
+/// index is printed, and plays nothing.
+#[test]
+fn a_strip_plays_restarting_at_the_index_the_encoder_sets() {
+    const AT: &str = "setPrimitiveRestartEnabled:index:";
+    const STRIP: &str = "drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:";
+    let cache = ScratchCache::new().unwrap();
+    if !rt_device(&cache).supports_primitive_restart_index() {
+        eprintln!("REPLAY primitive-restart the device has no restart index");
+        return;
+    }
+    let red = [255u8, 0, 0, 255].repeat(16);
+    let at_one = |enabled| [Value::Bool(enabled), Value::Uint(1)];
+    let calls = [
+        ("index", None, red),
+        ("never", Some((AT, at_one(false).to_vec())), green()),
+        (
+            "all-ones",
+            Some(("setPrimitiveRestartEnabled:", vec![Value::Bool(false)])),
+            green(),
+        ),
+    ];
+    for (name, after, expected) in calls {
+        let dir = ScratchDir::new(&format!("rt-replay-restart-{name}")).unwrap();
+        let indices: Vec<u8> = [0u16, 1, 2].map(u16::to_le_bytes).concat();
+        let make = |w: &mut StreamWriter<File>| buffer_of(w, 15, &indices);
+        let path = range_draw(&dir, "colored_fragment", &expected, make, |w| {
+            vertices(w)?;
+            w.call(AT, 13, 0, &at_one(true), &[])?;
+            if let Some((selector, args)) = &after {
+                w.call(selector, 13, 0, args, &[])?;
+            }
+            // MTLPrimitiveTypeTriangleStrip, three indices of MTLIndexTypeUInt16.
+            let strip = [
+                Value::Uint(4),
+                Value::Uint(3),
+                Value::Uint(0),
+                Value::Object(15),
+                Value::Uint(0),
+            ];
+            w.call(STRIP, 13, 0, &strip, &[])
+        });
+        let (report, _) = play(name, &path);
+        matched(&report);
+        none_skipped(&report);
+    }
+}
+
 /// `setSamplePositions:count:` plays through the runtime's descriptor: on a device that answers
 /// `programmableSamplePositionsSupported` yes, two passes over a 4-sample target (#3), one at
 /// Metal's default positions of 4 samples (#4) and one at four others (#5), each set on the pass

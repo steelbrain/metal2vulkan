@@ -1168,6 +1168,21 @@ impl NewRuntime {
                 };
                 self.render(id).encoder.set_provoking_vertex_mode(mode)
             }
+            // Apple's private restart index. A `NO` is a recorder's word for strips that never
+            // restart, which no Metal call gives; the call without an index is Metal's all ones.
+            "setPrimitiveRestartEnabled:index:" => {
+                let restart = match arg(call, 0)?.as_bool() {
+                    // Metal reads the index's low 32 bits.
+                    Some(true) => rt::PrimitiveRestart::Index(uint(call, 1)? as u32),
+                    Some(false) => rt::PrimitiveRestart::Never,
+                    None => return Err(refuse(call, "argument 0 is no bool")),
+                };
+                self.render(id).encoder.set_primitive_restart(restart)
+            }
+            "setPrimitiveRestartEnabled:" => {
+                let restart = rt::PrimitiveRestart::AllOnes;
+                self.render(id).encoder.set_primitive_restart(restart)
+            }
             "setTessellationFactorScale:" => {
                 let scale = factor_scale(call)?;
                 self.render(id).encoder.set_tessellation_factor_scale(scale);
