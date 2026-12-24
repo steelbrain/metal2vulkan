@@ -13,20 +13,20 @@
 //! out-of-bounds target (`super::runtime::Placed::within`), and a 32-bit float depth's, which the
 //! run renders (`runtime_depth`), with the texture made for rendering too, and a multisampled
 //! texture's, Private as Metal keeps one, which the run renders sample by sample (`runtime_multisample`), made for rendering and for views of
-//! another pixel format too. Each sampler is the oracle's descriptor of it (`engine::resources::sampler_descriptor`,
-//! `argument_sampler_descriptor`), at an index of the run's sampler grant counted down from its
-//! top, so it never meets the constexpr samplers the pipeline numbers up from the bottom, and is
-//! bound with the LOD clamps the case binds it with, as the oracle binds it. A
-//! member's `gpuResourceID` is the word its owner holds at its field ([`Bound::words`]), as a
-//! program writes one into an argument buffer. A texture output is read back as the oracle reads
-//! it (`getBytes:`): the selected region of level 0, slice by slice.
+//! another pixel format too. Each sampler is made of the oracle's descriptor of it
+//! (`SamplerResource::descriptor`, `ArgumentBufferSamplerResource::descriptor`), at an index of the
+//! run's sampler grant counted down from its top, so it never meets the constexpr samplers the
+//! pipeline numbers up from the bottom, and is bound with the LOD clamps the case binds it with, as
+//! the oracle binds it. A member's `gpuResourceID` is the word its owner holds at its field
+//! ([`Bound::words`]), as a program writes one into an argument buffer. A texture output is read
+//! back as the oracle reads it (`getBytes:`): the selected region of level 0, slice by slice.
 
 use super::runtime::Placed;
 use super::runtime_depth;
 use super::runtime_multisample;
 use crate::candidate::engine::argument_buffers::FieldKey;
 use crate::candidate::engine::guards::{self, GuardReach};
-use crate::candidate::engine::{resources, ComputeCase, RuntimeKernel};
+use crate::candidate::engine::{ComputeCase, RuntimeKernel};
 use crate::case::out_of_bounds::OutOfBoundsTarget;
 use crate::case::{ArgumentBufferSamplerResource, SamplerResource, TextureFormat, TextureType};
 use crate::check::admission::ExecutorError;
@@ -230,13 +230,13 @@ pub(super) fn make(
     let mut samplers = BTreeMap::new();
     for (&binding, sampler) in wanted.samplers {
         let state = device
-            .new_sampler_state(&resources::sampler_descriptor(sampler), indices.sampler()?)
+            .new_sampler_state(&sampler.descriptor(), indices.sampler()?)
             .map_err(|e| error(&format!("sampler {binding}"), e))?;
         samplers.insert(binding, (state, sampler.bind_clamps()));
     }
     let mut member_samplers = BTreeMap::new();
     for (&key, sampler) in wanted.member_samplers {
-        let descriptor = resources::argument_sampler_descriptor(sampler);
+        let descriptor = sampler.descriptor();
         let state = device
             .new_sampler_state(&descriptor, indices.sampler()?)
             .map_err(|e| error(&format!("argument-buffer sampler {}+{}", key.0, key.1), e))?;
@@ -283,8 +283,8 @@ fn made_texture(
     let what = format!("texture {}", texture.binding);
     let layout = texture.layout().map_err(ExecutorError::Failed)?;
     let mut descriptor = rt::TextureDescriptor::new(
-        resources::texture_type(texture.texture_type),
-        resources::pixel_format(texture.format),
+        texture.texture_type.metal(),
+        texture.format.metal(),
         layout.width,
         layout.height,
     );

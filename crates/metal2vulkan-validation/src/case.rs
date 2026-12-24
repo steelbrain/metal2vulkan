@@ -1,4 +1,5 @@
 pub mod indirect_commands;
+mod metal_values;
 pub mod mips;
 pub mod out_of_bounds;
 pub mod sparse;

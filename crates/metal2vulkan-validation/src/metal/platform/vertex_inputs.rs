@@ -49,7 +49,9 @@ pub(super) fn make_vertex_layout(
             .ok_or_else(|| format!("no buffer slot for vertex input {}", input.location))?
             as usize;
         let attribute = unsafe { attributes.objectAtIndexedSubscript(input.location as usize) };
-        attribute.setFormat(metal_vertex_format(input.format));
+        attribute.setFormat(MTLVertexFormat(
+            input.format.vertex_format().as_raw() as usize
+        ));
         unsafe {
             attribute.setOffset(0);
             attribute.setBufferIndex(slot);
@@ -102,42 +104,4 @@ pub(super) fn make_vertex_buffers(
             Ok((slot, upload_buffer(device, &bytes, &label)?, stride))
         })
         .collect()
-}
-
-pub(super) fn metal_vertex_format(format: crate::case::AttributeFormat) -> MTLVertexFormat {
-    use crate::case::AttributeFormat as F;
-    match format {
-        F::Char => MTLVertexFormat::Char,
-        F::Char2 => MTLVertexFormat::Char2,
-        F::Char3 => MTLVertexFormat::Char3,
-        F::Char4 => MTLVertexFormat::Char4,
-        F::Uchar => MTLVertexFormat::UChar,
-        F::Uchar2 => MTLVertexFormat::UChar2,
-        F::Uchar3 => MTLVertexFormat::UChar3,
-        F::Uchar4 => MTLVertexFormat::UChar4,
-        F::Short => MTLVertexFormat::Short,
-        F::Short2 => MTLVertexFormat::Short2,
-        F::Short3 => MTLVertexFormat::Short3,
-        F::Short4 => MTLVertexFormat::Short4,
-        F::Ushort => MTLVertexFormat::UShort,
-        F::Ushort2 => MTLVertexFormat::UShort2,
-        F::Ushort3 => MTLVertexFormat::UShort3,
-        F::Ushort4 => MTLVertexFormat::UShort4,
-        F::Half => MTLVertexFormat::Half,
-        F::Half2 => MTLVertexFormat::Half2,
-        F::Half3 => MTLVertexFormat::Half3,
-        F::Half4 => MTLVertexFormat::Half4,
-        F::Float => MTLVertexFormat::Float,
-        F::Float2 => MTLVertexFormat::Float2,
-        F::Float3 => MTLVertexFormat::Float3,
-        F::Float4 => MTLVertexFormat::Float4,
-        F::Uint => MTLVertexFormat::UInt,
-        F::Uint2 => MTLVertexFormat::UInt2,
-        F::Uint3 => MTLVertexFormat::UInt3,
-        F::Uint4 => MTLVertexFormat::UInt4,
-        F::Int => MTLVertexFormat::Int,
-        F::Int2 => MTLVertexFormat::Int2,
-        F::Int3 => MTLVertexFormat::Int3,
-        F::Int4 => MTLVertexFormat::Int4,
-    }
 }

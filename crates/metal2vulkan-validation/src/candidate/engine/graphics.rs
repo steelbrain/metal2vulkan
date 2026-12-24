@@ -565,46 +565,6 @@ pub fn patch_draw(
     ))
 }
 
-/// The Metal vertex format of an authored attribute format.
-pub fn vertex_format(format: AttributeFormat) -> metal::VertexFormat {
-    use metal::VertexFormat as V;
-    use AttributeFormat as F;
-    match format {
-        F::Char => V::Char,
-        F::Char2 => V::Char2,
-        F::Char3 => V::Char3,
-        F::Char4 => V::Char4,
-        F::Uchar => V::UChar,
-        F::Uchar2 => V::UChar2,
-        F::Uchar3 => V::UChar3,
-        F::Uchar4 => V::UChar4,
-        F::Short => V::Short,
-        F::Short2 => V::Short2,
-        F::Short3 => V::Short3,
-        F::Short4 => V::Short4,
-        F::Ushort => V::UShort,
-        F::Ushort2 => V::UShort2,
-        F::Ushort3 => V::UShort3,
-        F::Ushort4 => V::UShort4,
-        F::Half => V::Half,
-        F::Half2 => V::Half2,
-        F::Half3 => V::Half3,
-        F::Half4 => V::Half4,
-        F::Float => V::Float,
-        F::Float2 => V::Float2,
-        F::Float3 => V::Float3,
-        F::Float4 => V::Float4,
-        F::Uint => V::UInt,
-        F::Uint2 => V::UInt2,
-        F::Uint3 => V::UInt3,
-        F::Uint4 => V::UInt4,
-        F::Int => V::Int,
-        F::Int2 => V::Int2,
-        F::Int3 => V::Int3,
-        F::Int4 => V::Int4,
-    }
-}
-
 /// The topology class of a draw's primitive (`inputPrimitiveTopology`, as the oracle sets it).
 pub fn topology_class(primitive: Primitive) -> metal::PrimitiveTopologyClass {
     primitive.topology_class()
@@ -698,7 +658,7 @@ pub fn vertex_descriptor(buffers: &[VertexBuffer]) -> Option<VertexDescriptor> {
         layout.layouts.insert(buffer.buffer_index, buffer_layout);
         layout.attributes.insert(
             buffer.location,
-            VertexAttributeDescriptor::new(vertex_format(buffer.format), 0, buffer.buffer_index),
+            VertexAttributeDescriptor::new(buffer.format.vertex_format(), 0, buffer.buffer_index),
         );
     }
     Some(layout)
@@ -711,12 +671,7 @@ pub fn render_template(case: &RenderCase) -> RenderTemplate {
         color_attachments: case
             .color_targets
             .iter()
-            .map(|(&index, target)| {
-                (
-                    index,
-                    ColorAttachmentDescriptor::new(resources::pixel_format(target.format)),
-                )
-            })
+            .map(|(&index, target)| (index, ColorAttachmentDescriptor::new(target.format.metal())))
             .collect(),
         depth_format: case
             .depth_stencil

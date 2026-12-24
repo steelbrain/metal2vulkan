@@ -1,9 +1,8 @@
-//! Native sampler descriptor construction.
+//! Native sampler states of the descriptors both executors take
+//! (`SamplerResource::descriptor`).
 
-use crate::case::{
-    ArgumentBufferSamplerResource, AuthoredCase, SamplerAddressMode, SamplerCompareFunction,
-    SamplerFilter, SamplerMipFilter,
-};
+use crate::case::{ArgumentBufferSamplerResource, AuthoredCase};
+use metal2vulkan::bind::SamplerDescriptor;
 use objc2::rc::Retained;
 use objc2::runtime::ProtocolObject;
 use objc2_metal::{
@@ -26,47 +25,11 @@ pub(super) fn make_samplers(
     case.samplers
         .iter()
         .map(|resource| {
-            let descriptor = MTLSamplerDescriptor::new();
-            descriptor.setSAddressMode(metal_address_mode(resource.address_mode));
-            descriptor.setTAddressMode(metal_address_mode(resource.address_mode));
-            descriptor.setRAddressMode(metal_address_mode(resource.address_mode));
-            descriptor.setMinFilter(metal_filter(resource.min_filter));
-            descriptor.setMagFilter(metal_filter(resource.mag_filter));
-            descriptor.setMipFilter(metal_mip_filter(resource.mip_filter));
-            descriptor.setNormalizedCoordinates(resource.normalized_coordinates);
-            let (min, max) = resource.lod_clamps();
-            descriptor.setLodMinClamp(min);
-            descriptor.setLodMaxClamp(max);
-            let sampler = device
-                .newSamplerStateWithDescriptor(&descriptor)
-                .ok_or_else(|| format!("create Metal sampler {}", resource.binding))?;
+            let what = format!("sampler {}", resource.binding);
+            let sampler = make_sampler(device, &resource.descriptor(), false, &what)?;
             Ok((resource.binding, sampler, resource.bind_clamps()))
         })
         .collect()
-}
-
-fn metal_address_mode(mode: SamplerAddressMode) -> MTLSamplerAddressMode {
-    match mode {
-        SamplerAddressMode::ClampToEdge => MTLSamplerAddressMode::ClampToEdge,
-        SamplerAddressMode::ClampToZero => MTLSamplerAddressMode::ClampToZero,
-        SamplerAddressMode::Repeat => MTLSamplerAddressMode::Repeat,
-        SamplerAddressMode::MirroredRepeat => MTLSamplerAddressMode::MirrorRepeat,
-    }
-}
-
-fn metal_filter(filter: SamplerFilter) -> MTLSamplerMinMagFilter {
-    match filter {
-        SamplerFilter::Nearest => MTLSamplerMinMagFilter::Nearest,
-        SamplerFilter::Linear => MTLSamplerMinMagFilter::Linear,
-    }
-}
-
-fn metal_mip_filter(filter: SamplerMipFilter) -> MTLSamplerMipFilter {
-    match filter {
-        SamplerMipFilter::NotMipmapped => MTLSamplerMipFilter::NotMipmapped,
-        SamplerMipFilter::Nearest => MTLSamplerMipFilter::Nearest,
-        SamplerMipFilter::Linear => MTLSamplerMipFilter::Linear,
-    }
 }
 
 /// The sampler state of the argument-buffer sampler `resource`: its descriptor, made with
@@ -75,37 +38,41 @@ pub(super) fn make_argument_buffer_sampler(
     device: &ProtocolObject<dyn MTLDevice>,
     resource: &ArgumentBufferSamplerResource,
 ) -> Result<Sampler, String> {
-    let descriptor = MTLSamplerDescriptor::new();
-    descriptor.setSAddressMode(metal_address_mode(resource.address_mode));
-    descriptor.setTAddressMode(metal_address_mode(resource.address_mode));
-    descriptor.setRAddressMode(metal_address_mode(resource.address_mode));
-    descriptor.setMinFilter(metal_filter(resource.min_filter));
-    descriptor.setMagFilter(metal_filter(resource.mag_filter));
-    descriptor.setMipFilter(metal_mip_filter(resource.mip_filter));
-    descriptor.setNormalizedCoordinates(resource.normalized_coordinates);
-    if let Some(compare) = resource.compare_function {
-        descriptor.setCompareFunction(metal_compare_function(compare));
-    }
-    descriptor.setSupportArgumentBuffers(true);
-    device
-        .newSamplerStateWithDescriptor(&descriptor)
-        .ok_or_else(|| {
-            format!(
-                "create Metal argument-buffer sampler {}+{}",
-                resource.buffer_binding, resource.field_offset
-            )
-        })
+    let what = format!(
+        "argument-buffer sampler {}+{}",
+        resource.buffer_binding, resource.field_offset
+    );
+    make_sampler(device, &resource.descriptor(), true, &what)
 }
 
-fn metal_compare_function(function: SamplerCompareFunction) -> MTLCompareFunction {
-    match function {
-        SamplerCompareFunction::Never => MTLCompareFunction::Never,
-        SamplerCompareFunction::Less => MTLCompareFunction::Less,
-        SamplerCompareFunction::Equal => MTLCompareFunction::Equal,
-        SamplerCompareFunction::LessEqual => MTLCompareFunction::LessEqual,
-        SamplerCompareFunction::Greater => MTLCompareFunction::Greater,
-        SamplerCompareFunction::NotEqual => MTLCompareFunction::NotEqual,
-        SamplerCompareFunction::GreaterEqual => MTLCompareFunction::GreaterEqual,
-        SamplerCompareFunction::Always => MTLCompareFunction::Always,
-    }
+/// The sampler state of `authored`, `what` of the case.
+fn make_sampler(
+    device: &ProtocolObject<dyn MTLDevice>,
+    authored: &SamplerDescriptor,
+    support_argument_buffers: bool,
+    what: &str,
+) -> Result<Sampler, String> {
+    let address = |mode: metal2vulkan::metal::SamplerAddressMode| {
+        MTLSamplerAddressMode(mode.as_raw() as usize)
+    };
+    let filter = |filter: metal2vulkan::metal::SamplerMinMagFilter| {
+        MTLSamplerMinMagFilter(filter.as_raw() as usize)
+    };
+    let descriptor = MTLSamplerDescriptor::new();
+    descriptor.setSAddressMode(address(authored.s_address_mode));
+    descriptor.setTAddressMode(address(authored.t_address_mode));
+    descriptor.setRAddressMode(address(authored.r_address_mode));
+    descriptor.setMinFilter(filter(authored.min_filter));
+    descriptor.setMagFilter(filter(authored.mag_filter));
+    descriptor.setMipFilter(MTLSamplerMipFilter(authored.mip_filter.as_raw() as usize));
+    descriptor.setNormalizedCoordinates(authored.normalized_coordinates);
+    descriptor.setLodMinClamp(authored.lod_min_clamp);
+    descriptor.setLodMaxClamp(authored.lod_max_clamp);
+    descriptor.setCompareFunction(MTLCompareFunction(
+        authored.compare_function.as_raw() as usize
+    ));
+    descriptor.setSupportArgumentBuffers(support_argument_buffers);
+    device
+        .newSamplerStateWithDescriptor(&descriptor)
+        .ok_or_else(|| format!("create Metal {what}"))
 }

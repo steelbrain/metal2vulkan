@@ -714,65 +714,12 @@ fragment {result_type} metal2vulkan_literal_fragment(
     )
 }
 
+/// The SDK's `MTLTextureType` of an authored one ([`TextureType::metal`]).
 fn metal_texture_type(texture_type: TextureType) -> MTLTextureType {
-    match texture_type {
-        TextureType::Buffer => MTLTextureType::TypeTextureBuffer,
-        TextureType::D1 => MTLTextureType::Type1D,
-        TextureType::D1Array => MTLTextureType::Type1DArray,
-        TextureType::D2 => MTLTextureType::Type2D,
-        TextureType::D2Array => MTLTextureType::Type2DArray,
-        TextureType::D2Multisample => MTLTextureType::Type2DMultisample,
-        TextureType::D2MultisampleArray => MTLTextureType::Type2DMultisampleArray,
-        TextureType::D3 => MTLTextureType::Type3D,
-        TextureType::Cube => MTLTextureType::TypeCube,
-        TextureType::CubeArray => MTLTextureType::TypeCubeArray,
-    }
+    MTLTextureType(texture_type.metal().as_raw() as usize)
 }
 
+/// The SDK's `MTLPixelFormat` of an authored one ([`TextureFormat::metal`]).
 pub(super) fn metal_pixel_format(format: TextureFormat) -> MTLPixelFormat {
-    match format {
-        TextureFormat::R8Unorm => MTLPixelFormat::R8Unorm,
-        TextureFormat::Rgba8Unorm => MTLPixelFormat::RGBA8Unorm,
-        TextureFormat::Rgba8Uint => MTLPixelFormat::RGBA8Uint,
-        TextureFormat::Rgba8Sint => MTLPixelFormat::RGBA8Sint,
-        TextureFormat::R16Float => MTLPixelFormat::R16Float,
-        TextureFormat::R16Uint => MTLPixelFormat::R16Uint,
-        TextureFormat::Rg16Float => MTLPixelFormat::RG16Float,
-        TextureFormat::Rg32Float => MTLPixelFormat::RG32Float,
-        TextureFormat::Rgba16Float => MTLPixelFormat::RGBA16Float,
-        TextureFormat::Rgba16Uint => MTLPixelFormat::RGBA16Uint,
-        TextureFormat::Rgba16Sint => MTLPixelFormat::RGBA16Sint,
-        TextureFormat::R32Uint => MTLPixelFormat::R32Uint,
-        TextureFormat::R32Sint => MTLPixelFormat::R32Sint,
-        TextureFormat::R32Float => MTLPixelFormat::R32Float,
-        TextureFormat::Rgba32Uint => MTLPixelFormat::RGBA32Uint,
-        TextureFormat::Rgba32Sint => MTLPixelFormat::RGBA32Sint,
-        TextureFormat::Rgba32Float => MTLPixelFormat::RGBA32Float,
-        TextureFormat::Depth32Float => MTLPixelFormat::Depth32Float,
-        TextureFormat::Rg32Uint => MTLPixelFormat::RG32Uint,
-        TextureFormat::R8Snorm => MTLPixelFormat::R8Snorm,
-        TextureFormat::Rgba8Snorm => MTLPixelFormat::RGBA8Snorm,
-        TextureFormat::R16Unorm => MTLPixelFormat::R16Unorm,
-        TextureFormat::Rgba16Unorm => MTLPixelFormat::RGBA16Unorm,
-        TextureFormat::R16Snorm => MTLPixelFormat::R16Snorm,
-        TextureFormat::Rg16Snorm => MTLPixelFormat::RG16Snorm,
-        TextureFormat::Rgba16Snorm => MTLPixelFormat::RGBA16Snorm,
-        TextureFormat::Rgba8UnormSrgb => MTLPixelFormat::RGBA8Unorm_sRGB,
-        TextureFormat::Bgra8Unorm => MTLPixelFormat::BGRA8Unorm,
-        TextureFormat::Bgra8UnormSrgb => MTLPixelFormat::BGRA8Unorm_sRGB,
-        TextureFormat::R8UnormSrgb => MTLPixelFormat::R8Unorm_sRGB,
-        TextureFormat::Rg8Unorm => MTLPixelFormat::RG8Unorm,
-        TextureFormat::Rg8UnormSrgb => MTLPixelFormat::RG8Unorm_sRGB,
-        TextureFormat::Rg8Snorm => MTLPixelFormat::RG8Snorm,
-        TextureFormat::Rg16Unorm => MTLPixelFormat::RG16Unorm,
-        TextureFormat::A8Unorm => MTLPixelFormat::A8Unorm,
-        TextureFormat::B5g6r5Unorm => MTLPixelFormat::B5G6R5Unorm,
-        TextureFormat::A1bgr5Unorm => MTLPixelFormat::A1BGR5Unorm,
-        TextureFormat::Abgr4Unorm => MTLPixelFormat::ABGR4Unorm,
-        TextureFormat::Bgr5a1Unorm => MTLPixelFormat::BGR5A1Unorm,
-        TextureFormat::Rgb10a2Unorm => MTLPixelFormat::RGB10A2Unorm,
-        TextureFormat::Bgr10a2Unorm => MTLPixelFormat::BGR10A2Unorm,
-        TextureFormat::Rg11b10Float => MTLPixelFormat::RG11B10Float,
-        TextureFormat::Rgb9e5Float => MTLPixelFormat::RGB9E5Float,
-    }
+    MTLPixelFormat(format.metal().as_raw() as usize)
 }

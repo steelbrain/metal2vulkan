@@ -15,15 +15,16 @@
 //! the entry's texture argument: in the entry's body, or in a function the entry reaches by direct
 //! calls that pass both operands down as arguments. The slot is the argument's `[[texture(n)]]`,
 //! and the format the case binds there is the one the engine's candidate makes
-//! (`candidate::engine::resources::pixel_format`), with no swizzle, which does not decide whether a
+//! (`TextureFormat::metal`), with no swizzle, which does not decide whether a
 //! format has a word. A runtime sampler is never bicubic (a `Cubic` descriptor filters as
 //! nearest), and a texture an argument buffer holds is never sampled so (the translator refuses
 //! it): neither is claimed. A texture reached any other way (an element of a texture array, a
 //! pointer loaded from memory) is no claim either: the case meets the runtime's refusal, as a
 //! failure, until a case of it shows the rule its slot follows.
 
-use super::min_lod_clamp::{direct_call, function_bodies, global_name, operand_list};
+use super::min_lod_clamp::{direct_call, function_bodies, operand_list};
 use crate::air::reflect::{constexpr_sampler_states, ResourceKind, SamplerFilter, ShaderInterface};
+use crate::air::text::value_name;
 use crate::case::{AuthoredCase, TextureFormat};
 use crate::requirement::ToolingRequirement;
 use metal2vulkan::metal::format::bicubic_texels_word;
@@ -41,7 +42,7 @@ pub fn bicubic_texels_requirement(
 ) -> Option<ToolingRequirement> {
     let refused = |slot| {
         bound_format(case, slot).is_some_and(|format| {
-            let pf = crate::candidate::engine::resources::pixel_format(format);
+            let pf = format.metal();
             bicubic_texels_word(pf, TextureSwizzleChannels::DEFAULT).is_none()
         })
     };
@@ -212,7 +213,7 @@ fn function_params(source_ll: &str) -> BTreeMap<&str, Vec<&str>> {
     (source_ll.lines())
         .filter_map(|line| line.strip_prefix("define "))
         .filter_map(|define| {
-            let (name, after) = global_name(&define[define.find('@')? + 1..])?;
+            let (name, after) = value_name(&define[define.find('@')? + 1..])?;
             let params = operand_list(after.strip_prefix('(')?)?;
             let names = (params.iter())
                 .filter_map(|param| param.split_whitespace().last())

@@ -16,7 +16,7 @@
 //! case's library or its companion's (`Device::compile_mesh_pipeline`).
 
 use super::graphics::{self, RenderFunction, RenderOutput, StageResources};
-use super::{function_constants, require_case_families, resources, FunctionOutput};
+use super::{function_constants, require_case_families, FunctionOutput};
 use crate::acceptance::{MeshFunction, PipelineRequest, RequestFunction};
 use crate::case::{AuthoredCase, MeshGrid, OutputSelection, Stage};
 use crate::check::admission::{ExecutorError, NotSupported};
@@ -204,7 +204,7 @@ impl MeshTemplate {
                 .color_targets
                 .iter()
                 .map(|(&index, target)| {
-                    let format = resources::pixel_format(target.format);
+                    let format = target.format.metal();
                     (index, ColorAttachmentDescriptor::new(format))
                 })
                 .collect(),

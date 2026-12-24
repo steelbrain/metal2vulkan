@@ -2,11 +2,9 @@
 //! No device is opened.
 
 use super::*;
-use crate::case::ScalarType;
 use crate::check::admission::NotSupported;
 use crate::requirement::ToolingRequirement;
 use metal2vulkan::device::{Device, DeviceDescription};
-use metal2vulkan::metal::DataType;
 use metal2vulkan::pipeline::PrecisionNote;
 
 mod argument_buffer_members;
@@ -673,17 +671,6 @@ fn an_observing_kernel_cases_row_compiles_the_module_its_own_dispatch_runs() {
             );
         }
     }
-}
-
-#[test]
-fn function_constant_types_map_to_metal_data_types() {
-    assert_eq!(ScalarType::F32.metal_data_type(1), Some(DataType::Float));
-    assert_eq!(ScalarType::I16.metal_data_type(3), Some(DataType::Short3));
-    assert_eq!(ScalarType::Bool.metal_data_type(4), Some(DataType::Bool4));
-    assert_eq!(ScalarType::U64.metal_data_type(2), Some(DataType::ULong2));
-    assert_eq!(ScalarType::F64.metal_data_type(1), None);
-    assert_eq!(ScalarType::U32.metal_data_type(0), None);
-    assert_eq!(ScalarType::U32.metal_data_type(5), None);
 }
 
 #[test]

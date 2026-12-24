@@ -12,10 +12,10 @@ use objc2_foundation::NSError;
 use objc2_metal::{MTLArgumentEncoder, MTLAttributeFormat, MTLGPUFamily};
 
 /// The SDK's `MTLAttributeFormat` of an authored stage-input format: the one authored-to-Metal
-/// format table the engine candidate compiles under too (`stage_inputs::attribute_format`),
+/// format table the engine candidate compiles under too (`AttributeFormat::attribute_format`),
 /// whose Metal enum carries the SDK's values.
 fn stage_input_format(format: crate::case::AttributeFormat) -> MTLAttributeFormat {
-    MTLAttributeFormat(stage_inputs::attribute_format(format).as_raw() as usize)
+    MTLAttributeFormat(format.attribute_format().as_raw() as usize)
 }
 
 /// The SDK values of a render pipeline's tessellation fields: the product's Metal enums carry
@@ -409,35 +409,11 @@ pub(super) fn make_compute_pipeline(
 
 #[cfg(test)]
 mod tests {
-    use super::super::vertex_inputs::metal_vertex_format;
     use super::{
-        metal_cull_mode, stage_input_format, MTLCullMode, MTLTessellationControlPointIndexType,
+        metal_cull_mode, MTLCullMode, MTLTessellationControlPointIndexType,
         MTLTessellationFactorFormat, MTLTessellationFactorStepFunction,
         MTLTessellationPartitionMode, MTLWinding, MetalTessellation,
     };
-    use crate::case::AttributeFormat;
-
-    /// Every authored stage-input format reaches Metal as the SDK's value of the format of that
-    /// name, which `MTLVertexFormat` shares.
-    #[test]
-    fn stage_input_formats_are_the_sdks() {
-        let mut formats = 0;
-        for scalar in [
-            "char", "uchar", "short", "ushort", "half", "float", "uint", "int",
-        ] {
-            for lanes in ["", "2", "3", "4"] {
-                let name = format!("{scalar}{lanes}");
-                let format = AttributeFormat::from_air_type_name(&name).expect(&name);
-                formats += 1;
-                assert_eq!(
-                    stage_input_format(format).0,
-                    metal_vertex_format(format).0,
-                    "{format:?}"
-                );
-            }
-        }
-        assert_eq!(formats, 32);
-    }
 
     /// The shared tessellation state reaches Metal as the SDK values the oracle set before the
     /// state was shared: integer partitioning, a maximum factor of 64, no control-point index

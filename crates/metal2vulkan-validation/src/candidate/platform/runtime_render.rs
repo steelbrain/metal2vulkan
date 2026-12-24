@@ -42,7 +42,7 @@ use crate::candidate::engine::graphics::{
     self, Assembly, RenderCase, RenderFunction, RenderOutput,
 };
 use crate::candidate::engine::{
-    product_refusal, resources, ComputeRun, FunctionOutput, RunAttempt, RuntimeDraw,
+    product_refusal, ComputeRun, FunctionOutput, RunAttempt, RuntimeDraw,
 };
 use crate::case::Stage;
 use crate::check::admission::{ExecutorError, NotSupported};
@@ -644,7 +644,7 @@ impl Targets {
         let mut views = BTreeMap::new();
         let mut fills = Vec::new();
         for (&index, target) in &case.color_targets {
-            let format = resources::pixel_format(target.format);
+            let format = target.format.metal();
             let [width, height] = target.dimensions;
             let texture = attachment(
                 device,
@@ -712,7 +712,7 @@ impl Targets {
             let next = at.next().ok_or_else(|| {
                 ExecutorError::Failed("the pass's attachments outnumber their indices".into())
             })?;
-            let format = resources::pixel_format(target.format);
+            let format = target.format.metal();
             let texture = attachment(device, format, target.dimensions, 1, (index, next), false)?;
             written(&texture, target, index)?;
             textures.insert(index, texture);

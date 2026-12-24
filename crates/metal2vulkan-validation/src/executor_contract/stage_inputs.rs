@@ -168,7 +168,7 @@ pub fn descriptor(fetches: &[StageInputFetch]) -> Option<StageInputDescriptor> {
     for fetch in fetches {
         d.attributes.insert(
             fetch.location,
-            StageInputAttributeDescriptor::new(attribute_format(fetch.format), OFFSET, fetch.slot),
+            StageInputAttributeDescriptor::new(fetch.format.attribute_format(), OFFSET, fetch.slot),
         );
         let mut layout = StageInputLayoutDescriptor::new((!fetch.dynamic).then_some(fetch.stride));
         layout.step_function = STEP_FUNCTION;
@@ -187,46 +187,6 @@ pub fn bound_strides(fetches: &[StageInputFetch]) -> BTreeMap<u32, u32> {
         .filter(|fetch| fetch.dynamic)
         .map(|fetch| (fetch.slot, fetch.stride))
         .collect()
-}
-
-/// The Metal attribute format of an authored format.
-pub fn attribute_format(format: AttributeFormat) -> metal::AttributeFormat {
-    use metal::AttributeFormat as M;
-    use AttributeFormat as F;
-    match format {
-        F::Char => M::Char,
-        F::Char2 => M::Char2,
-        F::Char3 => M::Char3,
-        F::Char4 => M::Char4,
-        F::Uchar => M::UChar,
-        F::Uchar2 => M::UChar2,
-        F::Uchar3 => M::UChar3,
-        F::Uchar4 => M::UChar4,
-        F::Short => M::Short,
-        F::Short2 => M::Short2,
-        F::Short3 => M::Short3,
-        F::Short4 => M::Short4,
-        F::Ushort => M::UShort,
-        F::Ushort2 => M::UShort2,
-        F::Ushort3 => M::UShort3,
-        F::Ushort4 => M::UShort4,
-        F::Half => M::Half,
-        F::Half2 => M::Half2,
-        F::Half3 => M::Half3,
-        F::Half4 => M::Half4,
-        F::Float => M::Float,
-        F::Float2 => M::Float2,
-        F::Float3 => M::Float3,
-        F::Float4 => M::Float4,
-        F::Uint => M::UInt,
-        F::Uint2 => M::UInt2,
-        F::Uint3 => M::UInt3,
-        F::Uint4 => M::UInt4,
-        F::Int => M::Int,
-        F::Int2 => M::Int2,
-        F::Int3 => M::Int3,
-        F::Int4 => M::Int4,
-    }
 }
 
 #[cfg(test)]
@@ -387,28 +347,5 @@ mod tests {
         assert!(implied(&kernel(vec![input(0, 0, false, 64, 1)])).is_err());
         assert!(implied(&kernel(vec![input(0, 0, true, 32, 5)])).is_err());
         assert_eq!(implied(&kernel(vec![])).unwrap(), []);
-    }
-
-    /// Every authored format is the Metal format of the same name, whose value `MTLVertexFormat`
-    /// shares.
-    #[test]
-    fn authored_formats_are_metal_formats() {
-        use crate::candidate::engine::graphics::vertex_format;
-        let mut formats = 0;
-        for scalar in [
-            "char", "uchar", "short", "ushort", "half", "float", "uint", "int",
-        ] {
-            for lanes in ["", "2", "3", "4"] {
-                let name = format!("{scalar}{lanes}");
-                let format = AttributeFormat::from_air_type_name(&name).expect(&name);
-                formats += 1;
-                assert_eq!(
-                    attribute_format(format).as_raw(),
-                    vertex_format(format).as_raw(),
-                    "{format:?}"
-                );
-            }
-        }
-        assert_eq!(formats, 32);
     }
 }

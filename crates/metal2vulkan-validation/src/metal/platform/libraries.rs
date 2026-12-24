@@ -3,7 +3,7 @@
 use super::buffers::new_buffer_from_slice;
 use super::indirect_commands::NativeCommandResources;
 use super::{Buffer, Function, Library, NativeBufferSlots};
-use crate::case::{AuthoredCase, ScalarType};
+use crate::case::AuthoredCase;
 use crate::companion::{Companion, Spelling};
 use crate::gpu::compile::{self, xcrun};
 use crate::library_module::{LibraryModuleRow, ResolvedLinkedFunctions};
@@ -709,12 +709,15 @@ pub(super) fn make_function(
 ) -> Result<Retained<ProtocolObject<dyn objc2_metal::MTLFunction>>, String> {
     let values = MTLFunctionConstantValues::new();
     for constant in constants {
+        let (scalar, lanes) = (constant.scalar_type, constant.lanes);
+        let data_type = (scalar.metal_data_type(lanes))
+            .ok_or_else(|| format!("Metal has no function constant of {scalar:?} by {lanes}"))?;
         let pointer = NonNull::new(constant.bytes.as_ptr().cast_mut().cast::<c_void>())
             .ok_or_else(|| format!("function constant {} pointer is null", constant.index))?;
         unsafe {
             values.setConstantValue_type_atIndex(
                 pointer,
-                metal_data_type(constant.scalar_type, constant.lanes)?,
+                MTLDataType(data_type.as_raw() as usize),
                 constant.index as usize,
             );
         }
@@ -723,83 +726,6 @@ pub(super) fn make_function(
         library.newFunctionWithName_constantValues_error(entry, &values)
     })
     .map_err(|error| format!("specialize Metal function {entry:?}: {error}"))
-}
-
-fn metal_data_type(scalar_type: ScalarType, lanes: u32) -> Result<MTLDataType, String> {
-    let types = match scalar_type {
-        ScalarType::Bool => [
-            MTLDataType::Bool,
-            MTLDataType::Bool2,
-            MTLDataType::Bool3,
-            MTLDataType::Bool4,
-        ],
-        ScalarType::U8 => [
-            MTLDataType::UChar,
-            MTLDataType::UChar2,
-            MTLDataType::UChar3,
-            MTLDataType::UChar4,
-        ],
-        ScalarType::I8 => [
-            MTLDataType::Char,
-            MTLDataType::Char2,
-            MTLDataType::Char3,
-            MTLDataType::Char4,
-        ],
-        ScalarType::U16 => [
-            MTLDataType::UShort,
-            MTLDataType::UShort2,
-            MTLDataType::UShort3,
-            MTLDataType::UShort4,
-        ],
-        ScalarType::I16 => [
-            MTLDataType::Short,
-            MTLDataType::Short2,
-            MTLDataType::Short3,
-            MTLDataType::Short4,
-        ],
-        ScalarType::F16 => [
-            MTLDataType::Half,
-            MTLDataType::Half2,
-            MTLDataType::Half3,
-            MTLDataType::Half4,
-        ],
-        ScalarType::U32 => [
-            MTLDataType::UInt,
-            MTLDataType::UInt2,
-            MTLDataType::UInt3,
-            MTLDataType::UInt4,
-        ],
-        ScalarType::I32 => [
-            MTLDataType::Int,
-            MTLDataType::Int2,
-            MTLDataType::Int3,
-            MTLDataType::Int4,
-        ],
-        ScalarType::F32 => [
-            MTLDataType::Float,
-            MTLDataType::Float2,
-            MTLDataType::Float3,
-            MTLDataType::Float4,
-        ],
-        ScalarType::U64 => [
-            MTLDataType::ULong,
-            MTLDataType::ULong2,
-            MTLDataType::ULong3,
-            MTLDataType::ULong4,
-        ],
-        ScalarType::I64 => [
-            MTLDataType::Long,
-            MTLDataType::Long2,
-            MTLDataType::Long3,
-            MTLDataType::Long4,
-        ],
-        ScalarType::F64 => return Err("Metal has no double function-constant type".into()),
-    };
-    lanes
-        .checked_sub(1)
-        .and_then(|index| types.get(index as usize))
-        .copied()
-        .ok_or_else(|| format!("Metal function-constant lane count {lanes} is invalid"))
 }
 
 #[cfg(test)]
