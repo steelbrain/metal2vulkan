@@ -53,9 +53,10 @@
 //!   that hold such resources alone, stride 0; an array of structs that hold a constant, of their
 //!   own or in a struct they hold, keeps its element size. A render or compute pipeline state
 //!   member is `RenderPipeline` or `ComputePipeline` data, a depth/stencil state member
-//!   `DepthStencilState` data, and a visible function table member `VisibleFunctionTable` data,
-//!   an array of them strided as resources. An intersection
-//!   function table or an acceleration structure member is ray tracing, refused.
+//!   `DepthStencilState` data, a function table member `VisibleFunctionTable` or
+//!   `IntersectionFunctionTable` data, and an acceleration structure member
+//!   `InstanceAccelerationStructure` or `PrimitiveAccelerationStructure` data, an array of them
+//!   strided as resources.
 //! - **Descriptor buffers.** A pipeline's vertex descriptor (a compute pipeline's stage input
 //!   descriptor) adds, before the function's bindings, one read-only buffer binding per buffer
 //!   its attributes read, named `vertexBuffer.N` (`stageInBuffer.N`) with `N` counting from 0 in

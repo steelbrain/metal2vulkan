@@ -620,10 +620,25 @@ impl Cx<'_> {
                     ParamRole::DepthStencilState(_) => {
                         (DataType::DepthStencilState, TypeDetail::Plain)
                     }
-                    // A visible function table, likewise (the fixture `tables_in_arguments`).
+                    // A visible function table, likewise (the fixture `tables_in_arguments`), and
+                    // what ray tracing takes (`ray_members`).
                     ParamRole::FunctionTable(_) => {
                         (DataType::VisibleFunctionTable, TypeDetail::Plain)
                     }
+                    ParamRole::IntersectionTable(_) => {
+                        (DataType::IntersectionFunctionTable, TypeDetail::Plain)
+                    }
+                    ParamRole::AccelerationStructure { kind, .. } => (
+                        match kind {
+                            AccelerationStructureKind::Instance => {
+                                DataType::InstanceAccelerationStructure
+                            }
+                            AccelerationStructureKind::Primitive => {
+                                DataType::PrimitiveAccelerationStructure
+                            }
+                        },
+                        TypeDetail::Plain,
+                    ),
                     _ => return Err(gap()),
                 };
                 // An `array<T, N>` of handles states its total size, and its length as its slot's

@@ -988,10 +988,12 @@ fn pipeline_reflection_matches_metal() {
 }
 
 /// A kernel's pipeline reflection is whole where an argument or an argument buffer's member is one
-/// AIR says little of: a state an indirect command sets, a buffer of `void`, an array of structs
-/// that hold their resources through another struct. The lines are Metal's, as the conformance
-/// cases `function-bindings-state-members`, `-void-buffers` and `-nested-members` record them on an
-/// Apple M3 Max; those stop three types deep, so what `leaves` holds is `leaf`'s here.
+/// AIR says little of, and what the kernel's compile keeps answers the same: a state an indirect
+/// command sets, a buffer of `void`, an array of structs that hold their resources through another
+/// struct, and what ray tracing takes, in a kernel that traces no ray. The lines are Metal's, as the
+/// conformance cases `function-bindings-state-members`, `-void-buffers`, `-nested-members` and
+/// `-ray-members` record them on an Apple M3 Max; those stop three types deep, so what `leaves`
+/// holds is `leaf`'s here.
 #[test]
 fn a_member_air_says_little_of_leaves_the_reflection_whole() {
     /// An argument buffer's binding: its access, size and struct, which its pointer repeats.
@@ -1105,8 +1107,21 @@ fn a_member_air_says_little_of_leaves_the_reflection_whole() {
             member("counters", 160, 60, 22, &field(&counter)),
         ],
     );
+    let rays = arguments(
+        0,
+        56,
+        &[
+            member("scene", 0, 118, 0, ""),
+            member("mesh", 8, 117, 1, ""),
+            member("levels", 16, 2, 2, &array(118, 0, 1, "")),
+            member("hits", 32, 116, 4, ""),
+            member("image", 40, 58, 5, image),
+            member("words", 48, 60, 6, &field(&word)),
+        ],
+    );
     let scratch = "  name=scratch type=1 access=1 index=0 used=true argument=true \
                    threadgroupMemoryAlignment=0 threadgroupMemoryDataSize=0";
+    let device = lavapipe();
     let mut mismatches = Vec::new();
     for (stem, want) in [
         (
@@ -1135,17 +1150,26 @@ fn a_member_air_says_little_of_leaves_the_reflection_whole() {
                 scratch.to_owned(),
             ],
         ),
+        ("ray_members", vec!["compute count=1".to_owned(), rays]),
     ] {
         let lib = Library::from_air(&fixture(stem)).unwrap_or_else(|e| panic!("{stem}: {e:?}"));
         let f = lib
             .function(&format!("reflection_{stem}"))
             .unwrap_or_else(|e| panic!("{stem}: {e:?}"));
-        let descriptor =
-            ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(f)));
-        let got = descriptor
-            .reflection(&Budget::standard())
+        let f = FunctionDescriptor::new(f);
+        let compiled = device
+            .compile_function(
+                &f,
+                &crate::pipeline::LoweringInputs::new(),
+                &Budget::standard(),
+            )
             .unwrap_or_else(|e| panic!("{stem}: {e:?}"));
-        mismatches.extend(diff(stem, &compute_lines(&got), &want));
+        for source in [StageSource::Function(f), StageSource::Compiled(compiled)] {
+            let got = ComputePipelineDescriptor::new(source)
+                .reflection(&Budget::standard())
+                .unwrap_or_else(|e| panic!("{stem} compiles, and its reflection: {e:?}"));
+            mismatches.extend(diff(stem, &compute_lines(&got), &want));
+        }
     }
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
 }
