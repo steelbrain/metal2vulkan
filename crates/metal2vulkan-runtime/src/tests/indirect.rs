@@ -2449,6 +2449,71 @@ pub(crate) mod on_device {
         });
     }
 
+    /// An execution over a range that a draw of its own pass wrote, behind a memory barrier: the
+    /// count kernel's dispatch follows a barrier recorded after the pass's first rendering began,
+    /// which is the memory barrier's, as the kernel records none ahead of itself. The buffer held
+    /// command 0 alone there; the draw writes the location 1 and the length 3.
+    #[test]
+    fn every_device_counts_a_range_that_a_draw_of_the_pass_wrote() {
+        use crate::tests::layouts::{submitted, Ordered, Recording};
+        use crate::tests::transient_resolve::{storing, STORED};
+        let _recording = Recording::start();
+        let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
+        let mut storing = storing(PixelFormat::RGBA32Uint);
+        storing.raster_sample_count = 1;
+        each_form(|name, _, device| {
+            let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
+                return;
+            };
+            let state_of = ("icb_indexed_vertex", "icb_indexed_fragment");
+            let executing = flagged(name, &device, &indexed, state_of);
+            let storing = state(name, &device, &storing);
+            let encoding = kernel(name, &device, &indexed, "icb_indexed_16");
+            let mut buffers = Buffers::new(&device);
+            let s = Scene::new(&device, &mut buffers, &commands);
+            encode(name, &device, &encoding, &commands, (&s, &s.xy, 0), N);
+            let range = buffers.of(&device, &words(&[0, 1].repeat(STORED.len() / 8)));
+            // Where the vertex function writes vertex 1 of instance 3: the two, then the draw's
+            // base vertex and base instance.
+            let at = 16 * (3 * 8 + 1);
+            let interrupts = || device.counters().metrics().rendering_interrupts;
+            let before = interrupts();
+            let drawn = drawn(name, &device, &executing, |e| {
+                ok(name, e.set_render_pipeline_state(&storing));
+                ok(name, e.set_vertex_buffer(Some(&range), 0, 0));
+                ok(name, e.draw_primitives(PrimitiveType::Point, 1, 1, 1, 3));
+                ok(name, e.memory_barrier());
+                ok(name, e.set_render_pipeline_state(&executing));
+                ok(
+                    name,
+                    e.execute_commands_in_buffer_with_range(&commands, &range, at),
+                );
+            });
+            // The last command buffer is the read-back's, which dispatches nothing.
+            let submitted = submitted(device.core().device.handle());
+            let order = (submitted.iter().rev())
+                .find(|order| order.contains(&Ordered::Dispatch))
+                .expect("the command buffer that counts the range");
+            println!("{name}: a range a draw of the pass wrote: {order:?}");
+            let first = |of| order.iter().position(|command| *command == of);
+            let (Some(begun), Some(counted)) =
+                (first(Ordered::Rendering), first(Ordered::Dispatch))
+            else {
+                panic!("{name}: no rendering in it: {order:?}");
+            };
+            assert!(
+                begun < counted && order[begun..counted].contains(&Ordered::Barrier),
+                "{name}: no barrier between the range's write and its read: {order:?}"
+            );
+            assert_eq!(
+                interrupts() - before,
+                2,
+                "{name}: the memory barrier's interruption and the count kernel's"
+            );
+            assert_eq!(marks(name, &drawn), want(&[1, 2, 3]), "{name}");
+        });
+    }
+
     /// Two executions of one buffer's commands, the second as its pass's last command with nothing
     /// set since the first, draw as their draws direct: with a memory barrier between them that
     /// ends the rendering, as a draw before them wrote memory, and with none.

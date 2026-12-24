@@ -25,7 +25,7 @@
 mod on_device {
     use crate::device::lock;
     use crate::tests::command::on_device::{
-        each_device, each_device_in_both_forms, finished, ran, shared_event, PATIENCE,
+        each_device, each_device_in_both_forms, finished, ran, shared_event, within, PATIENCE,
     };
     use crate::tests::draw::on_device::{half_bits, put, texels_of};
     use crate::tests::skips::skipped;
@@ -1058,6 +1058,61 @@ mod on_device {
             drop((b, sb));
             assert_eq!(counters.gauges().descriptor_slots, slots - 2, "{name}");
             drop((pending, queue, other, down, first, second));
+        });
+    }
+
+    /// The owner rule over a texture the program released while a command buffer that samples it
+    /// was encoded, and never commits: texture B, made at A's index, is what the index reads
+    /// before and after the command buffer is dropped, and A with it. An index whose texture goes
+    /// so, with none made after it, is free: the descriptor-slot gauge falls by it.
+    #[test]
+    fn every_device_keeps_the_next_texture_at_an_index_its_uncommitted_work_named() {
+        const AT: u32 = 3;
+        let library = library();
+        each_device(|name, _, device| {
+            let counters = device.counters();
+            let _grants =
+                [(IndexClass::Texture, 8), (IndexClass::Sampler, 1)].map(|(class, count)| {
+                    (device.grant_indices(class, 1, count))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"))
+                });
+            let read = TextureUsage::SHADER_READ;
+            fn flat(_: u32, _: u32) -> [f32; 4] {
+                [0.5, 0.25, 0.75, 1.0]
+            }
+            let write = read | TextureUsage::SHADER_WRITE;
+            let target = texture(&device, SIDE / 2, write, 5);
+            let sampler = linear(name, &device, 1);
+            let down = down_state(name, &device, &library);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let slots = || counters.gauges().descriptor_slots;
+            let base = slots();
+            // A texture at the index, sampled by a command buffer the test drops uncommitted.
+            let encoded = || {
+                let a = texture(&device, SIDE, read, AT);
+                fill_with(&a, flat);
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                encode_down(name, &command_buffer, (&down, &sampler), [&a, &target]);
+                command_buffer
+            };
+            let uncommitted = encoded();
+            let b = texture(&device, SIDE, read, AT);
+            fill(&b);
+            let reads_b = |when: &str| {
+                assert_eq!(slots(), base + 1, "{name}: {when}: the index held once");
+                sample_down(name, &queue, (&down, &sampler), [&b, &target]);
+                let got = texels(&target, SIDE / 2);
+                assert!(near(&got, &means()), "{name}: {when}: {got:?}");
+            };
+            reads_b("while the command buffer is open");
+            drop(uncommitted);
+            reads_b("once it is dropped");
+            // The index's own texture gone last, with no command buffer and through one.
+            drop(b);
+            within("B's index free", || slots() == base);
+            drop(encoded());
+            within("A's index free", || slots() == base);
+            println!("{name}: an index named by work never committed goes to the next texture");
         });
     }
 

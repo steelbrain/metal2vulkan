@@ -40,9 +40,10 @@ mod on_device {
         DrawKind, Error, Gap, IndexClass, Limit, LoadAction, MemoryClass, MeshPipelineDescriptor,
         PixelFormat, PrimitiveType, Refusal, RenderCommandEncoder, RenderPassDescriptor,
         RenderPipelineDescriptor, RenderPipelineState, StorageMode, StoreAction, Texture,
-        TextureDescriptor, TextureType, TextureUsage, Viewport,
+        TextureDescriptor, TextureType, TextureUsage, Viewport, VisibilityResultMode,
     };
     use metal2vulkan::error::Feature;
+    use metal2vulkan::metal::ColorWriteMask;
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
 
     /// Metal's `maxTotalThreadgroupsPerMeshGrid` where the descriptor states 0.
@@ -494,6 +495,119 @@ mod on_device {
             at.clear_color = ClearColor::new(0.0, 0.0, 0.0, 0.0);
         }
         d
+    }
+
+    /// Two mesh draws in a `Counting` mode, on either side of a memory barrier that ends the
+    /// rendering, as a draw before them wrote memory. The second sets nothing and draws a grid of
+    /// its own over the first one's pixels. Then a plain draw with only its pipeline state and
+    /// buffers set draws triangles, where the draw before the mesh draws drew points. The mode's
+    /// word counts the samples of all three.
+    #[test]
+    fn a_mesh_draw_keeps_its_grid_and_its_count_across_an_interruption() {
+        let engine = engine_dir();
+        let draws = library(&engine.join("mesh_draws.ll"));
+        let merged = library(&engine.join("icb_merged_draws.ll"));
+        let format = PixelFormat::RGBA32Uint;
+        let mut storing = crate::tests::transient_resolve::storing(format);
+        storing.raster_sample_count = 1;
+        storing.color_attachments[1] = Some(ColorAttachmentDescriptor::new(format));
+        let mut plain = RenderPipelineDescriptor::new(stage(&merged, "icb_merged_vertex"));
+        plain.fragment = Some(stage(&merged, "icb_merged_fragment"));
+        plain.color_attachments[0] = Some(ColorAttachmentDescriptor::new(format));
+        let mut masked = ColorAttachmentDescriptor::new(format);
+        masked.write_mask = ColorWriteMask::empty();
+        plain.color_attachments[1] = Some(masked);
+        let mut meshed = MeshPipelineDescriptor::new(stage(&draws, "mesh_draws_grid"));
+        meshed.fragment = Some(stage(&draws, "mesh_draws_fragment"));
+        for color in meshed.color_attachments.iter_mut().take(2) {
+            *color = Some(ColorAttachmentDescriptor::new(format));
+        }
+        each_device(|name, _, device| {
+            let listed = (device.extensions().iter())
+                .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
+            let Some(meshed) = made(name, &device, &meshed, listed) else {
+                skipped(name, "no mesh set");
+                return;
+            };
+            let [plain, storing] = [&plain, &storing].map(|d| state(name, &device, d));
+            let mut buffers = Buffers::new(&device);
+            let words = |words: &[u32]| -> Vec<u8> {
+                words.iter().flat_map(|word| word.to_le_bytes()).collect()
+            };
+            // The plain draw's triangles over rows 6 and 7, in pixels, and its mark.
+            let [top, bottom] = [[0.0, 6.0, 8.0, 6.0], [0.0, 8.0, 8.0, 8.0]];
+            let xy = [
+                &top[..],
+                &bottom[..2],
+                &bottom[..2],
+                &top[2..],
+                &bottom[2..],
+            ]
+            .concat();
+            let (mark, xy) = (
+                buffers.of(&device, &words(&[77])),
+                buffers.of(&device, &floats(&xy)),
+            );
+            let frame = buffers.of(&device, &floats(&[8.0, 8.0, 0.0, 0.0]));
+            let out = buffers.of(&device, &crate::tests::transient_resolve::STORED);
+            let visibility = buffers.of(&device, &[0xaa; 8]);
+            let colors = [0, 1].map(|_| target(&device, format, TextureUsage::RENDER_TARGET));
+            let mut d = two_colors(&colors);
+            d.visibility_result_buffer = Some(visibility.clone());
+            let queue = device.new_command_queue(4).expect("a queue");
+            let interrupts = || device.counters().metrics().rendering_interrupts;
+            let before = interrupts();
+            let ok = |result: Result<(), Error>| {
+                result.unwrap_or_else(|error| panic!("{name}: {error}"))
+            };
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut e = (command_buffer.render_command_encoder(&d))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            ok(e.set_visibility_result_mode(VisibilityResultMode::Counting, 0));
+            ok(e.set_render_pipeline_state(&storing));
+            ok(e.set_vertex_buffer(Some(&out), 0, 0));
+            ok(e.draw_primitives(PrimitiveType::Point, 0, 3, 1, 0));
+            ok(e.set_render_pipeline_state(&meshed));
+            ok(e.draw_mesh_threadgroups([3, 2, 1], [1; 3], [4, 1, 1]));
+            ok(e.memory_barrier());
+            ok(e.draw_mesh_threadgroups([2, 1, 1], [1; 3], [4, 1, 1]));
+            ok(e.set_render_pipeline_state(&plain));
+            for (at, buffer) in [&mark, &frame, &xy].into_iter().enumerate() {
+                ok(e.set_vertex_buffer(Some(buffer), 0, at as u32));
+            }
+            ok(e.draw_primitives(PrimitiveType::Triangle, 0, 6, 1, 0));
+            e.end_encoding();
+            assert_eq!(interrupts() - before, 1, "{name}: the interruption");
+            ran(name, &command_buffer);
+
+            let mut want = [[[0u32; 4]; (SIDE * SIDE) as usize]; 2];
+            let grids = [alone([3, 2, 1], [4, 1, 1]), alone([2, 1, 1], [4, 1, 1])];
+            for ([x, y], words) in grids.concat() {
+                for (want, word) in want.iter_mut().zip(words) {
+                    want[(y * SIDE + x) as usize] = word;
+                }
+            }
+            for (color, mut want) in colors.iter().zip(want) {
+                let mut got: Vec<[u32; 4]> = (read(color, 16).as_chunks::<4>().0)
+                    .chunks(4)
+                    .map(|texel| std::array::from_fn(|at| u32::from_le_bytes(texel[at])))
+                    .collect();
+                // The plain draw's vertex, the second word, is one of its triangle's.
+                if std::ptr::eq(color, &colors[0]) {
+                    for at in (6 * SIDE as usize)..got.len() {
+                        got[at][1] = 0;
+                        want[at] = [77, 0, 0, 0];
+                    }
+                }
+                assert_eq!(got, want, "{name}: the texels");
+            }
+            let contents = visibility.contents().expect("a Shared buffer");
+            // SAFETY: the buffer holds 8 bytes, which the finished command buffer wrote and whose
+            // writes reach the host.
+            let count = unsafe { contents.cast::<u64>().as_ptr().read() };
+            assert_eq!(count, 6 + 2 + 16, "{name}: the samples of the three draws");
+            println!("{name}: two mesh draws around an interruption, then a plain draw");
+        });
     }
 
     /// Each mesh draw of `mesh_draws`' states draws the pixels and words Metal's builtins give

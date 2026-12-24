@@ -406,10 +406,11 @@ mod on_device {
     };
     use crate::tests::skips::skipped;
     use crate::{
-        ColorAttachmentDescriptor, CullMode, Device, DrawKind, Error, FunctionDescriptor, Gap,
-        PassCut, PixelFormat, PrimitiveType, Refusal, Region, RenderPassKind,
-        RenderPipelineDescriptor, SamplePosition, SamplePositionsKind, ScissorRect, StageSource,
-        StorageMode, StoreAction, Texture, TextureDescriptor, TextureType, TextureUsage,
+        ColorAttachmentDescriptor, CompareFunction, CullMode, DepthStencilDescriptor, Device,
+        DrawKind, Error, FunctionDescriptor, Gap, LoadAction, PassCut, PixelFormat, PrimitiveType,
+        Refusal, Region, RenderCommandEncoder, RenderPassKind, RenderPipelineDescriptor,
+        SamplePosition, SamplePositionsKind, ScissorRect, StageSource, StorageMode, StoreAction,
+        Texture, TextureDescriptor, TextureType, TextureUsage, Viewport,
     };
     use ash::vk;
     use metal2vulkan_devtools::engine_dir;
@@ -644,6 +645,146 @@ mod on_device {
                     "{what}: the edge crosses a pixel's samples"
                 );
                 assert_eq!(set, none, "{what}: set to the defaults, as set to none");
+            }
+        });
+    }
+
+    /// A pass of 4 samples that keeps and resolves its colour, its rendering ended twice between
+    /// its three draws by memory barriers after draws that wrote memory, resolves to the bytes of
+    /// the same draws in a rendering left whole: at positions of the pass's own, on a device that
+    /// answers yes, and with a depth attachment the pass does not keep, whose depths of the draws
+    /// before each interruption hide the draws after it. The draw behind an interruption finds
+    /// every state set before it. Two memory barriers in a row end one rendering.
+    #[test]
+    fn every_device_resolves_a_pass_interrupted_twice_as_one_left_whole() {
+        use crate::tests::transient_resolve::{storing, STORED};
+        let library = examples();
+        let format = PixelFormat::RGBA8Unorm;
+        let storing = storing(format);
+        let mut plain = descriptor(&library, "colored_fragment", format);
+        plain.raster_sample_count = 4;
+        each_device(|name, _, device| {
+            let mut buffers = Buffers::new(&device);
+            // Three triangles that overlap, no edge of them along a row or a column.
+            let corners = buffers.of(
+                &device,
+                &floats(&[
+                    -1.0, -0.9, 0.55, -0.8, -0.7, 0.95, -0.3, -0.95, 0.97, 0.1, -0.6, 0.9, 0.9,
+                    0.93, -0.93, 0.2, 0.3, -0.97,
+                ]),
+            );
+            let primaries = [
+                [1.0, 0.0, 0.0, 1.0],
+                [0.0, 1.0, 0.0, 1.0],
+                [0.0, 0.0, 1.0, 1.0],
+            ];
+            let colors = buffers.of(
+                &device,
+                &floats(&primaries.map(|c| [c; 3].concat()).concat()),
+            );
+            let out = buffers.of(&device, &STORED);
+            let queue = device.new_command_queue(1).expect("a queue");
+            let positions = [[0.1, 0.2], [0.9, 0.35], [0.4, 0.6], [0.7, 0.9]]
+                .map(|[x, y]| SamplePosition::new(x, y));
+            for depth in [false, true] {
+                let what = match depth {
+                    false => format!("{name}: positions of its own"),
+                    true => format!("{name}: a depth attachment not kept"),
+                };
+                if !depth && !answer(name, &device) {
+                    skipped(&what, "no custom positions");
+                    continue;
+                }
+                let float = PixelFormat::Depth32Float;
+                let [plain, storing] = [&plain, &storing].map(|d| {
+                    let mut d = d.clone();
+                    d.depth_format = depth.then_some(float);
+                    state(&what, &device, &d)
+                });
+                let mut test = DepthStencilDescriptor::default();
+                test.depth_compare_function = CompareFunction::Less;
+                test.depth_write_enabled = true;
+                let test = device.new_depth_stencil_state(&test);
+                let ok = |r: Result<(), Error>| r.unwrap_or_else(|e| panic!("{what}: {e}"));
+                let interrupts = || device.counters().metrics().rendering_interrupts;
+                let render = |interrupted: bool| {
+                    let resolved = color(&device, 1);
+                    let mut p = pass(&color(&device, 4), None);
+                    let c = &mut p.color_attachments[0];
+                    c.store_action = StoreAction::StoreAndMultisampleResolve;
+                    c.resolve_texture = Some(resolved.clone());
+                    if depth {
+                        let z = &mut p.depth_attachment;
+                        z.texture = Some(target(&device, float, 4));
+                        z.load_action = LoadAction::Clear;
+                        z.clear_depth = 1.0;
+                        z.store_action = StoreAction::DontCare;
+                    } else {
+                        p.sample_positions = positions.to_vec();
+                    }
+                    let before = interrupts();
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let mut e = (command_buffer.render_command_encoder(&p))
+                        .unwrap_or_else(|error| panic!("{what}: {error}"));
+                    e.set_cull_mode(CullMode::None);
+                    if depth {
+                        ok(e.set_depth_stencil_state(Some(&test)));
+                    }
+                    let store = |e: &mut RenderCommandEncoder| {
+                        if interrupted {
+                            ok(e.set_render_pipeline_state(&storing));
+                            ok(e.set_vertex_buffer(Some(&out), 0, 0));
+                            ok(e.draw_primitives(PrimitiveType::Point, 0, 3, 1, 0));
+                        }
+                        ok(e.set_render_pipeline_state(&plain));
+                        ok(e.set_vertex_buffer(Some(&corners), 0, 0));
+                        ok(e.set_vertex_buffer(Some(&colors), 0, 1));
+                    };
+                    let barrier = |e: &mut RenderCommandEncoder| {
+                        if interrupted {
+                            ok(e.memory_barrier());
+                        }
+                    };
+                    let draw = |e: &mut RenderCommandEncoder, first| {
+                        ok(e.draw_primitives(PrimitiveType::Triangle, first, 3, 1, 0));
+                    };
+                    let near = |e: &mut RenderCommandEncoder, z| {
+                        let side = f64::from(SIDE);
+                        ok(e.set_viewport(Viewport {
+                            origin_x: 0.0,
+                            origin_y: 0.0,
+                            width: side,
+                            height: side,
+                            znear: z,
+                            zfar: z,
+                        }));
+                    };
+                    store(&mut e);
+                    near(&mut e, 0.25);
+                    draw(&mut e, 0);
+                    // The next draw is behind both, at the first one's state but the depth.
+                    near(&mut e, 0.75);
+                    barrier(&mut e);
+                    barrier(&mut e);
+                    draw(&mut e, 3);
+                    store(&mut e);
+                    near(&mut e, 0.5);
+                    barrier(&mut e);
+                    draw(&mut e, 6);
+                    e.end_encoding();
+                    let interrupted = interrupts() - before;
+                    ran(&what, &command_buffer);
+                    (texels(&resolved), interrupted)
+                };
+                let (whole, none) = render(false);
+                let (cut, twice) = render(true);
+                assert_eq!([none, twice], [0, 2], "{what}: the interruptions");
+                assert!(
+                    whole.iter().any(|&channel| channel != 0 && channel != 255),
+                    "{what}: an edge crosses a pixel's samples"
+                );
+                assert_eq!(cut, whole, "{what}: interrupted twice, and left whole");
+                println!("{what}: interrupted twice, resolved as left whole");
             }
         });
     }

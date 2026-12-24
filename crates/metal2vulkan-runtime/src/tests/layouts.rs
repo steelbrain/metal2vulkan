@@ -141,6 +141,8 @@ const RESOLVE: &str = "a resolve attachment";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Ordered {
     Barrier,
+    /// `vkCmdBeginRendering` or `vkCmdBeginRenderPass2`.
+    Rendering,
     /// `vkCmdCopyImageToBuffer`.
     CopyToBuffer,
     /// `vkCmdDispatch`.
@@ -1732,6 +1734,7 @@ fn began(
     colors: &[vk::ImageView],
 ) {
     step(command_buffer, steps);
+    ordered(command_buffer, Ordered::Rendering);
     note(device, named);
     let mut record = record();
     for view in colors {
