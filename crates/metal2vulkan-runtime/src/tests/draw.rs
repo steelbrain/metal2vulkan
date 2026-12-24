@@ -157,6 +157,7 @@ pub(crate) mod on_device {
     use ash::vk;
     use metal2vulkan::error::Feature;
     use metal2vulkan::library::{FunctionConstantValue, FunctionConstantValues};
+    use metal2vulkan::metal::format::block_extent;
     use metal2vulkan::metal::{DataType, VertexFormat, VertexStepFunction};
     use metal2vulkan::pipeline::{
         VertexAttributeDescriptor, VertexBufferLayoutDescriptor, VertexDescriptor,
@@ -452,12 +453,14 @@ pub(crate) mod on_device {
     }
 
     /// The whole of level `level` of `texture`, and the row and image size of `len` bytes that
-    /// hold it packed.
+    /// hold it packed: the bytes of a row of the format's blocks, and of an image of those rows.
     #[track_caller]
     fn packed(texture: &Texture, level: u32, len: usize) -> (Region, u64, u64) {
         let d = texture.descriptor();
         let size = [d.width, d.height, d.depth].map(|side| (side >> level).max(1));
-        let [width, height, depth] = size.map(|side| side as usize);
+        let [bw, bh] = block_extent(d.pixel_format).unwrap_or([1; 2]);
+        let blocks = [size[0].div_ceil(bw), size[1].div_ceil(bh), size[2]];
+        let [width, height, depth] = blocks.map(|side| side as usize);
         assert_eq!(len % (width * height * depth), 0, "{len} bytes of {size:?}");
         let row = len / (height * depth);
         let region = Region {
