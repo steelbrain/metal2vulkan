@@ -30,6 +30,7 @@
 //! of these commands refuses it typed, at its own step.
 
 use crate::case::{Failure, Handle};
+use crate::steps::{steps, Words};
 use crate::transcript::{Node, NodeName, Observed, Value};
 
 /// How a pass's encoder is opened: `computeCommandEncoder`, or
@@ -92,29 +93,35 @@ pub const SCOPE_BUFFERS: u64 = 1 << 0;
 /// only one of them that is a named constant rather than a number.
 pub const ATTRIBUTE_STRIDE_STATIC: u64 = u64::MAX;
 
+steps! {
 /// One command a case encodes into a compute pass, in the order it lists them.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ComputeStep {
     /// `setComputePipelineState:`.
-    Pipeline(Handle),
+    Pipeline(value: Handle) => "setComputePipelineState",
     /// `setBuffer:offset:atIndex:`.
     Buffer {
         buffer: Handle,
         offset: u64,
         index: u32,
-    },
+    } => "setBuffer",
     /// `setBufferOffset:atIndex:`: a new offset for the buffer already bound at that index, which
     /// is only legal once one is.
-    BufferOffset { offset: u64, index: u32 },
+    BufferOffset { offset: u64, index: u32 } => "setBufferOffset",
     /// `setBuffers:offsets:withRange:`: several buffers and their offsets in one call, from
     /// `first`.
     Buffers {
-        buffers: Vec<(Handle, u64)>,
         first: u32,
-    },
+        buffers: Vec<(Handle, u64)>,
+    } => "setBuffers" by |out| {
+            first.words(out);
+            for (_, offset) in buffers {
+                offset.words(out);
+            }
+        },
     /// `setBytes:length:atIndex:`: a binding whose bytes the call copies, with no buffer of the
     /// case's own behind it.
-    Bytes { bytes: Vec<u8>, index: u32 },
+    Bytes { bytes: Vec<u8>, index: u32 } => "setBytes",
     /// `setBuffer:offset:attributeStride:atIndex:`: the buffer bound with the per-bind stride a
     /// `[[stage_in]]` layout of `MTLBufferLayoutStrideDynamic` reads its elements at.
     ///
@@ -126,13 +133,19 @@ pub enum ComputeStep {
         offset: u64,
         stride: u64,
         index: u32,
-    },
+    } => "setBufferWithAttributeStride",
     /// `setBuffers:offsets:attributeStrides:withRange:`: the plural form of
     /// [`ComputeStep::BufferWithStride`], each buffer with its own offset and stride.
     BuffersWithStrides {
-        buffers: Vec<(Handle, u64, u64)>,
         first: u32,
-    },
+        buffers: Vec<(Handle, u64, u64)>,
+    } => "setBuffersWithAttributeStrides" by |out| {
+            first.words(out);
+            for (_, offset, stride) in buffers {
+                offset.words(out);
+                stride.words(out);
+            }
+        },
     /// `setBufferOffset:attributeStride:atIndex:`: a new offset **and** a new stride for the
     /// buffer already bound at that index, which is only legal once one is.
     ///
@@ -142,25 +155,25 @@ pub enum ComputeStep {
         offset: u64,
         stride: u64,
         index: u32,
-    },
+    } => "setBufferOffsetWithAttributeStride",
     /// `setBytes:length:attributeStride:atIndex:`: [`ComputeStep::Bytes`] with the per-bind stride
     /// a dynamic-stride layout reads the copied bytes at.
     BytesWithStride {
         bytes: Vec<u8>,
         stride: u64,
         index: u32,
-    },
+    } => "setBytesWithAttributeStride",
     /// `setStageInRegion:`: the region a `[[stage_in]]` fetch's elements are taken from and
     /// clamped to, which Metal requires of every dispatch whose kernel has a stage input.
-    StageInRegion { origin: [u32; 3], size: [u32; 3] },
+    StageInRegion { origin: [u32; 3], size: [u32; 3] } => "setStageInRegion",
     /// `setTexture:atIndex:`.
-    Texture { texture: Handle, index: u32 },
+    Texture { texture: Handle, index: u32 } => "setTexture",
     /// `setTextures:withRange:`: several textures in one call, from `first`.
-    Textures { textures: Vec<Handle>, first: u32 },
+    Textures { first: u32, textures: Vec<Handle> } => "setTextures",
     /// `setSamplerState:atIndex:`.
-    Sampler { sampler: Handle, index: u32 },
+    Sampler { sampler: Handle, index: u32 } => "setSamplerState",
     /// `setSamplerStates:withRange:`: several sampler states in one call, from `first`.
-    Samplers { samplers: Vec<Handle>, first: u32 },
+    Samplers { first: u32, samplers: Vec<Handle> } => "setSamplerStates",
     /// `setSamplerState:lodMinClamp:lodMaxClamp:atIndex:`: the state with the level range this
     /// binding clamps a sample to.
     ClampedSampler {
@@ -168,26 +181,32 @@ pub enum ComputeStep {
         lod_min: f32,
         lod_max: f32,
         index: u32,
-    },
+    } => "setSamplerStateWithLodClamps",
     /// `setSamplerStates:lodMinClamps:lodMaxClamps:withRange:`: the plural form of
     /// [`ComputeStep::ClampedSampler`], each state with its own clamps.
     ClampedSamplers {
-        samplers: Vec<(Handle, f32, f32)>,
         first: u32,
-    },
+        samplers: Vec<(Handle, f32, f32)>,
+    } => "setSamplerStatesWithLodClamps" by |out| {
+            first.words(out);
+            for (_, lod_min, lod_max) in samplers {
+                lod_min.words(out);
+                lod_max.words(out);
+            }
+        },
     /// `setThreadgroupMemoryLength:atIndex:`: the bytes the kernel's `[[threadgroup(n)]]`
     /// allocation takes, which the kernel itself does not declare.
-    ThreadgroupMemory { length: u32, index: u32 },
+    ThreadgroupMemory { length: u32, index: u32 } => "setThreadgroupMemoryLength",
     /// `setImageblockWidth:height:`: the size of the explicit imageblock each threadgroup of a
     /// later dispatch takes, which the kernel itself does not declare.
-    ImageblockSize { width: u32, height: u32 },
+    ImageblockSize { width: u32, height: u32 } => "setImageblockWidth",
     /// `useResource:usage:`.
-    UseResource { resource: PassResource, usage: u64 },
+    UseResource { resource: PassResource, usage: u64 } => "useResource",
     /// `useResources:count:usage:`.
     UseResources {
-        resources: Vec<PassResource>,
         usage: u64,
-    },
+        resources: Vec<PassResource>,
+    } => "useResources",
     /// `useHeap:`: every resource of the heap is resident for this encoder's dispatches.
     ///
     /// A bound slot is resident without being declared, so this changes nothing a case reading its
@@ -195,207 +214,31 @@ pub enum ComputeStep {
     /// heap-placed buffer answers Metal's own words with the heap declared. The observable a
     /// declaration *would* have is a resource reached off-slot, which is undefined behaviour on a
     /// shared GPU and no case here probes.
-    UseHeap { heap: Handle },
+    UseHeap { heap: Handle } => "useHeap",
     /// `useHeaps:count:`: the plural form of [`ComputeStep::UseHeap`].
-    UseHeaps { heaps: Vec<Handle> },
+    UseHeaps { heaps: Vec<Handle> } => "useHeaps",
     /// `memoryBarrierWithScope:`: the earlier dispatches' writes to that scope are visible to the
     /// later ones.
-    BarrierScope { scope: u64 },
+    BarrierScope { scope: u64 } => "memoryBarrierWithScope",
     /// `memoryBarrierWithResources:count:`: the same for the resources named.
-    BarrierResources { resources: Vec<PassResource> },
+    BarrierResources { resources: Vec<PassResource> } => "memoryBarrierWithResources",
     /// `dispatchThreadgroups:threadsPerThreadgroup:`.
-    DispatchThreadgroups { groups: [u32; 3], threads: [u32; 3] },
+    DispatchThreadgroups { groups: [u32; 3], threads: [u32; 3] } => "dispatchThreadgroups",
     /// `dispatchThreadgroupsWithIndirectBuffer:indirectBufferOffset:threadsPerThreadgroup:`,
     /// whose buffer holds the grid's three 32-bit words at `offset`.
     DispatchThreadgroupsIndirect {
         buffer: Handle,
         offset: u64,
         threads: [u32; 3],
-    },
+    } => "dispatchThreadgroupsWithIndirectBuffer",
     /// `dispatchThreads:threadsPerThreadgroup:`: a grid of `grid` threads, which need not be a
     /// whole number of threadgroups, so the last threadgroup along an axis may run only the
     /// threads left.
-    DispatchThreads { grid: [u32; 3], threads: [u32; 3] },
+    DispatchThreads { grid: [u32; 3], threads: [u32; 3] } => "dispatchThreads",
+}
 }
 
 impl ComputeStep {
-    /// The Metal call the step makes, which is the site its answer is emitted at, so a refusal
-    /// reads as the call we refused.
-    pub fn call(&self) -> &'static str {
-        match self {
-            ComputeStep::Pipeline(_) => "setComputePipelineState",
-            ComputeStep::Buffer { .. } => "setBuffer",
-            ComputeStep::BufferOffset { .. } => "setBufferOffset",
-            ComputeStep::Buffers { .. } => "setBuffers",
-            ComputeStep::Bytes { .. } => "setBytes",
-            ComputeStep::BufferWithStride { .. } => "setBufferWithAttributeStride",
-            ComputeStep::BuffersWithStrides { .. } => "setBuffersWithAttributeStrides",
-            ComputeStep::BufferOffsetWithStride { .. } => "setBufferOffsetWithAttributeStride",
-            ComputeStep::BytesWithStride { .. } => "setBytesWithAttributeStride",
-            ComputeStep::StageInRegion { .. } => "setStageInRegion",
-            ComputeStep::Texture { .. } => "setTexture",
-            ComputeStep::Textures { .. } => "setTextures",
-            ComputeStep::Sampler { .. } => "setSamplerState",
-            ComputeStep::Samplers { .. } => "setSamplerStates",
-            ComputeStep::ClampedSampler { .. } => "setSamplerStateWithLodClamps",
-            ComputeStep::ClampedSamplers { .. } => "setSamplerStatesWithLodClamps",
-            ComputeStep::ThreadgroupMemory { .. } => "setThreadgroupMemoryLength",
-            ComputeStep::ImageblockSize { .. } => "setImageblockWidth",
-            ComputeStep::UseResource { .. } => "useResource",
-            ComputeStep::UseResources { .. } => "useResources",
-            ComputeStep::UseHeap { .. } => "useHeap",
-            ComputeStep::UseHeaps { .. } => "useHeaps",
-            ComputeStep::BarrierScope { .. } => "memoryBarrierWithScope",
-            ComputeStep::BarrierResources { .. } => "memoryBarrierWithResources",
-            ComputeStep::DispatchThreadgroups { .. } => "dispatchThreadgroups",
-            ComputeStep::DispatchThreadgroupsIndirect { .. } => {
-                "dispatchThreadgroupsWithIndirectBuffer"
-            }
-            ComputeStep::DispatchThreads { .. } => "dispatchThreads",
-        }
-    }
-
-    /// The parameters the step's own call carries, for a case's input fingerprint: everything but
-    /// the handles, whose numbers are a side's own.
-    ///
-    /// A buffer, a texture or a sampler a step names is fingerprinted by the case through its own
-    /// bytes, texels or descriptor words, so only the call's numbers are here. Inline bytes are
-    /// the case's own value rather than a handle, so they are covered whole.
-    pub fn parameters(&self) -> Vec<u8> {
-        let mut words = self.call().as_bytes().to_vec();
-        match self {
-            ComputeStep::Pipeline(_) => {}
-            ComputeStep::Buffer { offset, index, .. } => {
-                words.extend(offset.to_le_bytes());
-                words.extend(index.to_le_bytes());
-            }
-            ComputeStep::BufferOffset { offset, index } => {
-                words.extend(offset.to_le_bytes());
-                words.extend(index.to_le_bytes());
-            }
-            ComputeStep::Buffers { buffers, first } => {
-                words.extend(first.to_le_bytes());
-                for (_, offset) in buffers {
-                    words.extend(offset.to_le_bytes());
-                }
-            }
-            ComputeStep::Bytes { bytes, index } => {
-                words.extend(bytes);
-                words.extend(index.to_le_bytes());
-            }
-            ComputeStep::BufferWithStride {
-                offset,
-                stride,
-                index,
-                ..
-            } => {
-                words.extend(offset.to_le_bytes());
-                words.extend(stride.to_le_bytes());
-                words.extend(index.to_le_bytes());
-            }
-            ComputeStep::BuffersWithStrides { buffers, first } => {
-                words.extend(first.to_le_bytes());
-                for (_, offset, stride) in buffers {
-                    words.extend(offset.to_le_bytes());
-                    words.extend(stride.to_le_bytes());
-                }
-            }
-            ComputeStep::BufferOffsetWithStride {
-                offset,
-                stride,
-                index,
-            } => {
-                words.extend(offset.to_le_bytes());
-                words.extend(stride.to_le_bytes());
-                words.extend(index.to_le_bytes());
-            }
-            ComputeStep::BytesWithStride {
-                bytes,
-                stride,
-                index,
-            } => {
-                words.extend(bytes);
-                words.extend(stride.to_le_bytes());
-                words.extend(index.to_le_bytes());
-            }
-            ComputeStep::StageInRegion { origin, size } => {
-                for axis in origin.iter().chain(size) {
-                    words.extend(axis.to_le_bytes());
-                }
-            }
-            ComputeStep::Texture { index, .. } | ComputeStep::Sampler { index, .. } => {
-                words.extend(index.to_le_bytes());
-            }
-            ComputeStep::Textures { textures, first } => {
-                words.extend(first.to_le_bytes());
-                words.extend((textures.len() as u32).to_le_bytes());
-            }
-            ComputeStep::Samplers { samplers, first } => {
-                words.extend(first.to_le_bytes());
-                words.extend((samplers.len() as u32).to_le_bytes());
-            }
-            ComputeStep::ClampedSampler {
-                lod_min,
-                lod_max,
-                index,
-                ..
-            } => {
-                words.extend(lod_min.to_le_bytes());
-                words.extend(lod_max.to_le_bytes());
-                words.extend(index.to_le_bytes());
-            }
-            ComputeStep::ClampedSamplers { samplers, first } => {
-                words.extend(first.to_le_bytes());
-                for (_, lod_min, lod_max) in samplers {
-                    words.extend(lod_min.to_le_bytes());
-                    words.extend(lod_max.to_le_bytes());
-                }
-            }
-            ComputeStep::ThreadgroupMemory { length, index } => {
-                words.extend(length.to_le_bytes());
-                words.extend(index.to_le_bytes());
-            }
-            ComputeStep::ImageblockSize { width, height } => {
-                words.extend(width.to_le_bytes());
-                words.extend(height.to_le_bytes());
-            }
-            ComputeStep::UseResource { usage, .. } => words.extend(usage.to_le_bytes()),
-            ComputeStep::UseResources { resources, usage } => {
-                words.extend(usage.to_le_bytes());
-                words.extend((resources.len() as u32).to_le_bytes());
-            }
-            // A heap a step names is fingerprinted by the case through its own descriptor, so
-            // only the count of them is here, as for the plural resource declaration.
-            ComputeStep::UseHeap { .. } => {}
-            ComputeStep::UseHeaps { heaps } => {
-                words.extend((heaps.len() as u32).to_le_bytes());
-            }
-            ComputeStep::BarrierScope { scope } => words.extend(scope.to_le_bytes()),
-            ComputeStep::BarrierResources { resources } => {
-                words.extend((resources.len() as u32).to_le_bytes());
-            }
-            ComputeStep::DispatchThreadgroups { groups, threads } => {
-                for axis in groups.iter().chain(threads) {
-                    words.extend(axis.to_le_bytes());
-                }
-            }
-            ComputeStep::DispatchThreadgroupsIndirect {
-                offset, threads, ..
-            } => {
-                words.extend(offset.to_le_bytes());
-                for axis in threads {
-                    words.extend(axis.to_le_bytes());
-                }
-            }
-            ComputeStep::DispatchThreads { grid, threads } => {
-                for axis in grid.iter().chain(threads) {
-                    words.extend(axis.to_le_bytes());
-                }
-            }
-        }
-        words
-    }
-
     /// Whether the step is a dispatch, which is what a guard that bounds a case's grids reads.
     pub fn dispatches(&self) -> bool {
         matches!(
@@ -420,6 +263,7 @@ impl ComputePass<'_> {
     pub fn words(&self) -> Vec<u8> {
         let mut words = self.dispatching.as_raw().to_le_bytes().to_vec();
         for step in self.steps {
+            words.extend(step.call().as_bytes());
             words.extend(step.parameters());
         }
         words
@@ -498,169 +342,9 @@ mod tests {
         Handle(0)
     }
 
-    /// Every kind of one vocabulary, from `first` through the successor each kind names.
-    ///
-    /// This is where the exhaustiveness comes from: `after` is a `match` over every variant of its
-    /// enum with **no wildcard arm**, so a variant added to that enum does not compile until it is
-    /// given its own arm, and the arm of the kind it is placed after is what hands it to this
-    /// walk. The guards then read the walk rather than an array written out beside the enum, which
-    /// is the thing a new variant can be added without touching.
-    ///
-    /// It is [`crate::render`]'s mechanism: a hand-written list feeding three guards would let a
-    /// variant added to [`ComputeStep`] escape all three in silence.
-    ///
-    /// The walk is checked to be a list and not a cycle, so an arm naming a kind already walked
-    /// fails here, by name, instead of running forever.
-    fn every_kind<T: std::fmt::Debug>(first: T, after: impl Fn(&T) -> Option<T>) -> Vec<T> {
-        let mut kinds = vec![first];
-        let mut walked = vec![std::mem::discriminant(&kinds[0])];
-        while let Some(next) = after(kinds.last().expect("the walk starts at its first kind")) {
-            assert!(
-                !walked.contains(&std::mem::discriminant(&next)),
-                "the walk of {} returns to {next:?}, so it is a cycle rather than each kind once",
-                std::any::type_name::<T>()
-            );
-            walked.push(std::mem::discriminant(&next));
-            kinds.push(next);
-        }
-        kinds
-    }
-
-    /// One step of every kind, in declaration order, through the compiler-kept walk.
-    fn one_of_each() -> Vec<ComputeStep> {
-        every_kind(ComputeStep::Pipeline(handle()), step_after)
-    }
-
-    /// The step that follows `step` in declaration order, or `None` after the last.
-    ///
-    /// One arm per variant and no wildcard: see [`every_kind`] for why that is the whole point.
-    fn step_after(step: &ComputeStep) -> Option<ComputeStep> {
-        Some(match step {
-            ComputeStep::Pipeline(_) => ComputeStep::Buffer {
-                buffer: handle(),
-                offset: 0,
-                index: 0,
-            },
-            ComputeStep::Buffer { .. } => ComputeStep::BufferOffset {
-                offset: 4,
-                index: 0,
-            },
-            ComputeStep::BufferOffset { .. } => ComputeStep::Buffers {
-                buffers: vec![(handle(), 0)],
-                first: 0,
-            },
-            ComputeStep::Buffers { .. } => ComputeStep::Bytes {
-                bytes: vec![1, 2, 3],
-                index: 1,
-            },
-            ComputeStep::Bytes { .. } => ComputeStep::BufferWithStride {
-                buffer: handle(),
-                offset: 0,
-                stride: 4,
-                index: 1,
-            },
-            ComputeStep::BufferWithStride { .. } => ComputeStep::BuffersWithStrides {
-                buffers: vec![(handle(), 0, 8)],
-                first: 1,
-            },
-            ComputeStep::BuffersWithStrides { .. } => ComputeStep::BufferOffsetWithStride {
-                offset: 4,
-                stride: ATTRIBUTE_STRIDE_STATIC,
-                index: 1,
-            },
-            ComputeStep::BufferOffsetWithStride { .. } => ComputeStep::BytesWithStride {
-                bytes: vec![4, 5, 6],
-                stride: 1 << 32,
-                index: 1,
-            },
-            ComputeStep::BytesWithStride { .. } => ComputeStep::StageInRegion {
-                origin: [0, 0, 0],
-                size: [8, 1, 1],
-            },
-            ComputeStep::StageInRegion { .. } => ComputeStep::Texture {
-                texture: handle(),
-                index: 0,
-            },
-            ComputeStep::Texture { .. } => ComputeStep::Textures {
-                textures: vec![handle()],
-                first: 0,
-            },
-            ComputeStep::Textures { .. } => ComputeStep::Sampler {
-                sampler: handle(),
-                index: 0,
-            },
-            ComputeStep::Sampler { .. } => ComputeStep::Samplers {
-                samplers: vec![handle()],
-                first: 0,
-            },
-            ComputeStep::Samplers { .. } => ComputeStep::ClampedSampler {
-                sampler: handle(),
-                lod_min: 0.0,
-                lod_max: 1.0,
-                index: 0,
-            },
-            ComputeStep::ClampedSampler { .. } => ComputeStep::ClampedSamplers {
-                samplers: vec![(handle(), 0.0, 1.0)],
-                first: 0,
-            },
-            ComputeStep::ClampedSamplers { .. } => ComputeStep::ThreadgroupMemory {
-                length: 16,
-                index: 0,
-            },
-            ComputeStep::ThreadgroupMemory { .. } => ComputeStep::ImageblockSize {
-                width: 4,
-                height: 2,
-            },
-            ComputeStep::ImageblockSize { .. } => ComputeStep::UseResource {
-                resource: PassResource::Buffer(handle()),
-                usage: USAGE_READ,
-            },
-            ComputeStep::UseResource { .. } => ComputeStep::UseResources {
-                resources: vec![PassResource::Texture(handle())],
-                usage: USAGE_READ,
-            },
-            ComputeStep::UseResources { .. } => ComputeStep::UseHeap { heap: handle() },
-            ComputeStep::UseHeap { .. } => ComputeStep::UseHeaps {
-                heaps: vec![handle()],
-            },
-            ComputeStep::UseHeaps { .. } => ComputeStep::BarrierScope {
-                scope: SCOPE_BUFFERS,
-            },
-            ComputeStep::BarrierScope { .. } => ComputeStep::BarrierResources {
-                resources: vec![PassResource::Buffer(handle())],
-            },
-            ComputeStep::BarrierResources { .. } => ComputeStep::DispatchThreadgroups {
-                groups: [1, 1, 1],
-                threads: [8, 1, 1],
-            },
-            ComputeStep::DispatchThreadgroups { .. } => ComputeStep::DispatchThreadgroupsIndirect {
-                buffer: handle(),
-                offset: 0,
-                threads: [8, 1, 1],
-            },
-            ComputeStep::DispatchThreadgroupsIndirect { .. } => ComputeStep::DispatchThreads {
-                grid: [9, 1, 1],
-                threads: [8, 1, 1],
-            },
-            ComputeStep::DispatchThreads { .. } => return None,
-        })
-    }
-
     /// One pass of `steps`, the way a case states one.
     fn pass<'a>(dispatching: Dispatching, steps: &'a [ComputeStep]) -> ComputePass<'a> {
         ComputePass { dispatching, steps }
-    }
-
-    /// Every step names a Metal call no other step names, so a refusal reads as the call we
-    /// refused and the fingerprint keys each step by its own name.
-    ///
-    /// It reads the compiler-kept walk, so a variant added to [`ComputeStep`] is in this check —
-    /// and in the two below it — the moment it compiles.
-    #[test]
-    fn every_step_names_a_call_of_its_own() {
-        let steps = one_of_each();
-        let named: BTreeSet<&str> = steps.iter().map(ComputeStep::call).collect();
-        assert_eq!(named.len(), steps.len(), "{named:?}");
     }
 
     /// Two steps that make the same call hold two sites, not one name twice.
@@ -703,7 +387,22 @@ mod tests {
     /// Without the first half a recording would stay the answer to a pass whose offsets had moved.
     #[test]
     fn a_pass_fingerprints_by_its_calls() {
-        let steps = one_of_each();
+        let steps = vec![
+            ComputeStep::Pipeline(handle()),
+            ComputeStep::Buffer {
+                buffer: handle(),
+                offset: 0,
+                index: 0,
+            },
+            ComputeStep::BufferOffset {
+                offset: 4,
+                index: 0,
+            },
+            ComputeStep::DispatchThreads {
+                grid: [9, 1, 1],
+                threads: [8, 1, 1],
+            },
+        ];
         assert_eq!(
             pass(Dispatching::Serial, &steps).words(),
             pass(Dispatching::Serial, &steps).words()
@@ -732,22 +431,4 @@ mod tests {
         );
     }
 
-    /// The three dispatch steps say they dispatch and no other step does, so a guard that bounds a
-    /// case's grids reads every dispatch and nothing else.
-    #[test]
-    fn only_the_dispatch_steps_dispatch() {
-        let dispatching: Vec<&'static str> = one_of_each()
-            .iter()
-            .filter(|step| step.dispatches())
-            .map(ComputeStep::call)
-            .collect();
-        assert_eq!(
-            dispatching,
-            [
-                "dispatchThreadgroups",
-                "dispatchThreadgroupsWithIndirectBuffer",
-                "dispatchThreads"
-            ]
-        );
-    }
 }

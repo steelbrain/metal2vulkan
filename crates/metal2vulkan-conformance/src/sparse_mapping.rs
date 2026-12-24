@@ -49,6 +49,7 @@
 //! refuses one of these updates refuses it typed, at its own step.
 
 use crate::case::Failure;
+use crate::steps::{steps, Words};
 use crate::transcript::{Node, NodeName, Observed, Value};
 
 /// `MTLSparseTextureMappingMode`: the two modes an update takes, and the whole of that enum.
@@ -209,6 +210,7 @@ const fn max_one(n: u64) -> u64 {
     }
 }
 
+steps! {
 /// One command a case encodes into a sparse mapping program, in the order it lists them.
 ///
 /// The mapping commands go into an `MTLResourceStateCommandEncoder` and the fill and the read into
@@ -223,7 +225,7 @@ pub enum MappingStep {
         region: TileRect,
         level: u64,
         slice: u64,
-    },
+    } => "updateTextureMapping",
     /// `updateTextureMappings:mode:regions:mipLevels:slices:numRegions:`: each region with its own
     /// level and slice, in one call.
     Many {
@@ -231,7 +233,12 @@ pub enum MappingStep {
         mode: MappingMode,
         /// The regions, each with the level and the slice it names.
         regions: Vec<(TileRect, u64, u64)>,
-    },
+    } => "updateTextureMappings" by |out| {
+            texture.words(out);
+            mode.words(out);
+            (regions.len() as u64).words(out);
+            regions.iter().for_each(|region| region.words(out));
+        },
     /// `updateTextureMapping:mode:indirectBuffer:indirectBufferOffset:`: the regions the buffer
     /// holds at `offset` — a 32-bit count, then that many `MTLMapIndirectArguments`.
     Indirect {
@@ -239,7 +246,7 @@ pub enum MappingStep {
         mode: MappingMode,
         buffer: usize,
         offset: u64,
-    },
+    } => "updateTextureMappingIndirect",
     /// `moveTextureMappingsFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toTexture:
     /// destinationSlice:destinationLevel:destinationOrigin:`.
     ///
@@ -252,17 +259,17 @@ pub enum MappingStep {
         from: usize,
         from_slice: u64,
         from_level: u64,
-        from_origin: [u64; 3],
-        size: [u64; 3],
         to: usize,
         to_slice: u64,
         to_level: u64,
+        from_origin: [u64; 3],
+        size: [u64; 3],
         to_origin: [u64; 3],
-    },
+    } => "moveTextureMappingsFromTexture",
     /// `updateFence:` of the resource state encoder.
-    UpdateFence { fence: usize },
+    UpdateFence { fence: usize } => "updateFence",
     /// `waitForFence:` of the resource state encoder.
-    WaitForFence { fence: usize },
+    WaitForFence { fence: usize } => "waitForFence",
     /// `endEncoding` of whichever encoder is open, **without** committing, so the commands after
     /// it go into a second encoder of the same command buffer.
     ///
@@ -270,7 +277,7 @@ pub enum MappingStep {
     /// [`MappingStep::UpdateFence`] needs two encoders of one command buffer and this is how it
     /// says so. [`MappingStep::Commit`] is not that step: it closes the command buffer too, and
     /// the queue orders two command buffers anyway.
-    NextEncoder,
+    NextEncoder => "endEncoding",
     /// A blit of `value` into every byte of the tiles `region` of `level` and `slice`, out of a
     /// buffer the side makes: how a program writes known bytes into tiles it has mapped.
     ///
@@ -282,7 +289,7 @@ pub enum MappingStep {
         slice: u64,
         region: TileRect,
         value: u8,
-    },
+    } => "copyFromBufferToTexture",
     /// A blit of the tiles `region` of `level` and `slice` out to a buffer, which answers a read:
     /// the texels those tiles hold.
     ///
@@ -292,30 +299,14 @@ pub enum MappingStep {
         level: u64,
         slice: u64,
         region: TileRect,
-    },
+    } => "copyFromTextureToBuffer",
     /// `endEncoding`, `commit` and a bounded wait: the command buffer's status is recorded, every
     /// read the steps before it asked for is answered, and the heap's `usedSize` is read.
-    Commit,
+    Commit => "commit",
+}
 }
 
 impl MappingStep {
-    /// The Metal call the step makes, which is the site its answer is emitted at, so a refusal
-    /// reads as the call we refused.
-    pub fn call(&self) -> &'static str {
-        match self {
-            MappingStep::One { .. } => "updateTextureMapping",
-            MappingStep::Many { .. } => "updateTextureMappings",
-            MappingStep::Indirect { .. } => "updateTextureMappingIndirect",
-            MappingStep::Move { .. } => "moveTextureMappingsFromTexture",
-            MappingStep::UpdateFence { .. } => "updateFence",
-            MappingStep::WaitForFence { .. } => "waitForFence",
-            MappingStep::NextEncoder => "endEncoding",
-            MappingStep::FillRegion { .. } => "copyFromBufferToTexture",
-            MappingStep::ReadRegion { .. } => "copyFromTextureToBuffer",
-            MappingStep::Commit => "commit",
-        }
-    }
-
     /// Whether the step answers a read.
     pub fn reads(&self) -> bool {
         matches!(self, MappingStep::ReadRegion { .. })
@@ -331,108 +322,6 @@ impl MappingStep {
                 | MappingStep::Indirect { .. }
                 | MappingStep::Move { .. }
         )
-    }
-
-    /// The parameters the step's own call carries, for a case's input fingerprint: everything but
-    /// the resources' indices, which the program itself fingerprints.
-    pub fn parameters(&self) -> Vec<u8> {
-        let mut words = self.call().as_bytes().to_vec();
-        let axes = |words: &mut Vec<u8>, of: &[u64]| {
-            for axis in of {
-                words.extend(axis.to_le_bytes());
-            }
-        };
-        match self {
-            MappingStep::One {
-                texture,
-                mode,
-                region,
-                level,
-                slice,
-            } => {
-                words.extend((*texture as u64).to_le_bytes());
-                words.extend(mode.as_raw().to_le_bytes());
-                words.extend(region.words());
-                axes(&mut words, &[*level, *slice]);
-            }
-            MappingStep::Many {
-                texture,
-                mode,
-                regions,
-            } => {
-                words.extend((*texture as u64).to_le_bytes());
-                words.extend(mode.as_raw().to_le_bytes());
-                words.extend((regions.len() as u64).to_le_bytes());
-                for (region, level, slice) in regions {
-                    words.extend(region.words());
-                    axes(&mut words, &[*level, *slice]);
-                }
-            }
-            MappingStep::Indirect {
-                texture,
-                mode,
-                buffer,
-                offset,
-            } => {
-                words.extend((*texture as u64).to_le_bytes());
-                words.extend(mode.as_raw().to_le_bytes());
-                words.extend((*buffer as u64).to_le_bytes());
-                words.extend(offset.to_le_bytes());
-            }
-            MappingStep::Move {
-                from,
-                from_slice,
-                from_level,
-                from_origin,
-                size,
-                to,
-                to_slice,
-                to_level,
-                to_origin,
-            } => {
-                axes(
-                    &mut words,
-                    &[
-                        *from as u64,
-                        *from_slice,
-                        *from_level,
-                        *to as u64,
-                        *to_slice,
-                        *to_level,
-                    ],
-                );
-                axes(&mut words, from_origin);
-                axes(&mut words, size);
-                axes(&mut words, to_origin);
-            }
-            MappingStep::UpdateFence { fence } | MappingStep::WaitForFence { fence } => {
-                words.extend((*fence as u64).to_le_bytes());
-            }
-            MappingStep::NextEncoder | MappingStep::Commit => {}
-            MappingStep::FillRegion {
-                texture,
-                level,
-                slice,
-                region,
-                value,
-            } => {
-                words.extend((*texture as u64).to_le_bytes());
-                axes(&mut words, &[*level, *slice]);
-                words.extend(region.words());
-                words.push(*value);
-            }
-            MappingStep::ReadRegion {
-                texture,
-                level,
-                slice,
-                region,
-            } => {
-                words.extend((*texture as u64).to_le_bytes());
-                axes(&mut words, &[*level, *slice]);
-                words.extend(region.words());
-            }
-        }
-        words
     }
 }
 
@@ -471,6 +360,7 @@ impl SparseMappingProgram {
         words.extend((self.fences as u64).to_le_bytes());
         words.extend(self.tile.words());
         for step in &self.steps {
+            words.extend(step.call().as_bytes());
             words.extend(step.parameters());
         }
         words
@@ -569,103 +459,6 @@ impl SparseMapped {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
-    use std::mem::discriminant;
-
-    /// Every kind of one vocabulary, from `first` through the successor each kind names.
-    ///
-    /// The exhaustiveness comes from `after`: a `match` over every variant of its enum with **no
-    /// wildcard arm**, so a variant added to [`MappingStep`] does not compile until it is given an
-    /// arm, and the arm of the kind it is placed after hands it to this walk. The guards then read
-    /// the walk rather than an array written out beside the enum, which is the thing a new variant
-    /// can be added without touching.
-    fn every_kind<T: std::fmt::Debug>(first: T, after: impl Fn(&T) -> Option<T>) -> Vec<T> {
-        let mut kinds = vec![first];
-        let mut walked = vec![discriminant(&kinds[0])];
-        while let Some(next) = after(kinds.last().expect("the walk starts at its first kind")) {
-            assert!(
-                !walked.contains(&discriminant(&next)),
-                "the walk of {} returns to {next:?}, so it is a cycle rather than each kind once",
-                std::any::type_name::<T>()
-            );
-            walked.push(discriminant(&next));
-            kinds.push(next);
-        }
-        kinds
-    }
-
-    /// Every step a program can hold, one of each kind, in declaration order.
-    fn every_step() -> Vec<MappingStep> {
-        every_kind(
-            MappingStep::One {
-                texture: 0,
-                mode: MappingMode::Map,
-                region: TileRect::one([0, 0]),
-                level: 0,
-                slice: 0,
-            },
-            step_after,
-        )
-    }
-
-    /// The step that follows `step` in declaration order, or `None` after the last.
-    ///
-    /// One arm per variant and no wildcard: see [`every_kind`] for why that is the whole point.
-    fn step_after(step: &MappingStep) -> Option<MappingStep> {
-        Some(match step {
-            MappingStep::One { .. } => MappingStep::Many {
-                texture: 0,
-                mode: MappingMode::Map,
-                regions: vec![(TileRect::one([0, 0]), 0, 0)],
-            },
-            MappingStep::Many { .. } => MappingStep::Indirect {
-                texture: 0,
-                mode: MappingMode::Map,
-                buffer: 0,
-                offset: 0,
-            },
-            MappingStep::Indirect { .. } => MappingStep::Move {
-                from: 0,
-                from_slice: 0,
-                from_level: 0,
-                from_origin: [0, 0, 0],
-                size: [1, 1, 1],
-                to: 1,
-                to_slice: 0,
-                to_level: 0,
-                to_origin: [1, 0, 0],
-            },
-            MappingStep::Move { .. } => MappingStep::UpdateFence { fence: 0 },
-            MappingStep::UpdateFence { .. } => MappingStep::WaitForFence { fence: 0 },
-            MappingStep::WaitForFence { .. } => MappingStep::NextEncoder,
-            MappingStep::NextEncoder => MappingStep::FillRegion {
-                texture: 0,
-                level: 0,
-                slice: 0,
-                region: TileRect::one([0, 0]),
-                value: 1,
-            },
-            MappingStep::FillRegion { .. } => MappingStep::ReadRegion {
-                texture: 0,
-                level: 0,
-                slice: 0,
-                region: TileRect::one([0, 0]),
-            },
-            MappingStep::ReadRegion { .. } => MappingStep::Commit,
-            MappingStep::Commit => return None,
-        })
-    }
-
-    /// Every step names a Metal call no other step names, so a refusal reads as the call we
-    /// refused and the fingerprint keys each step by its own name.
-    ///
-    /// It reads the compiler-kept walk, so a variant added to [`MappingStep`] is in this check the
-    /// moment it compiles.
-    #[test]
-    fn every_step_names_a_call_of_its_own() {
-        let steps = every_step();
-        let named: BTreeSet<&str> = steps.iter().map(MappingStep::call).collect();
-        assert_eq!(named.len(), steps.len(), "{named:?}");
-    }
 
     /// Two steps that make the same call hold two sites, not one name twice.
     #[test]
@@ -726,7 +519,17 @@ mod tests {
             tile: TileGrid::new(64, 64, 4),
             steps,
         };
-        let steps = every_step();
+        let steps = vec![
+            MappingStep::One {
+                texture: 0,
+                mode: MappingMode::Map,
+                region: TileRect::one([0, 0]),
+                level: 0,
+                slice: 0,
+            },
+            MappingStep::NextEncoder,
+            MappingStep::Commit,
+        ];
         assert_eq!(
             program(steps.clone()).words(),
             program(steps.clone()).words()
@@ -788,31 +591,4 @@ mod tests {
         assert_eq!(grid.tiles_at(192, 65, 0), [3, 2]);
     }
 
-    /// Only the mapping steps say they map, and only the read step says it reads, so the guards
-    /// that bound a program's regions and count its reads read every one and nothing else.
-    ///
-    /// It reads the compiler-kept walk, so a new step is covered the moment it compiles.
-    #[test]
-    fn the_steps_say_which_map_and_which_read() {
-        let mapping: Vec<&'static str> = every_step()
-            .iter()
-            .filter(|step| step.maps())
-            .map(MappingStep::call)
-            .collect();
-        assert_eq!(
-            mapping,
-            [
-                "updateTextureMapping",
-                "updateTextureMappings",
-                "updateTextureMappingIndirect",
-                "moveTextureMappingsFromTexture"
-            ]
-        );
-        let reading: Vec<&'static str> = every_step()
-            .iter()
-            .filter(|step| step.reads())
-            .map(MappingStep::call)
-            .collect();
-        assert_eq!(reading, ["copyFromTextureToBuffer"]);
-    }
 }

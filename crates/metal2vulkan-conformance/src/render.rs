@@ -59,6 +59,7 @@
 
 use crate::case::Failure;
 use crate::case::Handle;
+use crate::steps::{calls, steps};
 use crate::values::{
     LoadAction, MultisampleDepthResolveFilter, MultisampleStencilResolveFilter, SamplePosition,
     StoreAction, StoreActionOptions, VisibilityResultMode, VisibilityResultType,
@@ -1781,51 +1782,52 @@ impl StepResource {
     }
 }
 
+steps! {
 /// One command a case encodes into a render pass, in the order it lists them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RenderStep {
     /// `setRenderPipelineState:`.
-    Pipeline(Handle),
+    Pipeline(value: Handle) => "setRenderPipelineState",
     /// `setDepthStencilState:` of a state from
     /// [`Side::depth_stencil_state`](crate::case::Side::depth_stencil_state).
-    DepthStencilState(Handle),
+    DepthStencilState(value: Handle) => "setDepthStencilState",
     /// `setStencilReferenceValue:`.
-    StencilReference(u32),
+    StencilReference(value: u32) => "setStencilReferenceValue",
     /// `setVertexBuffer:offset:atIndex:`.
     VertexBuffer {
         buffer: Handle,
         offset: u64,
         index: u32,
-    },
+    } => "setVertexBuffer",
     /// `setFragmentBuffer:offset:atIndex:`.
     FragmentBuffer {
         buffer: Handle,
         offset: u64,
         index: u32,
-    },
+    } => "setFragmentBuffer",
     /// `setFragmentTexture:atIndex:`.
-    FragmentTexture { texture: Handle, index: u32 },
+    FragmentTexture { texture: Handle, index: u32 } => "setFragmentTexture",
     /// `setFragmentSamplerState:atIndex:`.
-    FragmentSampler { sampler: Handle, index: u32 },
+    FragmentSampler { sampler: Handle, index: u32 } => "setFragmentSamplerState",
     /// `setVertexBytes:length:atIndex:`: a vertex binding whose bytes the call copies.
     ///
     /// A case uses this where the binding is a handful of bytes that change every draw — a point's
     /// two coordinates — because a buffer a draw would be hundreds of allocations saying the same
     /// thing, and because the inline binding is its own Metal path.
-    VertexBytes { bytes: Vec<u8>, index: u32 },
+    VertexBytes { bytes: Vec<u8>, index: u32 } => "setVertexBytes",
     /// `setViewport:`.
-    Viewport(ViewportRect),
+    Viewport(value: ViewportRect) => "setViewport",
     /// `setBlendColor:green:blue:alpha:`, the four channels a `BlendColor` or `BlendAlpha` factor
     /// reads. An encoder call rather than a field of the pass, so a case states it where it makes
     /// it.
-    BlendColor(BlendColorChannels),
+    BlendColor(value: BlendColorChannels) => "setBlendColor",
     /// `setVisibilityResultMode:offset:`. A pass that sets one needs a visibility-result buffer
     /// ([`RenderPass::counting_into`]); setting it without one is a refusal a case may be asking
     /// about.
     VisibilityResultMode {
         mode: VisibilityResultMode,
         offset: u64,
-    },
+    } => "setVisibilityResultMode",
     /// `drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:`, whose base instance
     /// is 0.
     Draw {
@@ -1833,7 +1835,7 @@ pub enum RenderStep {
         first: u32,
         count: u32,
         instances: u32,
-    },
+    } => "drawPrimitives",
     /// `drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:
     /// instanceCount:baseVertex:baseInstance:`.
     DrawIndexed {
@@ -1845,14 +1847,14 @@ pub enum RenderStep {
         instances: u32,
         base_vertex: i32,
         base_instance: u32,
-    },
+    } => "drawIndexedPrimitives",
     /// `drawPrimitives:indirectBuffer:indirectBufferOffset:`, whose buffer holds the draw's four
     /// 32-bit arguments.
     DrawIndirect {
         primitive: PrimitiveType,
         arguments: Handle,
         offset: u64,
-    },
+    } => "drawPrimitivesWithIndirectBuffer",
     /// `drawPrimitives:vertexStart:vertexCount:`, the form that names no instance count at all.
     ///
     /// Metal's shortest draw. It is a call of its own rather than [`RenderStep::Draw`] with one
@@ -1862,7 +1864,7 @@ pub enum RenderStep {
         primitive: PrimitiveType,
         first: u32,
         count: u32,
-    },
+    } => "drawPrimitivesPlain",
     /// `drawPrimitives:vertexStart:vertexCount:instanceCount:`, which names the instances and
     /// leaves the base instance to Metal's own 0, where [`RenderStep::Draw`] passes it.
     DrawInstanced {
@@ -1870,7 +1872,7 @@ pub enum RenderStep {
         first: u32,
         count: u32,
         instances: u32,
-    },
+    } => "drawPrimitivesInstanced",
     /// `drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:`, the shortest
     /// indexed draw: no instance count, no base vertex and no base instance.
     DrawIndexedPlain {
@@ -1879,7 +1881,7 @@ pub enum RenderStep {
         index_type: IndexType,
         indices: Handle,
         offset: u64,
-    },
+    } => "drawIndexedPrimitivesPlain",
     /// `drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:`,
     /// which names the instances and leaves the base vertex and base instance at Metal's 0.
     DrawIndexedInstanced {
@@ -1889,7 +1891,7 @@ pub enum RenderStep {
         indices: Handle,
         offset: u64,
         instances: u32,
-    },
+    } => "drawIndexedPrimitivesInstanced",
     /// `drawIndexedPrimitives:indexType:indexBuffer:indexBufferOffset:indirectBuffer:
     /// indirectBufferOffset:`, whose argument buffer holds the draw's five 32-bit arguments:
     /// `indexCount`, `instanceCount`, `indexStart`, `baseVertex` (signed) and `baseInstance`.
@@ -1902,7 +1904,7 @@ pub enum RenderStep {
         index_offset: u64,
         arguments: Handle,
         offset: u64,
-    },
+    } => "drawIndexedPrimitivesWithIndirectBuffer",
     /// `useResource:usage:stages:` of a buffer, which is how a resource an **indirect** command's
     /// functions reach is made resident: a command's buffer bindings are addresses, so Metal
     /// tracks nothing for them and the pass must say what they are.
@@ -1912,144 +1914,144 @@ pub enum RenderStep {
         write: bool,
         /// The raw `MTLRenderStages` bits ([`crate::case::STAGE_VERTEX`] and the rest).
         stages: u64,
-    },
+    } => "useResource",
     /// `executeCommandsInBuffer:withRange:` of `count` commands from `first`.
     ExecuteCommands {
         commands: Handle,
         first: u64,
         count: u64,
-    },
+    } => "executeCommandsInBuffer",
     /// `setScissorRect:`.
-    Scissor(ScissorBox),
+    Scissor(value: ScissorBox) => "setScissorRect",
     /// `setScissorRects:count:`. A draw reads the rectangle its `[[viewport_array_index]]` names,
     /// and 0 from a vertex function that writes none, which is the fact a case with one such
     /// function can state.
-    Scissors(Vec<ScissorBox>),
+    Scissors(value: Vec<ScissorBox>) => "setScissorRects",
     /// `setViewports:count:`, read as [`RenderStep::Scissors`] is.
-    Viewports(Vec<ViewportRect>),
+    Viewports(value: Vec<ViewportRect>) => "setViewports",
     /// `setCullMode:`.
-    Cull(CullMode),
+    Cull(value: CullMode) => "setCullMode",
     /// `setFrontFacingWinding:`.
-    FrontFacing(Winding),
+    FrontFacing(value: Winding) => "setFrontFacingWinding",
     /// `setTriangleFillMode:`.
-    FillMode(TriangleFillMode),
+    FillMode(value: TriangleFillMode) => "setTriangleFillMode",
     /// `setDepthClipMode:`.
-    DepthClip(DepthClipMode),
+    DepthClip(value: DepthClipMode) => "setDepthClipMode",
     /// `setDepthBias:slopeScale:clamp:`.
-    DepthBias(DepthBiasValues),
+    DepthBias(value: DepthBiasValues) => "setDepthBias",
     /// `setStencilFrontReferenceValue:backReferenceValue:`, the two faces' references apart,
     /// which [`RenderStep::StencilReference`] sets together.
-    StencilReferences { front: u32, back: u32 },
+    StencilReferences { front: u32, back: u32 } => "setStencilFrontReferenceValue",
     /// `setVertexBufferOffset:atIndex:`: the offset of whatever is bound at the index, with the
     /// binding itself left alone.
-    VertexBufferOffset { offset: u64, index: u32 },
+    VertexBufferOffset { offset: u64, index: u32 } => "setVertexBufferOffset",
     /// `setFragmentBufferOffset:atIndex:`.
-    FragmentBufferOffset { offset: u64, index: u32 },
+    FragmentBufferOffset { offset: u64, index: u32 } => "setFragmentBufferOffset",
     /// `setFragmentBytes:length:atIndex:`: a fragment binding whose bytes the call copies.
-    FragmentBytes { bytes: Vec<u8>, index: u32 },
+    FragmentBytes { bytes: Vec<u8>, index: u32 } => "setFragmentBytes",
     /// `setVertexBuffers:offsets:withRange:`: each buffer and its offset, from `first`.
     VertexBuffers {
         buffers: Vec<(Handle, u64)>,
         first: u32,
-    },
+    } => "setVertexBuffers",
     /// `setFragmentBuffers:offsets:withRange:`.
     FragmentBuffers {
         buffers: Vec<(Handle, u64)>,
         first: u32,
-    },
+    } => "setFragmentBuffers",
     /// `setVertexTexture:atIndex:`.
-    VertexTexture { texture: Handle, index: u32 },
+    VertexTexture { texture: Handle, index: u32 } => "setVertexTexture",
     /// `setVertexTextures:withRange:`.
-    VertexTextures { textures: Vec<Handle>, first: u32 },
+    VertexTextures { textures: Vec<Handle>, first: u32 } => "setVertexTextures",
     /// `setFragmentTextures:withRange:`.
-    FragmentTextures { textures: Vec<Handle>, first: u32 },
+    FragmentTextures { textures: Vec<Handle>, first: u32 } => "setFragmentTextures",
     /// `setVertexSamplerState:atIndex:`.
-    VertexSampler { sampler: Handle, index: u32 },
+    VertexSampler { sampler: Handle, index: u32 } => "setVertexSamplerState",
     /// `setVertexSamplerStates:withRange:`.
-    VertexSamplers { samplers: Vec<Handle>, first: u32 },
+    VertexSamplers { samplers: Vec<Handle>, first: u32 } => "setVertexSamplerStates",
     /// `setFragmentSamplerStates:withRange:`.
-    FragmentSamplers { samplers: Vec<Handle>, first: u32 },
+    FragmentSamplers { samplers: Vec<Handle>, first: u32 } => "setFragmentSamplerStates",
     /// `setVertexSamplerState:lodMinClamp:lodMaxClamp:atIndex:`.
     VertexSamplerClamped {
         sampler: Handle,
         clamp: LodClamp,
         index: u32,
-    },
+    } => "setVertexSamplerStateWithLodClamps",
     /// `setFragmentSamplerState:lodMinClamp:lodMaxClamp:atIndex:`.
     FragmentSamplerClamped {
         sampler: Handle,
         clamp: LodClamp,
         index: u32,
-    },
+    } => "setFragmentSamplerStateWithLodClamps",
     /// `setVertexSamplerStates:lodMinClamps:lodMaxClamps:withRange:`.
     VertexSamplersClamped {
         samplers: Vec<(Handle, LodClamp)>,
         first: u32,
-    },
+    } => "setVertexSamplerStatesWithLodClamps",
     /// `setFragmentSamplerStates:lodMinClamps:lodMaxClamps:withRange:`.
     FragmentSamplersClamped {
         samplers: Vec<(Handle, LodClamp)>,
         first: u32,
-    },
+    } => "setFragmentSamplerStatesWithLodClamps",
     /// `memoryBarrierWithScope:afterStages:beforeStages:`.
     BarrierScope {
         scope: BarrierScope,
         after: RenderStages,
         before: RenderStages,
-    },
+    } => "memoryBarrierWithScope",
     /// `memoryBarrierWithResources:count:afterStages:beforeStages:`.
     BarrierResources {
         resources: Vec<StepResource>,
         after: RenderStages,
         before: RenderStages,
-    },
+    } => "memoryBarrierWithResources",
     /// `useResource:usage:`, Metal's deprecated form, which names every render stage.
     UseResource {
         resource: StepResource,
         usage: ResourceUsage,
-    },
+    } => "useResource",
     /// `useResource:usage:stages:`.
     UseResourceInStages {
         resource: StepResource,
         usage: ResourceUsage,
         stages: RenderStages,
-    },
+    } => "useResourceWithStages",
     /// `useResources:count:usage:`, Metal's deprecated form.
     UseResources {
         resources: Vec<StepResource>,
         usage: ResourceUsage,
-    },
+    } => "useResources",
     /// `useResources:count:usage:stages:`.
     UseResourcesInStages {
         resources: Vec<StepResource>,
         usage: ResourceUsage,
         stages: RenderStages,
-    },
+    } => "useResourcesWithStages",
     /// `useHeap:`, Metal's deprecated form.
-    UseHeap(Handle),
+    UseHeap(value: Handle) => "useHeap",
     /// `useHeap:stages:`.
-    UseHeapInStages { heap: Handle, stages: RenderStages },
+    UseHeapInStages { heap: Handle, stages: RenderStages } => "useHeapWithStages",
     /// `useHeaps:count:`, Metal's deprecated form.
-    UseHeaps(Vec<Handle>),
+    UseHeaps(value: Vec<Handle>) => "useHeaps",
     /// `useHeaps:count:stages:`.
     UseHeapsInStages {
         heaps: Vec<Handle>,
         stages: RenderStages,
-    },
+    } => "useHeapsWithStages",
     /// `setTessellationFactorBuffer:offset:instanceStride:`, the buffer a patch draw of a
     /// tessellation pipeline reads its edge and inside factors from. `None` is Metal's nil.
     TessellationFactorBuffer {
         buffer: Option<Handle>,
         offset: u64,
         instance_stride: u64,
-    },
+    } => "setTessellationFactorBuffer",
     /// `setTessellationFactorScale:`, which every factor of a pipeline with
     /// `tessellationFactorScaleEnabled` is multiplied by. An encoder that never makes the call
     /// holds no scale, which is its own shape: Metal culls every patch of such a draw.
     ///
     /// The scale is held as its `f32` bits, so a case can state one NaN payload rather than
     /// whichever `f32::NAN` is, and two steps compare and fingerprint by those bits.
-    TessellationFactorScale { bits: u32 },
+    TessellationFactorScale { bits: u32 } => "setTessellationFactorScale",
     /// `drawPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:instanceCount:
     /// baseInstance:`: `count` patches of `control_points` control points from `first`, `instances`
     /// instances from `base_instance`, each patch's index taken from `patch_indices` where one is
@@ -2062,7 +2064,7 @@ pub enum RenderStep {
         patch_index_offset: u64,
         instances: u32,
         base_instance: u32,
-    },
+    } => "drawPatches",
     /// `drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:
     /// controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:`, which
     /// reads control point `k` of patch `p` at position `p · control_points + k` of the
@@ -2077,7 +2079,7 @@ pub enum RenderStep {
         control_point_index_offset: u64,
         instances: u32,
         base_instance: u32,
-    },
+    } => "drawIndexedPatches",
     /// `drawPatches:patchIndexBuffer:patchIndexBufferOffset:indirectBuffer:indirectBufferOffset:`,
     /// whose argument buffer holds the draw's four 32-bit arguments: the patches, the instances,
     /// the first patch and the first instance.
@@ -2087,7 +2089,7 @@ pub enum RenderStep {
         patch_index_offset: u64,
         arguments: Handle,
         offset: u64,
-    },
+    } => "drawPatchesWithIndirectBuffer",
     /// `drawIndexedPatches:patchIndexBuffer:patchIndexBufferOffset:controlPointIndexBuffer:
     /// controlPointIndexBufferOffset:indirectBuffer:indirectBufferOffset:`, of the same four
     /// arguments.
@@ -2099,13 +2101,13 @@ pub enum RenderStep {
         control_point_index_offset: u64,
         arguments: Handle,
         offset: u64,
-    },
+    } => "drawIndexedPatchesWithIndirectBuffer",
     /// `setColorStoreAction:atIndex:`, of an attachment whose action is `MTLStoreActionUnknown`.
-    ColorStoreAction { action: StoreAction, index: u32 },
+    ColorStoreAction { action: StoreAction, index: u32 } => "setColorStoreAction",
     /// `setDepthStoreAction:`, likewise.
-    DepthStoreAction(StoreAction),
+    DepthStoreAction(value: StoreAction) => "setDepthStoreAction",
     /// `setStencilStoreAction:`, likewise.
-    StencilStoreAction(StoreAction),
+    StencilStoreAction(value: StoreAction) => "setStencilStoreAction",
     /// `setVertexBuffer:offset:attributeStride:atIndex:`: a vertex binding the draws after it read
     /// at `stride` through a layout of `MTLBufferLayoutStrideDynamic`.
     VertexBufferWithStride {
@@ -2113,28 +2115,29 @@ pub enum RenderStep {
         offset: u64,
         stride: u64,
         index: u32,
-    },
+    } => "setVertexBufferAttributeStride",
     /// `setVertexBytes:length:attributeStride:atIndex:`: inline vertex bytes the draws after it
     /// read at `stride` through a layout of `MTLBufferLayoutStrideDynamic`.
     VertexBytesWithStride {
         bytes: Vec<u8>,
         stride: u64,
         index: u32,
-    },
+    } => "setVertexBytesAttributeStride",
     /// `setVertexBuffers:offsets:attributeStrides:withRange:`: each buffer with its offset and its
     /// stride, from `first`; a binding no dynamic layout reads takes `MTLAttributeStrideStatic`,
     /// as the header asks.
     VertexBuffersWithStrides {
         buffers: Vec<(Handle, u64, u64)>,
         first: u32,
-    },
+    } => "setVertexBuffersAttributeStrides",
     /// `setVertexBufferOffset:attributeStride:atIndex:`: a new offset and a new stride for the
     /// buffer already bound at `index`.
     VertexBufferOffsetWithStride {
         offset: u64,
         stride: u64,
         index: u32,
-    },
+    } => "setVertexBufferOffsetAttributeStride",
+}
 }
 
 impl RenderStep {
@@ -2164,481 +2167,6 @@ impl RenderStep {
             offset: 0,
             index,
         }
-    }
-
-    /// The site name the step's answer is emitted at: the call it makes, so a refusal reads as the
-    /// Metal call we refused.
-    pub fn call(&self) -> &'static str {
-        match self {
-            RenderStep::Pipeline(_) => "setRenderPipelineState",
-            RenderStep::DepthStencilState(_) => "setDepthStencilState",
-            RenderStep::StencilReference(_) => "setStencilReferenceValue",
-            RenderStep::VertexBuffer { .. } => "setVertexBuffer",
-            RenderStep::FragmentBuffer { .. } => "setFragmentBuffer",
-            RenderStep::FragmentTexture { .. } => "setFragmentTexture",
-            RenderStep::FragmentSampler { .. } => "setFragmentSamplerState",
-            RenderStep::VertexBytes { .. } => "setVertexBytes",
-            RenderStep::Viewport(_) => "setViewport",
-            RenderStep::BlendColor(_) => "setBlendColor",
-            RenderStep::VisibilityResultMode { .. } => "setVisibilityResultMode",
-            RenderStep::Draw { .. } => "drawPrimitives",
-            RenderStep::DrawIndexed { .. } => "drawIndexedPrimitives",
-            RenderStep::DrawIndirect { .. } => "drawPrimitivesWithIndirectBuffer",
-            RenderStep::DrawPlain { .. } => "drawPrimitivesPlain",
-            RenderStep::DrawInstanced { .. } => "drawPrimitivesInstanced",
-            RenderStep::DrawIndexedPlain { .. } => "drawIndexedPrimitivesPlain",
-            RenderStep::DrawIndexedInstanced { .. } => "drawIndexedPrimitivesInstanced",
-            RenderStep::DrawIndexedIndirect { .. } => "drawIndexedPrimitivesWithIndirectBuffer",
-            // `UseBuffer` is an indirect command's own residency call and names the same site
-            // as `RenderStep::UseResource` below. No case holds both, and a case that comes to
-            // hold both has to rename one and re-record it: the site a step is emitted at is
-            // this name, and two siblings sharing one compares no bytes of either.
-            RenderStep::UseBuffer { .. } => "useResource",
-            RenderStep::ExecuteCommands { .. } => "executeCommandsInBuffer",
-            RenderStep::Scissor(_) => "setScissorRect",
-            RenderStep::Scissors(_) => "setScissorRects",
-            RenderStep::Viewports(_) => "setViewports",
-            RenderStep::Cull(_) => "setCullMode",
-            RenderStep::FrontFacing(_) => "setFrontFacingWinding",
-            RenderStep::FillMode(_) => "setTriangleFillMode",
-            RenderStep::DepthClip(_) => "setDepthClipMode",
-            RenderStep::DepthBias(_) => "setDepthBias",
-            RenderStep::StencilReferences { .. } => "setStencilFrontReferenceValue",
-            RenderStep::VertexBufferOffset { .. } => "setVertexBufferOffset",
-            RenderStep::FragmentBufferOffset { .. } => "setFragmentBufferOffset",
-            RenderStep::FragmentBytes { .. } => "setFragmentBytes",
-            RenderStep::VertexBuffers { .. } => "setVertexBuffers",
-            RenderStep::FragmentBuffers { .. } => "setFragmentBuffers",
-            RenderStep::VertexTexture { .. } => "setVertexTexture",
-            RenderStep::VertexTextures { .. } => "setVertexTextures",
-            RenderStep::FragmentTextures { .. } => "setFragmentTextures",
-            RenderStep::VertexSampler { .. } => "setVertexSamplerState",
-            RenderStep::VertexSamplers { .. } => "setVertexSamplerStates",
-            RenderStep::FragmentSamplers { .. } => "setFragmentSamplerStates",
-            RenderStep::VertexSamplerClamped { .. } => "setVertexSamplerStateWithLodClamps",
-            RenderStep::FragmentSamplerClamped { .. } => "setFragmentSamplerStateWithLodClamps",
-            RenderStep::VertexSamplersClamped { .. } => "setVertexSamplerStatesWithLodClamps",
-            RenderStep::FragmentSamplersClamped { .. } => "setFragmentSamplerStatesWithLodClamps",
-            RenderStep::BarrierScope { .. } => "memoryBarrierWithScope",
-            RenderStep::BarrierResources { .. } => "memoryBarrierWithResources",
-            RenderStep::UseResource { .. } => "useResource",
-            RenderStep::UseResourceInStages { .. } => "useResourceWithStages",
-            RenderStep::UseResources { .. } => "useResources",
-            RenderStep::UseResourcesInStages { .. } => "useResourcesWithStages",
-            RenderStep::UseHeap(_) => "useHeap",
-            RenderStep::UseHeapInStages { .. } => "useHeapWithStages",
-            RenderStep::UseHeaps(_) => "useHeaps",
-            RenderStep::UseHeapsInStages { .. } => "useHeapsWithStages",
-            RenderStep::TessellationFactorBuffer { .. } => "setTessellationFactorBuffer",
-            RenderStep::TessellationFactorScale { .. } => "setTessellationFactorScale",
-            RenderStep::DrawPatches { .. } => "drawPatches",
-            RenderStep::DrawIndexedPatches { .. } => "drawIndexedPatches",
-            RenderStep::DrawPatchesIndirect { .. } => "drawPatchesWithIndirectBuffer",
-            RenderStep::DrawIndexedPatchesIndirect { .. } => "drawIndexedPatchesWithIndirectBuffer",
-            RenderStep::ColorStoreAction { .. } => "setColorStoreAction",
-            RenderStep::DepthStoreAction(_) => "setDepthStoreAction",
-            RenderStep::StencilStoreAction(_) => "setStencilStoreAction",
-            RenderStep::VertexBufferWithStride { .. } => "setVertexBufferAttributeStride",
-            RenderStep::VertexBytesWithStride { .. } => "setVertexBytesAttributeStride",
-            RenderStep::VertexBuffersWithStrides { .. } => "setVertexBuffersAttributeStrides",
-            RenderStep::VertexBufferOffsetWithStride { .. } => {
-                "setVertexBufferOffsetAttributeStride"
-            }
-        }
-    }
-
-    /// The parameters the step's own call carries, for a case's input fingerprint: everything but
-    /// the handles, whose numbers are a side's own.
-    pub fn parameters(&self) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        match self {
-            RenderStep::Pipeline(_) | RenderStep::DepthStencilState(_) => {}
-            RenderStep::StencilReference(value) => bytes.extend(value.to_le_bytes()),
-            RenderStep::VertexBuffer { offset, index, .. }
-            | RenderStep::FragmentBuffer { offset, index, .. } => {
-                bytes.extend(offset.to_le_bytes());
-                bytes.extend(index.to_le_bytes());
-            }
-            // A texture or a sampler a step names is fingerprinted by the case through its own
-            // texels or its own descriptor words, as a buffer is, so only the binding index is the
-            // call's own parameter here.
-            RenderStep::FragmentTexture { index, .. }
-            | RenderStep::FragmentSampler { index, .. } => bytes.extend(index.to_le_bytes()),
-            // The inline bytes and the viewport are the case's own values rather than a handle, so
-            // they are part of what the case feeds its run and the fingerprint covers them whole.
-            RenderStep::VertexBytes {
-                bytes: inline,
-                index,
-            } => {
-                bytes.extend(inline);
-                bytes.extend(index.to_le_bytes());
-            }
-            RenderStep::Viewport(rect) => bytes.extend(rect.words()),
-            RenderStep::BlendColor(channels) => bytes.extend(channels.words()),
-            RenderStep::VisibilityResultMode { mode, offset } => {
-                bytes.extend(mode.raw().to_le_bytes());
-                bytes.extend(offset.to_le_bytes());
-            }
-            RenderStep::Draw {
-                primitive,
-                first,
-                count,
-                instances,
-            } => {
-                bytes.extend(primitive.as_raw().to_le_bytes());
-                bytes.extend(first.to_le_bytes());
-                bytes.extend(count.to_le_bytes());
-                bytes.extend(instances.to_le_bytes());
-            }
-            RenderStep::DrawIndexed {
-                primitive,
-                count,
-                index_type,
-                offset,
-                instances,
-                base_vertex,
-                base_instance,
-                ..
-            } => {
-                bytes.extend(primitive.as_raw().to_le_bytes());
-                bytes.extend(count.to_le_bytes());
-                bytes.extend(index_type.as_raw().to_le_bytes());
-                bytes.extend(offset.to_le_bytes());
-                bytes.extend(instances.to_le_bytes());
-                bytes.extend(base_vertex.to_le_bytes());
-                bytes.extend(base_instance.to_le_bytes());
-            }
-            RenderStep::DrawIndirect {
-                primitive, offset, ..
-            } => {
-                bytes.extend(primitive.as_raw().to_le_bytes());
-                bytes.extend(offset.to_le_bytes());
-            }
-            RenderStep::DrawPlain {
-                primitive,
-                first,
-                count,
-            } => {
-                bytes.extend(primitive.as_raw().to_le_bytes());
-                bytes.extend(first.to_le_bytes());
-                bytes.extend(count.to_le_bytes());
-            }
-            RenderStep::DrawInstanced {
-                primitive,
-                first,
-                count,
-                instances,
-            } => {
-                bytes.extend(primitive.as_raw().to_le_bytes());
-                bytes.extend(first.to_le_bytes());
-                bytes.extend(count.to_le_bytes());
-                bytes.extend(instances.to_le_bytes());
-            }
-            RenderStep::DrawIndexedPlain {
-                primitive,
-                count,
-                index_type,
-                offset,
-                ..
-            } => {
-                bytes.extend(primitive.as_raw().to_le_bytes());
-                bytes.extend(count.to_le_bytes());
-                bytes.extend(index_type.as_raw().to_le_bytes());
-                bytes.extend(offset.to_le_bytes());
-            }
-            RenderStep::DrawIndexedInstanced {
-                primitive,
-                count,
-                index_type,
-                offset,
-                instances,
-                ..
-            } => {
-                bytes.extend(primitive.as_raw().to_le_bytes());
-                bytes.extend(count.to_le_bytes());
-                bytes.extend(index_type.as_raw().to_le_bytes());
-                bytes.extend(offset.to_le_bytes());
-                bytes.extend(instances.to_le_bytes());
-            }
-            // The five arguments of an indexed indirect draw are the **argument buffer's** bytes,
-            // which the case fingerprints as its own buffer contents, so the call's own parameters
-            // are the primitive, the index type and the two offsets.
-            RenderStep::DrawIndexedIndirect {
-                primitive,
-                index_type,
-                index_offset,
-                offset,
-                ..
-            } => {
-                bytes.extend(primitive.as_raw().to_le_bytes());
-                bytes.extend(index_type.as_raw().to_le_bytes());
-                bytes.extend(index_offset.to_le_bytes());
-                bytes.extend(offset.to_le_bytes());
-            }
-            RenderStep::UseBuffer { write, stages, .. } => {
-                bytes.push(u8::from(*write));
-                bytes.extend(stages.to_le_bytes());
-            }
-            // The commands a range executes are fingerprinted by the case through the buffer's
-            // own descriptor and every command's steps, so only the range is the call's own.
-            RenderStep::ExecuteCommands { first, count, .. } => {
-                bytes.extend(first.to_le_bytes());
-                bytes.extend(count.to_le_bytes());
-            }
-            // The state setters below carry no handle, so the whole call is the case's own value
-            // and the fingerprint covers all of it.
-            RenderStep::Scissor(rect) => bytes.extend(rect.words()),
-            RenderStep::Scissors(rects) => {
-                for rect in rects {
-                    bytes.extend(rect.words());
-                }
-            }
-            RenderStep::Viewports(rects) => {
-                for rect in rects {
-                    bytes.extend(rect.words());
-                }
-            }
-            RenderStep::Cull(mode) => bytes.extend(mode.as_raw().to_le_bytes()),
-            RenderStep::FrontFacing(winding) => bytes.extend(winding.as_raw().to_le_bytes()),
-            RenderStep::FillMode(mode) => bytes.extend(mode.as_raw().to_le_bytes()),
-            RenderStep::DepthClip(mode) => bytes.extend(mode.as_raw().to_le_bytes()),
-            RenderStep::DepthBias(values) => bytes.extend(values.words()),
-            RenderStep::StencilReferences { front, back } => {
-                bytes.extend(front.to_le_bytes());
-                bytes.extend(back.to_le_bytes());
-            }
-            RenderStep::VertexBufferOffset { offset, index }
-            | RenderStep::FragmentBufferOffset { offset, index } => {
-                bytes.extend(offset.to_le_bytes());
-                bytes.extend(index.to_le_bytes());
-            }
-            RenderStep::FragmentBytes {
-                bytes: inline,
-                index,
-            } => {
-                bytes.extend(inline);
-                bytes.extend(index.to_le_bytes());
-            }
-            // A buffer, texture or sampler a range names is fingerprinted by the case through its
-            // own bytes or its own descriptor words, as a single binding's is, so the call's own
-            // parameters are the offsets, the clamps, the count and where the range starts. The
-            // count is written because a range of two bindings and a range of three are two
-            // different calls.
-            RenderStep::VertexBuffers { buffers, first }
-            | RenderStep::FragmentBuffers { buffers, first } => {
-                bytes.extend((buffers.len() as u32).to_le_bytes());
-                for (_, offset) in buffers {
-                    bytes.extend(offset.to_le_bytes());
-                }
-                bytes.extend(first.to_le_bytes());
-            }
-            RenderStep::VertexTexture { index, .. } | RenderStep::VertexSampler { index, .. } => {
-                bytes.extend(index.to_le_bytes());
-            }
-            RenderStep::VertexTextures { textures, first }
-            | RenderStep::FragmentTextures { textures, first } => {
-                bytes.extend((textures.len() as u32).to_le_bytes());
-                bytes.extend(first.to_le_bytes());
-            }
-            RenderStep::VertexSamplers { samplers, first }
-            | RenderStep::FragmentSamplers { samplers, first } => {
-                bytes.extend((samplers.len() as u32).to_le_bytes());
-                bytes.extend(first.to_le_bytes());
-            }
-            RenderStep::VertexSamplerClamped { clamp, index, .. }
-            | RenderStep::FragmentSamplerClamped { clamp, index, .. } => {
-                bytes.extend(clamp.words());
-                bytes.extend(index.to_le_bytes());
-            }
-            RenderStep::VertexSamplersClamped { samplers, first }
-            | RenderStep::FragmentSamplersClamped { samplers, first } => {
-                bytes.extend((samplers.len() as u32).to_le_bytes());
-                for (_, clamp) in samplers {
-                    bytes.extend(clamp.words());
-                }
-                bytes.extend(first.to_le_bytes());
-            }
-            RenderStep::BarrierScope {
-                scope,
-                after,
-                before,
-            } => {
-                bytes.extend(scope.as_raw().to_le_bytes());
-                bytes.extend(after.as_raw().to_le_bytes());
-                bytes.extend(before.as_raw().to_le_bytes());
-            }
-            // Which pool each resource came from is the call's own parameter: the handle is a
-            // side's own number, and a buffer and a texture of the same number are two calls.
-            RenderStep::BarrierResources {
-                resources,
-                after,
-                before,
-            } => {
-                bytes.extend((resources.len() as u32).to_le_bytes());
-                bytes.extend(resources.iter().map(StepResource::word));
-                bytes.extend(after.as_raw().to_le_bytes());
-                bytes.extend(before.as_raw().to_le_bytes());
-            }
-            RenderStep::UseResource { resource, usage } => {
-                bytes.push(resource.word());
-                bytes.extend(usage.as_raw().to_le_bytes());
-            }
-            RenderStep::UseResourceInStages {
-                resource,
-                usage,
-                stages,
-            } => {
-                bytes.push(resource.word());
-                bytes.extend(usage.as_raw().to_le_bytes());
-                bytes.extend(stages.as_raw().to_le_bytes());
-            }
-            RenderStep::UseResources { resources, usage } => {
-                bytes.extend((resources.len() as u32).to_le_bytes());
-                bytes.extend(resources.iter().map(StepResource::word));
-                bytes.extend(usage.as_raw().to_le_bytes());
-            }
-            RenderStep::UseResourcesInStages {
-                resources,
-                usage,
-                stages,
-            } => {
-                bytes.extend((resources.len() as u32).to_le_bytes());
-                bytes.extend(resources.iter().map(StepResource::word));
-                bytes.extend(usage.as_raw().to_le_bytes());
-                bytes.extend(stages.as_raw().to_le_bytes());
-            }
-            RenderStep::UseHeap(_) => {}
-            RenderStep::UseHeapInStages { stages, .. } => {
-                bytes.extend(stages.as_raw().to_le_bytes());
-            }
-            RenderStep::UseHeaps(heaps) => bytes.extend((heaps.len() as u32).to_le_bytes()),
-            RenderStep::UseHeapsInStages { heaps, stages } => {
-                bytes.extend((heaps.len() as u32).to_le_bytes());
-                bytes.extend(stages.as_raw().to_le_bytes());
-            }
-            RenderStep::TessellationFactorBuffer {
-                buffer,
-                offset,
-                instance_stride,
-            } => {
-                // Whether the call names a buffer at all is the call's own parameter and not a
-                // handle: a nil factor buffer is a shape of its own.
-                bytes.push(u8::from(buffer.is_some()));
-                bytes.extend(offset.to_le_bytes());
-                bytes.extend(instance_stride.to_le_bytes());
-            }
-            // The scale's bits and not its value: a case states NaNs whose payloads differ, and a
-            // fingerprint that read them through `f32` equality would key two of them alike.
-            RenderStep::TessellationFactorScale { bits } => bytes.extend(bits.to_le_bytes()),
-            RenderStep::DrawPatches {
-                control_points,
-                first,
-                count,
-                patch_indices,
-                patch_index_offset,
-                instances,
-                base_instance,
-            } => {
-                bytes.extend(control_points.to_le_bytes());
-                bytes.extend(first.to_le_bytes());
-                bytes.extend(count.to_le_bytes());
-                bytes.push(u8::from(patch_indices.is_some()));
-                bytes.extend(patch_index_offset.to_le_bytes());
-                bytes.extend(instances.to_le_bytes());
-                bytes.extend(base_instance.to_le_bytes());
-            }
-            RenderStep::DrawIndexedPatches {
-                control_points,
-                first,
-                count,
-                patch_indices,
-                patch_index_offset,
-                control_point_index_offset,
-                instances,
-                base_instance,
-                ..
-            } => {
-                bytes.extend(control_points.to_le_bytes());
-                bytes.extend(first.to_le_bytes());
-                bytes.extend(count.to_le_bytes());
-                bytes.push(u8::from(patch_indices.is_some()));
-                bytes.extend(patch_index_offset.to_le_bytes());
-                bytes.extend(control_point_index_offset.to_le_bytes());
-                bytes.extend(instances.to_le_bytes());
-                bytes.extend(base_instance.to_le_bytes());
-            }
-            // The four arguments are the argument buffer's bytes, which the case states of its own.
-            RenderStep::DrawPatchesIndirect {
-                control_points,
-                patch_indices,
-                patch_index_offset,
-                offset,
-                ..
-            } => {
-                bytes.extend(control_points.to_le_bytes());
-                bytes.push(u8::from(patch_indices.is_some()));
-                bytes.extend(patch_index_offset.to_le_bytes());
-                bytes.extend(offset.to_le_bytes());
-            }
-            RenderStep::DrawIndexedPatchesIndirect {
-                control_points,
-                patch_indices,
-                patch_index_offset,
-                control_point_index_offset,
-                offset,
-                ..
-            } => {
-                bytes.extend(control_points.to_le_bytes());
-                bytes.push(u8::from(patch_indices.is_some()));
-                bytes.extend(patch_index_offset.to_le_bytes());
-                bytes.extend(control_point_index_offset.to_le_bytes());
-                bytes.extend(offset.to_le_bytes());
-            }
-            RenderStep::ColorStoreAction { action, index } => {
-                bytes.extend(action.raw().to_le_bytes());
-                bytes.extend(index.to_le_bytes());
-            }
-            RenderStep::DepthStoreAction(action) | RenderStep::StencilStoreAction(action) => {
-                bytes.extend(action.raw().to_le_bytes());
-            }
-            RenderStep::VertexBufferWithStride {
-                offset,
-                stride,
-                index,
-                ..
-            } => {
-                bytes.extend(offset.to_le_bytes());
-                bytes.extend(stride.to_le_bytes());
-                bytes.extend(index.to_le_bytes());
-            }
-            RenderStep::VertexBytesWithStride {
-                bytes: inline,
-                stride,
-                index,
-            } => {
-                bytes.extend(inline);
-                bytes.extend(stride.to_le_bytes());
-                bytes.extend(index.to_le_bytes());
-            }
-            RenderStep::VertexBuffersWithStrides { buffers, first } => {
-                bytes.extend((buffers.len() as u32).to_le_bytes());
-                for (_, offset, stride) in buffers {
-                    bytes.extend(offset.to_le_bytes());
-                    bytes.extend(stride.to_le_bytes());
-                }
-                bytes.extend(first.to_le_bytes());
-            }
-            RenderStep::VertexBufferOffsetWithStride {
-                offset,
-                stride,
-                index,
-            } => {
-                bytes.extend(offset.to_le_bytes());
-                bytes.extend(stride.to_le_bytes());
-                bytes.extend(index.to_le_bytes());
-            }
-        }
-        bytes
     }
 }
 
@@ -2954,11 +2482,12 @@ impl ReadAt {
     }
 }
 
+calls! {
 /// One piece of the work a command buffer holds.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RenderWork {
     /// One render pass, opened with its descriptor and ended.
-    Pass(RenderPass),
+    Pass(value: RenderPass) => "renderCommandEncoder",
     /// `copyFromTexture:sourceSlice:sourceLevel:sourceOrigin:sourceSize:toBuffer:
     /// destinationOffset:destinationBytesPerRow:destinationBytesPerImage:options:` of `size` at `at`,
     /// which is how a private target's texels reach the host.
@@ -2987,9 +2516,9 @@ pub enum RenderWork {
         plane: Plane,
         /// Which level, slice and plane of the texture the read copies ([`ReadAt`]).
         at: ReadAt,
-    },
+    } => "copyFromTextureToBuffer",
     /// One compute dispatch.
-    Dispatch(Dispatch),
+    Dispatch(value: Dispatch) => "dispatchThreads",
     /// `copyFromBuffer:sourceOffset:toBuffer:destinationOffset:size:`.
     ///
     /// It is here so that a case can ask what a **read of a buffer taken on the GPU** sees, as
@@ -3005,7 +2534,7 @@ pub enum RenderWork {
         into: Handle,
         into_offset: u64,
         length: u64,
-    },
+    } => "copyFromBufferToBuffer",
     /// One compute encoder that makes every buffer of `used` resident (`useResource:usage:`) and
     /// then runs `count` of an indirect command buffer's commands from `first`
     /// (`executeCommandsInBuffer:withRange:`).
@@ -3020,7 +2549,7 @@ pub enum RenderWork {
         count: u64,
         /// The buffers the commands' functions reach, and whether they are written.
         used: Vec<(Handle, bool)>,
-    },
+    } => "executeCommandsInBuffer",
     /// One blit encoder holding `resetCommandsInBuffer:withRange:` over `count` of an indirect
     /// command buffer's commands from `first`, which puts them back as a fresh buffer's **as the
     /// command buffer runs**.
@@ -3034,7 +2563,7 @@ pub enum RenderWork {
         commands: Handle,
         first: u64,
         count: u64,
-    },
+    } => "resetCommandsInBuffer",
     /// One blit encoder holding `copyIndirectCommandBuffer:sourceRange:destination:
     /// destinationIndex:`: `count` commands from `first` of one buffer become the commands from
     /// `into_index` of another, as the command buffer runs.
@@ -3044,7 +2573,7 @@ pub enum RenderWork {
         count: u64,
         into: Handle,
         into_index: u64,
-    },
+    } => "copyIndirectCommandBuffer",
     /// One blit encoder holding `optimizeIndirectCommandBuffer:withRange:` over `count` of a
     /// buffer's commands from `first`.
     ///
@@ -3055,31 +2584,13 @@ pub enum RenderWork {
         commands: Handle,
         first: u64,
         count: u64,
-    },
+    } => "optimizeIndirectCommandBuffer",
 }
-
-impl RenderWork {
-    /// The site name the work's answer is emitted at: the call it makes.
-    pub fn call(&self) -> &'static str {
-        match self {
-            RenderWork::Pass(_) => "renderCommandEncoder",
-            RenderWork::ReadTexture { .. } => "copyFromTextureToBuffer",
-            RenderWork::Dispatch(_) => "dispatchThreads",
-            RenderWork::CopyBuffer { .. } => "copyFromBufferToBuffer",
-            RenderWork::ComputeCommands { .. } => "executeCommandsInBuffer",
-            RenderWork::ResetCommands { .. } => "resetCommandsInBuffer",
-            RenderWork::CopyCommands { .. } => "copyIndirectCommandBuffer",
-            RenderWork::OptimizeCommands { .. } => "optimizeIndirectCommandBuffer",
-        }
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
-    use std::fmt::Debug;
-    use std::mem::{discriminant, Discriminant};
 
     /// A texture read at Metal's own `MTLBlitOptionNone` fingerprints to **nothing** for its
     /// plane, so every recording taken before [`RenderWork::ReadTexture`] grew the field still
@@ -3171,468 +2682,6 @@ mod tests {
     /// one will do here.
     fn handle() -> Handle {
         Handle(0)
-    }
-
-    /// A resource to name in a residency or a barrier step. Which pool it came from is the call's
-    /// own parameter, and a buffer is as good as a texture for a guard that reads only the name.
-    fn resource() -> StepResource {
-        StepResource::Buffer(handle())
-    }
-
-    /// The lod clamps a sampler binding carries at a slot.
-    fn clamps() -> LodClamp {
-        LodClamp::new(0.0, 1.0)
-    }
-
-    /// The render stages a residency or a barrier step names.
-    fn stages() -> RenderStages {
-        RenderStages::VERTEX
-    }
-
-    /// Every kind of one vocabulary, from `first` through the successor each kind names.
-    ///
-    /// This is where the exhaustiveness comes from: `after` is a `match` over every variant of its
-    /// enum with **no wildcard arm**, so a variant added to that enum does not compile until it is
-    /// given its own arm, and the arm of the kind it is placed after is what hands it to this walk.
-    /// A guard then reads the walk rather than an array written out beside the enum, which is what
-    /// a new variant can be added without touching.
-    ///
-    /// The walk is checked to be a list and not a cycle, so an arm naming a kind already walked
-    /// fails here, by name, instead of running forever.
-    fn every_kind<T: Debug>(first: T, after: impl Fn(&T) -> Option<T>) -> Vec<T> {
-        let mut kinds = vec![first];
-        let mut walked = vec![discriminant(&kinds[0])];
-        while let Some(next) = after(kinds.last().expect("the walk starts at its first kind")) {
-            assert!(
-                !walked.contains(&discriminant(&next)),
-                "the walk of {} returns to {next:?}, so it is a cycle rather than each kind once",
-                std::any::type_name::<T>()
-            );
-            walked.push(discriminant(&next));
-            kinds.push(next);
-        }
-        kinds
-    }
-
-    /// The site names more than one of `kinds` emits, each with the kinds that emit it.
-    ///
-    /// Empty is what every one of these vocabularies wants. The site a kind's answer is emitted at
-    /// **is** its name, so two siblings sharing one name is the failure that made a comparison
-    /// report six cases as differing while comparing no bytes of either side.
-    fn sharing_a_site<'a, T>(
-        kinds: &'a [T],
-        call: impl Fn(&'a T) -> &'static str,
-    ) -> BTreeMap<&'static str, Vec<&'a T>> {
-        let mut by_name: BTreeMap<&'static str, Vec<&'a T>> = BTreeMap::new();
-        for kind in kinds {
-            by_name.entry(call(kind)).or_default().push(kind);
-        }
-        by_name.retain(|_, with| with.len() > 1);
-        by_name
-    }
-
-    /// Every piece of work a command buffer can hold, one of each kind, in declaration order.
-    fn every_piece() -> Vec<RenderWork> {
-        every_kind(RenderWork::Pass(RenderPass::sized([4, 4])), piece_after)
-    }
-
-    /// The piece of work that follows `piece` in declaration order, or `None` after the last.
-    ///
-    /// One arm per variant and no wildcard: see [`every_kind`] for why that is the whole point.
-    fn piece_after(piece: &RenderWork) -> Option<RenderWork> {
-        Some(match piece {
-            RenderWork::Pass(_) => RenderWork::ReadTexture {
-                texture: handle(),
-                into: handle(),
-                offset: 0,
-                row_pitch: 16,
-                size: [4, 4],
-                plane: Plane::Whole,
-                at: ReadAt::BASE,
-            },
-            RenderWork::ReadTexture { .. } => RenderWork::Dispatch(Dispatch {
-                pipeline: handle(),
-                buffers: Vec::new(),
-                textures: Vec::new(),
-                grid: [1, 1, 1],
-                threads: [1, 1, 1],
-            }),
-            RenderWork::Dispatch(_) => RenderWork::CopyBuffer {
-                from: handle(),
-                from_offset: 0,
-                into: handle(),
-                into_offset: 0,
-                length: 16,
-            },
-            RenderWork::CopyBuffer { .. } => RenderWork::ComputeCommands {
-                commands: handle(),
-                first: 0,
-                count: 1,
-                used: Vec::new(),
-            },
-            RenderWork::ComputeCommands { .. } => RenderWork::ResetCommands {
-                commands: handle(),
-                first: 0,
-                count: 1,
-            },
-            RenderWork::ResetCommands { .. } => RenderWork::CopyCommands {
-                from: handle(),
-                first: 0,
-                count: 1,
-                into: handle(),
-                into_index: 0,
-            },
-            RenderWork::CopyCommands { .. } => RenderWork::OptimizeCommands {
-                commands: handle(),
-                first: 0,
-                count: 1,
-            },
-            RenderWork::OptimizeCommands { .. } => return None,
-        })
-    }
-
-    /// Every step a pass can hold, one of each kind, in declaration order.
-    fn every_step() -> Vec<RenderStep> {
-        every_kind(RenderStep::Pipeline(handle()), step_after)
-    }
-
-    /// The step that follows `step` in declaration order, or `None` after the last.
-    ///
-    /// One arm per variant and no wildcard: see [`every_kind`] for why that is the whole point.
-    fn step_after(step: &RenderStep) -> Option<RenderStep> {
-        Some(match step {
-            RenderStep::Pipeline(_) => RenderStep::DepthStencilState(handle()),
-            RenderStep::DepthStencilState(_) => RenderStep::StencilReference(0),
-            RenderStep::StencilReference(_) => RenderStep::vertex_buffer(handle(), 0),
-            RenderStep::VertexBuffer { .. } => RenderStep::fragment_buffer(handle(), 0),
-            RenderStep::FragmentBuffer { .. } => RenderStep::FragmentTexture {
-                texture: handle(),
-                index: 0,
-            },
-            RenderStep::FragmentTexture { .. } => RenderStep::FragmentSampler {
-                sampler: handle(),
-                index: 0,
-            },
-            RenderStep::FragmentSampler { .. } => RenderStep::VertexBytes {
-                bytes: Vec::new(),
-                index: 0,
-            },
-            RenderStep::VertexBytes { .. } => {
-                RenderStep::Viewport(ViewportRect::new([0.0; 2], [1.0; 2]))
-            }
-            RenderStep::Viewport(_) => RenderStep::BlendColor(BlendColorChannels::new([0.0; 4])),
-            RenderStep::BlendColor(_) => RenderStep::VisibilityResultMode {
-                mode: VisibilityResultMode::Counting,
-                offset: 0,
-            },
-            RenderStep::VisibilityResultMode { .. } => RenderStep::triangle(),
-            RenderStep::Draw { .. } => RenderStep::DrawIndexed {
-                primitive: PrimitiveType::Triangle,
-                count: 3,
-                index_type: IndexType::UInt16,
-                indices: handle(),
-                offset: 0,
-                instances: 1,
-                base_vertex: 0,
-                base_instance: 0,
-            },
-            RenderStep::DrawIndexed { .. } => RenderStep::DrawIndirect {
-                primitive: PrimitiveType::Triangle,
-                arguments: handle(),
-                offset: 0,
-            },
-            RenderStep::DrawIndirect { .. } => RenderStep::DrawPlain {
-                primitive: PrimitiveType::Triangle,
-                first: 0,
-                count: 3,
-            },
-            RenderStep::DrawPlain { .. } => RenderStep::DrawInstanced {
-                primitive: PrimitiveType::Triangle,
-                first: 0,
-                count: 3,
-                instances: 1,
-            },
-            RenderStep::DrawInstanced { .. } => RenderStep::DrawIndexedPlain {
-                primitive: PrimitiveType::Triangle,
-                count: 3,
-                index_type: IndexType::UInt16,
-                indices: handle(),
-                offset: 0,
-            },
-            RenderStep::DrawIndexedPlain { .. } => RenderStep::DrawIndexedInstanced {
-                primitive: PrimitiveType::Triangle,
-                count: 3,
-                index_type: IndexType::UInt16,
-                indices: handle(),
-                offset: 0,
-                instances: 1,
-            },
-            RenderStep::DrawIndexedInstanced { .. } => RenderStep::DrawIndexedIndirect {
-                primitive: PrimitiveType::Triangle,
-                index_type: IndexType::UInt16,
-                indices: handle(),
-                index_offset: 0,
-                arguments: handle(),
-                offset: 0,
-            },
-            RenderStep::DrawIndexedIndirect { .. } => RenderStep::UseBuffer {
-                buffer: handle(),
-                write: false,
-                stages: crate::case::STAGE_VERTEX,
-            },
-            RenderStep::UseBuffer { .. } => RenderStep::ExecuteCommands {
-                commands: handle(),
-                first: 0,
-                count: 1,
-            },
-            RenderStep::ExecuteCommands { .. } => RenderStep::Scissor(ScissorBox::new(0, 0, 1, 1)),
-            RenderStep::Scissor(_) => RenderStep::Scissors(vec![ScissorBox::new(0, 0, 1, 1)]),
-            RenderStep::Scissors(_) => {
-                RenderStep::Viewports(vec![ViewportRect::new([0.0; 2], [1.0; 2])])
-            }
-            RenderStep::Viewports(_) => RenderStep::Cull(CullMode::None),
-            RenderStep::Cull(_) => RenderStep::FrontFacing(Winding::Clockwise),
-            RenderStep::FrontFacing(_) => RenderStep::FillMode(TriangleFillMode::Fill),
-            RenderStep::FillMode(_) => RenderStep::DepthClip(DepthClipMode::Clip),
-            RenderStep::DepthClip(_) => RenderStep::DepthBias(DepthBiasValues::new(0.0, 0.0, 0.0)),
-            RenderStep::DepthBias(_) => RenderStep::StencilReferences { front: 0, back: 0 },
-            RenderStep::StencilReferences { .. } => RenderStep::VertexBufferOffset {
-                offset: 0,
-                index: 0,
-            },
-            RenderStep::VertexBufferOffset { .. } => RenderStep::FragmentBufferOffset {
-                offset: 0,
-                index: 0,
-            },
-            RenderStep::FragmentBufferOffset { .. } => RenderStep::FragmentBytes {
-                bytes: Vec::new(),
-                index: 0,
-            },
-            RenderStep::FragmentBytes { .. } => RenderStep::VertexBuffers {
-                buffers: vec![(handle(), 0)],
-                first: 0,
-            },
-            RenderStep::VertexBuffers { .. } => RenderStep::FragmentBuffers {
-                buffers: vec![(handle(), 0)],
-                first: 0,
-            },
-            RenderStep::FragmentBuffers { .. } => RenderStep::VertexTexture {
-                texture: handle(),
-                index: 0,
-            },
-            RenderStep::VertexTexture { .. } => RenderStep::VertexTextures {
-                textures: vec![handle()],
-                first: 0,
-            },
-            RenderStep::VertexTextures { .. } => RenderStep::FragmentTextures {
-                textures: vec![handle()],
-                first: 0,
-            },
-            RenderStep::FragmentTextures { .. } => RenderStep::VertexSampler {
-                sampler: handle(),
-                index: 0,
-            },
-            RenderStep::VertexSampler { .. } => RenderStep::VertexSamplers {
-                samplers: vec![handle()],
-                first: 0,
-            },
-            RenderStep::VertexSamplers { .. } => RenderStep::FragmentSamplers {
-                samplers: vec![handle()],
-                first: 0,
-            },
-            RenderStep::FragmentSamplers { .. } => RenderStep::VertexSamplerClamped {
-                sampler: handle(),
-                clamp: clamps(),
-                index: 0,
-            },
-            RenderStep::VertexSamplerClamped { .. } => RenderStep::FragmentSamplerClamped {
-                sampler: handle(),
-                clamp: clamps(),
-                index: 0,
-            },
-            RenderStep::FragmentSamplerClamped { .. } => RenderStep::VertexSamplersClamped {
-                samplers: vec![(handle(), clamps())],
-                first: 0,
-            },
-            RenderStep::VertexSamplersClamped { .. } => RenderStep::FragmentSamplersClamped {
-                samplers: vec![(handle(), clamps())],
-                first: 0,
-            },
-            RenderStep::FragmentSamplersClamped { .. } => RenderStep::BarrierScope {
-                scope: BarrierScope::TEXTURES,
-                after: stages(),
-                before: stages(),
-            },
-            RenderStep::BarrierScope { .. } => RenderStep::BarrierResources {
-                resources: vec![resource()],
-                after: stages(),
-                before: stages(),
-            },
-            RenderStep::BarrierResources { .. } => RenderStep::UseResource {
-                resource: resource(),
-                usage: ResourceUsage::READ,
-            },
-            RenderStep::UseResource { .. } => RenderStep::UseResourceInStages {
-                resource: resource(),
-                usage: ResourceUsage::READ,
-                stages: stages(),
-            },
-            RenderStep::UseResourceInStages { .. } => RenderStep::UseResources {
-                resources: vec![resource()],
-                usage: ResourceUsage::READ,
-            },
-            RenderStep::UseResources { .. } => RenderStep::UseResourcesInStages {
-                resources: vec![resource()],
-                usage: ResourceUsage::READ,
-                stages: stages(),
-            },
-            RenderStep::UseResourcesInStages { .. } => RenderStep::UseHeap(handle()),
-            RenderStep::UseHeap(_) => RenderStep::UseHeapInStages {
-                heap: handle(),
-                stages: stages(),
-            },
-            RenderStep::UseHeapInStages { .. } => RenderStep::UseHeaps(vec![handle()]),
-            RenderStep::UseHeaps(_) => RenderStep::UseHeapsInStages {
-                heaps: vec![handle()],
-                stages: stages(),
-            },
-            RenderStep::UseHeapsInStages { .. } => RenderStep::TessellationFactorBuffer {
-                buffer: Some(handle()),
-                offset: 0,
-                instance_stride: 0,
-            },
-            RenderStep::TessellationFactorBuffer { .. } => RenderStep::TessellationFactorScale {
-                bits: 1.0f32.to_bits(),
-            },
-            RenderStep::TessellationFactorScale { .. } => RenderStep::DrawPatches {
-                control_points: 1,
-                first: 0,
-                count: 1,
-                patch_indices: None,
-                patch_index_offset: 0,
-                instances: 1,
-                base_instance: 0,
-            },
-            RenderStep::DrawPatches { .. } => RenderStep::DrawIndexedPatches {
-                control_points: 1,
-                first: 0,
-                count: 1,
-                patch_indices: None,
-                patch_index_offset: 0,
-                control_point_indices: handle(),
-                control_point_index_offset: 0,
-                instances: 1,
-                base_instance: 0,
-            },
-            RenderStep::DrawIndexedPatches { .. } => RenderStep::DrawPatchesIndirect {
-                control_points: 1,
-                patch_indices: None,
-                patch_index_offset: 0,
-                arguments: handle(),
-                offset: 0,
-            },
-            RenderStep::DrawPatchesIndirect { .. } => RenderStep::DrawIndexedPatchesIndirect {
-                control_points: 1,
-                patch_indices: None,
-                patch_index_offset: 0,
-                control_point_indices: handle(),
-                control_point_index_offset: 0,
-                arguments: handle(),
-                offset: 0,
-            },
-            RenderStep::DrawIndexedPatchesIndirect { .. } => RenderStep::ColorStoreAction {
-                action: StoreAction::Store,
-                index: 0,
-            },
-            RenderStep::ColorStoreAction { .. } => RenderStep::DepthStoreAction(StoreAction::Store),
-            RenderStep::DepthStoreAction(_) => RenderStep::StencilStoreAction(StoreAction::Store),
-            RenderStep::StencilStoreAction(_) => RenderStep::VertexBufferWithStride {
-                buffer: handle(),
-                offset: 0,
-                stride: 4,
-                index: 0,
-            },
-            RenderStep::VertexBufferWithStride { .. } => RenderStep::VertexBytesWithStride {
-                bytes: vec![0; 4],
-                stride: 4,
-                index: 0,
-            },
-            RenderStep::VertexBytesWithStride { .. } => RenderStep::VertexBuffersWithStrides {
-                buffers: vec![(handle(), 0, 4)],
-                first: 0,
-            },
-            RenderStep::VertexBuffersWithStrides { .. } => {
-                RenderStep::VertexBufferOffsetWithStride {
-                    offset: 0,
-                    stride: 4,
-                    index: 0,
-                }
-            }
-            RenderStep::VertexBufferOffsetWithStride { .. } => return None,
-        })
-    }
-
-    /// Every piece of work a command buffer can hold names a Metal call no other piece names.
-    ///
-    /// The site a piece's answer is emitted at is its call, and two siblings sharing a name is the
-    /// failure that made one comparison report six cases as differing while comparing no bytes of
-    /// either side. So this holds the property rather than trusting the next author to notice: it
-    /// reads [`every_piece`], the walk the compiler keeps complete, and not a list written out
-    /// here, which is exactly how a variant added this round went unchecked until a reviewer
-    /// happened to see it.
-    #[test]
-    fn every_piece_of_work_names_a_call_no_other_piece_names() {
-        let pieces = every_piece();
-        let shared = sharing_a_site(&pieces, RenderWork::call);
-        assert!(
-            shared.is_empty(),
-            "pieces of work that hold one site between them: {shared:?}"
-        );
-    }
-
-    /// Every step a pass can hold names a Metal call no other step names, so a refusal reads as the
-    /// call we refused and the fingerprint keys the step by its own name.
-    ///
-    /// Read over [`every_step`], the walk the compiler keeps complete, so a step added to the
-    /// vocabulary is in this guard whether or not its author remembers it.
-    ///
-    /// One pair is permitted, named here and nowhere else, and only as this pair: a third step
-    /// joining them fails, as does either of them leaving. It is the pair documented at
-    /// [`RenderStep::call`] -- `UseBuffer` is an indirect command's own residency call and emits
-    /// the name `UseResource` emits. It is sound only while no case holds both.
-    ///
-    /// Renaming is not a way out of it, because the vocabulary holds **two variants for one Metal
-    /// selector**: `UseBuffer` sends `useResource:usage:stages:`, which is what
-    /// `UseResourceInStages` sends, so the name this module's convention gives `UseBuffer` is the
-    /// one `UseResourceInStages` already holds. A rename moves which pair shares a site; it does
-    /// not leave none sharing one. What a rename does **not** do is move a recording: giving
-    /// `UseBuffer` a name of its own leaves all 785 committed recordings reading and every case's
-    /// input fingerprint where it was, with this guard the only thing in the suite that objects.
-    #[test]
-    fn every_step_names_a_call_no_other_step_names() {
-        let permitted = [
-            RenderStep::UseBuffer {
-                buffer: handle(),
-                write: false,
-                stages: crate::case::STAGE_VERTEX,
-            },
-            RenderStep::UseResource {
-                resource: resource(),
-                usage: ResourceUsage::READ,
-            },
-        ];
-        let steps = every_step();
-        let shared = sharing_a_site(&steps, RenderStep::call);
-        let kinds: Vec<Vec<Discriminant<RenderStep>>> = shared
-            .values()
-            .map(|with| with.iter().map(|step| discriminant(*step)).collect())
-            .collect();
-        assert_eq!(
-            kinds,
-            vec![permitted.iter().map(discriminant).collect::<Vec<_>>()],
-            "the steps that hold one site between them are {shared:?}; the only pair this permits \
-             is {permitted:?}"
-        );
     }
 
     /// A viewport's six numbers all reach its words, and two viewports are equal exactly when

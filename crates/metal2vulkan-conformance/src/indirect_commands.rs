@@ -35,6 +35,7 @@
 //! `supportIndirectCommandBuffers` beside it.
 
 use crate::case::{Failure, Handle};
+use crate::steps::steps;
 use metal2vulkan::metal::{IndexType, IndirectCommandType, PrimitiveType};
 
 /// `MTLIndirectCommandBufferDescriptor` as a case states it.
@@ -152,17 +153,18 @@ impl Default for IcbDescriptor {
     }
 }
 
+steps! {
 /// One call the host makes on an `MTLIndirectComputeCommand`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ComputeCommandStep {
     /// `setComputePipelineState:` of a state made with `supportIndirectCommandBuffers`.
-    Pipeline(Handle),
+    Pipeline(value: Handle) => "setComputePipelineState",
     /// `setKernelBuffer:offset:atIndex:`.
     KernelBuffer {
         buffer: Handle,
         offset: u64,
         index: u32,
-    },
+    } => "setKernelBuffer",
     /// `setKernelBuffer:offset:attributeStride:atIndex:`, which the buffer's descriptor must
     /// support ([`IcbDescriptor::support_dynamic_attribute_stride`]).
     KernelBufferWithStride {
@@ -170,110 +172,43 @@ pub enum ComputeCommandStep {
         offset: u64,
         stride: u64,
         index: u32,
-    },
+    } => "setKernelBufferAttributeStride",
     /// `setThreadgroupMemoryLength:atIndex:`.
-    ThreadgroupMemoryLength { length: u32, index: u32 },
+    ThreadgroupMemoryLength { length: u32, index: u32 } => "setThreadgroupMemoryLength",
     /// `setStageInRegion:`.
-    StageInRegion { origin: [u32; 3], size: [u32; 3] },
+    StageInRegion { origin: [u32; 3], size: [u32; 3] } => "setStageInRegion",
     /// `setImageblockWidth:height:`.
-    ImageblockSize { width: u32, height: u32 },
+    ImageblockSize { width: u32, height: u32 } => "setImageblockWidthHeight",
     /// `concurrentDispatchThreadgroups:threadsPerThreadgroup:`.
-    DispatchThreadgroups { groups: [u32; 3], threads: [u32; 3] },
+    DispatchThreadgroups { groups: [u32; 3], threads: [u32; 3] } => "concurrentDispatchThreadgroups",
     /// `concurrentDispatchThreads:threadsPerThreadgroup:`.
     DispatchThreads {
         threads: [u32; 3],
         per_group: [u32; 3],
-    },
+    } => "concurrentDispatchThreads",
     /// `setBarrier`.
-    Barrier,
+    Barrier => "setBarrier",
     /// `clearBarrier`.
-    ClearBarrier,
+    ClearBarrier => "clearBarrier",
     /// `reset`.
-    Reset,
+    Reset => "reset",
+}
 }
 
-impl ComputeCommandStep {
-    /// The Metal selector the step makes, so a refusal reads as the call we refused.
-    pub fn call(&self) -> &'static str {
-        match self {
-            ComputeCommandStep::Pipeline(_) => "setComputePipelineState",
-            ComputeCommandStep::KernelBuffer { .. } => "setKernelBuffer",
-            ComputeCommandStep::KernelBufferWithStride { .. } => "setKernelBufferAttributeStride",
-            ComputeCommandStep::ThreadgroupMemoryLength { .. } => "setThreadgroupMemoryLength",
-            ComputeCommandStep::StageInRegion { .. } => "setStageInRegion",
-            ComputeCommandStep::ImageblockSize { .. } => "setImageblockWidthHeight",
-            ComputeCommandStep::DispatchThreadgroups { .. } => "concurrentDispatchThreadgroups",
-            ComputeCommandStep::DispatchThreads { .. } => "concurrentDispatchThreads",
-            ComputeCommandStep::Barrier => "setBarrier",
-            ComputeCommandStep::ClearBarrier => "clearBarrier",
-            ComputeCommandStep::Reset => "reset",
-        }
-    }
-
-    /// The parameters the step's own call carries, for a case's input fingerprint: everything but
-    /// the handles, whose numbers are a side's own.
-    pub fn parameters(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        match self {
-            ComputeCommandStep::Pipeline(_)
-            | ComputeCommandStep::Barrier
-            | ComputeCommandStep::ClearBarrier
-            | ComputeCommandStep::Reset => {}
-            ComputeCommandStep::KernelBuffer { offset, index, .. } => {
-                out.extend(offset.to_le_bytes());
-                out.extend(index.to_le_bytes());
-            }
-            ComputeCommandStep::KernelBufferWithStride {
-                offset,
-                stride,
-                index,
-                ..
-            } => {
-                out.extend(offset.to_le_bytes());
-                out.extend(stride.to_le_bytes());
-                out.extend(index.to_le_bytes());
-            }
-            ComputeCommandStep::ThreadgroupMemoryLength { length, index } => {
-                out.extend(length.to_le_bytes());
-                out.extend(index.to_le_bytes());
-            }
-            ComputeCommandStep::StageInRegion { origin, size } => {
-                for axis in origin.iter().chain(size) {
-                    out.extend(axis.to_le_bytes());
-                }
-            }
-            ComputeCommandStep::ImageblockSize { width, height } => {
-                out.extend(width.to_le_bytes());
-                out.extend(height.to_le_bytes());
-            }
-            ComputeCommandStep::DispatchThreadgroups { groups, threads } => {
-                for axis in groups.iter().chain(threads) {
-                    out.extend(axis.to_le_bytes());
-                }
-            }
-            ComputeCommandStep::DispatchThreads { threads, per_group } => {
-                for axis in threads.iter().chain(per_group) {
-                    out.extend(axis.to_le_bytes());
-                }
-            }
-        }
-        out
-    }
-}
-
+steps! {
 /// One call the host makes on an `MTLIndirectRenderCommand`.
 ///
 /// The six render-state setters are **absent on purpose**; the module documentation says why.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RenderCommandStep {
     /// `setRenderPipelineState:` of a state made with `supportIndirectCommandBuffers`.
-    Pipeline(Handle),
+    Pipeline(value: Handle) => "setRenderPipelineState",
     /// `setVertexBuffer:offset:atIndex:`.
     VertexBuffer {
         buffer: Handle,
         offset: u64,
         index: u32,
-    },
+    } => "setVertexBuffer",
     /// `setVertexBuffer:offset:attributeStride:atIndex:`, which the buffer's descriptor must
     /// support ([`IcbDescriptor::support_dynamic_attribute_stride`]).
     VertexBufferWithStride {
@@ -281,27 +216,27 @@ pub enum RenderCommandStep {
         offset: u64,
         stride: u64,
         index: u32,
-    },
+    } => "setVertexBufferAttributeStride",
     /// `setFragmentBuffer:offset:atIndex:`.
     FragmentBuffer {
         buffer: Handle,
         offset: u64,
         index: u32,
-    },
+    } => "setFragmentBuffer",
     /// `setObjectBuffer:offset:atIndex:`.
     ObjectBuffer {
         buffer: Handle,
         offset: u64,
         index: u32,
-    },
+    } => "setObjectBuffer",
     /// `setMeshBuffer:offset:atIndex:`.
     MeshBuffer {
         buffer: Handle,
         offset: u64,
         index: u32,
-    },
+    } => "setMeshBuffer",
     /// `setObjectThreadgroupMemoryLength:atIndex:`.
-    ObjectThreadgroupMemoryLength { length: u32, index: u32 },
+    ObjectThreadgroupMemoryLength { length: u32, index: u32 } => "setObjectThreadgroupMemoryLength",
     /// `drawPrimitives:vertexStart:vertexCount:instanceCount:baseInstance:`.
     Draw {
         primitive: PrimitiveType,
@@ -309,7 +244,7 @@ pub enum RenderCommandStep {
         count: u32,
         instances: u32,
         base_instance: u32,
-    },
+    } => "drawPrimitives",
     /// `drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:instanceCount:
     /// baseVertex:baseInstance:`.
     DrawIndexed {
@@ -321,7 +256,7 @@ pub enum RenderCommandStep {
         instances: u32,
         base_vertex: i32,
         base_instance: u32,
-    },
+    } => "drawIndexedPrimitives",
     /// `drawPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:instanceCount:
     /// baseInstance:tessellationFactorBuffer:tessellationFactorBufferOffset:
     /// tessellationFactorBufferInstanceStride:`.
@@ -345,7 +280,7 @@ pub enum RenderCommandStep {
         factors: Handle,
         factor_offset: u64,
         factor_instance_stride: u64,
-    },
+    } => "drawPatches",
     /// `drawIndexedPatches:patchStart:patchCount:patchIndexBuffer:patchIndexBufferOffset:
     /// controlPointIndexBuffer:controlPointIndexBufferOffset:instanceCount:baseInstance:
     /// tessellationFactorBuffer:tessellationFactorBufferOffset:
@@ -368,175 +303,26 @@ pub enum RenderCommandStep {
         factors: Handle,
         factor_offset: u64,
         factor_instance_stride: u64,
-    },
+    } => "drawIndexedPatches",
     /// `drawMeshThreadgroups:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:`.
     DrawMeshThreadgroups {
         groups: [u32; 3],
         object: [u32; 3],
         mesh: [u32; 3],
-    },
+    } => "drawMeshThreadgroups",
     /// `drawMeshThreads:threadsPerObjectThreadgroup:threadsPerMeshThreadgroup:`.
     DrawMeshThreads {
         threads: [u32; 3],
         object: [u32; 3],
         mesh: [u32; 3],
-    },
+    } => "drawMeshThreads",
     /// `setBarrier`.
-    Barrier,
+    Barrier => "setBarrier",
     /// `clearBarrier`.
-    ClearBarrier,
+    ClearBarrier => "clearBarrier",
     /// `reset`.
-    Reset,
+    Reset => "reset",
 }
-
-impl RenderCommandStep {
-    /// The Metal selector the step makes.
-    pub fn call(&self) -> &'static str {
-        match self {
-            RenderCommandStep::Pipeline(_) => "setRenderPipelineState",
-            RenderCommandStep::VertexBuffer { .. } => "setVertexBuffer",
-            RenderCommandStep::VertexBufferWithStride { .. } => "setVertexBufferAttributeStride",
-            RenderCommandStep::FragmentBuffer { .. } => "setFragmentBuffer",
-            RenderCommandStep::ObjectBuffer { .. } => "setObjectBuffer",
-            RenderCommandStep::MeshBuffer { .. } => "setMeshBuffer",
-            RenderCommandStep::ObjectThreadgroupMemoryLength { .. } => {
-                "setObjectThreadgroupMemoryLength"
-            }
-            RenderCommandStep::Draw { .. } => "drawPrimitives",
-            RenderCommandStep::DrawIndexed { .. } => "drawIndexedPrimitives",
-            RenderCommandStep::DrawPatches { .. } => "drawPatches",
-            RenderCommandStep::DrawIndexedPatches { .. } => "drawIndexedPatches",
-            RenderCommandStep::DrawMeshThreadgroups { .. } => "drawMeshThreadgroups",
-            RenderCommandStep::DrawMeshThreads { .. } => "drawMeshThreads",
-            RenderCommandStep::Barrier => "setBarrier",
-            RenderCommandStep::ClearBarrier => "clearBarrier",
-            RenderCommandStep::Reset => "reset",
-        }
-    }
-
-    /// The parameters the step's own call carries, for a case's input fingerprint.
-    pub fn parameters(&self) -> Vec<u8> {
-        let mut out = Vec::new();
-        match self {
-            RenderCommandStep::Pipeline(_)
-            | RenderCommandStep::Barrier
-            | RenderCommandStep::ClearBarrier
-            | RenderCommandStep::Reset => {}
-            RenderCommandStep::VertexBuffer { offset, index, .. }
-            | RenderCommandStep::FragmentBuffer { offset, index, .. }
-            | RenderCommandStep::ObjectBuffer { offset, index, .. }
-            | RenderCommandStep::MeshBuffer { offset, index, .. } => {
-                out.extend(offset.to_le_bytes());
-                out.extend(index.to_le_bytes());
-            }
-            RenderCommandStep::VertexBufferWithStride {
-                offset,
-                stride,
-                index,
-                ..
-            } => {
-                out.extend(offset.to_le_bytes());
-                out.extend(stride.to_le_bytes());
-                out.extend(index.to_le_bytes());
-            }
-            RenderCommandStep::ObjectThreadgroupMemoryLength { length, index } => {
-                out.extend(length.to_le_bytes());
-                out.extend(index.to_le_bytes());
-            }
-            RenderCommandStep::Draw {
-                primitive,
-                first,
-                count,
-                instances,
-                base_instance,
-            } => {
-                out.extend(primitive.as_raw().to_le_bytes());
-                out.extend(first.to_le_bytes());
-                out.extend(count.to_le_bytes());
-                out.extend(instances.to_le_bytes());
-                out.extend(base_instance.to_le_bytes());
-            }
-            RenderCommandStep::DrawIndexed {
-                primitive,
-                count,
-                index_type,
-                offset,
-                instances,
-                base_vertex,
-                base_instance,
-                ..
-            } => {
-                out.extend(primitive.as_raw().to_le_bytes());
-                out.extend(count.to_le_bytes());
-                out.extend(index_type.as_raw().to_le_bytes());
-                out.extend(offset.to_le_bytes());
-                out.extend(instances.to_le_bytes());
-                out.extend(base_vertex.to_le_bytes());
-                out.extend(base_instance.to_le_bytes());
-            }
-            RenderCommandStep::DrawPatches {
-                control_points,
-                first,
-                count,
-                patch_indices,
-                patch_index_offset,
-                instances,
-                base_instance,
-                factor_offset,
-                factor_instance_stride,
-                ..
-            } => {
-                out.extend(control_points.to_le_bytes());
-                out.extend(first.to_le_bytes());
-                out.extend(count.to_le_bytes());
-                out.push(u8::from(patch_indices.is_some()));
-                out.extend(patch_index_offset.to_le_bytes());
-                out.extend(instances.to_le_bytes());
-                out.extend(base_instance.to_le_bytes());
-                out.extend(factor_offset.to_le_bytes());
-                out.extend(factor_instance_stride.to_le_bytes());
-            }
-            RenderCommandStep::DrawIndexedPatches {
-                control_points,
-                first,
-                count,
-                patch_indices,
-                patch_index_offset,
-                control_point_index_offset,
-                instances,
-                base_instance,
-                factor_offset,
-                factor_instance_stride,
-                ..
-            } => {
-                out.extend(control_points.to_le_bytes());
-                out.extend(first.to_le_bytes());
-                out.extend(count.to_le_bytes());
-                out.push(u8::from(patch_indices.is_some()));
-                out.extend(patch_index_offset.to_le_bytes());
-                out.extend(control_point_index_offset.to_le_bytes());
-                out.extend(instances.to_le_bytes());
-                out.extend(base_instance.to_le_bytes());
-                out.extend(factor_offset.to_le_bytes());
-                out.extend(factor_instance_stride.to_le_bytes());
-            }
-            RenderCommandStep::DrawMeshThreadgroups {
-                groups: first,
-                object,
-                mesh,
-            }
-            | RenderCommandStep::DrawMeshThreads {
-                threads: first,
-                object,
-                mesh,
-            } => {
-                for axis in first.iter().chain(object).chain(mesh) {
-                    out.extend(axis.to_le_bytes());
-                }
-            }
-        }
-        out
-    }
 }
 
 /// One command of a buffer, as the host encodes it: which kind it is, and the calls in order.

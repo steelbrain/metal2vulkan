@@ -99,6 +99,7 @@ pub mod shared_events;
 pub mod sparse_mapping;
 pub mod sparse_query;
 pub mod stability;
+pub mod steps;
 pub mod surface;
 pub mod texture;
 pub mod texture_query;
