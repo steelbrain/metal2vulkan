@@ -874,29 +874,29 @@ mod on_device {
     /// buffers Shared, then Managed. Each is lavapipe's count in the lavapipe image (llvmpipe, LLVM
     /// 23.1.1, 128 bits, on an AMD Zen 4) plus a tenth, rounded up.
     const CHANGES: [(Change, [u64; 2]); 14] = [
-        (Change::Nothing, [1_556, 1_556]),
-        (Change::Upload, [2_136, 2_137]),
-        (Change::Aliased, [2_417, 2_418]),
-        (Change::Offsets, [2_192, 2_194]),
-        (Change::Bytes, [2_301, 2_301]),
-        (Change::Buffer, [2_207, 2_208]),
-        (Change::Streams, [3_248, 3_276]),
-        (Change::Texture, [2_104, 2_104]),
-        (Change::Unnamed, [1_844, 1_815]),
-        (Change::Declared, [1_708, 1_708]),
-        (Change::DeclaredWrite, [1_663, 1_641]),
-        (Change::Empty, [1_499, 1_499]),
-        (Change::Repeated, [1_714, 1_714]),
-        (Change::Scissor, [2_097, 2_097]),
+        (Change::Nothing, [1_232, 1_232]),
+        (Change::Upload, [1_841, 1_841]),
+        (Change::Aliased, [2_320, 2_320]),
+        (Change::Offsets, [1_902, 1_902]),
+        (Change::Bytes, [1_999, 1_999]),
+        (Change::Buffer, [1_909, 1_938]),
+        (Change::Streams, [2_967, 2_967]),
+        (Change::Texture, [1_960, 1_960]),
+        (Change::Unnamed, [1_613, 1_613]),
+        (Change::Declared, [1_493, 1_549]),
+        (Change::DeclaredWrite, [1_507, 1_540]),
+        (Change::Empty, [1_272, 1_272]),
+        (Change::Repeated, [1_489, 1_489]),
+        (Change::Scissor, [1_866, 1_866]),
     ];
 
     /// The changes before an indexed draw whose own arguments are in a buffer, with their bars, as
     /// [`CHANGES`]'.
     const INDIRECT: [(Change, [u64; 2]); 4] = [
-        (Change::Nothing, [1_548, 1_548]),
-        (Change::Offsets, [2_200, 2_200]),
-        (Change::Bytes, [2_317, 2_317]),
-        (Change::Buffer, [2_220, 2_220]),
+        (Change::Nothing, [1_341, 1_399]),
+        (Change::Offsets, [2_016, 2_073]),
+        (Change::Bytes, [2_112, 2_170]),
+        (Change::Buffer, [2_022, 2_108]),
     ];
 
     impl Change {
