@@ -1056,6 +1056,8 @@ struct Flushes {
 pub(crate) struct Staged {
     pub(crate) waits: Vec<vk::SemaphoreSubmitInfo<'static>>,
     pub(crate) command: Option<vk::CommandBufferSubmitInfo<'static>>,
+    /// The segment's copies that go ahead of `command` (`crate::joined`), with it or not at all.
+    pub(crate) ahead: Option<vk::CommandBufferSubmitInfo<'static>>,
     pub(crate) signals: Vec<vk::SemaphoreSubmitInfo<'static>>,
     pub(crate) segment: Option<(u64, usize)>,
     pub(crate) counted: Vec<(Arc<EventInner>, u64)>,
@@ -1073,6 +1075,11 @@ impl Staged {
             command: Some(vk::CommandBufferSubmitInfo::default().command_buffer(command)),
             ..Staged::default()
         }
+    }
+
+    /// Its command buffers, in the order they go.
+    fn commands(&self) -> impl Iterator<Item = vk::CommandBufferSubmitInfo<'static>> {
+        self.ahead.into_iter().chain(self.command)
     }
 
     /// Whether it leaves a submission nothing: no commands, waits, signals or events signalled,
@@ -1122,12 +1129,12 @@ pub(crate) fn infos(segments: &[Staged]) -> Vec<Info<'_>> {
     for staged in segments {
         match infos.last_mut() {
             Some(last) if staged.waits.is_empty() && last.signals.is_empty() => {
-                last.commands.extend(staged.command);
+                last.commands.extend(staged.commands());
                 last.signals = &staged.signals;
             }
             _ => infos.push(Info {
                 waits: &staged.waits,
-                commands: staged.command.into_iter().collect(),
+                commands: staged.commands().collect(),
                 signals: &staged.signals,
             }),
         }
@@ -3826,10 +3833,10 @@ pub(crate) fn stage(
     (at, committed): ((u64, usize), u64),
     watch: &mut Vec<Arc<EventInner>>,
 ) -> Staged {
+    let info = |command| vk::CommandBufferSubmitInfo::default().command_buffer(command);
     let mut staged = Staged {
-        command: segment
-            .command
-            .map(|command| vk::CommandBufferSubmitInfo::default().command_buffer(command)),
+        command: segment.command.map(info),
+        ahead: segment.ahead.map(info),
         segment: Some(at),
         ..Staged::default()
     };
@@ -4985,7 +4992,7 @@ fn withdraw(
             withdrawn.push(Withdrawn { seq, first });
         }
         counted.append(&mut staged.counted);
-        staged.command = None;
+        (staged.command, staged.ahead) = (None, None);
         if staged.moves.is_empty() || ok.is_err() {
             continue;
         }

@@ -1394,6 +1394,10 @@ mod on_device {
                     ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
                     ok(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
                     encoder.end_encoding();
+                    // Whatever comes next but another pass of these attachments ends the rendering
+                    // the encoder's end left open (`crate::joined`), with its end's walk.
+                    let next = command_buffer.compute_command_encoder(crate::DispatchType::Serial);
+                    next.expect("a compute encoder").end_encoding();
                     let walked = walks() - from;
                     last = (
                         walked,

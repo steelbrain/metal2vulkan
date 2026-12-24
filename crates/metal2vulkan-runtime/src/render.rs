@@ -467,6 +467,10 @@ pub(crate) struct DrawBinding {
     /// address down to it, as an Apple M3 Max does (the conformance suite's
     /// `vertex-offset-misaligned`).
     pub(crate) mask: u64,
+    /// Where its attributes end in a vertex's record.
+    pub(crate) end: u32,
+    /// It steps once a vertex, not once an instance or a number of them.
+    pub(crate) per_vertex: bool,
 }
 
 /// Where a fixed-function vertex binding's stride comes from.
@@ -2246,6 +2250,8 @@ fn draws(
                     VertexStride::PerBind => BindingStride::PerBind { alignment, end },
                 },
                 mask: u64::from(alignment) - 1,
+                end,
+                per_vertex: binding.input_rate == metal2vulkan::vk::VertexInputRate::VERTEX,
             }
         })
         .collect::<Vec<_>>();

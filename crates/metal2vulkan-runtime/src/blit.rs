@@ -167,8 +167,8 @@ enum Run {
 
 /// Copies between buffers, recorded, that no barrier orders among themselves: each writes no byte
 /// another reads or writes.
-struct CopyRun {
-    command: vk::CommandBuffer,
+pub(crate) struct CopyRun {
+    pub(crate) command: vk::CommandBuffer,
     /// What the first copy reads and writes.
     first: [Reach; 2],
     /// What they all do, at most [`COPY_REACHES`]; none while the first is alone.
@@ -181,11 +181,11 @@ const COPY_REACHES: usize = 32;
 
 /// The bytes `start..end` of `buffer`, which copies read, or write.
 #[derive(Clone, Copy)]
-struct Reach {
-    buffer: vk::Buffer,
-    start: u64,
-    end: u64,
-    written: bool,
+pub(crate) struct Reach {
+    pub(crate) buffer: vk::Buffer,
+    pub(crate) start: u64,
+    pub(crate) end: u64,
+    pub(crate) written: bool,
 }
 
 /// What the copy `chunks` between `buffers` reads and what it writes.
@@ -203,10 +203,19 @@ fn reaches(buffers: (vk::Buffer, vk::Buffer), chunks: BufferChunks) -> [Reach; 2
 }
 
 impl CopyRun {
+    /// The run of one copy, recorded in `command`, that reaches `sides`.
+    pub(crate) fn of(command: vk::CommandBuffer, sides: [Reach; 2]) -> CopyRun {
+        CopyRun {
+            command,
+            first: sides,
+            all: Vec::new(),
+        }
+    }
+
     /// Whether a copy that reaches `sides` may run at once with those of the run, whose it is from
     /// here on. Not where it writes bytes one of them reads or writes, reads bytes one writes, or
     /// is one range too many.
-    fn takes(&mut self, sides: [Reach; 2]) -> bool {
+    pub(crate) fn takes(&mut self, sides: [Reach; 2]) -> bool {
         if self.all.is_empty() {
             self.all.reserve_exact(COPY_REACHES);
             self.all.extend(self.first);
@@ -313,6 +322,7 @@ impl BlitCommandEncoder {
     fn parts(&mut self) -> (&Arc<Core>, &mut Building) {
         self.finish_run();
         let building = recording(&mut self.building);
+        building.settle_pass();
         (&self.core, building)
     }
 
@@ -972,12 +982,51 @@ impl BlitCommandEncoder {
         };
         let between = (from.buffer, to.buffer);
         // SAFETY: as below.
+        if unsafe { self.copy_ahead(source, destination, between, chunks) }? {
+            return Ok(());
+        }
+        // SAFETY: as below.
         if unsafe { self.copy_beside(source, destination, between, chunks) } {
             return Ok(());
         }
         // SAFETY: each chunk's region lies in each buffer's device range and its source and
         // destination share no byte (`buffer_to_buffer`).
         unsafe { self.copy_into(Some(source), destination, between, chunks) }
+    }
+
+    /// Records the copy `chunks` from `source` to `destination`, whose `VkBuffer`s are `buffers`,
+    /// ahead of the segment, where an earlier render encoder's rendering is open and the copy's
+    /// order among the segment's commands does not matter (`crate::joined`), so that the rendering
+    /// goes on: whether it did. Not a copy that takes more than one command.
+    ///
+    /// Err: [`Error::Vulkan`] where the command buffer it goes in cannot begin.
+    ///
+    /// # Safety
+    ///
+    /// As [`copy_into`](Self::copy_into).
+    unsafe fn copy_ahead(
+        &mut self,
+        source: &Buffer,
+        destination: &Buffer,
+        buffers: (vk::Buffer, vk::Buffer),
+        chunks: BufferChunks,
+    ) -> Result<bool, Error> {
+        if self.run.is_some() || chunks.chunk != chunks.size {
+            return Ok(false);
+        }
+        let building = recording(&mut self.building);
+        let sides = reaches(buffers, chunks);
+        let Some(command) = building.goes_ahead(source, destination, sides)? else {
+            return Ok(false);
+        };
+        for region in chunks.regions() {
+            // SAFETY: the command buffer records copies alone and its commands keep both buffers
+            // until they retire; the rest is the caller's.
+            unsafe {
+                (self.core.device).cmd_copy_buffer(command, buffers.0, buffers.1, &[region]);
+            }
+        }
+        Ok(true)
     }
 
     /// Records the copy `chunks` from `source` to `destination`, whose `VkBuffer`s are `buffers`,
@@ -1046,10 +1095,10 @@ impl BlitCommandEncoder {
     ) -> Result<(), Error> {
         let (core, building) = self.parts();
         let into = (Touched::Buffer(destination), Access::Write);
-        let command = match source {
+        let command = building.listing(reaches(buffers, chunks), |building| match source {
             Some(source) => building.touch(&[(Touched::Buffer(source), Access::Read), into]),
             None => building.touch(&[into]),
-        }?;
+        })?;
         let device = &core.device;
         // SAFETY: the command buffer records outside any render pass and keeps both buffers until
         // it retires; the rest is the caller's.
@@ -1064,11 +1113,7 @@ impl BlitCommandEncoder {
         }
         // Until the run closes.
         building.wrote_memory();
-        self.run = Some(Run::Copies(CopyRun {
-            command,
-            first: reaches(buffers, chunks),
-            all: Vec::new(),
-        }));
+        self.run = Some(Run::Copies(CopyRun::of(command, reaches(buffers, chunks))));
         Ok(())
     }
 
@@ -1956,6 +2001,16 @@ unsafe fn between(core: &Core, building: &mut Building, command: vk::CommandBuff
     building.count(Metric::BlitBarriers);
 }
 
+/// The memory barrier that orders transfers before every later command and makes their writes visible
+/// to it.
+pub(crate) fn copied() -> vk::MemoryBarrier2<'static> {
+    vk::MemoryBarrier2::default()
+        .src_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
+        .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
+        .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
+        .dst_access_mask(crate::record::EVERY_ACCESS)
+}
+
 /// Ends a blit: records and counts one barrier, `back`, the moves home of an image's subresources,
 /// with a global memory barrier beside them, which makes the blit's writes visible to every later
 /// command, but where all it wrote is an image whose memory nothing else reaches (`alone`,
@@ -1977,11 +2032,7 @@ pub(crate) unsafe fn close(
     back: &[vk::ImageMemoryBarrier2<'_>],
     alone: bool,
 ) {
-    let written = [vk::MemoryBarrier2::default()
-        .src_stage_mask(vk::PipelineStageFlags2::ALL_TRANSFER)
-        .src_access_mask(vk::AccessFlags2::TRANSFER_WRITE)
-        .dst_stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)
-        .dst_access_mask(crate::record::EVERY_ACCESS)];
+    let written = [copied()];
     let dependency = vk::DependencyInfo::default()
         .memory_barriers(&written[usize::from(alone)..])
         .image_memory_barriers(back);

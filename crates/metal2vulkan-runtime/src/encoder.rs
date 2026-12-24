@@ -615,6 +615,7 @@ impl CommandBuffer {
         dispatch_type: DispatchType,
     ) -> Result<ComputeCommandEncoder, Error> {
         let mut building = self.open_encoder()?;
+        building.settle_pass();
         building.shadow_levels = None;
         // SAFETY: the encoder holds `building`, whose device handle keeps the core, until it ends;
         // nothing uses the borrow after that.

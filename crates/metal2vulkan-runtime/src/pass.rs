@@ -1076,6 +1076,8 @@ pub(crate) struct Pass {
     /// The Vulkan render area, where the load, store and resolve operations act: `area` rounded up
     /// to [`REACH`] pixels a side, cut to the smallest attachment's level.
     pub(crate) reach: [u32; 2],
+    /// `renderTargetWidth` and `renderTargetHeight` as its descriptor sets them.
+    size: [u32; 2],
     /// Every attachment's samples, one bit: the pass refuses attachments of two counts.
     pub(crate) samples: vk::SampleCountFlags,
     /// The layers every attachment and resolve renders from its own slice:
@@ -1125,6 +1127,7 @@ impl Default for Pass {
             depth: None,
             stencil: None,
             area: [0; 2],
+            size: [0; 2],
             reach: [0; 2],
             samples: vk::SampleCountFlags::empty(),
             layers: 1,
@@ -1160,6 +1163,68 @@ impl Pass {
         self.set_positions.clear();
         self.still = 0;
         self.objects = None;
+    }
+
+    /// Whether a later render encoder may go on in a rendering of it (`crate::joined`): it has an
+    /// attachment, and its rendering's end does no more than store each: it resolves nothing,
+    /// renders each in its own image, none of it read-only, at the device's own sample positions.
+    /// A plane of a 3D texture and a texture of `Memoryless` storage are not taken.
+    pub(crate) fn left_open(&self) -> bool {
+        let mut each = (self.colors.iter().flatten())
+            .chain(&self.depth)
+            .chain(&self.stencil)
+            .peekable();
+        !self.resolving
+            && !self.stands_in
+            && self.planes.is_empty()
+            && self.still == 0
+            && self.set_positions.is_empty()
+            && each.peek().is_some()
+            && each.all(|t| {
+                t.ycbcr.is_none() && !t.attachment.volume && !TextureObject::memoryless(&t.texture)
+            })
+    }
+
+    /// Whether the pass `d` describes goes on in a rendering of this one, which stored each
+    /// attachment ([`left_open`](Self::left_open)): it has the same attachments, each at the same
+    /// level and slice, loads each or does not care for it, renders the same area and layers, and
+    /// resolves nothing.
+    pub(crate) fn goes_on(&self, d: &RenderPassDescriptor) -> bool {
+        let layers = d.render_target_array_length.max(1);
+        let same = |texture: &Option<Texture>, t: Option<&Target>, [level, slice]: [u32; 2]| match (
+            texture, t,
+        ) {
+            (None, None) => true,
+            (Some(texture), Some(t)) => {
+                let [first, layer] = texture.base();
+                <crate::texture::Texture as crate::kept::Handle>::address(texture)
+                    == <crate::texture::Texture as crate::kept::Handle>::address(&t.texture)
+                    && t.attachment.level == first + level
+                    && t.attachment.layer == layer + slice
+            }
+            _ => false,
+        };
+        // Its load writes nothing, and its store is a store alone.
+        let keeps = |load, store, resolve: &Option<Texture>| {
+            load != LoadAction::Clear
+                && ops(load, store).is_ok()
+                && matches!(resolving(store, resolve.is_some()), Ok(false))
+        };
+        let (z, s) = (&d.depth_attachment, &d.stencil_attachment);
+        layers == self.layers
+            && [d.render_target_width, d.render_target_height] == self.size
+            && d.visibility_result_buffer.is_none()
+            && d.sample_positions.is_empty()
+            && (d.color_attachments.iter().enumerate()).all(|(at, c)| {
+                let target = self.colors.get(at).and_then(Option::as_ref);
+                same(&c.texture, target, [c.level, c.slice])
+                    && (c.texture.is_none()
+                        || keeps(c.load_action, c.store_action, &c.resolve_texture))
+            })
+            && same(&z.texture, self.depth.as_ref(), [z.level, z.slice])
+            && (z.texture.is_none() || keeps(z.load_action, z.store_action, &z.resolve_texture))
+            && same(&s.texture, self.stencil.as_ref(), [s.level, s.slice])
+            && (s.texture.is_none() || keeps(s.load_action, s.store_action, &s.resolve_texture))
     }
 
     /// Colour attachments in Vulkan order, retaining holes in the Metal attachments and
@@ -1921,6 +1986,7 @@ impl Pass {
             .filter_map(|t| t.ycbcr.as_deref())
             .any(|y| y.converted.is_some() && y.load);
         self.layers = layers;
+        self.size = [d.render_target_width, d.render_target_height];
         self.resolving = any_resolve;
         let colors = self.colors.iter().flatten();
         let resolves = (any_resolve.then(|| colors.clone()).into_iter().flatten())

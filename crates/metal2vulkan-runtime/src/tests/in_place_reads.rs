@@ -996,6 +996,12 @@ mod on_device {
                         .render_command_encoder(&pass)
                         .unwrap()
                         .end_encoding();
+                    // Between two passes of one set of attachments, so the second loads them
+                    // (`crate::joined`).
+                    command
+                        .compute_command_encoder(crate::DispatchType::Serial)
+                        .unwrap()
+                        .end_encoding();
                     for c in &mut pass.color_attachments[..2] {
                         c.load_action = LoadAction::Load;
                     }

@@ -352,6 +352,8 @@ fn an_executions_tokens_are_a_token_per_slot_word() {
         index: 0,
         stride: BindingStride::Static(4),
         mask: 3,
+        end: 4,
+        per_vertex: true,
     });
     assert_eq!(
         tokens(&bound, bind(layout), CommandDraw::Indexed).err(),
@@ -390,7 +392,7 @@ pub(crate) mod on_device {
         Buffer, ColorAttachmentDescriptor, ComputePipelineDescriptor, ComputePipelineState,
         CullMode, Device, DeviceOptions, DispatchType, DrawKind, Error, Gap, HostBytes,
         IndexBuffer, IndexClass, IndexType, IndirectCommandBuffer, IndirectCommandBufferDescriptor,
-        IndirectCommandType, IndirectCommandsKind, Instance, Library, MemoryClass,
+        IndirectCommandType, IndirectCommandsKind, Instance, Library, LoadAction, MemoryClass,
         PatchIndexBuffers, PixelFormat, PrimitiveType, Refusal, Region, RenderCommandEncoder,
         RenderPipelineDescriptor, RenderPipelineState, Resource, ResourceUsage, TextureDescriptor,
         TextureType, TextureUsage, TriangleFillMode, VisibilityResultMode,
@@ -1079,6 +1081,63 @@ pub(crate) mod on_device {
             name,
             command.draw_indexed_primitives(PrimitiveType::Triangle, 6, indices, 1, base, i),
         );
+    }
+
+    /// An execution in a render encoder that goes on in the rendering of the one before it
+    /// (`crate::joined`), whose commands may write what that one's draws read: generated commands go
+    /// behind one barrier, across one end of the rendering, and draw what they set.
+    #[test]
+    fn every_device_orders_an_execution_behind_the_encoder_it_goes_on_from() {
+        let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
+        each_form(|name, _, device| {
+            let Some(commands) = commands(name, &device, &descriptor(3, 1), N) else {
+                return;
+            };
+            let entries = ("icb_indexed_vertex", "icb_indexed_fragment");
+            let state = flagged(name, &device, &indexed, entries);
+            let mut buffers = Buffers::new(&device);
+            let s = Scene::of(&device, &mut buffers, &commands, N);
+            for i in 0..N {
+                encode_on_cpu(name, &commands, &s, i, true);
+            }
+            let at = (&s, &s.xy, 0);
+            let expected = drawn(name, &device, &state, |e| {
+                direct(name, e, at, 0, 0);
+                direct(name, e, at, 1, 4);
+            });
+            let color = target(
+                &device,
+                PixelFormat::RGBA32Uint,
+                TextureUsage::RENDER_TARGET,
+            );
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let before = device.counters().metrics();
+            for executes in [false, true] {
+                let mut d = pass(&color, None);
+                if executes {
+                    d.color_attachments[0].load_action = LoadAction::Load;
+                }
+                let mut e = ok(name, command_buffer.render_command_encoder(&d));
+                ok(name, e.set_render_pipeline_state(&state));
+                e.set_cull_mode(CullMode::None);
+                match executes {
+                    false => direct(name, &mut e, at, 0, 0),
+                    true => ok(name, e.execute_commands_in_buffer(&commands, 1..2)),
+                }
+                e.end_encoding();
+            }
+            ran(name, &command_buffer);
+            let after = device.counters().metrics();
+            assert_eq!(read(&color, 16), expected, "{name}: both draws");
+            let joined = after.renderings_joined - before.renderings_joined;
+            let ended = after.rendering_interrupts - before.rendering_interrupts;
+            println!("{name}: {joined} joined, {ended} renderings ended inside a pass");
+            assert_eq!(joined, 1, "{name}");
+            if generates(name, &device) {
+                assert_eq!(ended, 1, "{name}: the execution waits for the draw");
+            }
+        });
     }
 
     #[test]

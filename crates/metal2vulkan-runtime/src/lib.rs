@@ -55,6 +55,7 @@ mod host_bytes;
 mod import;
 mod indirect;
 mod instance;
+mod joined;
 mod kept;
 mod kernel_map;
 mod last_used;

@@ -60,7 +60,8 @@ mod on_device {
         rendering_interrupts, home_moves, bytes_copied, managed_bytes_captured, over_copies,
         over_copy_bytes, attachment_read_copies, attachment_read_copy_bytes, resolve_copies,
         texture_clears, ring_writes, pushes, buffer_sets_written, buffer_sets_held,
-        synchronizations, synchronizations_spared, pipelines_created,
+        synchronizations, synchronizations_spared, pipelines_created, renderings_joined,
+        copies_ahead,
     }
 
     /// The frame's steps, in order.
@@ -421,13 +422,15 @@ mod on_device {
         let moves = u64::from(form.moves);
         let mut counts = match at {
             // One capture for the three changed ranges, 48 bytes, 16 and 48, of a buffer no
-            // command has written: its 4096 bytes whole.
+            // command has written: its 4096 bytes whole. The second pass goes on in the first's
+            // rendering.
             0 => vec![
                 ("runtime_command_buffers", copies),
                 ("passes", 2),
-                ("barriers", 2 + copies + 3 * moves),
+                ("renderings_joined", 1),
+                ("barriers", 1 + copies + 2 * moves),
                 ("upload_barriers", copies),
-                ("home_moves", 4 * moves),
+                ("home_moves", 2 * moves),
                 ("managed_bytes_captured", 4096 * copies),
                 ("pushes", 1),
             ],
@@ -459,17 +462,21 @@ mod on_device {
                 ("barriers", 7 + moves),
                 ("home_moves", 6 * moves),
             ],
+            // The second pass goes on in the first's rendering. Through the loop its first draw ends
+            // that one once, to move the target to the feedback layout.
             4 => {
                 let (barriers, home) = match (form.looped, form.moves) {
-                    (true, true) => (7, 2),
+                    (true, true) => (6, 1),
                     (true, false) => (5, 0),
-                    (false, true) => (7, 4),
+                    (false, true) => (6, 2),
                     (false, false) => (4, 0),
                 };
                 // Two of them between the three draws, where the pipeline does not order them.
                 let barriers = barriers - 2 * u64::from(form.ordered);
                 vec![
                     ("passes", 2),
+                    ("renderings_joined", 1),
+                    ("rendering_interrupts", u64::from(form.looped)),
                     ("barriers", barriers),
                     ("home_moves", home),
                     ("pushes", 2),

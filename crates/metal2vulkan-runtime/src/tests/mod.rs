@@ -210,6 +210,7 @@ mod pass;
 mod pass_barriers;
 mod pass_counts;
 mod pass_cut;
+mod pass_join;
 mod patch;
 mod payload_flags;
 mod pipeline_creations;

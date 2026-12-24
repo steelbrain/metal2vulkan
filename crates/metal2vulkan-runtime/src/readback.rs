@@ -32,19 +32,25 @@ use ash::vk;
 ///
 /// # Safety
 ///
-/// `pool` is a timestamp pool of `device` with the queries `first` and `first + 1`, which no other
-/// thread resets while it reads.
+/// `pool` is a timestamp pool of `device` with the queries `first`, `first + 1` and `ahead`, none of
+/// which another thread resets while it reads.
 pub(crate) unsafe fn timestamps(
     device: &ash::Device,
     pool: vk::QueryPool,
     first: u32,
+    ahead: Option<u32>,
 ) -> Option<(u64, u64)> {
-    let mut values = [0_u64; 2];
-    // SAFETY: by the caller; `values` holds two 64-bit results.
-    let read = unsafe {
-        device.get_query_pool_results(pool, first, &mut values, vk::QueryResultFlags::TYPE_64)
+    let read = |first, values: &mut [u64]| {
+        // SAFETY: by the caller; `values` holds a 64-bit result of each query.
+        unsafe { device.get_query_pool_results(pool, first, values, vk::QueryResultFlags::TYPE_64) }
     };
-    read.ok().map(|()| (values[0], values[1]))
+    let (mut pair, mut start) = ([0; 2], [0]);
+    read(first, &mut pair).ok()?;
+    match ahead {
+        Some(query) => read(query, &mut start).ok()?,
+        None => start = [pair[0]],
+    }
+    Some((start[0], pair[1]))
 }
 
 /// Copies `runs` (each an offset in `bytes`, one in `staging`, and a length) from a span of the

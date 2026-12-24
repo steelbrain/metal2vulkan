@@ -22,6 +22,8 @@ fn indexes_offset_uses_by_stage_and_slot() {
             index,
             stride: BindingStride::Static(16),
             mask: u64::from(binding) & 3,
+            end: 16,
+            per_vertex: true,
         }),
         &[(FRAGMENT, 3, Access::Read), (VERTEX, 4, Access::Write)],
     );

@@ -3762,6 +3762,18 @@ counted! {
     /// directly ([`DriverBug::DrawlessResolve`](crate::floor::DriverBug::DrawlessResolve)).
     /// No Metal counterpart: a Metal render encoder is one pass.
     renderings_not_begun: u64 = RenderingsNotBegun,
+    /// Render encoders that went on in the rendering the render encoder before them left open,
+    /// with no store, barrier and load between the two: each names that one's attachments, level,
+    /// slice and render area, loads each or does not care for it, resolves nothing and has no
+    /// visibility result buffer, and between the two encoders the command buffer encoded nothing
+    /// but copies counted in [`copies_ahead`](Self::copies_ahead). No Metal counterpart: a Metal
+    /// render encoder is one pass.
+    renderings_joined: u64 = RenderingsJoined,
+    /// Copies between two buffers recorded ahead of their segment's commands, as their order among
+    /// them does not matter, so that a rendering left open goes on: none of the segment's earlier
+    /// commands reads or writes the bytes the copy writes, or writes those it reads. No Metal
+    /// counterpart.
+    copies_ahead: u64 = CopiesAhead,
     /// The runtime's draws that load an `RGB8_444_2P`, `RGB8_420_2P`, `YCBCR8_420_2P`,
     /// `YCBCR8_444_2P` or `YCBCR10_420_2P` attachment's planes into its image of floats
     /// ([`Gauges::ycbcr_float_images`]), a converted one's converted as a read of it gives each

@@ -91,6 +91,7 @@ use crate::indirect::{
     direct_record, CommandDraw, Execution, IndirectCommandBuffer, PartCounts, DIRECT_RECORD,
     UNCHECKED_BOUNDS,
 };
+use crate::joined::{OpenPass, PassState, Used, Uses};
 use crate::kept::{Handle, Lent, Loan, Uncounted};
 use crate::kernel_map::{Aliases, Chroma, Kinds};
 use crate::memory::BlockId;
@@ -388,6 +389,7 @@ impl Facts {
             index,
             stride,
             mask,
+            ..
         } in &draws.bindings
         {
             let (buffer, offset) = match tables[VERTEX].buffers.get(index as usize) {
@@ -1106,6 +1108,10 @@ pub struct RenderCommandEncoder {
     drew: bool,
     /// A draw of the pass recorded: what the pass cleared may hold more than its clear colour.
     pass_drew: bool,
+    /// The encoder goes on in a rendering an earlier one drew in (`crate::joined`), and no barrier
+    /// has come since: a draw that writes memory ends the rendering for one first, as an earlier
+    /// encoder's draws may read what it writes.
+    follows: bool,
     /// The pass's rendering began ([`rendering`](Self::rendering)): at the encoder's first command
     /// that records into it, or at its end where it owes one; until then nothing ends it.
     begun: bool,
@@ -1190,6 +1196,21 @@ pub struct RenderCommandEncoder {
     /// Buffer slots whose offset changed, or that hold another buffer or copy of bytes in place of
     /// one with the same stride ([`rebind`](Self::rebind)), by stage.
     dirty_offsets: [u32; TABLES],
+    /// The times the segment's command buffer was taken as the encoder began, where what every
+    /// command before it reaches is accounted for (`crate::joined::Uses`).
+    listed: Option<u64>,
+    /// What the encoder drew, as far as its end lists the bytes it read.
+    drawn: Drawn,
+}
+
+/// What a render encoder drew ([`RenderCommandEncoder::drawn`]).
+#[derive(Clone, Copy)]
+enum Drawn {
+    Nothing,
+    /// One draw, of these vertices, not indexed: the first and how many.
+    Once([u32; 2]),
+    /// More, or another.
+    More,
 }
 
 impl CommandBuffer {
@@ -1226,22 +1247,53 @@ impl CommandBuffer {
         // SAFETY: the encoder holds `building`, whose device handle keeps the core, until it ends;
         // nothing uses the borrow after that, and a refused descriptor drops it with no use.
         let core = unsafe { Uncounted::of(building.device.core()) };
-        let mut pass = building.gpu_kept().pass.take().unwrap_or_default();
-        let begun = begin(&mut building, &core, &source, &mut pass);
+        let joined = match source {
+            Source::New(d) => building.rejoin(d),
+            Source::Continued(_) => None,
+        };
+        // An encoder that goes on in the rendering of the one before it begins nothing: its pass
+        // is that one's, checked, moved and marked (`crate::joined`).
+        let (pass, opened, joined) = match joined {
+            Some(joined) => {
+                building.count(Metric::Passes);
+                let listed = building.uses().0.goes_on();
+                let OpenPass {
+                    pass,
+                    command,
+                    state,
+                } = joined;
+                let opened = Opened {
+                    command,
+                    visibility: None,
+                    away_deferred: false,
+                    leaves: false,
+                    listed,
+                };
+                (pass, opened, Some(state))
+            }
+            None => {
+                building.settle_pass();
+                let mut pass = building.gpu_kept().pass.take().unwrap_or_default();
+                match begin(&mut building, &core, &source, &mut pass) {
+                    Ok(opened) => (pass, opened, None),
+                    Err(error) => {
+                        pass.clear();
+                        building.gpu_kept().pass = Some(pass);
+                        self.close_encoder(building);
+                        return Err(error);
+                    }
+                }
+            }
+        };
         let Opened {
             command,
             visibility,
             away_deferred,
             leaves,
-        } = match begun {
-            Ok(opened) => opened,
-            Err(error) => {
-                pass.clear();
-                building.gpu_kept().pass = Some(pass);
-                self.close_encoder(building);
-                return Err(error);
-            }
-        };
+            listed,
+        } = opened;
+        let begun = joined.is_some();
+        let state = joined.unwrap_or_default();
         let (discard, results) = match source {
             Source::New(d) => (
                 crate::render_pass::transient_resolve(&pass, d),
@@ -1256,7 +1308,7 @@ impl CommandBuffer {
             positions: pass.positions.is_some(),
             ..Raster::default()
         };
-        let early = visibility.is_some().then_some(Early::Visibility);
+        let early = (state.early).or(visibility.is_some().then_some(Early::Visibility));
         let tables = Loan::new(building.gpu_kept().tables.take().unwrap_or_default());
         let DrawLists { vertex, push } = building.gpu_kept().draw_lists.take().unwrap_or_default();
         Ok(RenderCommandEncoder {
@@ -1311,27 +1363,28 @@ impl CommandBuffer {
             visibility,
             results,
             wrote: false,
-            drew: false,
-            pass_drew: false,
-            begun: false,
+            drew: state.drew,
+            pass_drew: state.pass_drew,
+            follows: state.pass_drew,
+            begun,
             away_deferred,
             leaves,
             early,
-            began: None,
-            took_back: false,
+            began: state.began,
+            took_back: state.took_back,
             owed: false,
             moved: Vec::new(),
             away: Away::default(),
             shadowed: Vec::new(),
             shadow_slots: Vec::new(),
             in_place: InPlace::default(),
-            pixel_owed: false,
-            cleared: 0,
+            pixel_owed: state.pixel_owed,
+            cleared: state.cleared,
             misses_unflagged,
-            unflagged: 0,
-            read_alone: 0,
+            unflagged: state.unflagged,
+            read_alone: state.read_alone,
             sampled_alone: 0,
-            inputs: None,
+            inputs: state.inputs,
             inputs_bound: false,
             facts: Facts {
                 vertex,
@@ -1344,6 +1397,8 @@ impl CommandBuffer {
             #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
             patched: false,
             dirty_offsets: [0; TABLES],
+            listed,
+            drawn: Drawn::Nothing,
             pass: Loan::new(pass),
         })
     }
@@ -1434,6 +1489,7 @@ struct Opened {
     visibility: Option<Lent<Buffer>>,
     away_deferred: bool,
     leaves: bool,
+    listed: Option<u64>,
 }
 
 /// Where the pass of an encoder comes from ([`CommandBuffer::encoder`]).
@@ -1456,6 +1512,13 @@ fn begin(
     source: &Source,
     pass: &mut Pass,
 ) -> Result<Opened, Error> {
+    // The command buffer taken once below, and once more while heap placements take part, reaches
+    // nothing but the pass's textures; a taking for anything else leaves what it reached unlisted.
+    let takes = 1 + u64::from(building.aliased());
+    let expected = match building.opens_command_buffer() {
+        true => Some(takes),
+        false => building.uses().0.settled().map(|taken| taken + takes),
+    };
     // The visibility result buffer is kept as Metal's pass holds it; its writes are the encoder's,
     // at its first mode and its end.
     let visibility = match *source {
@@ -1687,11 +1750,13 @@ fn begin(
                 leaves |= r.at_home;
             }
         }
+        let taken = building.uses().0.taken();
         return Ok(Opened {
             command,
             visibility,
             away_deferred: true,
             leaves,
+            listed: expected.filter(|&expected| expected == taken),
         });
     }
     let mut away = InlineBarriers::new();
@@ -1808,6 +1873,7 @@ fn begin(
         visibility,
         away_deferred: false,
         leaves: false,
+        listed: None,
     })
 }
 
@@ -5555,6 +5621,9 @@ impl RenderCommandEncoder {
         }
         self.render_still(still)?;
         self.writes_ordered(written)?;
+        if self.follows && (writes_memory || commands) {
+            self.ordered()?;
+        }
         // After every step above that can begin the rendering for this draw, and ahead of the
         // draw's own reads, which an interruption forgets.
         if mesh {
@@ -5702,6 +5771,18 @@ impl RenderCommandEncoder {
         }
         self.wrote |= writes_memory;
         (self.drew, self.pass_drew) = (true, true);
+        if !matches!(self.drawn, Drawn::More) {
+            self.drawn = match (call, self.drawn) {
+                (
+                    Call::Direct {
+                        vertex_start,
+                        vertex_count,
+                    },
+                    Drawn::Nothing,
+                ) => Drawn::Once([vertex_start, vertex_count]),
+                _ => Drawn::More,
+            };
+        }
         // Set 2 before the first draw of the command buffer whose pipeline reads it.
         if planes {
             let point = vk::PipelineBindPoint::GRAPHICS;
@@ -7653,6 +7734,7 @@ impl RenderCommandEncoder {
             (self.owed, self.pixel_owed, self.wrote) = (false, false, false);
             (self.read_alone, self.sampled_alone) = (0, 0);
             (self.cleared, self.unflagged) = (0, 0);
+            self.follows = false;
         }
         split.and(recorded)
     }
@@ -7819,6 +7901,10 @@ impl RenderCommandEncoder {
             return;
         };
         building.overs_attachments_ordered();
+        if self.stays_open(&mut building) {
+            self.leave_open(building);
+            return;
+        }
         if !self.begun {
             building.count(Metric::RenderingsNotBegun);
         }
@@ -7888,17 +7974,7 @@ impl RenderCommandEncoder {
                 building.count(Metric::Resolves);
             }
         }
-        if back.is_empty() {
-            // Nothing moves home: the barrier that orders the pass before later commands is the
-            // segment's next command's, or its end's.
-            building.owe_pass();
-        } else {
-            // Each attachment the barrier moves is in the layout the pass used it in.
-            if building.order(self.command, back.as_slice(), Metric::PassHomeBarriers) {
-                building.reached();
-            }
-            building.count_by(Metric::HomeMoves, home_moves(back.as_slice()));
-        }
+        ended(&mut building, self.command, &back);
         // A resolve into a resolve image copies its render area into the buffer's bytes, at the
         // texture's pitch, after the barrier that moved the image home; the barrier that orders
         // the copy before later commands, and their reads of the bytes through the texture's
@@ -8042,20 +8118,152 @@ impl RenderCommandEncoder {
             }
             _ => None,
         };
-        self.tables.iter_mut().for_each(Tables::clear);
         self.pass.clear();
+        let pass = self.give_back(&mut building);
+        building.gpu_kept().pass = Some(pass);
+        self.command_buffer.close_encoder(building);
+    }
+
+    /// Gives the encoder's tables and lists back to the recording, for its next encoder, and
+    /// answers its pass: at its end, once.
+    fn give_back(&mut self, building: &mut Building) -> Box<Pass> {
+        self.tables.iter_mut().for_each(Tables::clear);
         let kept = building.gpu_kept();
         kept.draw_lists = Some(DrawLists {
             vertex: std::mem::take(&mut self.facts.vertex),
             push: std::mem::take(&mut self.push),
         });
-        // SAFETY: an encoder ends once, `building` taken above, and uses neither after it.
+        // SAFETY: an encoder ends once, its recording taken, and uses neither after it.
         unsafe {
             kept.tables = Some(self.tables.give_back());
-            kept.pass = Some(self.pass.give_back());
+            self.pass.give_back()
         }
+    }
+
+    /// Whether the encoder's end leaves its rendering open for a render encoder that goes on in it
+    /// (`crate::joined`): the rendering's end would do no more than store its attachments, which
+    /// its draws wrote and nothing else, and no image its draws read waits to move back.
+    fn stays_open(&self, building: &mut Building) -> bool {
+        self.begun
+            && !self.wrote
+            && self.visibility.is_none()
+            && self.moved.is_empty()
+            && self.shadowed.is_empty()
+            && self.away.back().next().is_none()
+            && self.pass.left_open()
+            && building.owed().is_none()
+            && !building.unordered().is_memory()
+    }
+
+    /// Ends the encoder and leaves its rendering open, with what its draws read of buffers listed.
+    fn leave_open(&mut self, mut building: Box<Building>) {
+        let (uses, kept) = building.uses();
+        if self.listed == Some(uses.taken()) {
+            let ranges = match self.drawn {
+                Drawn::Nothing => true,
+                Drawn::Once(vertices) => self.list_draw(vertices, uses, &mut kept.ranges),
+                Drawn::More => false,
+            };
+            uses.listed(ranges);
+        }
+        building.shadow_levels = None;
+        let state = PassState {
+            drew: self.drew,
+            pass_drew: self.pass_drew,
+            took_back: self.took_back,
+            // As after a memory barrier ([`memory_barrier`](Self::memory_barrier)).
+            pixel_owed: self.pixel_owed || self.drew,
+            cleared: self.cleared,
+            unflagged: self.unflagged,
+            read_alone: self.read_alone | self.sampled_alone,
+            early: self.early,
+            began: self.began.take(),
+            inputs: self.inputs,
+        };
+        let command = self.command;
+        let pass = self.give_back(&mut building);
+        building.leave_open(OpenPass {
+            pass,
+            command,
+            state,
+        });
         self.command_buffer.close_encoder(building);
     }
+
+    /// Lists in `ranges` the bytes of buffers the encoder's one draw read, of `count` vertices from
+    /// `first`: those of its vertices in each buffer the vertex descriptor reads once a vertex, and
+    /// every other buffer bound, whole. False, and nothing is listed, where what is bound is not
+    /// what the draw found, or a declaration names more.
+    fn list_draw(&self, [first, count]: [u32; 2], uses: &mut Uses, ranges: &mut Vec<Used>) -> bool {
+        let Some(state) = (self.pipeline.as_ref()).filter(|_| {
+            self.facts.held
+                && self.dirty_offsets == [0; TABLES]
+                && self.declared.all.each.is_empty()
+                && self.declared.heaps.is_empty()
+        }) else {
+            return false;
+        };
+        let draws = &state.inner.compiled.draws;
+        let stepped = |table: usize, slot: u32| {
+            table == VERTEX
+                && (draws.bindings.iter()).any(|b| b.index == slot)
+                && (draws.bindings.iter()).all(|b| b.index != slot || b.per_vertex)
+                && !(draws.buffers.iter()).any(|&(of, at, _)| (of, at) == (table, slot))
+        };
+        for (table, tables) in self.tables.iter().enumerate() {
+            for (slot, buffer) in tables.buffers_bound() {
+                if !stepped(table, slot) {
+                    uses.add(ranges, crate::joined::whole(buffer), false);
+                }
+            }
+        }
+        // The facts hold a binding's place in the bindings' order.
+        for (binding, &(_, buffer, at, stride)) in draws.bindings.iter().zip(&self.facts.vertex) {
+            if stepped(VERTEX, binding.index) && self.tables[VERTEX].buffer(binding.index).is_some()
+            {
+                let place = |vertex: u64| at.saturating_add(stride.saturating_mul(vertex));
+                let last = u64::from(first) + u64::from(count.max(1)) - 1;
+                let end = place(last).saturating_add(binding.end.into());
+                uses.add(ranges, (buffer, place(first.into()), end), false);
+            }
+        }
+        true
+    }
+}
+
+/// After a rendering's end in `command`: `back`, the moves of its images home, in the barrier that
+/// orders it before later commands; where nothing moves, that barrier is the segment's next
+/// command's, or its end's.
+fn ended(building: &mut Building, command: vk::CommandBuffer, back: &InlineBarriers) {
+    if back.is_empty() {
+        building.owe_pass();
+        return;
+    }
+    // Each attachment the barrier moves is in the layout the pass used it in.
+    if building.order(command, back.as_slice(), Metric::PassHomeBarriers) {
+        building.reached();
+    }
+    building.count_by(Metric::HomeMoves, home_moves(back.as_slice()));
+}
+
+/// Ends the rendering of `pass` in `command` that its encoder's end left open (`crate::joined`), as
+/// that end does every other.
+pub(crate) fn end_open(building: &mut Building, pass: &Pass, command: vk::CommandBuffer) {
+    let core = Arc::clone(building.device.core());
+    let mut back = InlineBarriers::new();
+    for t in pass.targets() {
+        rendered_into(building.unordered(), t);
+        if t.moves() {
+            back.push(t.barrier(t.layout, t.attachment.home));
+        }
+    }
+    // SAFETY: the command buffer is inside the pass's rendering, which nothing recorded into since
+    // the encoder's end.
+    unsafe {
+        loop_ends(&core, building, command);
+        pass.end(&core.device, command);
+    }
+    ended(building, command, &back);
 }
 
 /// The store of converted attachment `y` of target `t`, `planes`, as its pass ends, after the

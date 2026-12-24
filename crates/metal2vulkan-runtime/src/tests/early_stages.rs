@@ -15,6 +15,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::command::LoopEvent;
     use crate::tests::command::on_device::ran;
     use crate::tests::command::on_device::{each_device, each_device_with};
     use crate::tests::draw::on_device::{
@@ -25,9 +26,9 @@ mod on_device {
     use crate::{
         Buffer, BufferLayout, ColorAttachmentDescriptor, CommandBuffer, CullMode, Device,
         DeviceOptions, Error, IndexClass, Library, LoadAction, MeshPipelineDescriptor, PixelFormat,
-        PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState,
-        ScissorRect, StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace,
-        TextureType, TextureUsage,
+        PrimitiveType, RenderCommandEncoder, RenderPassDescriptor, RenderPipelineDescriptor,
+        RenderPipelineState, ScissorRect, StorageMode, StoreAction, Texture, TextureDescriptor,
+        TexturePlace, TextureType, TextureUsage,
     };
     use metal2vulkan::metal::ColorWriteMask;
     use metal2vulkan::pipeline::TessellationDescriptor;
@@ -99,6 +100,17 @@ mod on_device {
         solid: &RenderPipelineState,
         from: Option<&Buffer>,
     ) {
+        long_open(name, cb, color, solid, from).end_encoding();
+    }
+
+    /// The encoder of [`long`], not ended.
+    fn long_open(
+        name: &str,
+        cb: &CommandBuffer,
+        color: &Texture,
+        solid: &RenderPipelineState,
+        from: Option<&Buffer>,
+    ) -> RenderCommandEncoder {
         let mut encoder = done(
             name,
             cb.render_command_encoder(&blue(std::slice::from_ref(color))),
@@ -113,7 +125,7 @@ mod on_device {
             name,
             encoder.draw_primitives(PrimitiveType::Triangle, 0, 6, TIMES, 0),
         );
-        encoder.end_encoding();
+        encoder
     }
 
     /// Texel `at` of `texture`, copied by a command buffer of its own.
@@ -504,6 +516,158 @@ mod on_device {
                 ahead_of(&device, 1),
                 "{name}: barriers of the fragment stages alone, the pass before's"
             );
+        });
+    }
+
+    /// Render encoders in a row on one target, the later ones loading it, so that they go on in one
+    /// rendering (`crate::joined`), where one's functions write memory another's read, with no
+    /// barrier of the program's between: a vertex function that writes the buffer the long pass's
+    /// fragments read their colour from; a fragment function that writes the texel they read; and
+    /// the long pass's own that writes the word the next one's vertices lack. Each reads what the
+    /// order of the encoders gives, across one end of the rendering, with an encoder that writes
+    /// nothing between the two and without.
+    #[test]
+    fn every_device_orders_memory_between_encoders_of_one_target() {
+        let engine = |name: &str| library(&engine_dir().join(name));
+        let (reads, bases, examples) = (
+            engine("var_reads.ll"),
+            engine("rvc_draw_bases.ll"),
+            examples(),
+        );
+        let writes = library(&fixtures_dir().join("examples/lost_writes.ll"));
+        let solid = pipeline(&reads, ["var_rect", "var_solid"], (1, 1), true);
+        let mut vertex_writes =
+            RenderPipelineDescriptor::new(stage(&bases, "draw_bases_in_a_vertex_function"));
+        vertex_writes.color_attachments[0] = Some(ColorAttachmentDescriptor::new(FORMAT));
+        vertex_writes.rasterization_enabled = false;
+        // Writes memory alone.
+        let mut writer = pipeline(&writes, ["lw_cover", "lw_late_write"], (1, 1), true);
+        if let Some(color) = &mut writer.color_attachments[0] {
+            color.write_mask = ColorWriteMask::NONE;
+        }
+        let colored = |fragment| pipeline(&examples, ["colored_vertex", fragment], (1, 1), true);
+        let (first_texel, colored) = (colored("first_texel_fragment"), colored("colored_fragment"));
+        each_device(|name, _, device| {
+            done(name, device.grant_indices(IndexClass::Texture, 4096, 1));
+            let [solid, vertex_writes, writer, first_texel, colored] =
+                [&solid, &vertex_writes, &writer, &first_texel, &colored]
+                    .map(|d| state(name, &device, d));
+            let drawn = target(&device, LONG, None);
+            let mut d = TextureDescriptor::new(TextureType::Type2D, FORMAT, LONG, LONG);
+            d.usage = TextureUsage::RENDER_TARGET
+                | TextureUsage::SHADER_READ
+                | TextureUsage::SHADER_WRITE;
+            d.storage_mode = StorageMode::Private;
+            let texels = done(name, device.new_texture(&d, Some(4096)));
+            let mut buffers = Buffers::new(&device);
+            let whole = [
+                -1.0, -1.0, 1.0, -1.0, -1.0, 1.0, 1.0, -1.0, 1.0, 1.0, -1.0, 1.0,
+            ];
+            let corners = buffers.of(&device, &floats(&whole));
+            let [none, greens] =
+                [[0.0; 4], GREEN].map(|c| buffers.of(&device, &floats(&[c; 6].concat())));
+            let queue = device.new_command_queue(4).expect("a queue");
+            let triangle = PrimitiveType::Triangle;
+            // One fragment that writes texel 0 of `texels` and adds 1 to the word at `at`.
+            let write = |encoder: &mut RenderCommandEncoder, words: &Buffer, at: u64| {
+                encoder.set_scissor_rect(ScissorRect {
+                    x: 0,
+                    y: 0,
+                    width: 1,
+                    height: 1,
+                });
+                encoder.set_cull_mode(CullMode::None);
+                done(name, encoder.set_render_pipeline_state(&writer));
+                done(name, encoder.set_fragment_texture(Some(&texels), 0));
+                done(name, encoder.set_fragment_buffer(Some(words), at, 0));
+                done(name, encoder.draw_primitives(triangle, 0, 3, 1, 0));
+            };
+            for shape in ["a buffer read", "a texture read", "a buffer written"] {
+                for between in [false, true] {
+                    let case = format!("{name}: {shape}, an encoder between {between}");
+                    let mut clear = blue(std::slice::from_ref(&texels));
+                    let [red, green, blue_, alpha] = GREEN.map(f64::from);
+                    clear.color_attachments[0].clear_color =
+                        crate::ClearColor::new(red, green, blue_, alpha);
+                    let cb = queue.command_buffer().expect("a command buffer");
+                    done(name, cb.render_command_encoder(&clear)).end_encoding();
+                    ran(name, &cb);
+
+                    let color = buffers.of(&device, &floats(&[GREEN; 32].concat()));
+                    // The first corner's x is no number until 1 is added to its word.
+                    let mut lacking = floats(&[&[0.0], &whole[1..]].concat());
+                    lacking[..4].copy_from_slice(&u32::MAX.to_le_bytes());
+                    let lacking = buffers.of(&device, &lacking);
+                    let words = buffers.of(&device, &[0; 16]);
+                    let mut loads = blue(std::slice::from_ref(&drawn));
+                    loads.color_attachments[0].load_action = LoadAction::Load;
+
+                    let cb = queue.command_buffer().expect("a command buffer");
+                    let mut encoder = match shape {
+                        "a texture read" => {
+                            let pass = blue(std::slice::from_ref(&drawn));
+                            let mut encoder = done(name, cb.render_command_encoder(&pass));
+                            encoder.set_cull_mode(CullMode::None);
+                            done(name, encoder.set_render_pipeline_state(&first_texel));
+                            done(name, encoder.set_vertex_buffer(Some(&corners), 0, 0));
+                            done(name, encoder.set_vertex_buffer(Some(&none), 0, 1));
+                            done(name, encoder.set_fragment_texture(Some(&texels), 0));
+                            done(name, encoder.draw_primitives(triangle, 0, 6, TIMES, 0));
+                            encoder
+                        }
+                        "a buffer read" => long_open(name, &cb, &drawn, &solid, Some(&color)),
+                        _ => {
+                            let mut encoder = long_open(name, &cb, &drawn, &solid, Some(&none));
+                            write(&mut encoder, &lacking, 0);
+                            encoder
+                        }
+                    };
+                    encoder.end_encoding();
+                    if between {
+                        let mut encoder = done(name, cb.render_command_encoder(&loads));
+                        done(name, encoder.set_render_pipeline_state(&solid));
+                        done(name, encoder.set_vertex_bytes(&floats(&[2.0; 4]), 0));
+                        done(name, encoder.set_fragment_bytes(&floats(&BLUE), 0));
+                        done(name, encoder.draw_primitives(triangle, 0, 6, 1, 0));
+                        encoder.end_encoding();
+                    }
+                    encoder = done(name, cb.render_command_encoder(&loads));
+                    match shape {
+                        "a buffer read" => {
+                            done(name, encoder.set_render_pipeline_state(&vertex_writes));
+                            done(name, encoder.set_vertex_buffer(Some(&color), 0, 0));
+                            done(name, encoder.draw_primitives(triangle, 0, 6, 4, 0));
+                        }
+                        "a texture read" => write(&mut encoder, &words, 0),
+                        _ => {
+                            encoder.set_cull_mode(CullMode::None);
+                            done(name, encoder.set_render_pipeline_state(&colored));
+                            done(name, encoder.set_vertex_buffer(Some(&lacking), 0, 0));
+                            done(name, encoder.set_vertex_buffer(Some(&greens), 0, 1));
+                            done(name, encoder.draw_primitives(triangle, 0, 6, 1, 0));
+                        }
+                    }
+                    encoder.end_encoding();
+                    let ends = |event: &&LoopEvent| **event == LoopEvent::End;
+                    let renderings = draw::loop_events(&cb).iter().filter(ends).count();
+                    ran(name, &cb);
+                    let written = match shape {
+                        "a buffer read" => first(&color) != 1.0_f32.to_le_bytes(),
+                        "a texture read" => {
+                            texel(name, &device, &texels, 0) == [0, 0, 64, 255]
+                                && first(&words) == [1, 0, 0, 0]
+                        }
+                        _ => first(&lacking) == [0; 4],
+                    };
+                    assert!(written, "{case}: the write");
+                    println!("{case}: {renderings} rendering(s)");
+                    for at in [0, 1, LONG / 4, LONG / 2 + 1, LONG - 1] {
+                        let held = texel(name, &device, &drawn, at);
+                        assert_eq!(held, GREEN8, "{case}: texel {at}");
+                    }
+                    assert_eq!(renderings, 2, "{case}: renderings");
+                }
+            }
         });
     }
 

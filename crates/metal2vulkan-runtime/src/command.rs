@@ -3,6 +3,7 @@
 
 use crate::agreed::Late;
 use crate::alias::{Aliased, Marks, Placement, Use};
+use crate::blit::CopyRun;
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::capture;
 use crate::coherence::{self, Ranges};
@@ -20,6 +21,7 @@ use crate::fence::Fences;
 use crate::handed::{Handed, Noted};
 use crate::hazard::{Access, Hazards, Marked};
 use crate::indirect::IndirectCommandBuffer;
+use crate::joined::{OpenPass, Uses};
 use crate::kept::{empty, ByKind, Handle, Lent, Uncounted, KEPT_BOUND};
 use crate::memory::{Block, BlockId};
 use crate::over::{self, Outside, Overs, Reached, Through};
@@ -360,6 +362,15 @@ pub(crate) struct Building {
     /// A command recorded may read through something other than its bound slots
     /// ([`CommandBuffer::reads_unbound`]).
     reads_unbound: bool,
+    /// The rendering the last render encoder's end left open, which the next command ends
+    /// ([`settle_pass`](Self::settle_pass)).
+    pub(crate) open_pass: Option<OpenPass>,
+    /// The copies recorded ahead of the current segment's commands ([`Segment::ahead`]), none
+    /// while it has none.
+    pub(crate) ahead: Option<CopyRun>,
+    /// What the current segment's commands reach of buffers' bytes, the ranges in
+    /// [`ByKind::ranges`](crate::kept::ByKind::ranges).
+    uses: Uses,
     gpu: Box<Gpu>,
     /// The first failed end of a command buffer of it, a pass's secondary or a segment's own. One
     /// so ended is executed and submitted nowhere, so the commit answers it, and every commit
@@ -786,6 +797,10 @@ pub(crate) struct Segment {
     /// ([`CommandBuffer::acquire_drawable`]), each with its wait stage mask.
     pub(crate) binary_waits: Vec<(vk::Semaphore, vk::PipelineStageFlags2)>,
     pub(crate) command: Option<vk::CommandBuffer>,
+    /// The copies between buffers whose order among its commands does not matter, in a command
+    /// buffer that goes right ahead of `command` in its submission, with it or not at all
+    /// (`crate::joined`).
+    pub(crate) ahead: Option<vk::CommandBuffer>,
     /// At most one per event, the highest value.
     pub(crate) signals: Vec<(Arc<EventInner>, u64)>,
     /// The consumer's binary semaphores it signals after its commands: of the last segment of a
@@ -946,6 +961,9 @@ impl CommandBuffer {
                         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                         loop_log: Vec::new(),
                         reads_unbound: false,
+                        open_pass: None,
+                        ahead: None,
+                        uses: Uses::default(),
                         gpu,
                         end_error: None,
                         started: false,
@@ -1834,16 +1852,22 @@ impl CommandBuffer {
     /// renderings' of images alone ([`Building::wrote_memory`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn orders_memory(&self) -> bool {
-        self.building(|building| Ok(building.unordered.is_memory()))
-            .expect("a command buffer that records")
+        self.building(|building| {
+            building.settle_pass();
+            Ok(building.unordered.is_memory())
+        })
+        .expect("a command buffer that records")
     }
 
     /// For the device tests: whether a stage before the fragments, a kernel or a copy still has to
     /// wait for a rendering the fragment stages wait for already (`crate::unordered`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn waits(&self) -> bool {
-        self.building(|building| Ok(building.unordered.waits()))
-            .expect("a command buffer that records")
+        self.building(|building| {
+            building.settle_pass();
+            Ok(building.unordered.waits())
+        })
+        .expect("a command buffer that records")
     }
 
     /// For the device tests: records commands into the current segment with `f`, and keeps each
@@ -1906,12 +1930,15 @@ impl CommandBuffer {
     }
 
     /// For the device tests: what it recorded of the attachment feedback loop's enable, its draws
-    /// and its renderings' ends so far, in order.
+    /// and its renderings' ends so far, in order, that of one left open among them
+    /// (`crate::joined`).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn loop_log_for_test(&self) -> Vec<LoopEvent> {
-        let state = self.state();
-        let building = (state.building.as_deref()).expect("a command buffer not yet committed");
-        building.loop_log.clone()
+        self.building(|building| {
+            building.settle_pass();
+            Ok(building.loop_log.clone())
+        })
+        .expect("a command buffer that records")
     }
 
     /// For the device tests: what each of its segments lists so far for its hand-over of memory
@@ -1988,7 +2015,7 @@ impl Building {
         }
     }
 
-    fn last(&mut self) -> &mut Segment {
+    pub(crate) fn last(&mut self) -> &mut Segment {
         let segments = &mut self.gpu.segments;
         let last = segments.len() - 1;
         &mut segments[last]
@@ -2077,6 +2104,30 @@ impl Building {
     /// timestamp queries from the device's pools and begins with the start timestamp, or, where
     /// it gets none or asks for none, counts it untimed.
     fn begin(&mut self) -> Result<vk::CommandBuffer, Error> {
+        let command = self.next_command()?;
+        if !self.started {
+            self.started = true;
+            let core = self.device.core();
+            self.stamps = (self.timed)
+                .then(|| core.stamps.take(&core.device, &core.counters))
+                .flatten();
+            match self.stamps {
+                Some(pair) => times::write_start(&core.device, command, pair.pool, pair.first),
+                None => self.tally.count(Metric::UntimedCommandBuffers),
+            }
+        }
+        self.last().command = Some(command);
+        // The barrier that ended the command buffer before it ordered every earlier command.
+        self.unordered.begin();
+        self.forget_bindings();
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        self.loop_log.push(LoopEvent::Begin);
+        Ok(command)
+    }
+
+    /// The recorder's next command buffer, begun, the recorder taken where the recording has none
+    /// yet.
+    pub(crate) fn next_command(&mut self) -> Result<vk::CommandBuffer, Error> {
         let core = self.device.core();
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         {
@@ -2098,25 +2149,28 @@ impl Building {
             Some(recorder) => recorder,
             None => core.recorders.take(core)?,
         };
-        let recorder = self.gpu.recorder.insert(recorder);
-        let command = recorder.next(core)?;
-        if !self.started {
-            self.started = true;
-            self.stamps = (self.timed)
-                .then(|| core.stamps.take(&core.device, &core.counters))
-                .flatten();
-            match self.stamps {
-                Some(pair) => times::write_start(&core.device, command, pair.pool, pair.first),
-                None => self.tally.count(Metric::UntimedCommandBuffers),
-            }
-        }
-        self.last().command = Some(command);
-        // The barrier that ended the command buffer before it ordered every earlier command.
-        self.unordered.begin();
-        self.forget_bindings();
-        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        self.loop_log.push(LoopEvent::Begin);
-        Ok(command)
+        self.gpu.recorder.insert(recorder).next(core)
+    }
+
+    /// The pair of timestamp queries of the command buffer, while its last segment is the first
+    /// with commands.
+    pub(crate) fn first_stamps(&mut self) -> Option<&mut Pair> {
+        let earlier = self.gpu.segments.len() - 1;
+        let first = (self.gpu.segments[..earlier].iter()).all(|segment| segment.command.is_none());
+        self.stamps.as_mut().filter(|_| first)
+    }
+
+    /// What the current segment's commands reach, and what the recording keeps.
+    pub(crate) fn uses(&mut self) -> (&mut Uses, &mut ByKind) {
+        (&mut self.uses, &mut self.gpu.kept)
+    }
+
+    /// Whether a command so far may have reached a buffer the recording does not keep.
+    pub(crate) fn reaches_past_kept(&self) -> bool {
+        self.reads_unbound
+            || self.gpu.unbound
+            || self.gpu.writes_unbound
+            || !self.commands.is_empty()
     }
 
     /// Start a compatible secondary for a render pass with optional stores. Allocation
@@ -2180,9 +2234,11 @@ impl Building {
         moves: &[vk::ImageMemoryBarrier2<'static>],
         end: Option<Pair>,
     ) -> Result<(), Error> {
+        self.settle_pass();
         let core = Arc::clone(self.device.core());
         match self.last().command {
             Some(command) => {
+                self.end_ahead()?;
                 // The images commands wrote go back to their buffers first (`crate::over`).
                 let back = self.last().overs.end();
                 if !back.is_empty() {
@@ -2241,16 +2297,20 @@ impl Building {
                         false => ended,
                     }
                 };
-                ended.map_err(|result| {
-                    // Invalid now: the segment holds it no more, so nothing records into it or
-                    // ends it again. What a program still encodes goes into another.
-                    self.end_error.get_or_insert(result);
-                    self.last().command = None;
-                    Error::vulkan("vkEndCommandBuffer")(result)
-                })
+                ended.map_err(|result| self.unended(result))
             }
             None => Ok(()),
         }
+    }
+
+    /// The end of a command buffer of the last segment failed with `result`: what the commit
+    /// answers. The segment holds neither of its command buffers any more, so nothing records into
+    /// them or ends them again; what a program still encodes goes into others.
+    pub(crate) fn unended(&mut self, result: vk::Result) -> Error {
+        self.end_error.get_or_insert(result);
+        let last = self.last();
+        (last.command, last.ahead) = (None, None);
+        Error::vulkan("vkEndCommandBuffer")(result)
     }
 
     /// Presents `presented` at the command buffer's end, and keeps its drawable.
@@ -2269,6 +2329,8 @@ impl Building {
         self.texture_written = false;
         self.segment_look = self.number_look;
         self.gpu.segments.push(Segment::default());
+        self.uses = Uses::default();
+        self.gpu.kept.ranges.clear();
         Ok(())
     }
 
@@ -2431,11 +2493,14 @@ impl Building {
     /// The current segment's command buffer, begun where it has none, with what is owed left for
     /// the caller to pay ([`owed`](Self::owed)): a dispatch counts its barrier by all of its
     /// causes, and takes the command buffer it records into from [`command`](Self::command).
-    /// Commands after a signal go in a new segment.
+    /// Commands after a signal go in a new segment. A rendering left open ends first
+    /// (`crate::joined`).
     pub(crate) fn current(&mut self) -> Result<vk::CommandBuffer, Error> {
+        self.settle_pass();
         if !self.last().signals.is_empty() {
             self.split()?;
         }
+        self.uses.counted();
         if let Some(command) = self.last().command {
             return Ok(command);
         }
@@ -2483,6 +2548,7 @@ impl Building {
     ///
     /// Err: [`Error::Vulkan`] where the command buffer cannot record.
     pub(crate) fn synchronize(&mut self, buffer: &Buffer) -> Result<(), Error> {
+        self.settle_pass();
         // Behind others the segment's command buffer is open, out of its place.
         if self.gpu.late.is_none() || !self.last().signals.is_empty() {
             self.open_segment()?;

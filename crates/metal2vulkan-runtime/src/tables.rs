@@ -202,6 +202,17 @@ impl Tables {
         self.buffers[slot] = bound;
     }
 
+    /// The slots that hold a buffer, each with it: a step for each slot a binding filled.
+    pub(crate) fn buffers_bound(&self) -> impl Iterator<Item = (u32, &Arc<BufferInner>)> {
+        let mut filled = self.filled.buffers;
+        let mut slots = std::iter::from_fn(move || {
+            let slot = filled.trailing_zeros();
+            filled &= filled.wrapping_sub(1);
+            (slot < BUFFER_SLOTS).then_some(slot)
+        });
+        std::iter::from_fn(move || slots.find_map(|slot| Some((slot, self.buffer(slot)?))))
+    }
+
     /// Binds `sampler` at `slot`.
     pub(crate) fn set_sampler(&mut self, slot: u32, sampler: Option<Lent<SamplerState>>) {
         self.filled.samplers |= 1 << slot;

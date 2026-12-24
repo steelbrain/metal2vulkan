@@ -4943,7 +4943,8 @@ same colour with the larger mantissas.
   is later, as Metal schedules a queue's command buffers in order; `kernel_end_time` is the time
   it was scheduled: as its last segment joined a submission, or for one that presents a drawable,
   just before the `vkQueueSubmit2` calls that schedule it. `gpu_start_time` and `gpu_end_time`
-  are two timestamp queries, one written where its first commands begin and one as the last command of
+  are two timestamp queries, one written where its first commands begin (its first segment's copies
+  that go ahead of its commands, where it has any: Render encoders) and one as the last command of
   its last segment, after the copies back of the images its commands wrote and its end barrier,
   so the two span all the GPU work done for it, read once it completes with no wait, and placed
   on the host clock by the device's last pairing of a GPU tick with a host time. A device with
@@ -4995,14 +4996,15 @@ same colour with the larger mantissas.
   `kernel_start_time`, so `host_time()` before its commit, and `host_time()` in its completed
   handlers. A GPU time is placed to within the calibration's deviation plus the GPU tick's drift
   since the pairing, so it can sit up to that much before a host time read after its commit, just
-  before its work began or ended. The two queries are a pair from the device's timestamp
-  pools, which a command buffer takes as it records its first commands and gives back as they are
-  read at its completion, or as it is dropped uncommitted. A pool holds 4,096 queries, the pairs
-  of 2,048 command buffers; the device makes one only once every pair of its pools is taken, and
+  before its work began or ended. The two queries, and a third for the start of copies that go ahead
+  of its commands, are from the device's timestamp pools, which a command buffer takes as it records
+  its first commands and gives back as they are read at its completion, or as it is dropped
+  uncommitted. A pool holds 4,096 queries, those of 1,365 command buffers; the device makes one only
+  once all of its pools' are taken, and
   keeps it until the device drops (`Gauges::timestamp_pools`), so a queue makes no Vulkan object
   and `new_command_queue` fails on nothing but a count of 0. Each pool is reset on the host as it
-  is made (`hostQueryReset`), and a pair as its command buffer retires, those of the two its
-  submissions wrote, so no command buffer the GPU runs resets a query. A command buffer with no
+  is made (`hostQueryReset`), and a command buffer's as it retires, those its submissions wrote, so
+  no command buffer the GPU runs resets a query. A command buffer with no
   commands, or whose last segment has none, records a `VkCommandBuffer` for its timestamps. One
   that ends with an error after the GPU ran it (a command of it used a memoryless texture) has the
   times its timestamps place, as Metal reports the run of a command buffer that ended with an
@@ -5393,7 +5395,7 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   counts. Vulkan states no most queries a pool may hold or most pools a device may make; the
   runtime's 4,096 a pool is the smallest met: Mesa's Apple-GPU driver makes each pool a Metal
   counter heap, of at most 4,096 entries and at most 32 live in a process, so there at most
-  65,536 command buffers of a process are timed at once, fewer where other devices of the
+  43,680 command buffers of a process are timed at once, fewer where other devices of the
   process hold heaps.
 - GPU start and end times are the device's timestamps. On Mesa's Apple-GPU driver a timestamp
   reads the end of the Metal encoder that holds it: the driver writes it with Metal's relaxed
@@ -5401,12 +5403,13 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   work up to the next render pass. So a command buffer's `gpu_start_time` is the end of its
   compute and blit work before its first render pass: one with no render pass reports
   `gpu_start_time` equal to its `gpu_end_time`, a length of zero, and one that dispatches before
-  its first render pass reports a start after those dispatches. Its `gpu_end_time` is its
-  work's end. Measured on an M3 Max with Mesa 26.3.1, in Vulkan alone, around a 16 ms dispatch:
-  two timestamps read one value with a pipeline barrier or a buffer fill between them too, 43-56
-  µs apart with an empty render pass after the dispatch, and the end one came 51-213 µs before
-  the host's calibration after its fence wait. Vulkan allows it: a timestamp may be latched at
-  any logically later stage. The two timestamps
+  its first render pass reports a start after those dispatches; so too does one whose copies go
+  ahead of its first render pass (Render encoders). Its `gpu_end_time` is its work's end. Measured
+  on an M3 Max with Mesa 26.3.1, in Vulkan alone, around a 16 ms dispatch: two timestamps read one
+  value with a pipeline barrier or a buffer fill between them too, 43-56 µs apart with an empty
+  render pass after the dispatch, and the end one came 51-213 µs before the host's calibration
+  after its fence wait. Vulkan allows it: a timestamp may be latched at any logically later stage.
+  The two timestamps
   also cost each committed command buffer about 93 µs there: on an M3 Max with Mesa 26.3.1, a
   burst of command buffers of two dispatches each took 122-124 µs a command buffer with them and
   29.5-29.8 µs without. The driver writes a timestamp outside a render pass with a one-thread
@@ -6020,7 +6023,8 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   meets one of them, or any other command, waits for them all. Such a run holds 32 ranges, those
   that go on where another ends counted as one, and the copy past them starts the next run (Known
   gaps of blit encoders). Two ranges meet where they share a byte of one block, through one buffer
-  or two.
+  or two. A copy between two render encoders goes ahead of both where its order does not matter
+  (Render encoders, "One rendering for render encoders in a row").
 - `fill_buffer` is `fillBuffer:range:value:`: one `vkCmdFillBuffer` of the byte in each whole 4-byte
   word of the range in the bytes shaders reach (in one shape the first word by a
   `vkCmdUpdateBuffer`, in the known gaps below), and, where the range starts or ends off a word, one
@@ -8052,8 +8056,8 @@ cache is answered compile-required on both.
 - `CommandBuffer::render_command_encoder(&RenderPassDescriptor)` is
   `renderCommandEncoderWithDescriptor:`. While it is open it holds the command buffer's recording,
   as a compute encoder does. It begins one dynamic rendering (`vkCmdBeginRendering`, in the floor)
-  into the pass's attachments, and `end_encoding` ends it (`vkCmdEndRendering`): one Vulkan
-  rendering a Metal render encoder, with no render pass object or framebuffer. The rendering
+  into the pass's attachments, and `end_encoding` ends it (`vkCmdEndRendering`), or leaves it to the
+  render encoder that goes on in it (next), with no render pass object or framebuffer. The rendering
   begins at the encoder's first command that needs it: its first draw, a visibility result mode's
   end, or `end_encoding` where the pass clears an attachment, resolves, or holds an open mode's
   query. Work recorded outside the rendering before then (a move to the feedback layout, a copy
@@ -8062,6 +8066,44 @@ cache is answered compile-required on both.
   that draws nothing, clears nothing, resolves nothing and holds no query records no rendering,
   its loads and stores changing nothing (`Metrics::renderings_not_begun`). The same counter
   includes a pass that resolves directly on a driver that drops a drawless resolve (below).
+- One rendering for render encoders in a row. A program that updates a buffer between two draws ends
+  its render encoder, copies the bytes in a blit encoder, and begins a render encoder on the same
+  attachments, which loads them. Such encoders share one rendering, with no store, barrier or load
+  between them (`Metrics::renderings_joined`), and the copies go ahead of it
+  (`Metrics::copies_ahead`):
+  - A render encoder goes on in the rendering of the one before it where it names the same
+    attachments, each at the same level and slice, loads each or does not care for it, has the same
+    `renderTargetWidth`, `renderTargetHeight` and `renderTargetArrayLength`, sets no sample position,
+    has no visibility result buffer and resolves nothing, and where the one before it began its
+    rendering, wrote nothing but its attachments, resolved nothing and had no visibility result
+    buffer. Its draws come after the first one's as after a memory barrier inside one encoder: a draw
+    that reads an attachment in place is ordered behind all of them and the clear by the barrier
+    inside the rendering, or by the order the read has of itself (Attachment reads), and one that
+    reads it through the feedback loop ends the rendering and begins it again, once. So does the first
+    draw that writes memory, and an execution of an indirect command buffer's commands, as an
+    encoder before it may read what it writes. Between the two encoders the command buffer may
+    encode copies between two buffers that go ahead, and empty blit encoders; anything else, an
+    event's signal or wait among it, ends the rendering as the encoder's end would have.
+  - A copy between two buffers goes ahead where no command before it in its segment (the commands
+    between two events) reads or writes the bytes it writes, or writes those it reads. It is recorded
+    in a `VkCommandBuffer` of its own, submitted right before the segment's in the same
+    `vkQueueSubmit2`, so behind the end barrier of every command buffer before it; a barrier at its
+    end orders it before the segment's commands, and copies there that meet one another have one
+    between them. Every other copy stays in its place and ends the rendering.
+  - The bytes a segment's commands reach are held as ranges of bytes, at most 128 of them
+    (`RANGES`, dropped with the segment): those of each copy, and of a render encoder of one draw that
+    is not indexed, its vertices' in the buffers its vertex descriptor steps once a vertex and every
+    other buffer it bound whole. Any other command counts every buffer the segment names as read
+    whole, and as written whole but for a render encoder's draws that write no memory; a texture over
+    a buffer or in a heap counts its bytes. Past 128 ranges, one buffer's become the one that spans
+    them, and past that no copy goes ahead.
+  - On an Iris Xe (Mesa 26.2.6), a frame of 19 command buffers of 16 render encoders of one draw on
+    one colour and one depth target of 1024 x 768, a copy of 1 KiB before each draw, takes 0.60 ms of
+    the GPU; as 304 renderings it took 2.00 ms, and with every copy first and one render encoder a
+    command buffer 0.51 ms.
+  - Both command buffers of a segment run, or neither: a segment whose end fails, or whose submission
+    is withdrawn for want of memory (above), leaves the bytes of its copies as they were, those that
+    went ahead among them.
 - `RenderCommandEncoder::continue_in(&next)` has no Metal counterpart: it cuts the open pass in two
   between two command buffers of one queue, so the GPU can start on the first piece while the
   second is encoded. The pass so far ends in the encoder's command buffer, every attachment
@@ -8822,6 +8864,21 @@ cache is answered compile-required on both.
 
 ### Known gaps of render encoders
 
+- Render encoders in a row, on one set of attachments, share a rendering only as said above (One
+  rendering for render encoders in a row). Each ends in a store, and the next begins with a barrier
+  and a load, where a copy between them writes bytes an earlier draw of the segment reads, as a
+  program does that updates one range of one buffer between every two draws; where a command of the
+  segment may reach a buffer through an address, an argument buffer or an indirect command buffer;
+  where a side of the copy is placed in a heap, or is a Managed buffer with a texture over it; where a
+  fill, a copy of a texture or a dispatch comes between; and where the pass renders a plane of a 3D
+  texture, a memoryless texture, a YCbCr one, or in a stand-in. Metal encodes a pass for each such
+  encoder too; what the runtime adds is Vulkan's barriers between them.
+- The bound of 128 ranges of bytes a segment's commands are told apart by is fixed, the same on every
+  device, as each copy between two such encoders is compared with every range held. That comparing
+  does not show in the time to encode a render encoder of one draw and its copy: on the host of an
+  Iris Xe, the least of 60 frames in each of two runs is 2.9 and 3.0 µs in command buffers of 16
+  such encoders, and 2.2 µs in both with 100, which hold up to 100 ranges. A larger bound is not
+  measured.
 - A mesh pipeline state whose rasterization is disabled draws only in a pass of its own formats and
   sample count (`DrawKind::AttachmentFormats`): a mesh state keeps no descriptor to make another
   from.

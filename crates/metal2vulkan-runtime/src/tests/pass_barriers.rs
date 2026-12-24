@@ -226,6 +226,8 @@ const WRITES: &[(&str, &str, Ordered)] = &[
     // A run of copies between buffers, which the encoder closes with its barrier.
     ("blit.rs", "copy_beside", Ordered::Marked),
     ("blit.rs", "copy_into", Ordered::Marked),
+    // Ahead of the segment, whose copies there end in a barrier (`crate::joined`).
+    ("blit.rs", "copy_ahead", Ordered::Caller),
     ("blit.rs", "record_buffer_copies", Ordered::Ended),
     ("blit.rs", "write_commands", Ordered::Ended),
     ("blit.rs", "generate_mipmaps", Ordered::Ended),
@@ -281,6 +283,12 @@ const ENDS: &[(&str, &str, &[&str])] = &[
             "if begun && (self.wrote || !any)",
         ],
     ),
+    // One left open, whose draws wrote its attachments alone (`crate::joined`).
+    (
+        "render_encoder.rs",
+        "end_open",
+        &["rendered_into(building.unordered(),"],
+    ),
 ];
 
 /// The function a source line declares.
@@ -334,7 +342,7 @@ fn every_write_outside_a_rendering_is_noted_for_the_next_barrier() {
         for (n, &(start, name)) in starts.iter().enumerate() {
             let end = starts.get(n + 1).map_or(lines.len(), |next| next.0);
             let body = &lines[start..end];
-            if body.iter().any(|line| line.contains(".pass.end(")) {
+            if body.iter().any(|line| line.contains("pass.end(")) {
                 ends.push((file.clone(), name.to_owned()));
                 let row = (ENDS.iter()).find(|(of, function, _)| *of == file && *function == name);
                 match row {
@@ -413,16 +421,23 @@ mod on_device {
     use crate::tests::layouts::{global_barriers, image_barriers, Recording};
     use crate::tests::managed::on_device::new_managed;
     use crate::{
-        ColorAttachmentDescriptor, CommandBuffer, CullMode, Error, IndexBuffer, IndexClass,
-        IndexType, LoadAction, MemoryClass, PixelFormat, PrimitiveType, RenderPassDescriptor,
-        RenderPipelineDescriptor, StorageMode, StoreAction, Texture, TextureDescriptor,
-        TextureType, TextureUsage, VisibilityResultMode, VisibilityResultType,
+        ColorAttachmentDescriptor, CommandBuffer, CullMode, DispatchType, Error, IndexBuffer,
+        IndexClass, IndexType, LoadAction, MemoryClass, PixelFormat, PrimitiveType,
+        RenderPassDescriptor, RenderPipelineDescriptor, StorageMode, StoreAction, Texture,
+        TextureDescriptor, TextureType, TextureUsage, VisibilityResultMode, VisibilityResultType,
     };
     use metal2vulkan::metal::ColorWriteMask;
     use metal2vulkan_devtools::{engine_dir, fixtures_dir};
 
     fn done(name: &str, result: Result<(), Error>) {
         result.unwrap_or_else(|error| panic!("{name}: {error}"));
+    }
+
+    /// An encoder of nothing, which ends the rendering the encoder before it left open: a copy
+    /// between buffers behind it stays in its place (`crate::joined`).
+    fn settled(cb: &CommandBuffer) {
+        let encoder = cb.compute_command_encoder(DispatchType::Serial);
+        encoder.expect("a compute encoder").end_encoding();
     }
 
     /// Records a pass that clears `color` to `to` and draws nothing.
@@ -559,6 +574,7 @@ mod on_device {
                 TextureUsage::RENDER_TARGET,
             );
             cleared(name, &cb, &color, GREEN);
+            settled(&cb);
             let mut blit = cb.blit_command_encoder().expect("a blit encoder");
             for pair in chain.windows(2) {
                 done(
@@ -669,6 +685,7 @@ mod on_device {
                     let cb = queue.command_buffer().expect("a command buffer");
                     // Something unordered before the first copy.
                     cleared(name, &cb, &color, GREEN);
+                    settled(&cb);
                     let mut blit = cb.blit_command_encoder().expect("a blit encoder");
                     for &(from, at, to, into, size) in list {
                         let (from, to) = (&held[from], &held[to]);

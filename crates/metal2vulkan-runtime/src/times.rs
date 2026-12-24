@@ -426,20 +426,33 @@ impl Spans {
     }
 }
 
-/// The queries of one of the device's timestamp pools: the pairs of 2,048 command buffers. Neither
+/// The queries of one of the device's timestamp pools: those of 1,365 command buffers. Neither
 /// a pool's most queries nor the most pools a device makes is a Vulkan query; the smallest met is
 /// this many a pool (Mesa's Apple-GPU driver, whose pools are Metal counter heaps of at most 4,096
 /// entries, at most 32 of them live in a process).
 pub(crate) const POOL_QUERIES: u32 = 4096;
 
-/// A command buffer's two timestamp queries: its start at `first`, its end at the next.
+/// A command buffer's timestamp queries: its start at `first`, its end at the next, and, behind
+/// every pair of the pool ([`ahead_query`](Self::ahead_query)), the start of the copies that go
+/// ahead of its first segment, where it has any (`crate::joined`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Pair {
     pub(crate) pool: vk::QueryPool,
     pub(crate) first: u32,
+    /// The command buffer's start is its third query's: its first segment's copies wrote it.
+    pub(crate) ahead: bool,
 }
 
+/// The command buffers a pool holds queries for: a pair each, side by side from the pool's first,
+/// then a third each.
+const POOL_PAIRS: u32 = POOL_QUERIES / 3;
+
 impl Pair {
+    /// The query of the start of the copies that go ahead of its command buffer's first segment.
+    pub(crate) fn ahead_query(self) -> u32 {
+        2 * POOL_PAIRS + self.first / 2
+    }
+
     /// Its two timestamps, read once its command buffer's submission signalled: none where they
     /// read as not available ([`readback::timestamps`]), each such read counted
     /// (`Metrics::stamps_not_available`).
@@ -453,7 +466,14 @@ impl Pair {
         counters: &Counters,
     ) -> Option<(u64, u64)> {
         // SAFETY: by the caller.
-        let read = unsafe { readback::timestamps(device, self.pool, self.first) };
+        let read = unsafe {
+            readback::timestamps(
+                device,
+                self.pool,
+                self.first,
+                self.ahead.then(|| self.ahead_query()),
+            )
+        };
         if read.is_none() {
             counters.count(Metric::StampsNotAvailable);
         }
@@ -463,7 +483,7 @@ impl Pair {
 
 /// The device's timestamp pools, which every queue's command buffers take their pairs from: made
 /// on demand, [`POOL_QUERIES`] queries each, kept until the device's teardown, so their count is
-/// the most command buffers ever timed at once over 2,048. A pair given back is taken again before
+/// the most command buffers ever timed at once over 1,365. A pair given back is taken again before
 /// any of a pool not yet taken, and a new pool is made only once every pair is taken. A command
 /// buffer that finds no pair free where the device refuses a pool runs untimed
 /// (`Metrics::untimed_command_buffers`), and so does each after it for [`REFUSED_PERIOD`]; the
@@ -508,10 +528,14 @@ impl StampPools {
             return Some(pair);
         }
         if let Some(&pool) = state.pools.last() {
-            if state.next < POOL_QUERIES / 2 {
+            if state.next < POOL_PAIRS {
                 let first = state.next * 2;
                 state.next += 1;
-                return Some(Pair { pool, first });
+                return Some(Pair {
+                    pool,
+                    first,
+                    ahead: false,
+                });
             }
         }
         if (state.refused).is_some_and(|at| host_time().saturating_sub(at) < REFUSED_PERIOD) {
@@ -534,11 +558,19 @@ impl StampPools {
         counters.rise(Gauge::TimestampPools);
         state.pools.push(pool);
         state.next = 1;
-        Some(Pair { pool, first: 0 })
+        Some(Pair {
+            pool,
+            first: 0,
+            ahead: false,
+        })
     }
 
     /// Gives back `pair`, both its queries reset.
     pub(crate) fn give_back(&self, pair: Pair) {
+        let pair = Pair {
+            ahead: false,
+            ..pair
+        };
         lock(&self.state).free.push(pair);
     }
 
@@ -547,7 +579,7 @@ impl StampPools {
     pub(crate) fn carved(&self) -> u64 {
         let state = lock(&self.state);
         let full = state.pools.len().saturating_sub(1) as u64;
-        full * u64::from(POOL_QUERIES / 2) + u64::from(state.next)
+        full * u64::from(POOL_PAIRS) + u64::from(state.next)
     }
 
     /// At the device's teardown, once it is idle: destroys every pool.
@@ -621,5 +653,9 @@ pub(crate) fn write_end(
 /// buffer's once its round's handlers returned (`complete::Recycle`), or an unsent one's.
 pub(crate) fn recycle(core: &Core, pair: Pair, count: u32) {
     reset(&core.device, pair.pool, pair.first, count);
+    // Written in the submission that wrote the first.
+    if pair.ahead && count > 0 {
+        reset(&core.device, pair.pool, pair.ahead_query(), 1);
+    }
     core.stamps.give_back(pair);
 }
