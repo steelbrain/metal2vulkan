@@ -2069,7 +2069,7 @@ impl Building {
         }
         self.last().command = Some(command);
         // The barrier that ended the command buffer before it ordered every earlier command.
-        self.unordered.clear();
+        self.unordered.begin();
         self.forget_bindings();
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         self.loop_log.push(LoopEvent::Begin);
@@ -2450,6 +2450,17 @@ impl Building {
         }
     }
 
+    /// Before the first mesh draw of a command buffer, outside any rendering of `command`, the
+    /// current segment's: the barrier its task stage waits at, where none of all memory was
+    /// recorded there yet (`crate::unordered`). What is unordered stays so.
+    pub(crate) fn join_tasks(&mut self, command: vk::CommandBuffer) {
+        if !self.unordered.joined() {
+            record::barrier(&self.device.core().device, command, Reach::Tasks);
+            self.tally.count(Metric::OtherBarriers);
+            self.unordered.join();
+        }
+    }
+
     /// Records the barrier of [`order`](Self::order): `images`, or, where `None`, every write of
     /// memory and `moves`.
     fn record_order(
@@ -2471,6 +2482,9 @@ impl Building {
         // each texture it uses until it retires; each image is in the layout its move leaves.
         unsafe { (self.device.core().device).cmd_pipeline_barrier2(command, &dependency) };
         self.tally.count(cause);
+        if images.is_none() {
+            self.unordered.join();
+        }
         images.is_none()
     }
 

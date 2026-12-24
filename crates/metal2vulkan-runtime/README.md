@@ -8286,6 +8286,15 @@ cache is answered compile-required on both.
   0.955 and 0.964 ms against 1.076 and 1.077 ms, 10.8% less. On a Radeon 780M (the same driver)
   4.503 ms against 4.637 ms, 2.9% less, each side's 4 runs within 0.2%. On an RTX 2080 (620.85.02)
   and an Iris Xe (Mesa 26.2.6) no change past the runs' spread.
+- The first mesh draw of a `VkCommandBuffer` has a barrier before it there, of every earlier command
+  against the task stage and the indirect read, where none of all memory was recorded there yet;
+  ahead of the rendering, and behind draws of vertex functions in one encoder the rendering ends
+  once for it. By Vulkan's rules the barrier that ended the command buffer before, or the uploads,
+  orders the draw already. Mesa's RADV runs the task stage on the compute engine, which waits for
+  the graphics engine at a barrier of the draw's own command buffer alone (`radv_gang_barrier`,
+  26.3.2): without one, an object function on a Radeon 780M read 0 from a texture whose upload led its
+  submission. Every mesh draw has a task stage, the runtime's launcher where the program has no
+  object function. A command buffer without a mesh draw records nothing for it.
 - Refused, as Metal's validation stops them: an attachment's texture made without `RenderTarget`
   usage, but a colour texture of one sample whose image has the attachment usage
   (`Refusal::AttachmentUsage`, Textures), a level or slice past its texture's

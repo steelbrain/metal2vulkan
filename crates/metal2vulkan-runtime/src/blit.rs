@@ -2004,6 +2004,9 @@ unsafe fn close(
     core.counters.closed(dependency.memory_barrier_count);
     building.count(Metric::BlitBarriers);
     building.unordered().clear();
+    if !alone {
+        building.unordered().join();
+    }
 }
 
 /// One texture of a texture copy with a texture buffer on either side: the texture, the place the

@@ -4086,6 +4086,30 @@ impl RenderCommandEncoder {
         }
     }
 
+    /// Before a mesh draw: a barrier its task stage waits at stands in its command buffer
+    /// ([`Building::join_tasks`]). Before the rendering begins it follows the pass's first barrier,
+    /// into the primary; behind draws without a task stage the rendering ends for it.
+    fn tasks_joined(&mut self) -> Result<(), Error> {
+        if self.building().unordered().joined() {
+            return Ok(());
+        }
+        if !self.begun {
+            self.flush_away();
+            let command = self.command;
+            self.building().join_tasks(command);
+            return Ok(());
+        }
+        let early = self.early.is_some();
+        self.interrupt(false, |building, _, _| {
+            let command = building.paying_command()?;
+            if building.order_rendering(command, &[], Metric::OtherBarriers, early) {
+                building.reached();
+            }
+            building.join_tasks(command);
+            Ok(())
+        })
+    }
+
     /// Moves each image of `moves` whole to the feedback layout: the rendering ends, one barrier
     /// orders every earlier command before every later one and moves them, and the rendering
     /// begins again with their attachments in that layout. Before the rendering began, the moves
@@ -5565,6 +5589,9 @@ impl RenderCommandEncoder {
         if self.early.is_some() {
             self.early_ordered()?;
         }
+        if mesh && self.begun {
+            self.tasks_joined()?;
+        }
         // Generated commands execute in a primary command buffer alone
         // (`VUID-vkCmdExecuteGeneratedCommandsEXT-bufferlevel`), and a rendering takes its commands
         // from secondaries or inline, not both: an execution ends a transient resolve's secondary,
@@ -5605,6 +5632,11 @@ impl RenderCommandEncoder {
         }
         self.render_still(still)?;
         self.writes_ordered(written)?;
+        // After every step above that can begin the rendering for this draw, and ahead of the
+        // draw's own reads, which an interruption forgets.
+        if mesh {
+            self.tasks_joined()?;
+        }
         self.read_alone |= fetched;
         self.sampled_alone |= sampled;
         if inputs {

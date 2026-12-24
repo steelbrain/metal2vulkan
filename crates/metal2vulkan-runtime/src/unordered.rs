@@ -19,6 +19,15 @@
 //! copy reads them only behind a barrier of every stage, which names them again. A draw that
 //! needs one says so by its pipeline state (`crate::render::Draws`'s `early`), and [`Early`] says
 //! why.
+//!
+//! A mesh draw needs one barrier more. By Vulkan's rules none: a barrier's first scope is every
+//! command earlier in submission order, across command buffers, and each command buffer and the
+//! uploads end with one of every stage, so a draw in the next sees all they wrote. But Mesa's RADV
+//! runs the task stage on the compute engine, which starts with the command buffer and waits for
+//! the graphics engine only at a barrier of that same command buffer (`radv_gang_barrier` and
+//! `radv_flush_gang_leader_semaphore`, 26.3.2). So the first mesh draw of a command buffer that
+//! holds no barrier of all memory yet has one there, of the task stage and the indirect read alone
+//! ([`Reach::Tasks`](crate::record::Reach::Tasks), [`Unordered::joined`]).
 
 use crate::counters::Metric;
 use crate::pass::layout_barrier;
@@ -124,12 +133,31 @@ pub(crate) struct Unordered {
     /// A stage before the fragments may read what one of those waits for: an earlier rendering's
     /// writes, or a move of an image to a layout a shader reads it in ([`readable`]).
     behind: bool,
+    /// The command buffer holds a barrier a task stage waits at ([`joined`](Self::joined)).
+    joined: bool,
 }
 
 impl Unordered {
     /// A command may have written, or read, anything.
     pub(crate) fn memory(&mut self) {
         self.memory = true;
+    }
+
+    /// A command buffer begins, behind the barrier that ended the one before it.
+    pub(crate) fn begin(&mut self) {
+        self.clear();
+        self.joined = false;
+    }
+
+    /// Whether the command buffer holds a barrier of all memory that a task stage and an indirect
+    /// read wait at, which a mesh draw needs before it there (the module docs).
+    pub(crate) fn joined(&self) -> bool {
+        self.joined
+    }
+
+    /// Such a barrier was recorded ([`joined`](Self::joined)).
+    pub(crate) fn join(&mut self) {
+        self.joined = true;
     }
 
     /// Whether the next barrier has to order more than renderings' writes to the images held.

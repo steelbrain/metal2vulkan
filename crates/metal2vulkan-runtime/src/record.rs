@@ -339,6 +339,9 @@ pub(crate) enum Reach {
     Commands,
     /// Every later command, and the host once it has waited for the work.
     Host,
+    /// The task stages and the indirect reads of later mesh draws, which wait for every earlier
+    /// command and see the writes an earlier barrier made available (`crate::unordered`).
+    Tasks,
 }
 
 impl Reach {
@@ -347,6 +350,8 @@ impl Reach {
         match self {
             Reach::Dispatches { indirect } => indirect,
             Reach::Commands | Reach::Host => true,
+            // It makes no write available.
+            Reach::Tasks => false,
         }
     }
 }
@@ -392,6 +397,16 @@ pub(crate) fn memory_barrier(reach: Reach) -> vk::MemoryBarrier2<'static> {
             vk::AccessFlags2::SHADER_READ
                 | vk::AccessFlags2::UNIFORM_READ
                 | vk::AccessFlags2::SHADER_WRITE
+                | vk::AccessFlags2::INDIRECT_COMMAND_READ,
+        ),
+        // The earlier writes are available already, by the barrier that ended their command buffer
+        // (`crate::unordered`).
+        Reach::Tasks => (
+            vk::PipelineStageFlags2::ALL_COMMANDS,
+            vk::AccessFlags2::NONE,
+            vk::PipelineStageFlags2::TASK_SHADER_EXT | vk::PipelineStageFlags2::DRAW_INDIRECT,
+            vk::AccessFlags2::SHADER_READ
+                | vk::AccessFlags2::UNIFORM_READ
                 | vk::AccessFlags2::INDIRECT_COMMAND_READ,
         ),
         Reach::Commands => (
