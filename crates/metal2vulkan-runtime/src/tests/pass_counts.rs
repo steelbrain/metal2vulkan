@@ -24,6 +24,8 @@
 //!   every read finds the texels it is owed. So too of a blit into the texture, from a texture or
 //!   a buffer, whole or in part.
 //!
+//! And of an encoder of one draw, the walks of its pass's attachments (`crate::pass::TARGET_WALKS`).
+//!
 //! `examples/runtime_examples`' `own_pixel_fragment` reads its texture at the fragment's own pixel
 //! and `colored_fragment` writes the vertices' colour.
 
@@ -1340,6 +1342,80 @@ mod on_device {
                 counts[0]
             );
             drop((color, results, queue));
+        });
+    }
+
+    /// The walks of a pass's attachments ([`Pass::targets`](crate::pass::Pass::targets)) that an
+    /// encoder of one draw makes from its making to its end, over a target the pass holds in its
+    /// home layout, on a device where no texture over a Managed buffer's device copy lives: two of
+    /// the pass's checks (its samples and its extent), four of the encoder's making (the copies
+    /// owed before the pass, what the command buffer keeps, the marks of what the pass writes, the
+    /// copies back it owes) and its end's.
+    const WALKS: u64 = 7;
+
+    /// An encoder of one draw walks its pass's attachments [`WALKS`] times: its first barrier walks
+    /// them only where one has to leave its home layout (`Metrics::home_moves`), one time more,
+    /// and its making looks for a texture over a Managed buffer's device copy only while one lives.
+    /// Where a pass through render pass objects begins without its inputs
+    /// (`DriverBug::InputAttachmentReads`), choosing so walks them once more.
+    ///
+    /// Over a target that is only rendered to and over one a shader reads too, the third pass of
+    /// each, whose lists have their room.
+    #[test]
+    fn every_device_walks_a_pass_s_attachments_only_for_what_they_owe() {
+        let library = examples();
+        let plain = descriptor(&library, "colored_fragment", PixelFormat::RGBA8Unorm);
+        each_device(|name, _, device| {
+            (device.grant_indices(IndexClass::Texture, 4096, 1))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let plain = state(name, &device, &plain);
+            let mut buffers = Buffers::new(&device);
+            let (positions, colors) = vertices(&device, &mut buffers);
+            let rendered = target(
+                &device,
+                PixelFormat::RGBA8Unorm,
+                TextureUsage::RENDER_TARGET,
+            );
+            let read = readable(&device, PixelFormat::RGBA8Unorm, 1, 4096);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
+            for (what, color) in [("rendered to", &rendered), ("read too", &read)] {
+                let mut last = (0, 0);
+                for _ in 0..3 {
+                    let command_buffer = queue.command_buffer().expect("a command buffer");
+                    let before = device.counters().metrics().home_moves;
+                    let walks = || crate::pass::TARGET_WALKS.with(std::cell::Cell::get);
+                    let from = walks();
+                    let d = pass_of(color, LoadAction::Clear);
+                    let mut encoder = (command_buffer.render_command_encoder(&d))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    ok(encoder.set_render_pipeline_state(&plain));
+                    ok(encoder.set_vertex_buffer(Some(&positions), 0, 0));
+                    ok(encoder.set_vertex_buffer(Some(&colors), 0, 1));
+                    ok(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
+                    encoder.end_encoding();
+                    let walked = walks() - from;
+                    last = (
+                        walked,
+                        command_buffer.metrics_for_test().home_moves - before,
+                    );
+                    ran(name, &command_buffer);
+                }
+                let (walked, moved) = last;
+                println!(
+                    "pass_counts: {name}: a target {what}: {walked} walks of the attachments, \
+                     {moved} moves of home"
+                );
+                let bug = crate::floor::DriverBug::InputAttachmentReads;
+                let core = device.core();
+                let chooses = !core.capabilities.feedback_loop && core.has_bug(bug);
+                assert_eq!(
+                    walked,
+                    WALKS + u64::from(moved > 0) + u64::from(chooses),
+                    "{name}: a target {what}: the walks of the attachments, {moved} moves of home"
+                );
+            }
+            drop((rendered, read, queue));
         });
     }
 }

@@ -165,6 +165,12 @@ impl Unordered {
         self.memory
     }
 
+    /// Whether every earlier command runs before every later one already, every write visible to
+    /// it: a barrier that moves nothing has nothing to do.
+    pub(crate) fn is_ordered(&self) -> bool {
+        !self.memory && self.len == 0 && self.waiting_len == 0
+    }
+
     /// A barrier ordered every earlier command before every later one, their writes available and
     /// visible.
     pub(crate) fn clear(&mut self) {
@@ -234,6 +240,10 @@ impl Unordered {
         let waiting = (waiting.iter())
             .filter(|(image, range)| !images.iter().any(|(i, r)| i == image && covers(r, range)));
         for (image, range) in images.iter().chain(waiting) {
+            if moves.is_empty() {
+                named.push(rendered(*image, *range));
+                continue;
+            }
             let mut same = moves.iter().filter(|m| m.image == *image).peekable();
             debug_assert!(
                 (same.clone()).all(|m| {
@@ -248,8 +258,7 @@ impl Unordered {
             if same.peek().is_some() {
                 return false;
             }
-            let general = vk::ImageLayout::GENERAL;
-            named.push(narrowed(&layout_barrier(*image, *range, general, general)));
+            named.push(rendered(*image, *range));
         }
         for m in moves {
             // In its layout already, and nothing of it is unordered.
@@ -292,6 +301,18 @@ impl Unordered {
         self.len = 0;
         true
     }
+}
+
+/// The barrier of a rendering's writes to `range` of `image`, which moves nothing, before an image's
+/// accesses.
+fn rendered(
+    image: vk::Image,
+    range: vk::ImageSubresourceRange,
+) -> vk::ImageMemoryBarrier2<'static> {
+    let general = vk::ImageLayout::GENERAL;
+    layout_barrier(image, range, general, general)
+        .src_access_mask(attachment_writes(range.aspect_mask))
+        .dst_access_mask(IMAGE_ACCESSES)
 }
 
 /// `barrier`, whose writes before it are renderings' alone, naming those in place of every write,

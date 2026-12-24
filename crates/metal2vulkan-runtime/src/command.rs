@@ -2566,6 +2566,9 @@ impl Building {
         moves: &[vk::ImageMemoryBarrier2<'static>],
         cause: Metric,
     ) -> bool {
+        if moves.is_empty() && self.unordered.is_ordered() {
+            return false;
+        }
         let mut images = InlineBarriers::new();
         let named = self.unordered.barriers(moves, &mut images);
         self.unordered.clear();
@@ -2583,6 +2586,9 @@ impl Building {
         cause: Metric,
         early: bool,
     ) -> bool {
+        if moves.is_empty() && self.unordered.is_ordered() {
+            return false;
+        }
         let mut images = InlineBarriers::new();
         match !early && self.unordered.fragment_barriers(moves, &mut images) {
             true => self.record_order(command, moves, Some(&images), cause),

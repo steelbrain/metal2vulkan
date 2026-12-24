@@ -1111,6 +1111,9 @@ pub struct RenderCommandEncoder {
     begun: bool,
     /// The pass's first barrier is still to come ([`flush_away`](Self::flush_away)).
     away_deferred: bool,
+    /// An attachment or a resolve texture may be at home still, for that barrier to move
+    /// ([`Target::at_home`]): where none is, it walks none.
+    leaves: bool,
     /// Why the pass's barriers from here on are of every stage: the state of a draw so far needs them
     /// (`Draws::early`), or an execution, whose commands' stages are not looked at; or the state
     /// that began it began an earlier pass that came to need them (`RenderCompiled::early_after`);
@@ -1229,6 +1232,7 @@ impl CommandBuffer {
             command,
             visibility,
             away_deferred,
+            leaves,
         } = match begun {
             Ok(opened) => opened,
             Err(error) => {
@@ -1311,6 +1315,7 @@ impl CommandBuffer {
             pass_drew: false,
             begun: false,
             away_deferred,
+            leaves,
             early,
             began: None,
             took_back: false,
@@ -1428,6 +1433,7 @@ struct Opened {
     command: vk::CommandBuffer,
     visibility: Option<Lent<Buffer>>,
     away_deferred: bool,
+    leaves: bool,
 }
 
 /// Where the pass of an encoder comes from ([`CommandBuffer::encoder`]).
@@ -1551,9 +1557,14 @@ fn begin(
     // buffer keeps it. A stencil target that `targets` skips shares the depth target's view.
     // Those written whole are marked first: a two-plane texture's use is its alpha plane's too, a
     // target of its own.
-    for t in pass.targets() {
-        if t.ycbcr.is_none() && t.writes_whole(pass.reach) {
-            building.cleared_managed(&t.texture);
+    // Such a texture, of an image of its own over a Managed buffer's device copy, has its entry in
+    // the gauge while it lives (`crate::over::ManagedOvers`): where none does, none is looked for.
+    let managed = core.counters.live(Gauge::ManagedOvers) > 0;
+    if managed {
+        for t in pass.targets() {
+            if t.ycbcr.is_none() && t.writes_whole(pass.reach) {
+                building.cleared_managed(&t.texture);
+            }
         }
     }
     for t in pass.targets() {
@@ -1615,7 +1626,7 @@ fn begin(
     // An attachment in place over a Managed buffer's device copy reaches it as a buffer slot does:
     // the copies back of the textures over it go first, and it owes them their copies in
     // (`crate::over::ManagedOvers`). While no such texture lives, none is looked at.
-    if core.counters.live(Gauge::ManagedOvers) > 0 {
+    if managed {
         let mut backs = Vec::new();
         let targets = pass.targets().map(|t| &t.texture);
         for texture in targets.chain(resolves().map(|r| &r.texture)) {
@@ -1665,18 +1676,22 @@ fn begin(
     building.overs_attached(overs_after());
     building.count(Metric::Passes);
     if !planes_in && !wider_clear && !pass.stands_in {
+        let mut leaves = false;
         for t in pass.each_target_mut() {
             t.at_home |= t.moves();
+            leaves |= t.at_home;
         }
         if pass.resolving {
             for r in pass.resolves_mut() {
                 r.at_home |= r.moves();
+                leaves |= r.at_home;
             }
         }
         return Ok(Opened {
             command,
             visibility,
             away_deferred: true,
+            leaves,
         });
     }
     let mut away = InlineBarriers::new();
@@ -1792,6 +1807,7 @@ fn begin(
         command,
         visibility,
         away_deferred: false,
+        leaves: false,
     })
 }
 
@@ -7408,26 +7424,34 @@ impl RenderCommandEncoder {
         }
         self.away_deferred = false;
         let mut away = InlineBarriers::new();
-        away.extend(
-            (self.pass.targets())
-                .filter(|t| t.at_home)
-                .map(|t| t.barrier(t.attachment.home, t.layout)),
-        );
-        if self.pass.resolving {
+        if self.leaves {
+            self.leaves = false;
             away.extend(
-                (self.pass.resolves())
-                    .filter(|r| r.at_home)
-                    .map(|r| r.barrier(r.from(), r.layout)),
+                (self.pass.targets())
+                    .filter(|t| t.at_home)
+                    .map(|t| t.barrier(t.attachment.home, t.layout)),
             );
-        }
-        for t in self.pass.each_target_mut() {
-            t.at_home = false;
-        }
-        if self.pass.resolving {
-            for r in self.pass.resolves_mut() {
-                r.at_home = false;
+            if self.pass.resolving {
+                away.extend(
+                    (self.pass.resolves())
+                        .filter(|r| r.at_home)
+                        .map(|r| r.barrier(r.from(), r.layout)),
+                );
+            }
+            for t in self.pass.each_target_mut() {
+                t.at_home = false;
+            }
+            if self.pass.resolving {
+                for r in self.pass.resolves_mut() {
+                    r.at_home = false;
+                }
             }
         }
+        debug_assert!(
+            !(self.pass.each_target_mut()).any(|t| t.at_home)
+                && !(self.pass.resolves_mut()).any(|r| r.at_home),
+            "the pass's first barrier leaves none at home"
+        );
         if let Some(state) = &self.pipeline {
             let after = &state.inner.compiled.early_after;
             let after = after.load(std::sync::atomic::Ordering::Relaxed);
@@ -7735,7 +7759,7 @@ impl RenderCommandEncoder {
             r.at_home = r.moves();
             t.at_home = t.moves();
         }
-        self.away_deferred = true;
+        (self.away_deferred, self.leaves) = (true, true);
         // The resolves are transfers, which a barrier of the fragment stages alone leaves out.
         self.early = Some(Early::Resolve);
         self.flush_away();
