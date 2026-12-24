@@ -10,6 +10,17 @@
 // 4 GiB of fills go ahead of the kernel in each command buffer, so the lock is called while the GPU
 // still works. Each line says the command buffer's status as the lock returned, and how many of the
 // surface's 4,096 texels held the kernel's value then, and once the command buffer completed.
+//
+// Measured on an Apple M3 Max, macOS 27.0.1, over three runs, one of them under the API validation
+// layer. Behind the commit, the lock returned at once in all 54 rounds: status Committed, none of
+// the 4,096 texels written. Behind waitUntilScheduled it waited for the write, and showed all 4,096,
+// in every round where the write was declared, and in some where it was not. Rounds of 9 with all
+// 4,096 texels, the others with none:
+//   bound at a slot 9, argument buffer with useResource: Read | Write 9, with a residency set 5;
+//   indirect commands with useResource: Read | Write 9, with Read alone 5, with a residency set 2.
+// Once the command buffer completed, all 4,096 were there in every round. So the lock waits for
+// scheduled work whose write is declared, and what it shows of the rest is timing: no conformance
+// case holds it.
 #import <Foundation/Foundation.h>
 #import <IOSurface/IOSurface.h>
 #import <Metal/Metal.h>
