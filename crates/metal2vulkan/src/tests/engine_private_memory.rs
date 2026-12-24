@@ -226,9 +226,9 @@ fn notes_on(
     }))
 }
 
-/// On a device not measured the floor holds with no note: 4096 words, the constant table and a
-/// kernel without private memory record nothing, in a kernel, a vertex and a fragment function
-/// alike. A kernel of 4112 words keeps them in the runtime's memory.
+/// The floor holds with no note: 4096 words, the constant table and a kernel without private memory
+/// record nothing, in a kernel, a vertex and a fragment function alike. A kernel of 4112 words
+/// keeps them in the runtime's memory.
 #[test]
 fn private_memory_within_the_floor_records_nothing() {
     let stem = "amd-780m-radv";
@@ -243,12 +243,11 @@ fn private_memory_within_the_floor_records_nothing() {
     assert_eq!(kept(stem, 4112), 4112 * 4);
 }
 
-/// On a device not measured a vertex or fragment function runs past the floor, recording that it
-/// rests on no measurement: 17 KiB (4352 words), 100 KiB (25600) and Metal's 192 KiB (49152) a
-/// thread; 49168 words are refused needing them, of the 192 KiB they may keep. A kernel of 17 KiB
-/// keeps it in the runtime's memory.
+/// A vertex or fragment function runs past the floor, recording that it rests on no measurement: 17
+/// KiB (4352 words), 100 KiB (25600) and Metal's 192 KiB (49152) a thread; 49168 words are refused
+/// needing them, of the 192 KiB they may keep. A kernel of 17 KiB keeps it in the runtime's memory.
 #[test]
-fn render_stages_past_the_floor_of_a_device_not_measured_run_noted_up_to_metal_s() {
+fn render_stages_past_the_floor_run_noted_up_to_metal_s() {
     let stem = "amd-780m-radv";
     let assumed = PrecisionNote::FunctionStorageAssumed;
     for entry in ["vwords", "fwords"] {

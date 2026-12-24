@@ -289,7 +289,7 @@ fn activations(k: u32, (l, s): (u64, u64)) -> u32 {
 /// deep stacks compile for the interpreter.
 fn typed(bitcode: &[u8], entry: &str, linked: &[&str], k: u32) -> TypedModule {
     let mut p = profile("moltenvk-m3").expect("profile");
-    p.edit(|f| f.function_storage = crate::device::profile::FunctionStorage::Assumed(192 * 1024));
+    p.edit(|f| f.function_storage = 192 * 1024);
     let none = FunctionConstantValues::defaults();
     let sources: Vec<LinkedSource<'_>> = linked
         .iter()

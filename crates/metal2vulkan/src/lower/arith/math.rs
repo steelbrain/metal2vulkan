@@ -1803,8 +1803,8 @@ fn median3(fb: &mut FunctionBuilder<'_>, [a, b, c]: [Value; 3]) -> BResult<Value
 /// Whether Metal's `fmin` and `fmax` family is measured on lanes of format `fmt`: `float`
 /// (`nan_minmax` without fast math, `nan_minmax_fast` with every flag, and both at zeros and
 /// denormals) and `half` (`nan_half`, `nan_half_fast`), where the device's `NMin`, `NMax` and
-/// `NClamp`, which every format takes, record `PrecisionNote::NativeMinMax` unless measured to be
-/// Metal's. On `bfloat` and `double` Metal's is not measured.
+/// `NClamp`, which every format takes, record `PrecisionNote::NativeMinMax`. On `bfloat` and
+/// `double` Metal's is not measured.
 pub fn metal_picks(fmt: Option<FloatFmt>) -> bool {
     matches!(fmt, Some(FloatFmt::F32 | FloatFmt::Half))
 }
@@ -1854,11 +1854,11 @@ pub(super) type QuotientOf<'a> =
     &'a dyn Fn(&mut FunctionBuilder<'_>, Value, Value) -> BResult<Value>;
 
 /// Metal `sinpi`/`cospi`/`tanpi` of `x` (form `f`, computed in its `f32` container) by an exact
-/// period reduction (the old engine's device-measured lowering), not `sin(float(π) * x)`:
-/// `float(π)` is `8.74e-8` above π, so the pre-multiply misses every zero crossing (`sinpi(1)`
-/// came back `-8.74e-8`, `cospi(0.5)` `-4.37e-8`, and `tan(float(π) * 0.5)` has no pole at all),
-/// and it hands `Sin`/`Cos` a large argument (`cospi(1e7)` came back 0). Both functions have
-/// period 2, a power of two, so every step but the last multiply is exact:
+/// period reduction, not `sin(float(π) * x)`: `float(π)` is `8.74e-8` above π, so the pre-multiply
+/// misses every zero crossing (`sinpi(1)` came back `-8.74e-8`, `cospi(0.5)` `-4.37e-8`, and
+/// `tan(float(π) * 0.5)` has no pole at all), and it hands `Sin`/`Cos` a large argument
+/// (`cospi(1e7)` came back 0). Both functions have period 2, a power of two, so every step but the
+/// last multiply is exact:
 ///
 /// ```text
 /// x2 = x - 2 roundEven(x / 2)     in [-1, 1]
@@ -2771,7 +2771,7 @@ fn saturate_int(
 /// The packed-channel layout of a normalized `air.pack`/`air.unpack` format: each channel's
 /// width, low channel first, and whether channels are signed-normalized; `None` for the packed
 /// float formats (`rg11b10f`, `rgb9e5`, [`packed_float_lanes`]). `rgb565` holds red in bits
-/// 0..5, green in 5..11, and blue in 11..16 (device-measured by the old engine); the `snorm`
+/// 0..5, green in 5..11, and blue in 11..16 (measured on Metal); the `snorm`
 /// `rgb10a2` fields are two's complement at `rgb10a2`'s positions (measured).
 pub fn pack_layout(format: PackFormat) -> Option<(&'static [u32], bool)> {
     Some(match format {
@@ -2809,8 +2809,8 @@ pub fn packed_bits(format: PackFormat) -> u8 {
     pack_layout(format).map_or(32, |(widths, _)| widths.iter().sum::<u32>() as u8)
 }
 
-/// `air.unpack` of a packed float format (the field layouts are the old engine's, device-measured
-/// against Metal's `rg11b10f<float3>` and `rgb9e5<float3>` reads):
+/// `air.unpack` of a packed float format (the field layouts are measured against Metal's
+/// `rg11b10f<float3>` and `rgb9e5<float3>` reads):
 ///
 /// - `rg11b10f`: red in bits 0..11 and green in 11..22 are unsigned floats with a 5-bit exponent
 ///   (bias 15) above a 6-bit mantissa; blue in 22..32 has a 5-bit mantissa. Each is the half

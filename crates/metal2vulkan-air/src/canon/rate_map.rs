@@ -12,9 +12,9 @@
 //! fast-math flags, so the module's result is `rate_map_data`'s `shader_screen_to_physical` and
 //! `shader_physical_to_screen` bit for bit: Apple's GPU decoder's, measured on an Apple M4 under
 //! fast and safe math alike, where the device reads `float` denormals and answers `NaN` as Metal
-//! does. The lowering gives these operations, as every `float` `+ - *`, the device's denormals and
-//! `NaN`: Metal's on a device measured to read them so, the device's own elsewhere, noted. The
-//! call's fast-math flags are not carried: the decoder's arithmetic is Apple's, not the source's.
+//! does. The lowering gives these operations, as every `float` `+ - *`, the device's own denormals
+//! and `NaN`, noted. The call's fast-math flags are not carried: the decoder's arithmetic is
+//! Apple's, not the source's.
 //!
 //! The `uint2` overloads (`.v2i32`) become Apple's GPU answers too, measured on an Apple M3 Max
 //! (`rate_map_data`'s `shader_screen_to_physical_integer` and `shader_physical_to_screen_integer`):

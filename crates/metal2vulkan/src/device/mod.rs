@@ -69,7 +69,7 @@ pub use profile::{
 };
 // The profile's facts a consumer or a validation tool reads: its descriptor capabilities, its
 // subgroup model and simdgroup tiers, and the Function storage a thread holds.
-pub use profile::{DescriptorCaps, FunctionStorage};
+pub use profile::DescriptorCaps;
 pub use requirements::{
     ApiVersion, FloatControl, FloatWidth, FormatUsage, Requirements, SpirvCapability,
     SpirvExtension, StageCreateFlag, SubgroupOp, VkExtension, VkFeature, VkLimit, VkProperty,

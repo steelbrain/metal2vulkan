@@ -11,7 +11,7 @@
 //! 5080 Laptop GPU stores an 8-bit channel's lower code on a tie and up to two `f32` steps above
 //! one (0.5 as `0x7f`, where Metal stores `0x80`), and each encodes sRGB by its own approximation,
 //! so near a tie they may store another code (measured). The map names each channel's rule so the
-//! fragment function can record where the device's conversion is not measured to be Metal's
+//! fragment function can record where the device makes the conversion
 //! (`PrecisionNote::DeviceColorConversion`); it rounds none of them.
 //!
 //! The map names each rule as far as it changes the function's words ([`words`]): a channel the

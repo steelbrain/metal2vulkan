@@ -664,7 +664,6 @@ enum	metal2vulkan::device::Exposure	#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum	metal2vulkan::device::FloatControl	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum FloatControl
 enum	metal2vulkan::device::FloatWidth	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum FloatWidth
 enum	metal2vulkan::device::FormatUsage	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum FormatUsage
-enum	metal2vulkan::device::FunctionStorage	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum FunctionStorage
 enum	metal2vulkan::device::Independence	#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))] #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum Independence
 enum	metal2vulkan::device::SimdClass	#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] #[non_exhaustive] pub enum SimdClass
 enum	metal2vulkan::device::SpirvExtension	#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)] #[non_exhaustive] pub enum SpirvExtension
@@ -6533,7 +6532,7 @@ method	metal2vulkan::device::DeviceProfile::device_reads_texels	pub fn device_re
 method	metal2vulkan::device::DeviceProfile::enabled	pub fn enabled(&self) -> &EnabledCaps
 method	metal2vulkan::device::DeviceProfile::fingerprint	pub fn fingerprint(&self) -> Hash256
 method	metal2vulkan::device::DeviceProfile::fragment	pub fn fragment(&self) -> &FragmentCaps
-method	metal2vulkan::device::DeviceProfile::function_storage	pub fn function_storage(&self) -> FunctionStorage
+method	metal2vulkan::device::DeviceProfile::function_storage	pub fn function_storage(&self) -> u64
 method	metal2vulkan::device::DeviceProfile::images	pub fn images(&self) -> &ImageCaps
 method	metal2vulkan::device::DeviceProfile::interpolation_function_needs	pub fn interpolation_function_needs(&self) -> Vec<Capability>
 method	metal2vulkan::device::DeviceProfile::limits	pub fn limits(&self) -> &Limits
@@ -6562,7 +6561,6 @@ method	metal2vulkan::device::FormatSupport::queries	pub fn queries() -> &'static
 method	metal2vulkan::device::FormatSupport::queries_for	pub fn queries_for(api: ApiVersion, extensions: &BTreeSet<VkExtension>) -> Vec<vk::Format>
 method	metal2vulkan::device::FormatSupport::supports	pub fn supports(&self, format: vk::Format, usage: FormatUsage) -> bool
 method	metal2vulkan::device::FormatSupport::usages	pub fn usages(&self, format: vk::Format) -> BTreeSet<FormatUsage>
-method	metal2vulkan::device::FunctionStorage::bytes	pub fn bytes(self) -> u64
 method	metal2vulkan::device::Independence::admits	pub const fn admits(self, required: Independence) -> bool
 method	metal2vulkan::device::Limits::portable_vertex_stride	pub fn portable_vertex_stride(&self, stride: u32) -> bool
 method	metal2vulkan::device::OpBits::contains	pub const fn contains(self, other: OpBits) -> bool
@@ -9383,8 +9381,6 @@ variant	metal2vulkan::device::FormatUsage::StorageTexelBufferReadWithoutFormat	S
 variant	metal2vulkan::device::FormatUsage::StorageTexelBufferWriteWithoutFormat	StorageTexelBufferWriteWithoutFormat
 variant	metal2vulkan::device::FormatUsage::UniformTexelBuffer	UniformTexelBuffer
 variant	metal2vulkan::device::FormatUsage::VertexBuffer	VertexBuffer
-variant	metal2vulkan::device::FunctionStorage::Assumed	Assumed(u64)
-variant	metal2vulkan::device::FunctionStorage::Measured	Measured(u64)
 variant	metal2vulkan::device::Independence::All	All
 variant	metal2vulkan::device::Independence::None	None
 variant	metal2vulkan::device::Independence::Only32Bit	Only32Bit

@@ -1,8 +1,7 @@
 //! The device's forms of Metal's maths: on every device the maths functions, divisions and fused multiply-adds (`NativeTranscendentals`,
 //! `NativeDivision`, `NativeFma`) and `dot`, `mix` and `fast::sqrt` (`NativeDot`, `NativeMix`,
-//! `NativeTranscendentals`) are the device's instructions, each recording its kinds; and on every
-//! device not measured to answer Metal's, the NaN and the minimum and maximum are the device's
-//! (`NativeNanEncoding`, `NativeMinMax`).
+//! `NativeTranscendentals`) are the device's instructions, each recording its kinds, and so are the
+//! NaN and the minimum and maximum (`NativeNanEncoding`, `NativeMinMax`).
 //!
 //! The kernels read three `float`s from buffer 0 and store one result after them: a precise
 //! `sin`, `exp`, `atan2` and `pow`, a precise and an `arcp` division, a `half` `fma`, an addition,

@@ -1515,7 +1515,7 @@ fn a_struct_dag_keeps_its_values_typed_or_untyped() {
         };
         for stem in PROFILES {
             let prof = p(stem);
-            let storage = prof.fields().function_storage.bytes();
+            let storage = prof.fields().function_storage;
             if private.is_some_and(|b| b > storage) {
                 l3(&bc, "struct_dag", &prof, stem);
                 let (plan, _) = typed_module(&bc, "struct_dag", &prof).expect("module");

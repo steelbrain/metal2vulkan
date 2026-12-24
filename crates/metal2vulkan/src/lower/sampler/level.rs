@@ -59,8 +59,7 @@
 //! blends `floor(λ)` and the next level by `λ`'s fraction to `mipmapPrecisionBits` (at least 6 on
 //! the measured venues), and `λ <= 0` magnifies, `λ` before its clamp into the view's levels, as
 //! Metal's level before the clamp into the texture's levels chooses. A sample the device makes
-//! takes the device's level (`PrecisionNote::DeviceSampling` on a device whose sampler is not
-//! Metal's).
+//! takes the device's level (`PrecisionNote::DeviceSampling`).
 //!
 //! **A runtime or argument buffer's sampler** holds its clamp as `f32`s, not `half`s (Apple M4 on
 //! macOS 27.0.1: all 37,080 lanes of `level(x)` and a kernel's `bias(x)` through eighteen clamps,

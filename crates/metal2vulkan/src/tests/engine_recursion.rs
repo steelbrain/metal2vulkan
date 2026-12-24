@@ -22,11 +22,9 @@
 //!   defined one).
 //! - A depth whose stack passes Metal's (261728 bytes a thread) is
 //!   `LimitExceeded(CallStackBytes)`, where Metal says "Compute pipeline exceeds available stack
-//!   space"; stacks past the Function storage the device holds correctly (measured, or the floor
-//!   of 16 KiB a thread on a device not measured) are `Unsupported{Recursion}` needing more; depth
-//!   0 is depth 1.
-//! - The kernels pass L3 on every committed profile that runs them, and record on each whose
-//!   device was not measured that they rest on the floor.
+//!   space"; stacks past the Function storage the device holds correctly (the floor of 16 KiB a
+//!   thread) are `Unsupported{Recursion}` needing more; depth 0 is depth 1.
+//! - The kernels pass L3 on every committed profile that runs them.
 //! - Recursion through a pointer passed as a value calls the function the pointer holds in every
 //!   activation, on the same stack: `apply` folds into `prec`, so `prec` at depth `k`
 //!   makes `k - 1` recursive calls and is refused past 16358, as plain Metal does, linked in

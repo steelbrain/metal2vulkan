@@ -1,6 +1,6 @@
 //! Vulkan capability vocabulary and the `Requirements` type.
 //!
-//! These enums name the subset of Vulkan the new core consumes: device features, extensions,
+//! These enums name the subset of Vulkan the translator consumes: device features, extensions,
 //! properties, limits, and format usages. They are the payload of `error::Capability` (what a
 //! refusal says would make an input translatable) and of [`Requirements`] (what an emitted module
 //! needs enabled). `spirv::requirements` derives `Requirements` values; `device` checks them
@@ -14,7 +14,7 @@ use crate::device::profile::Independence;
 use crate::pipeline::sym::Stage;
 use crate::vk;
 
-/// A Vulkan device feature the new core can require, named after its `VkPhysicalDevice*Features`
+/// A Vulkan device feature the translator can require, named after its `VkPhysicalDevice*Features`
 /// member (core 1.0–1.3 structs and the extension structs this crate consumes).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -288,7 +288,7 @@ pub enum VkFeature {
     ShaderTileImageColorReadAccess,
 }
 
-/// A Vulkan device extension the new core can require.
+/// A Vulkan device extension the translator can require.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -432,7 +432,7 @@ pub enum FloatControl {
     SignedZeroInfNanPreserve,
 }
 
-/// A boolean device property the new core can depend on.
+/// A boolean device property the translator can depend on.
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum VkProperty {
@@ -482,7 +482,8 @@ pub enum VkProperty {
     DeviceSampling,
 }
 
-/// A numeric device limit the new core checks (`VkPhysicalDeviceLimits` and extension properties).
+/// A numeric device limit the translator checks (`VkPhysicalDeviceLimits` and extension
+/// properties).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum VkLimit {
@@ -530,13 +531,13 @@ pub enum VkLimit {
     MaxPerStageDescriptorAccelerationStructures,
     MaxDescriptorSetAccelerationStructures,
     // Appended.
-    /// The Function storage a thread may hold, in bytes: measured on each device, since no Vulkan
-    /// property states it (a driver backs Function storage with scratch memory, and past it can
-    /// answer wrongly or hang with no error). The call stack of a recursion through visible
-    /// functions is Function storage, and a stack past the limit is refused
-    /// (`Unsupported{Recursion}` needing it). A device not measured has the floor, 16 KiB; a
-    /// vertex or fragment function's refusal there names 192 KiB, the most Metal was measured to
-    /// hold, which such a function may keep (`device::function_storage`).
+    /// The Function storage a thread may hold, in bytes: the floor, 16 KiB, on every device, since
+    /// no Vulkan property states it (a driver backs Function storage with scratch memory, and past
+    /// what it holds can answer wrongly or hang with no error). The call stack of a recursion
+    /// through visible functions is Function storage, and a stack past the limit is refused
+    /// (`Unsupported{Recursion}` needing it). A vertex or fragment function's refusal names 192
+    /// KiB, the most Metal was measured to hold, which such a function may keep
+    /// (`device::function_storage`).
     FunctionStorageBytesPerThread,
     /// `maxMeshOutputVertices` (`VkPhysicalDeviceMeshShaderPropertiesEXT`): the most vertices a
     /// mesh entry may declare (`OutputVertices`), a mesh type's `NV`.

@@ -154,7 +154,7 @@ pub struct ModuleBuilder {
     pub(super) encodes: HashMap<(NarrowFmt, Value), (Value, BlockId, u32)>,
     /// How the lowering rounds an `f32` to `half` ([`ModuleBuilder::quantize_form`]).
     quantize_form: QuantizeForm,
-    /// Whether that rounding is the device's own rather than one measured to be Metal's
+    /// Whether that rounding is the device's own rather than one controlled to be Metal's
     /// ([`ModuleBuilder::native_half`]).
     native_half: bool,
     /// Whether a `half`'s NaN bits are the device's conversion's under the float controls
@@ -1323,7 +1323,7 @@ enum BuiltInShape {
     Int32Array,
 }
 
-/// The directions and shape of each builtin the new core declares. Stage legality is the
+/// The directions and shape of each builtin the translator declares. Stage legality is the
 /// verifier's.
 fn builtin_contract(b: crate::spv::BuiltIn) -> Option<(&'static [IoDir], BuiltInShape)> {
     use crate::spv::BuiltIn as B;

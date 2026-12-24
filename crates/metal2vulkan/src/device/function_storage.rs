@@ -25,7 +25,6 @@
 //!
 //! [`ProfileFields::function_storage`]: crate::device::profile::ProfileFields::function_storage
 
-use crate::device::profile::FunctionStorage;
 use crate::pipeline::sym::Stage;
 
 const KIB: u64 = 1024;
@@ -38,12 +37,12 @@ pub(crate) const FLOOR: u64 = 16 * KIB;
 /// much, past [`FLOOR`] with `PrecisionNote::FunctionStorageAssumed` (the module docs).
 pub(crate) const METAL: u64 = 192 * KIB;
 
-/// The private memory a thread of a `stage` function may keep on a device whose Function storage
-/// is `storage`: the device's own value, but [`METAL`] for a vertex or fragment function on a
-/// device not measured, which past [`FLOOR`] rests on no measurement (the module docs).
-pub(crate) fn ceiling(storage: FunctionStorage, stage: Stage) -> u64 {
-    match (storage, stage) {
-        (FunctionStorage::Assumed(_), Stage::Vertex | Stage::Fragment) => METAL,
-        _ => storage.bytes(),
+/// The private memory a thread of a `stage` function may keep on a device whose threads hold
+/// `storage` bytes: those, but [`METAL`] for a vertex or fragment function, which past [`FLOOR`]
+/// rests on no measurement (the module docs).
+pub(crate) fn ceiling(storage: u64, stage: Stage) -> u64 {
+    match stage {
+        Stage::Vertex | Stage::Fragment => METAL,
+        _ => storage,
     }
 }

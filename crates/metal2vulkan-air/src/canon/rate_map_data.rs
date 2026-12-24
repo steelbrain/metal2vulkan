@@ -95,13 +95,13 @@
 //!
 //! The shader's operations read Metal's `float` denormals: each operand and result that is
 //! denormal is the zero of its sign, and a `NaN` result is Metal's `0x7fc00000` (the translated
-//! module's `fadd`, `fsub`, `fmul`, and comparisons leave both to the device, which answers so
-//! where it is measured to read denormals as Metal does). Its horizontal table is the layer's, unclamped: layer `l` reads the words `l ·
-//! 1026` past layer 0's, as Apple's GPU does (a map of one layer's layer 1 reads zeros, layer 2 the
-//! screen-to-physical tables as physical-to-screen ones); its vertical table is every layer's. The
-//! map's operations are IEEE `f32`, denormals kept, a `NaN` the input's. A read past the words
-//! reads 0 here; in a module it is the buffer's contained read, so any bytes give some value, never
-//! a fault (Metal reads what follows the buffer).
+//! module's `fadd`, `fsub`, `fmul`, and comparisons leave both to the device). Its horizontal table
+//! is the layer's, unclamped: layer `l` reads the words `l · 1026` past layer 0's, as Apple's GPU
+//! does (a map of one layer's layer 1 reads zeros, layer 2 the screen-to-physical tables as
+//! physical-to-screen ones); its vertical table is every layer's. The map's operations are IEEE
+//! `f32`, denormals kept, a `NaN` the input's. A read past the words reads 0 here; in a module it
+//! is the buffer's contained read, so any bytes give some value, never a fault (Metal reads what
+//! follows the buffer).
 
 /// The parameter data's size in bytes, for every map (`parameterBufferSizeAndAlign.size`).
 pub const BYTES: u32 = 24_624;

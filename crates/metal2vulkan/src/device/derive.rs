@@ -12,8 +12,8 @@ use crate::device::description::{AllocationLimits, DeviceDescription};
 use crate::device::function_storage;
 use crate::device::metal::MetalDeviceProperties;
 use crate::device::profile::{
-    DescriptorCaps, DeviceProfile, EnabledCaps, FormatTable, FragmentCaps, FunctionStorage,
-    ImageCaps, Independence, LeafCaps, ProfileFields,
+    DescriptorCaps, DeviceProfile, EnabledCaps, FormatTable, FragmentCaps, ImageCaps, Independence,
+    LeafCaps, ProfileFields,
 };
 use crate::device::requirements::{
     ApiVersion, FloatControl, FloatWidth, FormatUsage, SubgroupOp, VkExtension, VkFeature, VkLimit,
@@ -238,7 +238,7 @@ fn derive_fields(desc: &DeviceDescription) -> ProfileFields {
         // The planes of a two-plane YCbCr texture read in place on every device.
         ycbcr_in_place: true,
         // The floor: no Vulkan query states how much a thread holds.
-        function_storage: FunctionStorage::Assumed(function_storage::FLOOR),
+        function_storage: function_storage::FLOOR,
     }
 }
 

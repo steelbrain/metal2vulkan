@@ -19,12 +19,11 @@
 //! type only: `i1` is `bool`, other integers are held zero-extended in a 32- or 64-bit unsigned
 //! container (so `i8`/`i16`/`i2`/`i40` need no narrow capability), `float` and `double` are native (`f64` needs `shaderFloat64`), and `half` and `bfloat` are held widened
 //! in an `f32` that is always a value of the narrow format ([`narrow`]): each operation rounds its
-//! `f32` result back to the format, so no profile needs `shaderFloat16`; where the device's 16-bit
-//! `+ - *`, kept apart, is Metal's `half` arithmetic and the profile has `shaderFloat16`, a `half`
-//! `+ - *` is that instruction between exact conversions instead ([`ArithStrategy::F16`]): where
-//! it is measured to be, and where the 16-bit float controls the module then declares make it so
-//! by the Vulkan spec ([`narrow::controlled_modes`]). Its contraction is the AIR's own, as
-//! `float`'s is: kept apart unless its flags carry both `contract` and `reassoc`.
+//! `f32` result back to the format, so no profile needs `shaderFloat16`; where the profile has
+//! `shaderFloat16`, a `half` `+ - *`, kept apart, is the device's 16-bit instruction between exact
+//! conversions instead ([`ArithStrategy::F16`]), Metal's by the Vulkan spec under the 16-bit float
+//! controls the module then declares ([`narrow::controlled_modes`]). Its contraction is the AIR's
+//! own, as `float`'s is: kept apart unless its flags carry both `contract` and `reassoc`.
 //!
 //! Precision: a `half` rounding keeps half denormals, as Metal does; a `float` or `half` fused
 //! multiply-add (`air.fma`, `llvm.fma`, and `llvm.fmuladd`, which Metal fuses) is the device's
@@ -1313,12 +1312,11 @@ fn select_in(
                     return select_float_fn(cx, (FloatFn::Fmod, true), *fmf, f);
                 }
                 // Metal divides `float` without `arcp` correctly rounded, a denormal operand
-                // read as a zero and a denormal quotient flushed (a probe cases 914cc4d2, 711cc190,
-                // and c10cba13, every lane), and `half` under every flag set rounded once from the
-                // exact quotient (4c363561, 54f0fe8e, every lane): the device's quotient, its
-                // divisor kept in Vulkan's range ([`divide::native`]), its NaN the device's (Metal
-                // answers its canonical one). No device is measured to read a quotient's denormals
-                // as Metal does.
+                // read as a zero and a denormal quotient flushed (case c10cba13, every lane), and
+                // `half` under every flag set rounded once from the exact quotient (4c363561,
+                // 54f0fe8e, every lane): the device's quotient, its divisor kept in Vulkan's range
+                // ([`divide::native`]), its NaN the device's (Metal answers its canonical one). No
+                // device is measured to read a quotient's denormals as Metal does.
                 Held::Float(fmt) if divide::precise(*op, fmt, *fmf) => {
                     let notes = float_binop_notes(*op, fmt, *fmf, cx.profile);
                     cx.precision.extend(notes.unwrap_or_default());
@@ -1335,10 +1333,9 @@ fn select_in(
                     fp_env(cx, *fmf, f);
                     let contract = contraction(*fmf);
                     // Metal divides `float` under `arcp` as `x` times its fast reciprocal of `y`
-                    // (a probe cases 914cc4d2 and 711cc190, every flag set measured, every lane),
-                    // its reciprocal flushing past `2^126` and at a denormal `y`: the device's
-                    // `OpFDiv(x, y)`. Its NaN is the device's, noted; its `f32` denormals the
-                    // device's ([`float_binop_notes`]).
+                    // (every flag set measured), its reciprocal flushing past `2^126` and at a
+                    // denormal `y`: the device's `OpFDiv(x, y)`. Its NaN is the device's, noted;
+                    // its `f32` denormals the device's ([`float_binop_notes`]).
                     if *op == AirBin::FDiv
                         && fmf.contains(FastMath::ARCP)
                         && f.float_fmt() == Some(FloatFmt::F32)
@@ -1955,15 +1952,14 @@ fn min_max_family(op: FloatFn) -> bool {
 }
 
 /// Whether Metal's minimum and maximum function `op` on lanes of form `f` takes the device's
-/// `NMin`, `NMax` or `NClamp` as they are, not measured to be Metal's, noted `NativeMinMax`:
-/// `fmin`, `fmax`, `min3`, `max3` and `clamp` ([`min_max_family`]) on `float` and `half`
-/// ([`math::metal_picks`]), `saturate` on every float format, which no device is measured to
-/// answer as Metal's `clamp(x, +0, 1)`, and `median3` and
-/// `fast::median3` on every device: `min(max(c, min(a, b)), max(a, b))` of the device's `NMin` and
-/// `NMax` (`math::median3`), Metal's answer but of two NaNs, whose NaN is the device's, of
-/// `fast::median3`'s two NaN first operands beside a number, which it answers as precise `median3`
-/// does where Metal's fast form answers `b` (undefined under fast math, MSL section 8.1), and of an
-/// `f32` denormal, which Metal compares as a zero.
+/// `NMin`, `NMax` or `NClamp` as they are, noted `NativeMinMax`: `fmin`, `fmax`, `min3`, `max3` and
+/// `clamp` ([`min_max_family`]) on `float` and `half` ([`math::metal_picks`]), `saturate` on every
+/// float format, Metal's `clamp(x, +0, 1)`, and `median3` and `fast::median3` on every device:
+/// `min(max(c, min(a, b)), max(a, b))` of the device's `NMin` and `NMax` (`math::median3`), Metal's
+/// answer but of two NaNs, whose NaN is the device's, of `fast::median3`'s two NaN first operands
+/// beside a number, which it answers as precise `median3` does where Metal's fast form answers `b`
+/// (undefined under fast math, MSL section 8.1), and of an `f32` denormal, which Metal compares as
+/// a zero.
 fn native_min_max(op: FloatFn, f: Form) -> bool {
     let picks = math::metal_picks(f.float_fmt());
     (min_max_family(op) && (picks || op == FloatFn::Saturate)) || op == FloatFn::Median3
@@ -2100,8 +2096,7 @@ fn float_call_of(
     // `float` and `half` fused multiply-adds take the profile's route ([`fma`]); a `bfloat` one
     // corrects its tie, and a `double` one is `GLSL.std.450 Fma` at the device's precision.
     // `llvm.fmuladd` on `float` and `half` is the fused one too: LLVM lets the implementation
-    // choose, and Metal fuses it (a probe case f7850ba7, every lane), so it needs no
-    // `FastMathRewrites`.
+    // choose, and Metal fuses it (case f7850ba7, every lane), so it needs no `FastMathRewrites`.
     if matches!(op, FloatFn::Fma | FloatFn::MulAdd) {
         if let Some(fma) = fma::Fma::by(routes, f) {
             // The device's `float` instruction answers the device's NaN, noted; a `half` result's

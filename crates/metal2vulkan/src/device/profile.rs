@@ -306,9 +306,14 @@ impl DeviceProfile {
         &self.fields.descriptors
     }
 
-    /// The Function storage a thread holds correctly on the device: its measured value, or the
-    /// floor of a device not measured. No Vulkan property states it; Metal states none either.
-    pub fn function_storage(&self) -> FunctionStorage {
+    /// The Function storage a thread holds correctly, in bytes: how much private memory a stage may
+    /// keep a thread (its `thread` variables and arrays, its call stacks, and the constants it
+    /// holds per thread), which a driver backs with scratch memory and past which it can answer
+    /// wrongly or hang with no error. It is the 16 KiB floor on every device: no Vulkan property
+    /// states it, and Metal states none either. A vertex or fragment function may keep more, up to
+    /// the 192 KiB a thread Metal was measured to hold, and records
+    /// `PrecisionNote::FunctionStorageAssumed`; any other stage past the floor is refused.
+    pub fn function_storage(&self) -> u64 {
         self.fields.function_storage
     }
 
@@ -499,36 +504,10 @@ pub struct ProfileFields {
     /// (`device::derive`). No lowering reads it; it is part of the profile's fingerprint, the
     /// `Debug` text of these fields, which stored observations name.
     pub ycbcr_in_place: bool,
-    /// The Function storage a thread holds correctly (`device::function_storage`): a stage's
-    /// private memory, its call stacks included, may take this much a thread
-    /// (`VkLimit::FunctionStorageBytesPerThread`), and a vertex or fragment function on a device
-    /// not measured more ([`FunctionStorage::Assumed`]).
-    pub function_storage: FunctionStorage,
-}
-
-/// The Function storage a thread holds correctly ([`DeviceProfile::function_storage`]), in bytes:
-/// how much private memory a stage may keep a thread (its `thread` variables and arrays, its call
-/// stacks, and the constants it holds per thread), which a driver backs with scratch memory and
-/// past which it can answer wrongly or hang with no error. Measured per device, since no Vulkan
-/// property states it.
-#[non_exhaustive]
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum FunctionStorage {
-    /// Measured on the device: a thread holds this many bytes correctly.
-    Measured(u64),
-    /// The device was not measured: it holds this many, the floor, with no note. A vertex or
-    /// fragment function may keep more, up to the 192 KiB a thread Metal was measured to hold, and
-    /// records `PrecisionNote::FunctionStorageAssumed`; any other stage past the floor is refused.
-    Assumed(u64),
-}
-
-impl FunctionStorage {
-    /// The bytes a thread holds, measured or assumed.
-    pub fn bytes(self) -> u64 {
-        match self {
-            FunctionStorage::Measured(b) | FunctionStorage::Assumed(b) => b,
-        }
-    }
+    /// The Function storage a thread holds correctly, in bytes (`device::function_storage`): a
+    /// stage's private memory, its call stacks included, may take this much a thread
+    /// (`VkLimit::FunctionStorageBytesPerThread`), and a vertex or fragment function's more.
+    pub function_storage: u64,
 }
 
 /// What the consumer enabled, as the capability vocabulary `Requirements` uses
@@ -686,7 +665,7 @@ impl Independence {
     }
 
     /// Whether a device with this independence admits a module that needs `required`
-    /// (RuntimeSpirv VUIDs 06289-06292, ported from `src/vulkan/float_controls.rs`).
+    /// (RuntimeSpirv VUIDs 06289-06292).
     pub const fn admits(self, required: Independence) -> bool {
         self.rank() >= required.rank()
     }
@@ -704,7 +683,7 @@ pub struct FloatControls {
     pub rounding_independence: Independence,
 }
 
-/// The device limits the new core consumes (named after `VkPhysicalDeviceLimits` and extension
+/// The device limits the translator consumes (named after `VkPhysicalDeviceLimits` and extension
 /// properties; see `device::requirements::VkLimit`).
 #[non_exhaustive]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

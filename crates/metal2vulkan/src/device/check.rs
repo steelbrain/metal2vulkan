@@ -227,9 +227,7 @@ impl DeviceProfile {
             VkLimit::MaxDescriptorSetAccelerationStructures => {
                 up(l.max_descriptor_set_acceleration_structures)
             }
-            VkLimit::FunctionStorageBytesPerThread => {
-                (self.fields().function_storage.bytes(), AtLeast)
-            }
+            VkLimit::FunctionStorageBytesPerThread => (self.fields().function_storage, AtLeast),
             VkLimit::MaxMeshOutputVertices => up(l.mesh.max_mesh_output_vertices),
             VkLimit::MaxMeshOutputPrimitives => up(l.mesh.max_mesh_output_primitives),
             VkLimit::MaxMeshOutputComponents => up(l.mesh.max_mesh_output_components),

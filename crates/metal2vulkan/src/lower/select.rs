@@ -1048,13 +1048,12 @@ pub fn selector_form(
 /// stacks among them, and each
 /// constant held as a `Private` variable that an access indexes at run time), may take a thread
 /// up to `device::function_storage::ceiling`: the profile's `function_storage`, or Metal's 192 KiB
-/// for a vertex or fragment function on a device not measured. Past it the entry is
-/// `Unsupported{PrivateMemory}`, or `Unsupported{Recursion}` with a call stack, needing more.
-/// Past the profile's own value (a device not measured holds the floor, 16 KiB) an entry within
-/// that ceiling records `PrecisionNote::FunctionStorageAssumed`, which it returns. A private arena
-/// past its `u32` offsets is first the translator's own bound, a property of its encoding that
-/// selection refuses at the arena's first pointer (`LimitExceeded(PrivateArenaBytes)`), so the
-/// device's storage is not asked.
+/// for a vertex or fragment function. Past it the entry is `Unsupported{PrivateMemory}`, or
+/// `Unsupported{Recursion}` with a call stack, needing more. Past the profile's own value (the
+/// floor, 16 KiB) an entry within that ceiling records `PrecisionNote::FunctionStorageAssumed`,
+/// which it returns. A private arena past its `u32` offsets is first the translator's own bound, a
+/// property of its encoding that selection refuses at the arena's first pointer
+/// (`LimitExceeded(PrivateArenaBytes)`), so the device's storage is not asked.
 fn function_storage(
     e: &Entry,
     mp: &MemoryPlan,
@@ -1078,7 +1077,7 @@ fn function_storage(
         };
         return Err(Unsupported::needs(feature, limit).into());
     }
-    Ok((required > storage.bytes()).then_some(PrecisionNote::FunctionStorageAssumed))
+    Ok((required > storage).then_some(PrecisionNote::FunctionStorageAssumed))
 }
 
 /// Select the plan of `e` under `inputs`, a kernel weighed for the `Emulated` tier in place of its
@@ -1132,9 +1131,9 @@ pub fn select(
             .map(|stack| RuntimeFact::CallStackDepth { depth: stack.depth })
             .chain(inputs.open_cl_mode.then_some(RuntimeFact::OpenClMode))
             .collect(),
-        // Private memory past the floor of a device not measured rests on no measurement, as
-        // does a group operation in a branch no measurement says Metal speculates. A rate-map
-        // decoder canon compiled is Apple's over Metal's bytes: no note.
+        // Private memory past the floor rests on no measurement, as does a group operation in a
+        // branch no measurement says Metal speculates. A rate-map decoder canon compiled is Apple's
+        // over Metal's bytes: no note.
         precision: (storage_note.into_iter())
             .chain(
                 e.unmeasured_speculation
