@@ -120,6 +120,8 @@ cube_face_writes.ll 4bc0509788b68541
 dcs_dont_care_split.ll e84a9546dfc7dbaf
 denormal_texels.ll b83a1be05cbb22c8
 depth_fill.ll 5cda2b38490b38cb
+depth_past_range.ll e95b2cdbed224465
+depth_qualifiers.ll 7607898a6b77f401
 descriptor_limit_uniform_views.ll 6c378a92e191c632
 device_level.ll 55d6a8794375bf64
 dfk_dead_fetch.ll 2130e7d4b37de0b5
@@ -152,6 +154,7 @@ dsx_lane_reads.ll 04ffc1fd33979498
 dsx_wide_int_attributes.ll 38e055d1a2229deb
 dvp_rog_coherence.ll cbd443d027b9d7b0
 dvw_depth_views.ll 07d294b1eee6d681
+edge_functions.ll 2ca8a9c4340ff705
 exf2_fetch_unwritten.ll e0ca0d3e4c1e46e2
 exf2_skip_one.ll 0cfa8619752c05b6
 exf_fetch_blend.ll 453b2375c2385a0b
@@ -214,6 +217,7 @@ fragment_rog_msl22.ll 6528e456b966e62d
 fragment_rog_order.ll 2b77c5d76a68ac43
 frexp_metal41.ll d097c50d856b2979
 function_constant_interface.ll 7c54abf5a8e798e8
+function_constant_setters.ll e1497a2791a4c0ba
 gab_gated_argument_buffer.ll 9e90f06a34fbbc30
 generic_pointers.ll 1dfa1baa323192e5
 gmm_gated_members_merged.ll 364bedb364a9ebe1
@@ -296,6 +300,7 @@ ido_draw_order.ll 1c83f98c6f4a6056
 ilogb_metal41.ll 4661a39ff05957a2
 int24_products.ll 8b5419aec20b8872
 integer_channel_writes.ll 93f12a5aac66b95e
+interleave_bits.ll 75a0cd64e800f650
 ipo_primitive_order.ll 462b7b4b101fc268
 ipr_reads.ll 8cdec48b9f82ec7b
 joined_view_pointers.ll 61b7e1a2d4df06fd
@@ -349,7 +354,9 @@ logic_integer_targets.ll 222f98dc452f916d
 men2_eight_bit_points.ll 2470c0eb260701d3
 mesh_amplified.ll f2d3b12c5732a2cd
 mesh_barrier.ll 621df6fec8d83e94
+mesh_clip_distances.ll f7b4acb3bd05f710
 mesh_commands.ll 2f11801f338131e5
+mesh_depth_bias.ll 27952abdbb4fa4ab
 mesh_draws.ll 4fde6d3053279c92
 mesh_gated.ll 0bfb675db1dacaa2
 mesh_lines.ll a9fdf18c6298368e
@@ -359,6 +366,7 @@ mesh_order.ll c266ac4d8fbbe320
 mesh_outputs.ll 06c06c3095c67e12
 mesh_partial_barrier.ll 1387e528e1971196
 mesh_pipeline_limits.ll 95887f501dc23aa7
+mesh_resources.ll 03f8d29c3260c59f
 mesh_simd.ll 105b20cd6913d3a7
 mip_level_sampling.ll b65b1cd3ed7e0d26
 mli_memoryless_step.ll d012c68f5d7a2216
@@ -422,6 +430,7 @@ overlapping_slots.ll ef9a6f93a12e7738
 pab_present_buffers_merged.ll 309ed4a5f87b42fd
 pad_simd_shape.ll 3a761127931c6c48
 parked_heap_handles.ll a0024aadd3ebe50f
+patch_control_point_open.ll b09ed06ef2d55c67
 pdc_compare_clamp.ll 14b76d8080745fb1
 pdc_post_depth_coverage.ll 68b01af8b5532da2
 pfx_fetch.ll 4981a0921bbfdbeb
@@ -429,6 +438,7 @@ pooled_cells.ll 02856ad3a17d3f61
 pow_constant_exponents.ll afd8e6c0beff9b65
 pph_accesses.ll d6de06048e23b012
 primitive_ids.ll 68a957d0a276c6e4
+primitive_sizes_and_positions.ll f011b62c54a2e44e
 private_reach_functions.ll b07d1da93e1f6d67
 private_reach_tiles.ll f20400041e81d904
 psb_reads.ll 54369fee953f6656
@@ -493,6 +503,7 @@ rvc_simd_vertex.ll ad465575dcf52e2c
 rvc_simd_vertex_fill.ll 16c50e367ecc1a7d
 sample_count_metal20.ll ba8b29bd48b1f5a9
 sample_fill.ll 20e26693f63f7776
+sample_interpolants.ll 6a35ad4c12fd37cd
 sample_position_reads.ll 39d47a84b3f6ea8d
 sample_rate.ll 13154c746d3092af
 sampler_table.ll ed5cff76da4922a4
