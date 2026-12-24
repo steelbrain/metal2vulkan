@@ -5,5 +5,6 @@ llvm: 21 (pinned: llvm-dis writes each .ll, and llvm-as must accept it)
 llvm-dis: Homebrew LLVM version 21.1.8
 llvm-as: Homebrew LLVM version 21.1.8
 # Fixtures compiled by another Metal toolchain (regen-air-fixtures.sh <name>...).
+fixture triangle_hit_filter: metal: Apple metal version 32023.928 (metalfe-32023.928.1); macosx-sdk: 27.3 (26C57)
 fixture ubh_visible_handles: metal: Apple metal version 32023.922 (metalfe-32023.922.4); macosx-sdk: 27.2 (26B118)
 fixture visible_table_ops: metal: Apple metal version 32023.922 (metalfe-32023.922.4); macosx-sdk: 27.2 (26B118)

@@ -1782,6 +1782,10 @@ mod tests {
                     ]
                 ),
                 (
+                    "public/linked/triangle_hit_filter.ll",
+                    vec!["accept_near_second_vertex".to_string()]
+                ),
+                (
                     "public/linked/ubh_visible_handles.ll",
                     vec!["ubh_shade".to_string(), "ubh_store".to_string()]
                 ),
