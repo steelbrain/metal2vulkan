@@ -292,6 +292,11 @@ impl<'a> Renumber<'a> {
 
     /// The new id of old type `t`. Iterative: types nest as deep as the input makes them.
     pub fn ty(&mut self, t: TypeId, m: &mut Meter) -> Result<TypeId, Error> {
+        // Nearly every ask repeats one.
+        if let Some(known) = self.tmap.get(t.index()).copied().flatten() {
+            m.tick(1)?;
+            return Ok(known);
+        }
         let mut stack = vec![(t, false)];
         while let Some((cur, expanded)) = stack.pop() {
             m.tick(1)?;
@@ -379,6 +384,10 @@ impl<'a> Renumber<'a> {
 
     /// The new id of old constant `c`, children first.
     pub fn constant(&mut self, c: ConstId, m: &mut Meter) -> Result<ConstId, Error> {
+        if let Some(known) = self.cmap.get(c.index()).copied().flatten() {
+            m.tick(1)?;
+            return Ok(known);
+        }
         let mut stack = vec![(c, false)];
         while let Some((cur, expanded)) = stack.pop() {
             m.tick(1)?;
