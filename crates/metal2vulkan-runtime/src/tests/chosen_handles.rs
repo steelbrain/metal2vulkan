@@ -26,10 +26,13 @@ mod on_device {
 
     /// The threads of a dispatch.
     const THREADS: usize = 4;
-    /// The sampled textures, at indices 1 to 8, the written ones, at the two after them, and the
-    /// one of an 8-bit format each run of a chosen write makes, at the next.
+    /// The index of the first sampled texture: past every index a sampler takes, so that a handle
+    /// of a texture made as a sampler's is names another texture.
+    const FIRST: u32 = 5000;
+    /// The sampled textures, at the indices from `FIRST`, the written ones, at the two after them,
+    /// and the one of an 8-bit format each run of a chosen write makes, at the next.
     const TEXTURES: u32 = 8;
-    const EIGHT_BIT: u32 = TEXTURES + 3;
+    const EIGHT_BIT: u32 = FIRST + TEXTURES + 2;
     /// The indices of the repeating sampler, the clamped one, and the one a source states.
     const REPEATS: u32 = 1;
     const CLAMPS: u32 = 2;
@@ -86,7 +89,7 @@ mod on_device {
             d.storage_mode = StorageMode::Shared;
             let textures: Vec<Texture> = (0..TEXTURES)
                 .map(|n| {
-                    let t = texture(name, &device, n + 1, &d);
+                    let t = texture(name, &device, FIRST + n, &d);
                     let bytes: Vec<u8> = (0..2)
                         .flat_map(|x| [red(n as usize, x) as u8, 0, 0, 255])
                         .collect();
@@ -102,7 +105,7 @@ mod on_device {
             );
             d.usage = TextureUsage::SHADER_WRITE;
             d.storage_mode = StorageMode::Shared;
-            let written = [1, 2].map(|k| texture(name, &device, TEXTURES + k, &d));
+            let written = [0, 1].map(|k| texture(name, &device, FIRST + TEXTURES + k, &d));
             let sampler = |mode, index| {
                 let mut d = SamplerDescriptor::new();
                 d.s_address_mode = mode;
@@ -228,7 +231,7 @@ mod on_device {
         );
         each_device(|name, _, device| {
             let _grants = [
-                (IndexClass::Texture, 1, EIGHT_BIT),
+                (IndexClass::Texture, FIRST, TEXTURES + 3),
                 (IndexClass::Sampler, 1, 3),
             ]
             .map(|(class, at, n)| {

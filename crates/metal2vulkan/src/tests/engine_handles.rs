@@ -38,8 +38,8 @@ use crate::pipeline::sym::{
 };
 use crate::pipeline::testing::{
     compile, compile_given_storage_format, compiled, description, engine_dir, engine_fixture,
-    fixtures_dir, link_and_validate, llvm_assemble, llvm_assemble_text, moltenvk, texture_slots,
-    typed_module, uses, DATALAYOUT,
+    fixtures_dir, link_and_validate, llvm_assemble, llvm_assemble_text, moltenvk, profile,
+    texture_slots, typed_module, uses, DATALAYOUT,
 };
 use crate::pipeline::{ComputePipelineDescriptor, FunctionDescriptor, StageSource};
 use crate::spirv::testing::threadgroup_profiles;
@@ -2109,6 +2109,39 @@ fn argument_buffer_handles_in_a_functions_own_memory_are_heap_lookups() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// A bound handle kept in a function's own memory beside an argument buffer's
+/// (`engine/argument_buffer_locals.ll`) is its resource ID there as the runtime gave it. A
+/// sampler's index is held below the sampler arrays' length, `IDENTITY_SAMPLERS`, where it is
+/// stored and where it is loaded; a texture's index, which goes far past it, is compared with it
+/// nowhere.
+#[test]
+fn a_bound_texture_in_a_functions_own_memory_keeps_an_index_no_sampler_has() {
+    let bc = engine_fixture("argument_buffer_locals");
+    for stem in ["moltenvk-m3", "lavapipe", "nvidia-rtx5080-laptop"] {
+        let p = profile(stem).unwrap_or_else(|e| panic!("{e}"));
+        for (entry, guards) in [("abl_beside_bound", 0), ("abl_samplers_beside_bound", 2)] {
+            let what = format!("{stem}: {entry}");
+            let a = compile(&bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_eq!(sampler_guards(&a), guards, "{what}");
+        }
+    }
+}
+
+/// The module's `OpULessThan`s of an index and `IDENTITY_SAMPLERS`.
+fn sampler_guards(a: &FunctionArtifact) -> usize {
+    use crate::spv::Op;
+    let words = &a.module.words;
+    let of =
+        |op: Op| (insts(words).into_iter()).filter_map(move |(o, i)| (o == op as u16).then_some(i));
+    let length: Vec<u32> = of(Op::Constant)
+        .filter(|i| words[i + 3] == crate::pipeline::link::IDENTITY_SAMPLERS)
+        .map(|i| words[i + 2])
+        .collect();
+    of(Op::ULessThan)
+        .filter(|i| length.contains(&words[i + 4]))
+        .count()
 }
 
 /// An element of one of two texture or sampler array arguments, the array picked at run time by a
