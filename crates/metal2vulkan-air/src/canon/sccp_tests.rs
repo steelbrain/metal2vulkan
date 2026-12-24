@@ -35,7 +35,7 @@ impl Solver<'_> {
         let few = incoming.iter().all(|&(v, _)| matches!(v, Value::Const(_)));
         let mut acc = Lat::Top;
         for &(v, p) in incoming {
-            if self.edges.contains(&(p, b)) {
+            if self.leads(p, b) {
                 let entry = merged(self.lat(v));
                 acc = match few {
                     true => union(acc, entry, &mut self.sets, m, held)?,
@@ -127,8 +127,12 @@ fn solve_with(body: &Body, cx: &mut Context<'_>, full: bool, check: bool) -> Sol
         s.full_meet = full;
         s.check_slots = check;
         let solved = s.solve(cx, m, held);
-        let mut edges: Vec<(BlockId, BlockId)> = s.edges.iter().copied().collect();
+        let mut edges: Vec<(BlockId, BlockId)> = (body.blocks.ids())
+            .flat_map(|b| body.successors(b).map(move |to| (b, to)))
+            .filter(|&(b, to)| s.leads(b, to))
+            .collect();
         edges.sort_unstable();
+        edges.dedup();
         settled = Some(solved.clone().map(|()| Settled {
             val: s.resolved(),
             exec: s.exec.clone(),

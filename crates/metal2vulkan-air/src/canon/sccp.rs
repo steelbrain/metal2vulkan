@@ -59,7 +59,7 @@
 //! index, and both worklists are metered.
 
 use std::borrow::Cow;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 
 use crate::budget::{vec_bytes, Meter};
 use crate::error::{AbiError, CanonError, DiagName, Error, InputError, InputErrorKind};
@@ -67,7 +67,9 @@ use crate::error::{IntrinsicError, Location};
 use crate::intrinsics::MathFn;
 use crate::intrinsics::{AirIntrinsic, Bound, FunctionConstant, LlvmIntOp, LlvmIntrinsic, Math};
 use crate::ir::inst::switch_dest;
-use crate::ir::{Arena, BlockId, Body, Call, Callee, Const, ConstId, ConstTable, Constant, Global};
+use crate::ir::{
+    Arena, Block, BlockId, Body, Call, Callee, Const, ConstId, ConstTable, Constant, Global,
+};
 use crate::ir::{
     ArgIdx, BinOp, FastMath, FuncId, Function, GlobalId, Idx, InstId, InstKind, Type, TypeId,
     Users, Value,
@@ -440,7 +442,7 @@ impl<'b> Demand<'b> {
             val: filled(m, held, body.insts.len(), Lat::Top)?,
             sets: Sets::default(),
             exec: Vec::new(),
-            edges: HashSet::new(),
+            edges: Edges::default(),
             phis: Phis::default(),
             flow: Vec::new(),
             ssa: Vec::new(),
@@ -479,11 +481,7 @@ impl<'b> Demand<'b> {
         let Decision::Taken(x) = self.solver.decide(cond, cx) else {
             return Ok(None);
         };
-        Ok(match kind {
-            InstKind::CondBr { t, f, .. } => Some(if x == 0 { *f } else { *t }),
-            InstKind::Switch { default, cases, .. } => Some(switch_dest(*default, cases, x)),
-            _ => None,
-        })
+        Ok(dest(kind, x))
     }
 
     /// What an argument passed `v` holds: a constant or an undefined value, or else it varies.
@@ -847,6 +845,15 @@ enum Decision {
     All,
 }
 
+/// Where terminator `kind` goes when its condition is `x`; `None` for one without a condition.
+fn dest(kind: &InstKind, x: u64) -> Option<BlockId> {
+    match kind {
+        InstKind::CondBr { t, f, .. } => Some(if x == 0 { *f } else { *t }),
+        InstKind::Switch { default, cases, .. } => Some(switch_dest(*default, cases, x)),
+        _ => None,
+    }
+}
+
 /// The lattice value of `v` given the instructions' values `val` and the constants' `taint`.
 fn lat_of(val: &[Lat], taint: &[Option<Undefined>], v: Value) -> Lat {
     match v {
@@ -859,8 +866,51 @@ fn lat_of(val: &[Lat], taint: &[Option<Undefined>], v: Value) -> Lat {
     }
 }
 
+/// The control-flow edges, numbered by the block each leaves, in the order of its terminator's
+/// successors.
+#[derive(Default)]
+struct Edges {
+    /// Per block, then one past the last: its first edge.
+    first: Vec<u32>,
+    /// Per edge: whether it is executable.
+    open: Vec<bool>,
+}
+
+impl Edges {
+    /// The edges of `body`, none executable, charged to `held`.
+    fn new(body: &Body, m: &mut Meter, held: &mut usize) -> Result<Edges, Error> {
+        let mut first = filled(m, held, body.blocks.len() + 1, 0u32)?;
+        let mut edges = 0usize;
+        for (b, slot) in body.blocks.ids().zip(&mut first) {
+            m.tick(1)?;
+            *slot = units(edges);
+            edges += body.successors(b).count();
+        }
+        if let Some(slot) = first.last_mut() {
+            *slot = units(edges);
+        }
+        let open = filled(m, held, edges, false)?;
+        Ok(Edges { first, open })
+    }
+
+    /// The edges out of block `b`, whose terminator is `kind`, each with the block it enters.
+    fn of<'k>(
+        &self,
+        b: BlockId,
+        kind: &'k InstKind,
+    ) -> impl Iterator<Item = (u32, BlockId)> + use<'k> {
+        let first = self.first.get(b.index()).copied().unwrap_or(0);
+        (first..).zip(kind.successors())
+    }
+
+    fn is_open(&self, edge: u32) -> bool {
+        self.open.get(edge as usize).copied().unwrap_or(false)
+    }
+}
+
 /// The PHIs' entries, indexed for the incremental meet: by the edge each names and by the
-/// instruction whose value it carries.
+/// instruction whose value it carries. Parallel edges, which one block's terminator names more than
+/// once, are one edge here: a PHI's entries for them carry one value.
 ///
 /// A block's PHIs lead it (a verified body's layout), so PHI `i` of block `b` has slot
 /// `first[b] + (i - start(b))`. Each slot keeps the meet of its entries' values over the
@@ -876,8 +926,9 @@ struct Phis {
     /// Per PHI slot: whether every entry is a literal constant, whose values it merges as a set
     /// ([`union`]); every other PHI meets flat ([`meet`]).
     constant: Vec<bool>,
-    /// The index of each edge `(pred, block)` some PHI entry names, in first-named order.
-    edge_of: HashMap<(BlockId, BlockId), u32>,
+    /// Per edge of the body ([`Edges`]): the index of the edge the PHI entries name, in
+    /// first-named order; `None` where it enters a block without PHIs.
+    edge_of: Vec<Option<u32>>,
     /// Per edge index: whether the edge is executable.
     open: Vec<bool>,
     /// Per edge index, then one past the last: its first entry in `by_edge`.
@@ -904,31 +955,36 @@ fn units(n: usize) -> u32 {
 }
 
 impl Phis {
-    /// Index the PHIs of `body`, whose blocks' PHI slots `first` gives. A work unit per PHI and
-    /// per entry for each of the two passes; every table is charged to `held`.
-    fn new(body: &Body, first: Vec<u32>, m: &mut Meter, held: &mut usize) -> Result<Phis, Error> {
+    /// Index the PHIs of `body`, whose blocks' PHI slots `first` gives and whose edges are `flow`. A
+    /// work unit per PHI and per entry for each of the two passes, and one per edge; every table is
+    /// charged to `held`.
+    fn new(
+        body: &Body,
+        first: Vec<u32>,
+        flow: &Edges,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Phis, Error> {
         let n = body.insts.len();
         let phis = first.last().copied().unwrap_or(0) as usize;
-        // Each PHI's entries, in slot order, with its block.
-        let each = || {
-            body.blocks.iter().flat_map(move |(b, block)| {
-                block
-                    .inst_ids()
-                    .map_while(move |i| match body.insts.get(i).map(|x| &x.kind) {
-                        Some(InstKind::Phi { incoming, .. }) => Some((b, &**incoming)),
-                        _ => None,
-                    })
-            })
+        // The entries of a block's PHIs, in slot order.
+        let entries = move |block: &Block| {
+            block
+                .inst_ids()
+                .map_while(move |i| match body.insts.get(i).map(|x| &x.kind) {
+                    Some(InstKind::Phi { incoming, .. }) => Some(&**incoming),
+                    _ => None,
+                })
         };
-        let total: usize = each().map(|(_, incoming)| incoming.len()).sum();
-        let mut edge_of: HashMap<(BlockId, BlockId), u32> = HashMap::new();
+        let each = || body.blocks.values().flat_map(entries);
+        let total: usize = each().map(<[_]>::len).sum();
         if total == 0 {
             // No entry to index: a function without PHIs holds no table but its slots.
             return Ok(Phis {
                 first,
                 acc: filled(m, held, phis, Lat::Top)?,
                 constant: filled(m, held, phis, false)?,
-                edge_of,
+                edge_of: Vec::new(),
                 open: Vec::new(),
                 edge_start: Vec::new(),
                 by_edge: Vec::new(),
@@ -936,36 +992,57 @@ impl Phis {
                 by_def: Vec::new(),
             });
         }
+        let (enter_start, entering) = entering(body, flow, m, held)?;
+        let mut edge_of = filled(m, held, flow.open.len(), None)?;
+        // Per block: the index of the last edge out of it an entry named, one into the block at hand
+        // where it is not below that block's first.
+        let mut last: Vec<Option<u32>> = filled(m, held, body.blocks.len(), None)?;
+        // Per entry, in slot order: its edge's index.
+        let mut named = filled(m, held, total, 0u32)?;
+        let mut names = named.iter_mut();
         // Counts first, then (inclusive prefix sums) each group's end, then (filling downwards)
         // its start.
         let mut edge_start = filled(m, held, total + 1, 0u32)?;
         let mut def_start = filled(m, held, n + 1, 0u32)?;
         let mut edges = 0u32;
         let mut defs = 0usize;
-        for (b, incoming) in each() {
-            m.tick(units(incoming.len() + 1))?;
-            for &(v, pred) in incoming {
-                let e = match edge_of.get(&(pred, b)) {
-                    Some(&e) => e,
-                    None => {
-                        hold(
-                            m,
-                            held,
-                            std::mem::size_of::<((BlockId, BlockId), u32)>() * 2,
-                        )?;
-                        edge_of.insert((pred, b), edges);
-                        edges += 1;
-                        edges - 1
-                    }
-                };
-                if let Some(c) = edge_start.get_mut(e as usize) {
-                    *c += 1;
-                }
-                if let Value::Inst(d) = v {
-                    if let Some(c) = def_start.get_mut(d.index()).filter(|_| d.index() < n) {
+        for (b, block) in body.blocks.iter() {
+            let ours = edges;
+            for incoming in entries(block) {
+                m.tick(units(incoming.len() + 1))?;
+                for (&(v, pred), name) in incoming.iter().zip(&mut names) {
+                    let at = last.get_mut(pred.index());
+                    let e = match at.as_deref().copied().flatten().filter(|&e| e >= ours) {
+                        Some(e) => e,
+                        None => {
+                            if let Some(at) = at {
+                                *at = Some(edges);
+                            }
+                            edges += 1;
+                            edges - 1
+                        }
+                    };
+                    *name = e;
+                    if let Some(c) = edge_start.get_mut(e as usize) {
                         *c += 1;
-                        defs += 1;
                     }
+                    if let Value::Inst(d) = v {
+                        if let Some(c) = def_start.get_mut(d.index()).filter(|_| d.index() < n) {
+                            *c += 1;
+                            defs += 1;
+                        }
+                    }
+                }
+            }
+            if edges == ours {
+                continue;
+            }
+            let enters = entering.get(span(&enter_start, b.index()));
+            for &(edge, from) in enters.unwrap_or(&[]) {
+                m.tick(1)?;
+                if let Some(slot) = edge_of.get_mut(edge as usize) {
+                    let e = last.get(from.index()).copied().flatten();
+                    *slot = e.filter(|&e| e >= ours);
                 }
             }
         }
@@ -985,16 +1062,13 @@ impl Phis {
         let mut by_edge = filled(m, held, total, (0u32, Value::Arg(ArgIdx::new(0))))?;
         let mut by_def = filled(m, held, defs, (0u32, 0u32))?;
         let mut constant = filled(m, held, phis, false)?;
-        for ((b, incoming), slot) in each().zip(0u32..) {
+        let mut names = named.iter();
+        for (incoming, slot) in each().zip(0u32..) {
             m.tick(units(incoming.len() + 1))?;
             if let Some(c) = constant.get_mut(slot as usize) {
                 *c = incoming.iter().all(|&(v, _)| matches!(v, Value::Const(_)));
             }
-            for &(v, pred) in incoming {
-                let e = edge_of
-                    .get(&(pred, b))
-                    .copied()
-                    .ok_or_else(|| invariant("a PHI edge left unindexed"))?;
+            for (&(v, _), &e) in incoming.iter().zip(&mut names) {
                 if let Some(at) = edge_start.get_mut(e as usize) {
                     *at -= 1;
                     if let Some(x) = by_edge.get_mut(*at as usize) {
@@ -1039,20 +1113,22 @@ impl Phis {
         (lo + k < hi).then_some(lo + k)
     }
 
-    /// Edge `(from, to)` became executable: meet each entry naming it into its PHI.
+    /// Edge `edge` of the body became executable: meet each entry naming it into its PHI. Whether
+    /// a PHI sees one more input: not where a parallel edge is executable already.
     fn open(
         &mut self,
-        (from, to): (BlockId, BlockId),
+        edge: u32,
         (val, taint): (&[Lat], &[Option<Undefined>]),
         sets: &mut Sets,
         m: &mut Meter,
         held: &mut usize,
-    ) -> Result<(), Error> {
-        let Some(&e) = self.edge_of.get(&(from, to)) else {
-            return Ok(());
+    ) -> Result<bool, Error> {
+        let Some(e) = self.edge_of.get(edge as usize).copied().flatten() else {
+            return Ok(false);
         };
-        if let Some(o) = self.open.get_mut(e as usize) {
-            *o = true;
+        match self.open.get_mut(e as usize) {
+            Some(open) if !*open => *open = true,
+            _ => return Ok(false),
         }
         let entries = self
             .by_edge
@@ -1069,7 +1145,7 @@ impl Phis {
                 };
             }
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Instruction `d`'s value changed to `now`: meet it into each PHI entry carrying it on an
@@ -1094,6 +1170,47 @@ impl Phis {
     }
 }
 
+/// The edges of `body` by the block each enters, with the block it leaves: those into block `b` are
+/// the second list's from the first's `b` to its `b + 1` ([`span`]).
+fn entering(
+    body: &Body,
+    flow: &Edges,
+    m: &mut Meter,
+    held: &mut usize,
+) -> Result<(Vec<u32>, Vec<(u32, BlockId)>), Error> {
+    let edges = || {
+        body.blocks.ids().flat_map(move |b| {
+            let kind = body.terminator(b).map(|t| &t.kind);
+            let out = kind.map(|kind| flow.of(b, kind));
+            out.into_iter()
+                .flatten()
+                .map(move |(edge, to)| (edge, b, to))
+        })
+    };
+    m.tick(units(flow.open.len()))?;
+    let mut start = filled(m, held, body.blocks.len() + 1, 0u32)?;
+    for (_, _, to) in edges() {
+        if let Some(n) = start.get_mut(to.index()) {
+            *n += 1;
+        }
+    }
+    let mut end = 0u32;
+    for n in &mut start {
+        end += *n;
+        *n = end;
+    }
+    let mut entering = filled(m, held, flow.open.len(), (0u32, BlockId::new(0)))?;
+    for (edge, from, to) in edges() {
+        if let Some(n) = start.get_mut(to.index()) {
+            *n -= 1;
+            if let Some(slot) = entering.get_mut(*n as usize) {
+                *slot = (edge, from);
+            }
+        }
+    }
+    Ok((start, entering))
+}
+
 struct Solver<'b> {
     body: &'b Body,
     block_of: Vec<BlockId>,
@@ -1109,10 +1226,11 @@ struct Solver<'b> {
     /// The sets of constants `val` and the PHIs' slots name.
     sets: Sets,
     exec: Vec<bool>,
-    edges: HashSet<(BlockId, BlockId)>,
+    edges: Edges,
     phis: Phis,
-    /// The two worklists, their capacity charged as they grow.
-    flow: Vec<(BlockId, BlockId)>,
+    /// The two worklists, their capacity charged as they grow: edges, each with the block it enters,
+    /// and instructions.
+    flow: Vec<(u32, BlockId)>,
     ssa: Vec<InstId>,
     /// The body is a function's before it is inlined ([`Demand`]).
     called: bool,
@@ -1168,6 +1286,7 @@ impl<'b> Solver<'b> {
             true => const_taints(consts, cx.fcs, |f| f.partial, m, held)?,
             false => Vec::new(),
         };
+        let edges = Edges::new(body, m, held)?;
         Ok(Solver {
             body,
             block_of,
@@ -1178,8 +1297,8 @@ impl<'b> Solver<'b> {
             val: filled(m, held, n, Lat::Top)?,
             sets: Sets::default(),
             exec: filled(m, held, body.blocks.len(), false)?,
-            edges: HashSet::new(),
-            phis: Phis::new(body, first, m, held)?,
+            phis: Phis::new(body, first, &edges, m, held)?,
+            edges,
             flow: Vec::new(),
             ssa: Vec::new(),
             called: false,
@@ -1221,23 +1340,21 @@ impl<'b> Solver<'b> {
     ) -> Result<(), Error> {
         self.exec_block(BlockId::new(0), m, held)?;
         loop {
-            if let Some((from, to)) = self.flow.pop() {
+            if let Some((edge, to)) = self.flow.pop() {
                 m.tick(1)?;
-                if !self.edges.insert((from, to)) {
-                    continue;
+                match self.edges.open.get_mut(edge as usize) {
+                    Some(open) if !*open => *open = true,
+                    _ => continue,
                 }
-                let bytes = std::mem::size_of::<(BlockId, BlockId)>() * 2;
-                hold(m, held, bytes)?;
                 // The PHIs of `to` meet the values the edge brings before any of them is visited.
-                self.phis.open(
-                    (from, to),
-                    (&self.val, &self.taint),
-                    &mut self.sets,
-                    m,
-                    held,
-                )?;
+                let more =
+                    self.phis
+                        .open(edge, (&self.val, &self.taint), &mut self.sets, m, held)?;
                 if self.exec.get(to.index()).copied().unwrap_or(true) {
                     // Newly executable edge into a live block: its PHIs see one more input.
+                    if !more {
+                        continue;
+                    }
                     let phis = span(&self.phis.first, to.index());
                     if let Some(block) = self.body.blocks.get(to) {
                         room(&mut self.ssa, phis.len(), m, held)?;
@@ -1282,15 +1399,33 @@ impl<'b> Solver<'b> {
         Ok(())
     }
 
-    /// Push a CFG edge onto the flow worklist.
-    fn flow_to(
+    /// Push the edges out of block `b` that its terminator `kind` may take onto the flow worklist.
+    fn branch(
         &mut self,
-        edge: (BlockId, BlockId),
+        b: BlockId,
+        kind: &InstKind,
+        cx: &Context<'_>,
         m: &mut Meter,
         held: &mut usize,
     ) -> Result<(), Error> {
-        room(&mut self.flow, 1, m, held)?;
-        self.flow.push(edge);
+        let way = match kind {
+            InstKind::CondBr { c: v, .. } | InstKind::Switch { v, .. } => self.decide(*v, cx),
+            _ => Decision::All,
+        };
+        let mut out = self.edges.of(b, kind);
+        match way {
+            Decision::Taken(x) => {
+                let dest = dest(kind, x);
+                room(&mut self.flow, 1, m, held)?;
+                self.flow.extend(out.find(|&(_, to)| Some(to) == dest));
+            }
+            Decision::All => {
+                let count = span(&self.edges.first, b.index()).len();
+                room(&mut self.flow, count, m, held)?;
+                self.flow.extend(out);
+            }
+            Decision::Wait | Decision::Undef => {}
+        }
         Ok(())
     }
 
@@ -1652,36 +1787,8 @@ impl<'b> Solver<'b> {
                 }
                 None => Lat::Bottom,
             },
-            InstKind::Br { dest, .. } => return self.flow_to((b, *dest), m, held),
-            InstKind::CondBr { c, t, f, .. } => {
-                match self.decide(*c, cx) {
-                    Decision::Taken(x) => {
-                        self.flow_to((b, if x == 0 { *f } else { *t }), m, held)?
-                    }
-                    Decision::All => {
-                        self.flow_to((b, *t), m, held)?;
-                        self.flow_to((b, *f), m, held)?;
-                    }
-                    Decision::Wait | Decision::Undef => {}
-                }
-                return Ok(());
-            }
-            InstKind::Switch {
-                v, default, cases, ..
-            } => {
-                match self.decide(*v, cx) {
-                    Decision::Taken(x) => {
-                        let dest = switch_dest(*default, cases, x);
-                        self.flow_to((b, dest), m, held)?;
-                    }
-                    Decision::All => {
-                        room(&mut self.flow, cases.len() + 1, m, held)?;
-                        self.flow.push((b, *default));
-                        self.flow.extend(cases.iter().map(|&(_, d)| (b, d)));
-                    }
-                    Decision::Wait | Decision::Undef => {}
-                }
-                return Ok(());
+            kind @ (InstKind::Br { .. } | InstKind::CondBr { .. } | InstKind::Switch { .. }) => {
+                return self.branch(b, kind, cx, m, held)
             }
             _ => Lat::Bottom,
         };
@@ -1730,17 +1837,19 @@ impl<'b> Solver<'b> {
         Ok(())
     }
 
-    /// Whether `b`'s edge to `dest` is its only executable one among `succs`. A condition that
-    /// was a constant and then undefined opened its first way too; that branch stays.
-    fn only_edge(
-        &self,
-        b: BlockId,
-        dest: BlockId,
-        succs: impl IntoIterator<Item = BlockId>,
-    ) -> bool {
-        succs
-            .into_iter()
-            .all(|s| s == dest || !self.edges.contains(&(b, s)))
+    /// Whether block `b`'s edge to `dest` is the only executable one its terminator `kind` has. A
+    /// condition that was a constant and then undefined opened its first way too; that branch stays.
+    fn only_edge(&self, b: BlockId, kind: &InstKind, dest: BlockId) -> bool {
+        let mut out = self.edges.of(b, kind);
+        out.all(|(edge, to)| to == dest || !self.edges.is_open(edge))
+    }
+
+    /// Whether an edge from block `from` to block `to` is executable.
+    fn leads(&self, from: BlockId, to: BlockId) -> bool {
+        self.body.terminator(from).is_some_and(|t| {
+            let mut out = self.edges.of(from, &t.kind);
+            out.any(|(edge, dest)| dest == to && self.edges.is_open(edge))
+        })
     }
 
     /// Record in `reads` each unsupplied constant whose undefined value a kept instruction of
@@ -1755,9 +1864,16 @@ impl<'b> Solver<'b> {
         let mut found = Vec::new();
         match kind {
             InstKind::Phi { incoming, .. } => {
+                // Parallel edges' entries lie side by side: their edge is looked up once.
+                let mut last = None;
                 for &(v, p) in incoming.iter() {
-                    if let (true, Lat::Fc(k)) = (self.edges.contains(&(p, b)), self.lat(v)) {
-                        found.push(k);
+                    if let Lat::Fc(k) = self.lat(v) {
+                        let open = match last {
+                            Some((q, open)) if q == p => open,
+                            _ => self.leads(p, b),
+                        };
+                        last = Some((p, open));
+                        found.extend(open.then_some(k));
                     }
                 }
             }
@@ -1874,44 +1990,18 @@ impl<'b> Solver<'b> {
                         Lat::Fc(_) => edit.replace(i, *f),
                         Lat::Top | Lat::Set(_) | Lat::Bottom => {}
                     },
-                    (InstKind::CondBr { c, t, f, hints }, _) => {
-                        if let Decision::Taken(x) = self.decide(*c, cx) {
-                            let dest = if x == 0 { *f } else { *t };
-                            if !self.only_edge(b, dest, [*t, *f]) {
-                                continue;
-                            }
-                            edit.rewrite.insert(
-                                i,
-                                InstKind::Br {
-                                    dest,
-                                    hints: *hints,
-                                },
-                            );
-                        }
-                    }
                     (
-                        InstKind::Switch {
-                            v,
-                            default,
-                            cases,
-                            hints,
-                        },
+                        kind @ (InstKind::CondBr { c: v, hints, .. }
+                        | InstKind::Switch { v, hints, .. }),
                         _,
                     ) => {
                         if let Decision::Taken(x) = self.decide(*v, cx) {
-                            let dest = switch_dest(*default, cases, x);
-                            let all =
-                                std::iter::once(*default).chain(cases.iter().map(|&(_, d)| d));
-                            if !self.only_edge(b, dest, all) {
+                            let dest = dest(kind, x).filter(|&to| self.only_edge(b, kind, to));
+                            let Some(dest) = dest else {
                                 continue;
-                            }
-                            edit.rewrite.insert(
-                                i,
-                                InstKind::Br {
-                                    dest,
-                                    hints: *hints,
-                                },
-                            );
+                            };
+                            let hints = *hints;
+                            edit.rewrite.insert(i, InstKind::Br { dest, hints });
                         }
                     }
                     (InstKind::Call(call), _) => {
