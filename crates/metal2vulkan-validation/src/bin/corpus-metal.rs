@@ -5,11 +5,9 @@ use metal2vulkan_validation::check::admission::ExecutorError;
 use metal2vulkan_validation::gpu::compile::{set_compile_timeout, COMPILE_TIMEOUT_EXIT_CODE};
 use metal2vulkan_validation::gpu::wait::{parse_wait_timeout, set_wait_timeout};
 use metal2vulkan_validation::gpu::DeviceType;
-use metal2vulkan_validation::metal::{
-    identity, prepare, probe_compile, qualify, REFERENCE_GAP_EXIT,
-};
+use metal2vulkan_validation::metal::{identity, prepare, qualify, REFERENCE_GAP_EXIT};
 use metal2vulkan_validation::observation::MetalStatus;
-use metal2vulkan_validation::oracle_fuel::{LoopSelection, OracleBound};
+use metal2vulkan_validation::oracle_fuel::OracleBound;
 use metal2vulkan_validation::source::corpus_root;
 use metal2vulkan_validation::store::CorpusStore;
 use std::path::PathBuf;
@@ -47,7 +45,6 @@ fn run() -> Result<(), ExecutorError> {
     let mut device_type = None;
     let mut prepare_only = false;
     let mut print_identity = false;
-    let mut compile_probe = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -66,9 +63,6 @@ fn run() -> Result<(), ExecutorError> {
             }
             "--prepare-only" => prepare_only = true,
             "--identity" => print_identity = true,
-            "--compile-probe" => {
-                compile_probe = Some(parse_probe(&required(&mut args, "--compile-probe")?)?)
-            }
             "--compile-timeout" => set_compile_timeout(&required(&mut args, "--compile-timeout")?)?,
             "--gpu-wait-timeout" => set_wait_timeout(parse_wait_timeout(&required(
                 &mut args,
@@ -81,8 +75,6 @@ fn run() -> Result<(), ExecutorError> {
                      [--air-sha256 HASH] [--source-index FILE]\n\
                      corpus-metal [--corpus DIR] [--private-corpus DIR] --case-id HASH --prepare-only \\\n\
                      [--air-sha256 HASH] [--source-index FILE]\n\
-                     corpus-metal [--corpus DIR] [--private-corpus DIR] --case-id HASH \\\n\
-                     --compile-probe VARIANT [--compile-timeout SECONDS]\n\
                      corpus-metal --batch|--batch-report|--batch-install ... (see corpus-metal --batch --help)\n\
                      corpus-metal --identity\n\
                      Metal has no CPU device.\n\
@@ -102,15 +94,6 @@ fn run() -> Result<(), ExecutorError> {
                      every module it compiles, instruments its AIR, and runs metal-opt and\n\
                      metallib for its library, its pipeline templates, and its linked modules,\n\
                      then prints the result and exits 0 (a refusal exits 3, any other failure 1).\n\
-                     --compile-probe, a diagnostic for a kernel case without command buffers, times\n\
-                     compute pipeline creation of the case's own module as compiled, or\n\
-                     fuel-instrumented with only some loops checked, with its function constants and\n\
-                     linked functions. VARIANT is as-compiled, oracle-loops (the oracle's own\n\
-                     instrumentation: every loop but the counted nests), entry-loops (the entry's\n\
-                     own), callee-loops (its callees'), all-loops (every loop, the oracle's before\n\
-                     v48), barrier-loops, other-loops (no barrier), counted-loops (a constant bounds\n\
-                     their header visits), or uncounted-loops. It opens the device, runs nothing,\n\
-                     records nothing, and prints the time.\n\
                      Each host tool (metal, metal-as, metal-opt, metallib) is killed with its\n\
                      process group past --compile-timeout (default 60 s), failing the case; a\n\
                      pipeline creation that outlasts it ends the process with exit\n\
@@ -142,27 +125,6 @@ fn run() -> Result<(), ExecutorError> {
         }
         .ok_or_else(|| format!("case_id {case_id} not found"))?)
     };
-    if let Some(loops) = compile_probe {
-        let probe = probe_compile(&root, find()?, loops)?;
-        let fuel = probe.fuel.map_or_else(String::new, |report| {
-            format!(
-                " functions={} loops={} barrier_loops={} tail_calls={} exempt_loops={} \
-                 exempt_nest={}",
-                report.functions,
-                report.loops,
-                report.barrier_loops,
-                report.tail_calls,
-                report.exempt_loops,
-                report.exempt_nest
-            )
-        });
-        println!(
-            "compile-probe {case_id} variant={} seconds={:.3}{fuel}",
-            probe_name(loops),
-            probe.seconds
-        );
-        return Ok(());
-    }
     if prepare_only {
         let case = find()?;
         let prepared = prepare(&root, case)?;
@@ -214,41 +176,6 @@ fn run() -> Result<(), ExecutorError> {
         observation.case_id, observation.metal_output_sha256
     );
     Ok(())
-}
-
-/// The instrumentation a `--compile-probe` names: `None` for the module as compiled.
-fn parse_probe(name: &str) -> Result<Option<LoopSelection>, String> {
-    match name {
-        "as-compiled" => Ok(None),
-        "oracle-loops" => Ok(Some(LoopSelection::Oracle)),
-        "entry-loops" => Ok(Some(LoopSelection::Entry)),
-        "callee-loops" => Ok(Some(LoopSelection::Callees)),
-        "all-loops" => Ok(Some(LoopSelection::All)),
-        "barrier-loops" => Ok(Some(LoopSelection::Barrier)),
-        "other-loops" => Ok(Some(LoopSelection::NonBarrier)),
-        "counted-loops" => Ok(Some(LoopSelection::Counted)),
-        "uncounted-loops" => Ok(Some(LoopSelection::Uncounted)),
-        _ => Err(format!(
-            "--compile-probe takes as-compiled, oracle-loops, entry-loops, callee-loops, \
-             all-loops, barrier-loops, other-loops, counted-loops, or uncounted-loops, not \
-             {name:?}"
-        )),
-    }
-}
-
-/// The name [`parse_probe`] reads for `loops`.
-fn probe_name(loops: Option<LoopSelection>) -> &'static str {
-    match loops {
-        None => "as-compiled",
-        Some(LoopSelection::Oracle) => "oracle-loops",
-        Some(LoopSelection::Entry) => "entry-loops",
-        Some(LoopSelection::Callees) => "callee-loops",
-        Some(LoopSelection::All) => "all-loops",
-        Some(LoopSelection::Barrier) => "barrier-loops",
-        Some(LoopSelection::NonBarrier) => "other-loops",
-        Some(LoopSelection::Counted) => "counted-loops",
-        Some(LoopSelection::Uncounted) => "uncounted-loops",
-    }
 }
 
 fn required(args: &mut impl Iterator<Item = String>, flag: &str) -> Result<String, String> {

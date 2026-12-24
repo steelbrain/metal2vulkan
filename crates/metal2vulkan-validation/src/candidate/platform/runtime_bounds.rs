@@ -4,15 +4,16 @@
 //!
 //! The runtime keeps its modules to itself, so the run lowers each variant the translator offers
 //! of the case's kernel on the device's own translator (`rt::Device::translator`), under
-//! `LoweringInputs::kernel_variant` of the inputs `kernel_inputs_read` gives the descriptor's: the
-//! inputs the state lowers each of its modules under, so each is a module a dispatch may run (the
-//! runtime's test `every_device_s_kernel_modules_are_the_translator_s_lowerings_of_their_variants`
-//! holds it). The run does not decide which of them the dispatch takes. A variant the translator
-//! refuses is one no dispatch runs. Each lowered variant's facts give the run's out-of-bounds
-//! facts as `engine::out_of_bounds_run` reads a module's; where two
-//! variants give different ones, which module a dispatch runs would decide the case, so it is
-//! refused before it runs (`NotSupported::Uncontained`, naming the first variant whose facts
-//! differ from the first lowered one's).
+//! `LoweringInputs::kernel_variant` of the inputs `kernel_inputs_read` gives the state's
+//! (`engine::variants::state_inputs`): the inputs the state lowers each of its modules under, so
+//! each is a module a dispatch may run (the runtime's test
+//! `every_device_s_kernel_modules_are_the_translator_s_lowerings_of_their_variants` holds it). The
+//! run does not decide which of them the dispatch takes. A variant the translator refuses is one no
+//! dispatch runs. Each lowered variant's facts give the run's out-of-bounds facts as
+//! `engine::out_of_bounds_run` reads a module's; where two variants give different ones, which
+//! module a dispatch runs would decide the case, so it is refused before it runs
+//! (`NotSupported::Uncontained`, naming the first variant whose facts differ from the first lowered
+//! one's).
 //!
 //! A render state's modules are the translator's compile of its descriptor
 //! (`Device::compile_render_pipeline`), whose stages' inputs are the ones the runtime lowers each
@@ -20,6 +21,7 @@
 //! as `engine::draw_out_of_bounds_run` reads a draw's.
 
 use crate::candidate::engine::graphics::RenderCase;
+use crate::candidate::engine::variants::state_inputs;
 use crate::candidate::engine::{
     draw_out_of_bounds_run, out_of_bounds_run, product_refusal, ComputeCase,
 };
@@ -56,7 +58,12 @@ pub(super) fn contained(
     let budget = Budget::standard();
     let entries = StageEntries::new();
     let plain = translator
-        .kernel_inputs_read(function, &descriptor.lowering_inputs(), &budget, &entries)
+        .kernel_inputs_read(
+            function,
+            &state_inputs(translator, descriptor),
+            &budget,
+            &entries,
+        )
         .map_err(|error| product_refusal(&error))?;
     let mut refused = None;
     let mut runs = Vec::new();

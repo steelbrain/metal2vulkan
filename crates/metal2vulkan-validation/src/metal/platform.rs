@@ -45,8 +45,8 @@ pub(crate) use libraries::load_library;
 pub(super) use libraries::reusing_tool_results;
 pub(crate) use libraries::shader_air;
 use libraries::{
-    arm_fuel, check_fuel, load_linked_functions, load_probe_library, load_producer_library,
-    make_function, MetalLinkedFunctions,
+    arm_fuel, check_fuel, load_linked_functions, load_producer_library, make_function,
+    MetalLinkedFunctions,
 };
 
 use pipelines::{
@@ -267,47 +267,6 @@ pub(super) fn prepare(
             templates,
         )?);
     Ok(prepared)
-}
-
-/// Time compute pipeline creation for a kernel case's own module: as compiled (`loops` `None`) or
-/// fuel-instrumented with only the selected loops checked ([`load_probe_library`]), with the case's
-/// function constants and linked functions, under the compile bound. It opens the device and
-/// creates the pipeline, and encodes and runs nothing, so a module whose loops are unbounded never
-/// executes.
-pub(super) fn probe_compile(
-    case: &AuthoredCase,
-    source: OracleSource<'_>,
-    interface: &AirInterface,
-    function_tables: &crate::library_module::ResolvedLinkedFunctions,
-    constants: &[crate::literal::LiteralFunctionConstant],
-    loops: Option<crate::oracle_fuel::LoopSelection>,
-) -> Result<CompileProbe, String> {
-    if case.stage != crate::case::Stage::Kernel || !case.command_buffers.is_empty() {
-        return Err("the compile probe times a kernel case without command buffers".into());
-    }
-    autoreleasepool(|_| {
-        let device = system_device()?;
-        let (library, fuel) = load_probe_library(&device, case, &source, interface, loops)?;
-        let function = make_function(&library, &NSString::from_str(&case.entry), constants)?;
-        let linked = load_linked_functions(&device, function_tables, constants)?;
-        let start = std::time::Instant::now();
-        make_compute_pipeline(
-            &device,
-            &function,
-            &case.kernel_stage_inputs,
-            interface,
-            &linked,
-            false,
-        )
-        .map_err(|error| match error {
-            MetalRunError::Failed(error) => error,
-            MetalRunError::ReferenceGap(gap) => gap.message,
-        })?;
-        Ok(CompileProbe {
-            seconds: start.elapsed().as_secs_f64(),
-            fuel,
-        })
-    })
 }
 
 fn execute_compute(

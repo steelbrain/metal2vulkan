@@ -761,40 +761,15 @@ fn a_closed_indirect_call_passes_the_state_to_every_target() {
 /// An entry with a loop of its own that first calls `@spin`, which has another.
 const ENTRY_AND_CALLEE_LOOPS: &str = "entry:\n  store i32 %n, ptr addrspace(1) %out, align 4\n  call void @spin(i32 %n)\n  br label %l\nl:\n  %i = phi i32 [ 0, %entry ], [ %i1, %l ]\n  %i1 = add i32 %i, 1\n  %c = icmp ult i32 %i1, %n\n  br i1 %c, label %l, label %d\nd:\n  ret void";
 
+/// The state is passed to a callee with a loop of its own, and both loops are checked.
 #[test]
-fn a_compile_probe_checks_only_the_loops_it_selects() {
+fn a_callee_with_a_loop_takes_the_state() {
     let spin = "define internal void @spin(i32 %n) noinline {\nentry:\n  br label %l\nl:\n  %i = phi i32 [ 0, %entry ], [ %i1, %l ]\n  %i1 = add i32 %i, 1\n  %c = icmp ult i32 %i1, %n\n  br i1 %c, label %l, label %d\nd:\n  ret void\n}";
-    let probe = |loops| {
-        let d = kernel(ENTRY_AND_CALLEE_LOOPS, spin);
-        let pointees = Pointees::from_table(&d.pointees, &d.module);
-        let config = FuelConfig { loops, ..config() };
-        instrument(d.module, pointees, d.enum_attrs, "k", &config).unwrap()
-    };
-    let report = |functions, loops| FuelReport {
-        functions,
-        loops,
-        barrier_loops: 0,
-        tail_calls: 0,
-        ..FuelReport::default()
-    };
-    // The oracle's own: both loops checked, the state threaded to @spin.
-    let all = probe(LoopSelection::All);
-    assert_eq!(all.report, report(2, 2));
-    assert_eq!(assert_bounded(&all.module, "k"), 1);
-    assert_eq!(assert_bounded(&all.module, "spin"), 1);
-    assert_eq!(param_count(&all.module, "spin"), 3);
-    // The entry's loop only: @spin runs as compiled, with its prototype unchanged.
-    let entry = probe(LoopSelection::Entry);
-    assert_eq!(entry.report, report(1, 1));
-    assert_eq!(assert_bounded(&entry.module, "k"), 1);
-    assert_eq!(checks(&entry.module, body(&entry.module, "spin")).len(), 0);
-    assert_eq!(param_count(&entry.module, "spin"), 1);
-    // The callees' loops only: the entry passes the state to @spin and checks nothing itself.
-    let callees = probe(LoopSelection::Callees);
-    assert_eq!(callees.report, report(2, 1));
-    assert_eq!(checks(&callees.module, body(&callees.module, "k")).len(), 0);
-    assert_eq!(assert_bounded(&callees.module, "spin"), 1);
-    assert_eq!(param_count(&callees.module, "spin"), 3);
+    let out = run(kernel(ENTRY_AND_CALLEE_LOOPS, spin)).unwrap();
+    assert_eq!((out.report.functions, out.report.loops), (2, 2));
+    assert_eq!(assert_bounded(&out.module, "k"), 1);
+    assert_eq!(assert_bounded(&out.module, "spin"), 1);
+    assert_eq!(param_count(&out.module, "spin"), 3);
 }
 
 /// Seven loops in a row: three counted, three not, one with a barrier.
@@ -818,31 +793,6 @@ e:\n  %m = phi i8 [ -6, %d ], [ %m1, %e ]\n  %m1 = add nuw i8 %m, 1\n  %ce = icm
 f:\n  %y = phi i32 [ 0, %e ], [ %y1, %f ]\n  %y1 = add i32 %y, 1\n  %cf = icmp ult i32 %y1, 100000000\n  br i1 %cf, label %f, label %g\n\
 g:\n  %z = phi i32 [ 0, %f ], [ %z1, %g ]\n  call void @air.wg.barrier(i32 2, i32 1)\n  %z1 = add i32 %z, 1\n  %cg = icmp ult i32 4, %z1\n  br i1 %cg, label %done, label %g\n\
 done:\n  store i32 %i1, ptr addrspace(1) %out, align 4\n  ret void";
-
-#[test]
-fn a_compile_probe_selects_loops_by_kind() {
-    let probe = |loops| {
-        let d = kernel(LOOP_KINDS, "");
-        let pointees = Pointees::from_table(&d.pointees, &d.module);
-        let config = FuelConfig { loops, ..config() };
-        instrument(d.module, pointees, d.enum_attrs, "k", &config)
-            .unwrap()
-            .report
-    };
-    let report = |loops, barrier_loops| FuelReport {
-        functions: 1,
-        loops,
-        barrier_loops,
-        tail_calls: 0,
-        ..FuelReport::default()
-    };
-    assert_eq!(probe(LoopSelection::All), report(6, 1));
-    assert_eq!(probe(LoopSelection::Barrier), report(0, 1));
-    assert_eq!(probe(LoopSelection::NonBarrier), report(6, 0));
-    // a, b, d and g are counted; c, e and f are not.
-    assert_eq!(probe(LoopSelection::Counted), report(3, 1));
-    assert_eq!(probe(LoopSelection::Uncounted), report(3, 0));
-}
 
 /// The oracle checks only [`LOOP_KINDS`]'s uncounted loops: the four counted ones, the barrier loop
 /// `g` among them, are one deep and within [`ORACLE_NEST_LIMIT`], so they run as written; the
@@ -1002,16 +952,8 @@ fn a_counted_nest_counts_across_calls_and_checked_loops() {
 #[test]
 fn a_loop_that_wraps_without_a_flag_is_counted() {
     let body = LOOP_KINDS.replace("%m1 = add nuw i8", "%m1 = add i8");
-    let d = kernel(&body, "");
-    let pointees = Pointees::from_table(&d.pointees, &d.module);
-    let config = FuelConfig {
-        loops: LoopSelection::Uncounted,
-        ..config()
-    };
-    let report = instrument(d.module, pointees, d.enum_attrs, "k", &config)
-        .unwrap()
-        .report;
-    assert_eq!((report.loops, report.barrier_loops), (2, 0));
+    let report = run(kernel(&body, "")).unwrap().report;
+    assert_eq!((report.loops, report.exempt_loops), (2, 5));
 }
 
 #[test]

@@ -183,7 +183,10 @@ pub fn compile_kernel(
 /// (the least `maxPerStageUpdateAfterBindResources` among them is 1,000,000, against the 393,278
 /// it needs). The inputs a dispatch's bindings add are left at a state's defaults (the module
 /// doc lists them).
-fn state_inputs(device: &Device, descriptor: &ComputePipelineDescriptor) -> LoweringInputs {
+pub(crate) fn state_inputs(
+    device: &Device,
+    descriptor: &ComputePipelineDescriptor,
+) -> LoweringInputs {
     let mut inputs = descriptor.lowering_inputs();
     inputs.uniform_constant_buffers = device.profile().binds_constant_buffers();
     inputs

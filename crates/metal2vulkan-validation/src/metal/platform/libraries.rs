@@ -8,7 +8,7 @@ use crate::companion::{Companion, Spelling};
 use crate::gpu::compile::{self, xcrun};
 use crate::library_module::{LibraryModuleRow, ResolvedLinkedFunctions};
 use crate::metal::{OracleSource, OracleTemplate, ShaderAir};
-use crate::oracle_fuel::{self, FuelConfig, LoopSelection, OracleBound};
+use crate::oracle_fuel::{self, FuelConfig, OracleBound};
 use crate::source::SourceRow;
 use crate::ScratchDir;
 use base64::Engine as _;
@@ -141,12 +141,7 @@ pub(super) fn load_producer_library(
         occupied.reserve(index, 1)?;
     }
     let slots = producer_slots(occupied, commands.policy.is_some(), source.bound)?;
-    let library = producer_source(
-        &source.air,
-        &source.row.entry,
-        slots.fuel,
-        LoopSelection::Oracle,
-    )?;
+    let library = producer_source(&source.air, &source.row.entry, slots.fuel)?;
     let guard = match (&commands.policy, slots.guard) {
         (Some((policy, buffer)), Some(slot)) => Some((policy.registration_count(), slot, buffer)),
         _ => None,
@@ -192,29 +187,6 @@ struct ProducerSlots {
 /// Allocate the guard slot, then the fuel status slot, from the slots `slots` leaves free: the
 /// shared buffer-slot rule (`executor_contract::buffer_slots`) over the entry's interface and the
 /// case's buffers.
-/// The case's own library for the compile probe: as compiled (`loops` `None`), or fuel-instrumented
-/// as the oracle instruments it with only the selected `loops` checked, its status buffer at the
-/// slot the oracle gives it. Returns the library and what the transform did. A probe never runs
-/// what it loads (an unselected loop is unbounded).
-pub(super) fn load_probe_library(
-    device: &ProtocolObject<dyn MTLDevice>,
-    case: &AuthoredCase,
-    source: &OracleSource<'_>,
-    interface: &crate::check::interface::AirInterface,
-    loops: Option<LoopSelection>,
-) -> Result<(Library, Option<oracle_fuel::FuelReport>), String> {
-    let Some(loops) = loops else {
-        return Ok((load_library(device, &source.air, None)?, None));
-    };
-    let bound = OracleBound::Fuel {
-        invocation_fuel: oracle_fuel::DEFAULT_INVOCATION_FUEL,
-    };
-    let slots = producer_slots(NativeBufferSlots::for_case(case, interface)?, false, bound)?;
-    let library = producer_source(&source.air, &source.row.entry, slots.fuel, loops)?;
-    let loaded = load_verified_library(device, &library.air, None, library.verification)?;
-    Ok((loaded, library.fuel))
-}
-
 fn producer_slots(
     mut slots: NativeBufferSlots,
     guard: bool,
@@ -238,15 +210,13 @@ struct ProducerLibrary<'a> {
 }
 
 /// The library the oracle compiles for the case's `air`: as compiled, or, with a status slot,
-/// fuel-instrumented for `entry` with its status buffer at that slot and the `loops` checked (the
-/// oracle's selection, or a compile probe's). Instrumented AIR must pass `metal-opt` at the
-/// strictest level the case's own AIR passes, so the transform and the writer are held to
-/// everything the toolchain checks of the input.
+/// fuel-instrumented for `entry` with its status buffer at that slot. Instrumented AIR must pass
+/// `metal-opt` at the strictest level the case's own AIR passes, so the transform and the writer
+/// are held to everything the toolchain checks of the input.
 fn producer_source<'a>(
     air: &'a [u8],
     entry: &str,
     fuel_slot: Option<u32>,
-    loops: LoopSelection,
 ) -> Result<ProducerLibrary<'a>, String> {
     let Some(slot) = fuel_slot else {
         return Ok(ProducerLibrary {
@@ -265,12 +235,8 @@ fn producer_source<'a>(
             Verification::Strictest,
         )?
     };
-    let config = FuelConfig {
-        loops,
-        ..FuelConfig::oracle(slot)
-    };
-    let (instrumented, report) =
-        oracle_fuel::instrument_air(air, entry, &config).map_err(|error| error.to_string())?;
+    let (instrumented, report) = oracle_fuel::instrument_air(air, entry, &FuelConfig::oracle(slot))
+        .map_err(|error| error.to_string())?;
     Ok(ProducerLibrary {
         air: Cow::Owned(instrumented),
         verification: Verification::At(level),
@@ -302,7 +268,7 @@ enum Verification {
     /// AIR as compiled: the strictest level it passes. `full` compares every AIR intrinsic
     /// declaration with the toolchain's own table, which lacks forms the Metal compiler itself
     /// emits (`air.simdgroup_matrix_16x16x16_*`, 8x8 fp8 `air.simdgroup_matrix_*`,
-    /// `air.wait_simdgroup_events` in Q2's cases), so AIR as compiled may pass only `compiler`.
+    /// `air.wait_simdgroup_events`), so AIR as compiled may pass only `compiler`.
     Strictest,
     /// Exactly this level: the strictest the input of a transform passed.
     At(AirLevel),
@@ -372,12 +338,7 @@ pub(crate) fn prepare_producer_library(
             fuel: None,
         }
     };
-    let library = producer_source(
-        &source.air,
-        &source.row.entry,
-        slots.fuel,
-        LoopSelection::Oracle,
-    )?;
+    let library = producer_source(&source.air, &source.row.entry, slots.fuel)?;
     let guard = slots.guard.map(|slot| (registrations, slot));
     let (_scratch, metallib) = build_library(&library.air, guard, library.verification)?;
     let metallib_bytes = fs::metadata(&metallib)

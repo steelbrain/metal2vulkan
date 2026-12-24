@@ -10,8 +10,8 @@ use metal2vulkan_air::ir::{
     BlockId, Body, Callee, FuncId, InstId, InstKind, Module, Section, TailKind,
 };
 
-use super::counted::{self, COUNTED_LOOP_LIMIT};
-use super::{FuelError, FuelUnsupported, LoopSelection, ORACLE_NEST_LIMIT};
+use super::counted;
+use super::{FuelError, FuelUnsupported, ORACLE_NEST_LIMIT};
 use crate::call_targets::{address_taken, closed_calls, const_funcs, ClosedCalls};
 
 /// The budget of a barrier loop of barrier depth `depth` (as amended): `max(2, ⌊F_b^(1/d)⌋)`,
@@ -46,7 +46,7 @@ pub(super) struct Plan {
     pub entry: FuncId,
     /// Every function that takes the fuel state (the entry included), in module order.
     pub funcs: BTreeMap<FuncId, FnPlan>,
-    /// The loops of the functions the entry reaches that [`LoopSelection::Oracle`] leaves
+    /// The loops of the functions the entry reaches that the oracle leaves
     /// unchecked as counted, and the largest product of header visits along a chain of them (0
     /// when there is none; `Exemptions`).
     pub exempt_loops: u32,
@@ -154,7 +154,6 @@ pub(super) fn plan(
     module: &Module,
     entry: &str,
     barrier_fuel: u32,
-    selection: LoopSelection,
     meter: &mut Meter,
 ) -> Result<Plan, FuelError> {
     let entry_id = module
@@ -187,54 +186,9 @@ pub(super) fn plan(
     }
 
     let depth = BarrierDepth::compute(&order, &facts, &reaches_barrier);
-    let exempt = match selection {
-        LoopSelection::Oracle => Exemptions::compute(module, &order, &facts, ORACLE_NEST_LIMIT),
-        _ => Exemptions::none(),
-    };
-    // The loops that get a check, per function (every one but the oracle's exempt counted nests,
-    // or a compile probe's selection), indexed by loop.
-    let counted = |f: FuncId, l: LoopId| {
-        let body = module.func(f).and_then(|function| function.body.as_ref());
-        let fact = &facts[&f];
-        body.and_then(|body| {
-            counted::header_visits(
-                module,
-                body,
-                &fact.forest,
-                &fact.preds,
-                l,
-                COUNTED_LOOP_LIMIT,
-            )
-        })
-        .is_some()
-    };
-    let selected: BTreeMap<FuncId, Vec<bool>> = order
-        .iter()
-        .map(|&f| {
-            let picks = facts[&f]
-                .forest
-                .loops()
-                .map(|l| match selection {
-                    LoopSelection::Oracle => !exempt.is_exempt(f, l),
-                    LoopSelection::All => true,
-                    LoopSelection::Entry => f == entry_id,
-                    LoopSelection::Callees => f != entry_id,
-                    LoopSelection::Barrier => depth.is_barrier(f, l),
-                    LoopSelection::NonBarrier => !depth.is_barrier(f, l),
-                    LoopSelection::Counted => counted(f, l),
-                    LoopSelection::Uncounted => !counted(f, l),
-                })
-                .collect();
-            (f, picks)
-        })
-        .collect();
-    let checked = |f: FuncId, l: LoopId| {
-        selected
-            .get(&f)
-            .and_then(|picks| picks.get(l.index()))
-            .copied()
-            .unwrap_or(false)
-    };
+    let exempt = Exemptions::compute(module, &order, &facts, ORACLE_NEST_LIMIT);
+    // Every loop gets a check but the exempt counted nests'.
+    let checked = |f: FuncId, l: LoopId| !exempt.is_exempt(f, l);
 
     // Who needs the state: a function with a loop or a call to one that needs it (callees
     // first). A closed indirect call passes the state to whichever target it runs, so when one of
@@ -388,7 +342,7 @@ pub(super) fn plan(
     })
 }
 
-/// The counted loops [`LoopSelection::Oracle`] leaves unchecked.
+/// The counted loops the oracle leaves unchecked.
 ///
 /// Callees first, and innermost loops first within a function, a loop is exempt when it is
 /// counted (`counted::header_visits`) and its header visits times the largest product of the
@@ -406,14 +360,6 @@ struct Exemptions {
 }
 
 impl Exemptions {
-    /// No loop exempt: every selection but the oracle's.
-    fn none() -> Exemptions {
-        Exemptions {
-            exempt: BTreeMap::new(),
-            nest: BTreeMap::new(),
-        }
-    }
-
     fn compute(
         module: &Module,
         order: &[FuncId],

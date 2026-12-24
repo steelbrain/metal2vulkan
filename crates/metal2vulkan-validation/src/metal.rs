@@ -276,7 +276,8 @@ pub fn prepare(root: &Path, case: AuthoredCase) -> Result<Prepared, ExecutorErro
 /// each pipeline template in id order: the implicit imageblock attachments (whose presence makes a
 /// kernel a tile function), the fragment imageblock, and the declared size of each authored
 /// buffer's binding (to which the oracle pads the buffer). Two builds that print the same digest
-/// bind every case alike.
+/// bind a case's attachments, imageblock and buffer sizes alike; its textures, samplers and
+/// function tables are not in it.
 fn binding_digest<S>(checked: &CheckedCase<S>) -> String {
     let shaders = std::iter::once(("", &checked.primary.case, &checked.primary.reflection)).chain(
         checked
@@ -324,39 +325,6 @@ fn binding_digest<S>(checked: &CheckedCase<S>) -> String {
         ));
     }
     sha256_bytes(text.as_bytes())
-}
-
-/// What one compile probe measured.
-#[derive(Debug)]
-pub struct CompileProbe {
-    /// How long compute pipeline creation took.
-    pub seconds: f64,
-    /// What the fuel transform instrumented, for an instrumented probe.
-    pub fuel: Option<crate::oracle_fuel::FuelReport>,
-}
-
-/// Time compute pipeline creation for `case`'s own module, as compiled (`loops` `None`) or
-/// fuel-instrumented with only the selected loops checked: admit and check the case as [`prepare`]
-/// does, then open the device and create the pipeline, running nothing. A diagnostic: it records
-/// nothing, and the oracle itself always checks every loop.
-pub fn probe_compile(
-    root: &Path,
-    case: AuthoredCase,
-    loops: Option<crate::oracle_fuel::LoopSelection>,
-) -> Result<CompileProbe, ExecutorError> {
-    let admitted = admit(root, case, ExecutionRequest::MetalOracle)?;
-    let checked = admitted.into_checked_for(ExecutionRequest::MetalOracle)?;
-    crate::executor_contract::require_case(&checked.primary.case, "Metal executor")?;
-    let modules = oracle_modules(&checked)?;
-    let resources = LiteralResources::prepare(&checked.primary.case)?;
-    Ok(platform::probe_compile(
-        &checked.primary.case,
-        modules.primary,
-        &checked.primary.interface,
-        &checked.primary.linked_functions,
-        &resources.function_constants,
-        loops,
-    )?)
 }
 
 /// The modules the oracle compiles for `checked` and how it bounds them, decided before any device
@@ -650,17 +618,6 @@ mod platform {
 
     pub fn reusing_tool_results<R>(body: impl FnOnce() -> R) -> R {
         body()
-    }
-
-    pub fn probe_compile(
-        _case: &AuthoredCase,
-        _source: OracleSource<'_>,
-        _interface: &crate::check::interface::AirInterface,
-        _function_tables: &crate::library_module::ResolvedLinkedFunctions,
-        _constants: &[crate::literal::LiteralFunctionConstant],
-        _loops: Option<crate::oracle_fuel::LoopSelection>,
-    ) -> Result<CompileProbe, String> {
-        Err("Metal qualification requires macOS".into())
     }
 
     pub fn environment() -> Result<serde_json::Value, String> {

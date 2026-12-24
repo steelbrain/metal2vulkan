@@ -96,50 +96,17 @@ pub struct FuelConfig {
     pub status_slot: u32,
     /// `F_b`, the barrier-loop budget.
     pub barrier_fuel: u32,
-    /// Whose loops get a check: [`LoopSelection::Oracle`] for the oracle.
-    pub loops: LoopSelection,
 }
 
 impl FuelConfig {
-    /// The oracle's configuration: the status buffer at `status_slot`, the barrier budget
-    /// [`ORACLE_BARRIER_FUEL`], and every loop checked but the counted nests
-    /// ([`LoopSelection::Oracle`]).
+    /// The oracle's configuration: the status buffer at `status_slot` and the barrier budget
+    /// [`ORACLE_BARRIER_FUEL`].
     pub fn oracle(status_slot: u32) -> FuelConfig {
         FuelConfig {
             status_slot,
             barrier_fuel: ORACLE_BARRIER_FUEL,
-            loops: LoopSelection::Oracle,
         }
     }
-}
-
-/// The loops the transform checks. The oracle's is [`LoopSelection::Oracle`], which bounds every
-/// cycle. [`LoopSelection::All`] bounds every cycle too; it was the oracle's before v48. The
-/// others leave loops unbounded, so they exist only for `corpus-metal --compile-probe`, which
-/// times pipeline creation of a module and never runs it. The four kinds select among the loops of
-/// every function the entry reaches.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LoopSelection {
-    /// Every loop of every function the entry reaches but those in counted nests within
-    /// [`ORACLE_NEST_LIMIT`] (the module documentation).
-    Oracle,
-    /// Every loop of every function the entry reaches.
-    All,
-    /// Only the entry function's own loops; its callees run as compiled.
-    Entry,
-    /// Only the loops of the functions the entry calls, directly or not; the entry's own loops run
-    /// as compiled, and it still passes the state to the callees that take it.
-    Callees,
-    /// Only barrier loops (a loop whose blocks reach a barrier, or a call the transform cannot see
-    /// into).
-    Barrier,
-    /// Only the loops that are not barrier loops.
-    NonBarrier,
-    /// Only counted loops: those whose header visits per entry a constant bounds, at most
-    /// [`COUNTED_LOOP_LIMIT`] (the `counted` module).
-    Counted,
-    /// Only the loops that are not counted.
-    Uncounted,
 }
 
 /// The oracle's `F_b`: `2^16` barrier-loop iterations along any chain of nested barrier loops.
@@ -161,7 +128,7 @@ pub struct FuelReport {
     pub barrier_loops: u32,
     /// Calls that pass the state and so lost their `tail` marker.
     pub tail_calls: u32,
-    /// Loops left unchecked as counted ([`LoopSelection::Oracle`]).
+    /// Loops left unchecked as counted, in nests within [`ORACLE_NEST_LIMIT`].
     pub exempt_loops: u32,
     /// The largest product of header visits along a chain of those loops (0 when there is none).
     pub exempt_nest: u64,
