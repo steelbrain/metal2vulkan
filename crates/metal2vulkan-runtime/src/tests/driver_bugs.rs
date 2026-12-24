@@ -44,13 +44,13 @@ const MESA_KOSMICKRISP: vk::DriverId = vk::DriverId::from_raw(28);
 
 /// The rows a driver of ID `driver` holds at `version`: the pipeline-library row on AMD's
 /// open-source (AMDVLK) and proprietary drivers, the linear plane pitch row on RADV and the
-/// capture-replay rows on NVIDIA's proprietary driver and Intel's for Windows, each at every
-/// version; the multisample stencil copy row on Intel's for Windows from [`INTEL_101_2140`] on, and the
-/// wrong pages row in [`INTEL_LEGACY`] alone; the
-/// raster-order writes row on Qualcomm's and the indirect patch instances row on KosmicKrisp, each
-/// at every version, and the input attachment reads row on Qualcomm's from
-/// [`QUALCOMM_512_800_64`] and the drawless resolve row from [`QUALCOMM_512_842_3`]; and the
-/// layered input reads row on lavapipe at every version.
+/// capture-replay rows on NVIDIA's and AMD's proprietary drivers and Intel's for Windows, each at
+/// every version; the multisample stencil copy row on Intel's for Windows from
+/// [`INTEL_101_2140`] on, and the wrong pages row in [`INTEL_LEGACY`] alone; the raster-order
+/// writes row on Qualcomm's and the indirect patch instances row on KosmicKrisp, each at every
+/// version, and the input attachment reads row on Qualcomm's from [`QUALCOMM_512_800_64`] and the
+/// drawless resolve row from [`QUALCOMM_512_842_3`]; and the layered input reads row on lavapipe at
+/// every version.
 fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
     match driver {
         vk::DriverId::NVIDIA_PROPRIETARY => &[DriverBug::CaptureReplay],
@@ -66,9 +66,8 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
                 (true, false) => &[DriverBug::CaptureReplay, DriverBug::MultisampleStencilCopy],
             }
         }
-        vk::DriverId::AMD_OPEN_SOURCE | vk::DriverId::AMD_PROPRIETARY => {
-            &[DriverBug::PipelineLibraries]
-        }
+        vk::DriverId::AMD_OPEN_SOURCE => &[DriverBug::PipelineLibraries],
+        vk::DriverId::AMD_PROPRIETARY => &[DriverBug::PipelineLibraries, DriverBug::CaptureReplay],
         vk::DriverId::MESA_RADV => &[DriverBug::LinearPlanePitch],
         vk::DriverId::QUALCOMM_PROPRIETARY if version >= QUALCOMM_512_842_3 => &[
             DriverBug::RasterOrderWrites,
@@ -96,19 +95,19 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
 /// its repro read wrong, and at every version below and past them, its range being open at both
 /// ends, and not to NVK's ID, which drives the same cards; and to Intel's driver for Windows, where
 /// its other repro made no buffer on a second device, at every version, and not to ANV's ID, which
-/// drives the same cards under Linux. The multisample stencil copy row applies to Intel's driver for
-/// Windows at 101.2140, where part of a stencil was copied, and at every version past it, its range
-/// being open at the end, at none below it, which are not measured, and to no other driver ID. The
-/// wrong pages row applies to that driver at 101.2140, where a shader read another page's bytes, from
-/// 101.2111 on and not at 101.3000 or past it, 101.3222, 101.6987 and 101.7076 of the newer chips
-/// among them. The
-/// raster-order writes row applies to Qualcomm's driver at 512.842.3, where a read missed a draw's
-/// writes, and at every version below and past it, and not to Turnip's ID, which drives the same
-/// GPUs. The drawless resolve row starts at 512.842.3 and stays open.
-/// The indirect patch instances row applies to KosmicKrisp at Mesa 26.3.1, where a later
-/// instance's patches ran on an earlier one's control points, and at every version below and past
-/// it, and not to MoltenVK's ID, which drives the same GPUs. The layered input reads row applies to
-/// lavapipe at every version and to no other driver ID.
+/// drives the same cards under Linux; and to AMD's proprietary driver at every version, and not to
+/// AMDVLK's or RADV's ID, which drive the same cards. The multisample stencil copy row applies to
+/// Intel's driver for Windows at 101.2140, where part of a stencil was copied, and at every version
+/// past it, its range being open at the end, at none below it, which are not measured, and to no
+/// other driver ID. The wrong pages row applies to that driver at 101.2140, where a shader read
+/// another page's bytes, from 101.2111 on and not at 101.3000 or past it, 101.3222, 101.6987 and
+/// 101.7076 of the newer chips among them. The raster-order writes row applies to Qualcomm's driver
+/// at 512.842.3, where a read missed a draw's writes, and at every version below and past it, and
+/// not to Turnip's ID, which drives the same GPUs. The drawless resolve row starts at 512.842.3 and
+/// stays open. The indirect patch instances row applies to KosmicKrisp at Mesa 26.3.1, where a
+/// later instance's patches ran on an earlier one's control points, and at every version below and
+/// past it, and not to MoltenVK's ID, which drives the same GPUs. The layered input reads row
+/// applies to lavapipe at every version and to no other driver ID.
 #[test]
 fn each_row_applies_to_its_own_driver_alone() {
     let versions = [
@@ -231,8 +230,8 @@ fn the_linear_plane_pitch_row_misreads_a_slice_off_its_alignment() {
 /// Every device of the cfg's kind holds the rows of its driver: the pipeline-library row and no
 /// graphics pipeline libraries where Vulkan names AMD's open-source or proprietary driver, the
 /// linear plane pitch row where it names RADV, the capture-replay row and no capture and replay
-/// where it names NVIDIA's proprietary driver or Intel's for Windows, the raster-order writes row
-/// where it names Qualcomm's, the input attachment reads row there from 512.800.64,
+/// where it names NVIDIA's or AMD's proprietary driver or Intel's for Windows, the raster-order
+/// writes row where it names Qualcomm's, the input attachment reads row there from 512.800.64,
 /// the drawless resolve row there from 512.842.3, the indirect
 /// patch instances row where it names KosmicKrisp, the layered input reads row where it names
 /// lavapipe, and no row elsewhere. Its capabilities line is printed, for the leg's log.

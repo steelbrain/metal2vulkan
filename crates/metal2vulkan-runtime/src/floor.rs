@@ -1485,6 +1485,11 @@ pub enum DriverBug {
     /// another fault with the same answer: while one device of a process lives, `vkCreateBuffer`
     /// with `VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` fails on every other device of it.
     /// Measured on a UHD Graphics 630 at 101.2140.
+    ///
+    /// AMD's proprietary driver (`VK_DRIVER_ID_AMD_PROPRIETARY`), at every version, for a third
+    /// fault with the same answer: devices are reported lost there, reading an address with the low
+    /// 40 bits of ordinary memory's and the upper bits of the range that memory made with the flag
+    /// has to itself. No minimal repro shows it, and that the flag causes it is inferred.
     CaptureReplay,
     /// Intel's driver for Windows (`VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS`), from 101.2140, where
     /// it was measured on a UHD Graphics 630, with no fixed version known: a `vkCmdCopyImage` of a

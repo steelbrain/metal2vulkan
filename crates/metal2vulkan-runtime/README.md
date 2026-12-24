@@ -2470,6 +2470,16 @@ exported block, an exported surface in either form, and a Direct3D 11 import.
   second would hold no memory. Measured on a UHD Graphics 630 at 101.2140, where one device alone,
   and one made after another was destroyed, makes such buffers and takes them again at their
   addresses. ANV, Intel's driver under Linux, is not of the row.
+- rt takes no block of the pool again at its device address (Replaying a block's address) on AMD's
+  proprietary driver (`VK_DRIVER_ID_AMD_PROPRIETARY`), at any version, by the driver-bug row
+  `floor::DriverBug::CaptureReplay`: `Limit::NoCaptureReplay`, no allocation made with a
+  capture-replay flag. Three reporters lost a device there under Windows, on Radeon RX 6000 cards
+  and a Radeon 780M (at 26.11.2), at an invalid read of an address whose low 40 bits look like
+  ordinary memory's and whose bits 40 to 47 are those of the range at the top of the address space
+  that memory made with the flag has to itself. It was reported only with memory so made. That one
+  half of an address is paired with another's is inferred, not proven: no machine here has the
+  driver, no minimal repro shows the fault and no fixed version is known,
+  so the row holds every version. RADV, which drives the same cards under Linux, is not of the row.
 - rt takes no block of the pool again at its device address (Replaying a block's address) on
   NVIDIA's driver, at any version, by the driver-bug row `floor::DriverBug::CaptureReplay`
   (`src/driver_bugs.rs`): `Limit::NoCaptureReplay`, no allocation made with a capture-replay flag. A
@@ -10620,8 +10630,12 @@ version. At 620.70.06 and 620.85.02 memory made with the flag was read wrong thr
 the other versions are off because the fault is not ruled out there (Known gaps of memory blocks
 has the counts). A second row holds Intel's driver for Windows
 (`VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS`) at every version, where a process's second live device
-makes no buffer with the flag. `floor::Capabilities::driver_bugs` names the row. The minimal repro
-is `crates/metal2vulkan-devtools/examples/capture_replay_repro/`, whose `makes` mode is the second
+makes no buffer with the flag. A third holds AMD's proprietary driver
+(`VK_DRIVER_ID_AMD_PROPRIETARY`) at every version, where devices are reported lost at addresses that
+join ordinary memory's low bits to the flagged memory's high ones; the cause is inferred, and no
+minimal repro shows it (Known gaps of memory blocks). `floor::Capabilities::driver_bugs` names the
+row. The minimal repro of the first two is
+`crates/metal2vulkan-devtools/examples/capture_replay_repro/`, whose `makes` mode is the second
 row's.
 
 | Capture-replay feature | Structure | Used for |

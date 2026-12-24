@@ -144,6 +144,26 @@ const ROWS: &[Row] = rows! {
         versions: 0..,
         repro: "crates/metal2vulkan-devtools/examples/capture_replay_repro/makes.rs",
     },
+    // AMD's proprietary driver (Windows): a device is lost at an invalid read of an address whose
+    // bits 40 to 47 are those of the range of memory made with
+    // `VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT` and whose lower 40 bits look like an
+    // address of ordinary memory. Three reporters had five such faults, on Radeon RX 6000 cards and
+    // on a Radeon 780M at 26.11.2, all with the pool's memory made with the flag: in two of them the
+    // report lists the memory there, in one it is inferred. By AMD's open source (PAL at
+    // c5e800072a32, XGL at e9782eb33ce5), which the Windows driver shares but is another build of:
+    // the flag chooses a range of its own (icd/api/vk_memory.cpp:246), the last 16 GiB of the
+    // address space (src/core/device.cpp:1107-1113, 1148-1163 and 1176-1191), and colour and depth
+    // targets hold an address in two registers, bits 8 to 39 and 40 to 47
+    // (gfx9ColorTargetView.cpp:186-187, gfx9DepthStencilView.cpp:368-371). That one address's half
+    // is paired with another's is inferred: no line shows it. No machine here has the driver, and no
+    // minimal repro shows the fault: the one named, NVIDIA's row's, is the nearest and has not been
+    // run there. No fixed version is known, so the range is the whole of the driver.
+    DriverBug {
+        bug: DriverBug::CaptureReplay,
+        driver: vk::DriverId::AMD_PROPRIETARY,
+        versions: 0..,
+        repro: "crates/metal2vulkan-devtools/examples/capture_replay_repro/main.rs",
+    },
     // Intel's driver for Windows: `vkCmdCopyImage` between two multisample images copies part of a
     // stencil, as if its region were not scaled to the samples. On a UHD Graphics 630 at 101.2140
     // the repro's whole copy of a 64x64 stencil wrote its top left 32x64 texels at 2 samples, 32x32
