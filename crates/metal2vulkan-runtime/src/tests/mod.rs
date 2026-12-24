@@ -421,16 +421,16 @@ pub(crate) fn no_constexpr_samplers(
     }
 }
 
-/// Whether `device`'s pipeline cache keeps a blob, once the reaper has seeded it: none where its
+/// Whether `device` keeps the parts of its pipeline cache in files, once the reaper has seeded it: none where its
 /// driver's data of an empty cache begins with no header (`cache::usable_header`), as lavapipe's
 /// does, which is printed.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-pub(crate) fn keeps_a_blob(name: &str, device: &crate::Device) -> bool {
+pub(crate) fn keeps_parts(name: &str, device: &crate::Device) -> bool {
     let caches = &device.core().caches;
     crate::tests::command::on_device::within("the seed", || caches.is_seeded());
-    let kept = caches.blob().is_some();
+    let kept = caches.open_file().is_some();
     if !kept {
-        println!("{name}: its pipeline cache data begins with no header, so it keeps no blob");
+        println!("{name}: its pipeline cache data begins with no header, so it keeps no part");
     }
     kept
 }
@@ -438,7 +438,7 @@ pub(crate) fn keeps_a_blob(name: &str, device: &crate::Device) -> bool {
 /// Whether the driver of `physical` keeps what a pipeline creation compiles in its pipeline
 /// cache: on a device on no cache directory, `make` makes a pipeline, and the cache's data grew.
 /// A driver may keep nothing there, its data staying the header alone, as lavapipe of Mesa 26.0
-/// does: then the runtime has nothing to write to a blob, a stage fill's cache data makes no
+/// does: then the runtime has nothing to write to a file, a stage fill's cache data makes no
 /// pipeline, and this is printed.
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) fn keeps_creations(
@@ -460,7 +460,7 @@ pub(crate) fn keeps_creations(
     if after <= before {
         println!(
             "{name}: its pipeline cache keeps nothing of a creation ({before} bytes of data before \
-             it, {after} after), so it writes no blob"
+             it, {after} after), so it writes no part"
         );
     }
     after > before

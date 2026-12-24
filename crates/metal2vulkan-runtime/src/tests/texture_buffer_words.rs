@@ -847,7 +847,7 @@ mod on_device {
     fn a_words_twin_past_the_stage_bound_is_filled_with_its_pipeline() {
         use crate::tests::stage::on_device::{fill, on};
         use crate::tests::stage::Scratch;
-        use crate::tests::{devices_of_the_cfgs_kind, keeps_a_blob, keeps_creations};
+        use crate::tests::{devices_of_the_cfgs_kind, keeps_creations, keeps_parts};
         use crate::{Dispatch, Error, Gap};
 
         let file = "tb_word_formats.ll";
@@ -880,7 +880,7 @@ mod on_device {
         for ((name, physical), keeps) in devices.iter().zip(keeps) {
             let scratch = Scratch::new("stage-twin");
             let device = on(name, physical, Some(&scratch.0), 0);
-            if !keeps_a_blob(name, &device) || !keeps {
+            if !keeps_parts(name, &device) || !keeps {
                 let refused = make(&device, entries[0]).err();
                 assert!(
                     matches!(

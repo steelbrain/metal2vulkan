@@ -787,7 +787,7 @@ pub(crate) mod on_device {
             );
             let scratch = Scratch::new("stage-fill");
             let device = on(name, physical, Some(&scratch.0), 0);
-            if !crate::tests::keeps_a_blob(name, &device) {
+            if !crate::tests::keeps_parts(name, &device) {
                 let refused = make(&device).err();
                 assert!(
                     matches!(
@@ -939,7 +939,7 @@ pub(crate) mod on_device {
         for ((name, physical), keeps) in devices.iter().zip(keeps) {
             let scratch = Scratch::new("stage-variant");
             let device = on(name, physical, Some(&scratch.0), 0);
-            let kept = crate::tests::keeps_a_blob(name, &device);
+            let kept = crate::tests::keeps_parts(name, &device);
             let limit = device.core().limits.max_shared_memory;
             let queue = device.new_command_queue(1).expect("a queue");
             for (descriptor, length) in [(&descriptor, 256), (&bounded, limit - 256)] {
@@ -1053,7 +1053,7 @@ pub(crate) mod on_device {
         for ((name, physical), keeps) in devices.iter().zip(keeps) {
             let scratch = Scratch::new("stage-ragged");
             let device = on(name, physical, Some(&scratch.0), 0);
-            if !crate::tests::keeps_a_blob(name, &device) || !keeps {
+            if !crate::tests::keeps_parts(name, &device) || !keeps {
                 skipped(name, "no entry of its driver's data makes a pipeline");
                 continue;
             }
@@ -1124,7 +1124,7 @@ pub(crate) mod on_device {
         for (name, physical) in &devices {
             let scratch = Scratch::new("stage-declared");
             let device = on(name, physical, Some(&scratch.0), 0);
-            let kept = crate::tests::keeps_a_blob(name, &device);
+            let kept = crate::tests::keeps_parts(name, &device);
             let state = device
                 .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
                 .unwrap_or_else(|error| panic!("{name}: the state: {error}"));
@@ -1158,7 +1158,7 @@ pub(crate) mod on_device {
         for (name, physical) in &devices {
             let scratch = Scratch::new("stage-compile-required");
             let device = on(name, physical, Some(&scratch.0), 0);
-            if !crate::tests::keeps_a_blob(name, &device) {
+            if !crate::tests::keeps_parts(name, &device) {
                 skipped(name, "its device keeps no entry");
                 continue;
             }
@@ -1303,7 +1303,7 @@ pub(crate) mod on_device {
                 without.core().enables(),
                 "{name}: the digest with the presenting extensions"
             );
-            if !crate::tests::keeps_a_blob(name, &without) {
+            if !crate::tests::keeps_parts(name, &without) {
                 skipped(name, "keeps no blob, so the digest is held alone");
                 continue;
             }
@@ -1376,7 +1376,7 @@ pub(crate) mod on_device {
         for ((name, physical), keeps) in devices.iter().zip(keeps) {
             let scratch = Scratch::new("stage-time-lives");
             let device = on(name, physical, Some(&scratch.0), 0);
-            if !keeps || !crate::tests::keeps_a_blob(name, &device) {
+            if !keeps || !crate::tests::keeps_parts(name, &device) {
                 skipped(name, "its pipeline cache keeps nothing of a creation");
                 continue;
             }
@@ -1479,7 +1479,7 @@ pub(crate) mod on_device {
         for ((name, physical), keeps) in devices.iter().zip(keeps) {
             let scratch = Scratch::new("stage-unwritten");
             let device = on(name, physical, Some(&scratch.0), 0);
-            if !keeps || !crate::tests::keeps_a_blob(name, &device) {
+            if !keeps || !crate::tests::keeps_parts(name, &device) {
                 skipped(name, "its pipeline cache keeps nothing of a creation");
                 continue;
             }
@@ -1561,7 +1561,7 @@ pub(crate) mod on_device {
         for (name, physical) in &devices {
             let scratch = Scratch::new("stage-ended-device");
             let device = on(name, physical, Some(&scratch.0), 0);
-            if !crate::tests::keeps_a_blob(name, &device) {
+            if !crate::tests::keeps_parts(name, &device) {
                 skipped(name, "its pipeline cache keeps nothing of a creation");
                 continue;
             }
@@ -1627,7 +1627,7 @@ pub(crate) mod on_device {
             for (result, kept) in results {
                 let scratch = Scratch::new("stage-compile-result");
                 let device = on(name, physical, Some(&scratch.0), 0);
-                if !crate::tests::keeps_a_blob(name, &device) {
+                if !crate::tests::keeps_parts(name, &device) {
                     skipped(name, "its pipeline cache keeps nothing of a creation");
                     break;
                 }
@@ -1713,7 +1713,7 @@ pub(crate) mod on_device {
             for breach in [StageBreach::Memory, StageBreach::Time] {
                 let scratch = Scratch::new("stage-killed");
                 let device = on(name, physical, Some(&scratch.0), 0);
-                if !crate::tests::keeps_a_blob(name, &device) {
+                if !crate::tests::keeps_parts(name, &device) {
                     skipped(name, "its pipeline cache keeps nothing of a creation");
                     break;
                 }

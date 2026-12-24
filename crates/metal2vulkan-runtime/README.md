@@ -5097,8 +5097,8 @@ same colour with the larger mantissas.
 `Device::quiesce(timeout)` is for a process that must end while a handle of the device is still
 out. With every wait bounded by the timeout, it stops the submit thread (ready work is submitted,
 held work ends `NotRun`) and the block-maker, waits for the GPU to complete what was submitted, lets the
-completion thread retire it and end, lets the reaper write the pipeline cache's blob where the
-cache changed since its last write and end, and then runs `BlockMappings::unmap` on the calling
+completion thread retire it and end, lets the reaper write the pipeline cache's open part where it
+changed since its last write and end, and then runs `BlockMappings::unmap` on the calling
 thread for every allocation still mapped. The reaper's write waits for a pipeline creation still
 running until the same deadline, and no write begins past it, whether a creation or quiesce's
 earlier waits took the time: it is skipped (`Metrics::pipeline_cache_writes_skipped`). A write
@@ -6428,23 +6428,29 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 
 ### The cache directory
 
-Every `VkPipeline` of a device, compute or render, is made through one `VkPipelineCache` of the
-device's, internally synchronized, which threads that create at once share.
+Every `VkPipeline` of a device, compute or render, is made through the device's pipeline cache: a
+few `VkPipelineCache`s, its parts, each internally synchronized, which threads that create at once
+share.
 `DeviceOptions::pipeline_cache_dir` names a directory, made where it is missing, that keeps it and
 the lowerings from one device to the next:
 
-- `pipelines-<header>`: the pipeline cache's blob, its data as `vkGetPipelineCacheData` gave it
-  after a magic, its length and its checksum, named by the hex of the whole 32-byte pipeline
-  cache header the device's driver writes, opaque bytes: a device or driver version whose header
-  differs in any byte, its `pipelineCacheUUID` included, has a blob of its own. Devices with one
-  header, in one process or several, start from it, and each replaces it. The directory keeps at
-  most four blobs: a device's seed removes the oldest past that, by last write, its own counted
-  among the four. A write is a temporary file renamed over the blob, so a process killed in it
-  leaves the blob as it was and the temporary file beside it, which a device's seed removes once
-  it is a minute old. Taking a blob writes nothing to it. A device whose driver's data of an empty
-  cache does not begin with a version-one header (a driver may cache nothing; lavapipe in
-  Mesa 26.2.4 gives 20 bytes) keeps no blob: it reads none and writes none, and its cache lives
-  with the device.
+- `pipelines-<header>-<number>`: one part of the pipeline cache: the keys of the pipelines made
+  through it, 8 bytes each, then its data as `vkGetPipelineCacheData` gave it, after a magic and the
+  length and the checksum of both. `<header>` is the hex of the whole 32-byte pipeline cache header
+  the device's driver writes, opaque bytes: a device or driver version whose header differs in any
+  byte, its `pipelineCacheUUID` included, has parts of its own. `<number>` is the host's time as the
+  part was begun, so a later part has a larger one. Devices with one header, in one process or
+  several, start from the same parts. One device never writes over what another wrote since: it puts
+  what it made in a part of a new number. The directory keeps the parts of at most four devices: a
+  device's seed removes those of the others written longest ago. A write is a temporary file renamed
+  over the part, so a process killed in it leaves the part as it was and the temporary file beside
+  it, which a device's seed removes once it is a minute old. Taking a part writes nothing to it. A
+  device whose driver's data of an empty cache does not begin with a version-one header (a driver may
+  cache nothing; lavapipe in Mesa 26.2.4 gives 20 bytes) keeps no parts: it reads none and writes
+  none, and its cache lives with the device. A file named `pipelines-<header>` alone, an earlier
+  version's whole cache, is removed.
+- `recent-<header>`: the numbers of the full parts by last use, and how many of the first the last
+  device to end made pipelines through: under a kilobyte, written at a device's end where it changed.
 - `translations/`: each function's lowering, a kernel's or a render pipeline's vertex or fragment
   function's, named by its `FunctionCompileKey`, which covers everything that changes the
   lowering: the function's AIR, entry, constants and linked functions, its lowering inputs (a
@@ -6469,69 +6475,71 @@ the lowerings from one device to the next:
   counted as lowerings are, within the cap below.
 - `stages/`: the cache data of each `VkPipeline` of a kernel past the stage bound, one file per
   pipeline, which the consumer's helper compiled (Kernels past the stage bound, below). At most
-  256 MiB and 32 files, apart from the blobs and the lowerings' cap.
+  256 MiB and 32 files, apart from the pipeline cache's parts and the lowerings' cap.
 
-**The pipeline cache.** The reaper makes an empty cache first when it starts, which a creation that
-comes before it waits for (microseconds). Then, off every guest thread, it reads the blob, makes a
-cache from it and makes that the cache creations take; the empty one is destroyed once no creation
-holds it. So no creation waits for the blob's read or the driver's parse of it, which for a blob
-of 32 MiB take tens of milliseconds: a creation meanwhile goes through the empty cache
-(`Metrics::creations_before_seed` counts them), and what those compiled is not in this run's blob: a
-later run compiles those pipelines again, once. A blob that does not check, whose data does not
-begin with the device's pipeline cache header (whole, the `pipelineCacheUUID` a new driver version
-changes included), or that the driver refuses, is removed, and the empty cache stays. Once pipeline
-creation has been quiet for 20 ms (no creation running and none ending) after a creation, the reaper
-looks at the cache: it reads the cache's size (`vkGetPipelineCacheData` with no buffer), and where
-its size at least doubled since the last write, writes the cache's data over the blob: a
-temporary file renamed over it, never appended to. Where the blob lacks a second of compile time or
-more (the time of the creation calls the cache did not answer since the last write), the reaper
-wakes once more after 10 s with no creation and writes the cache's data where it grew at all: a
-late write. A device's late writes come to at most 512 MiB, two caches at the bound; the first
-that does not fit is not made, nor any after it. So the reaper writes at most twice a quiet
-period, a run that makes no new pipeline writes nothing, and the data of a device's writes over
-its life, the drop's below among them, comes to at most three times the data it leaves and the
-late writes' 512 MiB, where the cache stayed within its bound (below). A process killed loses the
-pipelines made since the last write, which a later run compiles again: less than a second of compile
-time and what was made since creation was last quiet for 10 s, but, once the late writes' 512 MiB
-are spent, everything made since the cache's size last doubled, and, of a cache that passes the
-bound of 256 MiB, everything made since its last write. The look's reads run
-under a lock every creation holds shared, which the look takes exclusive by a try, so none of
-them runs during a creation (which Vulkan allows, and during which Intel's Windows driver
+**The pipeline cache.** One part is open: new pipelines are made through it, and it alone grows and
+is written. The others are full, at 16 MiB of data. A part lists the key of each pipeline made
+through it, a hash of the pipeline's SPIR-V and of the states its create names, and a pipeline is
+made through the part that lists its key. The number and the size of the parts are the same on every
+device. What that gives: a run writes the part it adds to and no other; the parts no pipeline of the
+run is in are not read, and take no host memory; and past the bound the parts used longest ago go,
+not everything. What it costs: a stage already compiled for a pipeline in a full part is compiled
+again for a new pipeline that shares it, where the driver keeps no cache of its own beside this one;
+and the words of each shader are hashed for the key, a render function's once, as its module is made,
+and a kernel's at each `VkPipeline` it makes.
+
+The reaper makes the open part empty first when it starts, which a creation that comes before it
+waits for (microseconds). Then, off every guest thread, it reads the keys of the parts the directory
+holds, takes the latest one that is not full up again as the open part, and reads the full parts the
+last device to end made pipelines through. A creation meanwhile goes through the part that lists it,
+or, until the open part is taken up, through the empty one (`Metrics::creations_before_seed` counts
+those), and what those compiled is in no part: a later run compiles those pipelines again, once. A
+creation whose full part is not read yet reads it, and waits for that part alone. A part that does
+not check, whose data does not begin with the device's pipeline cache header (whole, the
+`pipelineCacheUUID` a new driver version changes included), or that the driver refuses, is removed. A
+pipeline the driver does not find in the part that lists it is listed in the open part from then on,
+so one that a part lost costs a compile in at most two runs. A pipeline library that takes no shader
+stage stays where it is listed: ANV answers for one each time that the cache did not hold it.
+
+Once pipeline creation has been quiet for 20 ms (no creation running and none ending) after a
+creation, the reaper looks at the open part: it reads its size (`vkGetPipelineCacheData` with no
+buffer), and where the size at least doubled since the last write, writes the part: a temporary file
+renamed over it, never appended to. Where the part is full it is written, is closed, and a new empty
+part is open from then on. Where the part's file lacks a second of compile time or more (the time of
+the creation calls the cache did not answer since the last write), the reaper wakes once more after
+10 s with no creation and writes the part where it grew at all: a late write. So the reaper writes at
+most twice a quiet period, each time one part, and a run that makes no new pipeline writes nothing. A
+process killed loses the pipelines made since the last write, which a later run compiles again: less
+than a second of compile time and what was made since creation was last quiet for 10 s. The look's
+reads run under a lock every creation holds shared, which the look takes exclusive by a try, so none
+of them runs during a creation (which Vulkan allows, and during which Intel's Windows driver
 101.2145 for the UHD 630 has faulted reading the data): a look that finds a creation begun since
 creation was quiet is skipped until creation is quiet again
 (`Metrics::pipeline_cache_looks_skipped`), and a creation that begins during a look waits for that
 look alone (`Metrics::pipeline_cache_lock_waits` counts those waits,
 `pipeline_cache_lock_wait_nanos` their time and `pipeline_cache_lock_wait_max_nanos` the longest).
-A late write, which comes in the middle of a run, holds the lock only while the cache is merged into
-an empty one of the reaper's own (`vkMergePipelineCaches`). It reads that one with the lock let go
-and destroys it before it writes the file; where the driver has no memory for it, the late write is
-skipped and counted in `Metrics::pipeline_cache_writes_skipped`.
 The process's first creation runs alone, on whichever device: one that begins on another thread
 meanwhile waits for it, counted the same way, and every later one runs beside others. Vulkan lets
 threads create at once, but NVIDIA's Linux driver (615.71.09 and 620.85.02) has faulted inside
 `vkCreateGraphicsPipelines` where a process's first ones ran at once.
-The device's drop writes the blob once more where the size changed at all, and so does a quiesce
+The device's drop writes the open part once more where its size changed at all, and so does a quiesce
 before it, so a process that ends with `_exit` after a quiesce keeps what it made (Quiesce and
 exit). No creation waits for a write.
 
-The cache holds at most 256 MiB when the reaper looks, about one and a half times the largest set
-measured: one boot of a compute benchmark makes 1022 pipelines, whose data is 177.1 MB on ANV
-(Mesa's Intel driver, on an Iris Xe), 22.8 MB on NVIDIA's driver and 5.5 MB on RADV; one long
-recorded session's 448 pipelines write 62.6 MB of data on KosmicKrisp (the Mac host's driver) and
-1.5-11.1 MB on NVIDIA's, RADV's and ANV's drivers. One past it is replaced by a fresh, empty cache
-that creations take from then on, and is destroyed once no creation holds it, each replacement
-counted in `Metrics::pipeline_caches_replaced`. The next write replaces the blob with the fresh
-cache's data, so the blob holds at most 256 MiB too, with no second file and no generations; a
-directory keeps at most four blobs, one per kind of device or driver version, so the blobs take at
-most 1 GiB of disk. A write of data past 256 MiB, the teardown's of a cache that grew past it after
-the reaper's last look, is skipped and counted in `Metrics::pipeline_cache_writes_skipped`; the blob
-keeps what it held. A skip counts that data once: the device's drop after the reaper's last write
-skipped it neither reads it again nor counts another skip. Each write is the whole blob. A full
-cache costs host memory from device start: on KosmicKrisp, seeding from a 59.6 MiB blob raised the
-process's footprint by 119.3 MiB before any make, about twice the blob, so a cache at the bound is
-expected to hold about 512 MiB there. `Gauges::pipeline_cache_bytes` is the cache's size at the
-reaper's last look, and is zero once the device is torn down. With no directory the cache is the
-same, made empty, and nothing is written.
+The parts hold at most 256 MiB of data when the reaper looks, in memory and on disk, and at most 32
+are full, about one and a half times the largest set measured: one boot of a compute benchmark makes
+1022 pipelines, whose data is 177.1 MB on ANV (Mesa's Intel driver, on an Iris Xe), 22.8 MB on
+NVIDIA's driver and 5.5 MB on RADV; one long recorded session's 448 pipelines write 62.6 MB of data on
+KosmicKrisp (the Mac host's driver) and 1.5-11.1 MB on NVIDIA's, RADV's and ANV's drivers. Past it,
+as a part fills or as a device starts, the parts used longest ago go, their files with them, each one
+a look removed counted in `Metrics::pipeline_caches_replaced`. Compiling faster than creation is
+quiet for 20 ms can take a part past 16 MiB; one past 256 MiB is not written, which
+`Metrics::pipeline_cache_writes_skipped` counts, once for that data. A directory keeps the parts of
+at most four kinds of device or driver version, so they take at most 1 GiB of disk. A part in memory
+costs host memory: on KosmicKrisp, 59.6 MiB of data raised the process's footprint by 119.3 MiB, about
+twice the data. `Gauges::pipeline_cache_bytes` is the size of the parts in memory at the reaper's last
+look, and is zero once the device is torn down. With no directory the cache is the same, made empty,
+its full parts in memory alone, and nothing is written.
 
 **The lowerings** live in two generations, `g<N>/` (young) and `g<N-1>/` (old), each holding at most
 half of `DeviceOptions::pipeline_cache_cap` (128 MiB where it is `None`: half of it is about seven
@@ -6548,9 +6556,9 @@ the cap, and at most the whole cap, of files written or moved after its last use
 a newer translator opens the directory (below). Half the cap is what the store is sure to keep: a
 set of functions used over and over that is larger than half the cap is partly removed at each new
 generation and lowered again. On disk the lowerings take at most the cap, and while a removal runs,
-also what is left of the generation it removes; the blobs are beside them. A file larger than half
+also what is left of the generation it removes; the pipeline cache's parts are beside them. A file larger than half
 the cap is not kept. `Metrics::cache_bytes_written` counts the bytes the device wrote there,
-lowerings and blobs.
+lowerings and parts.
 
 The bytes young holds are counted in `state`, a file of 40 bytes beside the generations, read and
 written under its lock, so devices open on one directory, in one process or several, share its
@@ -6589,7 +6597,7 @@ bytes (release build, btrfs on Linux / NTFS on Windows): opening the directory 1
 Each write is a temporary file renamed over its name, a lowering's made in a directory of its own
 under its generation (`g<N>/new/`), so a state's lookup never waits for one to be made; the rename
 still changes the directory lookups read. Each file checks itself (the translator's self-checking
-encoding, the blob's checksum), so a file cut short, by a crash or a power loss, is a miss and is
+encoding, a part's checksums), so a file cut short, by a crash or a power loss, is a miss and is
 removed: nothing unchecked reaches the driver. A failed read or write, a full disk included, is a
 miss too, and never fails a call; in a directory the device can read and not write, its hits stay
 where they are and it writes nothing. A `state` that is missing or does not check is rebuilt from
@@ -6650,7 +6658,7 @@ heaviest such stage's weight.
   makes a `VkPipelineCache` of that entry alone and a shader module of the kernel's words,
   creates the pipeline through them with
   `VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT`, and destroys both: the device's own
-  pipeline cache and its blob never hold the pipeline, and the kernel holds no shader module,
+  pipeline cache and its files never hold the pipeline, and the kernel holds no shader module,
   only its words, of which each make, two at once included, makes its own. Vulkan lets a module
   go while pipelines made of it are in use. A driver may keep a copy of a module's code for the
   module's life: destroying the module of a kernel of 7,966,928 bytes of words, its pipeline
@@ -6737,7 +6745,7 @@ Measured with one kernel of entry weight 842,031, whose request is 15,969,892 by
 process of its own with the drivers' own disk caches off. The helper's fill (its instance, its
 device and the compile) took 53.6 s on a Radeon 780M (RADV, Mesa 26.2.6) and 129.3 s on an RTX
 2080 (NVIDIA 620.70.06), and kept an entry of 5,866,121 and 7,594,869 bytes. A make in a new
-process, the device's blobs removed, created the pipeline from the entry alone in 3 ms and 33 ms;
+process, the device's pipeline cache removed, created the pipeline from the entry alone in 3 ms and 33 ms;
 with the entry removed too, the make was refused unfilled. A create with the flag through an empty
 cache is answered compile-required on both.
 
@@ -6962,18 +6970,15 @@ cache is answered compile-required on both.
   kernel past the stage bound makes its main pipeline at the state's creation (Kernels past the
   stage bound, above): a make the stage bound refuses fails the creation, and any other failure
   there is the first dispatch's in the same way, uncounted by `failed_finishes`.
-- One very large app's pipelines can pass the pipeline cache's 256 MiB on KosmicKrisp (the Mac
-  host's driver), whose blob takes about 140 KB a pipeline against 3-25 KB on NVIDIA's, RADV's and
-  ANV's drivers for the same pipelines, so about 1,900 pipelines fill it there; ANV took about 173
-  KB a pipeline for a compute benchmark's 1022, so about 1,550 of those fill it there. A guest
-  boot's set (32.3 MB of blob after one boot on that host) and one long recorded session's 448
-  pipelines (62.6 MB) fit. Past the bound the cache is replaced by an empty one, so a launch after
-  the replacement makes those pipelines again. On an M3 Max (KosmicKrisp in Mesa 26.3.1), with the
-  bound at 32 MiB, re-making those 448 pipelines in the same process took 1,669-2,370 ms after a
-  replacement, with 45-60 cache hits, against 80.4-81.0 ms with no replacement, with 448 hits; a
-  launch there made its set in 0.06 s from a full blob, and in 0.83-2.03 s around a replacement. The
-  bound's host memory on that host: a full cache's seed holds about twice its data from device start
-  (above).
+- A set of pipelines past the pipeline cache's 256 MiB is not kept whole. KosmicKrisp (the Mac host's
+  driver) takes about 140 KB of data a pipeline against 3-25 KB on NVIDIA's, RADV's and ANV's drivers
+  for the same pipelines, so about 1,900 fill it there; ANV took about 173 KB a pipeline for a
+  compute benchmark's 1022, so about 1,550 of those fill it there. Pipelines an earlier translator
+  version's SPIR-V made count too until their parts are the ones used longest ago. A guest boot's set
+  (32.3 MB after one boot on that host) and one long recorded session's 448 pipelines (62.6 MB) fit.
+  Past the bound a program that needs more than the parts that stay makes the rest again at each
+  launch: on an M3 Max (KosmicKrisp in Mesa 26.3.1) the driver compiled those 448 in 1,669-2,370 ms,
+  and made them in 80.4-81.0 ms where the cache held them.
 - Ray tracing's bound acceleration structure is not built (ray tracing is out of scope,
   docs/REFUSALS.md's `RayTracing` row). The runtime makes no acceleration structure, no encoder
   binds one (`setAccelerationStructure:atBufferIndex:`), and nothing supplies the instance count

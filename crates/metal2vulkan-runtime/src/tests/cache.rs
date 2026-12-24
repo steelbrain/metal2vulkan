@@ -13,8 +13,9 @@
 //! reading a file another was writing.
 
 use crate::cache::{
-    blob_name, checksum, frame, prune_blobs, read_record, record_bytes, unframe, usable_header,
-    Caches, Lowerings, Names, Pending, State, Store, Versions, BLOBS_KEPT, LEFT_KEPT, MADE_IN,
+    checksum, frame, new_id, part_data, part_head, part_name, prune_parts, read_keys, read_record,
+    recent_name, recent_parts, recent_text, record_bytes, unframe, usable_header, Caches,
+    Lowerings, Names, Pending, State, Store, Versions, DEVICES_KEPT, LEFT_KEPT, MADE_IN,
     NAMES_KEPT, RECORD_LEN, REFUSALS,
 };
 use crate::counters::Counters;
@@ -1044,7 +1045,7 @@ fn stores_on_one_directory_share_its_files_and_its_count() {
 }
 
 #[test]
-fn a_blob_that_does_not_check_is_a_miss() {
+fn a_stage_entry_that_does_not_check_is_a_miss() {
     let data: Vec<u8> = (0..=255).collect();
     let file = framed(&data);
     assert_eq!(unframe(&file), Some(&data[..]));
@@ -1095,7 +1096,7 @@ fn header(vendor: u32, device: u32, uuid: [u8; 16]) -> [u8; 32] {
 }
 
 #[test]
-fn only_a_version_one_header_names_a_blob() {
+fn only_a_version_one_header_names_a_part() {
     let whole = header(1, 2, [3; 16]);
     // A header and the count of a cache with nothing in it, as most drivers give.
     let empty = [&whole[..], &0u32.to_le_bytes()].concat();
@@ -1114,94 +1115,176 @@ fn only_a_version_one_header_names_a_blob() {
 }
 
 #[test]
-fn a_blob_is_named_by_its_devices_whole_header() {
-    let name = blob_name(&header(1, 2, [3; 16]));
+fn a_part_is_named_by_its_devices_whole_header_and_its_number() {
+    let name = part_name(&header(1, 2, [3; 16]), 7);
     // Two driver versions of one device: their headers differ only in the UUID.
     let mut uuid = [3; 16];
     uuid[15] = 4;
-    assert_ne!(name, blob_name(&header(1, 2, uuid)), "a new driver's UUID");
-    assert_ne!(name, blob_name(&header(1, 5, [3; 16])), "another device");
-    assert_eq!(name, blob_name(&header(1, 2, [3; 16])));
-    assert_eq!(name.len(), "pipelines-".len() + 64, "{name}");
+    assert_ne!(
+        name,
+        part_name(&header(1, 2, uuid), 7),
+        "a new driver's UUID"
+    );
+    assert_ne!(name, part_name(&header(1, 5, [3; 16]), 7), "another device");
+    assert_ne!(name, part_name(&header(1, 2, [3; 16]), 8), "another part");
+    assert_eq!(name, part_name(&header(1, 2, [3; 16]), 7));
+    assert_eq!(name.len(), "pipelines-".len() + 64 + 1 + 16, "{name}");
 }
 
-/// The fill past capacity: six blobs of other headers, a temporary file and the state beside them;
-/// a device's seed keeps its own blob and the three most recently written of the others, removes
-/// the rest and touches nothing else, whether or not its own blob is there yet.
+/// The fill past capacity: six devices' parts and lists, an earlier version's whole cache, a
+/// temporary file and the state beside them. A device's seed keeps its own files and those of the
+/// three devices whose parts were written last, removes the rest and the whole cache, and touches
+/// nothing else, whether or not it has a part of its own yet.
 #[test]
-fn a_directory_keeps_at_most_four_blobs_the_oldest_removed() {
-    let scratch = Scratch::new("blobs");
+fn a_directory_keeps_the_parts_of_at_most_four_devices() {
+    let scratch = Scratch::new("devices");
     fs::create_dir_all(&scratch.0).expect("the directory");
     let base = std::time::SystemTime::now() - Duration::from_secs(600);
-    let others: Vec<String> = (0..6u8)
-        .map(|n| {
-            let name = blob_name(&header(1, 2, [n; 16]));
-            let file = fs::File::create(scratch.0.join(&name)).expect("a blob");
-            let time = base + Duration::from_secs(u64::from(n) * 10);
-            file.set_modified(time).expect("its time");
-            name
-        })
-        .collect();
-    let temp = format!("{}.1234.0.tmp", others[0]);
+    let put = |name: &str, after: u64| {
+        let file = fs::File::create(scratch.0.join(name)).expect("a file");
+        let time = base + Duration::from_secs(after);
+        file.set_modified(time).expect("its time");
+    };
+    let names = |device: u8| {
+        let header = header(1, 2, [device; 16]);
+        [
+            part_name(&header, 1),
+            part_name(&header, 2),
+            recent_name(&header),
+        ]
+    };
+    for device in 0..6u8 {
+        // The first part of each is older than every other device's second.
+        for (name, after) in names(device).iter().zip([0, 100, 0]) {
+            put(name, after + u64::from(device));
+        }
+    }
+    let own = header(1, 2, [9; 16]);
+    let whole = part_name(&own, 0)[.."pipelines-".len() + 64].to_owned();
+    put(&whole, 500);
+    let temp = format!("{}.1234.0.tmp", names(0)[0]);
     fs::write(scratch.0.join(&temp), b"half").expect("a temporary file");
     fs::write(scratch.0.join("state"), b"state").expect("a state");
-    let own = blob_name(&header(1, 2, [9; 16]));
-    let blobs = || {
-        let mut names: Vec<String> = fs::read_dir(&scratch.0)
-            .expect("the directory")
-            .flatten()
+    let held = || {
+        let mut names: Vec<String> = (fs::read_dir(&scratch.0).expect("the directory").flatten())
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .filter(|name| name.starts_with("pipelines-") && !name.ends_with(".tmp"))
             .collect();
         names.sort();
         names
     };
-    let mut kept = others[6 - (BLOBS_KEPT - 1)..].to_vec();
+    let mut kept: Vec<String> = (7 - DEVICES_KEPT as u8..6).flat_map(names).collect();
+    kept.extend([temp, "state".to_owned()]);
     kept.sort();
-    prune_blobs(&scratch.0, &own);
-    assert_eq!(
-        blobs(),
-        kept,
-        "the three most recently written of the others"
-    );
-    fs::write(scratch.0.join(&own), b"own").expect("its own blob");
-    prune_blobs(&scratch.0, &own);
-    kept.push(own.clone());
+    prune_parts(&scratch.0, &own);
+    assert_eq!(held(), kept, "the three written last of the others");
+    fs::write(scratch.0.join(part_name(&own, 3)), b"own").expect("its own part");
+    kept.push(part_name(&own, 3));
     kept.sort();
-    assert_eq!(blobs(), kept, "its own and those three: four");
-    assert!(scratch.0.join(&temp).exists(), "the temporary file stays");
-    assert!(scratch.0.join("state").exists(), "the state stays");
+    prune_parts(&scratch.0, &own);
+    assert_eq!(held(), kept, "its own and those three: four");
 }
 
-/// A killed write's temporary file beside a blob (its process ended between the write and the
-/// rename) is removed at a device's seed once it is older than a minute, whichever blob it was
-/// for; one younger, which a write in another process may still rename, stays, as does a
+/// A killed write's temporary file beside a part (its process ended between the write and the
+/// rename) is removed at a device's seed once it is older than a minute, whichever part or list it
+/// was for; one younger, which a write in another process may still rename, stays, as does a
 /// temporary file of anything else.
 #[test]
-fn a_directory_removes_a_killed_blob_write_s_temporary_file() {
+fn a_directory_removes_a_killed_write_s_temporary_file() {
     let scratch = Scratch::new("stale-temps");
     fs::create_dir_all(&scratch.0).expect("the directory");
-    let own = blob_name(&header(1, 2, [9; 16]));
-    let other = blob_name(&header(1, 2, [3; 16]));
+    let (own, other) = (header(1, 2, [9; 16]), header(1, 2, [3; 16]));
     let old = std::time::SystemTime::now() - Duration::from_secs(600);
     let killed = |name: &str| {
         let file = fs::File::create(scratch.0.join(name)).expect("a temporary file");
         file.set_modified(old).expect("its time");
     };
-    let stale = [format!("{own}.4321.7.tmp"), format!("{other}.4321.8.tmp")];
+    let stale = [
+        format!("{}.4321.7.tmp", part_name(&own, 1)),
+        format!("{}.4321.8.tmp", part_name(&other, 1)),
+        format!("{}.4321.9.tmp", recent_name(&own)),
+    ];
     for name in &stale {
         killed(name);
     }
     let foreign = "state.4321.0.tmp";
     killed(foreign);
-    let fresh = format!("{own}.4322.0.tmp");
+    let fresh = format!("{}.4322.0.tmp", part_name(&own, 1));
     fs::write(scratch.0.join(&fresh), b"half").expect("a write's temporary file");
-    prune_blobs(&scratch.0, &own);
+    prune_parts(&scratch.0, &own);
     for name in &stale {
         assert!(!scratch.0.join(name).exists(), "{name} removed");
     }
     assert!(scratch.0.join(&fresh).exists(), "a young one stays");
     assert!(scratch.0.join(foreign).exists(), "another file's stays");
+}
+
+/// A part's file gives its keys, read with its data's header alone, and its data, and neither where
+/// it is cut short, of another device, or a bit of it is flipped.
+#[test]
+fn a_part_that_does_not_check_is_a_miss() {
+    let scratch = Scratch::new("part");
+    fs::create_dir_all(&scratch.0).expect("the directory");
+    let own = header(1, 2, [9; 16]);
+    let keys = [3u64, u64::MAX, 0];
+    let listed: Vec<u8> = keys.iter().flat_map(|key| key.to_le_bytes()).collect();
+    let data = [&own[..], &[7; 100]].concat();
+    let whole = [&part_head(&listed, &data)[..], &listed, &data].concat();
+    let path = scratch.0.join("part");
+    let read = |bytes: &[u8]| {
+        fs::write(&path, bytes).expect("the file");
+        let keys = read_keys(&path, &own);
+        (keys, part_data(bytes).map(<[u8]>::to_vec))
+    };
+    let held = Some((keys.to_vec(), data.len() as u64));
+    assert_eq!(read(&whole), (held.clone(), Some(data.clone())));
+    assert_eq!(read(&whole[..whole.len() - 1]), (None, None), "cut short");
+    assert_eq!(read(&[]), (None, None), "empty");
+    assert_eq!(read(&whole[..20]), (None, None), "a cut head");
+    let flipped = |at: usize| {
+        let mut bytes = whole.clone();
+        bytes[at] ^= 1;
+        read(&bytes)
+    };
+    assert_eq!(flipped(0), (None, None), "its magic");
+    assert_eq!(flipped(45), (None, Some(data.clone())), "a key");
+    assert_eq!(flipped(40 + 24 + 20), (None, None), "its data's header");
+    assert_eq!(flipped(whole.len() - 1), (held, None), "its data");
+    let other = header(1, 5, [9; 16]);
+    fs::write(&path, &whole).expect("the file");
+    assert_eq!(read_keys(&path, &other), None, "another device's");
+    let count = [&whole[..8], &[0xff; 8], &whole[16..]].concat();
+    assert_eq!(read(&count), (None, None), "a count past the file");
+}
+
+/// The list of the parts by last use reads back as it was written, and a text it did not write
+/// reads as nothing.
+#[test]
+fn a_list_of_parts_reads_back() {
+    let ids = [5u64, u64::MAX, 0];
+    let text = recent_text(2, ids.into_iter());
+    assert_eq!(recent_parts(&text), Some((2, ids.to_vec())));
+    assert_eq!(
+        recent_parts(&recent_text(0, [].into_iter())),
+        Some((0, vec![]))
+    );
+    assert_eq!(recent_parts(""), None);
+    assert_eq!(recent_parts("2\nnot a number\n"), None);
+}
+
+/// A part's number is later than every one before it, taken on many threads at once.
+#[test]
+fn a_part_s_number_is_later_than_those_before_it() {
+    let ids = || (0..1000).map(|_| new_id()).collect::<Vec<_>>();
+    let mut all: Vec<Vec<u64>> = std::thread::scope(|scope| {
+        let threads: Vec<_> = (0..4).map(|_| scope.spawn(ids)).collect();
+        let joined = threads.into_iter().map(|thread| thread.join());
+        joined.map(|ids| ids.expect("the numbers")).collect()
+    });
+    assert!(all.iter().all(|ids| ids.is_sorted()));
+    let mut all: Vec<u64> = all.drain(..).flatten().collect();
+    all.sort_unstable();
+    all.dedup();
+    assert_eq!(all.len(), 4000);
 }
 
 /// The lowerings waiting for the reaper: a file that would take a queue holding files past its

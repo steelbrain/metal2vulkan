@@ -12,6 +12,7 @@
 //! A kernel that reads an image of the runtime's own, which no index of set 1 names, reads it
 //! through a set 1 of its own that holds that image alone ([`Reads`]).
 
+use crate::cache::Key;
 use crate::counters::{FirstUse, Gauge, OWN};
 use crate::device::{lock, Core};
 use crate::error::Error;
@@ -284,7 +285,8 @@ fn kernel_pipeline(
     let info = vk::ComputePipelineCreateInfo::default()
         .stage(stage)
         .layout(layout);
-    let pipeline = made_through_cache(core, &OWN, "vkCreateComputePipelines", |cache, feedback| {
+    let (key, call) = (Some(Key::of(&words)), "vkCreateComputePipelines");
+    let pipeline = made_through_cache(core, &OWN, key, call, |cache, feedback| {
         let info = info.push_next(feedback);
         // SAFETY: the module, the layout and the cache are the device's; the feedback is
         // Vulkan 1.3's.
@@ -307,6 +309,9 @@ fn kernel_pipeline(
 /// What a draw's pipeline of the runtime's own is made with, past its modules
 /// ([`draw_pipeline`]).
 struct DrawStates<'a> {
+    /// What the states differ by among the pipelines of one pair of modules: the format of the
+    /// attachment it renders into, undefined where the modules state it, and its samples.
+    of: (vk::Format, vk::SampleCountFlags),
     multisample: vk::PipelineMultisampleStateCreateInfo<'a>,
     depth_stencil: vk::PipelineDepthStencilStateCreateInfo<'a>,
     /// The formats of the attachments it renders into.
@@ -379,7 +384,11 @@ fn draw_pipeline(
         .layout(states.layout)
         .push_next(&mut rendering);
     let call = "vkCreateGraphicsPipelines";
-    let pipeline = made_through_cache(core, &OWN, call, |cache, feedback| {
+    let (format, samples) = states.of;
+    let key = (Key::of(&words.vertex).with(Key::of(&words.fragment)))
+        .and(format.as_raw() as u64)
+        .and(u64::from(samples.as_raw()));
+    let pipeline = made_through_cache(core, &OWN, Some(key), call, |cache, feedback| {
         let info = info.push_next(feedback);
         // SAFETY: the modules, the layout and the cache are the device's; the rendering's formats
         // are the attachments', which render the states' samples; the feedback is Vulkan 1.3's.
@@ -486,6 +495,7 @@ impl OwnKernels {
             (false, false) => rendering.color_attachment_formats(&formats),
         };
         let states = DrawStates {
+            of: (key.format, key.samples),
             multisample,
             depth_stencil,
             rendering,
@@ -525,6 +535,7 @@ impl OwnKernels {
             ),
         };
         let states = DrawStates {
+            of: (vk::Format::UNDEFINED, vk::SampleCountFlags::TYPE_1),
             multisample: vk::PipelineMultisampleStateCreateInfo::default()
                 .rasterization_samples(vk::SampleCountFlags::TYPE_1),
             depth_stencil: vk::PipelineDepthStencilStateCreateInfo::default(),
@@ -553,6 +564,7 @@ impl OwnKernels {
             own_level_draw(arrayed, core.translator.profile()).map_err(Error::translation)?;
         let formats = [format];
         let states = DrawStates {
+            of: (format, vk::SampleCountFlags::TYPE_1),
             multisample: vk::PipelineMultisampleStateCreateInfo::default()
                 .rasterization_samples(vk::SampleCountFlags::TYPE_1),
             depth_stencil: vk::PipelineDepthStencilStateCreateInfo::default(),

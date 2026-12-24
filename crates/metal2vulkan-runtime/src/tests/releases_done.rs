@@ -75,7 +75,7 @@ mod on_device {
             caches.look_hold.hold();
             let held = LookHeld(&caches.look_hold);
             // A creation's end has the reaper look at the cache once creation is quiet.
-            drop(crate::cache::creation(device.core()));
+            drop(crate::cache::creation(device.core(), None));
             within("the reaper's look", || caches.look_hold.waiting());
             let before = counters.gauges();
             drop(view);

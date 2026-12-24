@@ -33,7 +33,7 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, each_device_with, finished, ran, within};
     use crate::tests::draw::on_device::put;
     use crate::tests::skips::skipped;
-    use crate::tests::{devices_of_the_cfgs_kind, keeps_a_blob, keeps_creations};
+    use crate::tests::{devices_of_the_cfgs_kind, keeps_creations, keeps_parts};
     use crate::StageInKind;
     use crate::{
         host_time, Block, Buffer, ComputeCommandEncoder, ComputePipelineDescriptor,
@@ -984,14 +984,14 @@ mod on_device {
             // The ninth: a sleep in place of a driver's call, since no pipeline can be made to take
             // longer than the slowest at will.
             let longer = std::time::Duration::from_nanos(full[0].driver_nanos + 1);
-            let (made, compiled) = crate::pipeline::timed_creation(device.core(), &OWN, |_| {
+            let (made, compiled, _) = crate::pipeline::timed_creation(device.core(), &OWN, |_| {
                 std::thread::sleep(longer);
                 Err((Vec::new(), ash::vk::Result::ERROR_UNKNOWN))
             });
             assert!(made.is_err(), "{name}");
             assert_eq!(
                 compiled, 0,
-                "{name}: nothing made, nothing for the blob to keep"
+                "{name}: nothing made, nothing for the part to keep"
             );
             let after = counters.slow_pipelines();
             assert_eq!(
@@ -2954,8 +2954,8 @@ attributes #1 = { convergent nounwind willreturn }
         all
     }
 
-    /// The pipeline cache blobs among `files`.
-    fn blobs(files: &[(String, u64, SystemTime)]) -> Vec<&(String, u64, SystemTime)> {
+    /// The pipeline cache parts among `files`.
+    fn cache_parts(files: &[(String, u64, SystemTime)]) -> Vec<&(String, u64, SystemTime)> {
         (files.iter())
             .filter(|(file, ..)| file.starts_with("pipelines-"))
             .collect()
@@ -2974,9 +2974,9 @@ attributes #1 = { convergent nounwind willreturn }
     /// the translator nothing: the tiling kernel's lowering and the observing kernel's plain one
     /// and partial-threadgroups variant are read from the directory, each once, so no stage entry
     /// is decoded, and the tile's `VkPipeline` is made through a pipeline cache started from the
-    /// device's blob.
+    /// device's part.
     /// The first device's writes (`Metrics::cache_bytes_written`) are at least the files' bytes,
-    /// the blob among them where the device keeps one (written once creation was quiet, and again
+    /// the part among them where the device keeps one (written once creation was quiet, and again
     /// at the drop where the cache grew since); the second writes nothing and leaves every file as
     /// it was.
     #[test]
@@ -2995,7 +2995,7 @@ attributes #1 = { convergent nounwind willreturn }
             let mut first = Vec::new();
             for round in 0..2 {
                 let device = on_directory(name, physical, &dir);
-                let kept = keeps_a_blob(name, &device);
+                let kept = keeps_parts(name, &device);
                 let counters = device.counters();
                 let states = [
                     state(name, &device, &tiled),
@@ -3027,7 +3027,7 @@ attributes #1 = { convergent nounwind willreturn }
                         "{name}: {written} written, {bytes} in files"
                     );
                     let want = usize::from(kept && keeps);
-                    assert_eq!(blobs(&files).len(), want, "{name}: the device's blob");
+                    assert_eq!(cache_parts(&files).len(), want, "{name}: the device's part");
                     first = files;
                 } else {
                     assert_eq!(written, 0, "{name}: the second device writes nothing");
@@ -3035,7 +3035,7 @@ attributes #1 = { convergent nounwind willreturn }
                 }
             }
             let _ = std::fs::remove_dir_all(&dir);
-            println!("{name}: 3 lowerings and the blob written, nothing by a second device");
+            println!("{name}: 3 lowerings and the part written, nothing by a second device");
         }
     }
 
@@ -3586,7 +3586,7 @@ attributes #1 = { convergent nounwind willreturn }
 
     /// A second process on a cache directory: its device takes the kernel the first process's
     /// device left there and writes none of its lowerings again; the kernel of its own adds its
-    /// lowering, and its `VkPipeline`'s data grows the blob, which the second process replaces,
+    /// lowering, and its `VkPipeline`'s data grows the part, which the second process replaces,
     /// where the device keeps one.
     #[test]
     fn every_device_shares_the_cache_directory_with_a_second_process() {
@@ -3599,7 +3599,7 @@ attributes #1 = { convergent nounwind willreturn }
             let _ = std::fs::remove_dir_all(&dir);
             let keeps = keeps_creations(name, physical, |device| drop(state(name, device, &tiled)));
             let device = on_directory(name, physical, &dir);
-            let kept = usize::from(keeps_a_blob(name, &device) && keeps);
+            let kept = usize::from(keeps_parts(name, &device) && keeps);
             let counters = device.counters();
             drop(state(name, &device, &tiled));
             drop(device);
@@ -3615,16 +3615,16 @@ attributes #1 = { convergent nounwind willreturn }
             assert!(status.success(), "{name}: the second process");
             let after = files(&dir);
             let _ = std::fs::remove_dir_all(&dir);
-            let (blob, blob_after) = (blobs(&before), blobs(&after));
+            let (part, part_after) = (cache_parts(&before), cache_parts(&after));
             assert_eq!(
-                (blob.len(), blob_after.len()),
+                (part.len(), part_after.len()),
                 (kept, kept),
-                "{name}: its blobs"
+                "{name}: its parts"
             );
-            if let (Some(blob), Some(blob_after)) = (blob.first(), blob_after.first()) {
-                assert!(blob_after.1 > blob.1, "{name}: the blob grew");
+            if let (Some(part), Some(part_after)) = (part.first(), part_after.first()) {
+                assert!(part_after.1 > part.1, "{name}: the part grew");
             }
-            for file in before.iter().filter(|file| !blob.contains(file)) {
+            for file in before.iter().filter(|file| !part.contains(file)) {
                 assert!(
                     after.contains(file),
                     "{name}: {} written again or gone",
@@ -3632,7 +3632,7 @@ attributes #1 = { convergent nounwind willreturn }
                 );
             }
             let added: Vec<&String> = (after.iter())
-                .filter(|file| !before.contains(file) && !blob_after.contains(file))
+                .filter(|file| !before.contains(file) && !part_after.contains(file))
                 .map(|(file, ..)| file)
                 .collect();
             assert!(!added.is_empty(), "{name}: its own kernel's lowering");
@@ -3640,7 +3640,7 @@ attributes #1 = { convergent nounwind willreturn }
                 added.iter().all(|file| file.contains("translations/")),
                 "{name}: added {added:?}"
             );
-            println!("{name}: the second process added {added:?}, grew the blob, rewrote nothing");
+            println!("{name}: the second process added {added:?}, grew the part, rewrote nothing");
         }
     }
 
@@ -3681,10 +3681,10 @@ attributes #1 = { convergent nounwind willreturn }
         );
     }
 
-    /// The length of the blob of `device`'s pipeline cache, 0 where there is none.
-    fn blob_len(device: &Device) -> u64 {
-        let blob = device.core().caches.blob().expect("a cache directory");
-        std::fs::metadata(blob).map_or(0, |meta| meta.len())
+    /// The length of the part of `device`'s pipeline cache, 0 where there is none.
+    fn part_len(device: &Device) -> u64 {
+        let part = device.core().caches.open_file().expect("a cache directory");
+        std::fs::metadata(part).map_or(0, |meta| meta.len())
     }
 
     /// Makes the state of `descriptor`, a kernel whose state makes its `VkPipeline`, on `device`
@@ -3706,127 +3706,257 @@ attributes #1 = { convergent nounwind willreturn }
         made
     }
 
-    /// The pipeline cache filled past its bound: at the look after a creation takes it past, the
-    /// reaper replaces it with a fresh one, which the gauge falls to, keeps the old one while it is
-    /// held, and destroys it at the first look after it is let go; creations go on through the
-    /// fresh cache, and the next write replaces the blob with the fresh cache's data alone. The
-    /// replacement counts once in `Metrics::pipeline_caches_replaced`. Then a creation grows the
-    /// cache while another holds creation open, so no look comes before the teardown, and with
-    /// the bound lowered past the cache the reaper's last write, which waits for the creation held
-    /// open (ended on the test's thread once the reaper is stopping, the device dropped on
-    /// another), reads the cache's data once and skips its write, counted once in
-    /// `Metrics::pipeline_cache_writes_skipped`; the drop, finding the data unchanged since,
-    /// neither reads it nor counts another skip. The blob keeps the fresh cache's data.
+    /// The files of the pipeline cache's parts in `dir`, by name, with their length and their last
+    /// write.
+    fn parts(dir: &Path) -> Vec<(String, u64, SystemTime)> {
+        cache_parts(&files(dir)).into_iter().cloned().collect()
+    }
+
+    /// The hits and the misses of the pipeline cache `device`'s creations count.
+    fn answered(device: &Device) -> [u64; 2] {
+        let metrics = device.counters().metrics();
+        [metrics.pipeline_cache_hits, metrics.pipeline_cache_misses]
+    }
+
+    /// The pipeline cache in parts, each full once it holds a pipeline (the bound of a part a byte
+    /// here). A device that makes three kernels writes three parts. A device after it that makes the
+    /// last of them again and one of its own compiles its own alone, and writes that one's part and
+    /// the list of the parts and no other file. The next device reads, as it starts, the parts that
+    /// device made pipelines through and no other, and one more once a creation needs it. A part
+    /// whose file lists a kernel and does not hold it costs two compiles: the device that finds it so
+    /// lists the kernel in the open part, the device after it makes it through that one, which keeps
+    /// it, and the third takes it.
     #[test]
-    fn every_device_replaces_its_pipeline_cache_past_its_bound() {
-        let (first, second, third, fourth) = (
-            descriptor("a1_bool_from_float"),
-            descriptor("a1_sign_and_division"),
-            descriptor("a1_sign_and_division_precise"),
-            descriptor("ob1_storage_buffer"),
-        );
+    fn every_device_makes_a_pipeline_through_the_part_that_lists_it() {
+        let kernels = [
+            "a1_bool_from_float",
+            "a1_sign_and_division",
+            "a1_pow_special_values",
+            "a1_pack_rounding",
+        ]
+        .map(descriptor);
+        let [first, second, third, own] = &kernels;
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let dir = std::env::temp_dir().join(format!("m2v-rt-parts-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let on = || {
+                crate::cache::Caches::bound_next(1, crate::cache::PIPELINE_CACHE_BOUND);
+                let device = on_directory(name, physical, &dir);
+                within("the seed", || device.core().caches.is_seeded());
+                device
+            };
+            let read = |device: &Device| {
+                let mut read: Vec<bool> = (device.core().caches.full_parts().iter())
+                    .map(|&(_, read)| read)
+                    .collect();
+                read.sort_unstable();
+                read
+            };
+            let device = on();
+            let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, first)));
+            if !keeps_parts(name, &device) || !keeps() {
+                skipped(name, "its pipeline cache keeps nothing of a creation");
+                drop(device);
+                let _ = std::fs::remove_dir_all(&dir);
+                continue;
+            }
+            let made = [first, second, third].map(|kernel| state_and_look(name, &device, kernel));
+            drop((made, device));
+            let three = parts(&dir);
+            assert_eq!(three.len(), 3, "{name}: a part a kernel");
+
+            let device = on();
+            let counters = device.counters();
+            assert_eq!(
+                read(&device),
+                [true; 3],
+                "{name}: all used by the one before"
+            );
+            let again = state_and_look(name, &device, third);
+            assert_eq!(answered(&device), [1, 0], "{name}: the third kernel's part");
+            let lowered = counters.metrics().cache_bytes_written;
+            assert_eq!(lowered, 0, "{name}: nothing new, nothing written");
+            let added = state_and_look(name, &device, own);
+            assert_eq!(answered(&device), [1, 1], "{name}: its own kernel compiled");
+            drop((again, added, device));
+            let four = parts(&dir);
+            assert_eq!(four.len(), 4, "{name}: a part for its own kernel");
+            assert!(
+                three.iter().all(|part| four.contains(part)),
+                "{name}: another part written: {three:?}, then {four:?}"
+            );
+
+            let device = on();
+            assert_eq!(
+                read(&device),
+                [false, false, true, true],
+                "{name}: the parts of the third kernel and the fourth"
+            );
+            let states = [third, own, first].map(|kernel| state_and_look(name, &device, kernel));
+            assert_eq!(answered(&device), [3, 0], "{name}: each in its part");
+            assert_eq!(read(&device), [false, true, true, true], "{name}");
+            drop((states, device));
+            assert_eq!(parts(&dir), four, "{name}: no part written");
+
+            // Each part with the keys it has and the data of a cache of nothing.
+            for (file, ..) in &four {
+                let path = dir.join(file);
+                let held = std::fs::read(&path).expect("the part");
+                let data = crate::cache::part_data(&held).expect("its data");
+                let keys = &held[40..held.len() - data.len()];
+                let empty = [&data[..32], &[0; 4]].concat();
+                let bytes = [&crate::cache::part_head(keys, &empty)[..], keys, &empty].concat();
+                std::fs::write(&path, bytes).expect("the part written");
+            }
+            for (round, want) in [[0, 1], [0, 1], [1, 0]].into_iter().enumerate() {
+                let device = on();
+                let made = state_and_look(name, &device, first);
+                assert_eq!(
+                    answered(&device),
+                    want,
+                    "{name}: device {round} after the parts lost their pipelines"
+                );
+                drop((made, device));
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+            println!("cache parts: {name}: three parts, then one more, read as they are needed");
+        }
+    }
+
+    /// The parts past the pipeline cache's bound: those used longest ago go, their files with them,
+    /// and what the running program used stays. Three kernels in a part each; a device on the
+    /// directory uses the first; the next, whose bound the three are past by a byte, starts without
+    /// the second, the longest unused, and finds the first and the third. Then its bound is lowered
+    /// past every part: at the look after a creation fills another, all of them go, each counted in
+    /// `Metrics::pipeline_caches_replaced`, and the cache one of them held is kept while a creation
+    /// holds it and destroyed at the first look after it is let go. Creations go on through a fresh
+    /// open part. The device's last write, with the bound a byte, is skipped and counted once in
+    /// `Metrics::pipeline_cache_writes_skipped`, its data read once.
+    #[test]
+    fn every_device_removes_the_parts_used_longest_ago_past_its_bound() {
+        let kernels = [
+            "a1_bool_from_float",
+            "a1_sign_and_division",
+            "a1_pow_special_values",
+            "a1_pack_rounding",
+            "ob1_storage_buffer",
+        ]
+        .map(descriptor);
+        let [first, second, third, fourth, fifth] = &kernels;
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         for (name, physical) in &devices {
             let dir = std::env::temp_dir().join(format!("m2v-rt-bound-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
-            let device = on_directory(name, physical, &dir);
-            // A cache whose data holds no header, or that keeps nothing of a creation, holds
-            // nothing to bound.
-            let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, &first)));
-            if !keeps_a_blob(name, &device) || !keeps() {
+            let on = |all: u64| {
+                crate::cache::Caches::bound_next(1, all);
+                let device = on_directory(name, physical, &dir);
+                within("the seed", || device.core().caches.is_seeded());
+                device
+            };
+            let device = on(crate::cache::PIPELINE_CACHE_BOUND);
+            let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, first)));
+            if !keeps_parts(name, &device) || !keeps() {
                 skipped(name, "its pipeline cache keeps nothing of a creation");
                 drop(device);
                 let _ = std::fs::remove_dir_all(&dir);
                 continue;
             }
-            let caches = &device.core().caches;
-            let counters = device.counters();
-            let a = state_and_look(name, &device, &first);
-            let full = counters.gauges().pipeline_cache_bytes;
-            assert!(full > 0, "{name}: the cache's size read");
-            let first_blob = blob_len(&device);
-            assert_eq!(
-                first_blob,
-                24 + full,
-                "{name}: the blob written at the look"
-            );
-            // Held as a creation holds it, across the next look.
-            let held = caches.hold();
-            caches.set_bound(full - 1);
-            let b = state_and_look(name, &device, &second);
-            let fresh = counters.gauges().pipeline_cache_bytes;
-            assert!(
-                fresh < full,
-                "{name}: the gauge falls from {full} to {fresh}"
-            );
-            assert_eq!(caches.retired(), 1, "{name}: the old cache kept while held");
-            assert_eq!(
-                blob_len(&device),
-                first_blob,
-                "{name}: no write at the replacement"
-            );
-            let replaced = counters.metrics().pipeline_caches_replaced;
-            assert_eq!(replaced, 1, "{name}: one replacement counted");
-            drop(held);
-            caches.set_bound(crate::cache::PIPELINE_CACHE_BOUND);
-            let c = state_and_look(name, &device, &third);
-            assert_eq!(
-                caches.retired(),
-                0,
-                "{name}: the old cache destroyed once let go"
-            );
-            let now = counters.gauges().pipeline_cache_bytes;
-            assert!(now > fresh, "{name}: the fresh cache grew to {now}");
-            assert_eq!(
-                blob_len(&device),
-                24 + now,
-                "{name}: the blob holds the fresh cache"
-            );
-            // Creation held open keeps the reaper from looking until the teardown stops it.
-            let core = std::sync::Arc::clone(device.core());
-            let blob = caches.blob().expect("a cache directory").to_path_buf();
-            let open = crate::cache::creation(&core);
-            let pipelines = counters.metrics().pipelines_created;
-            let d = state(name, &device, &fourth);
-            assert!(
-                counters.metrics().pipelines_created > pipelines,
-                "{name}: the fourth state made its VkPipeline"
-            );
-            caches.set_bound(1);
-            drop((a, b, c, d));
-            let reads = counters.cache_data_reads();
-            // The teardown's last write waits for the creation held open, so the device's last
-            // handle goes on another thread, and the creation ends here once the reaper stops.
-            std::thread::scope(|scope| {
-                let teardown = scope.spawn(move || drop(device));
-                within("the reaper's stop", || core.reaper.stopping());
-                drop(open);
-                teardown.join().expect("the teardown");
-            });
-            assert_eq!(
-                counters.metrics().pipeline_cache_writes_skipped,
-                1,
-                "{name}: the reaper's last write skipped past the bound"
-            );
-            drop(core);
+            let made = [first, second, third].map(|kernel| state_and_look(name, &device, kernel));
+            let sizes = device.core().caches.full_parts();
+            let total: u64 = sizes.iter().map(|&(len, _)| len).sum();
+            drop((made, device));
+            let device = on(crate::cache::PIPELINE_CACHE_BOUND);
+            drop((state_and_look(name, &device, first), device));
+
+            // The bound of the full parts is less the open one's byte.
+            let device = on(total);
+            let (caches, counters) = (&device.core().caches, device.counters());
+            assert_eq!(parts(&dir).len(), 2, "{name}: one part removed at the seed");
+            let states = [first, third].map(|kernel| state_and_look(name, &device, kernel));
+            assert_eq!(answered(&device), [2, 0], "{name}: the two that stay");
+            let looked = state_and_look(name, &device, second);
+            assert_eq!(answered(&device), [2, 1], "{name}: the longest unused");
+            drop((states, looked));
+
+            let replaced = || counters.metrics().pipeline_caches_replaced;
+            let (before, held) = (replaced(), caches.full_parts().len() as u64);
+            caches.set_bounds(1, 1);
+            let open = caches.hold();
+            let filled = state_and_look(name, &device, fourth);
+            assert_eq!(replaced() - before, held + 1, "{name}: each part counted");
+            assert_eq!(caches.full_parts(), [], "{name}: no part left");
+            assert_eq!(parts(&dir), [], "{name}: no file left");
+            assert_eq!(caches.retired(), 1, "{name}: the cache still held");
+            drop(open);
+            caches.set_bounds(crate::cache::PART_BYTES, 1);
+            let after = state_and_look(name, &device, fifth);
+            assert_eq!(caches.retired(), 0, "{name}: destroyed once let go");
+            assert!(counters.gauges().pipeline_cache_bytes > 0, "{name}: grown");
             let skipped = counters.metrics().pipeline_cache_writes_skipped;
-            assert_eq!(
-                (skipped, counters.cache_data_reads() - reads),
-                (1, 1),
-                "{name}: the drop neither reads nor skips again the data the reaper's last write \
-                 skipped (skips, reads at the teardown)"
-            );
-            let kept = std::fs::metadata(&blob).map_or(0, |meta| meta.len());
-            assert_eq!(kept, 24 + now, "{name}: the blob keeps the fresh cache");
+            assert!(skipped > 0, "{name}: writes past the bound skipped");
+            let reads = counters.cache_data_reads();
+            drop((filled, after, device));
             within("the teardown", || counters.gauges() == Gauges::default());
-            let _ = std::fs::remove_dir_all(&dir);
-            println!(
-                "{name}: {full} bytes past a bound of {}, replaced by {fresh}, grown to {now}; \
-                 replacements {replaced}, writes skipped at the teardown {skipped}",
-                full - 1
+            assert_eq!(
+                (
+                    counters.metrics().pipeline_cache_writes_skipped,
+                    counters.cache_data_reads()
+                ),
+                (skipped, reads),
+                "{name}: the end neither reads nor skips again what the look skipped"
             );
+            assert_eq!(parts(&dir), [], "{name}: nothing written past the bound");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// Two devices open at once on one cache directory keep what each makes: the directory holds a
+    /// part that is not full, which both take up again; each makes a kernel of its own and ends; and
+    /// a device after them finds all three kernels.
+    #[test]
+    fn two_devices_at_once_on_a_directory_keep_what_each_compiles() {
+        let kernels = [
+            "a1_bool_from_float",
+            "a1_sign_and_division",
+            "a1_pow_special_values",
+        ]
+        .map(descriptor);
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let dir = std::env::temp_dir().join(format!("m2v-rt-two-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let device = on_directory(name, physical, &dir);
+            let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, &kernels[0])));
+            if !keeps_parts(name, &device) || !keeps() {
+                skipped(name, "its pipeline cache keeps nothing of a creation");
+                drop(device);
+                let _ = std::fs::remove_dir_all(&dir);
+                continue;
+            }
+            drop((state(name, &device, &kernels[0]), device));
+            let both = [1, 2].map(|kernel| {
+                let device = on_directory(name, physical, &dir);
+                within("the seed", || device.core().caches.is_seeded());
+                (kernel, device)
+            });
+            for (kernel, device) in both {
+                drop((state(name, &device, &kernels[kernel]), device));
+            }
+            let device = on_directory(name, physical, &dir);
+            within("the seed", || device.core().caches.is_seeded());
+            let states = kernels
+                .each_ref()
+                .map(|kernel| state(name, &device, kernel));
+            assert_eq!(answered(&device), [3, 0], "{name}: each kernel kept");
+            drop((states, device));
+            let _ = std::fs::remove_dir_all(&dir);
         }
     }
 
@@ -3842,7 +3972,7 @@ attributes #1 = { convergent nounwind willreturn }
         caches.look_hold.hold();
         let made = state(name, device, kernel);
         within("the look", || caches.look_hold.waiting());
-        let open = crate::cache::creation(core);
+        let open = crate::cache::creation(core, None);
         let skipped = counters.metrics().pipeline_cache_looks_skipped;
         caches.look_hold.release();
         within("the look skipped", || {
@@ -3851,33 +3981,33 @@ attributes #1 = { convergent nounwind willreturn }
         (made, open)
     }
 
-    /// The blob's last modification time, which a write, a file renamed over it, changes.
-    fn blob_time(blob: &Path) -> Option<SystemTime> {
-        std::fs::metadata(blob)
+    /// The part's last modification time, which a write, a file renamed over it, changes.
+    fn part_time(part: &Path) -> Option<SystemTime> {
+        std::fs::metadata(part)
             .and_then(|meta| meta.modified())
             .ok()
     }
 
-    /// A quiesce writes the blob where the cache grew since the last write, with no drop, once a
+    /// A quiesce writes the part where the cache grew since the last write, with no drop, once a
     /// creation still running ends: the reaper's look at the grown cache is skipped while a
     /// creation is held open, so no look wrote it; the quiesce, on another thread, stops the
     /// reaper, whose last write waits for that creation, which ends once the stop is asked. Once
-    /// the quiesce returns, the blob holds the cache. The device's drop after it writes nothing
-    /// more; a device after it, seeded from that blob, makes the same kernel, and its quiesce,
+    /// the quiesce returns, the part holds the cache. The device's drop after it writes nothing
+    /// more; a device after it, seeded from that part, makes the same kernel, and its quiesce,
     /// with no growth, writes nothing.
     #[test]
-    fn every_device_writes_its_grown_blob_at_a_quiesce_with_no_drop() {
+    fn every_device_writes_its_grown_part_at_a_quiesce_with_no_drop() {
         let kernel = descriptor("a1_bool_from_float");
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         for (name, physical) in &devices {
             let dir =
-                std::env::temp_dir().join(format!("m2v-rt-quiesce-blob-{}", std::process::id()));
+                std::env::temp_dir().join(format!("m2v-rt-quiesce-part-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             let device = on_directory(name, physical, &dir);
             let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, &kernel)));
-            if !keeps_a_blob(name, &device) || !keeps() {
+            if !keeps_parts(name, &device) || !keeps() {
                 skipped(name, "its pipeline cache keeps nothing of a creation");
                 drop(device);
                 let _ = std::fs::remove_dir_all(&dir);
@@ -3885,9 +4015,9 @@ attributes #1 = { convergent nounwind willreturn }
             }
             let core = std::sync::Arc::clone(device.core());
             let counters = device.counters();
-            let blob = core.caches.blob().expect("a cache directory").to_path_buf();
+            let part = core.caches.open_file().expect("a cache directory");
             let (made, open) = grown_unwritten(name, &device, &core, &kernel);
-            assert!(!blob.exists(), "{name}: no blob before the quiesce");
+            assert!(!part.exists(), "{name}: no part before the quiesce");
             let quiesced = std::thread::scope(|scope| {
                 let quiesce = scope.spawn(|| device.quiesce(std::time::Duration::from_secs(8)));
                 within("the reaper's stop", || core.reaper.stopping());
@@ -3895,19 +4025,19 @@ attributes #1 = { convergent nounwind willreturn }
                 quiesce.join().expect("the quiesce")
             });
             assert!(quiesced, "{name}: the quiesce answered true");
-            let wrote = std::fs::read(&blob).expect("the blob the quiesce wrote");
-            assert!(wrote.len() > 24, "{name}: the blob holds the cache");
-            let time = blob_time(&blob);
+            let wrote = std::fs::read(&part).expect("the part the quiesce wrote");
+            assert!(wrote.len() > 24, "{name}: the part holds the cache");
+            let time = part_time(&part);
             drop(made);
             drop(device);
             drop(core);
             within("the teardown", || counters.gauges() == Gauges::default());
             assert_eq!(
-                blob_time(&blob),
+                part_time(&part),
                 time,
                 "{name}: the drop wrote nothing more"
             );
-            assert_eq!(std::fs::read(&blob).expect("the blob"), wrote, "{name}");
+            assert_eq!(std::fs::read(&part).expect("the part"), wrote, "{name}");
             let next = on_directory(name, physical, &dir);
             let counters = next.counters();
             within("the seed", || next.core().caches.is_seeded());
@@ -3925,13 +4055,13 @@ attributes #1 = { convergent nounwind willreturn }
             drop(next);
             within("the teardown", || counters.gauges() == Gauges::default());
             assert_eq!(
-                blob_time(&blob),
+                part_time(&part),
                 time,
-                "{name}: the blob as the first quiesce left it"
+                "{name}: the part as the first quiesce left it"
             );
             let _ = std::fs::remove_dir_all(&dir);
             println!(
-                "quiesce blob: {name}: a blob of {} bytes written at the quiesce, after the \
+                "quiesce part: {name}: a part of {} bytes written at the quiesce, after the \
                  creation it waited for; nothing more at the drop, nor at a quiesce with no growth",
                 wrote.len()
             );
@@ -3942,7 +4072,7 @@ attributes #1 = { convergent nounwind willreturn }
     /// counted once (`Metrics::pipeline_cache_writes_skipped`), and nothing is written; the drop
     /// then writes the grown cache.
     #[test]
-    fn every_device_skips_its_last_blob_write_under_a_creation_past_the_quiesce_s_deadline() {
+    fn every_device_skips_its_last_part_write_under_a_creation_past_the_quiesce_s_deadline() {
         let kernel = descriptor("a1_sign_and_division");
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
@@ -3953,7 +4083,7 @@ attributes #1 = { convergent nounwind willreturn }
             let _ = std::fs::remove_dir_all(&dir);
             let device = on_directory(name, physical, &dir);
             let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, &kernel)));
-            if !keeps_a_blob(name, &device) || !keeps() {
+            if !keeps_parts(name, &device) || !keeps() {
                 skipped(name, "its pipeline cache keeps nothing of a creation");
                 drop(device);
                 let _ = std::fs::remove_dir_all(&dir);
@@ -3961,7 +4091,7 @@ attributes #1 = { convergent nounwind willreturn }
             }
             let core = std::sync::Arc::clone(device.core());
             let counters = device.counters();
-            let blob = core.caches.blob().expect("a cache directory").to_path_buf();
+            let part = core.caches.open_file().expect("a cache directory");
             let (made, open) = grown_unwritten(name, &device, &core, &kernel);
             let skipped = counters.metrics().pipeline_cache_writes_skipped;
             let _ = device.quiesce(std::time::Duration::from_millis(300));
@@ -3975,13 +4105,13 @@ attributes #1 = { convergent nounwind willreturn }
                 skipped + 1,
                 "{name}: the last write skipped past the deadline"
             );
-            assert!(!blob.exists(), "{name}: nothing written");
+            assert!(!part.exists(), "{name}: nothing written");
             drop(open);
             drop(made);
             drop(device);
             drop(core);
             within("the teardown", || counters.gauges() == Gauges::default());
-            assert!(blob.exists(), "{name}: the drop wrote the grown cache");
+            assert!(part.exists(), "{name}: the drop wrote the grown cache");
             let _ = std::fs::remove_dir_all(&dir);
         }
     }
@@ -3991,7 +4121,7 @@ attributes #1 = { convergent nounwind willreturn }
     /// creation is over, and begins no write; the skip is counted, nothing is written, and the
     /// drop then writes the grown cache.
     #[test]
-    fn every_device_begins_no_last_blob_write_past_the_quiesce_s_deadline() {
+    fn every_device_begins_no_last_part_write_past_the_quiesce_s_deadline() {
         let kernel = descriptor("a1_pack_rounding");
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
@@ -4002,7 +4132,7 @@ attributes #1 = { convergent nounwind willreturn }
             let _ = std::fs::remove_dir_all(&dir);
             let device = on_directory(name, physical, &dir);
             let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, &kernel)));
-            if !keeps_a_blob(name, &device) || !keeps() {
+            if !keeps_parts(name, &device) || !keeps() {
                 skipped(name, "its pipeline cache keeps nothing of a creation");
                 drop(device);
                 let _ = std::fs::remove_dir_all(&dir);
@@ -4010,7 +4140,7 @@ attributes #1 = { convergent nounwind willreturn }
             }
             let core = std::sync::Arc::clone(device.core());
             let counters = device.counters();
-            let blob = core.caches.blob().expect("a cache directory").to_path_buf();
+            let part = core.caches.open_file().expect("a cache directory");
             let (made, open) = grown_unwritten(name, &device, &core, &kernel);
             // The reaper holds at this job until `resume` drops, so it looks no more.
             let (resume, parked) = std::sync::mpsc::channel::<()>();
@@ -4037,27 +4167,27 @@ attributes #1 = { convergent nounwind willreturn }
                 skipped + 1,
                 "{name}: the last write skipped past the deadline"
             );
-            assert!(!blob.exists(), "{name}: nothing written past the deadline");
+            assert!(!part.exists(), "{name}: nothing written past the deadline");
             drop(made);
             drop(device);
             drop(core);
             within("the teardown", || counters.gauges() == Gauges::default());
-            assert!(blob.exists(), "{name}: the drop wrote the grown cache");
+            assert!(part.exists(), "{name}: the drop wrote the grown cache");
             let _ = std::fs::remove_dir_all(&dir);
             println!(
                 "quiesce late: {name}: the last write past a passed deadline skipped, the drop \
-                 wrote the blob"
+                 wrote the part"
             );
         }
     }
 
-    /// The blob's writes over a device's life come to at most three times the blob it leaves: ten
+    /// The part's writes over a device's life come to at most three times the part it leaves: ten
     /// kernels made one after another on a new cache directory, each followed by the reaper's
-    /// look, grow the cache, and the look writes the blob only where the cache's size at least
+    /// look, grow the cache, and the look writes the part only where the cache's size at least
     /// doubled since the last write; the drop writes it once more where the size changed since.
-    /// Every write's bytes, summed, stay within three times the length of the blob left.
+    /// Every write's bytes, summed, stay within three times the length of the part left.
     #[test]
-    fn every_device_writes_its_blob_at_most_three_times_the_blob_it_leaves() {
+    fn every_device_writes_its_part_at_most_three_times_the_part_it_leaves() {
         const KERNELS: [&str; 10] = [
             "a1_bool_from_float",
             "a1_bool_from_float_precise",
@@ -4076,12 +4206,12 @@ attributes #1 = { convergent nounwind willreturn }
         assert!(!devices.is_empty(), "no device of this cfg's kind");
         for (name, physical) in &devices {
             let dir =
-                std::env::temp_dir().join(format!("m2v-rt-blob-writes-{}", std::process::id()));
+                std::env::temp_dir().join(format!("m2v-rt-part-writes-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             let device = on_directory(name, physical, &dir);
             let keeps =
                 || keeps_creations(name, physical, |d| drop(state(name, d, &descriptors[0])));
-            if !keeps_a_blob(name, &device) || !keeps() {
+            if !keeps_parts(name, &device) || !keeps() {
                 skipped(name, "its pipeline cache keeps nothing of a creation");
                 drop(device);
                 let _ = std::fs::remove_dir_all(&dir);
@@ -4089,22 +4219,22 @@ attributes #1 = { convergent nounwind willreturn }
             }
             let caches = &device.core().caches;
             let counters = device.counters();
-            let blob = caches.blob().expect("a cache directory").to_path_buf();
+            let part = caches.open_file().expect("a cache directory");
             let (mut written, mut writes, mut states) = (0, 0, Vec::new());
             for descriptor in &descriptors {
                 let before = caches.looks_and_writes().1;
                 states.push(state_and_look(name, &device, descriptor));
                 let after = caches.looks_and_writes().1;
                 if after > before {
-                    written += blob_len(&device);
+                    written += part_len(&device);
                     writes += after - before;
                 }
             }
-            let before_drop = std::fs::read(&blob).unwrap_or_default();
+            let before_drop = std::fs::read(&part).unwrap_or_default();
             drop(states);
             drop(device);
             within("the teardown", || counters.gauges() == Gauges::default());
-            let left = std::fs::read(&blob).expect("the blob left");
+            let left = std::fs::read(&part).expect("the part left");
             if left != before_drop {
                 written += left.len() as u64;
                 writes += 1;
@@ -4112,24 +4242,23 @@ attributes #1 = { convergent nounwind willreturn }
             let _ = std::fs::remove_dir_all(&dir);
             let left = left.len() as u64;
             println!(
-                "blob writes: {name}: {writes} writes of {written} bytes in all, for a blob of \
+                "part writes: {name}: {writes} writes of {written} bytes in all, for a part of \
                  {left} bytes left by {} kernels",
                 KERNELS.len()
             );
             assert!(
                 written <= 3 * left,
-                "{name}: {writes} writes of {written} bytes, past three times the {left}-byte blob"
+                "{name}: {writes} writes of {written} bytes, past three times the {left}-byte part"
             );
         }
     }
 
     /// What a process killed on a long wait keeps: a kernel that grows the cache by less than half
-    /// leaves it out of the blob, and once the blob lacks a second of compile time (set here, as
+    /// leaves it out of the part, and once the part lacks a second of compile time (set here, as
     /// no kernel compiles that long on every device), the reaper writes the cache 10 s after the
     /// last creation (all but [`LEFT`] of them passed here), with the device open and no thread
     /// asking. The file is then the cache's data whole, and a device on a copy of it compiles
-    /// nothing. The reaper is not woken for less, nor again after the write, nor once a late write
-    /// did not fit what they have left, whatever the blob lacks from then on.
+    /// nothing. The reaper is not woken for less, nor again after the write.
     #[test]
     fn every_device_writes_a_grown_cache_once_creation_stays_quiet() {
         /// Of a late write's wait, what the reaper has to sleep.
@@ -4158,7 +4287,7 @@ attributes #1 = { convergent nounwind willreturn }
             let (own, copy) = (dir("own"), dir("copy"));
             let device = on_directory(name, physical, &own);
             let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, last)));
-            if !keeps_a_blob(name, &device) || !keeps() {
+            if !keeps_parts(name, &device) || !keeps() {
                 skipped(name, "its pipeline cache keeps nothing of a creation");
                 drop(device);
                 let _ = std::fs::remove_dir_all(&own);
@@ -4170,13 +4299,16 @@ attributes #1 = { convergent nounwind willreturn }
             let due = || caches.look_in(crate::times::host_time());
             // SAFETY: the caches are the device's.
             let data = || unsafe { caches.data(&core.device) }.expect("the cache's data");
-            let blob = caches.blob().expect("a cache directory").to_path_buf();
-            let read = || std::fs::read(&blob).expect("the blob");
-            // Up to the first that the look leaves out of the blob, which a kill would lose.
+            let part = caches.open_file().expect("a cache directory");
+            let read = || {
+                let file = std::fs::read(&part).expect("the part");
+                crate::cache::part_data(&file).map(<[u8]>::to_vec)
+            };
+            // Up to the first that the look leaves out of the part, which a kill would lose.
             let mut states = Vec::new();
             let left_out = first.iter().find(|descriptor| {
                 states.push(state_and_look(name, &device, descriptor));
-                read().len() < data().len()
+                read().expect("whole").len() < data().len()
             });
             assert!(
                 left_out.is_some(),
@@ -4193,23 +4325,22 @@ attributes #1 = { convergent nounwind willreturn }
             core.reaper.poke();
             within("the late write", || writes() > before);
             println!(
-                "late write: {name}: {} bytes, {:?} after its wait was set, {compiled} ns compiled",
-                read().len(),
+                "late write: {name}: {:?} bytes, {:?} after its wait was set, {compiled} ns compiled",
+                read().map(|data| data.len()),
                 set.elapsed()
             );
             assert!(set.elapsed() >= LEFT, "{name}: before the wait's end");
-            assert!(
-                crate::cache::unframe(&read()).is_some(),
-                "{name}: the blob whole"
-            );
+            // By length: RADV orders the same entries otherwise from one read to the next.
+            let (written, held) = (read().expect("the part").len(), data().len());
+            assert_eq!(written, held, "{name}: the part whole");
             assert_eq!((writes(), due()), (before + 1, None), "{name}: woken again");
 
             // A process after the kill: the directory as it is now, the first device still open.
             std::fs::create_dir_all(&copy).expect("a directory");
-            let file = blob.file_name().expect("the blob's name");
-            std::fs::copy(&blob, copy.join(file)).expect("the blob copied");
+            let file = part.file_name().expect("the part's name");
+            std::fs::copy(&part, copy.join(file)).expect("the part copied");
             let next = on_directory(name, physical, &copy);
-            assert!(keeps_a_blob(name, &next));
+            assert!(keeps_parts(name, &next));
             let again: Vec<_> = (first.iter().take(states.len()))
                 .map(|descriptor| state(name, &next, descriptor))
                 .collect();
@@ -4222,33 +4353,13 @@ attributes #1 = { convergent nounwind willreturn }
             assert_eq!(next.core().caches.unwritten(), 0, "{name}: an answered one");
             drop((again, next));
 
-            // Ten more writes, the cache a byte larger before each: none leaves its merged cache.
-            for write in 1..=10 {
+            // And again each time the cache is a byte larger.
+            for write in 1..=3 {
                 caches.grow_by_a_byte();
                 caches.set_unwritten(LATE_COMPILED, std::time::Duration::ZERO);
                 core.reaper.poke();
                 within("a write", || writes() == before + 1 + write);
-                assert_eq!(caches.merged_live(), 0, "{name}: after write {write}");
             }
-
-            // The cache a byte larger again, with no memory for the merge, and then no room for
-            // the cache. No kernel grows it here: one that doubles it is written at once.
-            caches.grow_by_a_byte();
-            let before = writes();
-            let skipped = || (device.counters().metrics()).pipeline_cache_writes_skipped;
-            for (refused, room, skips) in [(true, u64::MAX, 1), (false, 1, 0)] {
-                caches.refuse_merges(refused);
-                caches.set_late_room(room);
-                let (looks, earlier) = (caches.looks_and_writes().0, skipped());
-                caches.set_unwritten(LATE_COMPILED, LEFT);
-                core.reaper.poke();
-                within("the look", || caches.looks_and_writes().0 > looks);
-                assert_eq!(writes(), before, "{name}: written, refused {refused}");
-                assert_eq!(skipped() - earlier, skips, "{name}: refused {refused}");
-                assert_eq!(due(), None, "{name}: asked for again, refused {refused}");
-            }
-            caches.set_unwritten(LATE_COMPILED, std::time::Duration::ZERO);
-            assert_eq!(due(), None, "{name}: asked for again");
             drop(states);
             drop(device);
             for dir in [own, copy] {
@@ -4319,12 +4430,12 @@ attributes #1 = { convergent nounwind willreturn }
         }
     }
 
-    /// A blob the device cannot take, cut short or of another device's header, is removed when
+    /// A part the device cannot take, cut short or of another device's header, is removed when
     /// the reaper makes the cache, which starts empty: creations go on, and the drop writes the
-    /// blob a next device takes. That device's look finds the cache no larger, so neither it nor
+    /// part a next device takes. That device's look finds the cache no larger, so neither it nor
     /// the drop writes.
     #[test]
-    fn every_device_removes_a_blob_it_cannot_take() {
+    fn every_device_removes_a_part_it_cannot_take() {
         let tiled = descriptor("a1_bool_from_float");
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
@@ -4336,7 +4447,7 @@ attributes #1 = { convergent nounwind willreturn }
                 header[..4].copy_from_slice(&32u32.to_le_bytes());
                 header[4..8].copy_from_slice(&1u32.to_le_bytes());
                 header.extend([7; 64]);
-                [&crate::cache::frame(&header)[..], &header].concat()
+                [&crate::cache::part_head(&[], &header)[..], &header].concat()
             };
             for (what, bytes) in [
                 ("cut short", other[..other.len() - 1].to_vec()),
@@ -4346,22 +4457,23 @@ attributes #1 = { convergent nounwind willreturn }
                     std::env::temp_dir().join(format!("m2v-rt-refuse-{}", std::process::id()));
                 let _ = std::fs::remove_dir_all(&dir);
                 let device = on_directory(name, physical, &dir);
-                if !keeps_a_blob(name, &device) || !keeps {
+                if !keeps_parts(name, &device) || !keeps {
                     skipped(name, "its pipeline cache keeps nothing of a creation");
                     drop(device);
                     let _ = std::fs::remove_dir_all(&dir);
                     break;
                 }
-                let blob = device.core().caches.blob().expect("a blob").to_owned();
+                let part = device.core().caches.open_file().expect("a part");
                 drop(device);
-                assert!(!blob.exists(), "{name}: no creation, no blob");
-                std::fs::write(&blob, &bytes).expect("a blob");
+                assert!(!part.exists(), "{name}: no creation, no part");
+                std::fs::write(&part, &bytes).expect("a part");
                 let device = on_directory(name, physical, &dir);
                 within("the pipeline cache", || device.core().caches.is_seeded());
-                assert!(!blob.exists(), "{name}: a blob {what} removed");
+                assert!(!part.exists(), "{name}: a part {what} removed");
+                let part = device.core().caches.open_file().expect("a part");
                 drop(state(name, &device, &tiled));
                 drop(device);
-                let written = std::fs::read(&blob).expect("the blob the drop wrote");
+                let written = std::fs::read(&part).expect("the part the drop wrote");
                 assert_ne!(written, bytes, "{name}: replaced");
                 let device = on_directory(name, physical, &dir);
                 let counters = device.counters();
@@ -4375,21 +4487,21 @@ attributes #1 = { convergent nounwind willreturn }
                 drop(made);
                 drop(device);
                 within("the teardown", || counters.gauges() == Gauges::default());
-                let blob_written = counters.metrics().cache_bytes_written;
-                assert_eq!(blob_written, 0, "{name}: the next device writes nothing");
-                assert_eq!(std::fs::read(&blob).expect("the blob"), written, "{name}");
+                let part_written = counters.metrics().cache_bytes_written;
+                assert_eq!(part_written, 0, "{name}: the next device writes nothing");
+                assert_eq!(std::fs::read(&part).expect("the part"), written, "{name}");
                 let _ = std::fs::remove_dir_all(&dir);
-                println!("{name}: a blob {what} removed, rewritten, then taken");
+                println!("{name}: a part {what} removed, rewritten, then taken");
             }
         }
     }
 
-    /// A device keeps a blob only where its driver's data of an empty cache begins with a header
+    /// A device keeps a part only where its driver's data of an empty cache begins with a header
     /// (`cache::usable_header`): then it names one and its drop writes it, and a device after it
     /// on the directory takes it. Else (lavapipe's 20 bytes) it names none, and neither it nor a
     /// device after it reads or writes one; its creations go through its cache all the same.
     #[test]
-    fn every_device_keeps_a_blob_only_where_its_cache_data_begins_with_a_header() {
+    fn every_device_keeps_parts_only_where_its_cache_data_begins_with_a_header() {
         let tiled = descriptor("a1_bool_from_float");
         let instance = crate::tests::validation::instance(&[]);
         let devices = devices_of_the_cfgs_kind(&instance);
@@ -4406,7 +4518,7 @@ attributes #1 = { convergent nounwind willreturn }
                 let data = unsafe { caches.data(&device.core().device) }.expect("the cache's data");
                 let header = crate::cache::usable_header(&data);
                 assert_eq!(
-                    caches.blob().is_some(),
+                    caches.open_file().is_some(),
                     header.is_some(),
                     "{name}: device {round}, {} bytes of data",
                     data.len()
@@ -4420,14 +4532,14 @@ attributes #1 = { convergent nounwind willreturn }
                 );
                 drop(device);
                 within("the teardown", || counters.gauges() == Gauges::default());
-                let kept = blobs(&files(&dir)).len();
+                let kept = cache_parts(&files(&dir)).len();
                 assert_eq!(
                     kept,
                     usize::from(header.is_some() && keeps),
-                    "{name}: device {round}'s blobs"
+                    "{name}: device {round}'s parts"
                 );
                 println!(
-                    "{name}: device {round}, {} bytes of an empty cache's data, {kept} blob",
+                    "{name}: device {round}, {} bytes of an empty cache's data, {kept} part",
                     data.len()
                 );
             }
@@ -4435,12 +4547,12 @@ attributes #1 = { convergent nounwind willreturn }
         }
     }
 
-    /// A creation while the seed reads and takes in the blob goes through the empty cache and
+    /// A creation while the seed reads and takes in the part goes through the empty cache and
     /// never waits for it; it counts as a creation before the seed, and once it has ended the
     /// empty cache, retired at the swap, is destroyed, with no creation holding the lock creations
     /// take during a look.
     #[test]
-    fn every_device_creates_through_the_empty_cache_while_its_seed_takes_the_blob() {
+    fn every_device_creates_through_the_empty_cache_while_its_seed_takes_the_part() {
         let (first, second) = (
             descriptor("a1_bool_from_float"),
             descriptor("a1_sign_and_division_precise"),
@@ -4452,18 +4564,18 @@ attributes #1 = { convergent nounwind willreturn }
             let dir = std::env::temp_dir().join(format!("m2v-rt-seed-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             let device = on_directory(name, physical, &dir);
-            // With no blob there is no seed to take.
+            // With no part there is no seed to take.
             let keeps = || keeps_creations(name, physical, |d| drop(state(name, d, &first)));
-            if !keeps_a_blob(name, &device) || !keeps() {
+            if !keeps_parts(name, &device) || !keeps() {
                 skipped(name, "its pipeline cache keeps nothing of a creation");
                 drop(device);
                 let _ = std::fs::remove_dir_all(&dir);
                 continue;
             }
-            let blob = device.core().caches.blob().expect("a blob").to_owned();
+            let part = device.core().caches.open_file().expect("a part");
             drop(state(name, &device, &first));
             drop(device);
-            assert!(blob.exists(), "{name}: the drop wrote the blob");
+            assert!(part.exists(), "{name}: the drop wrote the part");
             crate::cache::Caches::hold_next_seed();
             let device = on_directory(name, physical, &dir);
             let caches = &device.core().caches;
@@ -4530,7 +4642,7 @@ attributes #1 = { convergent nounwind willreturn }
             caches.look_hold.hold();
             let b = state(name, &device, &second);
             within("the look", || caches.look_hold.waiting());
-            let creation = crate::cache::creation(device.core());
+            let creation = crate::cache::creation(device.core(), None);
             caches.look_hold.release();
             within("the look's try", || {
                 counters.metrics().pipeline_cache_looks_skipped > skipped
@@ -4636,7 +4748,7 @@ attributes #1 = { convergent nounwind willreturn }
                 let before = counters.metrics();
                 crate::cache::forget_the_first_creation();
                 let creating_before = caches.creating();
-                let first = crate::cache::creation(first_on.core());
+                let first = crate::cache::creation(first_on.core(), None);
                 let begun = caches.creating() + 1;
                 let (second, during) = std::thread::scope(|scope| {
                     let creating = scope.spawn(|| state(name, &device, kernel));
@@ -4663,7 +4775,7 @@ attributes #1 = { convergent nounwind willreturn }
                 drop(second);
             }
             let before = counters.metrics().pipelines_created;
-            let open = crate::cache::creation(device.core());
+            let open = crate::cache::creation(device.core(), None);
             let beside = state(name, &device, &later);
             assert!(
                 counters.metrics().pipelines_created > before,

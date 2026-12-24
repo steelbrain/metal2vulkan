@@ -24,7 +24,8 @@ mod on_device {
     };
     use crate::tests::draw::on_device::{forms, ABSENT_READ};
     use crate::tests::extended_range::on_device::coded;
-    use crate::tests::{devices_of_the_cfgs_kind, keeps_a_blob, keeps_creations};
+    use crate::tests::skips::skipped;
+    use crate::tests::{devices_of_the_cfgs_kind, keeps_creations, keeps_parts};
     use crate::{
         ColorAttachmentDescriptor, Device, DeviceOptions, Error, FunctionDescriptor, Gap, Gauges,
         Library, Metrics, PhysicalDevice, PixelFormat, RenderPipelineDescriptor,
@@ -398,8 +399,8 @@ mod on_device {
         });
     }
 
-    /// The pipeline cache blobs in `dir`, by name, with their lengths and times.
-    fn blobs(dir: &Path) -> Vec<(String, u64, SystemTime)> {
+    /// The pipeline cache parts in `dir`, by name, with their lengths and times.
+    fn cache_parts(dir: &Path) -> Vec<(String, u64, SystemTime)> {
         let mut all = Vec::new();
         for file in std::fs::read_dir(dir).into_iter().flatten().flatten() {
             let name = file.file_name().to_string_lossy().into_owned();
@@ -431,7 +432,7 @@ mod on_device {
                 };
                 let device = Device::new(physical, options)
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
-                let kept = keeps_a_blob(name, &device);
+                let kept = keeps_parts(name, &device);
                 let counters = device.counters();
                 let made = state(name, &device, &d);
                 let metrics = counters.metrics();
@@ -450,24 +451,140 @@ mod on_device {
                 drop(device);
                 // The teardown ends once the reaper wrote what it was given.
                 within("the teardown", || counters.gauges() == Gauges::default());
-                let files = blobs(&dir);
+                let files = cache_parts(&dir);
                 if round == 0 {
                     let want = usize::from(kept && keeps);
                     assert_eq!(
                         files.len(),
                         want,
-                        "{name}: the device's pipeline cache blob"
+                        "{name}: the device's pipeline cache part"
                     );
                     first = files;
                 } else {
                     let written = counters.metrics().cache_bytes_written;
                     assert_eq!(written, 0, "{name}: the second device writes nothing");
-                    assert_eq!(files, first, "{name}: the blob as it was");
+                    assert_eq!(files, first, "{name}: the part as it was");
                 }
             }
             let _ = std::fs::remove_dir_all(&dir);
             println!("{name}: a second device lowers nothing and writes nothing");
         }
+    }
+
+    /// A content that differs in one half alone from one that a device before made takes the
+    /// other half's library from the cache directory: the back one behind another vertex function,
+    /// the front one before another colour format. A library's key in the pipeline cache names the
+    /// stages and the states of its half. The parts' bound is a byte, so the first device's
+    /// libraries are in a full part, and what the second one makes through it is listed nowhere
+    /// else: the second lists fewer pipelines there than on an empty directory. The driver's cache
+    /// hits would not tell, as Mesa's common runtime answers one for what its own disk cache held.
+    #[test]
+    fn every_device_finds_the_library_of_the_half_two_contents_share() {
+        let library = library();
+        let made = descriptor(&library, "colored_fragment", PixelFormat::BGRA8Unorm);
+        let mut vertex = made.clone();
+        vertex.vertex = StageSource::Function(FunctionDescriptor::new(
+            library.function("sized_vertex").expect("the function"),
+        ));
+        let format = descriptor(&library, "colored_fragment", PixelFormat::RGBA16Float);
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let dir = std::env::temp_dir().join(format!("m2v-rt-halves-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            // The pipelines listed in the directory's parts once a device made `of` and ended.
+            let listed = |of: &RenderPipelineDescriptor| {
+                crate::cache::Caches::bound_next(1, crate::cache::PIPELINE_CACHE_BOUND);
+                let device = on_directory(name, physical, &dir);
+                within("the seed", || device.core().caches.is_seeded());
+                let header = device.core().caches.header().expect("the header");
+                drop(state(name, &device, of));
+                torn_down(device);
+                (parts_in(&dir).iter())
+                    .filter_map(|part| crate::cache::read_keys(part, &header))
+                    .map(|(keys, _)| keys.len())
+                    .sum::<usize>()
+            };
+            let probe = on_directory(name, physical, &dir);
+            let libraries = probe.core().capabilities.pipeline_libraries;
+            let keeps = keeps_parts(name, &probe)
+                && keeps_creations(name, physical, |device| drop(state(name, device, &made)));
+            torn_down(probe);
+            let _ = std::fs::remove_dir_all(&dir);
+            if !keeps || !libraries {
+                skipped(name, "no libraries, or a pipeline cache that keeps none");
+                continue;
+            }
+            for (what, other) in [("vertex function", &vertex), ("colour format", &format)] {
+                let alone = listed(other);
+                let _ = std::fs::remove_dir_all(&dir);
+                let first = listed(&made);
+                let behind = listed(other) - first;
+                let _ = std::fs::remove_dir_all(&dir);
+                assert!(
+                    (1..alone).contains(&behind),
+                    "{name}: another {what}: {behind} listed behind the content, {alone} alone"
+                );
+                println!("cache parts: {name}: another {what}: {behind} listed, {alone} alone");
+            }
+        }
+    }
+
+    /// A run that makes nothing new writes nothing, though each part is full: contents with a
+    /// fragment function and without one, whose back library takes no stage: RADV keeps an entry
+    /// for it in the cache, and ANV never answers that the cache held it. The second device writes
+    /// no part, and may write the list of the parts, where the first one's teardown wrote a part it
+    /// had not yet found full; the third writes nothing.
+    #[test]
+    fn every_device_writes_nothing_where_full_parts_hold_what_it_makes() {
+        let library = library();
+        let drawn = descriptor(&library, "colored_fragment", PixelFormat::BGRA8Unorm);
+        let mut depth_only = drawn.clone();
+        depth_only.fragment = None;
+        depth_only.color_attachments[0] = None;
+        depth_only.depth_format = Some(PixelFormat::Depth32Float);
+        let instance = crate::tests::validation::instance(&[]);
+        let devices = devices_of_the_cfgs_kind(&instance);
+        assert!(!devices.is_empty(), "no device of this cfg's kind");
+        for (name, physical) in &devices {
+            let dir = std::env::temp_dir().join(format!("m2v-rt-nothing-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let mut parts = Vec::new();
+            for round in 0..3 {
+                crate::cache::Caches::bound_next(1, crate::cache::PIPELINE_CACHE_BOUND);
+                let device = on_directory(name, physical, &dir);
+                within("the seed", || device.core().caches.is_seeded());
+                let states = [&drawn, &depth_only].map(|d| state(name, &device, d));
+                let counters = device.counters();
+                drop(states);
+                torn_down(device);
+                let written = counters.metrics().cache_bytes_written;
+                assert!(
+                    round == 1 || (written == 0) == (round == 2),
+                    "{name}: device {round} wrote {written} bytes"
+                );
+                let left = parts_in(&dir);
+                assert!(
+                    round == 0 || left == parts,
+                    "{name}: device {round} wrote a part: {left:?} after {parts:?}"
+                );
+                parts = left;
+            }
+            let _ = std::fs::remove_dir_all(&dir);
+            println!("cache parts: {name}: the third device writes nothing");
+        }
+    }
+
+    /// The files of the pipeline cache's parts in the cache directory `dir`, by path.
+    fn parts_in(dir: &Path) -> Vec<PathBuf> {
+        let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
+        let part = |file: &PathBuf| {
+            (file.file_name()).is_some_and(|n| n.to_string_lossy().starts_with("pipelines-"))
+        };
+        let mut parts: Vec<_> = files.map(|file| file.path()).filter(part).collect();
+        parts.sort();
+        parts
     }
 
     /// The files of kind `kind` (`renders`, the records, or `translations`, the lowerings) under

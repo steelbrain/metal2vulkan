@@ -51,7 +51,7 @@
 //! assembly or dynamic topology. The encoder's mesh draws draw it (`crate::mesh_draw`), and only
 //! they ([`Refusal::MeshDraw`] for a draw of primitives or patches).
 
-use crate::cache::{self, Lowerings};
+use crate::cache::{self, Key, Lowerings};
 use crate::constants::Constants;
 use crate::counters::{
     Counters, FirstUse, Gauge, LibraryPart, Metric, Origin, TranslatorCall, OWN,
@@ -1349,6 +1349,8 @@ const CREATE: &str = "vkCreateGraphicsPipelines";
 /// One stage's shader module and what a `VkPipeline` of it takes.
 pub(crate) struct Module {
     pub(crate) module: vk::ShaderModule,
+    /// Of the module's words, its entry's flags and its subgroup size, for the pipeline cache.
+    pub(crate) key: Key,
     /// The stage's module for draws of points, where it declares `SpecKey::PointClass`: a point
     /// whose size is not greater than 0 draws nothing.
     pub(crate) points: Option<vk::ShaderModule>,
@@ -1486,6 +1488,96 @@ struct Fixed {
     /// and every `VkPipeline` of the content takes `depthClampEnable`, which clamps the depth to
     /// the viewport's `[0, 1]` as Metal stores it, in place of the depth clip.
     fold: bool,
+}
+
+impl Fixed {
+    /// The key of the states a `VkPipeline` of the content takes of it: those before the
+    /// rasterizer where `front`, those of the fragments and the attachments where `back`. A library
+    /// names those of its half alone, so a content that differs from another in one half finds the
+    /// other's library.
+    fn key(&self, front: bool, back: bool) -> Key {
+        let Fixed {
+            bindings,
+            divisors,
+            attributes,
+            discard,
+            samples,
+            alpha_to_coverage,
+            alpha_to_one,
+            sample_mask,
+            blends,
+            logic_op,
+            colors,
+            planes: _,
+            imageless: _,
+            written: _,
+            patch_control_points,
+            depth,
+            stencil,
+            fold,
+        } = self;
+        let mut states = vec![u32::from(*discard)];
+        if front {
+            // The lengths, so no two lists of states read as one another.
+            states.extend([
+                u32::from(*fold),
+                *patch_control_points,
+                bindings.len() as u32,
+                divisors.len() as u32,
+                attributes.len() as u32,
+            ]);
+            for binding in bindings {
+                let rate = binding.input_rate.as_raw() as u32;
+                states.extend([binding.binding, binding.stride, rate]);
+            }
+            for divisor in divisors {
+                states.extend([divisor.binding, divisor.divisor]);
+            }
+            for attribute in attributes {
+                let (location, format) = (attribute.location, attribute.format.as_raw() as u32);
+                states.extend([location, attribute.binding, format, attribute.offset]);
+            }
+        }
+        if back {
+            states.extend([
+                samples.as_raw(),
+                u32::from(*alpha_to_coverage),
+                u32::from(*alpha_to_one),
+                u32::from(sample_mask.is_some()),
+                sample_mask.unwrap_or(0),
+                u32::from(logic_op.is_some()),
+                logic_op.map_or(0, |op| op.as_raw() as u32),
+                depth.as_raw() as u32,
+                stencil.as_raw() as u32,
+                blends.len() as u32,
+                colors.len() as u32,
+            ]);
+            for blend in blends {
+                states.extend([
+                    blend.blend_enable,
+                    blend.src_color_blend_factor.as_raw() as u32,
+                    blend.dst_color_blend_factor.as_raw() as u32,
+                    blend.color_blend_op.as_raw() as u32,
+                    blend.src_alpha_blend_factor.as_raw() as u32,
+                    blend.dst_alpha_blend_factor.as_raw() as u32,
+                    blend.alpha_blend_op.as_raw() as u32,
+                    blend.color_write_mask.as_raw(),
+                ]);
+            }
+            states.extend(colors.iter().map(|color| color.as_raw() as u32));
+        }
+        Key::of(&states)
+    }
+}
+
+/// Whether a library of `subset` takes `stage`: a whole pipeline, of no subset, takes each.
+fn takes(subset: vk::GraphicsPipelineLibraryFlagsEXT, stage: vk::ShaderStageFlags) -> bool {
+    use vk::GraphicsPipelineLibraryFlagsEXT as L;
+    let part = match stage == vk::ShaderStageFlags::FRAGMENT {
+        true => L::FRAGMENT_SHADER,
+        false => L::PRE_RASTERIZATION_SHADERS,
+    };
+    subset.is_empty() || subset.contains(part)
 }
 
 /// What a twin's vertex function folds of the viewport into its position, and whether it fetches
@@ -3505,7 +3597,8 @@ impl RenderCompiled {
             ordered_blend: false,
         });
         let began = host_time();
-        let pipeline = made_through_cache(core, &self.origin, CREATE, |cache, feedback| {
+        // The libraries hold what the driver compiled: a link has nothing of its own to list.
+        let pipeline = made_through_cache(core, &self.origin, None, CREATE, |cache, feedback| {
             let info = info.push_next(feedback);
             // SAFETY: the libraries are the content's, live, of one form, its layout and render
             // pass, and together hold every state subset once; the feedback is Vulkan 1.3's.
@@ -3530,6 +3623,38 @@ impl RenderCompiled {
         self.core.pipeline_layout((self.draws.planes, reads_inputs))
     }
 
+    /// The key in the device's pipeline cache of what [`create`](Self::create) makes of the same.
+    fn key(
+        &self,
+        stages: &[Module],
+        topology: vk::PrimitiveTopology,
+        raster: Raster,
+        inputs: bool,
+        subset: vk::GraphicsPipelineLibraryFlagsEXT,
+    ) -> Key {
+        use vk::GraphicsPipelineLibraryFlagsEXT as L;
+        let Raster {
+            clamp,
+            lines,
+            positions,
+        } = raster;
+        let bits = [clamp, lines, positions, inputs];
+        let bits = (bits.iter()).fold(0, |all, &bit| all << 1 | u64::from(bit));
+        let whole = subset.is_empty();
+        let front = whole || subset.contains(L::PRE_RASTERIZATION_SHADERS);
+        let back = whole || subset.contains(L::FRAGMENT_OUTPUT_INTERFACE);
+        let mut taken = (stages.iter())
+            .filter(|module| takes(subset, module.stage))
+            .peekable();
+        let stageless = taken.peek().is_none();
+        let key = taken.fold(self.fixed.key(front, back), |key, stage| {
+            key.with(stage.key)
+        });
+        key.and(topology.as_raw() as u64)
+            .and(u64::from(subset.as_raw()) << 32 | bits)
+            .silent(stageless)
+    }
+
     /// A `VkPipeline` of `stages` for draws of the class of `topology`, a list topology, under
     /// `raster`, made through the device's pipeline data, rendering dynamically into the
     /// descriptor's attachment formats, or, on a device without the feedback loop, against the
@@ -3546,21 +3671,16 @@ impl RenderCompiled {
         inputs: bool,
         subset: vk::GraphicsPipelineLibraryFlagsEXT,
     ) -> Result<vk::Pipeline, Error> {
-        use vk::GraphicsPipelineLibraryFlagsEXT as L;
         let core = &self.core;
         let fixed = &self.fixed;
+        let key = Some(self.key(stages, topology, raster, inputs, subset));
         // A stage at the subgroup size the translator pins, as a kernel's is: one it pins none for
         // runs at the device's own size.
         let mut subgroups = subgroup_sizes(stages);
         // A library takes the stages of its subset alone.
         let points = topology == vk::PrimitiveTopology::POINT_LIST;
         let stages: Vec<_> = (stage_infos(stages, &mut subgroups, points).into_iter())
-            .filter(|info| {
-                let fragment = info.stage == vk::ShaderStageFlags::FRAGMENT;
-                subset.is_empty()
-                    || fragment && subset.contains(L::FRAGMENT_SHADER)
-                    || !fragment && subset.contains(L::PRE_RASTERIZATION_SHADERS)
-            })
+            .filter(|info| takes(subset, info.stage))
             .collect();
         let mut divided = vk::PipelineVertexInputDivisorStateCreateInfoKHR::default()
             .vertex_binding_divisors(&fixed.divisors);
@@ -3743,7 +3863,7 @@ impl RenderCompiled {
             ),
         });
         if subset.is_empty() {
-            return made_through_cache(core, &self.origin, CREATE, |cache, feedback| {
+            return made_through_cache(core, &self.origin, key, CREATE, |cache, feedback| {
                 let info = info.push_next(feedback);
                 // SAFETY: the modules, the layout and the cache are the device's; each module
                 // holds its constants fixed; the formats are the attachments' the translator maps
@@ -3754,7 +3874,7 @@ impl RenderCompiled {
         }
         let mut library = vk::GraphicsPipelineLibraryCreateInfoEXT::default().flags(subset);
         let info = (info.flags(vk::PipelineCreateFlags::LIBRARY_KHR)).push_next(&mut library);
-        created_through_cache(core, &self.origin, CREATE, |cache, feedback| {
+        created_through_cache(core, &self.origin, key, CREATE, |cache, feedback| {
             let info = info.push_next(feedback);
             // SAFETY: as for a whole pipeline; device creation enabled graphics pipeline
             // libraries (`floor::Capabilities::pipeline_libraries`), whose subset this is.
@@ -3810,16 +3930,24 @@ fn stage_module(
     }
     let flags = vk::PipelineShaderStageCreateFlags::from_raw(stage.stage_flags.as_raw());
     let kind = vk::ShaderStageFlags::from_raw(stage.stage.as_raw());
-    let make = |values: &[(u32, u64)]| {
+    let mut key = None;
+    let mut make = |values: &[(u32, u64)]| {
         let words = specialize(&stage.spirv, values).map_err(Error::translation)?;
+        // The module for draws of points differs from the other in its one constant, and a
+        // pipeline's key holds the draws' class.
+        key.get_or_insert_with(|| Key::of(&words));
         let info = vk::ShaderModuleCreateInfo::default().code(&words);
         // SAFETY: the words are the translator's SPIR-V with its constants fixed, valid where the
         // translator's are, for the features device creation enabled.
         unsafe { core.device.create_shader_module(&info, None) }
             .map_err(Error::vulkan("vkCreateShaderModule"))
     };
+    let module = make(&values)?;
+    let states = u64::from(flags.as_raw()) << 32;
+    let states = states | u64::from(stage.required_subgroup_size.unwrap_or(0));
     let mut made = Module {
-        module: make(&values)?,
+        module,
+        key: Key::of(&[]),
         points: None,
         entry: stage.entry_point,
         stage: kind,
@@ -3836,6 +3964,7 @@ fn stage_module(
             }
         }
     }
+    made.key = key.map_or(made.key, |key| key.and(states));
     Ok(made)
 }
 

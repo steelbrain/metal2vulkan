@@ -40,6 +40,7 @@ fn a_render_stage_is_made_at_the_subgroup_size_the_translator_pins() {
         stage,
         flags: vk::PipelineShaderStageCreateFlags::empty(),
         subgroup_size,
+        key: crate::cache::Key::of(&[]),
     };
     let stages = [
         module(vk::ShaderStageFlags::VERTEX, None),
@@ -77,6 +78,7 @@ fn a_pipeline_of_points_takes_the_module_for_points() {
         stage: vk::ShaderStageFlags::VERTEX,
         flags: vk::PipelineShaderStageCreateFlags::empty(),
         subgroup_size: None,
+        key: crate::cache::Key::of(&[]),
     };
     let stages = [module(1, Some(2)), module(3, None)];
     for (points, taken) in [(false, [1, 3]), (true, [2, 3])] {

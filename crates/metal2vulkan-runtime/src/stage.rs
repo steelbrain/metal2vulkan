@@ -6,7 +6,7 @@
 //! that runs the program never compiles it. Each of its `VkPipeline`s is made from a
 //! `VkPipelineCache` made of that pipeline's own entry in the cache directory alone, with
 //! `VK_PIPELINE_CREATE_FAIL_ON_PIPELINE_COMPILE_REQUIRED_BIT` ([`made`]), and the cache destroyed
-//! once the create returns: the device's own pipeline cache and its blob never hold it. The kernel
+//! once the create returns: the device's own pipeline cache and its files never hold it. The kernel
 //! keeps its module's words and no shader module: each such create is of a shader module made of
 //! the words specialized for it alone ([`Create::specialize`]), destroyed with the cache, as Vulkan
 //! lets a module go while pipelines made of it are in use, and two makes of one kernel's
@@ -31,7 +31,7 @@
 //! device's enables ([`Core::enables`], which leaves out the extensions that only number a present
 //! or wait for one), the module's words, its entry point, stage flags, pinned subgroup size,
 //! whether it reads set 2 (the second-plane array, `Core::planes_layout`), specialization and
-//! whether it has a words twin. It holds, framed as the blob is (magic, length, checksum), the key
+//! whether it has a words twin. It holds, framed (magic, length, checksum), the key
 //! again and either the pipeline's cache data, as the helper's `vkGetPipelineCacheData` gave it, or a breach:
 //! what the helper's compile met ([`StageBreach`]). A file that does not check, names another key,
 //! or holds data that does not begin with the device's header is a miss and is removed. A hit
@@ -634,7 +634,7 @@ pub(crate) fn made(
             });
         }
     };
-    let (created, _) = timed_creation(core, origin, |feedback| make(cache, module, feedback));
+    let (created, ..) = timed_creation(core, origin, |feedback| make(cache, module, feedback));
     // SAFETY: the cache and the module are the device's, and the create that used them has
     // returned; a module may be destroyed while pipelines made of it are in use.
     unsafe {

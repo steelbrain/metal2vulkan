@@ -1,9 +1,10 @@
-//! The reaper thread: it makes the device's `VkPipelineCache` from its blob first, then frees
+//! The reaper thread: it takes up the device's pipeline cache first, then frees
 //! what the runtime's other threads give up, one object at a time, looks at the release of a
 //! texture whose image an upload held past it (`crate::submit::Work::release`), runs a teardown
 //! that starts in a handler or a listener, writes the lowerings the pipeline states hand it to
-//! the store, and looks at the pipeline cache once creation is quiet, writing its blob or
-//! replacing it past its bound (`crate::cache`), and writes the blob once more as it ends. No
+//! the store, and looks at the pipeline cache once creation is quiet, writing its open
+//! part and removing parts past its bound (`crate::cache`), and writes the open part once more as
+//! it ends. No
 //! driver free runs on the completion thread, so no completion waits behind one. Device memory it
 //! does not free: a texture's allocation of its own, a surface plane's import and a copy's staging
 //! buffer go to the block-maker thread, whose form of every free a submission waits out at most
@@ -42,7 +43,7 @@ struct State {
     jobs: VecDeque<Job>,
     /// The reaper ends once the queue is empty.
     stop: bool,
-    /// The deadline the stop gives the reaper's last write of the pipeline cache's blob
+    /// The deadline the stop gives the reaper's last write of the pipeline cache's open part
     /// ([`Caches::last_write`](crate::cache::Caches::last_write)): a quiesce's; None for none.
     until: Option<Instant>,
     /// The reaper waits on [`Reaper::changed`] and no job given since has woken it. A job given
@@ -213,7 +214,7 @@ impl Reaper {
     }
 
     /// Tells the reaper to end once its queue is empty, its last write of the pipeline cache's
-    /// blob waiting for a creation until `until` at the latest.
+    /// open part waiting for a creation until `until` at the latest.
     pub(crate) fn stop(&self, until: Option<Instant>) {
         let mut state = lock(&self.state);
         state.stop = true;
@@ -461,7 +462,7 @@ enum Next {
     Look,
     /// Change the cache directory.
     Change(crate::cache::Change),
-    /// End: the reaper was told to, and its queue is empty; the pipeline cache's blob is written
+    /// End: the reaper was told to, and its queue is empty; the pipeline cache's open part is written
     /// last, by the stop's deadline.
     End(Option<Instant>),
 }

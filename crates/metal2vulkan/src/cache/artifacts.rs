@@ -99,7 +99,7 @@ impl ComputePipeline {
     /// `key`, which every version bump of the crate moves, and `profile`, the device profile's
     /// fingerprint. So two builds whose pipelines for an input say the same thing give the same
     /// digest, whatever their versions, and a cache of driver objects keyed on it (a built
-    /// `VkPipeline`, a pipeline cache's blob) survives a release that changed nothing the
+    /// `VkPipeline`, a part of a pipeline cache) survives a release that changed nothing the
     /// pipeline says.
     ///
     /// **When it changes.** Whenever covered content changes: one SPIR-V word, one binding, one
