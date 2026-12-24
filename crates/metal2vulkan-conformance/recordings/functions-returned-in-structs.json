@@ -1,0 +1,392 @@
+{
+  "format": 1,
+  "case": "functions-returned-in-structs",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "struct_call_caller.ll",
+      "entry": "held_call_dispatch",
+      "source_sha256": "2522df7bdb24351582083ddcb165bec7e02dfe8dea251d02899fb7666c58406a"
+    },
+    {
+      "fixture": "struct_call_caller.air.ll",
+      "entry": "held_call_dispatch",
+      "source_sha256": "bb44333226af21f4d9ce1b176295cd64c1b4e3674b54d9eef07418ec4b87c3e0"
+    },
+    {
+      "fixture": "struct_call_caller.ll",
+      "entry": "held_table_dispatch",
+      "source_sha256": "2522df7bdb24351582083ddcb165bec7e02dfe8dea251d02899fb7666c58406a"
+    },
+    {
+      "fixture": "struct_call_caller.air.ll",
+      "entry": "held_table_dispatch",
+      "source_sha256": "bb44333226af21f4d9ce1b176295cd64c1b4e3674b54d9eef07418ec4b87c3e0"
+    },
+    {
+      "fixture": "struct_call_caller.ll",
+      "entry": "no_table_dispatch",
+      "source_sha256": "2522df7bdb24351582083ddcb165bec7e02dfe8dea251d02899fb7666c58406a"
+    },
+    {
+      "fixture": "struct_call_caller.air.ll",
+      "entry": "no_table_dispatch",
+      "source_sha256": "bb44333226af21f4d9ce1b176295cd64c1b4e3674b54d9eef07418ec4b87c3e0"
+    },
+    {
+      "fixture": "struct_call_functions.ll",
+      "entry": "struct_call_functions",
+      "source_sha256": "e2e9d786948e88dc8d4616c96af439f929d5ffea6516429550823bd8def1d432"
+    },
+    {
+      "fixture": "struct_call_functions.air.ll",
+      "entry": "struct_call_functions",
+      "source_sha256": "a35d6ec033bdc0696833d848f7158da40d8f86b0efcc41800cf66ebc1716a84e"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "2522df7bdb24351582083ddcb165bec7e02dfe8dea251d02899fb7666c58406a"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bb44333226af21f4d9ce1b176295cd64c1b4e3674b54d9eef07418ec4b87c3e0"
+                        }
+                      }
+                    },
+                    {
+                      "name": "functions:air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "e2e9d786948e88dc8d4616c96af439f929d5ffea6516429550823bd8def1d432"
+                        }
+                      }
+                    },
+                    {
+                      "name": "functions:air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a35d6ec033bdc0696833d848f7158da40d8f86b0efcc41800cf66ebc1716a84e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "run:held_call_dispatch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b064d067e9b4423eff8d201481f4f1d9c5e62652653622e08a26b1700a37c970"
+                        }
+                      }
+                    },
+                    {
+                      "name": "run:held_table_dispatch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "6e4889c7df59c23a5aa5093500aed83d82c798909d1beef277619024e5117b5e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "run:no_table_dispatch",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "f42fa96652e0959cb962f62e84e49f858b139ceff653aa0c1ada7ed0d2cdfb7f"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "functions",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "held_call_dispatch/run",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "held_call_dispatch",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "creation-refused",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "bytes": "AAAAAAYAAQAKAAYACAADABQADAAKAAUAHgASAAwABwA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "held_table_dispatch/run",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "held_table_dispatch",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "creation-refused",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "bytes": "BSAAAAUgAwAHIAYADyAJAAkgDAAZIA8ACyASACMgFQA="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "no_table_dispatch/run",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "no_table_dispatch",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "creation-refused",
+                      "observed": {
+                        "value": {
+                          "bool": false
+                        }
+                      }
+                    },
+                    {
+                      "name": "status",
+                      "observed": {
+                        "value": {
+                          "variant": {
+                            "name": "Completed",
+                            "payload": "absent"
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "name": "words",
+                      "observed": {
+                        "value": {
+                          "bytes": "//////j////x////6v///+P////c////1f///87///8="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "buffer": {
+                                "offset": 0,
+                                "length": 32
+                              }
+                            },
+                            "element": "u32",
+                            "row_offset": 0,
+                            "row_elements": 8,
+                            "row_pitch": 32,
+                            "rows": 1,
+                            "image_pitch": 32,
+                            "images": 1,
+                            "gaps": "ignored"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}
