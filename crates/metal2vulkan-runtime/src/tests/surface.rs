@@ -1218,20 +1218,103 @@ pub(crate) mod on_device {
             && !features.contains(F::DEDICATED_ONLY)
     }
 
-    /// Holds that a test which reads planes in place met one, `in_place` of them, on a device that
-    /// exports linear images of the planes' formats ([`exports_linear`]); on another says that the
-    /// test is skipped.
+    /// The layout and the memory requirements the driver gives a linear image of `format` and `size`
+    /// for `usage`, exported as `handle` where one is named: its own answer, asked with an image of
+    /// the test's, bound to no memory. The device makes such an image.
+    pub(crate) fn linear_answer(
+        device: &Device,
+        (format, usage): (vk::Format, vk::ImageUsageFlags),
+        [width, height]: [u32; 2],
+        handle: Option<ExportHandle>,
+    ) -> (vk::SubresourceLayout, vk::MemoryRequirements) {
+        let mut external = vk::ExternalMemoryImageCreateInfo::default()
+            .handle_types(handle.map_or(vk::ExternalMemoryHandleTypeFlags::empty(), |h| h.vk()));
+        let mut info = vk::ImageCreateInfo::default()
+            .image_type(vk::ImageType::TYPE_2D)
+            .format(format)
+            .extent(vk::Extent3D {
+                width,
+                height,
+                depth: 1,
+            })
+            .mip_levels(1)
+            .array_layers(1)
+            .samples(vk::SampleCountFlags::TYPE_1)
+            .tiling(vk::ImageTiling::LINEAR)
+            .usage(usage);
+        if handle.is_some() {
+            info = info.push_next(&mut external);
+        }
+        let whole = vk::ImageSubresource {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            mip_level: 0,
+            array_layer: 0,
+        };
+        let vk_device = &device.core().device;
+        // SAFETY: the device makes a linear image of the format, size and usage (the caller's), of
+        // one level and layer of a colour format; it is asked and destroyed, never bound.
+        unsafe {
+            let image = vk_device.create_image(&info, None).expect("a linear image");
+            let answer = (
+                vk_device.get_image_subresource_layout(image, whole),
+                vk_device.get_image_memory_requirements(image),
+            );
+            vk_device.destroy_image(image, None);
+            answer
+        }
+    }
+
+    /// Why the driver's linear images of `planes` cannot lie as the NVIDIA row lays them, the
+    /// chroma directly below the luma's rows at one pitch, by its own answers
+    /// ([`linear_answer`]); None where they can.
+    fn cannot_lie_together(device: &Device, planes: &[Plane; 2]) -> Option<String> {
+        type U = vk::ImageUsageFlags;
+        let usage = U::SAMPLED | U::COLOR_ATTACHMENT | U::TRANSFER_SRC | U::TRANSFER_DST;
+        let formats = [vk::Format::R8_UNORM, vk::Format::R8G8_UNORM];
+        let [(luma, luma_needs), (chroma, chroma_needs)] = [0, 1].map(|at| {
+            let size = [planes[at].width, planes[at].height];
+            linear_answer(device, (formats[at], usage), size, Some(OPAQUE))
+        });
+        if luma.row_pitch != chroma.row_pitch {
+            return Some(format!(
+                "the driver lays the luma's rows {} bytes apart and the chroma's {}",
+                luma.row_pitch, chroma.row_pitch
+            ));
+        }
+        let start = u64::from(planes[0].height) * luma.row_pitch;
+        if luma_needs.size > start {
+            return Some(format!(
+                "the driver asks {} bytes for the luma's image, and the chroma starts at {start}",
+                luma_needs.size
+            ));
+        }
+        (!start.is_multiple_of(chroma_needs.alignment)).then(|| {
+            format!(
+                "the chroma starts at {start}, off its image's alignment {}",
+                chroma_needs.alignment
+            )
+        })
+    }
+
+    /// Holds that a test which reads planes of [`PICTURES`]' first picture in place met one,
+    /// `in_place` of them, on a device that exports linear images of the planes' formats
+    /// ([`exports_linear`]) which can lie as the NVIDIA row lays them ([`cannot_lie_together`]); on
+    /// another says that the test is skipped, and why.
     fn hold_in_place(name: &str, device: &Device, in_place: usize) {
         if in_place > 0 {
             return;
         }
         let formats = [vk::Format::R8_UNORM, vk::Format::R8G8_UNORM];
-        assert!(
-            !(device.core().exports.offers(OPAQUE)
-                && formats.iter().all(|&format| exports_linear(device, format))),
-            "{name}: no plane in place, though the device exports linear images of the planes' formats"
-        );
-        skipped(name, "no plane in place");
+        let exported = device.core().exports.offers(OPAQUE)
+            && formats.iter().all(|&format| exports_linear(device, format));
+        let why = match exported {
+            true => cannot_lie_together(device, &PICTURES[0].1),
+            false => Some("the device exports no linear image of the planes' formats".to_owned()),
+        };
+        let Some(why) = why else {
+            panic!("{name}: no plane in place, though the driver's linear images of the planes can lie so");
+        };
+        skipped(name, format_args!("no plane in place: {why}"));
     }
 
     /// No command names an exported surface's plane in place in the preinitialized layout

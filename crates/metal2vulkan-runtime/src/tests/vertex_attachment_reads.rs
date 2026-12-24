@@ -17,8 +17,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::blit::on_device::settled;
-    use crate::tests::command::on_device::each_device;
-    use crate::tests::command::on_device::ran;
+    use crate::tests::command::on_device::{each_device, each_device_and_without, ran, Without};
     use crate::tests::draw::on_device::{
         floats, library, pass, put, read, readable, state, target, texels, Buffers, SIDE,
     };
@@ -107,14 +106,13 @@ mod on_device {
     /// fragment function reads its own pixel alone, as its vertex function reads beyond it: one
     /// rendering interrupt and no in-pass barrier (`Metrics::rendering_interrupts`,
     /// `Metrics::in_pass_barriers`), both draws through the loop
-    /// (`Metrics::attachment_loop_reads` 2). Without the loop the vertex function's reads go
-    /// through the image's shadow, each reading draw copying the whole texture for it; the
-    /// fragment function's reads of its own pixel go in place where the pass is of the own inputs
-    /// form, the second after one in-pass barrier (`Metrics::attachment_in_place_reads`,
-    /// `Metrics::in_pass_barriers`), or none where the reading pipeline orders its reads after
-    /// earlier draws (`floor::Capabilities::raster_order`), else through the shadow too, with no
-    /// in-pass barrier. Each
-    /// device prints its counts.
+    /// (`Metrics::attachment_loop_reads` 2). Without the loop, which a device with it runs too, the
+    /// vertex function's reads go through the image's shadow, each reading draw copying the whole
+    /// texture for it, the second between a rendering ended and begun again around one barrier, which
+    /// orders the solid draw before the fragment function's read as well: so one rendering interrupt
+    /// and no in-pass barrier, whether that read of its own pixel goes in place
+    /// (`Metrics::attachment_in_place_reads`) or through the shadow too. Each device prints its
+    /// counts.
     #[test]
     fn every_device_orders_a_vertex_read_after_a_memory_barrier_by_ending_the_rendering() {
         let library = library(&engine_dir().join("var_reads.ll"));
@@ -128,7 +126,7 @@ mod on_device {
         let point = ([PROBED[0], PROBED[0] + 1], [PROBED[1], PROBED[1] + 1]);
         let first = ([4, 6], [0, 2]);
         let second = ([4, 6], [4, 6]);
-        each_device(|name, _, device| {
+        each_device_and_without(Without::FeedbackLoop, |name, _, device| {
             let looped = device.core().capabilities.feedback_loop;
             (device.grant_indices(IndexClass::Texture, 4096, 1))
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
@@ -236,13 +234,9 @@ mod on_device {
                 ),
                 false => {
                     assert_eq!(
-                        (in_pass, loop_reads),
-                        (
-                            u64::from(in_place > 0 && !device.core().capabilities.raster_order),
-                            0
-                        ),
-                        "{name}: in-pass barriers, one where the fragment function reads in \
-                         place and its pipeline orders no read, and reads through the loop"
+                        (interrupts, in_pass, loop_reads),
+                        (1, 0, 0),
+                        "{name}: rendering interrupts, in-pass barriers and reads through the loop"
                     );
                     assert!(
                         whole > 0,

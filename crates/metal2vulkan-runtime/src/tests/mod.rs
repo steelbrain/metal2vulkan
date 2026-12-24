@@ -288,7 +288,7 @@ mod storage_levels;
 mod stored_slot_pointers;
 mod subgroup_sizes;
 mod submit_infos;
-mod surface;
+pub(crate) mod surface;
 mod surface_chroma;
 #[cfg(unix)]
 mod surface_modifiers;

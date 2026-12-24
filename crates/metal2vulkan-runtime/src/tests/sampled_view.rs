@@ -315,7 +315,9 @@ mod on_device {
     use crate::tests::command::on_device::{each_device, each_device_with, ran, within};
     use crate::tests::draw::on_device::*;
     use crate::tests::skips::skipped;
+    use crate::tests::surface::on_device::linear_answer;
     use crate::texture::TextureObject;
+    use crate::OverCause;
     use crate::TextureSwizzle::{Alpha as A, Blue as B, Green as G, One, Red as R, Zero as Z};
     use crate::{
         BlitOption, Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue as Q,
@@ -708,24 +710,27 @@ mod on_device {
 
     /// Each render target alone over a buffer in place, made as the device's query answers and
     /// again as a query that refuses the sampled usage has it made: both lie in place or neither
-    /// does, for one cause, and their images' memory requirements and layouts are equal.
+    /// does, for one cause, and their images' memory requirements and layouts are equal. A device
+    /// whose linear tiling renders `R8G8B8A8_UNORM` has one in place, but where the driver asks more
+    /// memory for each image than the texture's rows, by its own answer for a linear image that is a
+    /// colour attachment and nothing else (`OverCause::RenderReach`).
     fn check_linear_samples(name: &str, device: &Device) {
         use ash::vk;
         use std::sync::atomic::Ordering::Relaxed;
         let core = device.core();
         let block = device.take_block(MemoryClass::Shared, 1 << 20).expect(name);
         let under = device.new_buffer(block.id, 0, 1 << 20, None).expect(name);
-        let (mut placed, mut taken) = (0, 0);
-        for (format, texel) in [
-            (R8, 1u32),
-            (Pf::RG8Unorm, 2),
-            (RGBA, 4),
-            (SRGB, 4),
-            (Pf::BGRA8Unorm, 4),
-            (Pf::RGB10A2Unorm, 4),
-            (Pf::R32Float, 4),
-            (Pf::RGBA16Float, 8),
-            (Pf::RGBA32Float, 16),
+        let (mut placed, mut taken, mut past, mut asked) = (0, 0, 0, 0);
+        for (format, texel, of) in [
+            (R8, 1u32, vk::Format::R8_UNORM),
+            (Pf::RG8Unorm, 2, vk::Format::R8G8_UNORM),
+            (RGBA, 4, vk::Format::R8G8B8A8_UNORM),
+            (SRGB, 4, vk::Format::R8G8B8A8_SRGB),
+            (Pf::BGRA8Unorm, 4, vk::Format::B8G8R8A8_UNORM),
+            (Pf::RGB10A2Unorm, 4, vk::Format::A2B10G10R10_UNORM_PACK32),
+            (Pf::R32Float, 4, vk::Format::R32_SFLOAT),
+            (Pf::RGBA16Float, 8, vk::Format::R16G16B16A16_SFLOAT),
+            (Pf::RGBA32Float, 16, vk::Format::R32G32B32A32_SFLOAT),
         ] {
             for [width, height] in [[8, 8], [333, 57]] {
                 let align = (device.minimum_linear_texture_alignment(format)).expect(name);
@@ -733,6 +738,7 @@ mod on_device {
                 let mut d = TextureDescriptor::new(TextureType::Type2D, format, width, height);
                 (d.usage, d.storage_mode) = (Usg::RENDER_TARGET, StorageMode::Shared);
                 let what = format!("{name}: {format:?}, {width} by {height}");
+                asked += 1;
                 let [with, without] = [false, true].map(|refused| {
                     core.stands.linear_samples_refused.store(refused, Relaxed);
                     let made = under.new_texture_in_place(&d, None, 0, row);
@@ -747,6 +753,22 @@ mod on_device {
                     ) => {
                         assert_eq!(with, without, "{what}");
                         println!("linear samples: {what}: not in place: {with:?}");
+                        if with == OverCause::RenderReach {
+                            let attachment = vk::ImageUsageFlags::COLOR_ATTACHMENT;
+                            let (laid, needs) =
+                                linear_answer(device, (of, attachment), [width, height], None);
+                            let (rows, bytes) = (u64::from(height) * row, needs.size);
+                            println!(
+                                "linear samples: {what}: its rows are {rows} bytes, the driver lays \
+                                 {} and asks {bytes}",
+                                laid.size
+                            );
+                            assert!(
+                                laid.size.max(bytes) > rows,
+                                "{what}: past its reach, though the driver's image is within its rows"
+                            );
+                            past += 1;
+                        }
                         continue;
                     }
                     (with, without) => panic!(
@@ -805,7 +827,13 @@ mod on_device {
         );
         let (linear, _) = core.format_features(vk::Format::R8G8B8A8_UNORM);
         if linear.contains(vk::FormatFeatureFlags2::COLOR_ATTACHMENT) {
-            assert!(placed > 0, "{name}: none in place");
+            assert!(placed > 0 || past == asked, "{name}: none in place");
+            if placed == 0 {
+                skipped(
+                    name,
+                    "a linear image takes more memory than its rows, so none lies in place",
+                );
+            }
         } else if placed == 0 {
             skipped(name, "renders no linear image, so none lies in place");
         }
