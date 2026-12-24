@@ -317,7 +317,9 @@ k7_tess_quad_domain.ll ab3f5721e9f4200f
 k7_tess_quad_probe.ll 4157441e2918e2a4
 k7_tess_triangle_domain.ll ba4c3e079f690b43
 k7_tess_triangle_probe.ll c7522e2b74a70cc6
+kernel_a_nan_loses_to_a_number.ll 82028617a7547f6a
 kernel_agx_shfl.ll d5794afae76a5be5
+kernel_atan2_on_the_axes.ll e046e3e041e70069
 kernel_bit_manipulation.ll 8bad39b096cbe9be
 kernel_block_read.ll 068869ebd8738ce1
 kernel_buffer_pointer_arrays.ll 84c64ed1fefbd3b5
@@ -330,6 +332,7 @@ kernel_imageblock_staging.ll 64be8964fc917caa
 kernel_imageblock_wide_access.ll d12258a665552ee0
 kernel_inline_asm.ll 1f74c0f7fbe2eb77
 kernel_integer_median3.ll 5d80c080270dc3be
+kernel_mix_an_infinite_endpoint.ll 3a9275a0c4963213
 kernel_nested_loop_constant_weight_walk.ll 5eda53f99402000b
 kernel_pixel_types_narrow_wide.ll 350de1e6b2b017e0
 kernel_program_scope_buffers.ll c2f06b81a0e2e0bd
