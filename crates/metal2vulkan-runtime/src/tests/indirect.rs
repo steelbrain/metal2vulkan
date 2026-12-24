@@ -1951,7 +1951,7 @@ pub(crate) mod on_device {
     /// that set their own pipeline state, one state for all (one execution) and two by turns (16),
     /// each call made 16 times in one encoder after one uncounted, over reset commands, which draw
     /// nothing; and, where commands are generated, over 1 and over 16 the CPU encoded of indexed
-    /// strips of no instances (one execution). The device is opened without the validation layer, so
+    /// strips of no instances from one index buffer, and over 16 from 16. The device is opened without the validation layer, so
     /// the count is the runtime's and the driver's, and once more through the view without generated
     /// commands, whose executions are multi-draws. Printed where the kernel offers the counter (Linux), and held to no bound: the runtime
     /// README's known gaps carry a release build's counts.
@@ -2036,27 +2036,39 @@ pub(crate) mod on_device {
                 }
                 let generated = generates(name, &device);
                 if generated {
-                    let mut buffers = Buffers::new(&device);
-                    let indices: Vec<u8> = (0u16..4).flat_map(u16::to_le_bytes).collect();
-                    let indices = buffers.of(&device, &indices);
-                    let strips = ok(
-                        name,
-                        device.new_indirect_command_buffer(&descriptor(3, 1), 16),
-                    );
-                    for i in 0..16 {
-                        let of = IndexBuffer {
-                            buffer: &indices,
-                            offset: 0,
-                            index_type: IndexType::UInt16,
-                        };
-                        let command = ok(name, strips.indirect_render_command(i));
-                        let strip = PrimitiveType::TriangleStrip;
-                        ok(name, command.draw_indexed_primitives(strip, 4, of, 0, 0, 0));
-                    }
-                    let [one, many] = [1, 16].map(|n| count(&strips, n, Some(&state)));
+                    let bytes: Vec<u8> = (0u16..4).flat_map(u16::to_le_bytes).collect();
+                    // The strips' indices in one buffer, and in one a strip, each a block.
+                    let strips = [1, 16].map(|blocks| {
+                        let indices: Vec<Buffer> = (0..blocks)
+                            .map(|_| Buffers::new(&device).of(&device, &bytes))
+                            .collect();
+                        let made = device.new_indirect_command_buffer(&descriptor(3, 1), 16);
+                        let strips = ok(name, made);
+                        for i in 0..16 {
+                            let of = IndexBuffer {
+                                buffer: &indices[i % blocks],
+                                offset: 0,
+                                index_type: IndexType::UInt16,
+                            };
+                            let command = ok(name, strips.indirect_render_command(i as u32));
+                            let strip = PrimitiveType::TriangleStrip;
+                            ok(name, command.draw_indexed_primitives(strip, 4, of, 0, 0, 0));
+                        }
+                        (strips, indices)
+                    });
+                    let [one, many] = [1, 16].map(|n| count(&strips[0].0, n, Some(&state)));
                     println!(
                         "{name}: generated commands {generated}: user-space instructions an execute call: {one} over 1 \
                          command of an indexed strip, {many} over 16 (1 execution)"
+                    );
+                    let runs = || device.counters().metrics().indirect_state_runs;
+                    let before = runs();
+                    let apart = count(&strips[1].0, 16, Some(&state));
+                    let runs = (runs() - before) / u64::from(CALLS + 1);
+                    println!(
+                        "{name}: generated commands {generated}: user-space instructions an execute call: {apart} over 16 \
+                         commands of indexed strips of 16 index buffers in 16 blocks ({} executions)",
+                        runs.max(1)
                     );
                 }
                 println!(
