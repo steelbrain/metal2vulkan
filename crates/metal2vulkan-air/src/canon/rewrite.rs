@@ -10,7 +10,7 @@
 //!
 //! [`Module::new`]: crate::ir::Module::new
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::budget::Meter;
@@ -578,54 +578,84 @@ fn map_targets(
 /// Keep, for each PHI, one entry per remaining predecessor edge: an edge that a folded branch
 /// removed takes its entry with it, and parallel edges keep as many entries as remain.
 fn fix_phis(body: &mut Body, m: &mut Meter, held: &mut usize) -> Result<(), Error> {
-    let mut edges: HashMap<(BlockId, BlockId), u32> = HashMap::new();
-    let mut charged = 0usize;
+    let blocks = body.blocks.len();
+    // The edges by the block they enter: the entries `from` of block `b` start at `start[b]`.
+    let mut start = filled(m, held, blocks + 1, 0u32)?;
+    let mut edges = 0usize;
     for b in body.blocks.ids() {
-        for s in body.successors(b) {
+        for to in body.successors(b) {
             m.tick(1)?;
-            let e = edges.entry((b, s)).or_insert(0);
-            if *e == 0 {
-                let bytes = std::mem::size_of::<((BlockId, BlockId), u32)>() * 2;
-                m.charge(bytes)?;
-                charged += bytes;
+            edges += 1;
+            if let Some(n) = start.get_mut(to.index()) {
+                *n += 1;
             }
-            *e += 1;
         }
     }
-    *held = held.saturating_add(charged);
-    let mut remaining: HashMap<BlockId, u32> = HashMap::new();
-    // Whether the edge `(p, b)` still has room for an entry of the PHI at hand, which takes it.
-    let takes = |remaining: &mut HashMap<BlockId, u32>, (p, b): (BlockId, BlockId)| {
-        let left = remaining
-            .entry(p)
-            .or_insert_with(|| edges.get(&(p, b)).copied().unwrap_or(0));
-        let stays = *left > 0;
-        *left = left.saturating_sub(1);
-        stays
+    let mut end = 0u32;
+    for n in &mut start {
+        end += *n;
+        *n = end;
+    }
+    let mut from = filled(m, held, edges, BlockId::new(0))?;
+    for b in body.blocks.ids() {
+        for to in body.successors(b) {
+            if let Some(n) = start.get_mut(to.index()) {
+                *n -= 1;
+                if let Some(slot) = from.get_mut(*n as usize) {
+                    *slot = b;
+                }
+            }
+        }
+    }
+    // Per block: how many edges from it enter the block at hand and have no entry yet in the PHI
+    // at hand.
+    let mut left = filled(m, held, blocks, 0u32)?;
+    let count = |left: &mut [u32], p: BlockId, by: i32| {
+        if let Some(n) = left.get_mut(p.index()) {
+            *n = n.saturating_add_signed(by);
+        }
     };
-    for index in 0..body.blocks.len() {
-        let Some((b, block)) =
-            BlockId::from_index(index).and_then(|b| Some((b, *body.blocks.get(b)?)))
-        else {
-            continue;
-        };
+    let Body { blocks, insts } = body;
+    for (b, block) in blocks.iter() {
+        let at = |b: usize| start.get(b).copied().unwrap_or(end) as usize;
+        let preds = from.get(at(b.index())..at(b.index() + 1)).unwrap_or(&[]);
+        let mut counted = false;
         for i in block.inst_ids() {
-            let Some(inst) = body.insts.get_mut(i) else {
-                continue;
-            };
-            let InstKind::Phi { incoming, .. } = &mut inst.kind else {
+            let Some(InstKind::Phi { incoming, .. }) = insts.get_mut(i).map(|i| &mut i.kind) else {
                 break;
             };
             m.tick(1)?;
-            // Most PHIs keep every entry, and their list with it.
-            let whole = incoming.iter().all(|&(_, p)| takes(&mut remaining, (p, b)));
-            remaining.clear();
-            if !whole {
-                *incoming = (incoming.iter().copied())
-                    .filter(|&(_, p)| takes(&mut remaining, (p, b)))
-                    .collect();
-                remaining.clear();
+            if !counted {
+                preds.iter().for_each(|&p| count(&mut left, p, 1));
+                counted = true;
             }
+            // Most PHIs keep every entry, and their list with it. An entry takes an edge that is
+            // left, and gives it back once the PHI is read.
+            let mut taken = 0usize;
+            for &(_, p) in incoming.iter() {
+                if left.get(p.index()).is_none_or(|&n| n == 0) {
+                    break;
+                }
+                count(&mut left, p, -1);
+                taken += 1;
+            }
+            let whole = taken == incoming.len();
+            (incoming.iter().take(taken)).for_each(|&(_, p)| count(&mut left, p, 1));
+            if whole {
+                continue;
+            }
+            let mut stay = Vec::with_capacity(incoming.len());
+            for &(v, p) in incoming.iter() {
+                if left.get(p.index()).is_some_and(|&n| n > 0) {
+                    count(&mut left, p, -1);
+                    stay.push((v, p));
+                }
+            }
+            stay.iter().for_each(|&(_, p)| count(&mut left, p, 1));
+            *incoming = stay.into();
+        }
+        if counted {
+            preds.iter().for_each(|&p| count(&mut left, p, -1));
         }
     }
     Ok(())
