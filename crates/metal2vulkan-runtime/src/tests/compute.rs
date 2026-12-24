@@ -1584,6 +1584,96 @@ entry:
         });
     }
 
+    /// The most user-space instructions a compute encoder of one dispatch with its own state and
+    /// seven buffers may retire on the encoding thread, open to end, on a device that reaches a
+    /// kernel's buffers at their addresses, as [`ENCODER_INSTRUCTIONS`]: lavapipe's 6 967 (llvmpipe,
+    /// LLVM 23.1.1, 128 bits, on an Intel Core Ultra 9 275HX), plus a tenth, rounded up.
+    const OWN_ENCODER_INSTRUCTIONS: u64 = 7_664;
+
+    /// The user-space instructions a compute encoder of one dispatch retires on the encoding thread
+    /// from its open to its end, where each sets the other of two states than the last and seven
+    /// buffers other than the last's, as a program encodes a frame's kernels or a network's layers:
+    /// 512 serial encoders in one command buffer after two uncounted. The count is the least of
+    /// four such command buffers', at most [`OWN_ENCODER_INSTRUCTIONS`] where the device reaches a
+    /// kernel's buffers at their addresses, and printed alone where it binds them. Printed per
+    /// encoder, and held, in an optimised build where the kernel offers the counter (Linux;
+    /// `crate::tests::budget`).
+    #[test]
+    fn every_device_encodes_a_dispatch_of_its_own_state_and_buffers_within_the_instruction_budget()
+    {
+        use crate::{ComputePipelineDescriptor, FunctionDescriptor, Library, StageSource};
+        use metal2vulkan_devtools::llvm_assemble_text;
+        const ENCODERS: usize = 512;
+        const BUFFERS: usize = 32;
+        const SLOTS: usize = 7;
+        let text = slots_kernel(0, SLOTS);
+        let other = text.replace("%a0 = add i32 0, 0", "%a0 = add i32 1, 0");
+        assert_ne!(text, other, "two kernels");
+        let libraries = [text, other]
+            .map(|text| Library::from_air(&llvm_assemble_text(&text)).expect("the library"));
+        let instance = crate::tests::validation::unlayered();
+        crate::tests::command::on_device::on_each_device(&instance, |name, _, device| {
+            let Some(mut counter) = crate::tests::budget::counter(name) else {
+                return;
+            };
+            let block = (device.take_block(MemoryClass::Shared, BUFFERS as u64 * 256))
+                .unwrap_or_else(|error| panic!("{name}: {error}"));
+            let buffers: Vec<Buffer> = (0..BUFFERS as u64)
+                .map(|k| (device.new_buffer(block.id, k * 256, 256, Some(0))).expect("a buffer"))
+                .collect();
+            let states: Vec<_> = (libraries.iter())
+                .map(|library| {
+                    let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
+                        FunctionDescriptor::new(library.function("slots").expect("the kernel")),
+                    ));
+                    (device.new_compute_pipeline_state(
+                        &descriptor,
+                        crate::tests::no_constexpr_samplers,
+                    ))
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+                })
+                .collect();
+            let queue = device.new_command_queue(4).expect("a queue");
+            let mut least = u64::MAX;
+            for _ in 0..4 {
+                let command_buffer = queue.command_buffer().expect("a command buffer");
+                let encode = |k: usize| {
+                    let mut encoder = (command_buffer
+                        .compute_command_encoder(DispatchType::Serial))
+                    .expect("an encoder");
+                    (encoder.set_compute_pipeline_state(&states[k % 2])).expect("a state");
+                    for slot in 0..SLOTS {
+                        let buffer = &buffers[(k * SLOTS + slot) % BUFFERS];
+                        (encoder.set_buffer(Some(buffer), 0, slot as u32)).expect("a buffer");
+                    }
+                    (encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1]))
+                        .unwrap_or_else(|error| panic!("{name}: {error}"));
+                    encoder.end_encoding();
+                };
+                (0..2).for_each(encode);
+                let ((), counted) =
+                    (counter.measure(|| (2..ENCODERS + 2).for_each(encode))).expect("a count");
+                run(name, &command_buffer);
+                least = least.min(counted / ENCODERS as u64);
+            }
+            let binds = device.translator().profile().binds_kernel_buffers();
+            println!(
+                "{name}: user-space instructions an encoder of one dispatch with its own state and \
+                 seven buffers: {least} in the {} form (the bar {OWN_ENCODER_INSTRUCTIONS}, held {})",
+                if binds { "bound" } else { "address" },
+                !binds
+            );
+            crate::tests::budget::measured(name);
+            assert!(
+                binds || least <= OWN_ENCODER_INSTRUCTIONS,
+                "{name}: an encoder of one dispatch with its own state and seven buffers {least} \
+                 instructions, over {OWN_ENCODER_INSTRUCTIONS}"
+            );
+            drop((queue, buffers));
+            (device.release_block(block)).unwrap_or_else(|error| panic!("{name}: {error}"));
+        });
+    }
+
     /// The most user-space instructions a command buffer's first dispatch may retire in a serial
     /// encoder past the same in a concurrent one, eight buffers bound, in an optimised build: fewer
     /// than a walk of the eight for what they depend on, which a serial encoder's dispatch takes
