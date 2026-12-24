@@ -41,8 +41,8 @@ Its limits, measured rather than asserted:
 | of those exercised, recorded and refused by our side in every such case | 6 |
 | of those exercised, no case reaching it loosens anything | 398 |
 | of those exercised, a case reaching it loosens some site | 236 |
-| case modules | 272 |
-| committed recordings | 1833 |
+| case modules | 273 |
+| committed recordings | 1843 |
 | of those, our side answers nothing of the case on any venue | 119 |
 | distinct SDK items the Metal leg reaches, of any status | 836 |
 | of those, reached only where this cannot name the family | 3 |
@@ -392,13 +392,13 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 272 |
-| committed recordings | 1833 |
+| case modules | 273 |
+| committed recordings | 1843 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 1329 |
-| cases whose Metal answer is `metal_run` | 1719 |
+| cases running a committed shader fixture | 1339 |
+| cases whose Metal answer is `metal_run` | 1729 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 27 |
@@ -414,7 +414,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | Metal call sites in the leg | 1982 |
 | distinct selectors the leg sends | 696 |
 | of those, resolved to an item of the coverage map | 679 |
-| oracles the recordings name | `apple-m3-max` ×1833 |
+| oracles the recordings name | `apple-m3-max` ×1843 |
 
 ## By family
 
@@ -594,6 +594,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `render_depth_stencil_state` | 3 | 3 | 0 | every field | 143 |
 | `render_draw_forms` | 4 | 4 | 0 | every field | 130 |
 | `render_pass_descriptors` | 12 | 12 | 12 | nothing | 34 |
+| `render_passes` | 10 | 10 | 0 | every field | 0 |
 | `render_residency` | 2 | 2 | 0 | every field | 137 |
 | `render_state` | 3 | 3 | 0 | every field | 163 |
 | `resolve_one_aspect` | 1 | 1 | 0 | every field | 67 |

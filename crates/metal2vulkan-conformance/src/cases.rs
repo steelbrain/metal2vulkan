@@ -207,6 +207,7 @@ pub mod render_chains;
 pub mod render_depth_stencil_state;
 pub mod render_draw_forms;
 pub mod render_pass_descriptors;
+pub mod render_passes;
 pub mod render_residency;
 pub mod render_state;
 pub mod resolve_one_aspect;
@@ -502,6 +503,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         vertex_constant_step::all(),
         vertex_step_rate::all(),
         private_render_state::all(),
+        render_passes::all(),
         stage_in_unread::all(),
         blit_indirect_commands::all(),
         boxed([blit_draw_commands::BlitDrawCommands]),
