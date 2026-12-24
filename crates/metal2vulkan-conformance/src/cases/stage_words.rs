@@ -8,14 +8,14 @@
 //! | `render-pipelines-under-a-function-constant` | `specialized_stages` | a vertex attribute, a color input, a raster order group and `bool` varyings, with function constant 0 false and true: which pipelines Metal makes, and what they draw |
 //!
 //! A row is one fragment function and what it is drawn with: one pass over a 16 by 8 `RGBA32Uint`
-//! target cleared to [`CLEAR`], one draw of a fullscreen triangle or two, and then the target, each
+//! target cleared to `CLEAR`, one draw of a fullscreen triangle or two, and then the target, each
 //! buffer the function writes and the texture it writes, whole. Every value is an unsigned integer,
-//! so every byte compares exactly. A buffer or texture the function writes holds [`FILL`] in every
+//! so every byte compares exactly. A buffer or texture the function writes holds `FILL` in every
 //! byte before the pass, so a word a discarded fragment left alone is compared like any other.
 //!
 //! Metal refuses three of the rows' pipelines: the vertex function that reads attribute 1 behind a
 //! vertex descriptor without it, and the fragment function that declares a color input the pipeline
-//! has no attachment for, whether or not it reads the input. Such a row ([`Row::refused`]) holds
+//! has no attachment for, whether or not it reads the input. Such a row (`Row::refused`) holds
 //! whether its pipeline was refused, and draws nothing.
 //!
 //! Nothing here can fault a GPU: one or two triangles a row into one small target, every index a

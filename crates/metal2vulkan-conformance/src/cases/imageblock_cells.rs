@@ -8,7 +8,7 @@
 //! hold the whole store under either layout.
 //!
 //! A row is one kernel: one pass that sets an 8 by 8 imageblock and runs two whole threadgroups,
-//! then the 16 by 8 `RG16Float` texture whole. Every texel holds [`FILL`] before the pass. Every
+//! then the 16 by 8 `RG16Float` texture whole. Every texel holds `FILL` before the pass. Every
 //! value is exact in a half. Nothing here can fault a GPU: loop-free kernels, every slice inside
 //! the texture, and a cell of 8 bytes on Metal for either layout.
 

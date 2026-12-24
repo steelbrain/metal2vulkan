@@ -5,7 +5,7 @@
 //! sides decode the same parameter data, the translator's compile of the map
 //! ([`RasterizationRateMap`]), which its own tests hold to Metal's. The owned fixture `rate_map_integer` decodes it: thread
 //! `i` maps the coordinate `i` of buffer 1 at the layer buffer 3 holds, and writes both answers as
-//! four words. Each layer is one dispatch, over [`COORDINATES`] coordinates that walk both axes
+//! four words. Each layer is one dispatch, over `COORDINATES` coordinates that walk both axes
 //! across the borders of the map's 32-pixel granules.
 //!
 //! Metal's screen-to-physical answer is a pixel; its physical-to-screen answer is the bits of a

@@ -8,7 +8,7 @@
 //! elements a thread, so a difference names the thread and the word. What each word should be is
 //! in the fixture's own source; here only Metal's recorded answer counts.
 //!
-//! Every output byte holds [`FILL`] before the dispatch, so a word the kernel leaves alone is
+//! Every output byte holds `FILL` before the dispatch, so a word the kernel leaves alone is
 //! compared like any other. Every value is an integer, or a `float` whose arithmetic is exact, so
 //! every byte compares exactly.
 //!
