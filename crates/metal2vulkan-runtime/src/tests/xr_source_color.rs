@@ -875,6 +875,9 @@ mod on_device {
         });
     }
 
+    /// The same over an ordered input attachment, in the view of a device without the attachment
+    /// feedback loop. No lab GPU offers raster order, and lavapipe does, so the test runs under
+    /// `m2v_cpu_icd`, asserts that it does, and skips visibly elsewhere.
     #[test]
     fn bgra10_xr_blends_each_sample_without_the_feedback_loop() {
         let library = examples();
@@ -884,6 +887,11 @@ mod on_device {
         };
         each_device_with(options, |name, _, device| {
             assert!(!device.core().capabilities.feedback_loop);
+            #[cfg(m2v_cpu_icd)]
+            assert!(
+                device.core().capabilities.raster_order,
+                "{name}: lavapipe offers raster order"
+            );
             bgra_samples(name, &device, &library);
         });
     }

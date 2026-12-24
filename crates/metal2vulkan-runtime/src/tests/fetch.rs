@@ -1232,6 +1232,10 @@ pub(crate) mod on_device {
         });
     }
 
+    /// The shader's blend for a 32-bit float target a device cannot blend natively
+    /// ([`no_native_float_blend`]), over an input attachment read in raster order. No lab GPU
+    /// offers that order, and lavapipe does, so the test runs under `m2v_cpu_icd`, asserts that it
+    /// does, and skips visibly elsewhere.
     #[test]
     fn ordered_inputs_accumulate_r32_when_its_format_cannot_blend() {
         use metal2vulkan::metal::{BlendFactor as F, BlendOperation as O, ColorWriteMask as M};

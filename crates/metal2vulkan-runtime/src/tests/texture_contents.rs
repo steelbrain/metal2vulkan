@@ -429,6 +429,7 @@ fn refused_with_no_counts<T: std::fmt::Debug>(
 
 /// Whether the driver-bug row of multisample stencil copies applies to `device`, whose answer for
 /// the contents of multisample `texture`, one with a stencil, is then the refusal with no counts.
+/// Where it does, it prints the skip line of the texture its caller then passes over.
 pub(crate) fn refused_by_the_row(device: &Device, what: &str, texture: &Texture) -> bool {
     let core = device.core();
     let row = core.has_bug(crate::floor::DriverBug::MultisampleStencilCopy);
@@ -468,7 +469,7 @@ fn every_device_refuses_a_multisample_stencil_s_contents_under_the_driver_bug_ro
             .push(crate::floor::DriverBug::MultisampleStencilCopy);
         for (texture, info) in stencils.iter().zip(infos) {
             let what = format!("{name}: {:?}", texture.descriptor().pixel_format);
-            assert!(refused_by_the_row(&device, &what, texture));
+            refused_with_no_counts(&what, texture, texture.contents_info());
             let mut into = vec![0; 1 << 16];
             refused_with_no_counts(&what, texture, texture.export_contents(0, &mut into));
             if let Ok(info) = info {
