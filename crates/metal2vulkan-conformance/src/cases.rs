@@ -90,6 +90,7 @@ pub mod depth_stencil_space;
 pub mod depth_texel_reads;
 pub mod device_queries;
 pub mod discard_hoist;
+pub mod draw_facts;
 pub mod draw_state_changes;
 pub mod drawn_words;
 pub mod dynamic_libraries;
@@ -504,6 +505,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         vertex_step_rate::all(),
         private_render_state::all(),
         render_passes::all(),
+        draw_facts::all(),
         stage_in_unread::all(),
         blit_indirect_commands::all(),
         boxed([blit_draw_commands::BlitDrawCommands]),

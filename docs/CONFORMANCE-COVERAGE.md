@@ -41,8 +41,8 @@ Its limits, measured rather than asserted:
 | of those exercised, recorded and refused by our side in every such case | 6 |
 | of those exercised, no case reaching it loosens anything | 398 |
 | of those exercised, a case reaching it loosens some site | 236 |
-| case modules | 273 |
-| committed recordings | 1843 |
+| case modules | 274 |
+| committed recordings | 1851 |
 | of those, our side answers nothing of the case on any venue | 119 |
 | distinct SDK items the Metal leg reaches, of any status | 836 |
 | of those, reached only where this cannot name the family | 3 |
@@ -83,7 +83,7 @@ What this axis cannot see, measured rather than asserted:
 - **A value the suite reaches through a shared item rather than a spelling** — the vocabulary read above is of enums, and a value a case reaches by naming a shared **constant** or **function** is attributed to no case: `heap_facts` and `resource_facts` sweep `MTLPurgeableState` through `heap_query`'s `purgeable_pairs()` and `MTLCPUCacheMode` through its `CACHE_MODES`, and both read as *shared only* below. Following a name to the item it imports is a resolution of the suite's text and not a spelling of a value, so the two are kept apart and this one is not read.
 - **A value a case states as a raw ordinal.** A case may hand the Metal leg an enum's ordinal as a number — a sweep over `0..n` rather than over named variants — and no reading of the text can say which value a computed number is. So *in effect*, and the *stated* column of the hand-modelled table below, are floors by every sweep written that way: a type they report short of its values may in fact be swept exhaustively, and the case is what says so. Read the case before taking a row of the work list as work.
 - **Which case put a value in effect.** The unit is the case module, as it is for the items axis: a value named anywhere in a module whose cases include a Metal run counts for that module, even where one of its cases names it and the rest do not.
-- **A value only the suite's shared sources name** — 16 of them. Some case puts it to Metal through the render or texture vocabulary, but which case is not a property of the text, so it is neither compared nor missing and has its own column.
+- **A value only the suite's shared sources name** — 15 of them. Some case puts it to Metal through the render or texture vocabulary, but which case is not a property of the text, so it is neither compared nor missing and has its own column.
 - **Combinations.** Every column here is per value. A type whose values are all compared says nothing about the pairs and triples of them, which is where most of the behaviour an implementation can get wrong lives.
 - **Metal's API validation is excluded.** Its complaints name enumerators, and the suite records that leg and never compares it, so reading it would count Apple's prose as a comparison. So are the cost and timing tables: a site name there is what was measured, not an answer that was compared.
 - **A `#[cfg(test)]` item is excluded.** One of the suite's unit tests names four blend factors to assert that no case uses them; counting those would have this report the opposite of what the code says.
@@ -94,12 +94,12 @@ What this axis cannot see, measured rather than asserted:
 | their values | 761 |
 | of those, unreachable: no case can put them to Metal | 51 |
 | so reachable by some case | 710 |
-| values compared | 678 |
-| share of the reachable compared | 95% |
-| values only the suite's shared sources name | 16 |
+| values compared | 679 |
+| share of the reachable compared | 96% |
+| values only the suite's shared sources name | 15 |
 | values no source names and no recording holds | 16 |
 | of the types above, those the suite also spells through its own vocabulary | 16 |
-| types every reachable value of which is compared | 43 |
+| types every reachable value of which is compared | 44 |
 | types no value of which is compared | 2 |
 
 The share is weakly informative on its own: `MTLPixelFormat`, `MTLDataType`, `MTLAttributeFormat`, `MTLVertexFormat` hold 506 of the 761 values between them, so an aggregate over types this uneven is mostly theirs. The per-type table is the one to read.
@@ -122,12 +122,12 @@ Deepest gap first, which is the order the work list reads in. *answered*, *at a 
 | `MTLCommandBufferStatus` | 6 | 0 | 0 | 0 | 0 | 6 | 0 | 0 |
 | `MTLPurgeableState` | 4 | 1 | 0 | 0 | 1 | 3 | 0 | 0 |
 | `MTLSparseTextureRegionAlignmentMode` | 2 | 0 | 0 | 0 | 0 | 2 | 0 | 0 |
-| `MTLBarrierScope` | 3 | 2 | 0 | 0 | 2 | 1 | 0 | 0 |
 | `MTLCPUCacheMode` | 2 | 1 | 0 | 0 | 1 | 1 | 0 | 0 |
 | `MTLHeapType` | 3 | 2 | 0 | 0 | 2 | 1 | 0 | 0 |
 | `MTLIndirectCommandType` | 8 | 7 | 0 | 0 | 7 | 1 | 0 | 0 |
 | `MTLPipelineOption` | 4 | 3 | 0 | 0 | 3 | 1 | 0 | 0 |
 | `MTLAttributeFormat` | 54 | 54 | 0 | 53 | 13 | 0 | 0 | 0 |
+| `MTLBarrierScope` | 3 | 3 | 0 | 0 | 3 | 0 | 0 | 0 |
 | `MTLBindingAccess` | 3 | 3 | 3 | 0 | 0 | 0 | 0 | 0 |
 | `MTLBlendFactor` | 20 | 20 | 10 | 0 | 20 | 0 | 0 | 0 |
 | `MTLBlendOperation` | 6 | 6 | 5 | 0 | 6 | 0 | 0 | 0 |
@@ -188,8 +188,8 @@ It names the type and the module, and no value: which value a computed number is
 
 | Metal type | values | compared | modules naming it that state no value |
 |---|---|---|---|
-| `MTLBarrierScope` | 3 | 2 | `compute_encoder_commands`, `compute_orders`, `mesh_barriers` |
 | `MTLIndexType` | 2 | 2 | `tessellation_sweeps` |
+| `MTLBarrierScope` | 3 | 3 | `compute_encoder_commands`, `compute_orders`, `mesh_barriers` |
 | `MTLBindingAccess` | 3 | 3 | `texture_accesses` |
 | `MTLAttributeFormat` | 54 | 54 | `attribute_formats` |
 | `MTLVertexFormat` | 54 | 54 | `vertex_formats`, `wide_int_attributes` |
@@ -210,7 +210,6 @@ The work list. A name here is a value of Metal's that no committed recording hol
 
 And the values only the suite's shared sources name, which some case reaches and this cannot attribute:
 
-- **`MTLBarrierScope`**: `MTLBarrierScopeBuffers`
 - **`MTLCPUCacheMode`**: `MTLCPUCacheModeWriteCombined`
 - **`MTLCommandBufferStatus`**: `MTLCommandBufferStatusNotEnqueued`, `MTLCommandBufferStatusEnqueued`, `MTLCommandBufferStatusCommitted`, `MTLCommandBufferStatusScheduled`, `MTLCommandBufferStatusCompleted`, `MTLCommandBufferStatusError`
 - **`MTLHeapType`**: `MTLHeapTypeSparse`
@@ -392,13 +391,13 @@ An implemented container no case's Metal leg touches. These are the families of 
 
 | | |
 |---|---|
-| case modules | 273 |
-| committed recordings | 1843 |
+| case modules | 274 |
+| committed recordings | 1851 |
 | recorded runs behind a case, median | 3 |
 | recorded runs, least and most | 1 and 30 |
 | cases whose recording holds more than one outcome | 0 |
-| cases running a committed shader fixture | 1339 |
-| cases whose Metal answer is `metal_run` | 1729 |
+| cases running a committed shader fixture | 1347 |
+| cases whose Metal answer is `metal_run` | 1737 |
 | cases whose Metal answer is `carried` | 110 |
 | cases whose Metal answer is `never_returned` | 4 |
 | modules that loosen a measured value | 27 |
@@ -414,7 +413,7 @@ An implemented container no case's Metal leg touches. These are the families of 
 | Metal call sites in the leg | 1982 |
 | distinct selectors the leg sends | 696 |
 | of those, resolved to an item of the coverage map | 679 |
-| oracles the recordings name | `apple-m3-max` ×1843 |
+| oracles the recordings name | `apple-m3-max` ×1851 |
 
 ## By family
 
@@ -477,6 +476,7 @@ Each case module: the cases it holds, the `Side` methods it calls, and how many 
 | `depth_texel_reads` | 1 | 1 | 0 | every field | 49 |
 | `device_queries` | 5 | 5 | 3 | every field | 3 |
 | `discard_hoist` | 1 | 1 | 0 | 1 tolerance(s): `Degradation` | 143 |
+| `draw_facts` | 8 | 8 | 0 | every field | 0 |
 | `draw_state_changes` | 1 | 1 | 0 | every field | 145 |
 | `drawn_words` | 4 | 4 | 0 | every field | 126 |
 | `dynamic_libraries` | 3 | 3 | 3 | nothing | 9 |
