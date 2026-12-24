@@ -9,6 +9,7 @@
 
 #![warn(missing_docs)]
 
+mod agreed;
 mod alias;
 mod arena;
 mod arrays;

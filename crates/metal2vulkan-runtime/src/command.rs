@@ -1,6 +1,7 @@
 //! Command buffers: recorded at once into segments that event waits and signals split, and their
 //! states from creation to retirement.
 
+use crate::agreed::Late;
 use crate::alias::{Aliased, Marks, Placement, Use};
 use crate::buffer::{Buffer, BufferInner, BufferObject};
 use crate::capture;
@@ -359,9 +360,6 @@ pub(crate) struct Building {
     /// A command recorded may read through something other than its bound slots
     /// ([`CommandBuffer::reads_unbound`]).
     reads_unbound: bool,
-    /// A command recorded may write through something other than its bound slots
-    /// ([`CommandBuffer::writes_unbound`]).
-    writes_unbound: bool,
     gpu: Box<Gpu>,
     /// The first failed end of a command buffer of it, a pass's secondary or a segment's own. One
     /// so ended is executed and submitted nowhere, so the commit answers it, and every commit
@@ -666,6 +664,14 @@ pub(crate) struct Gpu {
     /// committed before it, and for no other (`crate::reaching`): what a command buffer keeps
     /// is not released before it retires.
     pub(crate) unbound: bool,
+    /// The synchronizes its commands end in, not recorded: their Vulkan command buffer is open, held
+    /// here and by no segment while it records, and from its commit by its last segment until the
+    /// submit thread ends it (`crate::agreed`). Boxed, so that a command buffer without one moves and
+    /// clears one word.
+    pub(crate) late: Option<Box<Late>>,
+    /// A command of it may write through something other than its bound slots
+    /// ([`CommandBuffer::writes_unbound`]), so any Managed buffer's device copy (`crate::agreed`).
+    pub(crate) writes_unbound: bool,
 }
 
 /// What a retired command buffer gives back to its device once its handlers returned.
@@ -727,6 +733,8 @@ impl Gpu {
             coherence,
             invalid_resource,
             unbound,
+            late,
+            writes_unbound,
         } = self;
         empty(segments, SEGMENTS_KEPT);
         empty(managed_imaged, KEPT_BOUND);
@@ -738,6 +746,8 @@ impl Gpu {
         *coherence = None;
         *invalid_resource = false;
         *unbound = false;
+        *late = None;
+        *writes_unbound = false;
         Used {
             recorder: recorder.take(),
             ring: std::mem::take(ring),
@@ -936,7 +946,6 @@ impl CommandBuffer {
                         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                         loop_log: Vec::new(),
                         reads_unbound: false,
-                        writes_unbound: false,
                         gpu,
                         end_error: None,
                         started: false,
@@ -1386,7 +1395,7 @@ impl CommandBuffer {
         self.state()
             .building
             .as_ref()
-            .is_none_or(|building| building.writes_unbound)
+            .is_none_or(|building| building.gpu.writes_unbound)
     }
 
     /// No Metal counterpart: whether a command recorded so far may write block `id`, on every
@@ -1406,7 +1415,7 @@ impl CommandBuffer {
         let Some(building) = state.building.as_ref() else {
             return true;
         };
-        if building.writes_unbound {
+        if building.gpu.writes_unbound {
             return true;
         }
         if (building.gpu.kept.blocks.iter()).any(|b| b.memory.id == id) {
@@ -1991,7 +2000,7 @@ impl Building {
     /// address declared by `useResource:`, which names it.
     fn wrote_named(&self) {
         let kept = &self.gpu.kept;
-        if !self.writes_unbound || kept.managed.is_empty() {
+        if !self.gpu.writes_unbound || kept.managed.is_empty() {
             return;
         }
         let over = kept.textures.iter().filter_map(TextureObject::over_buffer);
@@ -2006,10 +2015,9 @@ impl Building {
     /// is not host-coherent; no command is recorded after it but its end's (`crate::coherence`).
     fn reach(&mut self) {
         let core = self.device.core();
-        let writes_unbound = self.writes_unbound;
         let gpu = &mut self.gpu;
         if let Some(held) = &mut gpu.coherence {
-            let reach = Ranges::of(&gpu.kept, &held.writes, writes_unbound, held.atom);
+            let reach = Ranges::of(&gpu.kept, &held.writes, gpu.writes_unbound, held.atom);
             held.reach = reach.map(Arc::new);
             if let (Some(reach), Some(coherence)) = (&held.reach, &core.coherence) {
                 coherence.committed(reach);
@@ -2031,6 +2039,15 @@ impl Building {
                 call: "vkEndCommandBuffer",
                 result,
             });
+        }
+        // The synchronizes it ends in go into the open command buffer of its last segment as the
+        // submit thread ends it (`close`), but ahead of the moves of drawables it presents.
+        if let Some(late) = &self.gpu.late {
+            let command = late.command;
+            match self.presents.is_empty() {
+                true => self.last().command = Some(command),
+                false => self.resume(),
+            }
         }
         if self.nothing_for_gpu() {
             return Ok(());
@@ -2155,6 +2172,9 @@ impl Building {
     ///
     /// Err: [`Error::Vulkan`] where the end fails, which the commit answers too
     /// ([`end_error`](Self::end_error)).
+    ///
+    /// One with synchronizes to come at its end stays open: the submit thread ends it
+    /// ([`Late::end`]).
     fn close(
         &mut self,
         moves: &[vk::ImageMemoryBarrier2<'static>],
@@ -2185,6 +2205,13 @@ impl Building {
                 self.owed = None;
                 if let Some(recorder) = &mut self.gpu.recorder {
                     recorder.hazards.restart(true);
+                }
+                if let Some(late) = &mut self.gpu.late {
+                    let mut named = InlineBarriers::new();
+                    let nothing = self.unordered.barriers(&[], &mut named) && named.is_empty();
+                    late.behind = !back.is_empty() || !nothing;
+                    late.end = end;
+                    return Ok(());
                 }
                 // The host reads what the segment wrote to Shared memory once the command buffer
                 // completes, and may read after an event the segment signals.
@@ -2235,6 +2262,7 @@ impl Building {
     /// Starts a new segment after the last one. What it hands over is listed at the commit
     /// ([`list_handed`](Self::list_handed)).
     fn split(&mut self) -> Result<(), Error> {
+        self.resume();
         self.close(&[], None)?;
         self.shadow_levels = None;
         (self.segment, self.number) = (0, 0);
@@ -2295,6 +2323,7 @@ impl Building {
     }
 
     fn wait(&mut self, event: &Arc<EventInner>, value: u64) -> Result<(), Error> {
+        self.resume();
         let last = self.last();
         if last.command.is_some() || !last.signals.is_empty() {
             self.split()?;
@@ -2383,6 +2412,13 @@ impl Building {
     /// Err: [`Error::Vulkan`] where the segment that signals cannot end.
     pub(crate) fn open(&mut self) -> Result<(), Error> {
         if self.opens_command_buffer() {
+            // Behind synchronizes not recorded the segment goes on, and keeps its look.
+            if self.gpu.late.is_some() {
+                self.resume();
+                if self.last().signals.is_empty() {
+                    return Ok(());
+                }
+            }
             self.segment_look = self.device.core().heap_ids.look();
             self.number_look = self.segment_look;
             if !self.last().signals.is_empty() {
@@ -2400,9 +2436,87 @@ impl Building {
         if !self.last().signals.is_empty() {
             self.split()?;
         }
-        match self.last().command {
-            Some(command) => Ok(command),
+        if let Some(command) = self.last().command {
+            return Ok(command);
+        }
+        match self.gpu.late {
+            Some(_) => Ok(self.resumed()),
             None => self.begin(),
+        }
+    }
+
+    /// Records the synchronizes the current segment ends in so far, as commands follow them, and
+    /// gives the segment its command buffer back; nothing where there are none.
+    fn resume(&mut self) {
+        if self.gpu.late.is_some() {
+            self.resumed();
+        }
+    }
+
+    /// [`resume`](Self::resume), answering the segment's command buffer.
+    #[cold]
+    #[inline(never)]
+    fn resumed(&mut self) -> vk::CommandBuffer {
+        let late = (self.gpu.late.take()).expect("synchronizes not recorded");
+        // Its own command buffer, not the next command's (`paying_command`): where the segment
+        // signals, that one is a new segment's, and the copies would run behind the signal.
+        let command = late.command;
+        self.last().command = Some(command);
+        self.owed = None;
+        self.hazards().restart(true);
+        let core = Arc::clone(self.device.core());
+        self.order(command, &[], Metric::BlitBarriers);
+        for (buffer, _) in &late.buffers {
+            // SAFETY: the command buffer records outside any render pass and keeps the buffer until
+            // it retires.
+            unsafe { buffer.copy_back(&core.device, command, 0, buffer.length()) };
+        }
+        // SAFETY: the command buffer records outside any render pass; no image moves.
+        unsafe { crate::blit::close(&core, self, command, &[], false) };
+        command
+    }
+
+    /// `synchronizeResource:` of the whole of `buffer`, a Managed buffer with a device copy and no
+    /// texture over it in an image of its own: its copy waits for the command buffer's next command,
+    /// which records it first ([`resume`](Self::resume)), or for its submission, which records it
+    /// where something may have written the device copy since the last (`crate::agreed`).
+    ///
+    /// Err: [`Error::Vulkan`] where the command buffer cannot record.
+    pub(crate) fn synchronize(&mut self, buffer: &Buffer) -> Result<(), Error> {
+        // Behind others the segment's command buffer is open, out of its place.
+        if self.gpu.late.is_none() || !self.last().signals.is_empty() {
+            self.open_segment()?;
+        }
+        let object = BufferObject::object(buffer);
+        let address = <Buffer as Handle>::address_of(object);
+        let named = self.gpu.kept.managed.contains(&address);
+        self.keep(buffer);
+        self.brings_back(buffer, 0, buffer.length());
+        if self.gpu.late.is_none() {
+            let command = (self.last().command.take()).expect("an open segment records");
+            self.gpu.late = Some(Box::new(Late::new(command)));
+        }
+        let late = self.gpu.late.as_mut().expect("just made");
+        if !(late.buffers.iter()).any(|(kept, _)| Arc::ptr_eq(kept, object)) {
+            late.buffers.push((Arc::clone(object), named));
+        }
+        Ok(())
+    }
+
+    /// The bytes `[start, start + length)` of `buffer`, a Managed buffer with a device copy, are to
+    /// be copied from it into the block of the consumer's bytes, which the host reads
+    /// (`crate::coherence`).
+    pub(crate) fn brings_back(&mut self, buffer: &Buffer, start: u64, length: u64) {
+        let memory = &buffer.held().0.memory;
+        self.wrote_host();
+        self.note_wrote_shared(Some(memory.id));
+        if let Some(held) = self.coherence() {
+            held.wrote(coherence::Range::of_block(
+                memory,
+                buffer.offset() + start,
+                length,
+                held.atom,
+            ));
         }
     }
 
@@ -3438,7 +3552,7 @@ impl Building {
 
     /// A command recorded may write through something other than its bound slots.
     pub(crate) fn note_writes_unbound(&mut self) {
-        self.writes_unbound = true;
+        self.gpu.writes_unbound = true;
     }
 
     /// A command recorded may write Shared memory of `block`; nothing for `None`

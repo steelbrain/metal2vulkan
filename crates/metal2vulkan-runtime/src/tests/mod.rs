@@ -1,3 +1,5 @@
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod agreed;
 mod ahead;
 mod alias;
 mod aliased_encoders;
@@ -133,6 +135,8 @@ mod kernel_variants;
 mod kernels;
 mod large;
 mod last_used;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod late_ends;
 mod later_attachment_reads;
 mod later_cells;
 mod layer_reads;

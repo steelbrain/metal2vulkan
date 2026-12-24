@@ -60,7 +60,7 @@ mod on_device {
         rendering_interrupts, home_moves, bytes_copied, managed_bytes_captured, over_copies,
         over_copy_bytes, attachment_read_copies, attachment_read_copy_bytes, resolve_copies,
         texture_clears, ring_writes, pushes, buffer_sets_written, buffer_sets_held,
-        synchronizations, pipelines_created,
+        synchronizations, synchronizations_spared, pipelines_created,
     }
 
     /// The frame's steps, in order.
@@ -438,7 +438,7 @@ mod on_device {
                 };
                 vec![
                     ("passes", 2),
-                    ("barriers", 2 + 2 * copies),
+                    ("barriers", 2 + copies),
                     ("ring_writes", 2),
                     ("pushes", pushes),
                     ("buffer_sets_written", sets),

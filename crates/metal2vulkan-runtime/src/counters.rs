@@ -803,6 +803,9 @@ struct Atomics {
     /// Each [`Part`]'s longest call, at its index, its bytes, and whether it made an allocation of
     /// its own ([`Timed::longest_made`]).
     longest: [Longest<(u64, bool)>; PARTS],
+    /// [`Metrics::synchronizations_spared`]: the submit thread's alone, so no command buffer's
+    /// [`Tally`] has a place for it.
+    synchronizations_spared: AtomicU64,
     /// Segment ends whose barrier reaches the host, for the tests.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     host_reaches: AtomicU64,
@@ -844,6 +847,11 @@ impl Counters {
     /// Counts `n` more of `metric`.
     pub(crate) fn count_by(&self, metric: Metric, n: u64) {
         self.atomics.counts[metric].fetch_add(n, Relaxed);
+    }
+
+    /// `n` more synchronizes that copy nothing.
+    pub(crate) fn synchronizations_spared(&self, n: u64) {
+        self.atomics.synchronizations_spared.fetch_add(n, Relaxed);
     }
 
     /// `metric`, a maximum, at least `n`.
@@ -1869,6 +1877,7 @@ impl Counters {
             private_take_allocations: site(Site::PrivateTake),
             private_arena_allocations: site(Site::PrivateArena),
             longest_unsubmitted_nanos: unsubmitted_nanos,
+            synchronizations_spared: a.synchronizations_spared.load(Relaxed),
             longest_unsubmitted_at: unsubmitted_at,
             longest_unsubmitted_cause: unsubmitted_cause,
             over_copies: over_sum(|of| of.copies),
@@ -2957,6 +2966,10 @@ counted! {
     /// device copy or of a texture over one, and nothing for any other resource; none a
     /// submission of its own.
     synchronizations: u64 = Synchronizations,
+    /// Of [`synchronizations`](Self::synchronizations), those of a Managed buffer with a device copy
+    /// that copied nothing: no submission since the buffer's last synchronize used it or wrote through
+    /// an address, so the host's bytes were the device copy's already.
+    synchronizations_spared: u64,
     /// The nanoseconds of [`host_time`](crate::host_time) commits waited to take the submission
     /// lock, which every queue's commits and the submit thread take, in total.
     commit_lock_wait_nanos: u64 = CommitLockWaitNanos,

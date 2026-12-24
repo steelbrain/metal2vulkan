@@ -6021,8 +6021,19 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   Shared buffer marks the segment as a copy into one does. Refused (`Refusal::FillRange`), as
   Metal's validation stops them: an empty range and one past the buffer's end.
 - `synchronize_resource` is `synchronizeResource:`, counted in `Metrics::synchronizations` and
-  never a submission of its own. Of a Managed buffer with a device copy it records one
-  `vkCmdCopyBuffer` of the copy into the consumer's bytes between the same two barriers; of a
+  never a submission of its own. Of a Managed buffer with a device copy it is one
+  `vkCmdCopyBuffer` of the copy into the consumer's bytes; where nothing may have written the
+  device copy since the buffer's last synchronize, the host has those bytes and it is none
+  (`Metrics::synchronizations_spared`). The submit thread decides that as the command buffer goes,
+  when the order of the device's work is known, for the synchronizes a command buffer ends in:
+  their copies go ahead of its end barrier, behind one barrier. Every use counts as a write: a
+  command buffer that names the buffer in any way but by its synchronize, one that may write
+  through an address or runs an indirect command buffer (`CommandBuffer::writes_unbound`), whatever
+  it names, and a range named with `did_modify_range`. Synchronizes that more commands follow in
+  their command buffer, or that precede an event it waits for, copy always, between a barrier
+  before and one after, and so do those of a buffer with a texture over it in an image of its own.
+  Bytes the CPU wrote and did not name, which such a copy would have overwritten, stay: Metal's
+  header leaves them undefined for the GPU's accesses (`MTLBuffer.h`, `didModifyRange:`). Of a
   texture over such a buffer (`Buffer::new_texture`), whose texels are the buffer's bytes as in
   Metal, the same copy of the bytes its texels lie in, from its offset through its last texel,
   after its image of its own, where it has one, goes back to the copy. Each marks the segment so
@@ -6120,6 +6131,16 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   time from one end order are refused: rows of two pitches that cross, one destination row on a
   source row before its own and another on one after its own. An order of rows from where they
   cross is built when a replay stream or a walk counts one.
+- A command buffer that ends in the synchronize of a Managed buffer with a device copy costs more
+  instructions than one that records the copy as it is encoded, on a device without unified memory
+  alone: the submit thread ends its Vulkan command buffer, once it knows which copies are needed. In
+  user-space instructions on lavapipe with two copies asked for, the committing thread's and the
+  runtime threads' medians summed: 29,332 to 29,544 for a fill and a synchronize, against 28,419 to
+  28,423, and 27,707 to 27,920 for a synchronize alone, whose copy is spared, against 26,987 to
+  26,990. Recording a copy there costs about 1,550. One that ends in none costs what it did, but for
+  about 50 instructions of 11,300 where it is empty.
+  What the spared copies give back: in a recorded session, less GPU time on an RTX 2080 and on a
+  Radeon RX 7900 XTX in the frames that synchronize, and neither card slower.
 - A copy of a whole level into a whole level between two textures placed in a heap whose memory
   meets is refused alike (`Gap::OverlappingCopy`). Metal's validation takes it as a copy of entire
   texture surfaces, and an Apple M3 Max gives the source's bytes from before the copy with the

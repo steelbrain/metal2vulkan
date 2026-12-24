@@ -52,6 +52,7 @@
 //! numbered at or after it takes it, ahead of that command buffer's first segment and outside its
 //! waits.
 
+use crate::agreed::Agreed;
 use crate::alias;
 use crate::buffer::{BufferInner, BufferObject, DeviceCopy};
 use crate::capture::{self, Captured, Changes, CopyIn, Modified};
@@ -352,6 +353,8 @@ pub(crate) struct WorkState {
     /// The textures over a buffer no host write reaches in an image of their own, and what each
     /// owes its copy in.
     private_overs: PrivateOvers,
+    /// The Managed buffers whose device copy and consumer's bytes agree (`crate::agreed`).
+    agreed: Agreed,
     /// For the device tests: the progress value of the last submission when the first loss came
     /// ([`Work::stall`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -1202,6 +1205,7 @@ impl Work {
                 spent: Spent::default(),
                 busy: None,
                 private_overs: PrivateOvers::default(),
+                agreed: Agreed::default(),
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
                 lost_at: 0,
                 #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -3452,11 +3456,41 @@ impl WorkState {
         for buffer in owed.iter().filter_map(Weak::upgrade) {
             let before = batch.backs.len();
             if buffer.over_entries().released_backs(&mut batch.backs) {
+                self.agreed
+                    .used(std::iter::once(Arc::as_ptr(&buffer) as usize));
                 batch.released.push(buffer);
             }
             let taken = (batch.backs.len() - before) as u64;
             core.counters
                 .count_by(Metric::ManagedOverReleaseCopies, taken);
+        }
+        // Each command buffer's writes of Managed buffers' device copies, behind those of the
+        // copy-ins ahead of it, and the synchronizes it ends in, in the order they run: what ends its
+        // Vulkan command buffer (`crate::agreed`).
+        // Nothing to do, but for a look at each, where no synchronize waits for its end and none that
+        // went is remembered: always so where no Managed buffer has a device copy.
+        let late = |(_, pending): &Finished| pending.gpu.late.is_some();
+        if !self.agreed.is_empty() || batch.finished.iter().any(late) {
+            let leads = &batch.leads;
+            let copied_in = |by: Option<u64>| {
+                (taken.iter())
+                    .filter(move |(lead, _)| by.is_none_or(|seq| leads[*lead] == seq))
+                    .flat_map(|(_, copy_in)| copy_in.captured())
+                    .map(|modified| Weak::as_ptr(&modified.buffer) as usize)
+            };
+            self.agreed.used(copied_in(None));
+            for (_, pending) in (batch.finished.iter_mut()).filter(|(_, pending)| pending.ran()) {
+                self.agreed.used(copied_in(Some(pending.seq)));
+                let late = pending.gpu.late.take_if(|_| pending.error.is_none());
+                if let Err(loss) = self.agreed.goes(core, &pending.gpu, late) {
+                    batch.lost.get_or_insert(loss);
+                }
+            }
+            if let Some(begun) = fifo.begun() {
+                if let Err(loss) = self.agreed.goes(core, &begun.gpu, None) {
+                    batch.lost.get_or_insert(loss);
+                }
+            }
         }
         batch.take(taken);
         // One progress value, or, where it goes member by member, one for each part, the last
@@ -3515,6 +3549,7 @@ impl WorkState {
         if withdrawn.is_empty() {
             return;
         }
+        self.agreed.forget();
         for span in leans.backs() {
             (self.private_overs).owe(span.block, (span.start, span.end), 0);
         }

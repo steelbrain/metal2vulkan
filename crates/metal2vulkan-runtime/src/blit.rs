@@ -1689,7 +1689,10 @@ impl BlitCommandEncoder {
     /// A Managed buffer with a device copy
     /// ([`Device::new_managed_buffer`](crate::Device::new_managed_buffer) on a device whose
     /// Shared memory is not device-local) is one `vkCmdCopyBuffer` of the copy into the
-    /// consumer's bytes, between a fill's two barriers. A texture over
+    /// consumer's bytes, and none where nothing used the buffer since its last synchronize
+    /// ([`Metrics::synchronizations_spared`](crate::Metrics::synchronizations_spared)): the submit
+    /// thread decides it as the command buffer goes, for the synchronizes it ends in; one that more
+    /// commands follow copies, between a fill's two barriers. A texture over
     /// a Managed buffer with a device copy ([`Buffer::new_texture`](crate::Buffer::new_texture)),
     /// whose texels are the buffer's bytes, as Metal's texture over a buffer shares the buffer's
     /// storage, is the buffer's synchronize over the bytes its texels lie in: its image of its
@@ -1736,9 +1739,13 @@ impl BlitCommandEncoder {
     }
 
     /// A Managed buffer's synchronize: its device copy into the consumer's bytes, where it has
-    /// one.
+    /// one. The copy waits for what the command buffer records next (`crate::agreed`), but where a
+    /// texture lies over the device copy in an image of its own, which may owe it bytes first.
     fn read_back(&mut self, buffer: &Buffer) -> Result<(), Error> {
-        self.read_back_range(buffer, 0, buffer.length())
+        if buffer.held().1.is_none() || buffer.managed_overs().is_some() {
+            return self.read_back_range(buffer, 0, buffer.length());
+        }
+        self.building().synchronize(buffer)
     }
 
     /// The bytes `[start, start + length)` of a Managed buffer's device copy into the consumer's
@@ -1746,16 +1753,7 @@ impl BlitCommandEncoder {
     /// (the bytes the texture's texels lie in).
     fn read_back_range(&mut self, buffer: &Buffer, start: u64, length: u64) -> Result<(), Error> {
         let (core, building) = self.parts();
-        if let (block, Some(copy)) = buffer.held() {
-            let ((from, src_offset), (to, dst_offset)) = (
-                copy.range(start),
-                block.memory.range(buffer.offset() + start),
-            );
-            let region = vk::BufferCopy {
-                src_offset,
-                dst_offset,
-                size: length,
-            };
+        if buffer.held().1.is_some() {
             // The copy's segment marks what it reaches and takes the copies back owed to it, in a
             // new one past a signal.
             building.open_segment()?;
@@ -1765,25 +1763,12 @@ impl BlitCommandEncoder {
             building.managed_reach(buffer, Access::Read, &mut backs);
             building.managed_backs(backs)?;
             let command = building.paying_command()?;
-            // Marked after `paying_command`, as a copy into a Shared buffer is. The copy writes
-            // the block of its bytes, which the host reads (`crate::coherence`).
-            building.wrote_host();
-            building.note_wrote_shared(Some(block.memory.id));
-            if let Some(held) = building.coherence() {
-                held.wrote(crate::coherence::Range::of_block(
-                    &block.memory,
-                    buffer.offset() + start,
-                    length,
-                    held.atom,
-                ));
-            }
-            let device = &core.device;
+            building.brings_back(buffer, start, length);
             // SAFETY: the command buffer records outside any render pass and keeps the buffer, its
-            // block and its device copy until it retires; the copy's place and the buffer's range
-            // of its block are each `length` bytes, and do not overlap.
+            // block and its device copy until it retires.
             unsafe {
                 building.order(command, &[], Metric::BlitBarriers);
-                device.cmd_copy_buffer(command, from, to, &[region]);
+                (buffer.object()).copy_back(&core.device, command, start, length);
                 close(core, building, command, &[], false);
             }
         }
@@ -1985,7 +1970,7 @@ unsafe fn between(core: &Core, building: &mut Building, command: vk::CommandBuff
 ///
 /// `command` is recording outside any render pass, and each subresource of `back` is in the
 /// layout its move starts from.
-unsafe fn close(
+pub(crate) unsafe fn close(
     core: &Core,
     building: &mut Building,
     command: vk::CommandBuffer,

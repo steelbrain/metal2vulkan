@@ -155,6 +155,38 @@ impl Drop for DeviceCopy {
 }
 
 impl BufferInner {
+    /// Records into `command` the copy of the bytes `[start, start + length)` of its device copy
+    /// into the consumer's; nothing where it has none.
+    ///
+    /// # Safety
+    ///
+    /// `command` is a command buffer of `device`, recording outside any render pass, behind a
+    /// barrier that orders what wrote the device copy, and what records it keeps the buffer until
+    /// it retires.
+    pub(crate) unsafe fn copy_back(
+        &self,
+        device: &ash::Device,
+        command: vk::CommandBuffer,
+        start: u64,
+        length: u64,
+    ) {
+        let Some(copy) = &self.copy else {
+            return;
+        };
+        let ((from, src_offset), (to, dst_offset)) = (
+            copy.range(start),
+            self.block.memory.range(self.offset + start),
+        );
+        let region = vk::BufferCopy {
+            src_offset,
+            dst_offset,
+            size: length,
+        };
+        // SAFETY: the caller's contract; the copy's place and the buffer's range of its block are
+        // each `length` bytes, and do not overlap.
+        unsafe { device.cmd_copy_buffer(command, from, to, &[region]) };
+    }
+
     /// Whether a copy-in may take the whole buffer in place of the ranges named of it
     /// ([`Buffer::did_modify_range`]): it has a device copy no command recorded may write, which
     /// no texture over it in an image of its own follows, and is at most [`WHOLE_COPY_IN`] bytes.

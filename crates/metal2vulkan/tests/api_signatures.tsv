@@ -3274,6 +3274,7 @@ macro-member	metal2vulkan-runtime::Metrics::surface_waits	surface_waits: u64 = S
 macro-member	metal2vulkan-runtime::Metrics::surfaces_copied	surfaces_copied: u64 = SurfacesCopied,
 macro-member	metal2vulkan-runtime::Metrics::surfaces_in_place	surfaces_in_place: u64 = SurfacesInPlace,
 macro-member	metal2vulkan-runtime::Metrics::synchronizations	synchronizations: u64 = Synchronizations,
+macro-member	metal2vulkan-runtime::Metrics::synchronizations_spared	synchronizations_spared: u64,
 macro-member	metal2vulkan-runtime::Metrics::take_lock_waits	take_lock_waits: Timed,
 macro-member	metal2vulkan-runtime::Metrics::take_makes	take_makes: Timed,
 macro-member	metal2vulkan-runtime::Metrics::take_maps	take_maps: Timed,
