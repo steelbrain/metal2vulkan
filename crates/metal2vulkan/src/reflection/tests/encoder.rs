@@ -222,12 +222,11 @@ fn an_argument_buffer_member_without_an_index_is_refused() {
     }
 }
 
-/// A pipeline's stride of an argument buffer's array of structs whose members are no constant
-/// but hold a struct is unmeasured (encoder_arrays' `a7` holds a constant beside its struct): its
-/// pipeline's reflection is refused, naming the struct, while its library's states the element
-/// size.
+/// An argument buffer's array of structs that hold a struct of resources and no constant
+/// (encoder_arrays' `a7` without the constant beside its struct) has the element size as its stride
+/// in its library's answer and 0 in its pipeline's, as Metal answers `nested_members`' `resources`.
 #[test]
-fn a_pipeline_array_of_structs_of_structs_is_refused() {
+fn an_array_of_structs_of_resource_structs_has_a_stride_in_the_library_alone() {
     let path = fixtures_dir().join("reflection/encoder_arrays.ll");
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
     let from = r#"!"ArrTex", !"in", !"air.indirect_argument", i32 0, i32 8, i32 4, i32 0, !"float", !"c", !"air.indirect_argument", !42}"#;
@@ -241,22 +240,18 @@ fn a_pipeline_array_of_structs_of_structs_is_refused() {
     let f = lib.function("encoder_arrays").expect("function");
     let budget = Budget::standard();
     let library = f.reflection(&budget).expect("reflection").expect("present");
-    let a7 = library
-        .bindings()
-        .iter()
-        .find(|b| b.name() == "a7")
-        .and_then(Binding::buffer)
-        .and_then(|b| b.buffer_struct_type())
-        .expect("a7's struct");
-    let array = a7.members()[0].array_type().expect("an array");
-    assert_eq!((array.array_length(), array.stride()), (2, 16));
-    match ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(f)))
-        .reflection(&budget)
-    {
-        Err(Error::Unsupported(u)) => {
-            assert_eq!(u.feature, Feature::Reflection);
-            assert_eq!(u.symbol, Some(DiagName::new("ArrNestTex")));
-        }
-        other => panic!("{other:?}"),
+    let pipeline =
+        ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(f)))
+            .reflection(&budget)
+            .expect("the pipeline's reflection");
+    for (bindings, stride) in [(library.bindings(), 16), (pipeline.bindings(), 0)] {
+        let a7 = bindings
+            .iter()
+            .find(|b| b.name() == "a7")
+            .and_then(Binding::buffer)
+            .and_then(|b| b.buffer_struct_type())
+            .expect("a7's struct");
+        let array = a7.members()[0].array_type().expect("an array");
+        assert_eq!((array.array_length(), array.stride()), (2, stride));
     }
 }

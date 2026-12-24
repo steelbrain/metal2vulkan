@@ -584,9 +584,9 @@ for info in sampling.functions() {
 - **Known gap: one member without a described type takes the whole reflection with it.** Where an
   argument buffer holds a member to which AIR gives no argument index, the answer for the function
   and for every pipeline made of it is `Unsupported(Feature::Reflection)`, naming the member's type:
-  none of the function's other arguments is answered, nor the pipeline's other stages. No member
-  Apple's compiler was seen to write is one. A library's answer has the same gap where a function
-  constant computes an argument's index; the pipeline's answer gives that one.
+  none of the function's other arguments is answered, nor the pipeline's other stages. Apple's
+  compiler gave every member an index in each shape measured. A library's answer has the same gap
+  where a function constant computes an argument's index; the pipeline's answer gives that one.
 - `function.argument_buffer_layout(index, &constants, &budget)` gives the layout of the argument
   buffer the function takes at a buffer index, as `newArgumentEncoderWithBufferIndex:` encodes it:
   its length, alignment, and each argument's offset and type by `[[id(n)]]`.
