@@ -584,6 +584,55 @@ fn a_rate_map_buffer_is_authored_as_its_map() {
     assert!(errors[0].starts_with("buffer 1 is authored as a rasterization-rate map"));
 }
 
+/// A map whose argument a function constant turns off is bound by no case, though the text still
+/// maps coordinates through it: with the constant off the case runs, and with it on the engine's
+/// candidate stops at the map.
+#[test]
+fn a_rate_map_argument_a_constant_turns_off_is_no_requirement() {
+    use crate::executor_contract::{checked_requirements, unsupported_source_requirements};
+    use crate::requirement::ToolingRequirement;
+    use std::collections::BTreeSet;
+
+    let (fixture, entry) = RATE_MAP_FIXTURE;
+    let gate = r#"@foveated.MTL_FC_INIT_0_b = internal addrspace(2) externally_initialized constant i8 undef, section "air.fc_initializer", align 1
+@enabled = internal addrspace(2) global i8 0, align 1
+define internal void @_GLOBAL__sub_I_metadata() section "air.static_init" {
+  %state = load i8, ptr addrspace(2) @foveated.MTL_FC_INIT_0_b
+  store i8 %state, ptr addrspace(2) @enabled
+  ret void
+}
+@_ZL9kPhysical = "#;
+    let mut air_ll = fixture.to_owned();
+    for (from, to) in [
+        ("@_ZL9kPhysical = ", gate),
+        (
+            "!12 = !{i32 0, !\"air.buffer\"",
+            "!32 = !{ptr addrspace(2) @enabled, !\"bool\", !\"enabled\"}\n\
+             !12 = !{i32 0, !\"air.function_constant\", !32, !\"air.buffer\"",
+        ),
+    ] {
+        assert_eq!(air_ll.matches(from).count(), 1, "{from}");
+        air_ll = air_ll.replace(from, to);
+    }
+    let reflected = |on: u8| {
+        let constants = [(0, vec![on])];
+        crate::air::reflect::inspect(&air_ll, crate::case::Stage::Kernel, entry, &constants)
+            .unwrap()
+    };
+    let source = |on| unsupported_source_requirements(&air_ll, &reflected(on));
+    assert_eq!(
+        source(1),
+        BTreeSet::from([ToolingRequirement::RasterizationRateMap])
+    );
+    assert_eq!(source(0), BTreeSet::new());
+    let mut unbound = rate_map_case(&air_ll, None, None);
+    unbound.buffers.remove(0);
+    assert_eq!(
+        checked_requirements(&unbound, &air_ll, &reflected(0)),
+        BTreeSet::new()
+    );
+}
+
 /// Map data at another offset of a buffer stays authored bytes, which hold one implementation's
 /// layout: the case carries `rasterization_rate_map_placement`, so the Metal oracle runs it and the
 /// engine's candidate refuses it rather than decode Apple's bytes as this crate's. The pair

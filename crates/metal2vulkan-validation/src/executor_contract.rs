@@ -16,6 +16,7 @@ pub mod tessellation;
 
 pub use depth_stencil::{depth_stencil_test, DepthStencilTest, DrawDepthStencil};
 
+use self::rate_map::MapPlace;
 use crate::air::reflect::{
     ResourceKind, ShaderInterface, ShaderStage, TextureFormat as ReflectedTextureFormat,
 };
@@ -693,7 +694,8 @@ pub fn unsupported_reflection_requirements(
 /// ([`engine_source_requirements`]), an object or mesh function's threadgroup memory argument,
 /// whose state the runtime refuses ([`mesh::mesh_threadgroup_memory_requirement`]), a
 /// rasterization-rate map the entry maps coordinates through, which its case authors at each place
-/// ([`rate_map::rate_map_placement`]), and one the literal cannot place.
+/// whose argument the function constants keep ([`rate_map::rate_map_placement`]), and one the
+/// literal cannot place.
 ///
 /// The Metal oracle: a compute kernel that samples with a `min_lod_clamp`, whose pipeline Apple's
 /// compiler cannot build ([`min_lod_clamp::kernel_min_lod_clamp_requirement`]).
@@ -709,7 +711,13 @@ pub fn unsupported_source_requirements(
     requirements.extend(mesh::mesh_threadgroup_memory_requirement(reflection));
     let maps = rate_map::rate_map_placement(source_ll, reflection);
     requirements.extend(maps.requirement());
-    if !maps.places.is_empty() {
+    // The placement reads every call of the text. An argument the function constants turn off is
+    // not in the reflection, and no case binds a map there.
+    let bound = |place: &MapPlace| {
+        let (MapPlace::Buffer { param } | MapPlace::ArgumentBufferMember { param, .. }) = *place;
+        (reflection.bindings.iter()).any(|binding| binding.param_index == Some(param))
+    };
+    if maps.places.iter().any(bound) {
         requirements.insert(ToolingRequirement::RasterizationRateMap);
     }
     requirements.extend(min_lod_clamp::kernel_min_lod_clamp_requirement(
