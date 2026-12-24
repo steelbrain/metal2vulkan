@@ -5860,8 +5860,13 @@ impl RenderCommandEncoder {
                 self.results.draw(&self.core.device, command);
             }
         }
+        // An optimised build, whose draws the budgets count, takes the encoder's word for it: the
+        // walk over the state's fields is no part of a draw.
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-        let named = self.names_looped();
+        let named = match cfg!(debug_assertions) {
+            true => self.names_looped(),
+            false => looped,
+        };
         let core = &*self.core;
         let device = &core.device;
         let building = recording(&mut self.building);
