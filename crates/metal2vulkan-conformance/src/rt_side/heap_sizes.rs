@@ -20,7 +20,7 @@
 //! A Managed or Memoryless query is held to the first alone: no heap of either mode is made, and
 //! placing the descriptor in a heap of another mode would answer another query. A query whose
 //! bytes the runtime does not move, which its copy answers `Gap::TextureBytes` (depth and stencil
-//! both, or multisample) for, is held to the first two.
+//! both, say) for, is held to the first two.
 
 use super::{waited_for, work, RtDevice, WAIT};
 use crate::case::{Answer, Failure};
@@ -69,8 +69,8 @@ pub(super) fn hold(
 }
 
 /// Level 0's first slice of `texture`, written from a buffer and read back into another, at
-/// Metal's layout of the level (`Device::texture_level_info`); `Ok` where the runtime moves none
-/// of the format's bytes.
+/// Metal's layout of the level (`Device::texture_level_info`), each row holding every sample of its
+/// texels; `Ok` where the runtime moves none of the format's bytes.
 fn round_trip(
     on: &RtDevice,
     queue: &rt::CommandQueue,
@@ -95,19 +95,21 @@ fn round_trip(
         level: 0,
         planes: 0,
     });
+    let samples = u64::from(descriptor.sample_count);
+    let length = level.bytes * samples;
     let written: Vec<u8> = match descriptor.pixel_format {
-        rt::PixelFormat::Depth32Float => (0..level.bytes / 4)
+        rt::PixelFormat::Depth32Float => (0..length / 4)
             .flat_map(|at| ((at % 251) as f32 / 250.0).to_le_bytes())
             .collect(),
-        _ => (0..level.bytes).map(|at| (at % 251) as u8 ^ 0x5a).collect(),
+        _ => (0..length).map(|at| (at % 251) as u8 ^ 0x5a).collect(),
     };
-    let (source, _source_blocks) = work::buffer_of(on, level.bytes, Storage::Shared)?;
+    let (source, _source_blocks) = work::buffer_of(on, length, Storage::Shared)?;
     work::write(&source, &written)?;
-    let (read, _read_blocks) = work::buffer_of(on, level.bytes, Storage::Shared)?;
+    let (read, _read_blocks) = work::buffer_of(on, length, Storage::Shared)?;
     let layout = rt::BufferLayout {
         offset: 0,
-        bytes_per_row: level.bytes_per_row,
-        bytes_per_image: level.bytes_per_image,
+        bytes_per_row: level.bytes_per_row * samples,
+        bytes_per_image: level.bytes_per_image * samples,
     };
     let place = rt::TexturePlace {
         slice: 0,
