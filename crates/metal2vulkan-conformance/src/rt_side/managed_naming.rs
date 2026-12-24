@@ -9,10 +9,14 @@ use crate::managed_naming::{Content, Libraries, Way, LENGTH, TARGET_SIDE};
 use metal2vulkan::metal::PixelFormat;
 use metal2vulkan_runtime as rt;
 
-/// What the venue lacks for a reader that reaches the buffer through its address alone, on a
-/// device that keeps one copy of a Managed buffer.
-const ONE_COPY: &str = "a device copy of each Managed buffer (Device::has_unified_memory false): \
-                        with one copy a reader through the address reads the buffer's own bytes";
+/// What a device that keeps one copy of a Managed buffer lacks for [`Way::Address`].
+const TWO_COPIES: &str =
+    "a device copy of each Managed buffer (Device::has_unified_memory false): \
+                          with one copy a reader through the address reads the buffer's own bytes";
+
+/// What a device that keeps two copies of a Managed buffer lacks for [`Way::AddressOneCopy`].
+const ONE_COPY: &str = "one copy of each Managed buffer (Device::has_unified_memory true): with \
+                        two a reader through the address reads what the device's copy last took";
 
 impl RtSide<'_> {
     /// [`crate::case::Side::managed_naming`] on the runtime.
@@ -21,9 +25,14 @@ impl RtSide<'_> {
         let device = &on.device;
         let of_rt = |error: rt::Error| on.failure(&error);
         let two = !device.has_unified_memory();
-        if way == Way::Address && !two {
-            let mut failure = Failure::named("OneCopy", ONE_COPY);
-            failure.lacks = Some(ONE_COPY.to_owned());
+        let lacks = match (way, two) {
+            (Way::Address, false) => Some(TWO_COPIES),
+            (Way::AddressOneCopy, true) => Some(ONE_COPY),
+            _ => None,
+        };
+        if let Some(lacks) = lacks {
+            let mut failure = Failure::named("CopiesOfAManagedBuffer", lacks);
+            failure.lacks = Some(lacks.to_owned());
             return Err(failure);
         }
         let length = LENGTH as u64;
@@ -86,7 +95,7 @@ impl RtSide<'_> {
                 self.slot_reader(&reader, libraries, &managed, &out)?;
                 None
             }
-            Way::Declared | Way::Address => {
+            Way::Declared | Way::Address | Way::AddressOneCopy => {
                 let (address, block) =
                     self.address_reader(&reader, way, libraries, &managed, &out)?;
                 blocks.push(block);

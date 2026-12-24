@@ -1,0 +1,2102 @@
+{
+  "format": 1,
+  "case": "blit-indirect-draw-commands",
+  "suite_version": 1,
+  "shaders": [
+    {
+      "fixture": "tob_renders.ll",
+      "entry": "tob_solid",
+      "source_sha256": "41c076b9a59d34aa65706f301ddba9ed60c4ad8f0beae55f2679df50495f8b48"
+    },
+    {
+      "fixture": "tob_renders.air.ll",
+      "entry": "tob_solid",
+      "source_sha256": "62c34fb6d65ce1e8a577788317d44e0dee58bf8b45d4c5bb5e4c2ef1ca9e40bc"
+    }
+  ],
+  "answers": [
+    {
+      "key": {
+        "chip": "apple-m3-max",
+        "os_version": "27.0.1",
+        "os_build": "26A434",
+        "metal_level": "27.0.1"
+      },
+      "provenance": "metal_run",
+      "device": "Apple M3 Max",
+      "runs": 3,
+      "outcomes": [
+        {
+          "runs": 3,
+          "transcript": {
+            "root": {
+              "name": "case",
+              "observed": {
+                "value": "absent"
+              },
+              "children": [
+                {
+                  "name": "inputs",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "air",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "41c076b9a59d34aa65706f301ddba9ed60c4ad8f0beae55f2679df50495f8b48"
+                        }
+                      }
+                    },
+                    {
+                      "name": "air-typed",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "62c34fb6d65ce1e8a577788317d44e0dee58bf8b45d4c5bb5e4c2ef1ca9e40bc"
+                        }
+                      }
+                    },
+                    {
+                      "name": "icb-descriptor",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "a6747e9756af54e2843d173c9c130d5efef754504a8f205205d26d2c447e7b6e"
+                        }
+                      }
+                    },
+                    {
+                      "name": "commands",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "751d062dd146adee97f0030502eea3619f1f2a8e2ecaeda1b85f88456704e5db"
+                        }
+                      }
+                    },
+                    {
+                      "name": "render-pipeline",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "7b8950cd34923f6cf148a39b4054d2ed897bf592b025d2b3d31fad9fe18ca3e5"
+                        }
+                      }
+                    },
+                    {
+                      "name": "target",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "b37fe79ef0c6e58f8ccac69ac526fcb8adaafe38dad7077b0abe11ae78044344"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:rects",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "8a0529886efa86c47de0d0266f96bff90dba622504416c840ad8fa2d2386e43f"
+                        }
+                      }
+                    },
+                    {
+                      "name": "buffer:colors",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "bd5a1bf6e1ba91f31895d2606612754d1cb197d8d1d876b34c11c3e7bb940270"
+                        }
+                      }
+                    },
+                    {
+                      "name": "clear",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "ca358758f6d27e6cf45272937977a748fd88391db679ceda7dc7bf1f005ee879"
+                        }
+                      }
+                    },
+                    {
+                      "name": "legs",
+                      "observed": {
+                        "value": "absent",
+                        "digest": {
+                          "kind": "sha256",
+                          "hex": "1fff82cc85aa6efae772c410b7cad0df1543e7626f0dcc9095f1bfa33a24a269"
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "library",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "pipeline",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:rects",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:colors",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "target:encoded",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:encoded",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "commands:encoded",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "encoded",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "command/0",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-setRenderPipelineState",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-setVertexBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-setFragmentBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-drawPrimitives",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "name": "command/1",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-setRenderPipelineState",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-setVertexBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-setFragmentBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-drawPrimitives",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "name": "command/2",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-setRenderPipelineState",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-setVertexBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-setFragmentBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-drawPrimitives",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "name": "command/3",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-setRenderPipelineState",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-setVertexBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-setFragmentBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-drawPrimitives",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "leg:encoded",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "program",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "calls",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-renderCommandEncoder",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-copyFromTextureToBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "name": "status",
+                          "observed": {
+                            "value": {
+                              "variant": {
+                                "name": "Ok",
+                                "payload": {
+                                  "variant": {
+                                    "name": "Completed",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "command-buffer-error",
+                          "observed": {
+                            "value": {
+                              "variant": {
+                                "name": "None",
+                                "payload": "absent"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "EEBwyBBAcMgQQHDIEEBwyKDQ4PCg0ODwoNDg8KDQ4PAQQHDIEEBwyBBAcMgQQHDIoNDg8KDQ4PCg0ODwoNDg8BBAcMgQQHDIEEBwyBBAcMig0ODwoNDg8KDQ4PCg0ODwEEBwyBBAcMgQQHDIEEBwyKDQ4PCg0ODwoNDg8KDQ4PAgUICwIFCAsCBQgLAgUICwMGCQwDBgkMAwYJDAMGCQwCBQgLAgUICwIFCAsCBQgLAwYJDAMGCQwDBgkMAwYJDAIFCAsCBQgLAgUICwIFCAsDBgkMAwYJDAMGCQwDBgkMAgUICwIFCAsCBQgLAgUICwMGCQwDBgkMAwYJDAMGCQwA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "target:reset-middle",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:reset-middle",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "commands:reset-middle",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "encoded",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "command/0",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-setRenderPipelineState",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-setVertexBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-setFragmentBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-drawPrimitives",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "name": "command/1",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-setRenderPipelineState",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-setVertexBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-setFragmentBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-drawPrimitives",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "name": "command/2",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-setRenderPipelineState",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-setVertexBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-setFragmentBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-drawPrimitives",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "name": "command/3",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-setRenderPipelineState",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-setVertexBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-setFragmentBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-drawPrimitives",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "leg:reset-middle",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "program",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "calls",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-resetCommandsInBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-renderCommandEncoder",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-copyFromTextureToBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "name": "status",
+                          "observed": {
+                            "value": {
+                              "variant": {
+                                "name": "Ok",
+                                "payload": {
+                                  "variant": {
+                                    "name": "Completed",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "command-buffer-error",
+                          "observed": {
+                            "value": {
+                              "variant": {
+                                "name": "None",
+                                "payload": "absent"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "EEBwyBBAcMgQQHDIEEBwyAcHBwcHBwcHBwcHBwcHBwcQQHDIEEBwyBBAcMgQQHDIBwcHBwcHBwcHBwcHBwcHBxBAcMgQQHDIEEBwyBBAcMgHBwcHBwcHBwcHBwcHBwcHEEBwyBBAcMgQQHDIEEBwyAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHMGCQwDBgkMAwYJDAMGCQwAcHBwcHBwcHBwcHBwcHBwcwYJDAMGCQwDBgkMAwYJDABwcHBwcHBwcHBwcHBwcHBzBgkMAwYJDAMGCQwDBgkMAHBwcHBwcHBwcHBwcHBwcHMGCQwDBgkMAwYJDAMGCQwA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "target:optimized-middle",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:optimized-middle",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "commands:optimized-middle",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "encoded",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "command/0",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-setRenderPipelineState",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-setVertexBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-setFragmentBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-drawPrimitives",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "name": "command/1",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-setRenderPipelineState",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-setVertexBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-setFragmentBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-drawPrimitives",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "name": "command/2",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-setRenderPipelineState",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-setVertexBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-setFragmentBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-drawPrimitives",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "name": "command/3",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-setRenderPipelineState",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-setVertexBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-setFragmentBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-drawPrimitives",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "leg:optimized-middle",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "program",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "calls",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-optimizeIndirectCommandBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-renderCommandEncoder",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-copyFromTextureToBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "name": "status",
+                          "observed": {
+                            "value": {
+                              "variant": {
+                                "name": "Ok",
+                                "payload": {
+                                  "variant": {
+                                    "name": "Completed",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "command-buffer-error",
+                          "observed": {
+                            "value": {
+                              "variant": {
+                                "name": "None",
+                                "payload": "absent"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "BwcHBwcHBwcHBwcHBwcHB6DQ4PCg0ODwoNDg8KDQ4PAHBwcHBwcHBwcHBwcHBwcHoNDg8KDQ4PCg0ODwoNDg8AcHBwcHBwcHBwcHBwcHBweg0ODwoNDg8KDQ4PCg0ODwBwcHBwcHBwcHBwcHBwcHB6DQ4PCg0ODwoNDg8KDQ4PAgUICwIFCAsCBQgLAgUICwBwcHBwcHBwcHBwcHBwcHByBQgLAgUICwIFCAsCBQgLAHBwcHBwcHBwcHBwcHBwcHIFCAsCBQgLAgUICwIFCAsAcHBwcHBwcHBwcHBwcHBwcgUICwIFCAsCBQgLAgUICwBwcHBwcHBwcHBwcHBwcHBw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "target:reset-then-optimized",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:reset-then-optimized",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "commands:reset-then-optimized",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "encoded",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "command/0",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-setRenderPipelineState",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-setVertexBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-setFragmentBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-drawPrimitives",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "name": "command/1",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-setRenderPipelineState",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-setVertexBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-setFragmentBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-drawPrimitives",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "name": "command/2",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-setRenderPipelineState",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-setVertexBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-setFragmentBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-drawPrimitives",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "name": "command/3",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-setRenderPipelineState",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-setVertexBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-setFragmentBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-drawPrimitives",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "leg:reset-then-optimized",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "program",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "calls",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-resetCommandsInBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-optimizeIndirectCommandBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-renderCommandEncoder",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-copyFromTextureToBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "name": "status",
+                          "observed": {
+                            "value": {
+                              "variant": {
+                                "name": "Ok",
+                                "payload": {
+                                  "variant": {
+                                    "name": "Completed",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "command-buffer-error",
+                          "observed": {
+                            "value": {
+                              "variant": {
+                                "name": "None",
+                                "payload": "absent"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "EEBwyBBAcMgQQHDIEEBwyKDQ4PCg0ODwoNDg8KDQ4PAQQHDIEEBwyBBAcMgQQHDIoNDg8KDQ4PCg0ODwoNDg8BBAcMgQQHDIEEBwyBBAcMig0ODwoNDg8KDQ4PCg0ODwEEBwyBBAcMgQQHDIEEBwyKDQ4PCg0ODwoNDg8KDQ4PAHBwcHBwcHBwcHBwcHBwcHMGCQwDBgkMAwYJDAMGCQwAcHBwcHBwcHBwcHBwcHBwcwYJDAMGCQwDBgkMAwYJDABwcHBwcHBwcHBwcHBwcHBzBgkMAwYJDAMGCQwDBgkMAHBwcHBwcHBwcHBwcHBwcHMGCQwDBgkMAwYJDAMGCQwA=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "target:copied-middle",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "buffer:copied-middle",
+                  "observed": {
+                    "value": {
+                      "variant": {
+                        "name": "Ok",
+                        "payload": "absent"
+                      }
+                    }
+                  }
+                },
+                {
+                  "name": "commands:copied-middle",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "encoded",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "command/0",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-setRenderPipelineState",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-setVertexBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-setFragmentBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-drawPrimitives",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "name": "command/1",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-setRenderPipelineState",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-setVertexBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-setFragmentBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-drawPrimitives",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "name": "command/2",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-setRenderPipelineState",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-setVertexBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-setFragmentBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-drawPrimitives",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "name": "command/3",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-setRenderPipelineState",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-setVertexBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-setFragmentBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "3-drawPrimitives",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "copied-into:copied-middle",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "encoded",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "command/0",
+                          "observed": {
+                            "value": "absent"
+                          }
+                        },
+                        {
+                          "name": "command/1",
+                          "observed": {
+                            "value": "absent"
+                          }
+                        },
+                        {
+                          "name": "command/2",
+                          "observed": {
+                            "value": "absent"
+                          }
+                        },
+                        {
+                          "name": "command/3",
+                          "observed": {
+                            "value": "absent"
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "name": "leg:copied-middle",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "program",
+                      "observed": {
+                        "value": "absent"
+                      },
+                      "children": [
+                        {
+                          "name": "calls",
+                          "observed": {
+                            "value": "absent"
+                          },
+                          "children": [
+                            {
+                              "name": "0-copyIndirectCommandBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "1-renderCommandEncoder",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            },
+                            {
+                              "name": "2-copyFromTextureToBuffer",
+                              "observed": {
+                                "value": {
+                                  "variant": {
+                                    "name": "Ok",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "name": "status",
+                          "observed": {
+                            "value": {
+                              "variant": {
+                                "name": "Ok",
+                                "payload": {
+                                  "variant": {
+                                    "name": "Completed",
+                                    "payload": "absent"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "name": "command-buffer-error",
+                          "observed": {
+                            "value": {
+                              "variant": {
+                                "name": "None",
+                                "payload": "absent"
+                              }
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "name": "texels",
+                      "observed": {
+                        "value": {
+                          "bytes": "BwcHBwcHBwcHBwcHBwcHB6DQ4PCg0ODwoNDg8KDQ4PAHBwcHBwcHBwcHBwcHBwcHoNDg8KDQ4PCg0ODwoNDg8AcHBwcHBwcHBwcHBwcHBweg0ODwoNDg8KDQ4PCg0ODwBwcHBwcHBwcHBwcHBwcHB6DQ4PCg0ODwoNDg8KDQ4PAgUICwIFCAsCBQgLAgUICwBwcHBwcHBwcHBwcHBwcHByBQgLAgUICwIFCAsCBQgLAHBwcHBwcHBwcHBwcHBwcHIFCAsCBQgLAgUICwIFCAsAcHBwcHBwcHBwcHBwcHBwcgUICwIFCAsCBQgLAgUICwBwcHBwcHBwcHBwcHBwcHBw=="
+                        },
+                        "shape": {
+                          "bytes": {
+                            "region": {
+                              "texture": {
+                                "level": 0,
+                                "slice": 0,
+                                "aspect": "color",
+                                "sample": 0,
+                                "origin": [
+                                  0,
+                                  0,
+                                  0
+                                ],
+                                "size": [
+                                  8,
+                                  8,
+                                  1
+                                ]
+                              }
+                            },
+                            "element": "u8",
+                            "row_offset": 0,
+                            "row_elements": 32,
+                            "row_pitch": 32,
+                            "rows": 8,
+                            "image_pitch": 256,
+                            "images": 1,
+                            "gaps": "compared"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                {
+                  "name": "notices",
+                  "observed": {
+                    "value": "absent"
+                  },
+                  "children": [
+                    {
+                      "name": "set",
+                      "observed": {
+                        "value": {
+                          "nothing": "announced_nothing"
+                        }
+                      }
+                    },
+                    {
+                      "name": "counts",
+                      "observed": {
+                        "value": {
+                          "fields": {}
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "validated": "ran"
+    }
+  ]
+}

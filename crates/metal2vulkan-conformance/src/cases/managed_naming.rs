@@ -9,16 +9,18 @@
 //! reader, by a probe of the same sequence (jobs 81602 and 81644): the readers that name the
 //! buffer read the bytes as of their own commit, and the reader through the address the bytes the
 //! GPU's copy last took. The oracle keeps one copy of a Managed buffer (`hasUnifiedMemory` true),
-//! so its run would answer another question, and record mode keeps the measured table. The site
+//! so its run would answer another question, and record mode keeps the measured table.
+//! `managed-named-address-one-copy` carries the same probe's answer on an Intel UHD Graphics 630
+//! (jobs 81603 and 81645), which keeps one copy: the bytes as of the reader's commit. The site
 //! holds which of the sequence's three contents the reader read, which is what the table states;
 //! the probe's own bytes are not the case's.
 //!
 //! # Where it compares
 //!
-//! On a device that keeps one copy of a Managed buffer the runtime has no second copy to read
-//! through an address, and the address row reads the venue's gap there; the other rows read the
-//! bytes as of their commit in either form, as the 5300M's and a one-copy Intel UHD Graphics 630's
-//! (jobs 81603 and 81645) did.
+//! The reader through the address alone is two cases, one for a device that keeps two copies of a
+//! Managed buffer and one for a device that keeps one, and each venue's other one reads the
+//! venue's gap. The other rows read the bytes as of their commit in either form, as the 5300M's
+//! and the 630's did.
 //!
 //! # Why it is safe
 //!
@@ -52,6 +54,12 @@ const CARRIED_FROM: &str = "an AMD Radeon Pro 5300M measurement under macOS 26.7
                             with its bytes as of that commit, and that a buffer no encoder names \
                             keeps the bytes its GPU copy last took";
 
+/// The carried measurement of the reader on a device that keeps one copy.
+const CARRIED_ONE_COPY_FROM: &str = "an Intel UHD Graphics 630 measurement under macOS 26.7.1, 8 \
+                                     rounds a reader (jobs 81603 and 81645), which keeps one copy \
+                                     of a Managed buffer: every reader read the bytes as of its \
+                                     own commit";
+
 /// Why record mode must not replace the carried table on the oracle.
 const NEVER_RE_RECORD: &str = "the oracle keeps one copy of a Managed buffer (hasUnifiedMemory \
                                true), so its run answers what one copy holds, not which commit \
@@ -78,6 +86,11 @@ pub fn all() -> Vec<Box<dyn Case>> {
         ),
         case("managed-named-declared", Way::Declared, Content::Later),
         case("managed-named-address-only", Way::Address, Content::Synced),
+        case(
+            "managed-named-address-one-copy",
+            Way::AddressOneCopy,
+            Content::Later,
+        ),
         case("managed-named-vertex-slot", Way::VertexSlot, Content::Later),
         case("managed-named-blit-source", Way::BlitSource, Content::Later),
     ]
@@ -123,8 +136,14 @@ impl Case for ManagedNaming {
     }
 
     fn metal_source(&self) -> MetalSource {
-        MetalSource::carried_only(CARRIED_FROM, NEVER_RE_RECORD)
-            .measured_on(crate::recording::AMD_RADEON_PRO_5300M)
+        let (from, chip) = match self.way {
+            Way::AddressOneCopy => (
+                CARRIED_ONE_COPY_FROM,
+                crate::recording::INTEL_UHD_GRAPHICS_630,
+            ),
+            _ => (CARRIED_FROM, crate::recording::AMD_RADEON_PRO_5300M),
+        };
+        MetalSource::carried_only(from, NEVER_RE_RECORD).measured_on(chip)
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
@@ -178,17 +197,17 @@ impl Case for ManagedNaming {
 mod tests {
     use super::*;
 
-    /// Five cases, one a reader, each named once, carrying the 5300M's answer: the bytes the
-    /// GPU's copy last took for the reader through the address alone, the bytes as of the
-    /// reader's commit for every other.
+    /// Six cases, each named once: a reader each carrying the 5300M's answer (the bytes the GPU's
+    /// copy last took for the reader through the address alone, the bytes as of the reader's commit
+    /// for every other), and the reader through the address again carrying the 630's.
     #[test]
-    fn every_reader_is_a_case_carrying_the_5300m_answer() {
+    fn every_reader_is_a_case_carrying_the_measured_answer() {
         let cases = all();
-        assert_eq!(cases.len(), 5);
+        assert_eq!(cases.len(), 6);
         let mut names: Vec<&str> = cases.iter().map(|case| case.name()).collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 5);
+        assert_eq!(names.len(), 6);
         for case in &cases {
             let (runs, transcript) = (case.carried_transcript())
                 .expect("a carried answer")
@@ -196,12 +215,20 @@ mod tests {
             assert_eq!(runs, CARRIED_RUNS);
             assert!(case.allowances().is_empty());
             let words = format!("{transcript:?}");
-            let address = case.name() == "managed-named-address-only";
-            let word = match address {
-                true => Content::Synced.word(),
-                false => Content::Later.word(),
+            let (chip, content) = match case.name() {
+                "managed-named-address-only" => {
+                    (crate::recording::AMD_RADEON_PRO_5300M, Content::Synced)
+                }
+                "managed-named-address-one-copy" => {
+                    (crate::recording::INTEL_UHD_GRAPHICS_630, Content::Later)
+                }
+                _ => (crate::recording::AMD_RADEON_PRO_5300M, Content::Later),
             };
-            assert!(words.contains(word), "{}: {words}", case.name());
+            let MetalSource::Carried { measured_on, .. } = case.metal_source() else {
+                panic!("{}: not carried", case.name());
+            };
+            assert_eq!(measured_on, chip, "{}", case.name());
+            assert!(words.contains(content.word()), "{}: {words}", case.name());
         }
     }
 }

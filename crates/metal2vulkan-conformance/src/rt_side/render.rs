@@ -339,10 +339,46 @@ impl RtSide<'_> {
                     encoder.end_encoding();
                     encoded
                 })(),
-                RenderWork::ComputeCommands { .. }
-                | RenderWork::ResetCommands { .. }
-                | RenderWork::CopyCommands { .. }
-                | RenderWork::OptimizeCommands { .. } => Err(Failure::unavailable(
+                RenderWork::ResetCommands {
+                    commands,
+                    first,
+                    count,
+                } => (|| {
+                    let commands = self.held_commands(*commands)?;
+                    let range = super::states::command_range(*first, *count);
+                    let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
+                    let reset = blit.reset_commands_in_buffer(commands, range);
+                    blit.end_encoding();
+                    reset.map_err(of_rt)
+                })(),
+                RenderWork::CopyCommands {
+                    from,
+                    first,
+                    count,
+                    into,
+                    into_index,
+                } => (|| {
+                    let (from, into) = (self.held_commands(*from)?, self.held_commands(*into)?);
+                    let range = super::states::command_range(*first, *count);
+                    let at = super::states::command_range(*into_index, 0).start;
+                    let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
+                    let copied = blit.copy_indirect_command_buffer(from, range, into, at);
+                    blit.end_encoding();
+                    copied.map_err(of_rt)
+                })(),
+                RenderWork::OptimizeCommands {
+                    commands,
+                    first,
+                    count,
+                } => (|| {
+                    let commands = self.held_commands(*commands)?;
+                    let range = super::states::command_range(*first, *count);
+                    let mut blit = command_buffer.blit_command_encoder().map_err(of_rt)?;
+                    let optimized = blit.optimize_indirect_command_buffer(commands, range);
+                    blit.end_encoding();
+                    optimized.map_err(of_rt)
+                })(),
+                RenderWork::ComputeCommands { .. } => Err(Failure::unavailable(
                     "newIndirectCommandBufferWithDescriptor:",
                 )),
             };
@@ -502,6 +538,10 @@ impl RtSide<'_> {
     fn step(&self, encoder: &mut rt::RenderCommandEncoder, step: &RenderStep) -> Answer<()> {
         let buffer = |handle: Handle| self.held(handle);
         let texture = |handle: Handle| self.held_texture(handle);
+        let resource = |held: &StepResource| match held {
+            StepResource::Buffer(held) => buffer(*held).map(rt::Resource::Buffer),
+            StepResource::Texture(held) => texture(*held).map(rt::Resource::Texture),
+        };
         let sampler = |handle: Handle| self.held_sampler(handle);
         let indices = |held: Handle, offset: u64, index_type: rt::IndexType| {
             buffer(held).map(|buffer| rt::IndexBuffer {
@@ -927,17 +967,40 @@ impl RtSide<'_> {
             // The scope and the stages only narrow what Metal orders: the runtime's barrier orders
             // every access of the encoder's draws so far before its later ones.
             RenderStep::BarrierScope { .. } => encoder.memory_barrier().map_err(of_rt),
-            RenderStep::UseResource {
-                resource,
-                usage: bits,
-            } => {
-                let resource = match resource {
-                    StepResource::Buffer(held) => rt::Resource::Buffer(buffer(*held)?),
-                    StepResource::Texture(held) => rt::Resource::Texture(texture(*held)?),
-                };
-                (encoder.use_resource(resource, usage(bits.as_raw() as u64)?)).map_err(of_rt)
+            // The runtime's calls name no stages: a use declares the access for every one, and a
+            // barrier orders every one.
+            RenderStep::BarrierResources { resources, .. } => {
+                for held in resources {
+                    resource(held)?;
+                }
+                encoder.memory_barrier().map_err(of_rt)
             }
-            // The runtime's call names no stages: it declares the access for every one.
+            RenderStep::UseResource {
+                resource: held,
+                usage: bits,
+            }
+            | RenderStep::UseResourceInStages {
+                resource: held,
+                usage: bits,
+                ..
+            } => {
+                (encoder.use_resource(resource(held)?, usage(bits.as_raw() as u64)?)).map_err(of_rt)
+            }
+            RenderStep::UseResources {
+                resources,
+                usage: bits,
+            }
+            | RenderStep::UseResourcesInStages {
+                resources,
+                usage: bits,
+                ..
+            } => {
+                let usage = usage(bits.as_raw() as u64)?;
+                for held in resources {
+                    (encoder.use_resource(resource(held)?, usage)).map_err(of_rt)?;
+                }
+                Ok(())
+            }
             RenderStep::UseBuffer {
                 buffer: held,
                 write,

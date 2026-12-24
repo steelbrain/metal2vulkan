@@ -54,8 +54,9 @@ pub const APPLE_M4: &str = "apple-m4";
 pub const AMD_RADEON_PRO_5300M: &str = "amd-radeon-pro-5300m";
 
 /// The integrated Mac GPU, beside the 5300M in the same Mac, that the tiled textures family's
-/// over-Managed row was measured on ([`crate::cases::tiled_textures`]): it keeps one copy of a
-/// Managed buffer and makes the tiled form over one, where the 5300M answers nil.
+/// over-Managed row was measured on ([`crate::cases::tiled_textures`]), and the Managed-buffer
+/// family's reader through an address over one copy ([`crate::cases::managed_naming`]): it keeps
+/// one copy of a Managed buffer and makes the tiled form over one, where the 5300M answers nil.
 pub const INTEL_UHD_GRAPHICS_630: &str = "intel-uhd-graphics-630";
 
 /// The macOS release this round records on, as macOS names it.

@@ -162,7 +162,7 @@ fn buffer_layout(length: u64) -> ByteLayout {
 ///
 /// The names are unique among siblings by construction: a command's branch is its index, and a
 /// step's leaf is its index and its call.
-fn encoding_node(commands: &[EncodedCommand], refused: &[Vec<Option<Failure>>]) -> Node {
+pub(super) fn encoding_node(commands: &[EncodedCommand], refused: &[Vec<Option<Failure>>]) -> Node {
     let mut node = Node::branch("encoded", Vec::new());
     for (at, command) in commands.iter().enumerate() {
         let mut steps = Node::branch(format!("command/{at}"), Vec::new());
@@ -182,7 +182,7 @@ fn encoding_node(commands: &[EncodedCommand], refused: &[Vec<Option<Failure>>]) 
 }
 
 /// The first refusal `refused` holds, as the site it happened at and the failure.
-fn first_refusal(
+pub(super) fn first_refusal(
     commands: &[EncodedCommand],
     refused: &[Vec<Option<Failure>>],
 ) -> Option<(String, Failure)> {
@@ -280,7 +280,10 @@ pub(super) fn fixture_inputs(fixture: &'static str) -> Result<Vec<Input>, String
 
 /// The descriptor's and the commands' own words, as a case's inputs: what the case feeds its run
 /// beside the shader.
-fn commands_inputs(descriptor: &IcbDescriptor, commands: &[EncodedCommand]) -> Vec<Input> {
+pub(super) fn commands_inputs(
+    descriptor: &IcbDescriptor,
+    commands: &[EncodedCommand],
+) -> Vec<Input> {
     let mut words = Vec::new();
     for command in commands {
         words.extend(command.words());
@@ -1911,7 +1914,9 @@ struct Property {
 /// The six `inherit*` ones are the feature whose **setters** end Metal's process on this oracle.
 /// What plain Metal does with the descriptor is another matter and is what this row measures: it
 /// makes the buffer. Metal's own API validation stops that creation, which the recording's second
-/// oracle keeps beside the behaviour.
+/// oracle keeps beside the behaviour. The runtime's descriptor has none of the six: its commands
+/// draw with the executing encoder's states, so its side makes one buffer six times here and those
+/// sites compare that a buffer is made, not which states its commands take.
 const PROPERTIES: &[Property] = &[
     Property {
         name: "inherit-depth-stencil-state",
@@ -2021,34 +2026,32 @@ impl Case for DescriptorProperties {
         // A buffer of no command at all, so nothing here can be executed even by accident: the
         // case makes each buffer, reads its size, and stops.
         let none: [EncodedCommand; 0] = [];
+        // No property depends on another, so a buffer a side does not make is that property's own
+        // answer and the next is asked.
         for (at, property) in PROPERTIES.iter().enumerate() {
-            let descriptor = property_descriptor(at);
-            let mut node = Node::branch(property.name, Vec::new());
-            match side.indirect_command_buffer(&descriptor, &none) {
-                Ok(made) => {
-                    node = node.with(Node::leaf(
-                        "made",
-                        Observed::value(Value::ok(Value::Absent)),
-                    ));
-                    let size = side
-                        .indirect_commands_size(made.commands)
-                        .map(|size| Value::ok(Value::Uint(size)))
-                        .unwrap_or_else(|failure| failure.recorded());
-                    node = node.with(Node::leaf("size", Observed::value(size)));
-                    sites.push(node);
-                }
+            let made = match side.indirect_command_buffer(&property_descriptor(at), &none) {
+                Ok(made) => made,
                 Err(failure) => {
-                    node = node.with(Node::leaf("made", Observed::value(failure.recorded())));
+                    sites.push(Node::leaf(
+                        property.name,
+                        Observed::value(failure.recorded()),
+                    ));
                     if let Some(needs) = &failure.lacks {
-                        sites.device_gap(&format!("{}/made", property.name), needs.clone());
+                        sites.device_gap(property.name, needs.clone());
                     }
-                    sites.push(node);
-                    return Err(Abort {
-                        at: format!("{}/made", property.name),
-                        failure,
-                    });
+                    continue;
                 }
-            }
+            };
+            let size = side
+                .indirect_commands_size(made.commands)
+                .map(|size| Value::ok(Value::Uint(size)))
+                .unwrap_or_else(|failure| failure.recorded());
+            let absent = Observed::value(Value::ok(Value::Absent));
+            sites.push(
+                Node::branch(property.name, Vec::new())
+                    .with(Node::leaf("made", absent))
+                    .with(Node::leaf("size", Observed::value(size))),
+            );
         }
         Ok(())
     }

@@ -3040,7 +3040,8 @@ fn a_carried_answer_taken_on_another_chip_names_it() {
     //   pass's samples, which stays carried because one position **past** the pass's samples is
     //   measured to end Metal's process, so a record run may not walk that family.
     // - `managed-named-*`: an AMD Radeon Pro 5300M's answer for which commit takes a Managed
-    //   buffer's named range to its second copy, which the oracle, keeping one copy, cannot give.
+    //   buffer's named range to its second copy, which the oracle, keeping one copy, cannot give,
+    //   and an Intel UHD Graphics 630's of its reader through an address over one copy.
     // - `sample-positions-8x-*`: the 5300M's resolved texels of the sample positions family's pass
     //   at 8 samples, which the oracle, rendering no 8 samples, cannot give.
     // - `tiled-texture-*`: the 5300M's and the UHD 630's answers for a texture of a buffer's tiled

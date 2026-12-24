@@ -1,5 +1,5 @@
 //! Which commit takes a Managed buffer's named range to the GPU, on a device that keeps two copies
-//! of it.
+//! of it, and what a reader that names the buffer to no encoder sees on one that keeps one.
 //!
 //! `MTLBuffer.h` has a write into a Managed buffer's `contents` make the range "undefined for any
 //! accesses by the GPU" until a `didModifyRange:` "followed by a commit of the MTLCommandBuffer that
@@ -80,8 +80,11 @@ pub enum Way {
     /// `ab_address` (`ab_pointers`), the buffer's `gpuAddress` in a constant buffer at slot 0, the
     /// buffer declared by `useResource:usage:` read: its output is the buffer's words.
     Declared,
-    /// `ab_address` as [`Way::Declared`], the buffer named to no encoder.
+    /// `ab_address` as [`Way::Declared`], the buffer named to no encoder, on a device that keeps
+    /// two copies of the buffer.
     Address,
+    /// [`Way::Address`]'s reader on a device that keeps one copy of the buffer.
+    AddressOneCopy,
     /// `colored_vertex` and `colored_fragment` (`examples/runtime_examples`) with the buffer as
     /// the colours at vertex slot 1, a triangle over the whole [`TARGET_SIDE`] square target
     /// drawn: its target's texels, copied out by a blit.
@@ -97,6 +100,7 @@ impl Way {
             Way::ComputeSlot => "compute-slot",
             Way::Declared => "declared",
             Way::Address => "address",
+            Way::AddressOneCopy => "address-one-copy",
             Way::VertexSlot => "vertex-slot",
             Way::BlitSource => "blit-source",
         }
@@ -112,7 +116,7 @@ impl Way {
                     .map(|(index, word)| f32::from_le_bytes(*word) + index as f32);
                 floats.flat_map(f32::to_le_bytes).collect()
             }
-            Way::Declared | Way::Address | Way::BlitSource => content.bytes(),
+            Way::Declared | Way::Address | Way::AddressOneCopy | Way::BlitSource => content.bytes(),
             Way::VertexSlot => {
                 let texel = content.color().map(|c| (c * 255.0) as u8);
                 texel.repeat((TARGET_SIDE * TARGET_SIDE) as usize)
@@ -168,6 +172,7 @@ mod tests {
             Way::ComputeSlot,
             Way::Declared,
             Way::Address,
+            Way::AddressOneCopy,
             Way::VertexSlot,
             Way::BlitSource,
         ] {

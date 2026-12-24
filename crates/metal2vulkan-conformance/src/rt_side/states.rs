@@ -485,21 +485,44 @@ impl RtSide<'_> {
         spec: &IcbDescriptor,
         commands: &[EncodedCommand],
     ) -> Answer<CommandsMade> {
-        // What the runtime's descriptor has no field for.
-        if spec.support_color_attachment_mapping {
+        // The runtime's descriptor has no field for the last ten, nor for
+        // the colour mapping it refuses. The counts are of the commands
+        // it refuses by their types (mesh draws and dispatches), and a command it makes draws with
+        // the executing encoder's states, whatever `inherit*` says.
+        let IcbDescriptor {
+            command_types,
+            inherit_pipeline_state,
+            inherit_buffers,
+            max_vertex_buffer_bind_count,
+            max_fragment_buffer_bind_count,
+            max_kernel_buffer_bind_count,
+            support_dynamic_attribute_stride,
+            support_color_attachment_mapping,
+            max_kernel_threadgroup_memory_bind_count: _,
+            max_object_buffer_bind_count: _,
+            max_mesh_buffer_bind_count: _,
+            max_object_threadgroup_memory_bind_count: _,
+            inherit_depth_stencil_state: _,
+            inherit_depth_bias: _,
+            inherit_depth_clip_mode: _,
+            inherit_cull_mode: _,
+            inherit_front_facing_winding: _,
+            inherit_triangle_fill_mode: _,
+        } = *spec;
+        if support_color_attachment_mapping {
             return Err(crate::case::Failure::unavailable(
                 "supportColorAttachmentMapping",
             ));
         }
         let mut descriptor = rt::IndirectCommandBufferDescriptor::new();
         descriptor.command_types =
-            rt::IndirectCommandType::from_bits(u64::from(spec.command_types.as_raw()));
-        descriptor.inherit_pipeline_state = spec.inherit_pipeline_state;
-        descriptor.inherit_buffers = spec.inherit_buffers;
-        descriptor.max_vertex_buffer_bind_count = spec.max_vertex_buffer_bind_count;
-        descriptor.max_fragment_buffer_bind_count = spec.max_fragment_buffer_bind_count;
-        descriptor.max_kernel_buffer_bind_count = spec.max_kernel_buffer_bind_count;
-        descriptor.support_dynamic_attribute_stride = spec.support_dynamic_attribute_stride;
+            rt::IndirectCommandType::from_bits(u64::from(command_types.as_raw()));
+        descriptor.inherit_pipeline_state = inherit_pipeline_state;
+        descriptor.inherit_buffers = inherit_buffers;
+        descriptor.max_vertex_buffer_bind_count = max_vertex_buffer_bind_count;
+        descriptor.max_fragment_buffer_bind_count = max_fragment_buffer_bind_count;
+        descriptor.max_kernel_buffer_bind_count = max_kernel_buffer_bind_count;
+        descriptor.support_dynamic_attribute_stride = support_dynamic_attribute_stride;
         let made = (self.on.device)
             .new_indirect_command_buffer(&descriptor, commands.len().max(1) as u32)
             .map_err(of_rt)?;

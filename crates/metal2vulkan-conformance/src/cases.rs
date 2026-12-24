@@ -47,6 +47,7 @@ pub mod bicubic_texel_classes;
 pub mod binary_archives;
 pub mod blend_interactions;
 pub mod blend_sweeps;
+pub mod blit_draw_commands;
 pub mod blit_encoder_commands;
 pub mod blit_indirect_commands;
 pub mod block_writes_only;
@@ -691,6 +692,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
     cases.extend(vertex_step_rate::all());
     cases.extend(stage_in_unread::all());
     cases.extend(blit_indirect_commands::all());
+    cases.push(Box::new(blit_draw_commands::BlitDrawCommands));
     cases.push(Box::new(compute_heap_residency::heap_residency()));
     cases.extend(buffer_texture_blits::all());
     cases.extend(buffer_tails::all());
