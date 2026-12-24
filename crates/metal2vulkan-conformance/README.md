@@ -96,7 +96,8 @@ on each device, and repeats them until the device is 10 seconds old, eight devic
 answer that is not the case's first on that device fails the command and is printed with its site
 and the device's age. It compares with no recording, so a case that answers wrongly every time is
 the replay's to find, and it leaves out the sites whose known-gaps row lists several answers for
-the venue.
+the venue, the values a case leaves unchecked, and the cases whose answers vary by design
+(`Case::answers_vary`).
 
 ## The known-gaps ledger
 

@@ -77,6 +77,10 @@ impl Case for CommandBufferFactsCase {
         )])
     }
 
+    fn answers_vary(&self) -> bool {
+        true
+    }
+
     fn record_runs(&self) -> u32 {
         // Two of the recorded booleans are an ordering of two clocks, and a clock read is a race
         // however wide the window. More runs do not remove that; they record it, because a

@@ -271,6 +271,10 @@ impl Case for EventOrder {
         Ok(inputs)
     }
 
+    fn answers_vary(&self) -> bool {
+        true
+    }
+
     fn record_runs(&self) -> u32 {
         // Every one of these cases reads at least one **negative** fact after a window: this
         // command buffer is not scheduled, that handler has not run, that signal has not landed.

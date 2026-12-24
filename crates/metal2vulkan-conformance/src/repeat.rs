@@ -9,17 +9,18 @@
 //!
 //! The cases are the ones that draw or work on a texture, by the calls each makes of its side:
 //! rendering, blending, resolves, sampling, copies of texels and visibility counts. A case whose
-//! answers vary by design, one that records more than [`RECORD_RUNS`] of Metal's runs, is left
-//! out. So is a site whose known-gaps row lists several answers for the venue: the device may give
-//! either within one process, as an RTX 5080 did for the bits of a NaN widened from `half`.
+//! answers vary by design ([`Case::answers_vary`]) is left out. So is a site whose known-gaps row
+//! lists several answers for the venue: the device may give either within one process, as an RTX
+//! 5080 did for the bits of a NaN widened from `half`. The texels a case leaves unchecked
+//! ([`Loosening::Unchecked`]) are not compared here either.
 
-use crate::allowance::Offered;
+use crate::allowance::{Allowance, Loosening, Offered};
 use crate::case::{Abort, Case};
 use crate::compare::compare_run;
 use crate::device::Venues;
 use crate::known_gaps::ledger;
 use crate::rt_side::{RtDevice, RtSide};
-use crate::run::{selected, RECORD_RUNS};
+use crate::run::selected;
 use crate::transcript::{Sites, Transcript};
 use crate::watch::{Watcher, Watching};
 use std::cell::Cell;
@@ -75,6 +76,8 @@ struct Held {
     first: Answered,
     /// The sites not compared: the venue's known gaps list several answers there.
     several: Vec<String>,
+    /// What the case leaves unchecked.
+    unchecked: Vec<Allowance>,
     /// How many answers were taken, the first among them.
     taken: u32,
     /// The device's age at each answer that was not the first's.
@@ -84,11 +87,18 @@ struct Held {
 }
 
 impl Held {
-    fn new(case: &'static str, first: Answered, several: Vec<String>) -> Held {
+    fn new(
+        case: &'static str,
+        first: Answered,
+        several: Vec<String>,
+        mut unchecked: Vec<Allowance>,
+    ) -> Held {
+        unchecked.retain(|allowance| matches!(allowance.loosening, Loosening::Unchecked));
         Held {
             case,
             first,
             several,
+            unchecked,
             taken: 1,
             moved: Vec::new(),
             by: Vec::new(),
@@ -114,7 +124,13 @@ impl Held {
     /// What `again` differs from the first answer by, a line each, but at the sites not compared.
     fn differences(&self, again: &Answered) -> Vec<String> {
         let notices = Offered::notices(&[]);
-        let found = compare_run(&self.first.ours, &again.ours, &[], notices, false);
+        let found = compare_run(
+            &self.first.ours,
+            &again.ours,
+            &self.unchecked,
+            notices,
+            false,
+        );
         let compared = |path: &str| !self.several.iter().any(|site| site == path);
         let mut lines: Vec<String> = (found.divergences.iter())
             .filter(|divergence| compared(&divergence.path))
@@ -278,7 +294,7 @@ fn on_devices(
             let Some(case) = cases.get(next.fetch_add(1, Ordering::Relaxed)) else {
                 break;
             };
-            if case.record_runs() > RECORD_RUNS {
+            if case.answers_vary() {
                 continue;
             }
             let (first, images) = take(&device, case.as_ref());
@@ -290,7 +306,7 @@ fn on_devices(
                 .filter(|row| row.answers().count() > 1)
                 .map(|row| row.site.clone())
                 .collect();
-            let mut held = Held::new(case.name(), first, several);
+            let mut held = Held::new(case.name(), first, several, case.allowances());
             // Timed on its second run, whose pipelines the first made.
             let again = Instant::now();
             held.observe(opened.elapsed(), &take(&device, case.as_ref()).0);

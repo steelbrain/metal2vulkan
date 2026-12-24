@@ -56,6 +56,10 @@ impl Case for EmptyCommandBuffersCase {
         ])
     }
 
+    fn answers_vary(&self) -> bool {
+        true
+    }
+
     fn record_runs(&self) -> u32 {
         // The timing flags order two clocks' readings, which is a race however wide the margin:
         // more runs record it, as the recording holds the set of outcomes with their frequencies.

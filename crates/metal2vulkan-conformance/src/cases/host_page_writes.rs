@@ -426,6 +426,10 @@ impl Case for HostPageWrite {
         MetalSource::Run
     }
 
+    fn answers_vary(&self) -> bool {
+        true
+    }
+
     fn record_runs(&self) -> u32 {
         // The same-command-buffer read of a dropped write is not stable (the module docs), so the
         // recording holds the set of transcripts Metal produced rather than whichever one a single

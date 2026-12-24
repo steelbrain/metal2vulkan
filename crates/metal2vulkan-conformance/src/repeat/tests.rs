@@ -1,6 +1,7 @@
 //! Tests of what a repeated case holds, over answers built by hand: no device and no case.
 
 use super::{Answered, Held, Repeats};
+use crate::allowance::{Allowance, Justification, Loosening};
 use crate::transcript::{Node, Observed, Sites, Value};
 use std::time::Duration;
 
@@ -18,7 +19,7 @@ fn answered(counted: u64) -> Answered {
 /// `several` the sites its known gaps list several answers at.
 fn repeated(later: &[u64], several: &[&str]) -> Repeats {
     let several = several.iter().map(|&site| site.to_owned()).collect();
-    let mut held = Held::new("one-case", answered(7), several);
+    let mut held = Held::new("one-case", answered(7), several, Vec::new());
     for (at, &counted) in (1..).zip(later) {
         held.observe(Duration::from_secs(at), &answered(counted));
     }
@@ -56,4 +57,32 @@ fn equal_answers_are_steady() {
 fn a_site_of_several_answers_is_not_compared() {
     assert!(repeated(&[9], &["case/counted"]).is_steady());
     assert!(!repeated(&[9], &["case/other"]).is_steady());
+}
+
+/// A value the case leaves unchecked may move, and one it only loosens may not: a device is held
+/// to its own answer.
+#[test]
+fn an_unchecked_value_may_move_and_a_loosened_one_may_not() {
+    let steady = |loosening| {
+        let slug = crate::allowance::accepted_differences()[0].clone();
+        let allowed = Allowance::new("case/counted", loosening, Justification::accepted(slug));
+        let mut held = Held::new("one-case", answered(7), Vec::new(), vec![allowed]);
+        held.observe(Duration::from_secs(1), &answered(9));
+        held.moved.is_empty()
+    };
+    assert!(steady(Loosening::Unchecked));
+    assert!(!steady(Loosening::Absolute(5.0)));
+}
+
+/// A case whose answers vary by design records more runs than a settled one: its recording is the
+/// set of its outcomes.
+#[test]
+fn a_case_whose_answers_vary_records_more_runs() {
+    for case in crate::cases::all() {
+        assert!(
+            !case.answers_vary() || case.record_runs() > crate::run::RECORD_RUNS,
+            "{}",
+            case.name()
+        );
+    }
 }

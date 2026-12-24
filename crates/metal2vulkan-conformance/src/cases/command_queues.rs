@@ -82,6 +82,10 @@ impl Case for CommandQueueSlots {
         ])
     }
 
+    fn answers_vary(&self) -> bool {
+        true
+    }
+
     fn record_runs(&self) -> u32 {
         // A probe that reads a timeout is reading a race, however wide the window: a make slowed by
         // the machine rather than by the queue's limit would read as blocked. More runs do not

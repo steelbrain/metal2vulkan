@@ -133,6 +133,10 @@ impl Case for FenceOrderCase {
         ])
     }
 
+    fn answers_vary(&self) -> bool {
+        true
+    }
+
     fn record_runs(&self) -> u32 {
         // Each answer is an order between two queues' command buffers, which a run can read
         // differently from the next where Metal leaves the order open. More runs make that visible:

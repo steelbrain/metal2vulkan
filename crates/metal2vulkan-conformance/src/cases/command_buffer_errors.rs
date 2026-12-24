@@ -348,6 +348,10 @@ impl Case for CommandBufferErrorTimes {
         Ok(vec![Input::bytes("program", &shape)])
     }
 
+    fn answers_vary(&self) -> bool {
+        true
+    }
+
     fn record_runs(&self) -> u32 {
         // Each command buffer's pair is two reads of a clock: more runs do not remove a race, they
         // record one, as a recording holds the set of outcomes with their frequencies.
@@ -391,6 +395,10 @@ impl Case for CommandBufferErrorWork {
               second, event;fill first;signal;commit;read first, event",
         );
         Ok(vec![Input::bytes("program", &shape)])
+    }
+
+    fn answers_vary(&self) -> bool {
+        true
     }
 
     fn record_runs(&self) -> u32 {

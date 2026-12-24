@@ -3586,6 +3586,13 @@ pub trait Case {
         crate::run::RECORD_RUNS
     }
 
+    /// Whether the case may answer another thing at each run by design: Metal orders the work it
+    /// asks by nothing, or it reads a clock, an order between queues or whether something had
+    /// happened yet. `conformance repeat` holds every other case against itself.
+    fn answers_vary(&self) -> bool {
+        false
+    }
+
     /// The transcript the case's carried measurement states, and the runs it stands on, for a case
     /// whose [`MetalSource`] is [`MetalSource::Carried`]. `None` for a case record mode runs on
     /// Metal.

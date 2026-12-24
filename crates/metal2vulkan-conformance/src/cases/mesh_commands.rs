@@ -484,6 +484,10 @@ impl Case for UnorderedDraws {
         MetalSource::Run
     }
 
+    fn answers_vary(&self) -> bool {
+        true
+    }
+
     fn record_runs(&self) -> u32 {
         UNORDERED_RUNS
     }

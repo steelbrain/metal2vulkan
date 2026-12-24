@@ -83,6 +83,10 @@ impl Case for HandlerOrder {
         ])
     }
 
+    fn answers_vary(&self) -> bool {
+        true
+    }
+
     fn record_runs(&self) -> u32 {
         // One field is negative and read after a window — the wait had not returned — so it is a
         // race read however wide the window is. More runs do not make it safe; they make it
@@ -126,6 +130,10 @@ impl Case for WithAnEncoderOpen {
                 format!("{SCHEDULED},{COMPLETED},{ENDED}").as_bytes(),
             ),
         ])
+    }
+
+    fn answers_vary(&self) -> bool {
+        true
     }
 
     fn record_runs(&self) -> u32 {

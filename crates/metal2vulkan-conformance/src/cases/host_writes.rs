@@ -75,6 +75,10 @@ impl Case for HostWritesBehindAWait {
         Ok(inputs)
     }
 
+    fn answers_vary(&self) -> bool {
+        true
+    }
+
     fn record_runs(&self) -> u32 {
         // Whether a write landed ahead of a read is an order: a field that flaps says so.
         5
