@@ -715,13 +715,14 @@ entry:
                 encoder.set_compute_pipeline_state(&state).expect("a state");
                 encoder.set_buffer(Some(&from), 0, 0).expect("a buffer");
                 encoder.set_buffer(Some(&to), 0, 1).expect("a buffer");
+                crate::encoder::WROTE_SLOTS.set([0; 2]);
                 let mut filled = Vec::new();
                 for (read, written) in [(0, 0), (256, 0), (512, 256)] {
                     encoder.set_buffer_offset(read, 0).expect("an offset");
                     encoder.set_buffer_offset(written, 1).expect("an offset");
                     (encoder.dispatch_threads([4, 1, 1], [4, 1, 1]))
                         .unwrap_or_else(|error| panic!("{name}: {kernel}: {error}"));
-                    filled.push(encoder.slots_filled());
+                    filled.push(crate::encoder::WROTE_SLOTS.take());
                 }
                 encoder.end_encoding();
                 run(name, &command_buffer);
@@ -990,9 +991,9 @@ entry:
     /// The most user-space instructions a dispatch of four textures and eight buffers after one
     /// buffer's offset moved may retire past one after no change, the `setBufferOffset:atIndex:`
     /// and the dispatch together, on a device that reaches a kernel's buffers at their addresses,
-    /// in an optimised build: lavapipe's 1 325 (2 673 less 1 348) in the lavapipe image (llvmpipe,
-    /// LLVM 23.1.1, 128 bits, on an AMD Zen 4), plus a tenth, rounded up.
-    const MOVED_OFFSET_INSTRUCTIONS: u64 = 1_458;
+    /// in an optimised build: lavapipe's 929 (2 361 less 1 432; llvmpipe, LLVM 23.1.7, 128 bits,
+    /// on an AMD Zen 4), plus a tenth, rounded up.
+    const MOVED_OFFSET_INSTRUCTIONS: u64 = 1_022;
 
     /// The same of one after another buffer was bound at a slot, the bind and the dispatch together:
     /// what a kernel that reaches textures finds again of its slots. The most measured on lavapipe,
@@ -1015,7 +1016,7 @@ entry:
     /// of any slots leaves out. The one-buffer kernel takes none of the four textures, so the
     /// difference holds the textures' work too, which a reference of the same four would cancel.
     /// Then 512 more of the first kernel, each after its first buffer's bind offset moved, which
-    /// looks at that slot again and writes the parameters: at most [`MOVED_OFFSET_INSTRUCTIONS`]
+    /// looks at that slot again and writes its words: at most [`MOVED_OFFSET_INSTRUCTIONS`]
     /// past the first count where the device reaches a kernel's buffers at their addresses, and
     /// printed alone where it binds them, whose driver takes the push. And 512 after another buffer
     /// was bound at a slot, and 512 after another texture was, held likewise to

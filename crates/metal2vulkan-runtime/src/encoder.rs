@@ -40,6 +40,7 @@ use metal2vulkan::pipeline::{
     DEEP_THREADGROUP, GRID_TILE_THREADS,
 };
 use std::ops::BitOr;
+use std::slice::from_ref;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::Arc;
 
@@ -391,6 +392,9 @@ struct DispatchFacts {
     /// state and the argument tables as they are: a sampler, a `set_bytes` copy or a stride set
     /// since, which change none of the facts above, clears it alone.
     filled: bool,
+    /// Where they are, the buffer slots (bit `i` slot `i`) that moved to another offset since,
+    /// whose fields the next dispatch writes first ([`Parameters::refill`]).
+    refill: u32,
 }
 
 /// [`DispatchFacts::moved`] where more than one slot moved.
@@ -411,7 +415,6 @@ impl DispatchFacts {
             (false, _) => SEVERAL_MOVED,
         };
         self.aligned = false;
-        self.filled = false;
     }
 
     /// At a dispatch that finds [`aligned`](Self::aligned) unset: takes the slots of `table` that
@@ -429,6 +432,7 @@ impl DispatchFacts {
         let off = |interface: &Interface| moved_off_place(table, interface, bases, moved);
         self.aligned = !off(interface)
             && !(self.variant.as_ref()).is_some_and(|ran| off(&ran.whole.interface));
+        self.refill |= moved;
         self.aligned
     }
 }
@@ -1756,6 +1760,14 @@ impl ComputeCommandEncoder {
                 building.wrote_through(through);
             }
         }
+        if self.facts.refill != 0 {
+            let moved = std::mem::take(&mut self.facts.refill);
+            if self.facts.filled {
+                let facts = (table, self.facts.nil, core.bases, self.facts.rows);
+                let kept = self.parameters.refill(interface, facts, moved);
+                recording(&mut self.building).again.views &= kept;
+            }
+        }
         let accesses = Accesses {
             table,
             declared: &self.declared.each,
@@ -2407,9 +2419,10 @@ impl Parameters {
     /// Every buffer address is a multiple of the alignment the module takes it to have, which the
     /// dispatch checked first ([`check_alignments`], which gave `nil`).
     ///
-    /// Where they are `filled`, with the interface's fields of the same tables, only the fields
-    /// each dispatch gives values of its own are written ([`Interface::own_fields`]), and the block
-    /// goes into the ring again only where one of those is in it.
+    /// Where they are `filled`, with the interface's fields of the same tables, those of a slot moved
+    /// since written over ([`refill`](Self::refill)), only the fields each dispatch gives values of
+    /// its own are written ([`Interface::own_fields`]), and the block goes into the ring again only
+    /// where one of those is in it.
     fn fill(
         &mut self,
         (interface, filled): (&Interface, bool),
@@ -2441,10 +2454,45 @@ impl Parameters {
         );
         #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
         for &(slot, _) in &interface.views {
-            self.slots[1] |= 1 << slot;
+            wrote_slot(1, slot);
         }
         self.block_address = (interface.block_len > 0).then_some(interface.block_address);
         self.write(&interface.fields, interface, facts, sampler_ids, regions);
+    }
+
+    /// Writes the fields of the buffer slots `moved` (bit `i` slot `i`) over those the last dispatch
+    /// filled, and the uniform views, which start at their slots' addresses, of those that have one.
+    /// Whether every view is as it was: a storage view of a moved slot is, its bind offset a word.
+    #[inline(never)]
+    fn refill(
+        &mut self,
+        interface: &Interface,
+        facts: (&Tables, (u64, u64), Bases, u128),
+        moved: u32,
+    ) -> bool {
+        let has = |slot: u32| moved >> slot & 1 == 1;
+        for field in &interface.fields {
+            if let FieldValue::BufferAddress { slot, .. }
+            | FieldValue::BindOffset { slot, .. }
+            | FieldValue::BufferBounds(slot) = field.value
+            {
+                if has(slot) {
+                    // None of these reads the samplers or what the dispatch gives.
+                    self.write(from_ref(field), interface, facts, &[], (&[0; 32], None, 0));
+                }
+            }
+        }
+        let (table, _, align, _) = facts;
+        let mut kept = true;
+        for (held, &(slot, uniform)) in self.views.iter_mut().zip(&interface.views) {
+            if uniform && has(slot) {
+                *held = view(table, slot, align, true).0;
+                kept = false;
+                #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
+                wrote_slot(1, slot);
+            }
+        }
+        kept
     }
 
     /// For the checks of an unoptimised build: that the parameters kept from the last dispatch are
@@ -2457,8 +2505,12 @@ impl Parameters {
         sampler_ids: &[u32],
         regions: (&[u8; 32], Option<&[u8; 32]>, u64),
     ) {
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        let wrote = WROTE_SLOTS.get();
         let mut whole = Parameters::default();
         whole.fill((interface, false), facts, sampler_ids, regions);
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        WROTE_SLOTS.set(wrote);
         if interface.block_len > 0 {
             let at = interface.block_address as usize;
             whole.push[at..at + 8].copy_from_slice(&self.push[at..at + 8]);
@@ -2467,17 +2519,6 @@ impl Parameters {
             (&whole.push, &whole.block, &whole.views) == (&self.push, &self.block, &self.views),
             "a dispatch's parameters, kept from the last one"
         );
-    }
-
-    /// For the device tests: keeps the buffer slot of which `value` is written ([`Self::slots`]).
-    #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
-    fn wrote_word(&mut self, value: FieldValue) {
-        if let FieldValue::BufferAddress { slot, .. }
-        | FieldValue::BindOffset { slot, .. }
-        | FieldValue::BufferBounds(slot) = value
-        {
-            self.slots[0] |= 1 << slot;
-        }
     }
 
     /// Writes `fields`, of `interface`'s, each at its place.
@@ -2491,7 +2532,12 @@ impl Parameters {
     ) {
         for field in fields {
             #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
-            self.wrote_word(field.value);
+            if let FieldValue::BufferAddress { slot, .. }
+            | FieldValue::BindOffset { slot, .. }
+            | FieldValue::BufferBounds(slot) = field.value
+            {
+                wrote_slot(0, slot);
+            }
             let (bytes, at) = match field.place {
                 Place::Push(offset) => (&mut self.push, offset as usize),
                 Place::Block(offset) => {
@@ -2618,13 +2664,6 @@ impl ComputeCommandEncoder {
         &self.parameters.block
     }
 
-    /// The buffer slots (bit `i` slot `i`) of which the encoder's dispatches since the last call
-    /// wrote a word, and those whose descriptors they made (`tests::compute`).
-    #[cfg(debug_assertions)]
-    pub(crate) fn slots_filled(&mut self) -> [u32; 2] {
-        std::mem::take(&mut self.parameters.slots)
-    }
-
     /// Whether the encoder holds the facts its last dispatch found for its next one: it does where
     /// each setter since set the value it replaced or moved a bound buffer's offset, whose slots the
     /// next dispatch looks at, which `tests::push_window` reads.
@@ -2647,7 +2686,7 @@ impl ComputeCommandEncoder {
     /// Whether the encoder's next dispatch may find its parameters filled by its last
     /// (`tests::repeats`).
     pub(crate) fn keeps(&self) -> bool {
-        self.facts.filled
+        self.facts.filled && self.facts.aligned
     }
 }
 
@@ -2663,10 +2702,21 @@ struct Parameters {
     /// bytes at the address there.
     block_address: Option<u32>,
     views: Vec<Descriptor>,
-    /// For the device tests: the buffer slots (bit `i` slot `i`) of which a word was written, and
-    /// those whose descriptors were made, since they were last asked for.
-    #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
-    slots: [u32; 2],
+}
+
+#[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
+thread_local! {
+    /// The buffer slots (bit `i` slot `i`) of which this thread's dispatches wrote a word, and those
+    /// whose descriptors they made, since a test last took them (`tests::compute`).
+    pub(crate) static WROTE_SLOTS: std::cell::Cell<[u32; 2]> = const { std::cell::Cell::new([0; 2]) };
+}
+
+/// Adds buffer slot `slot` to entry `of` of [`WROTE_SLOTS`].
+#[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
+fn wrote_slot(of: usize, slot: u32) {
+    let mut slots = WROTE_SLOTS.get();
+    slots[of] |= 1 << slot;
+    WROTE_SLOTS.set(slots);
 }
 
 /// The descriptor of buffer slot `slot` of `slots` as a storage buffer of set 0 (`crate::bound`),
