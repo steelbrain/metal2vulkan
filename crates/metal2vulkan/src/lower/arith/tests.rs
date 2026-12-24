@@ -2889,6 +2889,21 @@ const DEVICE_ROUTES: super::fma::Routes = super::fma::Routes {
     half: super::fma::Route::Native,
 };
 
+/// [`super::float_call`], with the notes it records.
+fn noted_call(
+    op: FloatFn,
+    fast: bool,
+    fmf: crate::air::ir::FastMath,
+    f: Form,
+    routes: super::fma::Routes,
+) -> Option<(
+    super::FloatCall,
+    std::collections::BTreeSet<crate::pipeline::artifact::PrecisionNote>,
+)> {
+    let mut notes = std::collections::BTreeSet::new();
+    super::float_call(&mut notes, op, fast, fmf, f, routes).map(|call| (call, notes))
+}
+
 /// `ldexp` on `float` is lowered on the bits ([`math::ldexp_bits`]), which answer a NaN operand
 /// itself, bit for bit, as Metal does (`NanAnswer::Operand`): no NaN of the device's reaches the
 /// result, so the call records no `NativeNanEncoding` and leaves no NaN answer to the device. A
@@ -2910,13 +2925,13 @@ fn float_ldexp_answers_metals_nan_itself() {
         .fold(FastMath::NONE, |a, (b, _)| a.union(*b));
     let routes = DEVICE_ROUTES;
     for fmf in [FastMath::NONE, every] {
-        let call = super::float_call(FloatFn::Ldexp, false, fmf, form(FloatFmt::F32), routes)
+        let call = noted_call(FloatFn::Ldexp, false, fmf, form(FloatFmt::F32), routes)
             .expect("float ldexp");
-        assert_eq!(call.nan, None, "{fmf:?}");
-        let noted = (call.notes.iter()).any(|n| matches!(n, PrecisionNote::NativeNanEncoding));
-        assert!(!noted, "{fmf:?}: {:?}", call.notes);
+        assert_eq!(call.0.nan, None, "{fmf:?}");
+        let noted = (call.1.iter()).any(|n| matches!(n, PrecisionNote::NativeNanEncoding));
+        assert!(!noted, "{fmf:?}: {:?}", call.1);
     }
-    let half = super::float_call(
+    let half = noted_call(
         FloatFn::Ldexp,
         false,
         FastMath::NONE,
@@ -2924,11 +2939,11 @@ fn float_ldexp_answers_metals_nan_itself() {
         routes,
     )
     .expect("half ldexp");
-    assert_eq!(half.nan, Some(A::Canonical));
+    assert_eq!(half.0.nan, Some(A::Canonical));
     assert!(
-        half.notes.contains(&PrecisionNote::NativeNanEncoding),
+        half.1.contains(&PrecisionNote::NativeNanEncoding),
         "{:?}",
-        half.notes
+        half.1
     );
 }
 
@@ -2947,30 +2962,27 @@ fn precise_pow_notes_its_measured_nan_as_the_devices() {
         lanes: 1,
     };
     let routes = DEVICE_ROUTES;
-    let call =
-        super::float_call(FloatFn::Pow, false, FastMath::NONE, f, routes).expect("float pow");
-    assert_eq!(call.nan, Some(A::BaseToExponentOne));
+    let call = noted_call(FloatFn::Pow, false, FastMath::NONE, f, routes).expect("float pow");
+    assert_eq!(call.0.nan, Some(A::BaseToExponentOne));
     assert!(
-        call.notes.contains(&PrecisionNote::NativeNanEncoding),
+        call.1.contains(&PrecisionNote::NativeNanEncoding),
         "{:?}",
-        call.notes
+        call.1
     );
-    let every_note = call.notes.iter();
+    let every_note = call.1.iter();
     assert!(
         !every_note
             .clone()
             .any(|n| *n == PrecisionNote::DeviceNanEncoding),
         "{:?}",
-        call.notes
+        call.1
     );
-    let sin = super::float_call(FloatFn::Sin, true, FastMath::NONE, f, routes).expect("fast sin");
-    assert_eq!(sin.nan, None);
+    let sin = noted_call(FloatFn::Sin, true, FastMath::NONE, f, routes).expect("fast sin");
+    assert_eq!(sin.0.nan, None);
     assert!(
-        sin.notes
-            .iter()
-            .any(|n| *n == PrecisionNote::DeviceNanEncoding),
+        sin.1.iter().any(|n| *n == PrecisionNote::DeviceNanEncoding),
         "{:?}",
-        sin.notes
+        sin.1
     );
 }
 
@@ -2986,10 +2998,10 @@ fn unary_denormals_are_the_device_s() {
     };
     for op in [FloatFn::Floor, FloatFn::Ceil, FloatFn::Abs, FloatFn::Trunc] {
         for fast in [false, true] {
-            let call = super::float_call(op, fast, FastMath::NONE, f, DEVICE_ROUTES)
+            let call = noted_call(op, fast, FastMath::NONE, f, DEVICE_ROUTES)
                 .unwrap_or_else(|| panic!("{op:?}: no float call"));
             assert!(
-                call.notes.contains(&PrecisionNote::DeviceDenormals),
+                call.1.contains(&PrecisionNote::DeviceDenormals),
                 "{op:?}, fast {fast}"
             );
         }
@@ -3017,20 +3029,20 @@ fn float_sign_operations_are_the_device_instructions() {
         .fold(FastMath::NONE, |a, (b, _)| a.union(*b));
     for fmf in [FastMath::NONE, every] {
         for fast in [false, true] {
-            let call = super::float_call(FloatFn::Abs, fast, fmf, scalar(f), DEVICE_ROUTES)
-                .expect("float fabs");
-            assert_eq!(call.nan, Some(A::Operand), "fast {fast}, {fmf:?}");
+            let call =
+                noted_call(FloatFn::Abs, fast, fmf, scalar(f), DEVICE_ROUTES).expect("float fabs");
+            assert_eq!(call.0.nan, Some(A::Operand), "fast {fast}, {fmf:?}");
             for note in [
                 PrecisionNote::NativeNanEncoding,
                 PrecisionNote::NativeTranscendentals,
                 PrecisionNote::DeviceDenormals,
             ] {
-                assert!(call.notes.contains(&note), "{note:?} {fmf:?}");
+                assert!(call.1.contains(&note), "{note:?} {fmf:?}");
             }
         }
-        let call = super::float_call(FloatFn::Abs, false, fmf, scalar(h), DEVICE_ROUTES)
-            .expect("half fabs");
-        assert_eq!(call.nan, Some(A::CanonicalExact), "{fmf:?}");
+        let call =
+            noted_call(FloatFn::Abs, false, fmf, scalar(h), DEVICE_ROUTES).expect("half fabs");
+        assert_eq!(call.0.nan, Some(A::CanonicalExact), "{fmf:?}");
     }
     let mut vals = nan_operands();
     vals.extend([0x8000_0001, 0x807F_FFFF, 0x007F_FFFF, 0xFF7F_FFFF]);

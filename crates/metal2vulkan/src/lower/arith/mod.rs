@@ -891,20 +891,24 @@ fn result_form(cx: &SelectCx<'_>, inst: &Inst) -> Result<Form, Error> {
 /// this family materializes, or a value of a type lowered on the profile (instruction results
 /// are selected on their own; parameters by their family).
 fn check_operands(cx: &SelectCx<'_>, operands: &[Value]) -> Result<(), Error> {
-    for v in operands {
-        if matches!(v, Value::Const(_)) && cx.constant(*v).is_none() {
-            return Err(not_lowered());
-        }
-        cx.lowered_repr(*v, ty_of(cx, *v)?)?;
-    }
-    Ok(())
+    operands.iter().try_for_each(|v| check_operand(cx, *v))
 }
 
-/// The value operands of a non-call instruction, in order.
-fn operands_of(kind: &InstKind) -> Vec<Value> {
-    let mut out = Vec::new();
-    kind.for_each_value(|v| out.push(v));
-    out
+/// [`check_operands`] of one operand.
+fn check_operand(cx: &SelectCx<'_>, v: Value) -> Result<(), Error> {
+    if matches!(v, Value::Const(_)) && cx.constant(v).is_none() {
+        return Err(not_lowered());
+    }
+    cx.lowered_repr(v, ty_of(cx, v)?).map(|_| ())
+}
+
+/// Call `f` on each value operand of `inst` as this family reads them, in order: a call's
+/// arguments, any other instruction's operands.
+fn for_each_operand(inst: &Inst, mut f: impl FnMut(Value)) {
+    match &inst.kind {
+        InstKind::Call(call) => call.args.iter().copied().for_each(f),
+        kind => kind.for_each_value(&mut f),
+    }
 }
 
 /// The exponent `v` is, as [`math::pow_const_int`] takes one: a constant of `f`'s format (`float`
@@ -1102,19 +1106,28 @@ pub fn float_binop_notes(
     fmf: FastMath,
     p: &DeviceProfile,
 ) -> Option<BTreeSet<PrecisionNote>> {
+    let mut notes = BTreeSet::new();
+    note_float_binop(&mut notes, op, fmt, fmf, p).then_some(notes)
+}
+
+/// Add [`float_binop_notes`] to `notes`; whether the operator has any to add, being a float one.
+fn note_float_binop(
+    notes: &mut BTreeSet<PrecisionNote>,
+    op: AirBin,
+    fmt: FloatFmt,
+    fmf: FastMath,
+    p: &DeviceProfile,
+) -> bool {
     if !op.is_float() {
-        return None;
+        return false;
     }
     // The NaN Metal answers is left to the device, noted.
     let native_nan = |answers: bool| answers.then_some(PrecisionNote::NativeNanEncoding);
     if divide::precise(op, fmt, fmf) {
-        return Some(
-            [Some(PrecisionNote::NativeDivision), native_nan(true)]
-                .into_iter()
-                .flatten()
-                .chain(device_float_notes(scalar_float(fmt), true, false))
-                .collect(),
-        );
+        notes.insert(PrecisionNote::NativeDivision);
+        notes.extend(native_nan(true));
+        notes.extend(device_float_notes(scalar_float(fmt), true, false));
+        return true;
     }
     // A `float` remainder with every flag is Metal's `fast::fmod`, with that function's notes.
     if op == AirBin::FRem && fmt == FloatFmt::F32 && every_flag(fmf) {
@@ -1122,30 +1135,30 @@ pub fn float_binop_notes(
             held: Held::Float(FloatFmt::F32),
             lanes: 1,
         };
-        return float_call(FloatFn::Fmod, true, fmf, f, fma::routes(p)).map(|l| l.notes);
+        return float_call(notes, FloatFn::Fmod, true, fmf, f, fma::routes(p)).is_some();
     }
     // A fast `float` division is the device's `OpFDiv`, its `f32` denormals the device's: no
     // device is measured to read a quotient's as Metal does.
     if op == AirBin::FDiv && fmt == FloatFmt::F32 {
-        let mut notes = BTreeSet::from([
+        notes.extend([
             PrecisionNote::DeviceArithmetic,
             PrecisionNote::NativeDivision,
             PrecisionNote::DeviceDenormals,
         ]);
         notes.extend(native_nan(true));
-        return Some(notes);
+        return true;
     }
     // A `float` `+ - *` and remainder answer the device's NaN, noted ([`nan`]), and leave their
     // denormals to the device ([`leave_denormals`]).
     // Metal's `half` and `bfloat` remainders are not measured.
     let answer = binop_answer(op, fmt);
     let nans = answer.is_none();
-    let mut notes: BTreeSet<_> = device_float_notes(scalar_float(fmt), true, nans).collect();
+    notes.extend(device_float_notes(scalar_float(fmt), true, nans));
     if matches!(op, AirBin::FDiv | AirBin::FRem) {
         notes.insert(PrecisionNote::DeviceArithmetic);
     }
     notes.extend(native_nan(answer.is_some()));
-    Some(notes)
+    true
 }
 
 /// The NaN Metal answers for the float binary operator `op` on format `fmt`, which its lowering
@@ -1280,14 +1293,20 @@ fn select_in(
     if let InstKind::Call(call) = &inst.kind {
         return select_call(cx, at, inst, call, chunk, m);
     }
-    let mut ops = operands_of(&inst.kind);
     // A constant element index is a literal of the instruction, never a materialized value.
-    if let InstKind::ExtractElement { idx, .. } | InstKind::InsertElement { idx, .. } = &inst.kind {
-        if matches!(idx, Value::Const(_)) {
-            ops.retain(|v| v != idx);
+    let literal = match inst.kind {
+        InstKind::ExtractElement { idx, .. } | InstKind::InsertElement { idx, .. } => {
+            matches!(idx, Value::Const(_)).then_some(idx)
         }
-    }
-    check_operands(cx, &ops)?;
+        _ => None,
+    };
+    let mut checked = Ok(());
+    for_each_operand(inst, |v| {
+        if checked.is_ok() && literal != Some(v) {
+            checked = check_operand(cx, v);
+        }
+    });
+    checked?;
     // The result is a value of a lowered type (or the operation is refused).
     let result = cx.lowered_repr(Value::Inst(at), inst.ty)?;
     Ok(match &inst.kind {
@@ -1321,8 +1340,7 @@ fn select_in(
                 // ([`divide::native`]), its NaN the device's (Metal answers its canonical one). No
                 // device is measured to read a quotient's denormals as Metal does.
                 Held::Float(fmt) if divide::precise(*op, fmt, *fmf) => {
-                    let notes = float_binop_notes(*op, fmt, *fmf, cx.profile);
-                    cx.precision.extend(notes.unwrap_or_default());
+                    note_float_binop(&mut cx.precision, *op, fmt, *fmf, cx.profile);
                     note_rewrites(cx, (*op, *fmf), *a, *b);
                     fp_env(cx, *fmf, f);
                     leave_denormals(cx, f);
@@ -1330,8 +1348,7 @@ fn select_in(
                     with_nan(cx, s, Some(nan::NanAnswer::Canonical))
                 }
                 Held::Float(fmt) if op.is_float() => {
-                    let notes = float_binop_notes(*op, fmt, *fmf, cx.profile);
-                    cx.precision.extend(notes.unwrap_or_default());
+                    note_float_binop(&mut cx.precision, *op, fmt, *fmf, cx.profile);
                     note_rewrites(cx, (*op, *fmf), *a, *b);
                     fp_env(cx, *fmf, f);
                     let contract = contraction(*fmf);
@@ -1890,8 +1907,9 @@ fn select_float_fn(
     fmf: FastMath,
     f: Form,
 ) -> Result<ArithStrategy, Error> {
-    let lowered = float_call(op, fast, fmf, f, fma::routes(cx.profile)).ok_or_else(not_lowered)?;
-    cx.precision.extend(lowered.notes);
+    let routes = fma::routes(cx.profile);
+    let lowered =
+        float_call(&mut cx.precision, op, fast, fmf, f, routes).ok_or_else(not_lowered)?;
     fp_env(cx, fmf, f);
     if let FloatLowering::Fn(op) = lowered.how {
         let fmod = libm::takes_fmod(op, f);
@@ -1999,11 +2017,10 @@ enum FloatLowering {
 /// that its lowering does not.
 struct FloatCall {
     how: FloatLowering,
-    notes: BTreeSet<PrecisionNote>,
     nan: Option<nan::NanAnswer>,
 }
 
-/// The notes of a call of float function `op` on form `f` lowered as the function itself: the
+/// Add to `notes` those of a call of float function `op` on form `f` lowered as the function itself: the
 /// device's precision where the call takes the device's instruction for one of Metal's functions,
 /// `fabs`, `sign`, `fract` and `fast::sqrt` included ([`FloatFn::native_instruction`],
 /// `NativeTranscendentals`), else the function's precision ([`FloatFn::precision`]); its
@@ -2015,16 +2032,16 @@ struct FloatCall {
 /// device ([`libm::takes_fmod`]), records no precision note, but on `half`, whose zero
 /// remainder of a nonzero dividend is the `float` remainder's sign, where Metal answers `+0`, on
 /// every device ([`FloatFn::half_zero_of_float`], `NativeTranscendentals`).
-fn function_notes(
+fn note_function(
+    notes: &mut BTreeSet<PrecisionNote>,
     op: FloatFn,
     f: Form,
     (denormals, nans): (bool, bool),
-) -> BTreeSet<PrecisionNote> {
+) {
     let fmod = libm::takes_fmod(op, f);
     // The device's instruction for one of Metal's functions, and the device's `fast::sqrt`: its
     // precision is Vulkan's, and its `f32` denormals the device's.
     let native_uses = !(fmod || libm::operands(op, f).is_empty()) || op.native_instruction();
-    let mut notes = BTreeSet::new();
     if native_uses {
         notes.insert(PrecisionNote::NativeTranscendentals);
     } else if !fmod {
@@ -2039,15 +2056,12 @@ fn function_notes(
         notes.insert(PrecisionNote::NativeDivision);
     }
     notes.extend(device_float_notes(f, denormals || native_uses, nans));
-    notes
 }
 
 /// The note of a fused multiply-add: `NativeFma`, since every route takes the device's `Fma`
 /// ([`fma::Route::Native`], [`fma::Route::F16Native`]), which [`finish`] records for every one a
 /// family takes.
-fn native_fma() -> BTreeSet<PrecisionNote> {
-    BTreeSet::from([PrecisionNote::NativeFma])
-}
+const FMA_NOTE: PrecisionNote = PrecisionNote::NativeFma;
 
 /// The lowering of float function `op` called with the `fast_` prefix if `fast` and with
 /// fast-math flags `fmf`, on operands of form `f`, on a profile whose fused multiply-adds take
@@ -2058,32 +2072,32 @@ fn native_fma() -> BTreeSet<PrecisionNote> {
 /// where Metal's table covers the call are noted `DeviceDenormals` ([`coverage_left`]). Each is a
 /// static note of the call's lowering, never decided by a measurement of the device.
 fn float_call(
+    notes: &mut BTreeSet<PrecisionNote>,
     op: FloatFn,
     fast: bool,
     fmf: FastMath,
     f: Form,
     routes: fma::Routes,
 ) -> Option<FloatCall> {
-    let mut call = float_call_of(op, fast, fmf, f, routes)?;
-    let mut native = BTreeSet::new();
+    let call = float_call_of(notes, op, fast, fmf, f, routes)?;
     if call.nan.is_some() {
-        native.insert(PrecisionNote::NativeNanEncoding);
+        notes.insert(PrecisionNote::NativeNanEncoding);
     }
     if let FloatLowering::Fn(op) = call.how {
         if native_min_max(op, f) {
-            native.insert(PrecisionNote::NativeMinMax);
+            notes.insert(PrecisionNote::NativeMinMax);
         }
     }
     // The `f32` denormals the device reads, which Metal's table covers ([`leave_denormals`]).
     if coverage_left(call.how, f) {
-        native.insert(PrecisionNote::DeviceDenormals);
+        notes.insert(PrecisionNote::DeviceDenormals);
     }
-    call.notes.extend(native);
     Some(call)
 }
 
 /// [`float_call`] before the device's NaN and minimum and maximum notes.
 fn float_call_of(
+    notes: &mut BTreeSet<PrecisionNote>,
     op: FloatFn,
     fast: bool,
     fmf: FastMath,
@@ -2110,9 +2124,9 @@ fn float_call_of(
                 }
                 _ => device.then_some(nan::NanAnswer::Canonical),
             };
+            notes.insert(FMA_NOTE);
             return Some(FloatCall {
                 how: FloatLowering::Fma(fma),
-                notes: native_fma(),
                 nan,
             });
         }
@@ -2128,13 +2142,11 @@ fn float_call_of(
     // as for any function.
     if matches!(op, FloatFn::Mix | FloatFn::Dot) {
         let fmt = f.float_fmt()?;
-        let mut notes = BTreeSet::from([if op == FloatFn::Mix {
-            PrecisionNote::NativeMix
-        } else {
-            PrecisionNote::NativeDot
-        }]);
         if op == FloatFn::Mix {
+            notes.insert(PrecisionNote::NativeMix);
             notes.extend(device_float_notes(f, true, false));
+        } else {
+            notes.insert(PrecisionNote::NativeDot);
         }
         let nan = match (op, fmt) {
             (FloatFn::Mix, FloatFmt::F32) => Some(nan::NanAnswer::Canonical),
@@ -2142,7 +2154,6 @@ fn float_call_of(
         };
         return Some(FloatCall {
             how: FloatLowering::Fn(op),
-            notes,
             nan,
         });
     }
@@ -2154,10 +2165,9 @@ fn float_call_of(
     if fast && op == FloatFn::Fmod && f.float_fmt() == Some(FloatFmt::F32) {
         if let Some(fma) = fma::Fma::by(routes, f) {
             let device = fma.route.device_float();
-            let notes = BTreeSet::from([PrecisionNote::DeviceArithmetic]);
+            notes.extend([PrecisionNote::DeviceArithmetic, FMA_NOTE]);
             return Some(FloatCall {
                 how: FloatLowering::FastFmod(fma),
-                notes: notes.into_iter().chain(native_fma()).collect(),
                 nan: device.then_some(nan::NanAnswer::Canonical),
             });
         }
@@ -2170,8 +2180,9 @@ fn float_call_of(
     let nan = answer.filter(|_| !metal_nans);
     // A function whose denormals Metal's table reads ([`denormal::covered`]) is noted where the
     // device's reading is left ([`call_coverage`], [`float_call`]); the device's instruction for
-    // one of Metal's functions records its denormals itself ([`function_notes`]).
-    let mut notes = function_notes(
+    // one of Metal's functions records its denormals itself ([`note_function`]).
+    note_function(
+        notes,
         op,
         f,
         (
@@ -2185,7 +2196,6 @@ fn float_call_of(
     }
     Some(FloatCall {
         how: FloatLowering::Fn(op),
-        notes,
         nan,
     })
 }
@@ -2220,7 +2230,8 @@ pub fn float_call_notes(
         lanes: u8::try_from(call.ty.lanes).ok()?,
     };
     let fast = call.precision == crate::air::intrinsics::Precision::Fast;
-    float_call(op, fast, fmf, f, fma::routes(p)).map(|lowered| lowered.notes)
+    let mut notes = BTreeSet::new();
+    float_call(&mut notes, op, fast, fmf, f, fma::routes(p)).map(|_| notes)
 }
 
 impl PrecisionNote {
@@ -2293,18 +2304,14 @@ pub(super) fn select_sincos(
     );
     // Each result's NaN is the device's, noted as a call of its own's (`float_call`'s rule): Metal's
     // `sincos` answers its `sin` and `cos`, word for word (cases 7b283404 and f6524207, every
-    // pair). Each records its notes as a call of its own (`function_notes`).
+    // pair). Each records its notes as a call of its own (`note_function`).
     for op in [FloatFn::Sin, FloatFn::Cos] {
         let answer = f
             .float_fmt()
             .and_then(|fmt| nan::function_answer(op, symbol_fast, every_flag(call.fmf), fmt));
         let metal_nans = f.float_fmt().is_some_and(|fmt| op.metal_nans(fmt));
-        let notes = function_notes(
-            op,
-            f,
-            (!op.metal_denormals(), !metal_nans && answer.is_none()),
-        );
-        cx.precision.extend(notes);
+        let left = (!op.metal_denormals(), !metal_nans && answer.is_none());
+        note_function(&mut cx.precision, op, f, left);
         note_native_nan(cx, answer.filter(|_| !metal_nans));
     }
     fp_env(cx, call.fmf, f);
@@ -2524,23 +2531,62 @@ fn operand(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>, v: Value) -> BResu
     }
 }
 
+/// The SPIR-V values of an instruction's operands, in order: up to four held in place, as all but a
+/// call of many arguments has, else a list.
+enum Operands {
+    None,
+    /// The first so many of the four.
+    Few([SValue; 4], usize),
+    Many(Vec<SValue>),
+}
+
+impl Operands {
+    /// Append `x`.
+    fn push(&mut self, x: SValue) {
+        match self {
+            Operands::None => *self = Operands::Few([x; 4], 1),
+            Operands::Few(held, n) => match held.get_mut(*n) {
+                Some(free) => {
+                    *free = x;
+                    *n += 1;
+                }
+                None => *self = Operands::Many(held.iter().copied().chain([x]).collect()),
+            },
+            Operands::Many(all) => all.push(x),
+        }
+    }
+}
+
+impl std::ops::Deref for Operands {
+    type Target = [SValue];
+
+    fn deref(&self) -> &[SValue] {
+        match self {
+            Operands::None => &[],
+            Operands::Few(held, n) => held.get(..*n).unwrap_or(held),
+            Operands::Many(all) => all,
+        }
+    }
+}
+
 /// The SPIR-V values of the first `n` operands (all when `None`) of instruction `inst`.
 fn operand_values(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
     inst: &Inst,
     n: Option<usize>,
-) -> BResult<Vec<SValue>> {
-    let vals: Vec<Value> = match &inst.kind {
-        InstKind::Call(call) => call.args.to_vec(),
-        kind => operands_of(kind),
-    };
-    let take = n.unwrap_or(vals.len()).min(vals.len());
-    let mut out = Vec::with_capacity(take);
-    for v in vals.into_iter().take(take) {
-        out.push(operand(cx, fb, v)?);
-    }
-    Ok(out)
+) -> BResult<Operands> {
+    let mut out = Operands::None;
+    let mut left = n.unwrap_or(usize::MAX);
+    let mut made = Ok(());
+    for_each_operand(inst, |v| {
+        if left == 0 || made.is_err() {
+            return;
+        }
+        left -= 1;
+        made = operand(cx, fb, v).map(|x| out.push(x));
+    });
+    made.map(|()| out)
 }
 
 fn nth(cx: &mut EmitCx<'_>, xs: &[SValue], i: usize) -> BResult<SValue> {
