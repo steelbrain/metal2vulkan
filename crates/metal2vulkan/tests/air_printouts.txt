@@ -359,13 +359,16 @@ mesh_commands.ll 2f11801f338131e5
 mesh_depth_bias.ll 27952abdbb4fa4ab
 mesh_draws.ll 4fde6d3053279c92
 mesh_gated.ll 0bfb675db1dacaa2
+mesh_ids_and_indices.ll 8479d10e285a8877
 mesh_lines.ll a9fdf18c6298368e
+mesh_narrower_inputs.ll 2f30357370b2e9e2
 mesh_object_grid.ll 8cb737581520b8d5
 mesh_object_memory.ll 9cc6455aba1a1a7b
 mesh_order.ll c266ac4d8fbbe320
 mesh_outputs.ll 06c06c3095c67e12
 mesh_partial_barrier.ll 1387e528e1971196
 mesh_pipeline_limits.ll 95887f501dc23aa7
+mesh_point_sizes.ll 760648839a7bfdb7
 mesh_resources.ll 03f8d29c3260c59f
 mesh_simd.ll 105b20cd6913d3a7
 mip_level_sampling.ll b65b1cd3ed7e0d26
