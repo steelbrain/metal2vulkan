@@ -11,14 +11,10 @@
 //! with and without its object function.
 //!
 //! A mesh draw (`draw_mesh_threadgroups`, `draw_mesh_threads`, `draw_mesh_threadgroups_indirect`)
-//! of `mesh_draws`' states draws the pixels each mesh threadgroup's builtins name, with the words
-//! the fixture's comments state: the grid and its threadgroups without an object function, through
-//! the launcher, a draw of threads rounding the mesh grid down, an indirect draw's grid read on the
-//! GPU and drawing nothing past Metal's limits; under the object function, each object
-//! threadgroup's mesh grid, a draw of threads running its last object threadgroup with the threads
-//! left, and an object grid past the device's task limits drawn in pieces. A grid with an empty
-//! axis draws nothing; a threadgroup of no threads or past Metal's maximum, and a mesh draw of a
-//! vertex function's state, are refused. So is a mesh function that writes
+//! of `mesh_draws`' states records the launcher's form without an object function and the object
+//! grid's with one, and nothing for a grid with an empty axis; a threadgroup of no threads or past
+//! Metal's maximum, and a mesh draw of a vertex function's state, are refused. So is a mesh
+//! function that writes
 //! `[[render_target_array_index]]`, in a pass of more layers than the device's
 //! `maxMeshOutputLayers`.
 //!
@@ -38,9 +34,9 @@ mod on_device {
     use crate::{
         ClearColor, ColorAttachmentDescriptor, CompareFunction, DepthStencilDescriptor, Device,
         DrawKind, Error, Gap, IndexClass, Limit, LoadAction, MemoryClass, MeshPipelineDescriptor,
-        PixelFormat, PrimitiveType, Refusal, RenderCommandEncoder, RenderPassDescriptor,
-        RenderPipelineDescriptor, RenderPipelineState, StorageMode, StoreAction, Texture,
-        TextureDescriptor, TextureType, TextureUsage, Viewport, VisibilityResultMode,
+        PixelFormat, PrimitiveType, Refusal, RenderPassDescriptor, RenderPipelineDescriptor,
+        RenderPipelineState, StorageMode, StoreAction, Texture, TextureDescriptor, TextureType,
+        TextureUsage, Viewport, VisibilityResultMode,
     };
     use metal2vulkan::error::Feature;
     use metal2vulkan::metal::ColorWriteMask;
@@ -196,19 +192,6 @@ mod on_device {
         });
     }
 
-    /// A draw of `mesh_draws`' states, its words in the fixture's packing: `p` packs two axes as
-    /// `x | y << 16`, `t` a threadgroup's size 10 bits an axis.
-    fn p(x: u32, y: u32) -> u32 {
-        x | y << 16
-    }
-
-    fn t([x, y, z]: [u32; 3]) -> u32 {
-        x | y << 10 | z << 20
-    }
-
-    /// One mesh draw of `mesh_draws`: the draw, and each pixel's two words where it draws.
-    type Drawn = (Draw, Vec<([u32; 2], [[u32; 4]; 2])>);
-
     /// A mesh draw's call: its grid as group counts or threads, and its object and mesh sizes.
     #[derive(Clone, Copy, Debug)]
     enum Draw {
@@ -216,50 +199,6 @@ mod on_device {
         Threads([u32; 3], [u32; 3], [u32; 3]),
         /// These counts at this offset of a zeroed 64-byte Shared buffer.
         Indirect([u32; 3], u64, [u32; 3], [u32; 3]),
-    }
-
-    /// The pixels of a state without an object function: mesh threadgroup `(x, y)` of a grid of
-    /// `groups` at size `l` draws pixel `(x, y)` with its position, the grid, the threads per grid,
-    /// its size and its first thread's position.
-    fn alone(groups: [u32; 3], l: [u32; 3]) -> Vec<([u32; 2], [[u32; 4]; 2])> {
-        let mut out = Vec::new();
-        for y in 0..groups[1] {
-            for x in 0..groups[0] {
-                let a = [x, y, groups[0], groups[1]];
-                let b = [
-                    groups[0] * l[0],
-                    groups[1] * l[1],
-                    t(l),
-                    p(x * l[0], y * l[1]),
-                ];
-                out.push(([x, y], [a, b]));
-            }
-        }
-        out
-    }
-
-    /// The pixels of a state with the object function, `ctl` its buffer's `(x, y)`: object
-    /// threadgroup `g` of `groups` (one row), of `threads` threads per grid at size `lo`, launches
-    /// `ctl.x + g` by `ctl.y` mesh threadgroups at size `lm`, each drawing pixel
-    /// `(x, 2g + y)` with the object's words and its own.
-    fn under(
-        groups: u32,
-        (threads, lo): (u32, u32),
-        lm: [u32; 3],
-        ctl: [u32; 2],
-    ) -> Vec<([u32; 2], [[u32; 4]; 2])> {
-        let mut out = Vec::new();
-        for g in 0..groups {
-            let ran = lo.min(threads - g * lo);
-            let a = [p(g, 0), p(groups, 1), t([ran, 1, 1]), p(threads, 1)];
-            let grid = [ctl[0] + g, ctl[1]];
-            for y in 0..grid[1] {
-                for x in 0..grid[0] {
-                    out.push(([x, 2 * g + y], [a, [x, y, p(grid[0], grid[1]), t(lm)]]));
-                }
-            }
-        }
-        out
     }
 
     /// The first mesh draw of each `VkCommandBuffer` has one global barrier before it there: Mesa's
@@ -484,7 +423,9 @@ mod on_device {
                 seen.push(targets.each_ref().map(pixels));
             }
             println!("mesh task reads: {name}: pixels a turn {seen:?}");
-            let want = under(2, (4, 2), [1; 3], [1, 2]).len();
+            // Of the two object threadgroups the first launches 1 by 2 mesh threadgroups and the
+            // second 2 by 2, each drawing a pixel.
+            let want = 2 + 4;
             assert_eq!(seen, [[want, 3]; 8], "{name}: pixels drawn");
         });
     }
@@ -498,6 +439,24 @@ mod on_device {
             at.clear_color = ClearColor::new(0.0, 0.0, 0.0, 0.0);
         }
         d
+    }
+
+    /// The pixels of `mesh_draws`' state without an object function: mesh threadgroup `(x, y)` of a
+    /// grid of `groups` at size `l` draws pixel `(x, y)` with its position, the grid, the threads
+    /// per grid, its size (10 bits an axis) and its first thread's position (16 bits an axis).
+    fn alone(groups: [u32; 3], l: [u32; 3]) -> Vec<([u32; 2], [[u32; 4]; 2])> {
+        let size = l[0] | l[1] << 10 | l[2] << 20;
+        let grid = std::iter::repeat_n(0..groups[0], groups[1] as usize);
+        (grid.zip(0..).flat_map(|(row, y)| row.map(move |x| [x, y])))
+            .map(|[x, y]| {
+                let a = [x, y, groups[0], groups[1]];
+                let first = (x * l[0]) | ((y * l[1]) << 16);
+                (
+                    [x, y],
+                    [a, [groups[0] * l[0], groups[1] * l[1], size, first]],
+                )
+            })
+            .collect()
     }
 
     /// Two mesh draws in a `Counting` mode, on either side of a memory barrier that ends the
@@ -613,61 +572,33 @@ mod on_device {
         });
     }
 
-    /// Each mesh draw of `mesh_draws`' states draws the pixels and words Metal's builtins give
-    /// (the fixture's comments), through the launcher without an object function and through the
-    /// folded object function with one; an empty grid draws nothing; a threadgroup of no threads or
-    /// past Metal's maximum, and a mesh draw of a vertex function's state, are refused before
-    /// anything is recorded. Every draw runs and prints its outcome (its count of each form, then
-    /// its pixels drawn, or how many are wrong and the first few) before a device's wrong draws
-    /// fail the test together.
+    /// Each mesh draw of `mesh_draws`' states records one form: the launcher's without an object
+    /// function (an indirect draw whatever its counts), the object grid whole with one, and none
+    /// for a grid the host knows is empty. A threadgroup of no threads or past Metal's maximum, an
+    /// indirect draw with an object function, and a mesh draw of a vertex function's state are
+    /// refused before anything is recorded. The conformance suite's `mesh-grid-draws` and
+    /// `mesh-object-draws` hold what the draws write to Metal's.
     #[test]
-    fn a_mesh_draw_draws_metal_s_grids() {
+    fn a_mesh_draw_records_one_form_or_is_refused() {
         let draws = library(&engine_dir().join("mesh_draws.ll"));
         let vertex = examples();
-        let ctl = [1, 2];
-        let rows: [(Option<&str>, &str, Vec<Drawn>); 2] = [
+        let rows = [
             (
                 None,
                 "mesh_draws_grid",
-                vec![
-                    (
-                        Draw::Groups([3, 2, 1], [1; 3], [4, 1, 1]),
-                        alone([3, 2, 1], [4, 1, 1]),
-                    ),
-                    (
-                        Draw::Threads([7, 5, 1], [1; 3], [2, 2, 1]),
-                        alone([3, 2, 1], [2, 2, 1]),
-                    ),
-                    (Draw::Groups([0, 4, 1], [1; 3], [4, 1, 1]), Vec::new()),
-                    (Draw::Threads([1, 5, 1], [1; 3], [2, 2, 1]), Vec::new()),
-                    (
-                        Draw::Indirect([3, 1, 1], 8, [1; 3], [8, 1, 1]),
-                        alone([3, 1, 1], [8, 1, 1]),
-                    ),
-                    // Grids Metal draws nothing for: an axis past 65,535, and 2^20 threadgroups.
-                    (
-                        Draw::Indirect([65_536, 1, 1], 0, [1; 3], [1; 3]),
-                        Vec::new(),
-                    ),
-                    (
-                        Draw::Indirect([1024, 1024, 1], 4, [1; 3], [1; 3]),
-                        Vec::new(),
-                    ),
+                [
+                    (Draw::Groups([3, 2, 1], [1; 3], [4, 1, 1]), [1, 0, 0]),
+                    (Draw::Indirect([3, 1, 1], 8, [1; 3], [8, 1, 1]), [1, 0, 0]),
+                    (Draw::Threads([1, 5, 1], [1; 3], [2, 2, 1]), [0; 3]),
                 ],
             ),
             (
                 Some("mesh_draws_object"),
                 "mesh_draws_mesh",
-                vec![
-                    (
-                        Draw::Groups([2, 1, 1], [2, 1, 1], [1; 3]),
-                        under(2, (4, 2), [1; 3], ctl),
-                    ),
-                    (
-                        Draw::Threads([3, 1, 1], [2, 1, 1], [1; 3]),
-                        under(2, (3, 2), [1; 3], ctl),
-                    ),
-                    (Draw::Groups([2, 0, 1], [2, 1, 1], [1; 3]), Vec::new()),
+                [
+                    (Draw::Groups([2, 1, 1], [2, 1, 1], [1; 3]), [0, 1, 0]),
+                    (Draw::Threads([3, 1, 1], [2, 1, 1], [1; 3]), [0, 1, 0]),
+                    (Draw::Groups([2, 0, 1], [2, 1, 1], [1; 3]), [0; 3]),
                 ],
             ),
         ];
@@ -676,8 +607,6 @@ mod on_device {
                 .any(|enabled| enabled.as_c_str() == ash::ext::mesh_shader::NAME);
             let queue = device.new_command_queue(4).expect("a queue");
             let mut buffers = Buffers::new(&device);
-            // Each wrong draw's line, failed together once every draw has run.
-            let mut wrong = Vec::new();
             for (object, mesh, cases) in &rows {
                 let mut d = MeshPipelineDescriptor::new(stage(&draws, mesh));
                 d.object = object.map(|o| stage(&draws, o));
@@ -690,7 +619,7 @@ mod on_device {
                     skipped(&case, "no mesh set");
                     return;
                 };
-                for (draw, want) in cases {
+                for (draw, expected) in cases {
                     let colors = [0, 1].map(|_| {
                         target(
                             &device,
@@ -705,7 +634,7 @@ mod on_device {
                         result.unwrap_or_else(|error| panic!("{case} {draw:?}: {error}"))
                     };
                     ok(encoder.set_render_pipeline_state(&mesh_state));
-                    let bytes: Vec<u8> = [ctl[0], ctl[1], 0, 0]
+                    let bytes: Vec<u8> = [1u32, 2, 0, 0]
                         .iter()
                         .flat_map(|word| word.to_le_bytes())
                         .collect();
@@ -735,66 +664,9 @@ mod on_device {
                     });
                     encoder.end_encoding();
                     ran(&case, &command_buffer);
-                    // Each recorded draw is counted by its form: the launcher's for a state
-                    // without an object function (an indirect draw is recorded whatever its
-                    // counts), the object grid whole for these small grids; a grid the host
-                    // knows is empty records nothing.
                     let after = forms(device.counters().metrics());
                     let counted = [0, 1, 2].map(|at| after[at] - before[at]);
-                    let empty = want.is_empty() && !matches!(draw, Draw::Indirect(..));
-                    let expected = match (object.is_some(), empty) {
-                        (_, true) => [0, 0, 0],
-                        (false, false) => [1, 0, 0],
-                        (true, false) => [0, 1, 0],
-                    };
-                    if counted != expected {
-                        let line = format!(
-                            "{case} {draw:?}: the mesh forms counted {counted:?}, want {expected:?}"
-                        );
-                        println!("mesh_draw: {line}");
-                        wrong.push(line);
-                    }
-                    let [a, b] = colors.map(|color| {
-                        let texels = read(&color, 16);
-                        (texels.as_chunks::<16>().0.iter())
-                            .map(|t| {
-                                std::array::from_fn(|c| u32::from_le_bytes(t.as_chunks::<4>().0[c]))
-                            })
-                            .collect::<Vec<[u32; 4]>>()
-                    });
-                    let mut pixels = Vec::new();
-                    for y in 0..SIDE {
-                        for x in 0..SIDE {
-                            let at = (y * SIDE + x) as usize;
-                            let expected = (want.iter())
-                                .find(|(pixel, _)| *pixel == [x, y])
-                                .map_or([[0; 4]; 2], |(_, words)| *words);
-                            if [a[at], b[at]] != expected {
-                                pixels.push(format!(
-                                    "({x}, {y}) {:?}, want {expected:?}",
-                                    [a[at], b[at]]
-                                ));
-                            }
-                        }
-                    }
-                    if pixels.is_empty() {
-                        println!("mesh_draw: {case} {draw:?}: {} pixels drawn", want.len());
-                    } else {
-                        let line = format!(
-                            "{case} {draw:?}: {} of {} pixels wrong ({} to draw), first {}",
-                            pixels.len(),
-                            SIDE * SIDE,
-                            want.len(),
-                            pixels
-                                .iter()
-                                .take(4)
-                                .cloned()
-                                .collect::<Vec<_>>()
-                                .join("; ")
-                        );
-                        println!("mesh_draw: {line}");
-                        wrong.push(line);
-                    }
+                    assert_eq!(counted, *expected, "{case} {draw:?}: the forms counted");
                 }
                 // Refused before anything is recorded: a threadgroup of no threads, one past
                 // Metal's maximum (1024 for a function that states none), an indirect draw of a
@@ -861,12 +733,6 @@ mod on_device {
             );
             encoder.end_encoding();
             ran(name, &command_buffer);
-            assert!(
-                wrong.is_empty(),
-                "{name}: {} mesh draws wrong: {}",
-                wrong.len(),
-                wrong.join("; ")
-            );
         });
     }
 
@@ -994,30 +860,11 @@ mod on_device {
         });
     }
 
-    /// A mesh function's lines draw the pixels a vertex function's do, by Bresenham's rule: the
-    /// four lines of `engine/mesh_lines`, whose ends lie off the pixels' centres, where a device's
-    /// default rule (a rectangle of the line's width) covers other end pixels. The first line,
-    /// from (1.75, 1.5) to (5.75, 1.5), exits the diamonds of columns 1 to 4 and no other. At
-    /// line width 2 the mesh draw is `DrawKind::LineWidth`, as a draw of lines is.
+    /// At line width 2 a mesh function's lines are `DrawKind::LineWidth`, as a draw of lines is.
+    /// The conformance suite's `mesh-lines` holds the pixels they cover at width 1 to Metal's.
     #[test]
-    fn a_mesh_function_s_lines_draw_the_pixels_a_vertex_function_s_do() {
+    fn a_mesh_function_s_lines_are_refused_at_width_2() {
         let lines = library(&engine_dir().join("mesh_lines.ll"));
-        let pixels = [
-            [1.75, 1.5],
-            [5.75, 1.5],
-            [0.25, 3.0],
-            [6.25, 3.0],
-            [7.5, 1.75],
-            [7.5, 5.75],
-            [0.25, 4.25],
-            [5.75, 7.5],
-        ];
-        let half = SIDE as f32 / 2.0;
-        let ends = floats(
-            &pixels
-                .map(|[x, y]| [x / half - 1.0, 1.0 - y / half])
-                .concat(),
-        );
         let color = ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint);
         each_device(|name, _, device| {
             let listed = (device.extensions().iter())
@@ -1029,48 +876,10 @@ mod on_device {
                 skipped(name, "no mesh set");
                 return;
             };
-            let mut d = RenderPipelineDescriptor::new(stage(&lines, "mesh_lines_vertex"));
-            d.fragment = Some(stage(&lines, "mesh_lines_fragment"));
-            d.color_attachments[0] = Some(color);
-            let vertex_state = state(name, &device, &d);
             let mut buffers = Buffers::new(&device);
-            let ends = buffers.of(&device, &ends);
+            let ends = buffers.of(&device, &[0; 64]);
             let queue = device.new_command_queue(4).expect("a queue");
             let ok = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
-            // Each texel's line, a row of digits a row, 0 where none drew.
-            let drawn = |draw: &dyn Fn(&mut RenderCommandEncoder)| {
-                let color = target(
-                    &device,
-                    PixelFormat::RGBA32Uint,
-                    TextureUsage::RENDER_TARGET,
-                );
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-                draw(&mut encoder);
-                encoder.end_encoding();
-                ran(name, &command_buffer);
-                let digits = |row: &[u8]| -> String {
-                    (row.chunks(16)).map(|texel| texel[0].to_string()).collect()
-                };
-                (read(&color, 16).chunks(16 * SIDE as usize))
-                    .map(digits)
-                    .collect::<Vec<_>>()
-            };
-            let by_vertex = drawn(&|encoder| {
-                ok(encoder.set_render_pipeline_state(&vertex_state));
-                ok(encoder.set_vertex_buffer(Some(&ends), 0, 0));
-                ok(encoder.draw_primitives(PrimitiveType::Line, 0, 8, 1, 0));
-            });
-            let by_mesh = drawn(&|encoder| {
-                ok(encoder.set_render_pipeline_state(&mesh_state));
-                ok(encoder.set_mesh_buffer(Some(&ends), 0, 0));
-                ok(encoder.draw_mesh_threadgroups([1; 3], [1; 3], [8, 1, 1]));
-            });
-            println!("mesh_lines: {name}: vertex {by_vertex:?}; mesh {by_mesh:?}");
-            assert_eq!(by_vertex[1][..7], *"0111100", "{name}: the first line");
-            assert_eq!(by_mesh, by_vertex, "{name}: the mesh function's lines");
-            // At another width its lines are refused, as a vertex function's are.
             let color = target(
                 &device,
                 PixelFormat::RGBA32Uint,

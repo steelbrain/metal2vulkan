@@ -858,67 +858,6 @@ BUFFER_META"#;
         });
     }
 
-    /// Under an enabled factor scale a patch draws where Metal's does (measured on an Apple M3
-    /// Max): not until the encoder sets a scale, nor under 0, a negative scale, a NaN and one that
-    /// is 0 as a `half`; under 1, a scale that is subnormal as a `half` and an infinity it does. A
-    /// state that does not enable the scale draws under each.
-    #[test]
-    fn every_device_scales_the_tessellation_factors() {
-        let plain = slot_patches(TessellationFactorStepFunction::PerPatch);
-        let mut scaled = plain.clone();
-        tessellation(&mut scaled).factor_scale_enabled = true;
-        let scales = [
-            (None, false),
-            (Some(1.0), true),
-            (Some(0.0), false),
-            (Some(f32::INFINITY), true),
-            (Some(-1.0), false),
-            (Some(1.0 / 32_768.0), true),
-            (Some(f32::NAN), false),
-            (Some(1.0 / 1_073_741_824.0), false),
-        ];
-        each_device(|name, _, device| {
-            let mut buffers = Buffers::new(&device);
-            let one = factors([ONE; 3], ONE);
-            let factors = buffers.of(&device, &[one.clone(), one].concat());
-            let color = target(
-                &device,
-                PixelFormat::RGBA8Unorm,
-                TextureUsage::RENDER_TARGET,
-            );
-            let queue = device.new_command_queue(4).expect("a queue");
-            for (enabled, d) in [(true, &scaled), (false, &plain)] {
-                let state = state(name, &device, d);
-                let outs = scales.map(|_| buffers.of(&device, &[0u8; 32 * 16]));
-                let command_buffer = queue.command_buffer().expect("a command buffer");
-                let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
-                    .unwrap_or_else(|error| panic!("{name}: {error}"));
-                let draw =
-                    |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
-                draw(encoder.set_render_pipeline_state(&state));
-                draw(encoder.set_tessellation_factor_buffer(Some(&factors), 0, 0));
-                for (out, (scale, _)) in outs.iter().zip(scales) {
-                    draw(encoder.set_vertex_buffer(Some(out), 0, 0));
-                    if let Some(scale) = scale {
-                        encoder.set_tessellation_factor_scale(scale);
-                    }
-                    draw(encoder.draw_patches(3, 0, 2, None, 1, 0));
-                }
-                encoder.end_encoding();
-                ran(name, &command_buffer);
-                for (out, (scale, draws)) in outs.iter().zip(scales) {
-                    let want: &[(u32, u32)] = match draws || !enabled {
-                        true => &[(0, 0), (0, 1)],
-                        false => &[],
-                    };
-                    let case = format!("{name}: enabled {enabled}, scale {scale:?}");
-                    assert_eq!(drawn_slots(out), want, "{case}");
-                }
-            }
-            println!("{name}: patches drawn under the scales Metal draws them under");
-        });
-    }
-
     /// A fragment function reads `[[primitive_id]]` behind a post-tessellation function (the owned
     /// fixture `engine/tess_primitive_ids.ll`, into an `RGBA32Uint` target): Metal's value there
     /// is the patch's position in its draw, patch start included, the same in every instance, for

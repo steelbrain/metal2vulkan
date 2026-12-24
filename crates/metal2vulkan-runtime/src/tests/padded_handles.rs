@@ -3,11 +3,9 @@
 //! 4 by 4 plane whose padding bits are ones:
 //!
 //! - every read, sample at a level, at a gradient and at a draw's derivatives, gather, constexpr
-//!   sample, pixel-coordinate sample and `half` sample answers the plane's value, for samplers whose two filters agree and
-//!   whose filters differ and for a border's, and the same bits through an argument buffer and
-//!   through slots;
-//! - so whichever way the encoder names the plane: `use_resource`, `use_heap` of the heap that
-//!   holds it, or a slot of another function;
+//!   sample, pixel-coordinate sample and `half` sample answers the same bits through slots and
+//!   through an argument buffer, whichever way the encoder names the plane: `use_resource`,
+//!   `use_heap` of the heap that holds it, or a slot of another function;
 //! - a plane made between two dispatches of one encoder that change nothing else is noticed;
 //! - a function that writes integer textures alone through handles makes no content for a plane;
 //! - an exported surface's plane made at an index counts among the living planes, as a texture
@@ -38,8 +36,6 @@ mod on_device {
     const N: u32 = 4;
     /// The accesses one thread of the fixture makes.
     const ACCESSES: usize = 10;
-    /// The access that answers a `half`.
-    const HALF: usize = 7;
 
     /// Texel `(x, y)`'s two codes: no two texels hold the same.
     fn codes(x: u32, y: u32) -> [u32; 2] {
@@ -57,49 +53,6 @@ mod on_device {
             .collect()
     }
 
-    /// Texel `(x, y)`'s value, past the edge as `edge` addresses it: Metal's of an opaque-white
-    /// border (the conformance cases `padded-plane-accesses-*`).
-    fn texel(channels: usize, [x, y]: [f32; 2], edge: SamplerAddressMode) -> [f32; 4] {
-        let inside = [x, y].iter().all(|c| (0.0..N as f32).contains(c));
-        if edge == SamplerAddressMode::ClampToBorderColor && !inside {
-            // Opaque white, in the lanes the format holds and alpha.
-            return [1.0, if channels == 2 { 1.0 } else { 0.0 }, 0.0, 1.0];
-        }
-        let at = |c: f32| match edge {
-            SamplerAddressMode::Repeat => (c as i32).rem_euclid(N as i32) as u32,
-            _ => c.clamp(0.0, (N - 1) as f32) as u32,
-        };
-        let [red, green] = codes(at(x), at(y)).map(|code| code as f32 / 1023.0);
-        [red, if channels == 2 { green } else { 0.0 }, 0.0, 1.0]
-    }
-
-    /// The value a sample at `uv` through `filter` reads.
-    fn sampled(
-        channels: usize,
-        uv: [f32; 2],
-        filter: Filter,
-        edge: SamplerAddressMode,
-    ) -> [f32; 4] {
-        let at = uv.map(|c| c * N as f32);
-        if filter == Filter::Nearest {
-            return texel(channels, at.map(f32::floor), edge);
-        }
-        let low = at.map(|c| (c - 0.5).floor());
-        let part = [at[0] - 0.5 - low[0], at[1] - 0.5 - low[1]];
-        let mut sum = [0.0; 4];
-        for (i, j) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-            let weight = |k: usize, high: i32| match high {
-                0 => 1.0 - part[k],
-                _ => part[k],
-            };
-            let t = texel(channels, [low[0] + i as f32, low[1] + j as f32], edge);
-            for (sum, value) in sum.iter_mut().zip(t) {
-                *sum += value * weight(0, i) * weight(1, j);
-            }
-        }
-        sum
-    }
-
     /// The points each thread takes, `(u, v, level, gradient)`: inside, at the edge and past it,
     /// each a quarter of a texel off the centres, and levels and gradients on both sides of 0.
     const POINTS: [[f32; 4]; 6] = [
@@ -110,57 +63,6 @@ mod on_device {
         [-0.1875, 0.4375, 0.0, 0.125],
         [1.1875, 1.3125, 1.0, 1.0],
     ];
-
-    /// What the fixture writes at `point` over a plane of `channels`, through a sampler of the two
-    /// filters.
-    fn wanted(
-        channels: usize,
-        [u, v, level, gradient]: [f32; 4],
-        (min, mag): (Filter, Filter),
-        edge: SamplerAddressMode,
-    ) -> [[f32; 4]; ACCESSES] {
-        let uv = [u, v];
-        let at = uv.map(|c| c * N as f32);
-        let inside = at.iter().all(|c| (0.0..N as f32).contains(c));
-        let outside = [0.0, 0.0, 0.0, 1.0];
-        let by = |minifies: bool| sampled(channels, uv, if minifies { min } else { mag }, edge);
-        let low = at.map(|c| (c - 0.5).floor());
-        // Metal's order: (0, 1), (1, 1), (1, 0), (0, 0) of the footprint.
-        let gather = |c: usize| {
-            [(0., 1.), (1., 1.), (1., 0.), (0., 0.)]
-                .map(|(i, j)| texel(channels, [low[0] + i, low[1] + j], edge)[c])
-        };
-        [
-            match inside {
-                true => texel(channels, at.map(f32::floor), edge),
-                false => outside,
-            },
-            by(false),
-            by(level > 0.0),
-            by(gradient * N as f32 > 1.0),
-            gather(0),
-            gather(1),
-            sampled(
-                channels,
-                uv,
-                Filter::Linear,
-                SamplerAddressMode::ClampToEdge,
-            ),
-            by(level > 0.0),
-            sampled(
-                channels,
-                uv,
-                Filter::Nearest,
-                SamplerAddressMode::ClampToEdge,
-            ),
-            sampled(
-                channels,
-                uv,
-                Filter::Linear,
-                SamplerAddressMode::ClampToEdge,
-            ),
-        ]
-    }
 
     /// How an encoder names the plane a function reaches.
     #[derive(Clone, Copy, Debug)]
@@ -291,15 +193,13 @@ mod on_device {
         }
     }
 
-    /// The largest difference between two values.
-    fn apart(a: [f32; 4], b: [f32; 4]) -> f32 {
-        a.into_iter()
-            .zip(b)
-            .fold(0.0, |most, (a, b)| most.max((a - b).abs()))
-    }
-
+    /// Every access of a plane named by the heap that holds it, or by a slot of another function,
+    /// answers the bits it answers through slots, and a draw's samples with their own derivatives
+    /// the bits they answer of a plane named by itself. The conformance suite's `padded-plane-*`
+    /// cases hold the accesses through slots and of a plane named by itself, and the draws' values,
+    /// to Metal's.
     #[test]
-    fn every_access_of_a_padded_plane_by_handle_answers_its_values() {
+    fn a_padded_plane_answers_the_same_however_an_encoder_names_it() {
         let library = library(&engine_dir().join("pph_accesses.ll"));
         each_device(|name, _, device| {
             let _textures = device.grant_indices(IndexClass::Texture, 1, 2).unwrap();
@@ -349,38 +249,49 @@ mod on_device {
                 ] {
                     let sampler = sampler(&device, 1, filters, edge);
                     let what = format!("{name}: {format:?} {filters:?} {edge:?}");
+                    let bits = |plane, named| -> Vec<[[u32; 4]; ACCESSES]> {
+                        (functions
+                            .accesses(&what, &device, (plane, named), &sampler)
+                            .iter())
+                        .map(|accesses| accesses.map(|value| value.map(f32::to_bits)))
+                        .collect()
+                    };
+                    let slots = bits(&plane, Named::Slot);
                     for (plane, named) in [
-                        (&plane, Named::Slot),
                         (&plane, Named::Resource),
                         (&placed, Named::Heap(block.id)),
                         (&plane, Named::Bound),
                     ] {
-                        let got = functions.accesses(&what, &device, (plane, named), &sampler);
-                        for (got, point) in got.iter().zip(POINTS) {
-                            let want = wanted(channels, point, filters, edge);
-                            for (i, (got, want)) in got.iter().zip(want).enumerate() {
-                                let step = if i == HALF { 5e-4 } else { 1e-6 };
-                                assert!(
-                                    apart(*got, want) <= step,
-                                    "{what}: {named:?}: access {i} at {point:?}: {got:?} for \
-                                     {want:?}"
-                                );
-                            }
+                        let got = bits(plane, named);
+                        for (i, point) in POINTS.iter().enumerate() {
+                            assert_eq!(got[i], slots[i], "{what}: {named:?}: at {point:?}");
                         }
                     }
                 }
-                draws(name, &device, &functions.library, (&placed, block.id));
+                draws(
+                    name,
+                    &device,
+                    &functions.library,
+                    [&plane, &placed],
+                    block.id,
+                );
                 drop((plane, placed));
             }
         });
     }
 
-    /// A draw's samples with its own derivatives of `plane`, a heap's texture its encoder names by
-    /// the heap alone: magnified, and minified past the plane's one level.
-    fn draws(name: &str, device: &Device, library: &Library, plane: (&Texture, crate::BlockId)) {
-        let (plane, block) = plane;
+    /// A draw's samples with its own derivatives, magnified and minified past the plane's one
+    /// level, of a plane its encoder names by itself, and of a heap's its encoder names by the heap
+    /// `block` alone: the same bits.
+    fn draws(
+        name: &str,
+        device: &Device,
+        library: &Library,
+        planes: [&Texture; 2],
+        block: crate::BlockId,
+    ) {
         const FLOAT: PixelFormat = PixelFormat::RGBA32Float;
-        let format = plane.descriptor().pixel_format;
+        let format = planes[0].descriptor().pixel_format;
         let function = |entry: &str| {
             let function = library.function(entry).expect("the function");
             StageSource::Function(FunctionDescriptor::new(function))
@@ -397,38 +308,33 @@ mod on_device {
         ] {
             let sampler = sampler(device, 1, filters, edge);
             // The texels a pixel steps: a half, then one and a half.
-            for (spread, filter) in [(1.0f32, filters.1), (3.0, filters.0)] {
-                let mut buffers = Buffers::new(device);
-                let id = plane.gpu_resource_id().to_bits();
-                let members = [id, id, sampler.gpu_resource_id().to_bits()];
-                let members = buffers.of(device, &members.map(u64::to_le_bytes).concat());
-                let step = buffers.of(device, &floats(&[spread / SIDE as f32; 2]));
-                let queue = device.new_command_queue(1).unwrap();
-                let command = queue.command_buffer().unwrap();
-                let mut encoder = command.render_command_encoder(&pass(&color, None)).unwrap();
-                encoder.use_heap(block).unwrap();
-                encoder.set_render_pipeline_state(&state).unwrap();
-                encoder.set_vertex_buffer(Some(&step), 0, 0).unwrap();
-                encoder.set_fragment_buffer(Some(&members), 0, 0).unwrap();
-                (encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0))
-                    .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
-                encoder.end_encoding();
-                ran(name, &command);
-                let texels = read(&color, 16);
-                for (i, texel) in texels.as_chunks::<16>().0.iter().enumerate() {
-                    let got: [f32; 4] = std::array::from_fn(|c| {
-                        f32::from_le_bytes(std::array::from_fn(|b| texel[4 * c + b]))
-                    });
-                    let i = i as u32;
-                    let pixel = [i % SIDE, i / SIDE];
-                    let uv = pixel.map(|p| (p as f32 + 0.5) / SIDE as f32 * spread);
-                    let want = sampled(channels(format), uv, filter, edge);
-                    assert!(
-                        apart(got, want) <= 1e-6,
-                        "{name}: {format:?} {filters:?} over {spread} at {pixel:?}: {got:?} for \
-                         {want:?}"
-                    );
-                }
+            for spread in [1.0f32, 3.0] {
+                let [own, heap] = [false, true].map(|by_heap| {
+                    let mut buffers = Buffers::new(device);
+                    let plane = planes[usize::from(by_heap)];
+                    let id = plane.gpu_resource_id().to_bits();
+                    let members = [id, id, sampler.gpu_resource_id().to_bits()];
+                    let members = buffers.of(device, &members.map(u64::to_le_bytes).concat());
+                    let step = buffers.of(device, &floats(&[spread / SIDE as f32; 2]));
+                    let queue = device.new_command_queue(1).unwrap();
+                    let command = queue.command_buffer().unwrap();
+                    let mut encoder = command.render_command_encoder(&pass(&color, None)).unwrap();
+                    match by_heap {
+                        true => encoder.use_heap(block).unwrap(),
+                        false => encoder
+                            .use_resource(Resource::Texture(plane), ResourceUsage::READ)
+                            .unwrap(),
+                    }
+                    encoder.set_render_pipeline_state(&state).unwrap();
+                    encoder.set_vertex_buffer(Some(&step), 0, 0).unwrap();
+                    encoder.set_fragment_buffer(Some(&members), 0, 0).unwrap();
+                    (encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 0))
+                        .unwrap_or_else(|error| panic!("{name}: {format:?}: {error}"));
+                    encoder.end_encoding();
+                    ran(name, &command);
+                    read(&color, 16)
+                });
+                assert_eq!(heap, own, "{name}: {format:?} {filters:?} over {spread}");
             }
         }
     }

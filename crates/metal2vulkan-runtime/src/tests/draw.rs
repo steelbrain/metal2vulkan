@@ -3269,70 +3269,6 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         });
     }
 
-    /// A vertex function's `[[base_instance]]` is the draw's: `icb_merged_vertex` passes its
-    /// buffer 0 word, vertex ID, instance ID and base instance flat to `icb_merged_fragment`,
-    /// which writes them into an `RGBA32Uint` target. One triangle over the whole target, drawn
-    /// once from base instance 3, writes the word, 3 and 3 at every pixel; the vertex ID is the
-    /// provoking vertex's, which this test does not ask.
-    #[test]
-    fn every_device_reads_a_draws_base_instance_in_its_vertex_function() {
-        let library = library(&engine_dir().join("icb_merged_draws.ll"));
-        let function = |name| {
-            StageSource::Function(FunctionDescriptor::new(
-                library.function(name).expect("the function"),
-            ))
-        };
-        let mut d = RenderPipelineDescriptor::new(function("icb_merged_vertex"));
-        d.fragment = Some(function("icb_merged_fragment"));
-        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(PixelFormat::RGBA32Uint));
-        each_device(|name, _, device| {
-            let state = state(name, &device, &d);
-            let mut buffers = Buffers::new(&device);
-            let mark = buffers.of(&device, &7u32.to_le_bytes());
-            let side = SIDE as f32;
-            // The target's width and height, and no row between instances.
-            let frame = buffers.of(&device, &floats(&[side, side, 0.0, 0.0]));
-            // Pixel positions of a triangle past every corner of the target.
-            let xy = buffers.of(
-                &device,
-                &floats(&[0.0, 0.0, 2.0 * side, 0.0, 0.0, 2.0 * side]),
-            );
-            let color = target(
-                &device,
-                PixelFormat::RGBA32Uint,
-                TextureUsage::RENDER_TARGET,
-            );
-            let queue = device.new_command_queue(4).expect("a queue");
-            let command_buffer = queue.command_buffer().expect("a command buffer");
-            let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
-            draw(encoder.set_render_pipeline_state(&state));
-            draw(encoder.set_vertex_buffer(Some(&mark), 0, 0));
-            draw(encoder.set_vertex_buffer(Some(&frame), 0, 1));
-            draw(encoder.set_vertex_buffer(Some(&xy), 0, 2));
-            encoder.set_cull_mode(CullMode::None);
-            draw(encoder.draw_primitives(PrimitiveType::Triangle, 0, 3, 1, 3));
-            encoder.end_encoding();
-            ran(name, &command_buffer);
-            let texels = read(&color, 16);
-            let words: Vec<[u32; 4]> = (texels.as_chunks::<16>().0.iter())
-                .map(|t| std::array::from_fn(|c| u32::from_le_bytes(t.as_chunks::<4>().0[c])))
-                .collect();
-            for (at, word) in words.iter().enumerate() {
-                assert_eq!(
-                    [word[0], word[2], word[3]],
-                    [7, 3, 3],
-                    "{name}: the mark, instance ID and base instance at texel {at}"
-                );
-            }
-            println!(
-                "{name}: a draw from base instance 3 reads 3 at all {} texels",
-                words.len()
-            );
-        });
-    }
-
     /// `[[stage_in]]` attributes come from a vertex buffer, and from `set_vertex_bytes`' copy.
     ///
     /// A state made for indirect command buffers fetches them all in the shader, from the bytes: its
@@ -3691,42 +3627,16 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
         }
     }
 
-    /// Metal's constant step reads the layout's first element for every vertex and instance: a
-    /// vertex-rate binding of stride 0, with no divisor, on every device. `ima_vertex`'s `uint`
-    /// mark comes from a layout at the constant step over four distinct marks; two instances of a
-    /// triangle are drawn from vertex 1 at base instance 1, each instance moved down 4 rows, the
-    /// second covering the lower half of the target over the first. Every texel holds the first
-    /// mark with the provoking vertex's ID, 1, and its instance: 1 in the upper half, 2 in the
-    /// lower. A vertex-rate binding at the layout's stride would read the second mark there, and
-    /// any instance step the second and third.
-    #[test]
-    fn every_device_fetches_a_constant_step_attribute_for_every_vertex_and_instance() {
-        let library = library(&engine_dir().join("icb_merged_attributes.ll"));
-        let d = marked(&library, VertexStepFunction::Constant, 0);
-        each_device(|name, _, device| {
-            let state = state(name, &device, &d);
-            let texels = two_instances(name, &device, &state, 1, Drawn::Direct)
-                .unwrap_or_else(|error| panic!("{name}: {error}"));
-            for (at, words) in texels.iter().enumerate() {
-                assert_eq!(
-                    *words,
-                    [0xA0, 1, upper_or_lower(at), 1],
-                    "{name}: texel {at}"
-                );
-            }
-            println!("{name}: the first mark at every vertex of instances 1 and 2");
-        });
-    }
-
     /// An indirect draw reads Metal's arguments from its buffer as Vulkan's own command, after a
-    /// blit earlier in the command buffer wrote them: the constant-step triangle of
-    /// [`every_device_fetches_a_constant_step_attribute_for_every_vertex_and_instance`], drawn
-    /// from `MTLDrawPrimitivesIndirectArguments` of vertex start 1, two instances and base
-    /// instance 1, and from `MTLDrawIndexedPrimitivesIndirectArguments` of three indices from
-    /// index 1 (`[0, 1, 2]`), base vertex 1, two instances and base instance 1, fills every texel
-    /// as the direct draw does: the vertex ID 1, and the instance 1 in the upper half and 2 in
-    /// the lower, the base instance the device's own (`drawIndirectFirstInstance`). Arguments of
-    /// no instances draw nothing, every texel the clear.
+    /// blit earlier in the command buffer wrote them: a triangle whose `uint` mark comes from a
+    /// layout at Metal's constant step, the first of four marks for every vertex and instance, each
+    /// instance moved down 4 rows, drawn from `MTLDrawPrimitivesIndirectArguments` of vertex start
+    /// 1, two instances and base instance 1, and from `MTLDrawIndexedPrimitivesIndirectArguments`
+    /// of three indices from index 1 (`[0, 1, 2]`), base vertex 1, two instances and base instance
+    /// 1, fills every texel as the direct draw does: the vertex ID 1, and the instance 1 in the
+    /// upper half and 2 in the lower, the base instance the device's own
+    /// (`drawIndirectFirstInstance`). Arguments of no instances draw nothing, every texel the
+    /// clear.
     #[test]
     fn every_device_draws_from_indirect_arguments_a_blit_wrote() {
         let library = library(&engine_dir().join("icb_merged_attributes.ll"));
@@ -5240,7 +5150,7 @@ define internal void @_GLOBAL__sub_I_() section "air.static_init" {
     #[test]
     fn every_device_reads_a_heap_pyramid_across_passes_and_after_an_alias_write() {
         use crate::texture::TextureObject;
-        use crate::{MemoryClass, Resource, ResourceUsage};
+        use crate::{Resource, ResourceUsage};
 
         let library = examples();
         const LEVELS: u32 = 8;

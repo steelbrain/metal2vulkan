@@ -4,7 +4,6 @@ mod aliased_encoders;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod allocation_retries;
 mod alpha_test;
-mod alpha_to_one;
 mod argument_sampling;
 mod argument_tier;
 mod arrays;

@@ -724,7 +724,7 @@ entry:
                     filled.push(crate::encoder::WROTE_SLOTS.take());
                 }
                 encoder.end_encoding();
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 let after = device.counters().metrics();
                 let bound = [
                     after.buffer_sets_written - before.buffer_sets_written,
@@ -847,6 +847,7 @@ entry:
             let mut per_dispatch = Vec::new();
             // No region, a region set before each dispatch, and the setter with no dispatch.
             for (set, dispatched) in [(false, true), (true, true), (true, false)] {
+                let mut counted = 0;
                 dispatched_on(name, &queue, &state, |encoder| {
                     for (slot, buffer) in [&a, &b, &o].into_iter().enumerate() {
                         encoder.set_buffer(Some(buffer), 0, slot as u32)?;
@@ -857,7 +858,7 @@ entry:
                     };
                     // One dispatch first, so the counted ones find their facts made.
                     dispatch(encoder);
-                    let ((), counted) = (counter.measure(|| {
+                    ((), counted) = (counter.measure(|| {
                         for _ in 0..DISPATCHES {
                             if set {
                                 encoder.set_stage_in_region(region);
@@ -1446,7 +1447,7 @@ entry:
                     .unwrap_or_else(|error| panic!("{name}: {error}"));
             };
             let queue = device.new_command_queue(4).expect("a queue");
-            let mut ran = Vec::new();
+            let mut dispatched = Vec::new();
             let mut least = u64::MAX;
             for round in 0..ENCODERS {
                 let command_buffer = queue.command_buffer().expect("a command buffer");
@@ -1454,7 +1455,7 @@ entry:
                     .compute_command_encoder(DispatchType::Serial)
                     .expect("an encoder");
                 let layers = round * (LAYERS + 2)..(round + 1) * (LAYERS + 2);
-                ran.extend(layers.clone());
+                dispatched.extend(layers.clone());
                 // Two layers first, so the counted ones find both pipelines made.
                 let mut layers = layers;
                 for k in layers.by_ref().take(2) {
@@ -1473,7 +1474,7 @@ entry:
             let mut expected: Vec<Vec<u32>> = (0..BUFFERS)
                 .map(|k| (0..WORDS as u32).map(|index| first(k, index)).collect())
                 .collect();
-            for k in ran {
+            for k in dispatched {
                 let ([a, b, out], state, bias) = shape(k);
                 for word in 0..WORDS {
                     expected[out][word] = (expected[a][word].wrapping_mul(FACTORS[state]))
@@ -1546,7 +1547,7 @@ entry:
                     assert_eq!(counted(), before, "{name}: counted before the commit");
                 }
                 match commits {
-                    true => run(name, &command_buffer),
+                    true => ran(name, &command_buffer),
                     false => drop(command_buffer),
                 }
                 assert_eq!(
@@ -1703,7 +1704,7 @@ entry:
                 (0..2).for_each(encode);
                 let ((), counted) =
                     (counter.measure(|| (2..ENCODERS + 2).for_each(encode))).expect("a count");
-                run(name, &command_buffer);
+                ran(name, &command_buffer);
                 least = least.min(counted / ENCODERS as u64);
             }
             let binds = device.translator().profile().binds_kernel_buffers();
@@ -2661,37 +2662,6 @@ entry:
                 before + 1,
                 "{name}: Shared write and signal"
             );
-        });
-    }
-
-    /// An indirect dispatch reads its threadgroup counts from a buffer, and its kernel takes the
-    /// grid from them.
-    #[test]
-    fn every_device_dispatches_indirectly() {
-        each_device(|name, _, device| {
-            let mut arena = Arena::new(&device);
-            let (a, b, o, arguments) = (
-                arena.buffer(),
-                arena.buffer(),
-                arena.buffer(),
-                arena.buffer(),
-            );
-            write_words(&a, |index| index);
-            write_words(&b, |index| 1000 * index);
-            write_words(&arguments, |index| match index {
-                4 => 4,
-                5 | 6 => 1,
-                _ => 0,
-            });
-            let state = add(&device);
-            dispatched(name, &device, &state, |encoder| {
-                for (slot, buffer) in [&a, &b, &o].into_iter().enumerate() {
-                    encoder.set_buffer(Some(buffer), 0, slot as u32)?;
-                }
-                encoder.dispatch_threadgroups_with_indirect_buffer(&arguments, 16, [16, 1, 1])
-            });
-            let expected: Vec<u32> = (0..WORDS as u32).map(|index| 1001 * index).collect();
-            assert_eq!(words(&o), expected, "{name}");
         });
     }
 

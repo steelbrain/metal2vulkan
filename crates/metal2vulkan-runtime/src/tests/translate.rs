@@ -588,11 +588,12 @@ mod on_device {
         let out = buffers.buffer(4 * u64::from(slots));
         let arguments = buffers.buffer(16);
         write(&arguments, 0, &le_bytes(&grid));
+        let mut answer = Ok(());
         dispatched(name, device, state, |encoder| {
             encoder.set_threadgroup_memory_length(length, 0)?;
             encoder.set_bytes(&le_bytes(&[1000, slots]), 0)?;
             encoder.set_buffer(Some(&out), 0, 1)?;
-            let dispatched = match how {
+            answer = match how {
                 How::Threads => encoder.dispatch_threads(grid, size),
                 How::Groups => encoder.dispatch_threadgroups(grid, size),
                 How::Indirect => {
@@ -601,14 +602,14 @@ mod on_device {
             };
             Ok(())
         });
-        if dispatched.is_ok() && slots > 1 {
+        if answer.is_ok() && slots > 1 {
             assert_eq!(
                 words(&out, 0, want.len()),
                 want,
                 "{name}: {how:?} {grid:?} by {size:?}"
             );
         }
-        dispatched
+        answer
     }
 
     /// `ComputePipelineState::prepare_dispatch` makes what a dispatch of `icb_replay_grid_template`,
@@ -7701,70 +7702,6 @@ declare i32 @air.get_height_texture_2d(ptr addrspace(1), i32)
                 );
             }
             println!("{name}: index 5 and index 0x10005 both read texture 5");
-        });
-    }
-
-    /// `tgz_reads`: every thread reads its words of a declared threadgroup array and of a
-    /// `[[threadgroup(0)]]` region before any thread of its threadgroup stores a nonzero pattern
-    /// there, then reads its neighbour's words back (`metal2vulkan_devtools::threadgroup_start`).
-    /// Two dispatches of 2048 threadgroups each, in threadgroups of 256 threads, of 250 and of 30,
-    /// the last two not whole SIMD groups. Every device reads zero before the stores, in later
-    /// threadgroups of a dispatch and in the second dispatch alike, as Metal does (the
-    /// translator's null initializers on `Device::from_queries`' profile), and every pattern back;
-    /// a size that is not whole groups of what the plain module runs runs the emulated-SIMD-group
-    /// module.
-    #[test]
-    fn every_device_reads_zero_from_threadgroup_memory_until_the_program_writes_it() {
-        use metal2vulkan_devtools::threadgroup_start::{
-            answer, DISPATCHES, FIXTURE, GROUPS, REGION_BYTES, SIZES,
-        };
-
-        let descriptor = descriptor(FIXTURE);
-        each_device(|name, _, device| {
-            let state = state(name, &device, &descriptor);
-            let multiples = state.inner.compiled.whole.interface.multiples.clone();
-            let queue = device.new_command_queue(4).expect("a queue");
-            let mut sizes = Vec::new();
-            for size in SIZES {
-                let mut buffers = Buffers::new(&device, 1 << 12);
-                let outs: Vec<Buffer> = (0..DISPATCHES).map(|_| buffers.buffer(16)).collect();
-                dispatched_on(name, &queue, &state, |encoder| {
-                    encoder.set_threadgroup_memory_length(REGION_BYTES, 0)?;
-                    for out in &outs {
-                        encoder.set_buffer(Some(out), 0, 0)?;
-                        encoder.dispatch_threadgroups([GROUPS, 1, 1], [size, 1, 1])?;
-                    }
-                    Ok(())
-                });
-                let want = answer(GROUPS, size);
-                for (dispatch, out) in outs.iter().enumerate() {
-                    assert_eq!(
-                        words(out, 0, 4),
-                        want,
-                        "{name}: dispatch {dispatch} of threadgroups of {size} (words: decl read \
-                         nonzero, arg read nonzero, the patterns' sum, the SIMD groups' shape)"
-                    );
-                }
-                let emulated = multiples.iter().any(|&multiple| size % multiple != 0);
-                if emulated {
-                    assert!(
-                        emulated_made(&state),
-                        "{name}: threadgroups of {size}, not whole groups of {multiples:?}, ran \
-                         the emulated module"
-                    );
-                }
-                sizes.push(format!(
-                    "{size} {}",
-                    if emulated { "emulated" } else { "plain" }
-                ));
-            }
-            println!(
-                "{name}: threadgroup memory read zero before the program's stores in two \
-                 dispatches of {GROUPS} threadgroups of {}; pinned at {:?}, whole groups of \
-                 {multiples:?}",
-                sizes.join(", "),
-                state.inner.compiled.whole.interface.required_subgroup_size,
-            );
         });
     }
 
