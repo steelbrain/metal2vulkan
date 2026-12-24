@@ -2923,8 +2923,11 @@ impl ComputePipelineState {
         })
     }
 
-    /// Whether two handles are one state.
-    pub(crate) fn is(&self, other: &ComputePipelineState) -> bool {
+    /// Whether `self` and `other` are one state object: the pointer equality of two
+    /// `MTLComputePipelineState` objects. Clones are one state; two states made of one descriptor are
+    /// two. A number a program keeps for a state may name another once the state is freed; this
+    /// compares two states that live, so its answer cannot be wrong that way.
+    pub fn is(&self, other: &ComputePipelineState) -> bool {
         Arc::ptr_eq(&self.inner, &other.inner)
     }
 }

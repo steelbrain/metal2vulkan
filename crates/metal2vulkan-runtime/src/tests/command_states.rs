@@ -1232,4 +1232,48 @@ mod on_device {
             println!("{name}: commands read back hold what their encodings stated");
         });
     }
+
+    /// A command's state read back is the state object it was set, a clone's too, and none of
+    /// another made of the same descriptor; a kernel's states compare alike.
+    #[test]
+    fn every_device_knows_the_state_a_command_gives_back() {
+        let indexed = library(&engine_dir().join("icb_merged_indexed.ll"));
+        each_form(|name, _, device| {
+            let [encoder, other] =
+                [(); 2].map(|()| kernel(name, &device, &indexed, "icb_indexed_16"));
+            assert!(encoder.is(&encoder.clone()), "{name}: a kernel's clone");
+            assert!(!encoder.is(&other), "{name}: a kernel's second state");
+            let Some(commands) = commands(name, &device, &own(), N) else {
+                return;
+            };
+            let made = [(); 2].map(|()| masked(name, &device, &indexed, ColorWriteMask::ALL));
+            assert!(made[0].is(&made[0].clone()), "{name}: a clone");
+            assert!(!made[0].is(&made[1]), "{name}: a second state");
+            let of = [0, 1, 1, 0];
+            set(name, &commands, &made, &of);
+            let length = commands.records_length(N);
+            let mut buffers = Buffers::sized(&device, length);
+            let into = buffers.of(&device, &vec![0; length as usize]);
+            let queue = device.new_command_queue(4).expect("a queue");
+            let command_buffer = queue.command_buffer().expect("a command buffer");
+            let mut blit = ok(name, command_buffer.blit_command_encoder());
+            let records = ok(
+                name,
+                blit.copy_indirect_commands_to_buffer(&commands, 0..N, &into, 0),
+            );
+            blit.end_encoding();
+            ran(name, &command_buffer);
+            let contents = into.contents().expect("a Shared buffer");
+            // SAFETY: the buffer's bytes, which no GPU work uses any more.
+            let bytes = unsafe { std::slice::from_raw_parts(contents.as_ptr(), length as usize) };
+            let read = ok(name, records.commands(bytes));
+            assert_eq!(read.len(), of.len(), "{name}");
+            for (command, &at) in read.iter().zip(&of) {
+                let state = command.render_pipeline_state.as_ref().expect("a state");
+                assert!(state.is(&made[at]), "{name}: the state set");
+                assert!(!state.is(&made[1 - at]), "{name}: the other");
+            }
+            println!("{name}: a command gives back the state it was set");
+        });
+    }
 }

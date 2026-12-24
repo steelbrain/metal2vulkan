@@ -9408,6 +9408,7 @@ of its command buffer reads: a render pass's end orders its writes before every 
   into a buffer of the program's, and the `CommandRecords` it answers reads them there once the
   command buffer completed: each command's draw, the device addresses of its buffers, its strides,
   its barrier and its own pipeline state, whichever of the CPU, a function and a blit encoded it.
+  `RenderPipelineState::is` says whether that state is an object the program holds.
   Metal has no such call. What Metal's calls take as a buffer and an offset is one address, and a
   patch draw's control points per patch and its factors' instance stride are not read back: no
   record holds them.
