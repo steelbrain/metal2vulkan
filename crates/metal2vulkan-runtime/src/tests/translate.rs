@@ -4386,9 +4386,9 @@ attributes #1 = { convergent nounwind willreturn }
                 assert_eq!(caches.merged_live(), 0, "{name}: after write {write}");
             }
 
-            // One more kernel, with no memory for the merge, and then no room for the cache.
-            states.push(state_and_look(name, &device, last));
-            assert!(read().len() < data().len(), "{name}: the blob lacks it");
+            // The cache a byte larger again, with no memory for the merge, and then no room for
+            // the cache. No kernel grows it here: one that doubles it is written at once.
+            caches.grow_by_a_byte();
             let before = writes();
             let skipped = || (device.counters().metrics()).pipeline_cache_writes_skipped;
             for (refused, room, skips) in [(true, u64::MAX, 1), (false, 1, 0)] {
