@@ -34,41 +34,68 @@ mod on_device {
     fn every_device_runs_a_threadgroup_deeper_than_the_floor() {
         let path = engine_dir().join("simd_ops.ll");
         let bitcode = llvm_assemble(&path);
-        let library = Library::from_air(&bitcode).expect("the library");
-        let function = library.function("simd_sum_k").expect("the kernel");
+        run_deep(&bitcode, "simd_sum_k", &[DEPTH], 0, want);
+    }
+
+    /// A whole native subgroup and a partial one may take different modules. Read a
+    /// neighbour's live words after the reductions, including from lanes which sat out.
+    #[test]
+    fn every_device_preserves_a_full_arena_across_simd_sums() {
+        let bitcode = llvm_assemble_text(metal2vulkan_devtools::FULL_ARENA);
+        run_deep(&bitcode, "full_arena", &[64, DEPTH, 128], 32 * 1024, |t| {
+            let sum = if t % 2 == 0 { 16 * 16 * 4 } else { 0 };
+            1000 + (t ^ 1) + 17 + sum
+        });
+    }
+
+    fn run_deep(
+        bitcode: &[u8],
+        entry: &str,
+        depths: &[u32],
+        shared_bytes: u32,
+        want: fn(u32) -> u32,
+    ) {
+        let library = Library::from_air(bitcode).expect("the library");
+        let function = library.function(entry).expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),
         ));
-        let out_len = u64::from(DEPTH * 4);
         each_device(|name, _, device| {
+            if device.core().limits.max_shared_memory < shared_bytes {
+                eprintln!("SKIPPED: {name} cannot hold the {shared_bytes}-byte array");
+                return;
+            }
             let state = device
                 .new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers)
                 .unwrap_or_else(|error| panic!("{name}: {error}"));
-            let block = device
-                .take_block(MemoryClass::Shared, out_len)
-                .expect("a Shared block");
-            let output = device
-                .new_buffer(block.id, 0, out_len, Some(0))
-                .expect("the output");
-            dispatched(name, &device, &state, |encoder| {
-                encoder.set_buffer(Some(&output), 0, 0)?;
-                encoder.dispatch_threads([1, 1, DEPTH], [1, 1, DEPTH])
-            });
-            let contents = output.contents().expect("a Shared buffer");
-            let mut wrong = Vec::new();
-            for t in 0..DEPTH {
-                // SAFETY: the word lies in the buffer, which is alive, and its work completed.
-                let got = unsafe {
-                    (contents.as_ptr().cast::<u32>())
-                        .add(t as usize)
-                        .read_unaligned()
-                };
-                if got != want(t) {
-                    wrong.push((t, got, want(t)));
+            for &depth in depths {
+                let out_len = u64::from(depth * 4);
+                let block = device
+                    .take_block(MemoryClass::Shared, out_len)
+                    .expect("a Shared block");
+                let output = device
+                    .new_buffer(block.id, 0, out_len, Some(0))
+                    .expect("the output");
+                dispatched(name, &device, &state, |encoder| {
+                    encoder.set_buffer(Some(&output), 0, 0)?;
+                    encoder.dispatch_threads([1, 1, depth], [1, 1, depth])
+                });
+                let contents = output.contents().expect("a Shared buffer");
+                let mut wrong = Vec::new();
+                for t in 0..depth {
+                    // SAFETY: the word lies in the buffer, which is alive, and its work completed.
+                    let got = unsafe {
+                        (contents.as_ptr().cast::<u32>())
+                            .add(t as usize)
+                            .read_unaligned()
+                    };
+                    if got != want(t) {
+                        wrong.push((t, got, want(t)));
+                    }
                 }
+                assert!(wrong.is_empty(), "{name}: words differ: {wrong:?}");
+                println!("{name}: one threadgroup of [1, 1, {depth}], {entry}");
             }
-            assert!(wrong.is_empty(), "{name}: words differ: {wrong:?}");
-            println!("{name}: one threadgroup of [1, 1, {DEPTH}], Metal's simdgroup sums");
         });
     }
 

@@ -904,7 +904,7 @@ pub(crate) fn choose_words(cx: &mut SelectCx<'_>, tier: crate::device::subgroup:
     if vote && tier != Tier::Emulated {
         room = room.saturating_sub(u64::from(crate::lower::simd::divergent::VOTE_BYTES));
     }
-    let scratch = (tier == Tier::Emulated && simd.exchange_words > 0)
+    let scratch = (tier == Tier::Emulated && simd.exchange_words > 0 && !simd.borrow_arena)
         .then_some((cx.stage, simd.exchange_words));
     room = room.saturating_sub(cx.memory.typed_shared_bytes());
     let Some(tg) = cx.families.access.local.tg.as_mut() else {

@@ -1392,7 +1392,7 @@ fn a_divergent_matrix_multiply_add_compiles_on_every_emulating_profile() {
 
 /// `barrier_k` with its threadgroup array resized to `words` words and its stored value moved
 /// through a `simd_shuffle_xor`, so the kernel exchanges one word per lane beside its arena.
-fn arena_kernel(words: u32) -> Vec<u8> {
+pub(super) fn arena_source(words: u32) -> String {
     let text = std::fs::read_to_string(engine_dir().join("simd_uniform.ll")).expect("read");
     let text = text.replace("[128 x i32]", &format!("[{words} x i32]"));
     let text = text.replacen(
@@ -1406,7 +1406,11 @@ fn arena_kernel(words: u32) -> Vec<u8> {
         1,
     );
     assert!(text.contains("@air.simd_shuffle_xor.u.i32(i32 %m"));
-    assemble_text(&format!("arena-{words}"), &text)
+    text
+}
+
+fn arena_kernel(words: u32) -> Vec<u8> {
+    assemble_text(&format!("arena-{words}"), &arena_source(words))
 }
 
 /// Metal reports a kernel's static threadgroup memory rounded up to 16 bytes: an arena of 257
@@ -1420,27 +1424,30 @@ fn the_static_length_is_rounded_up_to_16_bytes_as_metal_reports_it() {
     assert_eq!(pipe.metal_info.static_threadgroup_memory_length, 1040);
 }
 
-/// The scratch takes 128 bytes per simdgroup and word beside the kernel's threadgroup memory. A
-/// kernel whose arena leaves less than one simdgroup's scratch is refused at compile time;
-/// otherwise the pipeline reports the threads whose scratch fits as its maximum and its own
-/// threadgroup memory as its static length, as Metal reports it.
+/// A full static array can lend slots. Keep separate scratch where one group still fits.
 #[test]
-fn the_scratch_must_fit_beside_the_threadgroup_memory() {
-    // runtime-floor: 16 KiB. An arena of exactly 16 KiB leaves nothing for the scratch.
+fn borrow_a_static_arena_only_when_the_exchange_would_not_fit() {
     let full = arena_kernel(4096);
     let floor = profile("runtime-floor").expect("profile");
-    match compile(&full, "barrier_k", &floor) {
-        Err(Error::Unsupported(u)) => {
-            assert_eq!(u.feature, Feature::ThreadgroupMemorySize);
-            let needs = format!("{:?}", u.needs);
-            assert!(
-                needs.contains("MaxComputeSharedMemorySize")
-                    && needs.contains("required: 16512")
-                    && needs.contains("available: 16384"),
-                "{needs}"
-            );
+    let (plan, module) = typed_module(&full, "barrier_k", &floor).expect("full arena");
+    assert!(plan.families.simd.borrow_arena);
+    validate("runtime-floor", &full, "barrier_k");
+    for lanes in WIDTHS {
+        let got = run_all(&plan, &module, [64, 1, 1], lanes, None);
+        for (t, word) in (0u32..).zip(got) {
+            let next = (t & !31) | ((t + 1) & 31);
+            assert_eq!(word, (next ^ 1) * 3);
         }
-        other => panic!("{other:?}"),
+    }
+    match compile(&arena_kernel(4097), "barrier_k", &floor) {
+        Err(Error::Unsupported(u)) => assert_eq!(u.feature, Feature::ThreadgroupMemorySize),
+        other => panic!("oversized arena: {other:?}"),
+    }
+    // A one-word exchange needs 128 bytes per simdgroup.
+    for (free_words, borrow) in [(31, true), (32, false), (33, false)] {
+        let bc = arena_kernel(4096 - free_words);
+        let (plan, _) = typed_module(&bc, "barrier_k", &floor).expect("arena boundary");
+        assert_eq!(plan.families.simd.borrow_arena, borrow);
     }
     // lavapipe: 32 KiB. An arena of 31 KiB leaves 1 KiB, the scratch of 8 simdgroups, which the
     // reported static length, the kernel's own 31 KiB, does not count.
@@ -1899,12 +1906,12 @@ fn the_emulated_simdgroups_variant_compiles_without_a_subgroup_requirement() {
     assert!(variant.stage.stage_flags.is_empty());
 }
 
-/// The emulated tier's own limits stay refusals in the emulated-simdgroups variant. A matrix
+/// On the emulated variant for partial simdgroups, a matrix
 /// multiply-add in a divergent block compiles in both; a kernel whose threadgroup memory leaves no
-/// room for one simdgroup's scratch is `ThreadgroupMemorySize` at the variant's compile; and one
+/// room for one simdgroup's scratch can lend a slot per invocation; and one
 /// that leaves room for some states as its maximum the threads whose scratch fits.
 #[test]
-fn the_emulated_tiers_limits_stay_refused_for_partial_simdgroups() {
+fn the_emulated_variant_handles_a_full_arena_for_partial_simdgroups() {
     let dev = direct();
     let p = dev.profile();
     let emulated = |bc: &[u8], kernel: &str| {
@@ -1943,14 +1950,12 @@ fn the_emulated_tiers_limits_stay_refused_for_partial_simdgroups() {
     assert_eq!(p.fields().limits.max_compute_shared_memory_size, 32 * 1024);
     let full = arena_kernel(8192);
     compile(&full, "barrier_k", p).expect("Direct");
-    match emulated(&full, "barrier_k") {
-        Err(Error::Unsupported(u)) => {
-            assert_eq!(u.feature, Feature::ThreadgroupMemorySize);
-            let needs = format!("{:?}", u.needs);
-            assert!(needs.contains("required: 32896"), "{needs}");
-        }
-        other => panic!("{other:?}"),
-    }
+    let full_variant = emulated(&full, "barrier_k").expect("borrowed arena");
+    assert!(!full_variant
+        .artifact()
+        .facts
+        .iter()
+        .any(|f| matches!(f, RuntimeFact::SimdgroupEmulation { .. })));
 
     // An arena of 31 KiB leaves the scratch of 8 simdgroups.
     let bc = arena_kernel(31 * 256);
@@ -1963,4 +1968,41 @@ fn the_emulated_tiers_limits_stay_refused_for_partial_simdgroups() {
         )
         .expect("variant pipeline");
     assert_eq!(variant.metal_info.max_total_threads_per_threadgroup, 256);
+}
+
+/// The five words per lane fit beside 31,232 bytes for two simdgroups, though not for
+/// the device's largest workgroup. Ordinary emulation need not save or restore the array.
+#[test]
+fn masked_sums_keep_separate_scratch_for_two_simdgroups() {
+    let source = metal2vulkan_devtools::FULL_ARENA.replace("[8192 x i32]", "[7808 x i32]");
+    let bc = assemble_text("two-simdgroups", &source);
+    let dev = lavapipe();
+    let (plan, _) = typed_module(&bc, "full_arena", dev.profile()).expect("two simdgroups");
+    assert!(!plan.families.simd.borrow_arena);
+    let pipe = pipeline(&dev, &bc, "full_arena");
+    assert_eq!(pipe.metal_info.static_threadgroup_memory_length, 31232);
+    assert_eq!(pipe.metal_info.max_total_threads_per_threadgroup, 64);
+}
+
+#[test]
+fn masked_half4_sums_preserve_a_full_threadgroup_arena() {
+    let bc = assemble_text("full-arena", metal2vulkan_devtools::FULL_ARENA);
+    validate("lavapipe", &bc, "full_arena");
+    let profile = profile("lavapipe").expect("profile");
+    let (plan, module) = typed_module(&bc, "full_arena", &profile).expect("full arena");
+    assert!(plan.families.simd.borrow_arena);
+    assert_eq!(plan.families.simd.exchange_words, 5);
+    for lanes in WIDTHS {
+        for n in [40, 96] {
+            let got = run_all(&plan, &module, [n, 1, 1], lanes, None);
+            for (t, word) in (0u32..).zip(got) {
+                let sum = match (n, t) {
+                    _ if t % 2 == 1 => 0,
+                    (40, 32..) => 4 * 4 * 4,
+                    _ => 16 * 16 * 4,
+                };
+                assert_eq!(word, 1000 + (t ^ 1) + 17 + sum, "lane {t} of {n}");
+            }
+        }
+    }
 }

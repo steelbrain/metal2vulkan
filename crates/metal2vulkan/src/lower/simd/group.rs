@@ -689,7 +689,16 @@ pub(super) fn emit(
             match (g.scope, &lane.emu) {
                 (GroupScope::Simdgroup, Some(e)) => super::workgroup::simd_op(fb, &lane, e, g, &a)?,
                 (GroupScope::Quad, Some(e)) => super::workgroup::quad_op(fb, &lane, e, g, &a)?,
-                (GroupScope::Simdgroup, None) => simd_op(fb, &lane, live, g, &a)?,
+                (GroupScope::Simdgroup, None) => match cx.active {
+                    // A predicated cluster fold executes in every lane, so its partners
+                    // are always the fixed XOR neighbours, even across a masked branch.
+                    Some(active) => {
+                        let identity = super::workgroup::identity(fb, g)?;
+                        let value = fb.select(active, nth(&a, 0)?, identity)?;
+                        tree_fold(fb, &lane, None, g, value)?
+                    }
+                    None => simd_op(fb, &lane, live, g, &a)?,
+                },
                 (GroupScope::Quad, None) => quad_op(fb, &lane, live, g, &a)?,
             }
         }
@@ -924,9 +933,11 @@ pub(super) fn move_source(
     use GroupOp as G;
     let by = || nth(a, 1);
     let wrapped = |fb: &mut FunctionBuilder<'_>, i| bin_k(fb, BinOp::BitwiseAnd, i, width - 1);
-    let within = |fb: &mut FunctionBuilder<'_>| match g.konst {
-        Some(i) => fb.u32_value(i),
-        None => wrapped(fb, by()?),
+    // A constant SIMD XOR mask guides tier selection only. Indexed moves keep the
+    // same wrapping as a varying mask, including on the emulated tier.
+    let within = |fb: &mut FunctionBuilder<'_>| match (g.scope, g.konst) {
+        (GroupScope::Quad, Some(i)) => fb.u32_value(i),
+        _ => wrapped(fb, by()?),
     };
     let i = match g.op {
         G::ShuffleXor => {
