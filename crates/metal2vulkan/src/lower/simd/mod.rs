@@ -296,7 +296,7 @@ pub struct GroupPlan {
     pub form: Form,
     /// The combining operation of a reduction or prefix sum.
     pub arith: Option<GroupArith>,
-    /// The constant lane (quad broadcast), mask (shuffle-xor) or modulo (shuffle-and-fill)
+    /// The constant lane (quad broadcast), mask (quad shuffle-xor) or modulo (shuffle-and-fill)
     /// operand.
     pub konst: Option<u32>,
     /// The function is a kernel whose stage takes Vulkan's quad instructions
@@ -400,7 +400,8 @@ pub struct SimdPlan {
     /// In the `Emulated` tier, the words each lane publishes to the scratch in the widest
     /// exchange of the function; 0 when no operation exchanges values.
     pub exchange_words: u32,
-    /// Each exchange borrows the static threadgroup array instead of declaring a second one.
+    /// Each exchange borrows words of the static threadgroup arena in place of a scratch of its
+    /// own ([`workgroup`], **Memory**).
     pub borrow_arena: bool,
     /// The predicated walk of a kernel with a synchronization outside workgroup-uniform control
     /// flow: an emulated site or threadgroup barrier in the `Emulated` tier, a workgroup barrier in
@@ -479,31 +480,6 @@ pub fn quad_only(strategy: &[Option<Strategy>]) -> bool {
         }
     }
     quad
-}
-
-/// Indexed cluster shuffles can overwrite the first workgroup words with
-/// their operands. With every lane active, only exclusive scans need an
-/// indexed shift before the sum or product tree's fixed exchanges.
-pub fn indexed_cluster_exchange(cx: &SelectCx<'_>, strategy: &[Option<Strategy>]) -> bool {
-    let plan = &cx.families.simd;
-    if !plan.cluster_ops.contains(OpBits::SHUFFLE)
-        || crate::lower::access::local::static_workgroup_bytes(cx).is_none()
-    {
-        return false;
-    }
-    strategy.iter().enumerate().any(|(i, s)| {
-        let Some(Strategy::Simd(SimdStrategy::Group(g))) = s else {
-            return false;
-        };
-        if ValueId::from_index(i).is_some_and(|v| plan.partly_live.contains(&v)) {
-            return true;
-        }
-        let fixed_xor =
-            g.scope == GroupScope::Simdgroup && g.op == GroupOp::ShuffleXor && g.konst.is_some();
-        cluster_ops(g).contains(OpBits::SHUFFLE)
-            && !fixed_xor
-            && (!group::shuffle_tree(g) || group::exclusive(g.op))
-    })
 }
 
 /// Whether [`widest_pin`] weighs a kernel for the `Emulated` tier, or the kernel keeps the
@@ -883,11 +859,8 @@ pub fn declare(
             emu: Some(workgroup::declare(
                 mb,
                 plan.stage,
-                if simd.borrow_arena {
-                    0
-                } else {
-                    simd.exchange_words
-                },
+                simd.exchange_words,
+                simd.borrow_arena,
             )?),
             vote: None,
         });
@@ -1401,9 +1374,6 @@ fn select_group(
     };
     let konst = match (g.scope, g.op) {
         (GroupScope::Quad, GroupOp::Broadcast | GroupOp::ShuffleXor) => operand(1, 3),
-        (GroupScope::Simdgroup, GroupOp::ShuffleXor) => {
-            operand(1, u64::from(group::SIMD_WIDTH - 1))
-        }
         (_, GroupOp::ShuffleAndFillUp | GroupOp::ShuffleAndFillDown) => operand(3, 0xFFFF),
         _ => None,
     };

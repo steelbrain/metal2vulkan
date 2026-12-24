@@ -358,107 +358,38 @@ fn on_tier(
     (plan, m, words)
 }
 
+/// A kernel on 64-lane subgroups keeps its simdgroups in 32-lane clusters of them, whatever its
+/// exchange reads by index and whatever threadgroup memory it holds: a shuffle writes no memory of
+/// the workgroup, so nothing of the kernel's words depends on it, and no such kernel pays the
+/// emulated tier's barriers.
 #[test]
-fn wave64_keeps_only_fully_active_fixed_xor_shuffles_beside_shared_words() {
-    let fixed = super::engine_simd_emulated::arena_source(8192);
-    let bc = llvm_assemble_text(&fixed);
+fn a_64_lane_subgroup_keeps_its_clusters_beside_threadgroup_memory() {
     let wide = wave64();
-    on_tier(&bc, "barrier_k", &wide, Tier::Cluster32);
-
-    let call = "  %6 = tail call i32 @air.simd_shuffle_xor.u.i32(i32 %m, i16 1)";
+    let sums = metal2vulkan_devtools::FULL_ARENA;
+    for op in [
+        "sum",
+        "product",
+        "prefix_exclusive_sum",
+        "prefix_inclusive_product",
+    ] {
+        let bc = llvm_assemble_text(&sums.replace("air.simd_sum", &format!("air.simd_{op}")));
+        on_tier(&bc, "full_arena", &wide, Tier::Cluster32);
+    }
+    let fixed = super::engine_simd_emulated::arena_source(8192);
     let varying = fixed.replace(
-        call,
+        "  %6 = tail call i32 @air.simd_shuffle_xor.u.i32(i32 %m, i16 1)",
         "  %mask = trunc i32 %2 to i16
   %6 = tail call i32 @air.simd_shuffle_xor.u.i32(i32 %m, i16 %mask)",
     );
-    // A branch containing only the shuffle can be speculated. Feed it the guarded load.
-    let partial = fixed
-        .replace(
-            "  br label %23\n",
-            "  %swap = call i32 @air.simd_shuffle_xor.u.i32(i32 %22, i16 1)\n  br label %23\n",
-        )
-        .replace("[ %22, %19 ]", "[ %swap, %19 ]");
-    for src in [varying, partial] {
-        let bc = llvm_assemble_text(&src);
-        on_tier(&bc, "barrier_k", &wide, Tier::Emulated);
-    }
-}
-
-/// Predicating the tree keeps the two source barriers and removes indexed lane reads.
-#[test]
-fn masked_cluster_folds_keep_live_words_without_an_exchange_array() {
-    use crate::spv::Op;
-    let wide = wave64();
-    let text = metal2vulkan_devtools::FULL_ARENA;
-    // Alternate a half-active cluster and an empty cluster. For products let two
-    // lanes per cluster contribute, so the second fold gives (4 * 4) * (4 * 4).
-    let sum = text.replace("and i32 %t, 1", "and i32 %t, 33");
-    let product = text
-        .replace("air.simd_sum", "air.simd_product")
-        .replace("and i32 %t, 1", "and i32 %t, 15");
-    for (src, mask, answer) in [(&sum, 33, 1024), (&product, 15, 256)] {
-        let bc = llvm_assemble_text(src);
-        let (plan, module, words) = on_tier(&bc, "full_arena", &wide, Tier::Cluster32);
-        assert_eq!(opcodes(&words, Op::ControlBarrier), 2);
-        assert_eq!(opcodes(&words, Op::GroupNonUniformShuffle), 0);
-        assert!(opcodes(&words, Op::GroupNonUniformShuffleXor) > 0);
-        let out = run_all(&plan, &module, 128, SubgroupSize::W64, &[vec![0; 512]]);
-        for (t, got) in (0u32..).zip(le_words(&out[0])) {
-            let sum = if t & mask == 0 { answer } else { 0 };
-            assert_eq!(got, 1017 + (t ^ 1) + sum, "lane {t}");
-        }
-    }
-}
-
-/// Divergent loops vote through a shared word, even when they only sum.
-#[test]
-fn a_cluster_fold_in_a_loop_keeps_the_workgroup_vote() {
-    let text = metal2vulkan_devtools::FULL_ARENA
-        .replace(
-            "reduce:\n",
-            "reduce:\n  %i = phi i32 [ 0, %entry ], [ %next, %reduce ]\n",
-        )
-        .replace(
-            "  br label %join",
-            "  %next = add i32 %i, 1
-  %again = icmp ult i32 %next, %t
-  br i1 %again, label %reduce, label %join",
+    assert_ne!(varying, fixed);
+    for text in [fixed, varying] {
+        on_tier(
+            &llvm_assemble_text(&text),
+            "barrier_k",
+            &wide,
+            Tier::Cluster32,
         );
-    let bc = llvm_assemble_text(&text);
-    on_tier(&bc, "full_arena", &wave64(), Tier::Emulated);
-}
-
-#[test]
-fn only_indexed_cluster_shuffles_need_workgroup_exchange_beside_shared_words() {
-    let text = metal2vulkan_devtools::FULL_ARENA;
-    let masked = llvm_assemble_text(text);
-    let uniform = text
-        .replace("  br i1 %active, label %reduce, label %join\nreduce:\n", "")
-        .replace(
-            "  br label %join\njoin:\n  %sum = phi i32 [ %u, %reduce ], [ 0, %entry ]",
-            "  %sum = select i1 %active, i32 %u, i32 0",
-        );
-    let whole = llvm_assemble_text(&uniform);
-    let wide = wave64();
-    on_tier(&whole, "full_arena", &wide, Tier::Cluster32);
-    for op in ["sum", "product"] {
-        for (kind, tier) in [
-            ("inclusive", Tier::Cluster32),
-            ("exclusive", Tier::Emulated),
-        ] {
-            let scan = format!("air.simd_prefix_{kind}_{op}");
-            for (src, expected) in [(uniform.as_str(), tier), (text, Tier::Emulated)] {
-                let bc = llvm_assemble_text(&src.replace("air.simd_sum", &scan));
-                on_tier(&bc, "full_arena", &wide, expected);
-            }
-        }
     }
-    on_tier(
-        &masked,
-        "full_arena",
-        &profile("moltenvk-m3").expect("profile"),
-        Tier::Direct,
-    );
 }
 
 /// Run each dispatch (a grid a multiple of the subgroup) on each subgroup tier and check every

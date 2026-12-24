@@ -7398,6 +7398,15 @@ cache is answered compile-required on both.
   bytes does on a device of 32,768, keeps this refusal for its ragged grids. The answer does not
   count an emulated SIMD group's scratch, whose bytes vary by kernel, so a kernel at the answer
   whose SIMD groups are emulated can still pass the device's limit (`Limit::ThreadgroupMemory`).
+- A kernel on emulated SIMD groups whose static threadgroup memory leaves no room for one SIMD
+  group's scratch exchanges through words of that memory, which each thread saves before the
+  exchange and restores after it: four workgroup barriers more an exchange than beside a scratch,
+  and a load and a store more for each word a lane publishes. Of the committed profiles only
+  lavapipe's and the floor's reach it in a kernel's main module, and MoltenVK's in its
+  emulated-SIMD-group variant. The memory must
+  hold the exchange of the device's most threads in a workgroup, and the kernel take no threadgroup
+  argument and no imageblock; any other such kernel is refused (`ThreadgroupMemorySize`). Test:
+  `tests::deep_threadgroups`.
 - A kernel that observes its threadgroup partition makes a `VkPipeline` per threadgroup size it
   is dispatched at: the state's main pipeline at the descriptor's
   `requiredThreadsPerThreadgroup` where the kernel takes no threadgroup memory length from the

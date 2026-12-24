@@ -62,12 +62,13 @@
 //!
 //! **Memory.** The scratch takes `4 · W · 32` bytes per simdgroup beside the kernel's own
 //! threadgroup memory, the arena the module declares ([`arena_bytes`]: whole words and at least
-//! `MIN_ARENA_BYTES`). A kernel whose static word array leaves no room for even one
-//! simdgroup can lend each invocation a slot in that array. When replacing a clustered
-//! shuffle, also do so if separate scratch would reduce the supported threadgroup size.
-//! Invocation `lin` saves words `lin + i · N` and restores them after the exchange. The pitch
-//! is the physical thread count even when the dispatch predicates off its last invocations.
-//! A kernel with separate scratch depends on
+//! `MIN_ARENA_BYTES`). Where the static arena leaves no room for even one simdgroup's scratch
+//! and holds the exchange of the most threads the device runs, the exchange borrows the arena's
+//! own words and no scratch is declared ([`can_borrow_arena`]): invocation `lin` saves words
+//! `lin + i · N` of the arena, exchanges through them and restores them, each step between
+//! workgroup barriers ([`with_borrowed_arena`]). `N` there is the workgroup's threads, also in a
+//! partial threadgroup's walk, so no two invocations share a word. It is the form of a kernel no
+//! other form runs, at four barriers more an exchange. A kernel with a scratch depends on
 //! `RuntimeFact::SimdgroupEmulation{bytes_per_simdgroup, arena}`: the consumer checks every
 //! dispatch region's total (the arena with the `[[threadgroup(n)]]` lengths, and the scratch of its
 //! simdgroups); the pipeline's `max_total_threads_per_threadgroup` is at most the threads whose
@@ -81,10 +82,9 @@
 //! declares no reconvergence mode, not even in a re-entered loop (`super::reentry`), and records
 //! no `PrecisionNote::DeviceReconvergence`.
 
-use crate::air::intrinsics::{GroupOp, GroupScope, MemFlags};
+use crate::air::intrinsics::{GroupOp, MemFlags};
 use crate::air::ir::{BinOp as AirBin, ValueId};
 use crate::budget::Meter;
-use crate::device::subgroup::Tier;
 use crate::error::{Error, Feature, LowerFamily, Unsupported};
 use crate::lower::arith::legal::{Form, Held};
 use crate::lower::arith::{narrow, ops};
@@ -206,12 +206,8 @@ pub fn arena_bytes(arena: Option<u32>, regions: u64) -> u64 {
     }
 }
 
-/// Select workgroup exchange or a predicated cluster tree. A masked sum or product
-/// alone can keep its full subgroup when every lane walks the tree with an identity
-/// in inactive lanes. A loop vote or another exchange still needs shared storage.
-///
-/// Emulated sites and threadgroup barriers outside workgroup-uniform control flow
-/// need a predicated walk
+/// Complete an emulated kernel's selection. A kernel whose emulated sites and threadgroup barriers
+/// are all in workgroup-uniform control flow exchanges; any other is planned predicated
 /// (`divergent::plan`, which adds the values its guards separate to the block-crossing values
 /// `cross`; a matrix or AGX multiply-add in a divergent block publishes its live flag, and reads a
 /// lane that is not active through the calling lane). The static arena with one simdgroup's
@@ -229,9 +225,8 @@ pub fn check(
     cx: &mut SelectCx<'_>,
     strategy: &[Option<Strategy>],
     cross: &mut Vec<(ValueId, DemoteTy)>,
-    indexed: bool,
     m: &mut Meter,
-) -> Result<Tier, Error> {
+) -> Result<(), Error> {
     // Metal moves no 64-bit value between lanes, and AIR has no `double` group operation, so no
     // exchange of a 64-bit form is lowered.
     let wide = strategy.iter().flatten().any(|s| match s {
@@ -256,15 +251,6 @@ pub fn check(
     };
     let (predication, demoted) = match planned {
         Some((mut p, extra)) => {
-            if indexed
-                && !partial
-                && only_cluster_folds(strategy)
-                && !divergent::sync_in_loop(cx, &p, m)?
-            {
-                divergent::demote(cross, extra);
-                cx.families.simd.predication = Some(p);
-                return Ok(Tier::Cluster32);
-            }
             p.partial_groups = partial;
             (Some(p), Some(extra))
         }
@@ -305,12 +291,7 @@ pub fn check(
         let arena = crate::lower::access::local::static_workgroup_bytes(cx);
         let used = arena_bytes(arena, 0);
         let limit = crate::lower::mesh::workgroup_limit(cx);
-        if can_borrow_arena(
-            cx,
-            per_simdgroup,
-            limit.available.saturating_sub(used),
-            indexed,
-        ) {
+        if can_borrow_arena(cx, per_simdgroup, limit.available.saturating_sub(used)) {
             cx.families.simd.borrow_arena = true;
             None
         } else {
@@ -334,27 +315,16 @@ pub fn check(
     if let Some(fact) = fact {
         cx.facts.insert(fact);
     }
-    Ok(Tier::Emulated)
+    Ok(())
 }
 
-/// The walk executes every synchronization unconditionally. Only a sum or product
-/// can replace the operands of absent lanes by the reduction identity here.
-fn only_cluster_folds(strategy: &[Option<Strategy>]) -> bool {
-    strategy
-        .iter()
-        .flatten()
-        .filter(|s| divergent::is_sync(s))
-        .all(|s| match s {
-            Strategy::Simd(SimdStrategy::Group(g)) => {
-                g.scope == GroupScope::Simdgroup && matches!(g.op, GroupOp::Sum | GroupOp::Product)
-            }
-            _ => barrier::is_workgroup_barrier(s, Stage::Kernel, Tier::Cluster32),
-        })
-}
-
-/// Bound the last slot for every legal local size, including a partially occupied simdgroup.
-/// Only the static word array is addressable here, not separately declared typed globals.
-fn can_borrow_arena(cx: &SelectCx<'_>, per_simdgroup: u64, free: u64, indexed: bool) -> bool {
+/// Whether the exchanges of a kernel, `per_simdgroup` bytes for each simdgroup, borrow its static
+/// threadgroup arena: one simdgroup's scratch does not fit in the `free` bytes beside it, and the
+/// arena holds the words of the most threads the device runs in a workgroup, so every slot of every
+/// local size lies inside it. Only the arena's own words serve: a typed threadgroup object is no
+/// `u32` array, a `[[threadgroup(n)]]` region's length is the encoder's, and an imageblock is not
+/// the kernel's array.
+fn can_borrow_arena(cx: &SelectCx<'_>, per_simdgroup: u64, free: u64) -> bool {
     let threads = cx
         .profile
         .fields()
@@ -363,7 +333,7 @@ fn can_borrow_arena(cx: &SelectCx<'_>, per_simdgroup: u64, free: u64, indexed: b
     let bytes = u64::from(threads.div_ceil(SIMD_WIDTH)) * per_simdgroup;
     cx.stage == Stage::Kernel
         && !crate::lower::access::tile::is_tile(cx)
-        && (per_simdgroup > free || (indexed && bytes > free))
+        && per_simdgroup > free
         && cx.families.access.local.tg.as_ref().is_some_and(|tg| {
             tg.regions.is_empty() && tg.imageblock.is_none() && tg.static_size >= bytes
         })
@@ -375,7 +345,7 @@ fn can_borrow_arena(cx: &SelectCx<'_>, per_simdgroup: u64, free: u64, indexed: b
 pub struct Declared {
     /// `sx·sy·sz`, an `OpSpecConstantOp`.
     pub threads: ConstId,
-    /// The scratch array, when the function exchanges values.
+    /// The scratch array, when the function exchanges values and borrows no arena.
     pub scratch: Option<GlobalId>,
     /// `1 < sx·sy·sz`, an `OpSpecConstantOp`, where the function exchanges values: each exchange
     /// and vote barrier runs only where it holds, a branch the specialization decides, so a
@@ -389,8 +359,13 @@ pub struct Declared {
 /// word, a `u32[words]`, so a word's pointer is one access chain at the lane and the constant
 /// word with no slot arithmetic, and the condition `1 < N` its barriers run under. The
 /// local-size constants are the dispatch family's for the `stage` (`SpecKey::dispatch_keys`,
-/// default 1).
-pub fn declare(mb: &mut ModuleBuilder, stage: Stage, words: u32) -> BResult<Declared> {
+/// default 1). A function whose exchanges borrow the arena (`borrow`) declares no scratch.
+pub fn declare(
+    mb: &mut ModuleBuilder,
+    stage: Stage,
+    words: u32,
+    borrow: bool,
+) -> BResult<Declared> {
     let u32_ = mb.uint_ty(32)?;
     let threads = threads(mb, u32_, stage)?;
     if words == 0 {
@@ -403,6 +378,13 @@ pub fn declare(mb: &mut ModuleBuilder, stage: Stage, words: u32) -> BResult<Decl
     let one = mb.u32_const(1)?;
     let bool_ = mb.ty(Type::Bool)?;
     let several = Some(mb.spec_op(SpecOp::ULessThan, bool_, &[one, threads])?);
+    if borrow {
+        return Ok(Declared {
+            threads,
+            scratch: None,
+            several,
+        });
+    }
     let padded = padded(mb, u32_, threads)?;
     let slot = if words == 1 {
         u32_
@@ -451,7 +433,10 @@ pub struct Emu {
     /// in it (`EmitCx::entry_threads`), so the lanes past them are outside it as the lanes past
     /// `N` are.
     n: SValue,
+    /// The scratch, or the arena the exchanges borrow.
     scratch: Option<GlobalId>,
+    /// The workgroup's threads, where the exchanges borrow the arena: the words from one of a
+    /// lane's words to its next.
     pitch: Option<ConstId>,
     /// Words per lane.
     stride: u32,
@@ -517,8 +502,12 @@ pub(super) fn emu(cx: &mut EmitCx<'_>, fb: &mut FunctionBuilder<'_>) -> BResult<
     })
 }
 
-/// All invocations reach the exchange, even those with no live operand. Synchronize both
-/// ends because a neighbour may own the preceding store or next load.
+/// `exchange` through the calling lane's borrowed words of the arena, saved before it and restored
+/// after it. Every invocation of the workgroup executes this, the ones that are not live too. The
+/// barrier before the save orders it after the program's stores of the words by other threads, the
+/// next keeps the exchange from writing a word before its lane saved it, the third keeps the
+/// restore after every lane's reads, and the last makes the restored words visible to the program's
+/// next accesses by any thread.
 pub(super) fn with_borrowed_arena<T>(
     cx: &mut EmitCx<'_>,
     fb: &mut FunctionBuilder<'_>,
@@ -643,7 +632,8 @@ impl Emu {
         guarded_barrier(fb, self.sem, self.several)
     }
 
-    /// A pointer to word `i` of lane `lane`'s slot: the slot's element `i` ([`declare`]).
+    /// A pointer to word `i` of lane `lane`'s slot: the slot's element `i` ([`declare`]), or the
+    /// arena's word `lane + i · N` where the exchanges borrow it.
     fn word_ptr(&self, fb: &mut FunctionBuilder<'_>, lane: SValue, i: u32) -> BResult<SValue> {
         let Some(g) = self.scratch else {
             return Err(dangling());
@@ -1152,7 +1142,7 @@ fn word(
 /// nor an infinity, and `-0 + x` is `x` for every `x` where signed zeros are preserved; where they
 /// are not, the device may give any zero sum either sign, the operands' own included, so the
 /// identity changes no result the device's arithmetic does not.
-pub(super) fn identity(fb: &mut FunctionBuilder<'_>, g: &GroupPlan) -> BResult<SValue> {
+fn identity(fb: &mut FunctionBuilder<'_>, g: &GroupPlan) -> BResult<SValue> {
     use GroupArith as A;
     let f = g.form;
     match g.arith.ok_or_else(dangling)? {

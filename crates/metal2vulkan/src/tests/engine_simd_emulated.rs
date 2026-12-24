@@ -37,7 +37,7 @@ use crate::device::subgroup::{SimdClass, SubgroupRequirement, Tier};
 use crate::device::{Device, DeviceDescription};
 use crate::error::{Error, Feature};
 use crate::library::Library;
-use crate::lower::dispatch::{region_bytes, LocalSizeForm};
+use crate::lower::dispatch::{nonuniform_region_bytes, region_bytes, LocalSizeForm};
 use crate::lower::select::Plan;
 use crate::pipeline::facts::RuntimeFact;
 
@@ -102,6 +102,18 @@ fn run_all(
     lanes: SubgroupSize,
     constant: Option<u32>,
 ) -> Vec<u32> {
+    run_grid(plan, m, (local, local), lanes, constant)
+}
+
+/// [`run_all`] of the one threadgroup of a grid of `grid` threads at `local`, a partial one where
+/// the grid is smaller.
+fn run_grid(
+    plan: &Plan,
+    m: &TypedModule,
+    (local, grid): ([u32; 3], [u32; 3]),
+    lanes: SubgroupSize,
+    constant: Option<u32>,
+) -> Vec<u32> {
     let mut spec = BTreeMap::new();
     spec.extend(crate::pipeline::threadgroup_constants(local));
     let n: u32 = local.iter().product();
@@ -116,7 +128,11 @@ fn run_all(
             Some(word.to_vec())
         }
         PushField::DispatchRegion => {
-            Some(region_bytes([0; 3], local, local).expect("packs").to_vec())
+            let region = match grid == local {
+                true => region_bytes([0; 3], grid, local),
+                false => nonuniform_region_bytes([0; 3], grid, local),
+            };
+            Some(region.expect("packs").to_vec())
         }
         _ => None,
     });
@@ -1424,7 +1440,8 @@ fn the_static_length_is_rounded_up_to_16_bytes_as_metal_reports_it() {
     assert_eq!(pipe.metal_info.static_threadgroup_memory_length, 1040);
 }
 
-/// A full static array can lend slots. Keep separate scratch where one group still fits.
+/// An exchange borrows words of the static arena only where one simdgroup's scratch does not fit
+/// beside it, and a kernel whose arena passes the device's memory by itself stays refused.
 #[test]
 fn borrow_a_static_arena_only_when_the_exchange_would_not_fit() {
     let full = arena_kernel(4096);
@@ -2005,4 +2022,48 @@ fn masked_half4_sums_preserve_a_full_threadgroup_arena() {
             }
         }
     }
+}
+
+/// The borrowed words are apart in every threadgroup the kernel's variant for ragged grids runs:
+/// 40 threads of a workgroup of 64, whose other invocations take part in each exchange, never
+/// live, with words of their own, answer as a threadgroup of 40 does, and those others store
+/// nothing.
+#[test]
+fn a_partial_threadgroup_s_exchanges_borrow_the_words_of_the_whole_workgroup() {
+    let bc = assemble_text("full-arena-ragged", metal2vulkan_devtools::FULL_ARENA);
+    let profile = profile("lavapipe").expect("profile");
+    let mut inputs = LoweringInputs::new();
+    inputs.partial_threadgroups = true;
+    let (plan, module) =
+        typed_module_with(&bc, "full_arena", &profile, &inputs).expect("the variant");
+    assert!(plan.families.simd.borrow_arena);
+    for lanes in WIDTHS {
+        let got = run_grid(&plan, &module, ([64, 1, 1], [40, 1, 1]), lanes, None);
+        for (t, word) in (0u32..).zip(got) {
+            let want = match t {
+                40.. => 0,
+                _ if t % 2 == 1 => 1000 + (t ^ 1) + 17,
+                32.. => 1000 + (t ^ 1) + 17 + 4 * 4 * 4,
+                _ => 1000 + (t ^ 1) + 17 + 16 * 16 * 4,
+            };
+            assert_eq!(word, want, "thread {t} of 40");
+        }
+    }
+}
+
+/// The barriers around borrowed words stand under `1 < N` as the exchange's own do: a threadgroup
+/// of one thread executes the kernel's own two barriers alone, and answers its own sum.
+#[test]
+fn a_threadgroup_of_one_thread_borrows_words_without_a_barrier() {
+    let bc = assemble_text("full-arena-one", metal2vulkan_devtools::FULL_ARENA);
+    let profile = profile("lavapipe").expect("profile");
+    let a = compile(&bc, "full_arena", &profile).expect("full arena");
+    let (_, words) = link_and_validate(&a, &profile).expect("valid");
+    let (inside, outside) = super::engine_identity::barrier_guards(&spirv_dis(&words));
+    assert!(inside > 0, "the exchanges' barriers");
+    assert_eq!(outside, 2, "the kernel's own barriers");
+    let (plan, module) = typed_module(&bc, "full_arena", &profile).expect("full arena");
+    // No thread stored thread 1's words: they read the zero a threadgroup's memory starts at.
+    let got = run_all(&plan, &module, [1, 1, 1], SubgroupSize::W8, None);
+    assert_eq!(got, [4]);
 }

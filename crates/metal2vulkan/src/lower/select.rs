@@ -1561,18 +1561,11 @@ fn finish(
     } else {
         subgroup::tier(&cx.simd, stage, model)?
     };
-    let indexed = stage == Stage::Kernel
-        && tier == Tier::Cluster32
-        && !cx.families.barrier.compute_derivatives
-        && simd::indexed_cluster_exchange(&cx, &sel.strategy);
     cx.families.simd.quad_free = quad_free;
-    if tier == Tier::Emulated || indexed {
-        match simd::workgroup::check(&mut cx, &sel.strategy, &mut sel.cross, indexed, m) {
-            // The predicated walk supplies the active flags to the exchange or fixed tree.
-            Ok(selected) => {
-                tier = selected;
-                cx.families.simd.partly_live.clear();
-            }
+    if tier == Tier::Emulated {
+        match simd::workgroup::check(&mut cx, &sel.strategy, &mut sel.cross, m) {
+            // The emulated tier's exchange carries its own active flags.
+            Ok(()) => cx.families.simd.partly_live.clear(),
             // A kernel the emulated tier refuses, which changed nothing, keeps its `Direct` tier
             // where only the widest mode chose emulation.
             Err(Error::Unsupported(_)) if widest => tier = Tier::Direct,
@@ -1580,7 +1573,7 @@ fn finish(
         }
         cx.families.simd.widest_pin = widest && tier == Tier::Emulated;
     }
-    if tier != Tier::Emulated && !indexed {
+    if tier != Tier::Emulated {
         // A workgroup barrier part of the workgroup skips is walked predicated in every tier.
         simd::divergent::barriers(&mut cx, &sel.strategy, &mut sel.cross, tier, m)?;
     }

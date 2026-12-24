@@ -669,19 +669,12 @@ from a constant's default. A required subgroup size needs `subgroupSizeControl` 
 one device pins only what that device can take; `DeviceProfile::check` tells whether another
 device can.
 
-A compute kernel without derivatives that indexes lanes within a 32-lane cluster
-and uses static threadgroup memory takes the emulated tier to preserve live threadgroup
-values. Fully active sum and product trees and fixed shuffle-xors keep their subgroup
-instructions. A kernel whose only exchanges are sums and products can also keep the
-fixed tree across a branch. Every lane executes it, with inactive lanes contributing
-the identity. This needs whole subgroups and a walk without loop votes.
-
-When even one emulated simdgroup's scratch cannot fit beside a static word array, each
-thread can save its slots in the array, exchange through them and restore them between
-workgroup barriers. Replacing an indexed cluster exchange also uses these slots if separate
-scratch would reduce the maximum threadgroup size. The array must hold the exchange at the device's
-maximum thread count and have neither dynamic regions nor an imageblock. Borrowed slots
-add no bytes to a dispatch's threadgroup memory.
+An emulated kernel exchanges values through a scratch in threadgroup memory beside its own. Where
+its static threadgroup array leaves no room for one simdgroup's scratch, each thread saves words of
+that array, exchanges through them and restores them between workgroup barriers, four barriers more
+an exchange. The array must hold the exchange at the device's maximum thread count, beside no
+`[[threadgroup(n)]]` argument and no imageblock; any other such kernel is refused
+(`ThreadgroupMemorySize`). Borrowed words add no bytes to a dispatch's threadgroup memory.
 
 A kernel whose simdgroups run on 32-lane subgroups pins a required size of 32 with full subgroups.
 On a device whose compiler chooses a kernel's SIMD width between a `minSubgroupSize` below 32 and a

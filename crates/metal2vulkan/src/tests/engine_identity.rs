@@ -3864,7 +3864,7 @@ fn a_kernel_whose_memory_work_is_images_alone_is_image_only() {
 
 /// The `OpControlBarrier`s of disassembly `text`: how many open a block that only a branch on
 /// `1 < N` (an `OpSpecConstantOp ULessThan` of the constant 1) enters, and how many others.
-fn barrier_guards(text: &str) -> (usize, usize) {
+pub(super) fn barrier_guards(text: &str) -> (usize, usize) {
     let mut conditions = BTreeSet::new();
     let mut guarded = BTreeSet::new();
     let mut block = "";

@@ -86,10 +86,9 @@ use super::SimdStrategy;
 pub enum SyncSet {
     /// The emulated tier ([`is_sync`]): every emulated group operation, matrix and AGX
     /// multiply-add, and control barrier, each of which crosses workgroup barriers there.
-    /// A predicated cluster fold uses the same set to bring every lane to the fixed tree.
     #[default]
     Emulated,
-    /// Elsewhere, the control barriers emitted at `Workgroup` scope
+    /// Every other tier: the control barriers emitted at `Workgroup` scope
     /// (`barrier::is_workgroup_barrier`, which knows the function's `stage` and `tier`), and the
     /// imageblock slice writes every invocation shares (`texture::shared_slice`). A
     /// subgroup or quad operation, a multiply-add, and a subgroup-scope barrier run where `live`
@@ -369,11 +368,7 @@ fn vote_in_object_arena(cx: &mut SelectCx<'_>) {
 
 /// Whether a sync block of `p` lies in a loop of the kernel's CFG, so the walk may vote: it votes
 /// only in a loop that holds a synchronization.
-pub(super) fn sync_in_loop(
-    cx: &SelectCx<'_>,
-    p: &Predication,
-    m: &mut Meter,
-) -> Result<bool, Error> {
+fn sync_in_loop(cx: &SelectCx<'_>, p: &Predication, m: &mut Meter) -> Result<bool, Error> {
     if !p.syncs.iter().any(|&s| s) {
         return Ok(false);
     }
