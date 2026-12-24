@@ -22,6 +22,7 @@
 //!   repro of the same calls), and none with the move from undefined.
 
 use crate::blit::{texture_copy, Side};
+use crate::tests::blit::at;
 use crate::tests::command::on_device::{each_device, finished, ran};
 use crate::texture::{Placed, TextureObject};
 use crate::{
@@ -159,14 +160,6 @@ fn copy_discards(
     (moves.away().iter())
         .map(|away| away.old_layout == vk::ImageLayout::UNDEFINED)
         .collect()
-}
-
-fn at(slice: u32, level: u32, origin: [u32; 3]) -> TexturePlace {
-    TexturePlace {
-        slice,
-        level,
-        origin,
-    }
 }
 
 #[test]

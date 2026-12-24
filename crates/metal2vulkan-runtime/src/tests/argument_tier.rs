@@ -29,6 +29,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
+    use crate::tests::argument_sampling::on_device::float4s;
     use crate::tests::command::on_device::{dispatched, dispatched_on, each_device, finished, ran};
     use crate::tests::draw::on_device::{fixture, put, texels_of};
     use crate::{
@@ -80,16 +81,6 @@ pub(crate) mod on_device {
             };
             buffer
         }
-    }
-
-    /// The `count` float4s at the start of `buffer`, read once its writer completed.
-    fn float4s(buffer: &Buffer, count: usize) -> Vec<[f32; 4]> {
-        let contents = buffer.contents().expect("a Shared buffer");
-        // SAFETY: the work that wrote the buffer completed, and its writes reach the host; the
-        // buffer holds at least `count` float4s.
-        let floats =
-            unsafe { std::slice::from_raw_parts(contents.as_ptr().cast::<f32>(), 4 * count) };
-        floats.chunks(4).map(|c| [c[0], c[1], c[2], c[3]]).collect()
     }
 
     /// The bytes of `values`.

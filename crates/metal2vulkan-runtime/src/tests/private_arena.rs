@@ -89,7 +89,7 @@ fn a_grid_of_more_pieces_than_one_call_records_is_refused() {
 }
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::device::lock;
     use crate::tests::command::on_device::{each_device, each_device_with, ran, PATIENCE};
     use crate::tests::draw::on_device::first_words;
@@ -186,7 +186,12 @@ entry:
     }
 
     /// The state of kernel `entry` of `library` on `device`.
-    fn state(name: &str, device: &Device, library: &Library, entry: &str) -> ComputePipelineState {
+    pub(crate) fn state(
+        name: &str,
+        device: &Device,
+        library: &Library,
+        entry: &str,
+    ) -> ComputePipelineState {
         let function = library.function(entry).expect("the kernel");
         let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
             FunctionDescriptor::new(function),

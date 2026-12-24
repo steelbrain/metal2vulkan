@@ -30,17 +30,17 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
-    use crate::tests::command::on_device::{each_device, ran};
+    use crate::tests::command::on_device::each_device;
+    use crate::tests::copy_over::on_device::run;
     use crate::tests::draw::on_device::{bytes_of, write};
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
     use crate::{
-        Buffer, ClearColor, ColorAttachmentDescriptor, CommandBuffer, CommandQueue,
-        ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType, FunctionDescriptor,
-        IndexClass, Library, LoadAction, MemoryClass, PixelFormat, PrimitiveType, Region,
-        RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState, StageSource,
-        StorageMode, StoreAction, Texture, TextureDescriptor, TexturePlace, TextureType,
-        TextureUsage,
+        Buffer, ClearColor, ColorAttachmentDescriptor, ComputePipelineDescriptor,
+        ComputePipelineState, Device, DispatchType, FunctionDescriptor, IndexClass, Library,
+        LoadAction, MemoryClass, PixelFormat, PrimitiveType, Region, RenderPassDescriptor,
+        RenderPipelineDescriptor, RenderPipelineState, StageSource, StorageMode, StoreAction,
+        Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use metal2vulkan_devtools::{fixtures_dir, llvm_assemble};
 
@@ -83,13 +83,6 @@ mod on_device {
             .new_compute_pipeline_state(&kernel, crate::tests::no_constexpr_samplers))
         .unwrap_or_else(|error| panic!("{name}: {error}"));
         Pipelines { draw, invert }
-    }
-
-    /// `record`'s commands in a command buffer of `queue`, committed and complete with no error.
-    fn run(name: &str, queue: &CommandQueue, record: impl FnOnce(&CommandBuffer)) {
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        record(&command_buffer);
-        ran(name, &command_buffer);
     }
 
     fn whole() -> Region {

@@ -8,7 +8,7 @@
 //! and the command buffer completes with no error.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::error::{Error, Refusal};
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
@@ -19,7 +19,7 @@ mod on_device {
     };
 
     /// What a bind answered: `None` where it bound, the refusal where it refused.
-    fn answer(result: Result<(), Error>) -> Option<Refusal> {
+    pub(crate) fn answer(result: Result<(), Error>) -> Option<Refusal> {
         match result {
             Ok(()) => None,
             Err(Error::Refused(refusal)) => Some(refusal),

@@ -99,20 +99,20 @@ fn the_float_pattern_names_its_texel_is_exact_in_a_half_and_its_complement_diffe
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use super::{float_pattern, half, single};
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::each_device;
     use crate::tests::import::on_device::HostImport;
+    use crate::tests::real_size::on_device::completed;
     use crate::tests::real_size::on_device::{
         copy_in, copy_out, kernel, kernel_read, read, sampled, Cells, Pack, Readers,
     };
     use crate::tests::real_size::{complement, unorm_pattern};
     use crate::texture::TextureObject;
     use crate::{
-        Block, Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandBuffer,
-        CommandQueue, ComputePipelineState, Device, DispatchType, Error, FunctionDescriptor,
-        IndexClass, Library, LoadAction, MemoryClass, PixelFormat, PrimitiveType,
-        RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState, SamplerState,
-        StageSource, StorageMode, Texture, TextureDescriptor, TexturePlace, TextureType,
-        TextureUsage,
+        Block, Buffer, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue,
+        ComputePipelineState, Device, DispatchType, Error, FunctionDescriptor, IndexClass, Library,
+        LoadAction, MemoryClass, PixelFormat, PrimitiveType, RenderPassDescriptor,
+        RenderPipelineDescriptor, RenderPipelineState, SamplerState, StageSource, StorageMode,
+        Texture, TextureDescriptor, TexturePlace, TextureType, TextureUsage,
     };
     use ash::vk;
     use metal2vulkan_devtools::llvm_assemble_text;
@@ -938,16 +938,6 @@ declare <2 x i32> @air.convert.u.v2i32.f.v2f32(<2 x float>)
     /// An error's text, with its variant.
     fn said(error: Error) -> String {
         format!("{error} ({error:?})")
-    }
-
-    /// Commits `command_buffer` and waits for it: what it failed with, if it did.
-    fn completed(name: &str, command_buffer: &CommandBuffer) -> Result<(), String> {
-        command_buffer.commit().map_err(said)?;
-        finished(name, command_buffer);
-        match command_buffer.error() {
-            None => Ok(()),
-            Some(error) => Err(format!("the command buffer: {error:?}")),
-        }
     }
 
     /// The render state of `cover` and `fragment` into one colour attachment of `format`.

@@ -35,13 +35,13 @@ fn queue(device: &Device) -> CommandQueue {
 }
 
 /// Commits `command_buffer` and returns once its submission is counted.
-fn submitted(name: &str, device: &Device, command_buffer: &CommandBuffer) {
+pub(crate) fn submitted(name: &str, device: &Device, command_buffer: &CommandBuffer) {
     let before = device.counters().metrics().submissions;
     command_buffer.commit().expect("a commit");
     within(name, || device.counters().metrics().submissions > before);
 }
 
-fn done(command_buffer: &CommandBuffer) -> bool {
+pub(crate) fn done(command_buffer: &CommandBuffer) -> bool {
     matches!(
         command_buffer.status(),
         CommandBufferStatus::Completed | CommandBufferStatus::Error

@@ -326,7 +326,7 @@ declare <2 x float> @air.convert.f.v2f32.u.v2i32(<2 x i32>)
     }
 
     /// Commits `command_buffer` and waits for it: what it failed with, if it did.
-    fn completed(name: &str, command_buffer: &CommandBuffer) -> Result<(), String> {
+    pub(crate) fn completed(name: &str, command_buffer: &CommandBuffer) -> Result<(), String> {
         command_buffer.commit().map_err(said)?;
         finished(name, command_buffer);
         match command_buffer.error() {

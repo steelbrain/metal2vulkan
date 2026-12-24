@@ -18,11 +18,11 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{pass, read, state, target, SIDE};
+    use crate::tests::flat_center::on_device::function;
     use crate::{
-        ColorAttachmentDescriptor, Error, FunctionDescriptor, Library, PixelFormat, PrimitiveType,
-        RenderPipelineDescriptor, StageSource, TextureUsage,
+        ColorAttachmentDescriptor, Error, PixelFormat, PrimitiveType, RenderPipelineDescriptor,
+        TextureUsage,
     };
-    use metal2vulkan_devtools::llvm_assemble_text;
 
     /// A varying's class.
     #[derive(Clone, Copy, Debug)]
@@ -187,14 +187,6 @@ define <4 x {t}> @fs({ty} %v) {{
             color = msl_ty(c, 4),
             name = msl_ty(c, n),
         )
-    }
-
-    /// The function `name` of the module `text` assembles to.
-    fn function(text: &str, name: &str) -> StageSource {
-        let bitcode = llvm_assemble_text(text);
-        let library = Library::from_air(&bitcode).expect("the library");
-        let function = library.function(name).expect("the function");
-        StageSource::Function(FunctionDescriptor::new(function))
     }
 
     /// Each texel of a draw of `vs` writing `written` lanes and `fs` reading `read`: the lanes the

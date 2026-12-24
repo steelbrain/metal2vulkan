@@ -21,13 +21,14 @@ use crate::device::lock;
 use crate::tests::command::on_device::{
     each_device, fill, finished, ran, shared_event, within, Arena, Busy, PATIENCE,
 };
+use crate::tests::completion_threads::done;
 use crate::tests::draw::on_device::put;
 use crate::tests::failed_records::exported;
 use crate::tests::skips::skipped;
 use crate::{
-    Buffer, ClearColor, CommandBuffer, CommandBufferError, CommandBufferStatus, CommandQueue,
-    Device, DeviceLoss, Error, IndexClass, Limit, LoadAction, PixelFormat, Region,
-    RenderPassDescriptor, StorageMode, StoreAction, TextureDescriptor, TextureType, TextureUsage,
+    Buffer, ClearColor, CommandBuffer, CommandBufferError, CommandQueue, Device, DeviceLoss, Error,
+    IndexClass, Limit, LoadAction, PixelFormat, Region, RenderPassDescriptor, StorageMode,
+    StoreAction, TextureDescriptor, TextureType, TextureUsage,
 };
 use ash::vk;
 use std::sync::atomic::Ordering::Relaxed;
@@ -45,13 +46,6 @@ fn loss() -> DeviceLoss {
         result: vk::Result::ERROR_DEVICE_LOST,
         fault: None,
     }
-}
-
-fn done(command_buffer: &CommandBuffer) -> bool {
-    matches!(
-        command_buffer.status(),
-        CommandBufferStatus::Completed | CommandBufferStatus::Error
-    )
 }
 
 /// A fill held on the GPU behind the gate, then the consumer's report of a loss, with the

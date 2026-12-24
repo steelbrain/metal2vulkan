@@ -18,24 +18,13 @@ mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{floats, library, pass, read, state, target, SIDE};
+    use crate::tests::layered::on_device::columns;
     use crate::tests::skips::skipped;
     use crate::{
         ColorAttachmentDescriptor, DrawKind, Error, FunctionDescriptor, Gap, PixelFormat,
         PrimitiveType, RenderPipelineDescriptor, ScissorRect, StageSource, TextureUsage, Viewport,
     };
     use metal2vulkan_devtools::engine_dir;
-
-    /// The viewport over columns `[x, x + width)` of the target, every row, depth `[0, 1]`.
-    fn columns(x: u32, width: u32) -> Viewport {
-        Viewport {
-            origin_x: f64::from(x),
-            origin_y: 0.0,
-            width: f64::from(width),
-            height: f64::from(SIDE),
-            znear: 0.0,
-            zfar: 1.0,
-        }
-    }
 
     #[test]
     fn every_device_selects_a_viewport_and_its_scissor_per_primitive() {

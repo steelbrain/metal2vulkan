@@ -57,6 +57,7 @@
 
 use crate::tests::command::on_device::each_device;
 use crate::tests::command::on_device::ran;
+use crate::tests::depth_stencil_route::kernel;
 use crate::tests::draw::on_device::{
     bytes_of, descriptor, examples, pass, read as texels_of, state, target, texels, vertices,
     Buffers, BLACK, GREEN,
@@ -64,9 +65,8 @@ use crate::tests::draw::on_device::{
 use crate::tests::skips::skipped;
 use crate::tests::texture_contents::refused_by_the_row;
 use crate::{
-    BlitOption, BufferLayout, ComputePipelineDescriptor, ComputePipelineState, Device,
-    DispatchType, FunctionDescriptor, IndexClass, Library, LoadAction, PixelFormat, PrimitiveType,
-    RenderPassDescriptor, StageSource, StorageMode, StoreAction, TextureDescriptor, TexturePlace,
+    BlitOption, BufferLayout, Device, DispatchType, IndexClass, Library, LoadAction, PixelFormat,
+    PrimitiveType, RenderPassDescriptor, StorageMode, StoreAction, TextureDescriptor, TexturePlace,
     TextureType, TextureUsage,
 };
 use metal2vulkan_devtools::{engine_dir, llvm_assemble};
@@ -246,14 +246,6 @@ impl Read {
 /// The owned fixture `rt6_samples`' library.
 fn library() -> Library {
     Library::from_air(&llvm_assemble(&engine_dir().join("rt6_samples.ll"))).expect("the library")
-}
-
-fn kernel(name: &str, device: &Device, library: &Library, kernel: &str) -> ComputePipelineState {
-    let function = library.function(kernel).expect("the kernel");
-    let descriptor =
-        ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(function)));
-    (device.new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
-        .unwrap_or_else(|error| panic!("{name}: {kernel}: {error}"))
 }
 
 /// Whether the word a kernel read of a sample is the unit `value`: a stencil's value, or a 16-bit

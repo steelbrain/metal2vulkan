@@ -22,6 +22,7 @@ mod on_device {
     use crate::tests::command::on_device::{
         each_device, each_device_with, push_window_128, within,
     };
+    use crate::tests::draw::on_device::descriptor;
     use crate::tests::draw::on_device::{forms, ABSENT_READ};
     use crate::tests::extended_range::on_device::coded;
     use crate::tests::skips::skipped;
@@ -55,24 +56,6 @@ mod on_device {
     fn library_of(fixture: &str) -> Library {
         let ll = fixtures_dir().join(fixture);
         Library::from_air(&llvm_assemble(&ll)).expect("the library")
-    }
-
-    /// `colored_vertex` with the fragment function `fragment`, drawing into one colour attachment
-    /// of `color`.
-    fn descriptor(
-        library: &Library,
-        fragment: &str,
-        color: PixelFormat,
-    ) -> RenderPipelineDescriptor {
-        let function = |name| {
-            StageSource::Function(FunctionDescriptor::new(
-                library.function(name).expect("the function"),
-            ))
-        };
-        let mut d = RenderPipelineDescriptor::new(function("colored_vertex"));
-        d.fragment = Some(function(fragment));
-        d.color_attachments[0] = Some(ColorAttachmentDescriptor::new(color));
-        d
     }
 
     /// The state of `d` on `device`, its main pipelines then finished, as a consumer finishes

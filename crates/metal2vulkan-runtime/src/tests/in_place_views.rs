@@ -19,7 +19,7 @@
 //!   of it and a draw sampling its view read them.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{
@@ -87,7 +87,7 @@ mod on_device {
     }
 
     /// What a draw sampling `view` writes into a target of its size, packed.
-    fn sampled(
+    pub(crate) fn sampled(
         name: &str,
         device: &Device,
         queue: &CommandQueue,

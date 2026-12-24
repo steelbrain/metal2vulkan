@@ -35,6 +35,7 @@
 
 use crate::tests::command::on_device::{dispatched, each_device};
 use crate::tests::draw::on_device::bytes_of;
+use crate::tests::opencl_local::on_device::buffer;
 use crate::{
     Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, FunctionDescriptor, Library,
     MemoryClass, StageSource,
@@ -98,14 +99,6 @@ attributes #5 = { convergent nounwind willreturn }\n\
 !air.language_version = !{!91}\n\
 !90 = !{i32 2, i32 9, i32 0}\n\
 !91 = !{!\"Metal\", i32 1, i32 1, i32 0}\n";
-
-/// The node of argument `n`, a buffer at `index` of address space `space` holding `ty`, `access`
-/// one of `read`, `read_write`.
-pub(super) fn buffer(n: u32, index: u32, access: &str, space: u32, ty: &str, name: &str) -> String {
-    format!(
-        "!{{i32 {n}, !\"air.buffer\", !\"air.location_index\", i32 {index}, i32 1, !\"air.{access}\", !\"air.address_space\", i32 {space}, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"{ty}\", !\"air.arg_name\", !\"{name}\"}}"
-    )
-}
 
 /// The node of argument `n`, passed by value at `index`: `size` bytes of `ty`, its layout the node
 /// `layout` names where `Some`.

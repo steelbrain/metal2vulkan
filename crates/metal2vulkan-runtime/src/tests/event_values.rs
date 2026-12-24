@@ -15,19 +15,13 @@ use crate::device::lock;
 use crate::tests::command::on_device::{
     each_device, fill, finished, shared_event, within, Arena, Busy, PATIENCE,
 };
+use crate::tests::completion_threads::submitted;
 use crate::{Buffer, CommandBuffer, CommandBufferStatus, CommandQueue, Device, Event, SharedEvent};
 use std::sync::mpsc;
 use std::time::Duration;
 
 fn queue(device: &Device) -> CommandQueue {
     device.new_command_queue(64).expect("a queue")
-}
-
-/// Commits `command_buffer` and returns once its submission is counted.
-fn submitted(name: &str, device: &Device, command_buffer: &CommandBuffer) {
-    let before = device.counters().metrics().submissions;
-    command_buffer.commit().expect("a commit");
-    within(name, || device.counters().metrics().submissions > before);
 }
 
 /// A command buffer of `queue` whose one command is a signal of `event` to `value`, submitted.

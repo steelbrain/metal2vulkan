@@ -22,10 +22,13 @@
 //! the copies do not track by the bytes they land in.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::{
         dispatched_on, each_device, each_device_in_both_forms, finished, ran,
     };
+    use crate::tests::copy_over::on_device::descriptor;
+    use crate::tests::copy_over::on_device::pitch;
+    use crate::tests::copy_over::on_device::texels;
     use crate::tests::exported_overs::on_device::STORE_THROUGH;
     use crate::tests::skips::skipped;
     use crate::texture::TextureObject;
@@ -50,22 +53,8 @@ mod on_device {
         bytes_per_image: 0,
     };
 
-    fn descriptor() -> TextureDescriptor {
-        let mut d =
-            TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
-        d.usage = TextureUsage::RENDER_TARGET;
-        d
-    }
-
-    /// One alignment past the device's own pitch for the texture's rows: no linear image takes it.
-    fn pitch(device: &Device) -> u64 {
-        let align = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
-            .expect("an alignment");
-        ROW.next_multiple_of(align) + align
-    }
-
     /// The texture's rows as they lie in `bytes`, `pitch` apart, packed.
-    fn rows(bytes: &[u8], pitch: u64) -> Vec<u8> {
+    pub(crate) fn rows(bytes: &[u8], pitch: u64) -> Vec<u8> {
         (0..u64::from(HEIGHT))
             .flat_map(|row| {
                 let at = (row * pitch) as usize;
@@ -81,13 +70,6 @@ mod on_device {
             let from = (row * ROW) as usize;
             bytes[at..at + ROW as usize].copy_from_slice(&texels[from..from + ROW as usize]);
         }
-    }
-
-    /// Texels of `seed`.
-    fn texels(seed: u8) -> Vec<u8> {
-        (0..TEXELS)
-            .map(|i| (i as u8).wrapping_mul(7) ^ seed)
-            .collect()
     }
 
     fn copies(device: &Device) -> u64 {

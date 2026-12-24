@@ -12,7 +12,7 @@
 //! `threadgroupSizeMatchesTileSize`.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::within;
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::tests::draw::on_device::{descriptor as render_descriptor, examples, ABSENT_READ};
@@ -199,7 +199,7 @@ mod on_device {
     }
 
     /// A device on `dir`.
-    fn on_directory(name: &str, physical: &crate::PhysicalDevice, dir: &Path) -> Device {
+    pub(crate) fn on_directory(name: &str, physical: &crate::PhysicalDevice, dir: &Path) -> Device {
         let options = DeviceOptions {
             pipeline_cache_dir: Some(dir.to_owned()),
             ..DeviceOptions::default()

@@ -10,7 +10,7 @@
 //! values between 10 and 30 across the target.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::each_device;
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{pass, read, state, target, SIDE};
@@ -76,7 +76,7 @@ define <4 x i32> @{name}(float %f, i32 %u) {{
     }
 
     /// The stage `name` of the module `text` assembles to.
-    fn function(text: &str, name: &str) -> StageSource {
+    pub(crate) fn function(text: &str, name: &str) -> StageSource {
         let bitcode = llvm_assemble_text(text);
         let library = Library::from_air(&bitcode).expect("the library");
         let function = library.function(name).expect("the function");

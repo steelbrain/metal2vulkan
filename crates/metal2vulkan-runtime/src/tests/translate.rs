@@ -34,6 +34,7 @@ mod on_device {
         dispatched, dispatched_on, each_device, each_device_with, finished, ran, within,
     };
     use crate::tests::draw::on_device::put;
+    use crate::tests::reflection_answers::on_device::on_directory;
     use crate::tests::skips::skipped;
     use crate::tests::{devices_of_the_cfgs_kind, keeps_creations, keeps_parts};
     use crate::{
@@ -2873,15 +2874,6 @@ attributes #1 = { convergent nounwind willreturn }
         (files.iter())
             .filter(|(file, ..)| file.starts_with("pipelines-"))
             .collect()
-    }
-
-    /// A device on `dir`.
-    fn on_directory(name: &str, physical: &crate::PhysicalDevice, dir: &Path) -> Device {
-        let options = DeviceOptions {
-            pipeline_cache_dir: Some(dir.to_owned()),
-            ..DeviceOptions::default()
-        };
-        Device::new(physical, options).unwrap_or_else(|error| panic!("{name}: {error}"))
     }
 
     /// A device on a cache directory a device before it used lowers nothing at creation, and asks

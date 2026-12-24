@@ -44,6 +44,8 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
     use crate::counters::Gauge;
+    use crate::tests::chroma_pairs::on_device::point;
+    use crate::tests::chroma_pairs::on_device::texel_at;
     use crate::tests::command::on_device::{each_device, ran, Arena};
     use crate::tests::draw::on_device::{kernel_state, put, texels_of};
     use crate::{
@@ -242,22 +244,6 @@ pub(crate) mod on_device {
         (floats.chunks(4))
             .map(|c| std::array::from_fn(|k| c[k]))
             .collect()
-    }
-
-    /// A texel coordinate's position.
-    fn texel_at(x: u32, y: u32) -> [u8; 8] {
-        let mut p = [0u8; 8];
-        p[..4].copy_from_slice(&x.to_le_bytes());
-        p[4..].copy_from_slice(&y.to_le_bytes());
-        p
-    }
-
-    /// A normalized coordinate's position.
-    fn point(u: f32, v: f32) -> [u8; 8] {
-        let mut p = [0u8; 8];
-        p[..4].copy_from_slice(&u.to_le_bytes());
-        p[4..].copy_from_slice(&v.to_le_bytes());
-        p
     }
 
     /// `texel` through `swizzle`.

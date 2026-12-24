@@ -72,7 +72,7 @@ pub(crate) mod on_device {
     use std::sync::atomic::Ordering;
 
     /// The fixture's library.
-    fn library() -> Library {
+    pub(crate) fn library() -> Library {
         Library::from_air(&llvm_assemble(
             &engine_dir().join("rrp_swizzled_storage.ll"),
         ))

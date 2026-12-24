@@ -50,8 +50,11 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{each_device, finished, ran};
+    use crate::tests::copy_over::on_device::blit;
+    use crate::tests::copy_over::on_device::run;
     use crate::tests::draw::on_device::{bytes_of, write};
     use crate::tests::layouts::{submit_thread_global_barriers, Recording};
+    use crate::tests::private_overs::on_device::rows;
     use crate::texture::TextureObject;
     use crate::{
         Buffer, BufferLayout, CommandBuffer, CommandQueue, Device, Error, IndexClass, MemoryClass,
@@ -89,16 +92,6 @@ mod on_device {
         (0..LEN).map(|i| (i % 251) as u8 ^ seed).collect()
     }
 
-    /// The texture's rows as they lie in `bytes`, `pitch` apart from the buffer's start, packed.
-    fn rows(bytes: &[u8], pitch: u64) -> Vec<u8> {
-        (0..u64::from(HEIGHT))
-            .flat_map(|row| {
-                let at = (row * pitch) as usize;
-                bytes[at..at + ROW as usize].iter().copied()
-            })
-            .collect()
-    }
-
     /// The texture's texels as the GPU reads them: a blit of the whole texture into `scratch`, a
     /// plain texture of its descriptor, in a command buffer alone in its submission, run to
     /// completion; then `scratch`'s image, read by the device.
@@ -110,13 +103,6 @@ mod on_device {
         (scratch.image_bytes(&mut texels, ROW, whole(), 0, 0))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         texels
-    }
-
-    fn blit(command_buffer: &CommandBuffer, from: &Texture, to: &Texture) {
-        let mut encoder = command_buffer.blit_command_encoder().expect("an encoder");
-        let at = TexturePlace::default();
-        (encoder.copy_from_texture(from, at, [WIDTH, HEIGHT, 1], to, at)).expect("a copy");
-        encoder.end_encoding();
     }
 
     /// What the texels read hold, by the bytes each value was laid from: the name of the first
@@ -237,13 +223,6 @@ mod on_device {
             assert!(misses.is_empty(), "{name}: {misses:#?}");
             drop((scratch, queue));
         });
-    }
-
-    /// Runs one command buffer that `record` fills, alone in its submission, to completion.
-    fn run(name: &str, queue: &CommandQueue, record: impl FnOnce(&CommandBuffer)) {
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        record(&command_buffer);
-        ran(name, &command_buffer);
     }
 
     #[test]

@@ -127,7 +127,7 @@ fn descriptor(
     d
 }
 
-fn at(slice: u32, level: u32, origin: [u32; 3]) -> TexturePlace {
+pub(crate) fn at(slice: u32, level: u32, origin: [u32; 3]) -> TexturePlace {
     TexturePlace {
         slice,
         level,
@@ -163,7 +163,7 @@ fn aspects(copy: &ImageCopy) -> Vec<[u32; 2]> {
         .collect()
 }
 
-fn refused<T>(result: Result<Option<T>, Error>) -> Refusal {
+pub(crate) fn refused<T>(result: Result<Option<T>, Error>) -> Refusal {
     match result {
         Err(Error::Refused(refusal)) => refusal,
         Err(other) => panic!("not a refusal: {other}"),
@@ -1453,14 +1453,14 @@ pub(crate) mod on_device {
     use std::sync::Arc;
 
     /// A byte pattern of `len` bytes, different at every offset of one call and between calls.
-    fn pattern(len: usize, seed: u8) -> Vec<u8> {
+    pub(crate) fn pattern(len: usize, seed: u8) -> Vec<u8> {
         (0..len)
             .map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed))
             .collect()
     }
 
     /// FNV-1a 64 of `bytes`.
-    fn fnv(bytes: &[u8]) -> u64 {
+    pub(crate) fn fnv(bytes: &[u8]) -> u64 {
         bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
             (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
         })

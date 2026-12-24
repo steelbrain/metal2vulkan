@@ -14,7 +14,7 @@
 //! The module is LLVM text written here; `llvm-as` assembles it.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::{dispatched, each_device};
     use crate::tests::draw::on_device::{put, texels_of};
     use crate::tests::opencl_mode::{
@@ -30,7 +30,7 @@ mod on_device {
 
     /// The node of argument `n`, a texture at `index` of the MSL type `ty`, its access `access`
     /// (`sample` or `write`).
-    fn image(n: u32, index: u32, access: &str, ty: &str, name: &str) -> String {
+    pub(crate) fn image(n: u32, index: u32, access: &str, ty: &str, name: &str) -> String {
         format!(
             "!{{i32 {n}, !\"air.texture\", !\"air.location_index\", i32 {index}, i32 1, !\"air.{access}\", !\"air.arg_type_name\", !\"{ty}\", !\"air.arg_name\", !\"{name}\"}}"
         )

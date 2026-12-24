@@ -29,7 +29,7 @@
 //! buffer view freed with it.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::{
         each_device_in_both_forms, each_device_with, ran, within,
     };
@@ -134,7 +134,11 @@ mod on_device {
     }
 
     /// A texture buffer's descriptor: `width` texels of `pixel_format`, of `usage`.
-    fn descriptor(pixel_format: PixelFormat, width: u32, usage: TextureUsage) -> TextureDescriptor {
+    pub(crate) fn descriptor(
+        pixel_format: PixelFormat,
+        width: u32,
+        usage: TextureUsage,
+    ) -> TextureDescriptor {
         let mut d = TextureDescriptor::new(TextureType::TextureBuffer, pixel_format, width, 1);
         d.usage = usage;
         d

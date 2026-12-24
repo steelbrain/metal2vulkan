@@ -146,6 +146,7 @@ mod on_device {
     };
     use crate::tests::compute::on_device::{add, WORDS};
     use crate::tests::devices_of_the_cfgs_kind;
+    use crate::tests::large::on_device::words;
     use crate::tests::skips::skipped;
     use crate::{
         AllocationId, AllocationInfo, Block, BlockId, BlockInfo, BlockMappings, Buffer,
@@ -2680,15 +2681,6 @@ mod on_device {
             encoder.set_buffer(Some(out), 0, 2)?;
             encoder.dispatch_threads([WORDS as u32, 1, 1], [16, 1, 1])
         });
-    }
-
-    /// A Shared buffer's words.
-    fn words(buffer: &Buffer) -> Vec<u32> {
-        let contents = buffer.contents().expect("a Shared buffer").cast::<u32>();
-        // SAFETY: the buffer is alive and holds `WORDS` words, and its work completed.
-        (0..WORDS)
-            .map(|index| unsafe { contents.as_ptr().add(index).read_volatile() })
-            .collect()
     }
 
     /// A zero fill the consumer asks of a Private block ([`Device::zero_block_range`]): a block a

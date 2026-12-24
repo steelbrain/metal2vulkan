@@ -18,7 +18,7 @@
 //! arguments, where the device's other answers allow (skipped, visibly, where they do not).
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::{dispatched, each_device_with};
     use crate::tests::compute::on_device::{storage_range_raised, storage_views_alone};
     use crate::tests::no_constexpr_samplers;
@@ -68,7 +68,7 @@ entry:
     }
 
     /// A Shared buffer of 256 bytes in a block of its own, its first word `word`.
-    fn shared(name: &str, device: &Device, word: u32) -> Buffer {
+    pub(crate) fn shared(name: &str, device: &Device, word: u32) -> Buffer {
         let block = (device.take_block(MemoryClass::Shared, 256))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
         let buffer = (device.new_buffer(block.id, 0, 256, None))

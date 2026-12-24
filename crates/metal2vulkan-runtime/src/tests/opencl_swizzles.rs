@@ -38,8 +38,10 @@
 
 use crate::tests::command::on_device::{dispatched, each_device};
 use crate::tests::draw::on_device::{put, texels_of};
+use crate::tests::opencl_lines::on_device::image;
+use crate::tests::opencl_local::on_device::buffer;
 use crate::tests::opencl_mode::{
-    buffer, floats, floats_buffer, kernel_list, library, state, words, words_buffer,
+    floats, floats_buffer, kernel_list, library, state, words, words_buffer,
 };
 use crate::{
     Buffer, ComputePipelineState, Device, IndexClass, PixelFormat, SamplerAddressMode,
@@ -51,14 +53,6 @@ use crate::{
 const W: u32 = 4;
 const H: u32 = 2;
 const N: u32 = W * H;
-
-/// The node of argument `n`, a texture at `index` of the MSL type `ty` (`texture2d<unknown,
-/// read>`), its access `access` (`sample` or `write`).
-fn image(n: u32, index: u32, access: &str, ty: &str, name: &str) -> String {
-    format!(
-        "!{{i32 {n}, !\"air.texture\", !\"air.location_index\", i32 {index}, i32 1, !\"air.{access}\", !\"air.arg_type_name\", !\"{ty}\", !\"air.arg_name\", !\"{name}\"}}"
-    )
-}
 
 /// The node of argument `n`, a sampler at `index`.
 fn sampler_node(n: u32, index: u32, name: &str) -> String {

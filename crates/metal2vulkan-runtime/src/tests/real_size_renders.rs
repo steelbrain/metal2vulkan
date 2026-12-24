@@ -65,7 +65,8 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::pass::Pass;
-    use crate::tests::command::on_device::{each_device, finished};
+    use crate::tests::command::on_device::each_device;
+    use crate::tests::real_size::on_device::completed;
     use crate::tests::real_size::on_device::{
         copy_in, copy_out, kernel, kernel_read, sampled, Cells, Pack, Readers,
     };
@@ -74,12 +75,11 @@ mod on_device {
     use crate::tests::real_size_overs::{float_pattern, half, single};
     use crate::texture::{kept_features, TextureObject};
     use crate::{
-        Block, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandBuffer, CommandQueue,
-        Device, Error, FunctionDescriptor, IndexClass, Library, LoadAction, MemoryClass,
-        PixelFormat, PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor,
-        RenderPipelineState, Resource, SamplerState, ScissorRect, StageSource, StorageMode,
-        StoreAction, Texture, TextureDescriptor, TexturePlace, TextureSwizzleChannels, TextureType,
-        TextureUsage,
+        Block, BufferLayout, ClearColor, ColorAttachmentDescriptor, CommandQueue, Device, Error,
+        FunctionDescriptor, IndexClass, Library, LoadAction, MemoryClass, PixelFormat,
+        PrimitiveType, RenderPassDescriptor, RenderPipelineDescriptor, RenderPipelineState,
+        Resource, SamplerState, ScissorRect, StageSource, StorageMode, StoreAction, Texture,
+        TextureDescriptor, TexturePlace, TextureSwizzleChannels, TextureType, TextureUsage,
     };
     use ash::vk;
     use metal2vulkan_devtools::llvm_assemble_text;
@@ -730,16 +730,6 @@ declare { <4 x float>, i8 } @air.sample_texture_2d.v4f32(ptr addrspace(1), ptr a
     /// An error's text, with its variant.
     fn said(error: Error) -> String {
         format!("{error} ({error:?})")
-    }
-
-    /// Commits `command_buffer` and waits for it: what it failed with, if it did.
-    fn completed(name: &str, command_buffer: &CommandBuffer) -> Result<(), String> {
-        command_buffer.commit().map_err(said)?;
-        finished(name, command_buffer);
-        match command_buffer.error() {
-            None => Ok(()),
-            Some(error) => Err(format!("the command buffer: {error:?}")),
-        }
     }
 
     /// The render state of `cover` and `kind`'s fragment into attachment 0 of `kind`'s format

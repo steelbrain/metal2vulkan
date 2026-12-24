@@ -8,9 +8,10 @@
 
 use crate::tests::command::on_device::{each_device, finished, within, Arena, Busy};
 use crate::tests::compute::on_device::step;
+use crate::tests::gpu_span::on_device::words;
 use crate::{
     host_time, Buffer, CommandBuffer, CommandBufferStatus, CommandQueue, ComputePipelineState,
-    Device, DispatchType, MemoryClass,
+    DispatchType,
 };
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -29,13 +30,6 @@ const MOST: u64 = 20_000;
 /// The dispatches whose time from commit to completion sizes the long command buffer: enough that
 /// the commit's and the completion's own latency are a small part of it.
 const PROBE: u64 = 64;
-
-/// A Private buffer of [`WORDS`] words.
-fn words(device: &Device) -> Buffer {
-    let length = u64::from(WORDS) * 4;
-    let block = (device.take_block(MemoryClass::Private, length)).expect("a Private block");
-    (device.new_buffer(block.id, 0, length, None)).expect("a buffer")
-}
 
 /// A command buffer of `queue` of `count` dispatches of `state` over `buffer`, in one serial
 /// encoder, so each waits for the one before it.

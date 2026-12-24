@@ -9,15 +9,15 @@
 //! The GPU work stays pending while the test looks: a [`Busy`] gate submitted ahead of it holds
 //! every later command of the device's one `VkQueue` until the test opens it.
 
-use crate::tests::command::on_device::{
-    each_device, fill, finished, within, Arena, Busy, PATIENCE,
-};
+use crate::tests::command::on_device::{each_device, fill, finished, Arena, Busy, PATIENCE};
+use crate::tests::completion_threads::done;
+use crate::tests::completion_threads::submitted;
 use crate::tests::import::on_device::HostImport;
 use crate::tests::skips::skipped;
 use crate::texture::TextureObject;
 use crate::{
-    CommandBuffer, CommandBufferStatus, CommandQueue, Device, Error, IndexClass, Metrics,
-    OverCause, PixelFormat, Refusal, TextureDescriptor, TextureType, TextureUsage,
+    CommandQueue, Device, Error, IndexClass, Metrics, OverCause, PixelFormat, Refusal,
+    TextureDescriptor, TextureType, TextureUsage,
 };
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::{mpsc, Arc};
@@ -28,20 +28,6 @@ const QUIET: Duration = Duration::from_millis(500);
 
 fn queue(device: &Device) -> CommandQueue {
     device.new_command_queue(64).expect("a queue")
-}
-
-/// Commits `command_buffer` and returns once its submission is counted.
-fn submitted(name: &str, device: &Device, command_buffer: &CommandBuffer) {
-    let before = device.counters().metrics().submissions;
-    command_buffer.commit().expect("a commit");
-    within(name, || device.counters().metrics().submissions > before);
-}
-
-fn done(command_buffer: &CommandBuffer) -> bool {
-    matches!(
-        command_buffer.status(),
-        CommandBufferStatus::Completed | CommandBufferStatus::Error
-    )
 }
 
 /// With a fill in flight behind the gate, the device's idle wait, whose first call fails, does not

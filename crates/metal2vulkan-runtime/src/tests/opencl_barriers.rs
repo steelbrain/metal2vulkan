@@ -31,7 +31,8 @@
 //! `llvm-as` assembles them.
 
 use crate::tests::command::on_device::{each_device, ran};
-use crate::tests::opencl_mode::{buffer, kernel_list, words, words_buffer};
+use crate::tests::opencl_local::on_device::buffer;
+use crate::tests::opencl_mode::{kernel_list, words, words_buffer};
 use crate::{
     Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
     FunctionDescriptor, Library, StageSource,

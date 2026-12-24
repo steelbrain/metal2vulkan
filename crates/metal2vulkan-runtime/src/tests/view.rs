@@ -28,6 +28,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
+    use crate::tests::blit::on_device::fnv;
     use std::thread;
     use std::time::Duration;
 
@@ -43,13 +44,6 @@ mod on_device {
         TextureUsage, TextureViewKind,
     };
     use metal2vulkan::metal::resource_word::TextureWord;
-
-    /// FNV-1a 64 of `bytes`.
-    fn fnv(bytes: &[u8]) -> u64 {
-        bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        })
-    }
 
     /// An 8x8 `RGBA8Unorm` Shared texture of `ShaderRead` usage at `index`: 2D of 3 levels, or a
     /// 2D array of 3 slices and 2 levels, each level and slice holding the probe's bytes,

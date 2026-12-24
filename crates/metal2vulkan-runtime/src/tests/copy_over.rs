@@ -87,7 +87,7 @@ pub(crate) mod on_device {
         }
     }
 
-    fn descriptor() -> TextureDescriptor {
+    pub(crate) fn descriptor() -> TextureDescriptor {
         let mut d =
             TextureDescriptor::new(TextureType::Type2D, PixelFormat::RGBA8Unorm, WIDTH, HEIGHT);
         d.usage = TextureUsage::RENDER_TARGET;
@@ -95,7 +95,7 @@ pub(crate) mod on_device {
     }
 
     /// One alignment past the device's own pitch for the texture's rows: no linear image takes it.
-    fn pitch(device: &Device) -> u64 {
+    pub(crate) fn pitch(device: &Device) -> u64 {
         let align = (device.minimum_linear_texture_alignment(PixelFormat::RGBA8Unorm))
             .expect("an alignment");
         ROW.next_multiple_of(align) + align
@@ -139,14 +139,14 @@ pub(crate) mod on_device {
     }
 
     /// Texels of `seed`.
-    fn texels(seed: u8) -> Vec<u8> {
+    pub(crate) fn texels(seed: u8) -> Vec<u8> {
         (0..TEXELS)
             .map(|i| (i as u8).wrapping_mul(7) ^ seed)
             .collect()
     }
 
     /// Runs one command buffer that `record` fills, alone in its submission, to completion.
-    fn run(name: &str, queue: &CommandQueue, record: impl FnOnce(&CommandBuffer)) {
+    pub(crate) fn run(name: &str, queue: &CommandQueue, record: impl FnOnce(&CommandBuffer)) {
         let command_buffer = queue.command_buffer().expect("a command buffer");
         record(&command_buffer);
         ran(name, &command_buffer);

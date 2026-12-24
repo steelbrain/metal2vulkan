@@ -13,7 +13,7 @@
 //! and every gauge reads zero after teardown.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::{dispatched_on, each_device, finished, ran, Arena};
     use crate::tests::compute::on_device::{add, step, WORDS};
     use crate::{Buffer, CommandQueue, ComputePipelineState, Device, DispatchType, MemoryClass};
@@ -29,7 +29,7 @@ mod on_device {
         [0, (len / 2) & !0xfff, (len - 4 * WORDS as u64) & !0xf]
     }
 
-    fn words(buffer: &Buffer) -> Vec<u32> {
+    pub(crate) fn words(buffer: &Buffer) -> Vec<u32> {
         let contents = buffer.contents().expect("a Shared buffer").cast::<u32>();
         // SAFETY: the buffer is alive and holds `WORDS` words, and its work completed.
         (0..WORDS)

@@ -12,23 +12,15 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::tests::command::on_device::{dispatched, each_device, Arena};
+    use crate::tests::storage_element::on_device::library;
     use crate::{
-        ComputePipelineState, Device, Error, Gap, IndexClass, Library, PixelFormat, Region,
-        StorageMode, Texture, TextureDescriptor, TextureSwizzle, TextureSwizzleChannels,
-        TextureType, TextureUsage,
+        ComputePipelineState, Device, Error, Gap, IndexClass, PixelFormat, Region, StorageMode,
+        Texture, TextureDescriptor, TextureSwizzle, TextureSwizzleChannels, TextureType,
+        TextureUsage,
     };
-    use metal2vulkan_devtools::{engine_dir, llvm_assemble};
 
     /// The texture's every texel, in bytes.
     const TEXEL: [u8; 4] = [10, 20, 30, 40];
-
-    /// The fixture's library.
-    fn library() -> Library {
-        Library::from_air(&llvm_assemble(
-            &engine_dir().join("rrp_swizzled_storage.ll"),
-        ))
-        .expect("the library")
-    }
 
     /// One dispatch of `state` over a 2 by 2 grid with `texture` at slot 0 and `buffer` at slots 0
     /// and 1, committed and finished where the encoder takes it.

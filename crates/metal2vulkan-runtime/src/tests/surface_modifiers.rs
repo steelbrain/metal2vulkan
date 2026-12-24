@@ -29,16 +29,14 @@ pub(crate) mod on_device {
     use crate::buffer::BufferObject;
     use crate::tests::command::on_device::{each_device, finished, ran, PATIENCE};
     use crate::tests::devices_of_the_cfgs_kind;
-    use crate::tests::draw::on_device::{
-        descriptor, examples, pass, read, target, vertices, Buffers, CONSTEXPR, SIDE,
-    };
+    use crate::tests::draw::on_device::{descriptor, examples, CONSTEXPR, SIDE};
+    use crate::tests::in_place_views::on_device::sampled;
     use crate::tests::skips::skipped;
     use crate::tests::surface::on_device::{bytes_of, fill, shared};
     use crate::{
         BufferLayout, CommandQueue, Device, Error, ExportHandle, Gap, HostBytes, IndexClass,
-        PixelFormat, PlaneLayout, PlaneSpec, PrimitiveType, Refusal, Region, RenderPipelineState,
-        SurfaceForm, SurfaceSpec, Texture, TextureDescriptor, TexturePlace, TextureType,
-        TextureUsage, TextureViewKind,
+        PixelFormat, PlaneLayout, PlaneSpec, Refusal, Region, SurfaceForm, SurfaceSpec,
+        TextureDescriptor, TexturePlace, TextureType, TextureUsage, TextureViewKind,
     };
     use ash::vk;
     use std::os::fd::{AsRawFd, IntoRawFd};
@@ -656,31 +654,6 @@ pub(crate) mod on_device {
             }
             println!("surface-modifier-refused: {name}: both refused");
         });
-    }
-
-    /// What a draw sampling `view` writes into an `RGBA8Unorm` target of its size, packed.
-    fn sampled(
-        name: &str,
-        device: &Device,
-        queue: &CommandQueue,
-        state: &RenderPipelineState,
-        view: &Texture,
-    ) -> Vec<u8> {
-        let mut buffers = Buffers::new(device);
-        let (positions, colors) = vertices(device, &mut buffers);
-        let color = target(device, PixelFormat::RGBA8Unorm, TextureUsage::RENDER_TARGET);
-        let command_buffer = queue.command_buffer().expect("a command buffer");
-        let mut encoder = (command_buffer.render_command_encoder(&pass(&color, None)))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        let draw = |result: Result<(), Error>| result.unwrap_or_else(|e| panic!("{name}: {e}"));
-        draw(encoder.set_render_pipeline_state(state));
-        draw(encoder.set_vertex_buffer(Some(&positions), 0, 0));
-        draw(encoder.set_vertex_buffer(Some(&colors), 0, 1));
-        draw(encoder.set_fragment_texture(Some(view), 0));
-        draw(encoder.draw_primitives(PrimitiveType::Triangle, 3, 3, 1, 0));
-        encoder.end_encoding();
-        ran(name, &command_buffer);
-        read(&color, 4)
     }
 
     /// A dma-buf plane of the device's modifiers made with no index takes views as a surface

@@ -15,6 +15,7 @@
 
 use crate::blit::{buffer_copy, texture_copy, BufferLayout, Lies, Side, TexturePlace};
 use crate::error::{Error, Gap, Refusal};
+use crate::tests::blit::refused;
 use crate::texture::{CopyUnit, Placed};
 use crate::{PixelFormat, TextureDescriptor, TextureType};
 use ash::vk::{self, Handle};
@@ -56,14 +57,6 @@ fn placed(level: u32, origin: [u32; 3], size: [u32; 3]) -> Placed {
         layer: 0,
         origin,
         size,
-    }
-}
-
-fn refused<T>(result: Result<Option<T>, Error>) -> Refusal {
-    match result {
-        Err(Error::Refused(refusal)) => refusal,
-        Err(other) => panic!("not a refusal: {other}"),
-        Ok(_) => panic!("not a refusal: it was checked"),
     }
 }
 
@@ -196,6 +189,7 @@ mod on_device {
     };
     use std::cell::Cell;
 
+    use crate::tests::blit::on_device::fnv;
     /// The levels each case fills and reads back: 8 (8 x 4 texels), 9 (4 x 2), 10 (2 x 1) and 11
     /// (1 x 1).
     const LEVELS: std::ops::RangeInclusive<u32> = 8..=11;
@@ -217,13 +211,6 @@ mod on_device {
         (0..across * down * unit)
             .map(|k| fill.unwrap_or(((0x11 * level as usize + 3 * k + 1) & 0xff) as u8))
             .collect()
-    }
-
-    /// FNV-1a 64 of `bytes`.
-    fn fnv(bytes: &[u8]) -> u64 {
-        bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, &byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        })
     }
 
     fn whole(level: u32) -> Region {

@@ -335,6 +335,7 @@ fn a_views_swizzle_reads_its_parents_swizzled_channels() {
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use super::refused;
+    use crate::tests::blit::on_device::pattern;
     use crate::tests::devices_of_the_cfgs_kind;
     use crate::{
         BufferLayout, Device, DeviceOptions, Error, Gap, IndexClass, MemoryClass, PixelFormat,
@@ -343,13 +344,6 @@ mod on_device {
     };
     use metal2vulkan::metal::resource_word::TextureWord;
     use metal2vulkan::metal::TextureSwizzleChannels;
-
-    /// A byte pattern of `len` bytes, different at every offset of one call and between calls.
-    fn pattern(len: usize, seed: u8) -> Vec<u8> {
-        (0..len)
-            .map(|i| (i as u8).wrapping_mul(31).wrapping_add(seed))
-            .collect()
-    }
 
     /// One round trip: `bytes_per_row` and `bytes_per_image` apart, the region's rows of `row`
     /// bytes, `rows` of them in each of `images`.

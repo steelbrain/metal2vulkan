@@ -26,6 +26,7 @@
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod on_device {
     use crate::bound::Call;
+    use crate::tests::bind_order::on_device::shared;
     use crate::tests::command::on_device::{each_device_with, ran};
     use crate::tests::compute::on_device::{storage_range_raised, storage_views_alone};
     use crate::tests::import::on_device::HostImport;
@@ -33,7 +34,7 @@ mod on_device {
     use crate::tests::skips::skipped;
     use crate::{
         Buffer, CommandBuffer, CommandQueue, ComputePipelineDescriptor, ComputePipelineState,
-        Device, DispatchType, FunctionDescriptor, Library, MemoryClass, StageSource,
+        Device, DispatchType, FunctionDescriptor, Library, StageSource,
     };
     use ash::vk;
     use metal2vulkan_devtools::llvm_assemble_text;
@@ -96,18 +97,6 @@ entry:
         ));
         (device.new_compute_pipeline_state(&descriptor, no_constexpr_samplers))
             .unwrap_or_else(|error| panic!("{name}: {error}"))
-    }
-
-    /// A Shared buffer of 256 bytes in a block of its own, its first word `word`.
-    fn shared(name: &str, device: &Device, word: u32) -> Buffer {
-        let block = (device.take_block(MemoryClass::Shared, 256))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        let buffer = (device.new_buffer(block.id, 0, 256, None))
-            .unwrap_or_else(|error| panic!("{name}: {error}"));
-        let contents = (buffer.contents()).expect("a Shared buffer").cast::<u32>();
-        // SAFETY: the word lies in the buffer, which no GPU work uses yet.
-        unsafe { contents.as_ptr().write_volatile(word) };
-        buffer
     }
 
     /// Word `at` of a Shared buffer, as the host reads it.

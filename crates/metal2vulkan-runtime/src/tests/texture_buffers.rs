@@ -44,6 +44,7 @@ pub(crate) mod on_device {
     };
     use crate::tests::draw::on_device::kernel_state;
     use crate::tests::skips::skipped;
+    use crate::tests::texture_buffer_views::on_device::descriptor;
     use crate::{
         Buffer, BufferLayout, ComputePipelineState, Device, DeviceOptions, DispatchType, Error,
         Gap, HeapRange, IndexClass, Instance, Library, MemoryClass, PixelFormat, Refusal, Region,
@@ -65,13 +66,6 @@ pub(crate) mod on_device {
     /// `bitcode`'s library.
     pub(crate) fn library(bitcode: Vec<u8>) -> Library {
         Library::from_air(&bitcode).expect("the library")
-    }
-
-    /// A texture buffer's descriptor: `width` texels of `pixel_format`, of `usage`.
-    fn descriptor(pixel_format: PixelFormat, width: u32, usage: TextureUsage) -> TextureDescriptor {
-        let mut d = TextureDescriptor::new(TextureType::TextureBuffer, pixel_format, width, 1);
-        d.usage = usage;
-        d
     }
 
     /// The words of a Shared buffer, as the host reads them.

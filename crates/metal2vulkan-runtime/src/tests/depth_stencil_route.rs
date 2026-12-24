@@ -77,7 +77,12 @@ fn level(level: u32) -> TexturePlace {
 }
 
 /// `kernel` of `library`, its sampler at slot 0 a sampler state's.
-fn kernel(name: &str, device: &Device, library: &Library, kernel: &str) -> ComputePipelineState {
+pub(crate) fn kernel(
+    name: &str,
+    device: &Device,
+    library: &Library,
+    kernel: &str,
+) -> ComputePipelineState {
     let function = library.function(kernel).expect("the kernel");
     let descriptor =
         ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(function)));

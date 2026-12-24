@@ -12,8 +12,8 @@
 //! last handles drop right after the commit (a GPU hazard).
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
-    use crate::tests::command::on_device::{each_device, finished, private_heap, ran, within};
+pub(crate) mod on_device {
+    use crate::tests::command::on_device::{each_device, finished, ran, within};
     use crate::tests::draw::on_device::put;
     use crate::{
         Block, Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, DispatchType,
@@ -136,7 +136,7 @@ mod on_device {
     }
 
     /// The `count` float4s at the start of `buffer`, read once its writer completed.
-    fn float4s(buffer: &Buffer, count: usize) -> Vec<[f32; 4]> {
+    pub(crate) fn float4s(buffer: &Buffer, count: usize) -> Vec<[f32; 4]> {
         let contents = buffer.contents().expect("a Shared buffer");
         // SAFETY: the work that wrote the buffer completed, and its writes reach the host; the
         // buffer holds at least `count` float4s.
@@ -224,7 +224,7 @@ mod on_device {
         /// The dispatches of the pass that samples while its textures drop: about 200 ms on an
         /// RTX 3090.
         const SAMPLINGS: u32 = 40_000;
-        use crate::tests::command::on_device::shared_event;
+        use crate::tests::command::on_device::{private_heap, shared_event};
         use crate::tests::compute::on_device::step;
         use crate::tests::gpu_span::on_device::{dispatches_for, long, words, WORDS};
         let library = library("examples/heap_samples.ll");

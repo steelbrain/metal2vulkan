@@ -16,7 +16,7 @@
 //! `index << 16 | viewport << 8 | slice`.
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::on_each_device;
     use crate::tests::command::on_device::ran;
     use crate::tests::draw::on_device::{library, Buffers, SIDE};
@@ -268,7 +268,7 @@ mod on_device {
     }
 
     /// The viewport over columns `[x, x + width)` of the target, every row, depth `[0, 1]`.
-    fn columns(x: u32, width: u32) -> Viewport {
+    pub(crate) fn columns(x: u32, width: u32) -> Viewport {
         Viewport {
             origin_x: f64::from(x),
             origin_y: 0.0,

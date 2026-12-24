@@ -39,6 +39,7 @@
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 pub(crate) mod on_device {
+    use crate::tests::bind_without_index::on_device::answer;
     use crate::tests::command::on_device::{each_device, ran};
     use crate::tests::draw::on_device::{
         descriptor, examples, floats, library, pass, put, read, state, target, texels_of, Buffers,
@@ -57,15 +58,6 @@ pub(crate) mod on_device {
     pub(crate) const TEXEL: [u8; 4] = [64, 128, 192, 255];
     /// Every byte a write's destination and an output hold before the work.
     pub(crate) const FILL: u8 = 0xee;
-
-    /// What a dispatch or a draw answered: `None` where it ran, the refusal where it refused.
-    fn answer(result: Result<(), Error>) -> Option<Refusal> {
-        match result {
-            Ok(()) => None,
-            Err(Error::Refused(refusal)) => Some(refusal),
-            Err(error) => panic!("not a refusal: {error}"),
-        }
-    }
 
     /// The refusal of a slot of `stage` at `index` whose texture's usage is `usage`.
     fn refused(stage: Stage, index: u32, usage: TextureUsage) -> Option<Refusal> {

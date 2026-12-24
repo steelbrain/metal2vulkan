@@ -30,10 +30,8 @@
 mod on_device {
     use crate::tests::command::on_device::{dispatched, each_device};
     use crate::tests::draw::on_device::first_words;
-    use crate::{
-        Buffer, ComputePipelineDescriptor, ComputePipelineState, Device, FunctionDescriptor,
-        Library, MemoryClass, StageSource,
-    };
+    use crate::tests::private_arena::on_device::state;
+    use crate::{Buffer, ComputePipelineState, Device, Library, MemoryClass};
     use metal2vulkan_devtools::llvm_assemble_text;
 
     /// Threadgroups of a dispatch, and threads of each.
@@ -157,16 +155,6 @@ source_filename = "private_sinks.metal"
         });
         let at = (5 * t) % (4 * n);
         [s, (a[(at / 4) as usize] >> (8 * (at % 4))) & 0xff]
-    }
-
-    /// The state of kernel `entry` of `library` on `device`.
-    fn state(name: &str, device: &Device, library: &Library, entry: &str) -> ComputePipelineState {
-        let function = library.function(entry).expect("the kernel");
-        let descriptor = ComputePipelineDescriptor::new(StageSource::Function(
-            FunctionDescriptor::new(function),
-        ));
-        (device.new_compute_pipeline_state(&descriptor, crate::tests::no_constexpr_samplers))
-            .unwrap_or_else(|error| panic!("{name}: {entry}: {error}"))
     }
 
     /// Write `values` to `buffer`'s first words.

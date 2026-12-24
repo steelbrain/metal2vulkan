@@ -31,7 +31,7 @@
 //! The modules are LLVM text written here (`llvm-as`).
 
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
-mod on_device {
+pub(crate) mod on_device {
     use crate::tests::command::on_device::{dispatched, each_device};
     use crate::{
         Block, Buffer, ComputePipelineDescriptor, Device, FunctionDescriptor, Library, MemoryClass,
@@ -104,7 +104,14 @@ declare void @air.wg.barrier(i32, i32) #5
 
     /// The node of argument `n`, a buffer at `index` of address space `space` (1 global, 3
     /// threadgroup) holding `ty`, `access` one of `read`, `read_write`.
-    fn buffer(n: u32, index: u32, access: &str, space: u32, ty: &str, name: &str) -> String {
+    pub(crate) fn buffer(
+        n: u32,
+        index: u32,
+        access: &str,
+        space: u32,
+        ty: &str,
+        name: &str,
+    ) -> String {
         format!(
             "!{{i32 {n}, !\"air.buffer\", !\"air.location_index\", i32 {index}, i32 1, !\"air.{access}\", !\"air.address_space\", i32 {space}, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"{ty}\", !\"air.arg_name\", !\"{name}\"}}"
         )
