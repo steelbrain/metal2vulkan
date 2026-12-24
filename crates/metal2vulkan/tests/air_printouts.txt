@@ -377,6 +377,7 @@ mesh_outputs.ll 06c06c3095c67e12
 mesh_partial_barrier.ll 1387e528e1971196
 mesh_pipeline_limits.ll 95887f501dc23aa7
 mesh_point_sizes.ll 760648839a7bfdb7
+mesh_provoking.ll 40c90944f9dbfc24
 mesh_resources.ll 03f8d29c3260c59f
 mesh_simd.ll 105b20cd6913d3a7
 mesh_specialized_members.ll 3c76fb6a5dd1fca7
@@ -451,6 +452,7 @@ pooled_cells.ll 02856ad3a17d3f61
 pow_constant_exponents.ll afd8e6c0beff9b65
 pph_accesses.ll d6de06048e23b012
 primitive_ids.ll 68a957d0a276c6e4
+primitive_restart.ll 22709abb4a7d6a1c
 primitive_sizes_and_positions.ll f011b62c54a2e44e
 private_reach_functions.ll b07d1da93e1f6d67
 private_reach_tiles.ll f20400041e81d904
