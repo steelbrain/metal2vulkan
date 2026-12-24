@@ -1032,8 +1032,8 @@ fn copy_bytes(parts: &ModuleParts) -> usize {
 
 /// Mark what `root` of the module `parts` reaches: the functions it calls or takes the address of,
 /// transitively, and the constants and globals their bodies and initializers name. A global the
-/// module only declares and does not import (`imports`) is refused (`Ok(Err)`): it is defined
-/// nowhere linking reads.
+/// module only declares and does not import (`imports`) is refused (`Ok(Err)`), the first of them in
+/// the module's order: it is defined nowhere linking reads.
 fn reach(
     parts: &ModuleParts,
     root: Item,
@@ -1043,8 +1043,8 @@ fn reach(
 ) -> Result<Result<Plan, Error>, Error> {
     let module = (&parts.funcs, &parts.globals, &parts.consts);
     let (funcs, globals) = reached(module, root, true, m, held)?;
-    for &g in &globals.order {
-        let global = (parts.globals.get(g)).ok_or_else(|| invariant("global out of range"))?;
+    // In the module's order, so of two that are refused the first it declares is named.
+    for ((g, global), _) in (parts.globals.iter().zip(&globals.keep)).filter(|(_, kept)| **kept) {
         // A dynamic-library import is the search's to resolve. Any other global the module only
         // declares is defined nowhere linking reads.
         let declared = global.init.is_none() && root != Item::Global(g);

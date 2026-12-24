@@ -498,6 +498,45 @@ fn a_linked_module_that_does_not_decode_is_refused_only_at_its_calls() {
     assert!(matches!(compile(CALLER), Err(Error::InvalidInput(_))));
 }
 
+/// Of two globals a linked function reads and its module only declares, the refusal names the one
+/// the module declares first, whichever the function reads first.
+#[test]
+fn a_linked_refusal_names_the_first_undefined_global_the_module_declares() {
+    let caller = engine_fixture(CALLER);
+    let none = FunctionConstantValues::defaults();
+    let product = "  %2 = mul i32 %0, 3\n";
+    for reads in [["first_k", "second_k"], ["second_k", "first_k"]] {
+        let functions = edited(FUNCTIONS, |text| {
+            assert_eq!(
+                text.matches(product).count(),
+                1,
+                "the fixture's linked_scale changed"
+            );
+            let load = |at: usize| {
+                let global = reads[at];
+                format!("  %k{at} = load i32, ptr addrspace(2) @{global}, align 4\n")
+            };
+            let read = format!("{}{}  %2 = mul i32 %k0, %k1\n", load(0), load(1));
+            let declared = ["first_k", "second_k"]
+                .map(|name| format!("@{name} = external addrspace(2) constant i32, align 4\n"));
+            let sampler = "@__air_sampler_state = ";
+            (text.replace(product, &read)).replacen(
+                sampler,
+                &format!("{}{sampler}", declared.concat()),
+                1,
+            )
+        });
+        let linked = complete(&caller, &functions, &none);
+        let refusal = match compile_linked(&caller, &linked, "moltenvk-m3") {
+            Err(Error::Unsupported(u)) => u,
+            other => panic!("{reads:?}: not refused: {:?}", other.map(|_| ())),
+        };
+        assert_eq!(refusal.feature, Feature::Linking, "{reads:?}: {refusal}");
+        let named = refusal.symbol.as_ref().map(ToString::to_string);
+        assert_eq!(named.as_deref(), Some("first_k"), "{reads:?}: {refusal}");
+    }
+}
+
 /// The entry `specialized_entry` builds is the one a linked compile selects from: a refusal raised
 /// inside a linked function, once inlined, locates an instruction of that entry, the refused one.
 /// Here `linked_blend`'s result feeds an observed uniformity test, refused as `Lowering(Simd)` at the `air.is_uniform` call.
