@@ -8,8 +8,11 @@
 //! | [`UNDER_ANOTHER_NAME`] | functions linked under `specializedName`, with a constant's value and without one, and one no reference names |
 //! | [`TABLES_IN_ARGUMENT_BUFFERS`] | visible-function tables whose resource IDs an argument buffer holds: a member, an array, one of two chosen by the thread, a null entry and the null table |
 //! | [`HELD_IN_STRUCTS`] | a function pointer and a table a linked function returns inside a struct, and a null table |
-//! | [`UNSET_CONSTANTS`] | a kernel whose function constants have no value: made by name, which Metal refuses, and with constant values that hold none, where the constant is undefined and the argument it gates is absent |
+//! | [`UNSET_CONSTANTS`] | a kernel made with constant values that hold none of its own: the constant is undefined, and the argument it gates is absent; and the same kernels with a value |
 //! | [`OVERLAPPING_SLOTS`] | a constant that puts two textures on one slot, which Metal refuses, and one that does not |
+//!
+//! No run makes a pipeline of a kernel that declares constants and was made by
+//! `newFunctionWithName:`, where Metal ends the process.
 //!
 //! Every kernel is loop-free and runs at most eight threads, and no table is called past its
 //! entries.
@@ -282,13 +285,11 @@ fn unset_constants() -> Vec<(String, LinkedRun)> {
     };
     let none = || MadeBy::Constants(Vec::new());
     let runs = [
-        ("guarded/made-by-name", run(guarded, MadeBy::Name)),
         ("guarded/unset", run(guarded, none())),
         (
             "guarded/set",
             run(guarded, set(0, DataType::UInt, &5u32.to_le_bytes())),
         ),
-        ("gate/made-by-name", run(gate, MadeBy::Name)),
         ("gate/unset", run(gate, none())),
         ("gate/set", run(gate, set(1, DataType::Bool, &[1]))),
     ];
