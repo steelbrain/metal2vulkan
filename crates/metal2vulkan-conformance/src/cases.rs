@@ -239,6 +239,7 @@ pub mod srgb_storage_fragment_writes;
 pub mod srgb_storage_writes;
 pub mod stage_in_regions;
 pub mod stage_in_unread;
+pub mod stage_words;
 pub mod stencil_beside_depth_samples;
 pub mod stencil_resolve_pairs;
 pub mod stencil_resolved_sample;
@@ -313,6 +314,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         boxed(math_routines::all()),
         boxed([signed_remainders::case()]),
         boxed(kernel_words::all()),
+        boxed(stage_words::all()),
         boxed([ushort_grid::case()]),
         boxed([half_derivatives::case()]),
         boxed([stage_in_regions::stage_in_region_clamps()]),
