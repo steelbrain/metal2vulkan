@@ -7,7 +7,7 @@ use crate::render::{
     BlendColorChannels, DepthBiasValues, LodClamp, ScissorBox, StepResource, ViewportRect,
 };
 use crate::sparse_mapping::{MappingMode, TileRect};
-use crate::values::VisibilityResultMode;
+use crate::values::{StoreAction, VisibilityResultMode};
 use metal2vulkan::metal::{
     BarrierScope, CullMode, DepthClipMode, IndexType, PrimitiveType, RenderStages, ResourceUsage,
     TriangleFillMode, Winding,
@@ -98,6 +98,12 @@ impl Words for VisibilityResultMode {
     }
 }
 
+impl Words for StoreAction {
+    fn words(&self, out: &mut Vec<u8>) {
+        self.raw().words(out);
+    }
+}
+
 /// The case's own values that state their words themselves.
 macro_rules! own_words {
     ($($ty:ty),* $(,)?) => {$(
@@ -108,7 +114,14 @@ macro_rules! own_words {
         }
     )*};
 }
-own_words!(BlendColorChannels, DepthBiasValues, LodClamp, ScissorBox, ViewportRect, TileRect);
+own_words!(
+    BlendColorChannels,
+    DepthBiasValues,
+    LodClamp,
+    ScissorBox,
+    ViewportRect,
+    TileRect
+);
 
 impl<T: Words, const N: usize> Words for [T; N] {
     fn words(&self, out: &mut Vec<u8>) {

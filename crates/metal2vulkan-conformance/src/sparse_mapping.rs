@@ -590,5 +590,4 @@ mod tests {
         // A level whose extent is not a whole number of tiles still holds the tile it part-fills.
         assert_eq!(grid.tiles_at(192, 65, 0), [3, 2]);
     }
-
 }

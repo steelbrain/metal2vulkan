@@ -65,8 +65,8 @@ use crate::pipeline_option_reflection::UnderOptions;
 use crate::pipeline_options::{OptionOutcome, FRAGMENT_STAGE, KERNEL_STAGE, VERTEX_STAGE};
 use crate::queue_slots::QueueSlots;
 use crate::render::{
-    Dispatch, Plane, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, StageFunction,
-    StepResource, TargetSpec, VertexStride,
+    Blend, ColorState, Dispatch, Plane, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
+    StageFunction, StepResource, TargetSpec, VertexStride,
 };
 use crate::render_descriptors::{
     AttributeFacts as DescriptorAttributeFacts, ColorAway, ColorFacts, DescriptorSpec, LayoutFacts,
@@ -2056,26 +2056,34 @@ fn set_tessellation(
     descriptor: &MTLRenderPipelineDescriptor,
     state: &crate::render::TessellationState,
 ) {
+    let crate::render::TessellationState {
+        max_factor,
+        partition,
+        factor_format,
+        factor_step,
+        winding,
+        control_point_index_type,
+        factor_scale_enabled,
+    } = *state;
     // SAFETY: each value is an enumerator of the SDK's own table or, for the factor, a count the
     // case keeps inside `MTLDevice`'s documented 1..=64, and the descriptor is the caller's own.
     // The three setters `objc2` marks unsafe take a raw `NSUInteger`.
     unsafe {
-        descriptor.setMaxTessellationFactor(state.max_factor as usize);
+        descriptor.setMaxTessellationFactor(max_factor as usize);
         descriptor.setTessellationPartitionMode(MTLTessellationPartitionMode(
-            state.partition.as_raw() as usize,
+            partition.as_raw() as usize
         ));
         descriptor.setTessellationControlPointIndexType(MTLTessellationControlPointIndexType(
-            state.control_point_index_type.as_raw() as usize,
+            control_point_index_type.as_raw() as usize,
         ));
     }
-    descriptor.setTessellationFactorFormat(MTLTessellationFactorFormat(
-        state.factor_format.as_raw() as usize,
-    ));
+    descriptor
+        .setTessellationFactorFormat(MTLTessellationFactorFormat(factor_format.as_raw() as usize));
     descriptor.setTessellationFactorStepFunction(MTLTessellationFactorStepFunction(
-        state.factor_step.as_raw() as usize,
+        factor_step.as_raw() as usize,
     ));
-    descriptor.setTessellationOutputWindingOrder(MTLWinding(state.winding.as_raw() as usize));
-    descriptor.setTessellationFactorScaleEnabled(state.factor_scale_enabled);
+    descriptor.setTessellationOutputWindingOrder(MTLWinding(winding.as_raw() as usize));
+    descriptor.setTessellationFactorScaleEnabled(factor_scale_enabled);
 }
 
 /// Metal's vertex descriptor for `layout`. The case's enumerations are Metal's own, so each one
@@ -2721,84 +2729,6 @@ impl Side for MetalSide {
         })?;
         self.host_pages.push(pages);
         Ok(keep(&mut self.buffers, buffer))
-    }
-
-    fn texture_2d(
-        &mut self,
-        format: PixelFormat,
-        size: [u32; 2],
-        row_pitch: u32,
-        bytes: &[u8],
-    ) -> Answer<Handle> {
-        // SAFETY: the descriptor constructor reads only the format and the size it is given.
-        let descriptor = unsafe {
-            MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
-                MTLPixelFormat(format.as_raw() as usize),
-                size[0] as usize,
-                size[1] as usize,
-                false,
-            )
-        };
-        descriptor.setUsage(MTLTextureUsage::ShaderRead | MTLTextureUsage::ShaderWrite);
-        descriptor.setStorageMode(MTLStorageMode::Shared);
-        let texture = self
-            .device
-            .newTextureWithDescriptor(&descriptor)
-            .ok_or_else(|| {
-                Failure::named(
-                    "NewTextureWithDescriptor",
-                    format!("{format:?} {}x{} returned nil", size[0], size[1]),
-                )
-            })?;
-        let region = MTLRegion {
-            origin: MTLOrigin { x: 0, y: 0, z: 0 },
-            size: MTLSize {
-                width: size[0] as usize,
-                height: size[1] as usize,
-                depth: 1,
-            },
-        };
-        if bytes.len() < row_pitch as usize * size[1] as usize {
-            return Err(Failure::named(
-                "TooFewBytes",
-                format!("{} bytes for {} rows of {row_pitch}", bytes.len(), size[1]),
-            ));
-        }
-        // SAFETY: `bytes` holds `size[1]` rows of `row_pitch` bytes, checked just above, which is
-        // the region the call writes.
-        unsafe {
-            texture.replaceRegion_mipmapLevel_withBytes_bytesPerRow(
-                region,
-                0,
-                std::ptr::NonNull::from(bytes).cast(),
-                row_pitch as usize,
-            );
-        }
-        Ok(keep(&mut self.textures, texture))
-    }
-
-    fn read_texture(&mut self, texture: Handle, size: [u32; 2], row_pitch: u32) -> Answer<Vec<u8>> {
-        let texture = self.held_texture(texture)?;
-        let mut bytes = vec![0u8; row_pitch as usize * size[1] as usize];
-        let region = MTLRegion {
-            origin: MTLOrigin { x: 0, y: 0, z: 0 },
-            size: MTLSize {
-                width: size[0] as usize,
-                height: size[1] as usize,
-                depth: 1,
-            },
-        };
-        // SAFETY: `bytes` is `size[1]` rows of `row_pitch` bytes, which is the region the call
-        // reads, and the caller waited for the command buffer that wrote the texture.
-        unsafe {
-            texture.getBytes_bytesPerRow_fromRegion_mipmapLevel(
-                std::ptr::NonNull::from(bytes.as_mut_slice()).cast(),
-                row_pitch as usize,
-                region,
-                0,
-            );
-        }
-        Ok(bytes)
     }
 
     fn texture_2d_in_role(&mut self, spec: &TextureSpec, bytes: &[u8]) -> Answer<Handle> {
@@ -4438,33 +4368,53 @@ impl Side for MetalSide {
         spec: &IcbDescriptor,
         commands: &[EncodedCommand],
     ) -> Answer<CommandsMade> {
+        let IcbDescriptor {
+            command_types,
+            inherit_pipeline_state,
+            inherit_buffers,
+            max_vertex_buffer_bind_count,
+            max_fragment_buffer_bind_count,
+            max_kernel_buffer_bind_count,
+            max_kernel_threadgroup_memory_bind_count,
+            max_object_buffer_bind_count,
+            max_mesh_buffer_bind_count,
+            max_object_threadgroup_memory_bind_count,
+            support_dynamic_attribute_stride,
+            support_color_attachment_mapping,
+            inherit_depth_stencil_state,
+            inherit_depth_bias,
+            inherit_depth_clip_mode,
+            inherit_cull_mode,
+            inherit_front_facing_winding,
+            inherit_triangle_fill_mode,
+        } = *spec;
         let descriptor = MTLIndirectCommandBufferDescriptor::new();
         descriptor.setCommandTypes(MTLIndirectCommandType::from_bits_retain(
-            spec.command_types.as_raw() as usize,
+            command_types.as_raw() as usize,
         ));
-        descriptor.setInheritPipelineState(spec.inherit_pipeline_state);
-        descriptor.setInheritBuffers(spec.inherit_buffers);
-        descriptor.setMaxVertexBufferBindCount(spec.max_vertex_buffer_bind_count as usize);
-        descriptor.setMaxFragmentBufferBindCount(spec.max_fragment_buffer_bind_count as usize);
-        descriptor.setMaxKernelBufferBindCount(spec.max_kernel_buffer_bind_count as usize);
-        descriptor.setSupportDynamicAttributeStride(spec.support_dynamic_attribute_stride);
-        descriptor.setSupportColorAttachmentMapping(spec.support_color_attachment_mapping);
-        descriptor.setInheritDepthStencilState(spec.inherit_depth_stencil_state);
-        descriptor.setInheritDepthBias(spec.inherit_depth_bias);
-        descriptor.setInheritDepthClipMode(spec.inherit_depth_clip_mode);
-        descriptor.setInheritCullMode(spec.inherit_cull_mode);
-        descriptor.setInheritFrontFacingWinding(spec.inherit_front_facing_winding);
-        descriptor.setInheritTriangleFillMode(spec.inherit_triangle_fill_mode);
+        descriptor.setInheritPipelineState(inherit_pipeline_state);
+        descriptor.setInheritBuffers(inherit_buffers);
+        descriptor.setMaxVertexBufferBindCount(max_vertex_buffer_bind_count as usize);
+        descriptor.setMaxFragmentBufferBindCount(max_fragment_buffer_bind_count as usize);
+        descriptor.setMaxKernelBufferBindCount(max_kernel_buffer_bind_count as usize);
+        descriptor.setSupportDynamicAttributeStride(support_dynamic_attribute_stride);
+        descriptor.setSupportColorAttachmentMapping(support_color_attachment_mapping);
+        descriptor.setInheritDepthStencilState(inherit_depth_stencil_state);
+        descriptor.setInheritDepthBias(inherit_depth_bias);
+        descriptor.setInheritDepthClipMode(inherit_depth_clip_mode);
+        descriptor.setInheritCullMode(inherit_cull_mode);
+        descriptor.setInheritFrontFacingWinding(inherit_front_facing_winding);
+        descriptor.setInheritTriangleFillMode(inherit_triangle_fill_mode);
         // SAFETY: each count is the bindings the case's own commands set, at or below Metal's 31,
         // and a count of 0 is Metal's own default for the three object and mesh properties.
         unsafe {
             descriptor.setMaxKernelThreadgroupMemoryBindCount(
-                spec.max_kernel_threadgroup_memory_bind_count as usize,
+                max_kernel_threadgroup_memory_bind_count as usize,
             );
-            descriptor.setMaxObjectBufferBindCount(spec.max_object_buffer_bind_count as usize);
-            descriptor.setMaxMeshBufferBindCount(spec.max_mesh_buffer_bind_count as usize);
+            descriptor.setMaxObjectBufferBindCount(max_object_buffer_bind_count as usize);
+            descriptor.setMaxMeshBufferBindCount(max_mesh_buffer_bind_count as usize);
             descriptor.setMaxObjectThreadgroupMemoryBindCount(
-                spec.max_object_threadgroup_memory_bind_count as usize,
+                max_object_threadgroup_memory_bind_count as usize,
             );
         }
         let count = commands.len().max(1);
@@ -5098,30 +5048,6 @@ impl Side for MetalSide {
             RenderPipeline::unreflected(state),
         );
         Ok(found)
-    }
-
-    fn render_target(&mut self, width: u32, height: u32) -> Answer<Handle> {
-        // SAFETY: the extent is a case's own small one, and the descriptor is this call's own.
-        let descriptor = unsafe {
-            MTLTextureDescriptor::texture2DDescriptorWithPixelFormat_width_height_mipmapped(
-                TARGET_PIXEL_FORMAT,
-                width as usize,
-                height as usize,
-                false,
-            )
-        };
-        descriptor.setUsage(MTLTextureUsage::RenderTarget);
-        descriptor.setStorageMode(MTLStorageMode::Shared);
-        let texture = self
-            .device
-            .newTextureWithDescriptor(&descriptor)
-            .ok_or_else(|| {
-                Failure::named(
-                    "NewTextureWithDescriptor",
-                    format!("{width}x{height} returned nil"),
-                )
-            })?;
-        Ok(keep(&mut self.textures, texture))
     }
 
     fn mesh_pass(
@@ -7306,41 +7232,148 @@ impl Side for MetalSide {
         })
     }
 
-    fn plane_texture(
-        &mut self,
-        buffer: Handle,
-        over: &crate::case::PlaneTexture,
-    ) -> Answer<Handle> {
-        self.texture_over_planes(buffer, over, metal2vulkan::metal::TextureUsage::SHADER_READ)
-    }
-
-    fn plane_target(
-        &mut self,
-        buffer: Handle,
-        over: &crate::case::PlaneTexture,
-        usage: crate::case::TargetUsage,
-    ) -> Answer<Handle> {
-        if over.ostype.is_none() {
-            return Err(Failure::named(
-                "NotOverASurface",
-                "a render target over the buffer itself is not plane_target's".to_owned(),
-            ));
-        }
-        self.texture_over_planes(buffer, over, usage.usage())
-    }
-
-    fn plane_texture_of_usage(
+    /// A texture over one plane of a real IOSurface laid out as the case says its stand-in buffer
+    /// is (`newTextureWithDescriptor:iosurface:plane:`), or over the buffer itself.
+    ///
+    /// A case's stated matrix other than BT.601 is attached to the surface as its
+    /// `IOSurfaceYCbCrMatrix` (`metal_surface::Surface::attach_matrix`); BT.601 is a
+    /// surface with none, as Metal reads one. The range is the surface's OSType's alone.
+    ///
+    /// The surface is the only way Metal makes a texture of a two-plane YCbCr format at all: the
+    /// descriptor alone answers nil for every one of the 69, which is what
+    /// `ycbcr-two-plane-format-descriptors` records. So this is where the buffer the case states
+    /// becomes the thing Metal takes — same plane offsets, same row pitches, same bytes from byte
+    /// 0 — and the surface is kept beside the texture so it outlives it. A texture over a surface
+    /// takes `usage`: shader read for [`Side::plane_texture`], the [`Side::plane_target`] usage's,
+    /// or [`Side::plane_texture_of_usage`]'s own.
+    fn texture_over_planes(
         &mut self,
         buffer: Handle,
         over: &crate::case::PlaneTexture,
         usage: metal2vulkan::metal::TextureUsage,
     ) -> Answer<Handle> {
-        if over.ostype.is_none() {
-            return Err(Failure::unavailable(
-                "plane_texture_of_usage of a texture over the buffer itself",
-            ));
+        let bytes = {
+            let held = self.held(buffer)?;
+            let length = held.length();
+            // SAFETY: the buffer's own shared storage, whole, and no command uses it yet.
+            unsafe {
+                std::slice::from_raw_parts(held.contents().as_ptr().cast::<u8>(), length).to_vec()
+            }
+        };
+        let [width, height] = over.size;
+        // The descriptor and the texture are autoreleased, and a case may make several over a 24
+        // MiB surface, so they are made inside a pool rather than left to a thread that drains
+        // none.
+        let made = objc2::rc::autoreleasepool(|_| {
+            let descriptor = MTLTextureDescriptor::new();
+            descriptor.setTextureType(MTLTextureType::Type2D);
+            descriptor.setPixelFormat(MTLPixelFormat(over.format as usize));
+            // SAFETY: the case's own extent; the setters read nothing but the value given.
+            unsafe {
+                descriptor.setWidth(width as usize);
+                descriptor.setHeight(height as usize);
+            }
+            descriptor.setStorageMode(MTLStorageMode::Shared);
+            match over.ostype {
+                Some(ostype) => {
+                    descriptor.setUsage(MTLTextureUsage(usage.as_raw() as usize));
+                    let format = PixelFormat::try_from(over.format).map_err(|problem| {
+                        Failure::named("NoSuchPixelFormat", format!("{}: {problem}", over.format))
+                    })?;
+                    let planes = crate::metal_surface::planes_of(format, over.size, over.planes)
+                        .map_err(|why| Failure::named("NoSuchPlaneLayout", why))?;
+                    crate::metal_surface::planes_hold_their_texels(&planes, bytes.len())
+                        .map_err(|why| Failure::named("PlanesPastTheBuffer", why))?;
+                    let surface = crate::metal_surface::Surface::two_plane(
+                        ostype,
+                        over.size,
+                        &planes,
+                        bytes.len(),
+                    )
+                    .map_err(|why| Failure::named("NoSurface", why))?;
+                    surface
+                        .planes_are_as_asked(&planes)
+                        .map_err(|why| Failure::named("SurfaceLaidOtherwise", why))?;
+                    surface
+                        .fill(&bytes)
+                        .map_err(|why| Failure::named("SurfaceNotFilled", why))?;
+                    // The matrix the case states, on the surface, where Metal reads it as it makes
+                    // the texture; the range is the surface's OSType's.
+                    if let Some((_, matrix)) = over.conversion {
+                        let value = crate::metal_surface::matrix_value(matrix)
+                            .map_err(|why| Failure::named("NoSuchMatrix", why))?;
+                        if let Some(value) = value {
+                            surface
+                                .attach_matrix(value)
+                                .map_err(|why| Failure::named("MatrixNotAttached", why))?;
+                        }
+                    }
+                    let device: &ProtocolObject<dyn MTLDevice> = &self.device;
+                    let descriptor: &MTLTextureDescriptor = &descriptor;
+                    let plane = over.plane as usize;
+                    require_selector(
+                        device,
+                        objc2::sel!(newTextureWithDescriptor:iosurface:plane:),
+                        "MTLDevice newTextureWithDescriptor:iosurface:plane:",
+                    )?;
+                    // SAFETY: `newTextureWithDescriptor:iosurface:plane:` of a live surface whose
+                    // planes it states, at one of them; the surface is kept below, so it outlives
+                    // the texture that reads it.
+                    let texture: Option<Retained<ProtocolObject<dyn MTLTexture>>> = unsafe {
+                        objc2::msg_send![device, newTextureWithDescriptor: descriptor, iosurface: surface.as_ptr(), plane: plane]
+                    };
+                    let texture = texture.ok_or_else(|| {
+                        Failure::named(
+                            "NewTextureWithIOSurfacePlane",
+                            format!(
+                                "format {} over plane {} of a {width}x{height} '{}' surface \
+                                 returned nil",
+                                over.format,
+                                over.plane,
+                                crate::metal_surface::four_cc(ostype)
+                            ),
+                        )
+                    })?;
+                    Ok((texture, Some(surface)))
+                }
+                None => {
+                    // The usage the runtime side's texture over a buffer takes.
+                    descriptor.setUsage(MTLTextureUsage::ShaderRead | MTLTextureUsage::ShaderWrite);
+                    let (offset, row) = over.planes[0];
+                    let held = self.held(buffer)?;
+                    let texture = held
+                        .newTextureWithDescriptor_offset_bytesPerRow(
+                            &descriptor,
+                            offset as usize,
+                            row as usize,
+                        )
+                        .ok_or_else(|| {
+                            Failure::named(
+                                "NewTextureWithDescriptorOffsetBytesPerRow",
+                                format!(
+                                    "format {} {width}x{height} at {offset} of {row} a row \
+                                     returned nil",
+                                    over.format
+                                ),
+                            )
+                        })?;
+                    Ok((texture, None))
+                }
+            }
+        })?;
+        let (texture, surface) = made;
+        let handle = keep(&mut self.textures, texture);
+        if let Some(surface) = surface {
+            // The surface holds what a pass stores into the texture, which `read_plane` reads back
+            // as long as the case's buffer.
+            self.planes.push(PlaneAt {
+                handle,
+                at: self.surfaces.len(),
+                length: bytes.len(),
+            });
+            self.surfaces.push(surface);
         }
-        self.texture_over_planes(buffer, over, usage)
+        Ok(handle)
     }
 
     fn texture_usage(&mut self, texture: Handle) -> Answer<u64> {
@@ -8323,150 +8356,6 @@ pub struct Made(pub Retained<ProtocolObject<dyn MTLCommandBuffer>>);
 unsafe impl Send for Made {}
 
 impl MetalSide {
-    /// A texture over one plane of a real IOSurface laid out as the case says its stand-in buffer
-    /// is (`newTextureWithDescriptor:iosurface:plane:`), or over the buffer itself.
-    ///
-    /// A case's stated matrix other than BT.601 is attached to the surface as its
-    /// `IOSurfaceYCbCrMatrix` (`metal_surface::Surface::attach_matrix`); BT.601 is a
-    /// surface with none, as Metal reads one. The range is the surface's OSType's alone.
-    ///
-    /// The surface is the only way Metal makes a texture of a two-plane YCbCr format at all: the
-    /// descriptor alone answers nil for every one of the 69, which is what
-    /// `ycbcr-two-plane-format-descriptors` records. So this is where the buffer the case states
-    /// becomes the thing Metal takes — same plane offsets, same row pitches, same bytes from byte
-    /// 0 — and the surface is kept beside the texture so it outlives it. A texture over a surface
-    /// takes `usage`: shader read for [`Side::plane_texture`], the [`Side::plane_target`] usage's,
-    /// or [`Side::plane_texture_of_usage`]'s own.
-    fn texture_over_planes(
-        &mut self,
-        buffer: Handle,
-        over: &crate::case::PlaneTexture,
-        usage: metal2vulkan::metal::TextureUsage,
-    ) -> Answer<Handle> {
-        let bytes = {
-            let held = self.held(buffer)?;
-            let length = held.length();
-            // SAFETY: the buffer's own shared storage, whole, and no command uses it yet.
-            unsafe {
-                std::slice::from_raw_parts(held.contents().as_ptr().cast::<u8>(), length).to_vec()
-            }
-        };
-        let [width, height] = over.size;
-        // The descriptor and the texture are autoreleased, and a case may make several over a 24
-        // MiB surface, so they are made inside a pool rather than left to a thread that drains
-        // none.
-        let made = objc2::rc::autoreleasepool(|_| {
-            let descriptor = MTLTextureDescriptor::new();
-            descriptor.setTextureType(MTLTextureType::Type2D);
-            descriptor.setPixelFormat(MTLPixelFormat(over.format as usize));
-            // SAFETY: the case's own extent; the setters read nothing but the value given.
-            unsafe {
-                descriptor.setWidth(width as usize);
-                descriptor.setHeight(height as usize);
-            }
-            descriptor.setStorageMode(MTLStorageMode::Shared);
-            match over.ostype {
-                Some(ostype) => {
-                    descriptor.setUsage(MTLTextureUsage(usage.as_raw() as usize));
-                    let format = PixelFormat::try_from(over.format).map_err(|problem| {
-                        Failure::named("NoSuchPixelFormat", format!("{}: {problem}", over.format))
-                    })?;
-                    let planes = crate::metal_surface::planes_of(format, over.size, over.planes)
-                        .map_err(|why| Failure::named("NoSuchPlaneLayout", why))?;
-                    crate::metal_surface::planes_hold_their_texels(&planes, bytes.len())
-                        .map_err(|why| Failure::named("PlanesPastTheBuffer", why))?;
-                    let surface = crate::metal_surface::Surface::two_plane(
-                        ostype,
-                        over.size,
-                        &planes,
-                        bytes.len(),
-                    )
-                    .map_err(|why| Failure::named("NoSurface", why))?;
-                    surface
-                        .planes_are_as_asked(&planes)
-                        .map_err(|why| Failure::named("SurfaceLaidOtherwise", why))?;
-                    surface
-                        .fill(&bytes)
-                        .map_err(|why| Failure::named("SurfaceNotFilled", why))?;
-                    // The matrix the case states, on the surface, where Metal reads it as it makes
-                    // the texture; the range is the surface's OSType's.
-                    if let Some((_, matrix)) = over.conversion {
-                        let value = crate::metal_surface::matrix_value(matrix)
-                            .map_err(|why| Failure::named("NoSuchMatrix", why))?;
-                        if let Some(value) = value {
-                            surface
-                                .attach_matrix(value)
-                                .map_err(|why| Failure::named("MatrixNotAttached", why))?;
-                        }
-                    }
-                    let device: &ProtocolObject<dyn MTLDevice> = &self.device;
-                    let descriptor: &MTLTextureDescriptor = &descriptor;
-                    let plane = over.plane as usize;
-                    require_selector(
-                        device,
-                        objc2::sel!(newTextureWithDescriptor:iosurface:plane:),
-                        "MTLDevice newTextureWithDescriptor:iosurface:plane:",
-                    )?;
-                    // SAFETY: `newTextureWithDescriptor:iosurface:plane:` of a live surface whose
-                    // planes it states, at one of them; the surface is kept below, so it outlives
-                    // the texture that reads it.
-                    let texture: Option<Retained<ProtocolObject<dyn MTLTexture>>> = unsafe {
-                        objc2::msg_send![device, newTextureWithDescriptor: descriptor, iosurface: surface.as_ptr(), plane: plane]
-                    };
-                    let texture = texture.ok_or_else(|| {
-                        Failure::named(
-                            "NewTextureWithIOSurfacePlane",
-                            format!(
-                                "format {} over plane {} of a {width}x{height} '{}' surface \
-                                 returned nil",
-                                over.format,
-                                over.plane,
-                                crate::metal_surface::four_cc(ostype)
-                            ),
-                        )
-                    })?;
-                    Ok((texture, Some(surface)))
-                }
-                None => {
-                    // The usage the runtime side's texture over a buffer takes.
-                    descriptor.setUsage(MTLTextureUsage::ShaderRead | MTLTextureUsage::ShaderWrite);
-                    let (offset, row) = over.planes[0];
-                    let held = self.held(buffer)?;
-                    let texture = held
-                        .newTextureWithDescriptor_offset_bytesPerRow(
-                            &descriptor,
-                            offset as usize,
-                            row as usize,
-                        )
-                        .ok_or_else(|| {
-                            Failure::named(
-                                "NewTextureWithDescriptorOffsetBytesPerRow",
-                                format!(
-                                    "format {} {width}x{height} at {offset} of {row} a row \
-                                     returned nil",
-                                    over.format
-                                ),
-                            )
-                        })?;
-                    Ok((texture, None))
-                }
-            }
-        })?;
-        let (texture, surface) = made;
-        let handle = keep(&mut self.textures, texture);
-        if let Some(surface) = surface {
-            // The surface holds what a pass stores into the texture, which `read_plane` reads back
-            // as long as the case's buffer.
-            self.planes.push(PlaneAt {
-                handle,
-                at: self.surfaces.len(),
-                length: bytes.len(),
-            });
-            self.surfaces.push(surface);
-        }
-        Ok(handle)
-    }
-
     /// The plane behind the texture `target`.
     fn held_plane(&self, target: Handle) -> Answer<(&crate::metal_surface::Surface, usize)> {
         self.planes
@@ -9187,6 +9076,22 @@ impl MetalSide {
         library: Handle,
         spec: &RenderPipelineSpec<'_>,
     ) -> Answer<Retained<MTLRenderPipelineDescriptor>> {
+        let RenderPipelineSpec {
+            vertex,
+            fragment,
+            colors,
+            depth_format,
+            stencil_format,
+            samples,
+            vertex_layout,
+            rasterization,
+            label,
+            support_indirect_command_buffers,
+            tessellation,
+            alpha_to_coverage,
+            alpha_to_one,
+            input_primitive_topology,
+        } = spec;
         let function = |stage: &StageFunction<'_>| {
             let named = stage.library.unwrap_or(library);
             let held = self
@@ -9197,52 +9102,64 @@ impl MetalSide {
                 .ok_or_else(|| Failure::named("NoSuchFunction", stage.entry.to_owned()))
         };
         let descriptor = MTLRenderPipelineDescriptor::new();
-        descriptor.setVertexFunction(Some(&*function(&spec.vertex)?));
-        if let Some(fragment) = &spec.fragment {
+        descriptor.setVertexFunction(Some(&*function(vertex)?));
+        if let Some(fragment) = fragment {
             descriptor.setFragmentFunction(Some(&*function(fragment)?));
         }
         // Set only where the case states one: `setLabel:nil` ends Metal's process, as the
         // compute descriptor's does.
-        if let Some(label) = spec.label {
+        if let Some(label) = label {
             descriptor.setLabel(Some(&NSString::from_str(label)));
         }
-        descriptor.setSupportIndirectCommandBuffers(spec.support_indirect_command_buffers);
-        descriptor.setRasterSampleCount(spec.samples as usize);
-        descriptor.setRasterizationEnabled(spec.rasterization);
-        descriptor.setAlphaToCoverageEnabled(spec.alpha_to_coverage);
-        descriptor.setAlphaToOneEnabled(spec.alpha_to_one);
+        descriptor.setSupportIndirectCommandBuffers(*support_indirect_command_buffers);
+        descriptor.setRasterSampleCount(*samples as usize);
+        descriptor.setRasterizationEnabled(*rasterization);
+        descriptor.setAlphaToCoverageEnabled(*alpha_to_coverage);
+        descriptor.setAlphaToOneEnabled(*alpha_to_one);
         // SAFETY: the value is an enumerator of the SDK's own `MTLPrimitiveTopologyClass` table,
         // and the descriptor is this call's own. The setter takes a raw `NSUInteger`, which is why
         // `objc2` marks it unsafe.
         unsafe {
             descriptor.setInputPrimitiveTopology(MTLPrimitiveTopologyClass(
-                spec.input_primitive_topology.as_raw() as usize,
+                input_primitive_topology.as_raw() as usize,
             ));
         }
-        descriptor.setSupportIndirectCommandBuffers(spec.support_indirect_command_buffers);
         // Every tessellation field, and only where the case states them: a pipeline that names no
         // tessellation state leaves Metal's own defaults alone, which is what every other family's
         // pipeline has always been made with.
-        if let Some(state) = &spec.tessellation {
+        if let Some(state) = tessellation {
             set_tessellation(&descriptor, state);
         }
-        if let Some(layout) = &spec.vertex_layout {
+        if let Some(layout) = vertex_layout {
             descriptor.setVertexDescriptor(Some(&vertex_descriptor(layout)));
         }
-        if let Some(format) = spec.depth_format {
+        if let Some(format) = depth_format {
             descriptor.setDepthAttachmentPixelFormat(MTLPixelFormat(format.as_raw() as usize));
         }
-        if let Some(format) = spec.stencil_format {
+        if let Some(format) = stencil_format {
             descriptor.setStencilAttachmentPixelFormat(MTLPixelFormat(format.as_raw() as usize));
         }
-        for (at, color) in spec.colors.iter().enumerate() {
+        for (at, color) in colors.iter().enumerate() {
             let Some(color) = color else { continue };
+            let ColorState {
+                format,
+                write_mask,
+                blend,
+            } = color;
             // SAFETY: `at` is below the eight color attachments every Metal pipeline holds, which
             // the case's own guard keeps it to.
             let attachment = unsafe { descriptor.colorAttachments().objectAtIndexedSubscript(at) };
-            attachment.setPixelFormat(MTLPixelFormat(color.format.as_raw() as usize));
-            attachment.setWriteMask(MTLColorWriteMask(color.write_mask.as_raw() as usize));
-            if let Some(blend) = &color.blend {
+            attachment.setPixelFormat(MTLPixelFormat(format.as_raw() as usize));
+            attachment.setWriteMask(MTLColorWriteMask(write_mask.as_raw() as usize));
+            if let Some(blend) = blend {
+                let Blend {
+                    source_rgb,
+                    destination_rgb,
+                    rgb,
+                    source_alpha,
+                    destination_alpha,
+                    alpha,
+                } = *blend;
                 let factor = |factor: metal2vulkan::metal::BlendFactor| {
                     MTLBlendFactor(factor.as_raw() as usize)
                 };
@@ -9250,12 +9167,12 @@ impl MetalSide {
                     MTLBlendOperation(operation.as_raw() as usize)
                 };
                 attachment.setBlendingEnabled(true);
-                attachment.setSourceRGBBlendFactor(factor(blend.source_rgb));
-                attachment.setDestinationRGBBlendFactor(factor(blend.destination_rgb));
-                attachment.setRgbBlendOperation(operation(blend.rgb));
-                attachment.setSourceAlphaBlendFactor(factor(blend.source_alpha));
-                attachment.setDestinationAlphaBlendFactor(factor(blend.destination_alpha));
-                attachment.setAlphaBlendOperation(operation(blend.alpha));
+                attachment.setSourceRGBBlendFactor(factor(source_rgb));
+                attachment.setDestinationRGBBlendFactor(factor(destination_rgb));
+                attachment.setRgbBlendOperation(operation(rgb));
+                attachment.setSourceAlphaBlendFactor(factor(source_alpha));
+                attachment.setDestinationAlphaBlendFactor(factor(destination_alpha));
+                attachment.setAlphaBlendOperation(operation(alpha));
             }
         }
         Ok(descriptor)

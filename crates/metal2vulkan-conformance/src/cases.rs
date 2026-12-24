@@ -33,7 +33,7 @@
 //! disagrees with the pass's attachment, or omit it where the pass has one, and compare our typed
 //! error against Metal's, with Metal's own API validation beside it where it also refuses. Nobody
 //! has written it. Until somebody does, those two fields are held by construction alone, by
-//! `tests::the_runtime_side_forwards_every_field_of_a_pipeline_spec`.
+//! `tests::the_runtime_side_states_each_field_as_itself`.
 
 pub mod alpha_coverage_pairs;
 pub mod alpha_to_one_formats;

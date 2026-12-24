@@ -578,25 +578,6 @@ mod tests {
             Ok(self.handle())
         }
 
-        fn texture_2d(
-            &mut self,
-            _format: metal2vulkan::metal::PixelFormat,
-            _size: [u32; 2],
-            _row_pitch: u32,
-            _bytes: &[u8],
-        ) -> crate::case::Answer<crate::case::Handle> {
-            Err(Failure::unavailable("texture_2d"))
-        }
-
-        fn read_texture(
-            &mut self,
-            _texture: crate::case::Handle,
-            _size: [u32; 2],
-            _row_pitch: u32,
-        ) -> crate::case::Answer<Vec<u8>> {
-            Err(Failure::unavailable("read_texture"))
-        }
-
         fn dispatch(
             &mut self,
             _pipeline: crate::case::Handle,

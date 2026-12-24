@@ -224,6 +224,19 @@ def side_methods() -> list[str]:
     return sorted(set(re.findall(r"\bfn\s+([a-z_][a-z0-9_]*)", text[start:end])))
 
 
+def provided_calls(side: list[str]) -> dict[str, set[str]]:
+    """Each `Side` method the trait has a body for, to the methods that body calls: a side writes
+    none of its own for it, so its Metal is that of those calls."""
+    text = metal_leg.blanked((SRC / "case.rs").read_text())
+    start, end = metal_leg.block(text, text.index("trait Side"))
+    trait = text[start:end]
+    out = {}
+    for fn in metal_leg.functions(trait, "case.rs"):
+        called = re.findall(r"\bself\s*\.\s*([a-z_][a-z0-9_]*)\s*\(", trait[fn.start : fn.end])
+        out[fn.name] = {name for name in called if name in side}
+    return {name: called for name, called in out.items() if called}
+
+
 def variant_constructors(enums: set[str]) -> dict[str, set[str]]:
     """Each `Enum::helper` that builds variants, to the variants it builds.
 
@@ -590,6 +603,8 @@ def inventory():
     frees = free_functions(rows)
     messaged = messaged_rows(leg, api, selves)
     side = side_methods()
+    for method, called in provided_calls(side).items():
+        leg.calls_function.setdefault(method, set()).update(called)
     constructors = variant_constructors(enums)
     families = case_families(side, enums, constructors)
     records = recordings(families)

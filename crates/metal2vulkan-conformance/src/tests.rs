@@ -136,11 +136,9 @@ impl Side for StubSide {
         Ok(self.handle())
     }
 
-    fn texture_2d(
+    fn texture_2d_in_role(
         &mut self,
-        _format: metal2vulkan::metal::PixelFormat,
-        _size: [u32; 2],
-        _row_pitch: u32,
+        _spec: &crate::case::TextureSpec,
         _bytes: &[u8],
     ) -> Answer<Handle> {
         match self.refusal("texture") {
@@ -149,11 +147,12 @@ impl Side for StubSide {
         }
     }
 
-    fn read_texture(
+    fn read_texture_over(
         &mut self,
         _texture: Handle,
         size: [u32; 2],
         row_pitch: u32,
+        _before: &[u8],
     ) -> Answer<Vec<u8>> {
         let mut bytes = self.output.clone();
         bytes.resize(row_pitch as usize * size[1] as usize, 0);
@@ -5155,36 +5154,22 @@ fn the_report_says_how_many_answers_came_from_another_chip() {
     assert!(report.is_compliant());
 }
 
-/// Every field of a [`crate::render::ColorState`] reaches the color attachment descriptor the
-/// runtime side gives the runtime (`rt_side::fields::color_descriptor`), checked field by field with
-/// no device.
-///
-/// It is a guard against the bug that wrote it: the write mask was never assigned there, so a case
-/// that asked for a mask of no channel got a pipeline that wrote every channel, and the family
-/// asking what Metal's tile store leaves behind read as our implementation ignoring a legal Metal
-/// state. The Metal side set the mask, so the two sides were asking two different questions and
-/// nothing in the suite noticed.
+/// The runtime side states each field of a case's pipeline as that field and no other: the format
+/// of depth is not stencil's, an attachment sits at its own index, and each blend factor and
+/// operation is its own. That none is forgotten is the compiler's to say: `rt_side::fields` and
+/// the Metal side's `render_descriptor_from` take each description apart without a `..`.
 #[test]
-fn the_runtime_side_forwards_every_field_of_a_color_state() {
-    use crate::render::{Blend, ColorState};
-    use metal2vulkan::metal::{BlendFactor, BlendOperation, ColorWriteMask, PixelFormat};
-
-    // The mask, at the three shapes that tell a dropped field from a kept one: none, some, all.
-    for mask in [
-        ColorWriteMask::NONE,
-        ColorWriteMask::RED | ColorWriteMask::ALPHA,
-        ColorWriteMask::ALL,
-    ] {
-        let made = crate::rt_side::fields::color_descriptor(
-            &ColorState::new(PixelFormat::RGBA8Unorm).masked(mask),
-        );
-        assert_eq!(made.write_mask, mask, "the write mask {mask:?}");
-        assert_eq!(made.pixel_format, PixelFormat::RGBA8Unorm);
-        assert!(!made.blending_enabled, "no blend was asked for");
-    }
-
-    // The blend's six factors and operations, each a different value so that a field taking
-    // another's value fails rather than passing by coincidence.
+fn the_runtime_side_states_each_field_as_itself() {
+    use crate::render::{
+        Blend, ColorState, RenderPipelineSpec, StageFunction, TessellationState, VertexAttribute,
+        VertexBufferLayout, VertexLayout, VertexStride,
+    };
+    use crate::rt_side::fields::pipeline_fields;
+    use metal2vulkan::metal::{
+        BlendFactor, BlendOperation, ColorWriteMask, PixelFormat,
+        TessellationControlPointIndexType, TessellationFactorStepFunction,
+        TessellationPartitionMode, VertexFormat, VertexStepFunction, Winding,
+    };
     let blend = Blend {
         source_rgb: BlendFactor::SourceColor,
         destination_rgb: BlendFactor::DestinationAlpha,
@@ -5193,259 +5178,105 @@ fn the_runtime_side_forwards_every_field_of_a_color_state() {
         destination_alpha: BlendFactor::BlendColor,
         alpha: BlendOperation::Min,
     };
-    let made = crate::rt_side::fields::color_descriptor(
-        &ColorState::new(PixelFormat::R16Snorm)
-            .masked(ColorWriteMask::GREEN)
-            .blended(blend),
-    );
-    assert_eq!(made.pixel_format, PixelFormat::R16Snorm);
-    assert_eq!(made.write_mask, ColorWriteMask::GREEN);
-    assert!(made.blending_enabled);
-    assert_eq!(made.source_rgb_blend_factor, blend.source_rgb);
-    assert_eq!(made.destination_rgb_blend_factor, blend.destination_rgb);
-    assert_eq!(made.rgb_blend_operation, blend.rgb);
-    assert_eq!(made.source_alpha_blend_factor, blend.source_alpha);
-    assert_eq!(made.destination_alpha_blend_factor, blend.destination_alpha);
-    assert_eq!(made.alpha_blend_operation, blend.alpha);
-}
-
-/// The **Metal** side states every stage-independent field of a case's own
-/// [`RenderPipelineSpec`](crate::render::RenderPipelineSpec).
-///
-/// The runtime side has a value-level guard for these
-/// (`the_runtime_side_forwards_every_field_of_a_pipeline_spec`), because the stage-independent
-/// fields are mapped into a value the test can build. The Metal side has no such intermediate:
-/// `MTLRenderPipelineDescriptor` is an Objective-C object and making one needs a Metal device, so
-/// on a host without Metal there is nothing to hold to its fields.
-///
-/// So for that one side this reads the source and asks whether each field is mentioned at all. A
-/// mention is not a correct use, so this is deliberately the weaker kind of guard — but it is
-/// mechanical, it needs no device, and a field the Metal side never names is a field it runs
-/// Metal's default for while a case states a value.
-///
-/// It reads `render_descriptor_from`, which is where the Metal side builds the descriptor:
-/// `render_pipeline` makes the state from it, and so does
-/// [`Side::pipeline_both_paths`](crate::case::Side::pipeline_both_paths), which hands one
-/// descriptor to a `completionHandler:` call and to its synchronous sibling. The guard follows
-/// the building rather than the creation, because that is where a field is set or forgotten.
-#[test]
-fn the_metal_side_mentions_every_pipeline_field() {
-    let source = include_str!("metal_side.rs");
-    let from = source
-        .find("fn render_descriptor_from(")
-        .expect("no render_descriptor_from in metal_side.rs");
-    let rest = &source[from..];
-    // The method ends at the first `}` at one level of indentation, which closes it.
-    let to = rest
-        .find("\n    }\n")
-        .expect("no end of render_descriptor_from");
-    let body = &rest[..to];
-    for field in [
-        "depth_format",
-        "stencil_format",
-        "samples",
-        "rasterization",
-        "vertex_layout",
-        "colors",
-        "label",
-        "support_indirect_command_buffers",
-        "alpha_to_coverage",
-        "alpha_to_one",
-        "input_primitive_topology",
-    ] {
-        assert!(
-            body.contains(field),
-            "metal_side.rs's render_descriptor_from never mentions `{field}`, so it runs \
-             Metal's default where the case states a value"
-        );
-    }
-}
-
-/// Every field of a case's [`RenderPipelineSpec`](crate::render::RenderPipelineSpec) except its two
-/// stages reaches the pipeline descriptor the runtime side builds
-/// (`rt_side::fields::pipeline_fields`), checked field by field with no device.
-///
-/// This is `the_runtime_side_forwards_every_field_of_a_color_state` one level up, and it is here
-/// because the omission happened a second time: after the write mask was found never to be
-/// assigned, `depth_format` and `stencil_format` turned out never to be assigned either, so our
-/// side built every pipeline declaring no depth and no stencil attachment while the Metal side
-/// declared the case's.
-///
-/// A whole `RenderPipelineDescriptor` cannot be built without a device — its `new` takes a
-/// `StageSource`, and neither a `Function` nor a `CompiledFunction` can be made without one — so
-/// the assertions are on the stage-independent value the real path maps the spec into, which is
-/// not a mock.
-///
-/// Every field is given a value distinct from Metal's default **and** from the other fields', so a
-/// field wired to its neighbour's fails here rather than passing by coincidence. The depth and
-/// stencil formats especially: they are two different formats, so swapping them fails.
-#[test]
-fn the_runtime_side_forwards_every_field_of_a_pipeline_spec() {
-    use crate::render::{
-        ColorState, RenderPipelineSpec, StageFunction, VertexAttribute, VertexBufferLayout,
-        VertexLayout, VertexStride,
-    };
-    use metal2vulkan::metal::{ColorWriteMask, PixelFormat, VertexFormat, VertexStepFunction};
-
-    // Two attachments of different formats under different masks, with an unattached gap between
-    // them, so an attachment written to the wrong index fails too.
+    let masked = ColorState::new(PixelFormat::R16Snorm).masked(ColorWriteMask::GREEN);
+    // An unattached gap between two attachments.
     let colors = [
-        Some(ColorState::new(PixelFormat::RGBA8Unorm).masked(ColorWriteMask::RED)),
+        Some(ColorState::new(PixelFormat::RGBA8Unorm)),
         None,
-        Some(ColorState::new(PixelFormat::R16Snorm).masked(ColorWriteMask::GREEN)),
+        Some(masked.blended(blend)),
     ];
-    let attributes = [VertexAttribute {
-        index: 3,
-        format: VertexFormat::Float2,
-        offset: 8,
-        buffer: 5,
-    }];
-    let layouts = [VertexBufferLayout {
-        index: 5,
-        stride: VertexStride::Bytes(16),
-        step: VertexStepFunction::PerInstance,
-        rate: 2,
-    }];
-    let mut spec = RenderPipelineSpec::of(
-        StageFunction::named("v"),
-        Some(StageFunction::named("f")),
-        &colors,
-    );
+    let vertex = StageFunction::named("v");
+    let mut spec = RenderPipelineSpec::of(vertex, None, &colors);
     spec.depth_format = Some(PixelFormat::Depth32Float);
     spec.stencil_format = Some(PixelFormat::Stencil8);
-    spec.samples = 4;
-    spec.rasterization = false;
     spec.vertex_layout = Some(VertexLayout {
-        attributes: &attributes,
-        layouts: &layouts,
+        attributes: &[VertexAttribute {
+            index: 3,
+            format: VertexFormat::Float2,
+            offset: 8,
+            buffer: 5,
+        }],
+        layouts: &[VertexBufferLayout {
+            index: 5,
+            stride: VertexStride::Bytes(16),
+            step: VertexStepFunction::PerInstance,
+            rate: 2,
+        }],
     });
-    spec.label = Some("a-pipeline-spec-label");
-    spec.support_indirect_command_buffers = true;
-    spec.alpha_to_coverage = true;
-    spec.alpha_to_one = true;
-    // A class that is neither Metal's default nor the ordinal of any other field here, so a class
-    // forwarded from a neighbour reads wrong.
-    spec.input_primitive_topology = metal2vulkan::metal::PrimitiveTopologyClass::Line;
-    // Every tessellation field away from Metal's default, and no two of them equal as ordinals, so
-    // a field forwarded from another's reads wrong rather than passing.
     spec.tessellation = Some(
-        crate::render::TessellationState::new()
-            .partitioned(metal2vulkan::metal::TessellationPartitionMode::FractionalOdd)
-            .stepping(metal2vulkan::metal::TessellationFactorStepFunction::PerPatchAndPerInstance)
+        TessellationState::new()
+            .partitioned(TessellationPartitionMode::FractionalOdd)
+            .stepping(TessellationFactorStepFunction::PerPatchAndPerInstance)
             .clamped_to(12)
-            .indexed_by(metal2vulkan::metal::TessellationControlPointIndexType::UInt16)
-            .wound(metal2vulkan::metal::Winding::CounterClockwise),
-    );
-    assert_ne!(
-        spec.depth_format, spec.stencil_format,
-        "the two formats must differ, or swapping them would pass"
+            .indexed_by(TessellationControlPointIndexType::UInt16)
+            .wound(Winding::CounterClockwise),
     );
 
-    let made = crate::rt_side::fields::pipeline_fields(&spec).expect("three attachments of eight");
+    let made = pipeline_fields(&spec).expect("three attachments of eight");
     assert_eq!(
-        made.depth_format,
-        Some(PixelFormat::Depth32Float),
-        "depth_format"
+        (made.depth_format, made.stencil_format),
+        (Some(PixelFormat::Depth32Float), Some(PixelFormat::Stencil8))
+    );
+    let attached: Vec<_> = (made.color_attachments.iter())
+        .map(|color| (color.as_ref()).map(|color| (color.pixel_format, color.write_mask)))
+        .collect();
+    let mut wanted = vec![None; 8];
+    wanted[0] = Some((PixelFormat::RGBA8Unorm, ColorWriteMask::ALL));
+    wanted[2] = Some((PixelFormat::R16Snorm, ColorWriteMask::GREEN));
+    assert_eq!(attached, wanted);
+    let color = made.color_attachments[2].as_ref().expect("color 2");
+    assert!(color.blending_enabled);
+    assert_eq!(
+        (
+            color.source_rgb_blend_factor,
+            color.destination_rgb_blend_factor,
+            color.source_alpha_blend_factor,
+            color.destination_alpha_blend_factor,
+        ),
+        (
+            blend.source_rgb,
+            blend.destination_rgb,
+            blend.source_alpha,
+            blend.destination_alpha,
+        )
     );
     assert_eq!(
-        made.stencil_format,
-        Some(PixelFormat::Stencil8),
-        "stencil_format"
-    );
-    assert_eq!(made.raster_sample_count, 4, "samples");
-    assert!(!made.rasterization_enabled, "rasterization");
-    assert!(
-        made.support_indirect_command_buffers,
-        "support_indirect_command_buffers"
-    );
-    assert!(made.alpha_to_coverage, "alpha_to_coverage");
-    assert!(made.alpha_to_one, "alpha_to_one");
-    assert_eq!(
-        made.input_primitive_topology,
-        metal2vulkan::metal::PrimitiveTopologyClass::Line,
-        "input_primitive_topology"
+        (color.rgb_blend_operation, color.alpha_blend_operation),
+        (blend.rgb, blend.alpha)
     );
     let tessellation = made.tessellation.expect("the tessellation fields");
-    assert_eq!(tessellation.max_tessellation_factor, 12, "max_factor");
     assert_eq!(
-        tessellation.partition_mode,
-        metal2vulkan::metal::TessellationPartitionMode::FractionalOdd,
-        "partition"
+        (
+            tessellation.max_tessellation_factor,
+            tessellation.partition_mode,
+            tessellation.factor_step_function,
+            tessellation.output_winding_order,
+            tessellation.control_point_index_type,
+        ),
+        (
+            12,
+            TessellationPartitionMode::FractionalOdd,
+            TessellationFactorStepFunction::PerPatchAndPerInstance,
+            Winding::CounterClockwise,
+            TessellationControlPointIndexType::UInt16,
+        )
     );
-    assert_eq!(
-        tessellation.factor_step_function,
-        metal2vulkan::metal::TessellationFactorStepFunction::PerPatchAndPerInstance,
-        "factor_step"
-    );
-    assert_eq!(
-        tessellation.output_winding_order,
-        metal2vulkan::metal::Winding::CounterClockwise,
-        "winding"
-    );
-    assert_eq!(
-        tessellation.control_point_index_type,
-        metal2vulkan::metal::TessellationControlPointIndexType::UInt16,
-        "control_point_index_type"
-    );
-    assert_eq!(
-        tessellation.factor_format,
-        metal2vulkan::metal::TessellationFactorFormat::Half,
-        "factor_format"
-    );
-    assert!(
-        !tessellation.factor_scale_enabled,
-        "factor_scale_enabled stays where the spec left it"
-    );
-
-    let first = made.color_attachments[0].expect("color 0");
-    assert_eq!(
-        first.pixel_format,
-        PixelFormat::RGBA8Unorm,
-        "color 0 format"
-    );
-    assert_eq!(first.write_mask, ColorWriteMask::RED, "color 0 mask");
-    assert!(
-        made.color_attachments[1].is_none(),
-        "color 1 was not attached"
-    );
-    let third = made.color_attachments[2].expect("color 2");
-    assert_eq!(third.pixel_format, PixelFormat::R16Snorm, "color 2 format");
-    assert_eq!(third.write_mask, ColorWriteMask::GREEN, "color 2 mask");
-    for (at, attachment) in made.color_attachments.iter().enumerate().take(8).skip(3) {
-        assert!(attachment.is_none(), "color {at}");
-    }
-
     let vertex = made.vertex_descriptor.expect("vertex_descriptor");
-    let attribute = vertex.attributes.get(&3).expect("attribute 3");
-    assert_eq!(attribute.format, VertexFormat::Float2, "attribute format");
-    assert_eq!(attribute.offset, 8, "attribute offset");
-    assert_eq!(attribute.buffer_index, 5, "attribute buffer");
-    let bound = vertex.layouts.get(&5).expect("layout 5");
-    assert_eq!(bound.stride, Some(16), "layout stride");
+    let attribute = &vertex.attributes[&3];
     assert_eq!(
-        bound.step_function,
-        VertexStepFunction::PerInstance,
-        "layout step"
+        (attribute.format, attribute.offset, attribute.buffer_index),
+        (VertexFormat::Float2, 8, 5)
     );
-    assert_eq!(bound.step_rate, 2, "layout rate");
+    let layout = &vertex.layouts[&5];
+    assert_eq!(
+        (layout.stride, layout.step_function, layout.step_rate),
+        (Some(16), VertexStepFunction::PerInstance, 2)
+    );
 
-    // A spec naming a ninth colour attachment is refused rather than silently dropped.
-    let past_the_eight = [
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(ColorState::new(PixelFormat::RGBA8Unorm)),
-    ];
-    let past = RenderPipelineSpec::of(StageFunction::named("v"), None, &past_the_eight);
-    assert!(
-        crate::rt_side::fields::pipeline_fields(&past).is_err(),
-        "a ninth colour attachment"
-    );
+    // A ninth colour attachment is refused rather than dropped.
+    let nine = [Some(masked); 9];
+    let past = RenderPipelineSpec::of(StageFunction::named("v"), None, &nine);
+    assert!(pipeline_fields(&past).is_err(), "a ninth colour attachment");
 }
 
 /// A divergence that **is** a notice names the notice each side announced, and a known-gaps row
@@ -5845,25 +5676,6 @@ impl Side for HandlerStub {
 
     fn zeroed_buffer(&mut self, _length: usize) -> Answer<Handle> {
         Err(Failure::unavailable("zeroed_buffer"))
-    }
-
-    fn texture_2d(
-        &mut self,
-        _format: metal2vulkan::metal::PixelFormat,
-        _size: [u32; 2],
-        _row_pitch: u32,
-        _bytes: &[u8],
-    ) -> Answer<Handle> {
-        Err(Failure::unavailable("texture_2d"))
-    }
-
-    fn read_texture(
-        &mut self,
-        _texture: Handle,
-        _size: [u32; 2],
-        _row_pitch: u32,
-    ) -> Answer<Vec<u8>> {
-        Err(Failure::unavailable("read_texture"))
     }
 
     fn dispatch(

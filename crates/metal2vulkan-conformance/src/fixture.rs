@@ -3,8 +3,7 @@
 //! This is the primary path, not a fallback: a case names one of the owned fixtures under
 //! `metal2vulkan_devtools::engine_dir()`, and the shader is assembled from its committed text at
 //! run time. Nothing in the path needs `xcrun metal` or a prebuilt binary, which is what lets a
-//! case run where there is no Metal — `scripts/linux-gate` streams the git-indexed files into the
-//! container, so a committed fixture is there and a metallib built on a Mac is not.
+//! case run where there is no Metal.
 //!
 //! It is also where a recording's key comes from: the fixture's own bytes are what a case
 //! fingerprints, so a recording decays loudly rather than silently when a fixture changes.

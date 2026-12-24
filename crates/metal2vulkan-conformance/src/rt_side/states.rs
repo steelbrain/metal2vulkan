@@ -736,21 +736,4 @@ impl RtSide<'_> {
         }
         self.read_buffer(back, 0, length as usize)
     }
-
-    /// [`crate::case::Side::render_target`]: a Shared 2D render target of the mesh family's
-    /// format, at an index as the runtime takes one for a colour render target.
-    pub(super) fn mesh_target(&mut self, width: u32, height: u32) -> Answer<Handle> {
-        let format = rt::PixelFormat::RGBA32Uint;
-        let mut descriptor =
-            rt::TextureDescriptor::new(rt::TextureType::Type2D, format, width, height);
-        descriptor.usage = rt::TextureUsage::RENDER_TARGET;
-        descriptor.storage_mode = rt::StorageMode::Shared;
-        let index = (self.on).texture_index(descriptor.pixel_format, descriptor.usage);
-        let texture = self
-            .on
-            .device
-            .new_texture(&descriptor, index)
-            .map_err(of_rt)?;
-        Ok(keep(&mut self.textures, texture))
-    }
 }

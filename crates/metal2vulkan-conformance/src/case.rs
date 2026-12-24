@@ -945,31 +945,35 @@ side! { pub trait Side {
     fn host_buffer(&mut self, spec: &crate::host_pages::HostBufferSpec) -> Answer<Handle>
         = "newBufferWithBytesNoCopy";
 
-    /// A 2D texture of `format`, `size` texels, one level, shader-read and shader-write, of shared
-    /// storage, whose level 0 is then `bytes` at `row_pitch` bytes a row
-    /// (`replaceRegion:mipmapLevel:withBytes:bytesPerRow:`).
+    /// [`Side::texture_2d_in_role`] of a texture shaders read and write.
     ///
     /// Every case states its own row pitch, because that pitch is part of what the case means and
     /// a side that computed its own could disagree with the other silently.
-    required fn texture_2d(
+    fn texture_2d(
         &mut self,
         format: PixelFormat,
         size: [u32; 2],
         row_pitch: u32,
         bytes: &[u8],
-    ) -> Answer<Handle>;
+    ) -> Answer<Handle> {
+        let spec = TextureSpec::new(format, size, row_pitch, TextureRole::ReadWrite);
+        self.texture_2d_in_role(&spec, bytes)
+    };
 
-    /// `getBytes:bytesPerRow:fromRegion:mipmapLevel:` of a texture's whole level 0, at `row_pitch`
-    /// bytes a row.
-    required fn read_texture(
+    /// [`Side::read_texture_over`] zeroed bytes.
+    fn read_texture(
         &mut self,
         texture: Handle,
         size: [u32; 2],
         row_pitch: u32,
-    ) -> Answer<Vec<u8>>;
+    ) -> Answer<Vec<u8>> {
+        let before = vec![0; row_pitch as usize * size[1] as usize];
+        self.read_texture_over(texture, size, row_pitch, &before)
+    };
 
     /// A 2D texture the case describes whole ([`TextureSpec`]): one level, of shared storage, in
-    /// the usage its role names, whose level 0 is then `bytes` at the spec's row pitch.
+    /// the usage its role names, whose level 0 is then `bytes` at the spec's row pitch
+    /// (`replaceRegion:mipmapLevel:withBytes:bytesPerRow:`).
     ///
     /// [`Side::texture_2d`] is the read-and-write case of this; a case that samples a texture, or
     /// writes one of a format Metal holds no readable-and-writable texture of, states its role
@@ -977,8 +981,9 @@ side! { pub trait Side {
     /// case that asks what a **fresh** texture reads needs.
     fn texture_2d_in_role(&mut self, spec: &TextureSpec, bytes: &[u8]) -> Answer<Handle>;
 
-    /// [`Side::read_texture`] into a buffer that already holds `before`, so the bytes the copy does
-    /// **not** write stay visible in the answer.
+    /// `getBytes:bytesPerRow:fromRegion:mipmapLevel:` of a texture's whole level 0, at `row_pitch`
+    /// bytes a row, into a buffer that already holds `before`, so the bytes the copy does **not**
+    /// write stay visible in the answer.
     ///
     /// A case reading a texture at a row pitch wider than its rows asks two questions at once:
     /// what the rows hold, and whether the copy left the bytes between them alone. A read into
@@ -1555,7 +1560,11 @@ side! { pub trait Side {
     /// [`read_texture`](Side::read_texture) reads it back and a texture has one pool however it
     /// was made. Only the descriptor differs: a target is a render target of
     /// [`TARGET_FORMAT`], not a shader-read-and-write texture of the case's format.
-    fn render_target(&mut self, width: u32, height: u32) -> Answer<Handle>;
+    fn render_target(&mut self, width: u32, height: u32) -> Answer<Handle> {
+        let (size, role) = ([width, height], TextureRole::RenderTarget);
+        let spec = TextureSpec::new(PixelFormat::RGBA32Uint, size, 0, role);
+        self.texture_2d_in_role(&spec, &[])
+    };
 
     /// One command buffer with one render pass over `targets`, each cleared to zero and stored,
     /// and over `depth`, where the case has one, cleared to 1 and stored, whose commands are `steps` in order, then `endEncoding`, `commit` and a bounded wait.
@@ -1636,13 +1645,23 @@ side! { pub trait Side {
         used: &[Handle],
     ) -> Answer<PassOutcome>;
 
-    /// A texture over `buffer`: over one plane of the surface the buffer stands for, or over the
-    /// buffer itself ([`PlaneTexture`]).
+    /// A texture of `usage` over `buffer`: over one plane of the surface the buffer stands for, or
+    /// over the buffer itself ([`PlaneTexture`]).
     ///
     /// The buffer stands for the surface with its planes where the surface's lie, which is how the
     /// probe wrote these cases: a host without CoreVideo then runs them unchanged, and the bytes a
     /// fill wrote are the buffer's own.
-    fn plane_texture(&mut self, buffer: Handle, over: &PlaneTexture) -> Answer<Handle>;
+    fn texture_over_planes(
+        &mut self,
+        buffer: Handle,
+        over: &PlaneTexture,
+        usage: metal2vulkan::metal::TextureUsage,
+    ) -> Answer<Handle>;
+
+    /// [`Side::texture_over_planes`] of a texture shaders read.
+    fn plane_texture(&mut self, buffer: Handle, over: &PlaneTexture) -> Answer<Handle> {
+        self.texture_over_planes(buffer, over, metal2vulkan::metal::TextureUsage::SHADER_READ)
+    };
 
     /// [`plane_texture`](Side::plane_texture) of a texture over a surface's planes that a render
     /// pass attaches, of `usage` ([`TargetUsage`]). The surface holds what a pass stores, which
@@ -1653,7 +1672,15 @@ side! { pub trait Side {
         buffer: Handle,
         over: &PlaneTexture,
         usage: TargetUsage,
-    ) -> Answer<Handle>;
+    ) -> Answer<Handle> {
+        if over.ostype.is_none() {
+            return Err(Failure::named(
+                "NotOverASurface",
+                "a render target over the buffer itself is not plane_target's".to_owned(),
+            ));
+        }
+        self.texture_over_planes(buffer, over, usage.usage())
+    };
 
     /// [`Side::plane_texture`] over a surface's planes (`over.ostype` named), with the
     /// descriptor's usage `usage` in place of the read [`Side::plane_texture`] asks for.
@@ -1662,7 +1689,14 @@ side! { pub trait Side {
         buffer: Handle,
         over: &PlaneTexture,
         usage: metal2vulkan::metal::TextureUsage,
-    ) -> Answer<Handle>;
+    ) -> Answer<Handle> {
+        if over.ostype.is_none() {
+            return Err(Failure::unavailable(
+                "plane_texture_of_usage of a texture over the buffer itself",
+            ));
+        }
+        self.texture_over_planes(buffer, over, usage)
+    };
 
     /// `usage` of the texture `texture` names, by its raw `MTLTextureUsage`.
     fn texture_usage(&mut self, texture: Handle) -> Answer<u64>;

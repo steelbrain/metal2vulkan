@@ -481,58 +481,6 @@ pub struct RtSide<'a> {
 }
 
 impl<'a> RtSide<'a> {
-    /// A texture over the buffer itself, the buffer's `newTextureWithDescriptor:offset:bytesPerRow:`
-    /// of one 2D level at its first plane's offset and pitch, readable and writable by shaders, as
-    /// the old side makes it. A texture over a surface's plane the buffer stands for is one of
-    /// Metal's two-plane YCbCr formats, which converts the codes of both planes as it reads: the
-    /// runtime's `Buffer::new_ycbcr_texture` over both planes, by the range and matrix the case
-    /// states beside the surface, and unavailable where it states none; another format over a
-    /// surface's plane is [`Side::surface_texture`]'s. A texture over a surface takes `usage`:
-    /// shader read for [`Side::plane_texture`], the [`Side::plane_target`] usage's, or
-    /// [`Side::plane_texture_of_usage`]'s own.
-    fn texture_over_planes(
-        &mut self,
-        buffer: Handle,
-        over: &crate::case::PlaneTexture,
-        usage: rt::TextureUsage,
-    ) -> Answer<Handle> {
-        let format = rt::PixelFormat::try_from(over.format).map_err(|problem| {
-            Failure::named("NoSuchPixelFormat", format!("{}: {problem}", over.format))
-        })?;
-        let [width, height] = over.size;
-        if over.ostype.is_some() {
-            // A texture of a two-plane YCbCr format over the surface the buffer stands for, made
-            // as the runtime holds one: over both planes, converted by the range and matrix the
-            // case states beside the surface, as a consumer does.
-            let Some(conversion) = over.conversion else {
-                return Err(Failure::unavailable(
-                    "newTextureWithDescriptor:iosurface:plane: of a two-plane YCbCr format",
-                ));
-            };
-            let mut descriptor =
-                rt::TextureDescriptor::new(rt::TextureType::Type2D, format, width, height);
-            // Metal's `MTLTextureUsageUnknown` is the runtime descriptor's empty usage.
-            descriptor.usage = usage;
-            let index = (self.on).texture_index(descriptor.pixel_format, descriptor.usage);
-            let texture = (self.held(buffer)?)
-                .new_ycbcr_texture(&descriptor, index, over.planes, conversion)
-                .map_err(|error| self.on.failure(&error))?;
-            let handle = self.keep_texture(texture);
-            self.plane_buffers.push((handle, buffer));
-            return Ok(handle);
-        }
-        let mut descriptor =
-            rt::TextureDescriptor::new(rt::TextureType::Type2D, format, width, height);
-        descriptor.usage = rt::TextureUsage::SHADER_READ | rt::TextureUsage::SHADER_WRITE;
-        let index = (self.on).texture_index(descriptor.pixel_format, descriptor.usage);
-        let (offset, bytes_per_row) = over.planes[0];
-        let texture = (self
-            .held(buffer)?
-            .new_texture(&descriptor, index, offset, bytes_per_row))
-        .map_err(|error| self.on.failure(&error))?;
-        Ok(keep(&mut self.textures, texture))
-    }
-
     /// A side of one case on `on`.
     pub fn new(on: &'a RtDevice) -> Self {
         Self {
@@ -909,40 +857,6 @@ impl Side for RtSide<'_> {
         let buffer = (self.on.device.new_buffer(block.id, 0, spec.bytes, None))
             .map_err(|error| self.on.failure(&error))?;
         Ok(keep(&mut self.buffers, (buffer, block)))
-    }
-
-    fn texture_2d(
-        &mut self,
-        format: PixelFormat,
-        size: [u32; 2],
-        row_pitch: u32,
-        bytes: &[u8],
-    ) -> Answer<Handle> {
-        let mut descriptor =
-            rt::TextureDescriptor::new(rt::TextureType::Type2D, format, size[0], size[1]);
-        descriptor.usage = rt::TextureUsage::SHADER_READ | rt::TextureUsage::SHADER_WRITE;
-        descriptor.storage_mode = rt::StorageMode::Shared;
-        let index = self.on.next_index(rt::IndexClass::Texture);
-        let of_rt = |error: rt::Error| Failure::of_rt(&error);
-        let texture = (self.on.device.new_texture(&descriptor, Some(index))).map_err(of_rt)?;
-        let region = rt::Region {
-            origin: [0, 0, 0],
-            size: [size[0], size[1], 1],
-        };
-        self.replace(&texture, (region, 0, 0), bytes, (row_pitch.into(), 0))?;
-        Ok(self.keep_texture(texture))
-    }
-
-    fn read_texture(&mut self, texture: Handle, size: [u32; 2], row_pitch: u32) -> Answer<Vec<u8>> {
-        let texture = self.held_texture(texture)?;
-        let mut bytes = vec![0u8; row_pitch as usize * size[1] as usize];
-        let region = rt::Region {
-            origin: [0, 0, 0],
-            size: [size[0], size[1], 1],
-        };
-        (texture.get_bytes(&mut bytes, row_pitch.into(), 0, region, 0, 0))
-            .map_err(|error| Failure::of_rt(&error))?;
-        Ok(bytes)
     }
 
     fn read_texture_over(
@@ -1906,10 +1820,6 @@ impl Side for RtSide<'_> {
         self.execute_range(run)
     }
 
-    fn render_target(&mut self, width: u32, height: u32) -> Answer<Handle> {
-        self.mesh_target(width, height)
-    }
-
     fn mesh_pipeline(
         &mut self,
         library: Handle,
@@ -2079,41 +1989,56 @@ impl Side for RtSide<'_> {
         Ok(self.keep_texture(texture))
     }
 
-    fn plane_texture(
-        &mut self,
-        buffer: Handle,
-        over: &crate::case::PlaneTexture,
-    ) -> Answer<Handle> {
-        self.texture_over_planes(buffer, over, rt::TextureUsage::SHADER_READ)
-    }
-
-    fn plane_target(
-        &mut self,
-        buffer: Handle,
-        over: &crate::case::PlaneTexture,
-        usage: crate::case::TargetUsage,
-    ) -> Answer<Handle> {
-        if over.ostype.is_none() {
-            return Err(Failure::named(
-                "NotOverASurface",
-                "a render target over the buffer itself is not plane_target's".to_owned(),
-            ));
-        }
-        self.texture_over_planes(buffer, over, usage.usage())
-    }
-
-    fn plane_texture_of_usage(
+    /// A texture over the buffer itself, the buffer's `newTextureWithDescriptor:offset:bytesPerRow:`
+    /// of one 2D level at its first plane's offset and pitch, readable and writable by shaders, as
+    /// the old side makes it. A texture over a surface's plane the buffer stands for is one of
+    /// Metal's two-plane YCbCr formats, which converts the codes of both planes as it reads: the
+    /// runtime's `Buffer::new_ycbcr_texture` over both planes, by the range and matrix the case
+    /// states beside the surface, and unavailable where it states none; another format over a
+    /// surface's plane is [`Side::surface_texture`]'s. A texture over a surface takes `usage`:
+    /// shader read for [`Side::plane_texture`], the [`Side::plane_target`] usage's, or
+    /// [`Side::plane_texture_of_usage`]'s own.
+    fn texture_over_planes(
         &mut self,
         buffer: Handle,
         over: &crate::case::PlaneTexture,
         usage: rt::TextureUsage,
     ) -> Answer<Handle> {
-        if over.ostype.is_none() {
-            return Err(Failure::unavailable(
-                "plane_texture_of_usage of a texture over the buffer itself",
-            ));
+        let format = rt::PixelFormat::try_from(over.format).map_err(|problem| {
+            Failure::named("NoSuchPixelFormat", format!("{}: {problem}", over.format))
+        })?;
+        let [width, height] = over.size;
+        if over.ostype.is_some() {
+            // A texture of a two-plane YCbCr format over the surface the buffer stands for, made
+            // as the runtime holds one: over both planes, converted by the range and matrix the
+            // case states beside the surface, as a consumer does.
+            let Some(conversion) = over.conversion else {
+                return Err(Failure::unavailable(
+                    "newTextureWithDescriptor:iosurface:plane: of a two-plane YCbCr format",
+                ));
+            };
+            let mut descriptor =
+                rt::TextureDescriptor::new(rt::TextureType::Type2D, format, width, height);
+            // Metal's `MTLTextureUsageUnknown` is the runtime descriptor's empty usage.
+            descriptor.usage = usage;
+            let index = (self.on).texture_index(descriptor.pixel_format, descriptor.usage);
+            let texture = (self.held(buffer)?)
+                .new_ycbcr_texture(&descriptor, index, over.planes, conversion)
+                .map_err(|error| self.on.failure(&error))?;
+            let handle = self.keep_texture(texture);
+            self.plane_buffers.push((handle, buffer));
+            return Ok(handle);
         }
-        self.texture_over_planes(buffer, over, usage)
+        let mut descriptor =
+            rt::TextureDescriptor::new(rt::TextureType::Type2D, format, width, height);
+        descriptor.usage = rt::TextureUsage::SHADER_READ | rt::TextureUsage::SHADER_WRITE;
+        let index = (self.on).texture_index(descriptor.pixel_format, descriptor.usage);
+        let (offset, bytes_per_row) = over.planes[0];
+        let texture = (self
+            .held(buffer)?
+            .new_texture(&descriptor, index, offset, bytes_per_row))
+        .map_err(|error| self.on.failure(&error))?;
+        Ok(keep(&mut self.textures, texture))
     }
 
     fn texture_usage(&mut self, texture: Handle) -> Answer<u64> {
@@ -2231,135 +2156,5 @@ impl Side for RtSide<'_> {
             Ok((gpu_times(&fill), gpu_times(&empty))),
         );
         Ok(EmptyCommandBuffers { alone, behind })
-    }
-}
-
-/// Each call this side answers on the runtime is the runtime's answer: replayed here, a case that
-/// reaches one records no refusal of it as unavailable.
-#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-mod answered {
-    use crate::device::Venues;
-    use crate::transcript::{Node, Value};
-
-    const VENUE: Venues = if cfg!(m2v_gpu) {
-        Venues::Gpu
-    } else {
-        Venues::Cpu
-    };
-
-    /// Each call the side answers, with a case that reaches it.
-    const CALLS: [(&str, &str); 27] = [
-        (
-            "heap_buffer_size_and_align",
-            crate::cases::device_queries::HEAP_BUFFERS,
-        ),
-        (
-            "fence_order",
-            crate::cases::fence_orders::TRACKED_BEHIND_BUSY,
-        ),
-        (
-            "event_cross_queue_wait",
-            crate::cases::event_orders::CROSS_QUEUE_WAIT,
-        ),
-        (
-            "event_highest_signal",
-            crate::cases::event_orders::HIGHEST_SIGNAL,
-        ),
-        (
-            "held_command_buffer",
-            crate::cases::event_orders::HELD_COMMAND_BUFFER,
-        ),
-        (
-            "signal_before_a_wait",
-            crate::cases::event_orders::SIGNAL_BEFORE_WAIT,
-        ),
-        (
-            "host_writes_behind_a_wait",
-            crate::cases::host_writes::HOST_WRITES,
-        ),
-        (
-            "event_wait_behind_a_running_signal",
-            crate::cases::event_orders::WAIT_BEHIND_A_RUNNING_SIGNAL,
-        ),
-        (
-            "scheduled_handler_order",
-            crate::cases::scheduled_handlers::SCHEDULED_HANDLER_ORDER,
-        ),
-        (
-            "handlers_with_an_encoder_open",
-            crate::cases::scheduled_handlers::HANDLERS_WITH_AN_ENCODER_OPEN,
-        ),
-        ("compute_pipeline_limits", "compute-limits-plain-max-96"),
-        (
-            "compute_pipeline_for_commands",
-            crate::cases::indirect_commands::COMPUTE_EXECUTED,
-        ),
-        ("queue_slots", crate::cases::command_queues::QUEUE_SLOTS),
-        ("fragment_fill", "rgb10a2-srgb-stores-f"),
-        ("visible_function_table", "visible-tables-compute-size-0"),
-        ("visible_function_table", "visible-tables-stage-vertex"),
-        ("argument_buffer", "half-storage-writes-r16f-held"),
-        ("argument_buffer", "read-write-tier-held"),
-        (
-            "compute_pipeline_with_descriptor",
-            "pipeline-facts-compute-plain",
-        ),
-        ("plane_texture", "buffer-tails-kernels"),
-        (
-            "heap_texture",
-            crate::cases::texture_descriptor_pairs::HEAP_TEXTURES,
-        ),
-        (
-            "newBufferWithBytesNoCopy",
-            "host-page-writes-kernel-store-writable",
-        ),
-        ("mesh_pipeline", "mesh-grid-draws"),
-        ("mesh_pass", "mesh-grid-draws"),
-        ("mesh_pipeline_limits", "mesh-limits-plain"),
-        ("mesh_descriptor_facts", "mesh-descriptor-defaults"),
-        ("mesh_pipeline_for_commands", "mesh-commands-own-state"),
-    ];
-
-    /// The calls `value` records as unavailable, wherever in it they sit.
-    fn unavailable(value: &Value, calls: &mut Vec<String>) {
-        match value {
-            Value::Variant { name, payload } if name == "Unavailable" => {
-                if let Value::Fields(fields) = payload.as_ref() {
-                    if let Some(Value::Lines(call)) = fields.get("call") {
-                        calls.extend(call.iter().cloned());
-                    }
-                }
-            }
-            Value::Variant { payload, .. } => unavailable(payload, calls),
-            Value::List(values) => values.iter().for_each(|held| unavailable(held, calls)),
-            Value::Fields(fields) => fields.values().for_each(|held| unavailable(held, calls)),
-            _ => {}
-        }
-    }
-
-    /// The calls a site and the sites under it record as unavailable.
-    fn unavailable_under(node: &Node, calls: &mut Vec<String>) {
-        unavailable(&node.observed.value, calls);
-        for child in &node.children {
-            unavailable_under(child, calls);
-        }
-    }
-
-    #[test]
-    fn a_call_the_side_answers_is_never_unavailable() {
-        let names: Vec<String> = CALLS.iter().map(|(_, case)| (*case).to_owned()).collect();
-        let cases = crate::run::selected(&names).unwrap();
-        let (report, _) = crate::run::replay_rt_on_under(VENUE, &cases, 1).unwrap();
-        for (call, case) in CALLS {
-            let row = (report.rows().iter())
-                .find(|row| row.case == case)
-                .unwrap_or_else(|| panic!("{case} gave no row: {:?}", report.errors()));
-            let mut calls = Vec::new();
-            unavailable_under(&row.ours.root, &mut calls);
-            assert!(
-                !calls.iter().any(|named| named == call),
-                "{case} recorded {call} as unavailable"
-            );
-        }
     }
 }

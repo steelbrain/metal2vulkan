@@ -430,5 +430,4 @@ mod tests {
             pass(Dispatching::Serial, &reversed).words()
         );
     }
-
 }
