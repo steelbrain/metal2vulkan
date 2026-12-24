@@ -581,6 +581,14 @@ for info in sampling.functions() {
   `Unsupported(Feature::Reflection)`.
 - A pipeline descriptor's `reflection(&budget)` answers what the `reflection:` out-parameter of
   Metal's creation call does.
+- **Known gap: one member without a described type takes the whole reflection with it.** Where an
+  argument buffer holds an acceleration structure or an intersection function table, or a member to
+  which AIR gives no argument index, the answer for the function and for every pipeline made of it
+  is `Unsupported(Feature::Reflection)`, naming the member's type: none of the function's other
+  arguments is answered, nor the pipeline's other stages. Metal answers them all. The kernel itself
+  compiles and runs where it does not use the member. Bound at a slot of their own, acceleration
+  structures and intersection function tables are answered. A library's answer has the same gap
+  where a function constant computes an argument's index; the pipeline's answer gives that one.
 - `function.argument_buffer_layout(index, &constants, &budget)` gives the layout of the argument
   buffer the function takes at a buffer index, as `newArgumentEncoderWithBufferIndex:` encodes it:
   its length, alignment, and each argument's offset and type by `[[id(n)]]`.
