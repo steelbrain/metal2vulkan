@@ -233,7 +233,7 @@ const WRITES: &[(&str, &str, Ordered)] = &[
     ("blit.rs", "generate_mipmaps", Ordered::Ended),
     // A synchronize's copy, between two barriers of the caller's (`crate::agreed`).
     ("buffer.rs", "copy_back", Ordered::Caller),
-    ("samples.rs", "sample_copy", Ordered::Taken),
+    ("samples.rs", "record_samples", Ordered::Taken),
     // A run of fills: the blit encoder notes it as it opens and closes it with its barrier.
     ("fill.rs", "record", Ordered::Caller),
     ("encoder.rs", "record_dispatch", Ordered::Taken),
