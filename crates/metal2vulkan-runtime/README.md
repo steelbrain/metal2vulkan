@@ -5651,20 +5651,26 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   | 1 KiB | Iris Xe | 1.26 to 1.27 | 18 ms |
   | | RTX 2080 | 0.18 to 0.19 | 6 ms |
   | | Radeon 780M | 1.02 | 5 to 6 ms |
+  | | RX 7900 XTX | 1.03 | 8 to 13 ms |
   | 2 KiB | Iris Xe | 1.03 to 1.06 | 30 to 31 ms |
   | | RTX 2080 | 0.22 to 0.23 | 7 ms |
   | | Radeon 780M | 0.99 to 1.00 | 16 ms |
+  | | RX 7900 XTX | 1.00 to 1.01 | 32 to 37 ms |
   | 4 KiB | Iris Xe | 0.79 to 0.84 | 71 to 73 ms |
   | | RTX 2080 | 0.12 to 0.14 | 7 ms |
   | | Radeon 780M | 0.99 to 1.01 | 56 ms |
+  | | RX 7900 XTX | 1.00 to 1.02 | 59 to 125 ms |
   | 8 KiB | Iris Xe | 0.70 | 234 to 242 ms |
   | | RTX 2080 | 0.07 | 7 ms |
   | | Radeon 780M | 0.98 to 0.99 | 214 to 215 ms |
+  | | RX 7900 XTX | 0.99 | 272 to 481 ms |
   | 16 KiB | Iris Xe | 0.93 to 0.97 | 1,019 to 1,085 ms |
   | | RTX 2080 | 0.05 | 8 ms |
   | | Radeon 780M | 1.00 | 867 to 877 ms |
+  | | RX 7900 XTX | 1.00 to 1.01 | 1,627 to 2,004 ms |
 
   Each GPU figure is the geometric mean over 8 tables, of two runs; each compile the middle of 8.
+  Other work ran on the CPU beside the RX 7900 XTX's rows, so its compiles are upper readings.
   Single tables of 4 KiB and more spread from 0.54 to 1.13 on the Iris Xe. Known gap: below 4 KiB
   the table stays in the module, where the RTX 2080 reads it 4 to 7 times slower than the
   pipeline's, since the Iris Xe is 26 to 27% slower with the pipeline's at 1 KiB.
