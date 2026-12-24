@@ -53,6 +53,7 @@ mod functions;
 mod heap_sizes;
 mod managed_naming;
 mod mesh;
+mod reflection;
 mod render;
 mod state_facts;
 mod states;
@@ -420,22 +421,6 @@ fn heap_is_the_consumers() -> Failure {
     )
 }
 
-/// The consumer's own, for a pipeline creation that asks for reflection or takes options, under
-/// any option word
-/// ([`ConsumerObject::PipelineReflection`](crate::known_gaps::ConsumerObject::PipelineReflection)):
-/// the runtime builds no pipeline reflection and acts on no `MTLPipelineOption`, and its consumer
-/// builds reflection from the library's AIR, as the runtime's README says. A word with a bit Metal
-/// defines no option for is the consumer's too: Metal reflects under it as under
-/// `MTLPipelineOptionBindingInfo` (the `pipeline-options-*-undefined-bit-*` recordings).
-pub(crate) fn reflection_is_the_consumers() -> Failure {
-    Failure::named(
-        "TheConsumers",
-        "metal2vulkan-runtime builds no pipeline reflection and acts on no MTLPipelineOption \
-         (FailOnBinaryArchiveMiss, ArgumentInfo, BufferTypeInfo, BindingInfo): its consumer builds \
-         reflection from the library's AIR",
-    )
-}
-
 /// The runtime's side of one case.
 pub struct RtSide<'a> {
     on: &'a RtDevice,
@@ -445,12 +430,11 @@ pub struct RtSide<'a> {
     /// Each buffer, with the block it lies in, which it alone takes.
     buffers: Vec<(rt::Buffer, rt::Block)>,
     textures: Vec<rt::Texture>,
-    /// The textures of [`textures`](Self::textures) that are shareable: each the shared creator
-    /// made ([`Side::shared_texture`]), and each a handle opened ([`Side::shared_texture_handle`]).
-    shareable: BTreeSet<u32>,
     command_buffers: Vec<rt::CommandBuffer>,
     samplers: Vec<rt::SamplerState>,
     render_pipelines: Vec<rt::RenderPipelineState>,
+    /// The reflection of each render pipeline made with one, by its handle.
+    reflections: HashMap<u32, metal2vulkan::reflection::RenderPipelineReflection>,
     /// The indirect command buffers a case encoded ([`Side::indirect_command_buffer`]).
     indirect_commands: Vec<rt::IndirectCommandBuffer>,
     depth_stencils: Vec<rt::DepthStencilState>,
@@ -490,10 +474,10 @@ impl<'a> RtSide<'a> {
             pipelines: Vec::new(),
             buffers: Vec::new(),
             textures: Vec::new(),
-            shareable: BTreeSet::new(),
             command_buffers: Vec::new(),
             samplers: Vec::new(),
             render_pipelines: Vec::new(),
+            reflections: HashMap::new(),
             indirect_commands: Vec::new(),
             depth_stencils: Vec::new(),
             heaps: Vec::new(),
@@ -1079,65 +1063,60 @@ impl Side for RtSide<'_> {
         ))
     }
 
-    /// The consumer's own: a compute pipeline's bindings are its reflection's
-    /// (`reflection_is_the_consumers`).
     fn compute_pipeline_bindings(
         &mut self,
-        _library: Handle,
-        _entry: &str,
+        library: Handle,
+        entry: &str,
     ) -> Answer<Vec<crate::function_bindings::BindingFacts>> {
-        Err(reflection_is_the_consumers())
+        self.kernel_bindings(library, entry)
     }
 
-    /// The consumer's own (`reflection_is_the_consumers`).
     fn compute_pipeline_under_options(
         &mut self,
-        _library: Handle,
-        _entry: &str,
-        _options: u64,
+        library: Handle,
+        entry: &str,
+        options: u64,
     ) -> Answer<crate::pipeline_options::OptionOutcome> {
-        Err(reflection_is_the_consumers())
+        self.kernel_under_options(library, entry, options)
     }
 
-    /// The consumer's own (`reflection_is_the_consumers`).
     fn render_pipeline_under_options(
         &mut self,
-        _library: Handle,
-        _vertex: &str,
-        _fragment: &str,
-        _attachment: PixelFormat,
-        _options: u64,
+        library: Handle,
+        vertex: &str,
+        fragment: &str,
+        attachment: PixelFormat,
+        options: u64,
     ) -> Answer<crate::pipeline_options::OptionOutcome> {
-        Err(reflection_is_the_consumers())
+        self.drawing_under_options(library, [vertex, fragment], attachment, options)
     }
 
-    /// The consumer's own (`reflection_is_the_consumers`).
     fn compute_pipeline_reflection_under(
         &mut self,
-        _library: Handle,
-        _entry: &str,
-        _options: u64,
+        library: Handle,
+        entry: &str,
+        options: u64,
     ) -> Answer<crate::pipeline_option_reflection::UnderOptions> {
-        Err(reflection_is_the_consumers())
+        self.kernel_reflection_under(library, entry, options)
     }
 
-    /// The consumer's own for a compute pipeline's two creation paths, which compare the
-    /// reflection each delivers under its options (`reflection_is_the_consumers`); a render,
-    /// tile or mesh pipeline's are unavailable.
-    fn pipeline_both_paths(
+    fn render_pipeline_with_reflection(
         &mut self,
-        _library: Handle,
-        form: &crate::pipeline_handlers::Form<'_>,
-    ) -> Answer<crate::pipeline_handlers::BothPaths> {
-        use crate::pipeline_handlers::Form;
-        Err(match *form {
-            Form::ComputeFunction { .. } | Form::ComputeDescriptor { .. } => {
-                reflection_is_the_consumers()
-            }
-            Form::Render { .. } | Form::Tile { .. } | Form::Mesh { .. } => {
-                Failure::unavailable("pipeline_both_paths")
-            }
-        })
+        library: Handle,
+        vertex: &str,
+        fragment: &str,
+        attachment: PixelFormat,
+    ) -> Answer<Handle> {
+        self.reflected_drawing(library, [vertex, fragment], attachment)
+    }
+
+    fn texture_accesses(
+        &mut self,
+        pipeline: Handle,
+        stage: metal2vulkan::metal::RenderStages,
+        indices: &[u64],
+    ) -> Answer<Vec<Option<metal2vulkan::metal::BindingAccess>>> {
+        self.reflected_accesses(pipeline, stage, indices)
     }
 
     fn read_write_texture_tier(&mut self) -> Answer<metal2vulkan::metal::ReadWriteTextureTier> {
@@ -1217,8 +1196,8 @@ impl Side for RtSide<'_> {
     }
 
     /// `newSharedTextureWithDescriptor:` as the runtime's consumer answers it on the runtime's one
-    /// device, which every guest process shares: the texture `newTextureWithDescriptor:` makes,
-    /// kept as shareable. Metal answers nil outside `Private` storage and for a format it makes no
+    /// device, which every guest process shares: the texture `newTextureWithDescriptor:` makes.
+    /// Metal answers nil outside `Private` storage and for a format it makes no
     /// texture of from a descriptor alone
     /// ([`WITHOUT_TEXTURES`](crate::texture_query::WITHOUT_TEXTURES)), measured on an Apple M3 Max
     /// (`shared-creator-padded-format-storage`, `shared-creator-extended-range-samples`), and so
@@ -1238,42 +1217,20 @@ impl Side for RtSide<'_> {
         let index = (self.on).texture_index(descriptor.pixel_format, descriptor.usage);
         let texture = (self.on.device.new_texture(&descriptor, index))
             .map_err(|error| Failure::of_rt(&error))?;
-        let shared = self.keep_texture(texture);
-        self.shareable.insert(shared.0);
-        Ok(shared)
+        Ok(self.keep_texture(texture))
     }
 
-    /// `newSharedTextureHandle` and `newSharedTextureWithHandle:` as the runtime's consumer
-    /// answers them on the runtime's one device: the handle is the consumer's own, of that device,
-    /// and the texture it opens is a clone of the same `Texture`, shareable as its texture is. A
-    /// texture that is not shareable answers nil, as the cases model Metal (they never ask one).
+    /// The consumer's own
+    /// ([`ConsumerObject::SharedTextureHandle`](crate::known_gaps::ConsumerObject::SharedTextureHandle)).
     fn shared_texture_handle(
         &mut self,
-        texture: Handle,
+        _texture: Handle,
     ) -> Answer<crate::texture_views::SharedHandleFacts> {
-        if !self.shareable.contains(&texture.0) {
-            return Err(Failure::named(
-                "Nil",
-                format!(
-                    "newSharedTextureHandle of texture {}, which is not shareable",
-                    texture.0
-                ),
-            ));
-        }
-        let opened = self.held_texture(texture)?.clone();
-        let d = opened.descriptor();
-        let facts = crate::texture_views::SharedHandleFacts {
-            own_device: true,
-            opens: true,
-            opened_shareable: true,
-            opened_width: d.width.into(),
-            opened_height: d.height.into(),
-            opened_levels: d.mipmap_level_count.into(),
-        };
-        // Kept as the Metal side keeps the texture it opened.
-        let held = keep(&mut self.textures, opened);
-        self.shareable.insert(held.0);
-        Ok(facts)
+        Err(Failure::named(
+            "TheConsumers",
+            "metal2vulkan-runtime makes no MTLSharedTextureHandle: its consumer keeps the texture it \
+             shared and opens it from its own handle",
+        ))
     }
 
     fn dispatch(
@@ -1861,15 +1818,13 @@ impl Side for RtSide<'_> {
         self.mesh_descriptor(library, spec)
     }
 
-    /// The consumer's own: a mesh pipeline's bindings are its reflection's
-    /// (`reflection_is_the_consumers`).
     fn mesh_pipeline_bindings(
         &mut self,
-        _library: Handle,
-        _spec: &crate::case::MeshReflectionSpec<'_>,
-        _options: u64,
+        library: Handle,
+        spec: &crate::case::MeshReflectionSpec<'_>,
+        options: u64,
     ) -> Answer<crate::function_bindings::StageReflection> {
-        Err(reflection_is_the_consumers())
+        self.mesh_reflection(library, spec, options)
     }
 
     fn mesh_command_buffer(&mut self, commands: &[crate::case::MeshCommand]) -> Answer<Handle> {

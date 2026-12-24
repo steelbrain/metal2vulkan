@@ -1,42 +1,26 @@
 //! What a pipeline state's creation answers under each `MTLPipelineOption`: whether a reflection
 //! comes back at all, and what it holds when it does.
 //!
-//! # Why the option is the parameter
-//!
 //! `MTLPipelineOption` is the one argument of
 //! `newComputePipelineStateWithFunction:options:reflection:error:` and
 //! `newRenderPipelineStateWithDescriptor:options:reflection:error:` that decides whether the
-//! creation answers a reflection, and the suite passed **two** of its values anywhere:
-//! `MTLPipelineOptionNone`, at six call sites that want no reflection, and
-//! `MTLPipelineOptionBindingInfo`, at the two that do. No case compared what the option itself
-//! does, so every claim the runtime makes about the option space rested on prose:
-//!
-//! - **`BINDING_INFO` and `BUFFER_TYPE_INFO` answer alike**, struct and pointer types included, so
-//!   `BUFFER_TYPE_INFO` adds nothing over `BINDING_INFO` and either alone gets the whole
-//!   reflection;
-//! - **neither gets none**, so a creation that asks gets an object rather than Metal's nil;
-//! - **every bit is kept and only the defined ones act**, so an undefined bit — the runtime's own
-//!   documentation names 8, 16, `1 << 10`, `1 << 31` and `1 << 40` — neither refuses the creation
-//!   nor changes its reflection;
-//! - **`FAIL_ON_BINARY_ARCHIVE_MISS` is about the archives**, so with no archive listed it changes
-//!   nothing.
-//!
-//! Each of those is a statement about a value nothing ran Metal for. This vocabulary is what a
-//! case states one in, and the family [`crate::cases::pipeline_options`] is the sweep.
+//! creation answers a reflection. This vocabulary is what a case states one value of it in, and the
+//! family [`crate::cases::pipeline_options`] is the sweep and says what Metal answers.
 //!
 //! # What one outcome holds
 //!
-//! One bool and one binding list a stage. The bool is the whole of the first claim: Metal's
-//! `reflection:` out-parameter either came back with an object or stayed nil, and a side that
-//! answered the other way is a difference of one leaf rather than a shape mismatch. The binding
-//! lists are [`crate::function_bindings`]' own [`BindingFacts`], so a reflection's content reads
-//! here exactly as it reads in that family and the two are directly comparable.
+//! One bool and one binding list a stage. The bool is whether Metal's `reflection:` out-parameter
+//! came back with an object or stayed nil: a side that answered the other way is a difference of
+//! one leaf rather than a shape mismatch, and a side that takes no options refuses that leaf alone.
+//! The binding lists are [`crate::function_bindings`]' own [`BindingFacts`], so a reflection's
+//! content reads here exactly as it reads in that family and the two are directly comparable.
 //!
 //! The list is an `Option`: `None` where the creation answered no reflection, which keeps **one**
 //! shape across the whole sweep. A side that answered a reflection where the other answered none
 //! then differs at the `reflected` leaf and at each stage's, rather than emitting a tree the other
 //! side has no counterpart for.
 
+use crate::case::{field, Field};
 use crate::function_bindings::{bindings_node, BindingFacts};
 use crate::transcript::{Node, NodeName, Observed, Value};
 
@@ -79,8 +63,9 @@ impl OptionValue {
 /// What one creation under one option value answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OptionOutcome {
-    /// Whether the creation's `reflection:` out-parameter came back with an object.
-    pub reflected: bool,
+    /// Whether the creation's `reflection:` out-parameter came back with an object: the option
+    /// word's doing, a field a side that takes no options refuses.
+    pub reflected: Field<bool>,
     /// One entry a stage the case asks about, in the order it asks; `None` where the creation
     /// answered no reflection at all.
     pub stages: Vec<(&'static str, Option<Vec<BindingFacts>>)>,
@@ -90,7 +75,7 @@ impl OptionOutcome {
     /// The outcome of a creation that answered no reflection, for the stages `stages`.
     pub fn without_reflection(stages: &[&'static str]) -> Self {
         Self {
-            reflected: false,
+            reflected: Ok(false),
             stages: stages.iter().map(|stage| (*stage, None)).collect(),
         }
     }
@@ -99,7 +84,7 @@ impl OptionOutcome {
     pub fn node(&self, name: impl Into<NodeName>) -> Node {
         let mut node = Node::branch(name, Vec::new()).with(Node::leaf(
             "reflected",
-            Observed::value(Value::Bool(self.reflected)),
+            field(&self.reflected, |held| Value::Bool(*held)),
         ));
         for (stage, bindings) in &self.stages {
             node = node.with(match bindings {

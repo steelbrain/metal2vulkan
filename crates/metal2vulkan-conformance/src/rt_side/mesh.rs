@@ -50,7 +50,7 @@ const DEPTH: rt::PixelFormat = rt::PixelFormat::Depth32Float;
 impl RtSide<'_> {
     /// The translator's mesh descriptor of the library's `mesh` function, and of `object` where
     /// the case names one, every other field Metal's default.
-    fn mesh_stages(
+    pub(super) fn mesh_stages(
         &self,
         library: Handle,
         object: Option<&str>,

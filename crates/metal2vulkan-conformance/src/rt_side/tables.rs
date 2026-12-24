@@ -2,7 +2,7 @@
 //! dispatch or a draw through one, as the runtime's public API makes them.
 
 use super::{waited_for, RtSide, WAIT};
-use crate::case::{Answer, Failure, Handle, Side};
+use crate::case::{Answer, Failure, Field, Handle, Side};
 use crate::transcript::{Negative, Value};
 use crate::visible_tables::{
     Asked, Binding, Entry, HandleFacts, LinkedList, Made, Maker, StageAsked, TableFacts,
@@ -22,41 +22,63 @@ const TARGET_FORMAT: rt::PixelFormat = rt::PixelFormat::RGBA32Uint;
 /// The state a case makes, with the stage its handles are asked of.
 enum State {
     Compute(rt::ComputePipelineState),
-    /// The runtime's calls name one stage or none, so its consumer answers the nils of more than
-    /// one, and of a handle at the tile stage, which the runtime does not name.
     Render(rt::RenderPipelineState, StageAsked),
 }
 
+/// The consumer's own: what a `stage` the runtime's calls cannot name answers
+/// ([`ConsumerObject::RenderStages`](crate::known_gaps::ConsumerObject::RenderStages)).
+fn stages_are_the_consumers() -> Failure {
+    Failure::named(
+        "TheConsumers",
+        "metal2vulkan-runtime names one stage of a drawing or a mesh state: its consumer answers a call \
+         of the tile stage and of more than one stage",
+    )
+}
+
+/// `name` and `device` of a handle: the runtime's handle is the word a table's entry holds
+/// ([`ConsumerObject::FunctionHandle`](crate::known_gaps::ConsumerObject::FunctionHandle)).
+fn handle_getter<T>() -> Field<T> {
+    Err(Failure::named(
+        "TheConsumers",
+        "metal2vulkan-runtime's function handle is the word a table's entry holds: its consumer keeps \
+         the function it asked with and the device",
+    ))
+}
+
 impl State {
-    fn handle(&self, function: &rt::LinkedFunction) -> Option<rt::FunctionHandle> {
-        match self {
+    fn handle(&self, function: &rt::LinkedFunction) -> Answer<Option<rt::FunctionHandle>> {
+        Ok(match self {
             State::Compute(state) => state.function_handle(function),
             State::Render(state, asked) => state.function_handle(function, stage_of(*asked)?),
-        }
+        })
     }
 
-    /// The table, `None` for Metal's nil.
+    /// The table. The runtime's call takes no stage, and Metal's changes nothing of the table where
+    /// it is one stage, so this side refuses more than one alone.
     fn table(
         &self,
+        on: &super::RtDevice,
         descriptor: &rt::VisibleFunctionTableDescriptor,
-    ) -> Result<Option<rt::VisibleFunctionTable>, rt::Error> {
+    ) -> Answer<rt::VisibleFunctionTable> {
         match self {
-            State::Compute(state) => state.new_visible_function_table(descriptor).map(Some),
-            State::Render(_, StageAsked::VertexAndFragment) => Ok(None),
-            State::Render(state, _) => state.new_visible_function_table(descriptor).map(Some),
+            State::Compute(state) => state.new_visible_function_table(descriptor),
+            State::Render(_, StageAsked::VertexAndFragment) => {
+                return Err(stages_are_the_consumers())
+            }
+            State::Render(state, _) => state.new_visible_function_table(descriptor),
         }
+        .map_err(|error| on.failure(&error))
     }
 }
 
-/// The runtime's stage of the `stage` a case passes; `None` for the tile stage and for more than
-/// one.
-fn stage_of(stage: StageAsked) -> Option<Stage> {
+/// The runtime's stage of the `stage` a case passes.
+fn stage_of(stage: StageAsked) -> Answer<Stage> {
     match stage {
-        StageAsked::Vertex => Some(Stage::Vertex),
-        StageAsked::Fragment => Some(Stage::Fragment),
-        StageAsked::Object => Some(Stage::Object),
-        StageAsked::Mesh => Some(Stage::Mesh),
-        StageAsked::Tile | StageAsked::VertexAndFragment => None,
+        StageAsked::Vertex => Ok(Stage::Vertex),
+        StageAsked::Fragment => Ok(Stage::Fragment),
+        StageAsked::Object => Ok(Stage::Object),
+        StageAsked::Mesh => Ok(Stage::Mesh),
+        StageAsked::Tile | StageAsked::VertexAndFragment => Err(stages_are_the_consumers()),
     }
 }
 
@@ -126,10 +148,7 @@ impl RtSide<'_> {
     }
 
     /// The handles `state` answers for `spec.handles` of `defining`, the table it makes and the
-    /// entries the case writes, and the words `spec.threads` threads write through it. A handle's
-    /// `name` and `device` are its consumer's answers: the runtime's handle is the word a table
-    /// entry holds, and the consumer names the function it asked of and answers its own device. So
-    /// is a table's `device`.
+    /// entries the case writes, and the words `spec.threads` threads write through it.
     fn table_of(
         &mut self,
         state: &State,
@@ -148,11 +167,15 @@ impl RtSide<'_> {
             function_types.push(properties.function_type());
             let function = rt::LinkedFunction::new(function);
             let handle = state.handle(&function);
-            handles.push(Asked::answered(handle.map(|_| HandleFacts {
-                name: function.name().to_owned(),
-                device_is_the_cases: true,
-            })));
-            held.push((*name, handle));
+            handles.push(match &handle {
+                Ok(Some(_)) => Asked::Handle(HandleFacts {
+                    name: handle_getter(),
+                    device_is_the_cases: handle_getter(),
+                }),
+                Ok(None) => Asked::Nil,
+                Err(failure) => Asked::Refused(failure.clone()),
+            });
+            held.push((*name, handle.ok().flatten()));
         }
         let handle_of = |name: &str| {
             (held.iter())
@@ -161,17 +184,15 @@ impl RtSide<'_> {
         };
         let wanted = rt::VisibleFunctionTableDescriptor::new(u64::from(spec.function_count));
         let descriptor_function_count = wanted.function_count;
-        let table = state.table(&wanted).map_err(|error| on.failure(&error));
-        let second = (spec.second_table).then(|| state.table(&wanted));
+        let table = state.table(on, &wanted);
+        let second = (spec.second_table).then(|| state.table(on, &wanted));
         let made = match &table {
-            Ok(None) => Made::Nil,
-            Ok(Some(table)) => Made::Table(TableFacts {
+            Ok(table) => Made::Table(TableFacts {
                 resource_id_is_non_zero: table.gpu_resource_id() != 0,
                 a_second_tables_id_differs: second.as_ref().map(|second| {
-                    (second.as_ref().ok().and_then(Option::as_ref))
-                        .is_some_and(|s| s.gpu_resource_id() != table.gpu_resource_id())
+                    (second.as_ref()).is_ok_and(|s| s.gpu_resource_id() != table.gpu_resource_id())
                 }),
-                device_is_the_cases: true,
+                device_is_the_cases: Err(Failure::unavailable("device")),
             }),
             Err(failure) => Made::Refused(failure.clone()),
         };
@@ -182,11 +203,11 @@ impl RtSide<'_> {
             })
             .collect();
         let entries_written = match (&table, spec.writes) {
-            (Err(_) | Ok(None), _) => Ok(()),
-            (Ok(Some(table)), Writes::OneAtATime) => (0..)
+            (Err(_), _) => Ok(()),
+            (Ok(table), Writes::OneAtATime) => (0..)
                 .zip(&taken)
                 .try_for_each(|(at, handle)| table.set_function(*handle, at)),
-            (Ok(Some(table)), Writes::WholeRange) => table.set_functions(&taken, 0),
+            (Ok(table), Writes::WholeRange) => table.set_functions(&taken, 0),
         }
         .map_err(|error| on.failure(&error));
         let Some(threads) = spec.threads else {
@@ -200,9 +221,7 @@ impl RtSide<'_> {
         let out = self.zeroed_buffer(threads as usize * 4)?;
         let buffer = self.held(out)?.clone();
         let of_rt = |error: rt::Error| Failure::of_rt(&error);
-        let bound = (table.as_ref().ok())
-            .and_then(Option::as_ref)
-            .filter(|_| spec.binding == Binding::Bound);
+        let bound = (table.as_ref().ok()).filter(|_| spec.binding == Binding::Bound);
         let command_buffer = match state {
             State::Compute(state) => {
                 let command_buffer = self.queue()?.command_buffer().map_err(of_rt)?;

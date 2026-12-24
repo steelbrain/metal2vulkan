@@ -2474,8 +2474,8 @@ impl Side for MetalSide {
                     .as_ref()
                     .map(
                         |handle: &Retained<ProtocolObject<dyn MTLFunctionHandle>>| HandleFacts {
-                            name: handle.name().to_string(),
-                            device_is_the_cases: handle.device().registryID() == registry,
+                            name: Ok(handle.name().to_string()),
+                            device_is_the_cases: Ok(handle.device().registryID() == registry),
                         },
                     );
             handles.push(Asked::answered(facts));
@@ -2508,7 +2508,7 @@ impl Side for MetalSide {
                         )
                     },
                 ),
-                device_is_the_cases: table.device().registryID() == registry,
+                device_is_the_cases: Ok(table.device().registryID() == registry),
             },
         );
         // The entries, by whichever setter the case names. Metal's setters answer nothing, so a
@@ -3506,7 +3506,7 @@ impl Side for MetalSide {
                     found.push(metal_binding(&binding)?);
                 }
                 OptionOutcome {
-                    reflected: true,
+                    reflected: Ok(true),
                     stages: vec![(KERNEL_STAGE, Some(found))],
                 }
             }
@@ -3571,7 +3571,7 @@ impl Side for MetalSide {
                     stages.push((stage, Some(found)));
                 }
                 OptionOutcome {
-                    reflected: true,
+                    reflected: Ok(true),
                     stages,
                 }
             }

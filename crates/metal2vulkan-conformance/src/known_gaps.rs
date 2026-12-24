@@ -228,11 +228,10 @@ pub enum ConsumerObject {
     /// `MTLTexture`'s `cpuCacheMode`, `hazardTrackingMode` and `allowGPUOptimizedContents`: the
     /// runtime's `TextureDescriptor` states none of them.
     TextureDescriptorFields,
-    /// A pipeline state's reflection and the `MTLPipelineOption` bits a creation takes, each named:
-    /// the runtime builds no reflection and acts on no option, and its consumer builds reflection
-    /// from the library's AIR. A word with a bit Metal defines no option for is this object too:
-    /// Metal reflects under it as under `MTLPipelineOptionBindingInfo`.
-    PipelineReflection,
+    /// The `MTLPipelineOption` bits a creation takes, each named: the runtime takes no option. Its
+    /// consumer reads the word, and asks the pipeline's descriptor for its reflection where the
+    /// word asks for one.
+    PipelineOptions,
     /// `MTLTexture`'s `parentTexture`, `parentRelativeLevel`, `parentRelativeSlice` and
     /// `shareable`: the runtime's view keeps the texture whose image it reads and no getter, and
     /// its consumer keeps the texture it made a view of and what it shared. A view's own shape and
@@ -241,9 +240,19 @@ pub enum ConsumerObject {
     /// The `label` of an object or a descriptor: the runtime keeps no label on anything, and its
     /// consumer keeps the label it set.
     Label,
-    /// The `device` of a library or a function: the runtime's library and functions are the
-    /// translator's, which keep no device, and its consumer knows which device it made each on.
+    /// The `device` of a library, a function or a visible function table: the runtime's library and
+    /// functions are the translator's, which keep no device, its table answers none, and its
+    /// consumer knows which device it made each on.
     Device,
+    /// `MTLFunctionHandle`'s `name` and `device`: the runtime's handle is the word a table's entry
+    /// holds, and its consumer keeps the function it asked with.
+    FunctionHandle,
+    /// A `stage` argument the runtime's calls cannot name, the tile stage and more than one stage:
+    /// its consumer answers Metal's nil.
+    RenderStages,
+    /// `MTLSharedTextureHandle` and the texture opened from one: the consumer's handle names the
+    /// texture it shared.
+    SharedTextureHandle,
     /// `MTLBinaryArchive` and a pipeline descriptor's `binaryArchives`: the consumer keeps its
     /// archives in its own bundle, and the device's archive holds only each added function's
     /// lookup key, so nothing of an archive reaches the runtime.
@@ -262,15 +271,18 @@ pub enum ConsumerObject {
 
 impl ConsumerObject {
     /// Every object, in the order the count line names them.
-    pub const ALL: [ConsumerObject; 10] = [
+    pub const ALL: [ConsumerObject; 13] = [
         ConsumerObject::RenderPassDescriptor,
         ConsumerObject::Heap,
         ConsumerObject::DispatchType,
         ConsumerObject::TextureDescriptorFields,
-        ConsumerObject::PipelineReflection,
+        ConsumerObject::PipelineOptions,
         ConsumerObject::TextureViewParents,
         ConsumerObject::Label,
         ConsumerObject::Device,
+        ConsumerObject::FunctionHandle,
+        ConsumerObject::RenderStages,
+        ConsumerObject::SharedTextureHandle,
         ConsumerObject::BinaryArchive,
         ConsumerObject::ResourceGetters,
     ];
@@ -284,9 +296,8 @@ impl ConsumerObject {
             ConsumerObject::TextureDescriptorFields => {
                 "cpuCacheMode, hazardTrackingMode, allowGPUOptimizedContents"
             }
-            ConsumerObject::PipelineReflection => {
-                "MTLComputePipelineReflection, MTLRenderPipelineReflection, \
-                 MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo, \
+            ConsumerObject::PipelineOptions => {
+                "MTLPipelineOptionFailOnBinaryArchiveMiss, MTLPipelineOptionArgumentInfo, \
                  MTLPipelineOptionBufferTypeInfo, MTLPipelineOptionBindingInfo"
             }
             ConsumerObject::TextureViewParents => {
@@ -294,6 +305,9 @@ impl ConsumerObject {
             }
             ConsumerObject::Label => "label",
             ConsumerObject::Device => "device",
+            ConsumerObject::FunctionHandle => "MTLFunctionHandle",
+            ConsumerObject::RenderStages => "MTLRenderStages",
+            ConsumerObject::SharedTextureHandle => "MTLSharedTextureHandle",
             ConsumerObject::BinaryArchive => "MTLBinaryArchive, binaryArchives",
             ConsumerObject::ResourceGetters => {
                 "label, device, cpuCacheMode, hazardTrackingMode, resourceOptions, heap, \

@@ -40,21 +40,30 @@ them over this crate's items:
   as its argument and keeps no getter.
 - `MTLTexture`'s `cpuCacheMode`, `hazardTrackingMode` and `allowGPUOptimizedContents`.
   `TextureDescriptor` states none of them.
-- A pipeline state's reflection (`MTLComputePipelineReflection`, `MTLRenderPipelineReflection`)
-  and the options a creation takes: `MTLPipelineOptionFailOnBinaryArchiveMiss`,
+- The options a pipeline creation takes: `MTLPipelineOptionFailOnBinaryArchiveMiss`,
   `MTLPipelineOptionArgumentInfo`, `MTLPipelineOptionBufferTypeInfo` and
-  `MTLPipelineOptionBindingInfo`. rt builds no pipeline reflection and acts on no
-  `MTLPipelineOption`; its consumer builds reflection from the library's AIR. A word with a bit
-  Metal defines no option for is the consumer's too: Metal reflects under it as under
-  `MTLPipelineOptionBindingInfo`.
+  `MTLPipelineOptionBindingInfo`. rt takes no option. Metal answers a
+  reflection under every word but `MTLPipelineOptionNone`; the consumer asks the descriptor it
+  makes the state of (`ComputePipelineDescriptor::reflection`,
+  `RenderPipelineDescriptor::reflection`, `MeshPipelineDescriptor::reflection`), which answers
+  what `MTLComputePipelineReflection` or `MTLRenderPipelineReflection` does.
 - `MTLTexture`'s `parentTexture`, `parentRelativeLevel`, `parentRelativeSlice` and `shareable`.
   `Texture::new_texture_view` keeps the texture whose image the view reads and no getter, and no
   texture here is shareable; the consumer keeps the texture it made a view of and what it shared.
   A view's descriptor (its type, format, levels, slices and combined swizzle) is this crate's.
 - The `label` of every object and descriptor. Nothing here keeps a label; the consumer keeps the
   label it set.
-- The `device` of a library and of a function. Both are the translator's, which keep no device;
-  the consumer knows which device it made each on.
+- The `device` of a library, of a function and of a visible function table. The first two are the
+  translator's, which keep no device, and a table here answers none; the consumer knows which
+  device it made each on.
+- `MTLFunctionHandle`'s `name` and `device`. A `FunctionHandle` is the word a table's entry holds;
+  the consumer keeps the function it asked with.
+- A `stage` that is no one stage of a drawing or a mesh state. Metal's calls take
+  `MTLRenderStages`, a set; the calls here take one `Stage`, and the consumer answers the tile
+  stage and more than one stage: Metal answers nil for a handle at either, and for a table of more
+  than one.
+- `MTLSharedTextureHandle` and the texture opened from one. The consumer's handle names the texture
+  it shared.
 - `MTLBinaryArchive` and a pipeline descriptor's `binaryArchives`. The consumer keeps its archives
   in its own bundle; nothing of an archive reaches this crate.
 - `MTLResource`'s `label`, `device`, `cpuCacheMode`, `hazardTrackingMode`, `resourceOptions`,
@@ -6094,10 +6103,10 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   kernel by its own name in its library and whose text prints it, for the program's log as the
   text of Metal's `NSError` is; nothing decides by it. A kernel the consumer compiled has no name
   there.
-- rt builds no pipeline reflection and acts on no `MTLPipelineOption`; its consumer builds
-  reflection from the library's AIR. The options it leaves to the consumer are
-  `MTLPipelineOptionFailOnBinaryArchiveMiss`, `MTLPipelineOptionArgumentInfo`,
-  `MTLPipelineOptionBufferTypeInfo` and `MTLPipelineOptionBindingInfo`.
+- The creation answers no reflection and takes no `MTLPipelineOption`: the descriptor's
+  `reflection` answers what `MTLComputePipelineReflection` does, and the options are the
+  consumer's (`MTLPipelineOptionFailOnBinaryArchiveMiss`, `MTLPipelineOptionArgumentInfo`,
+  `MTLPipelineOptionBufferTypeInfo` and `MTLPipelineOptionBindingInfo`).
 - `Device::translator` (no Metal counterpart) is the translator device creation built. A state of
   a kernel function lowers each module, the plain one and its variants, on it under
   `LoweringInputs::kernel_variant` of the inputs its `kernel_inputs_read` gives the descriptor's,
@@ -7382,8 +7391,8 @@ cache is answered compile-required on both.
   budget per lowering, for what device creation enabled and under its identity domains, as for a
   compute state. A refusal of the translator is `Error::Translation`, whose `functions` names the
   vertex function and then the fragment function, as for a compute state.
-- rt builds no pipeline reflection and acts on no `MTLPipelineOption`; its consumer builds
-  reflection from the library's AIR, as for a compute state.
+- The creation answers no reflection and takes no `MTLPipelineOption`, as for a compute state: the
+  descriptor's `reflection` answers what `MTLRenderPipelineReflection` does.
 - `RenderPipelineState::texture_accesses(stage)` answers each texture slot the vertex
   (`Stage::Vertex`) or fragment (`Stage::Fragment`) function uses, by index, with the access a
   draw of the state marks in its hazards for the texture bound there, as a compute state's

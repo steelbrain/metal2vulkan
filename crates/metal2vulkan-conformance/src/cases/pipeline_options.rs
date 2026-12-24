@@ -1,54 +1,22 @@
 //! `MTLPipelineOption`, swept: what each value of the option word makes a pipeline creation
 //! answer for its reflection.
 //!
-//! # What the suite measured before this
-//!
-//! The option is the argument that decides whether a creation reflects at all, and the suite
-//! passed **two** of its values anywhere in its Metal leg: `MTLPipelineOptionNone`, at the six
-//! call sites that want no reflection, and `MTLPipelineOptionBindingInfo`, at the two that do.
-//! Nothing compared the option itself, so every claim about the rest of the word — the three bits
-//! Metal defines and the ones it does not — rested on the runtime's prose
-//! ([`crate::pipeline_options`] lists the four). This family is the sweep that holds them to
-//! Metal.
-//!
 //! The option word is three defined bits, so its defined space is **eight values and the family
 //! compares all eight**, on a compute creation and again on a render creation, because the two are
 //! different selectors and nothing says Metal reads the word the same way in both. Beyond them the
 //! family compares four undefined shapes on the compute creation and one on the render creation.
 //!
-//! # Which values change what is observed, and which cannot
+//! # What Metal answers
 //!
-//! The honest statement of a sweep is which of its values move the answer. Here two do and the
-//! rest are expected not to, each for a stated reason:
+//! Metal reflects under every word but 0, one of an undefined bit alone included, and what it
+//! answers is one binding tree under all of them: `BufferTypeInfo` adds nothing over `BindingInfo`,
+//! and the archive bit changes nothing where no archive is listed. The tree is three buffers for
+//! the kernel, one of them an argument buffer whose struct members are a texture reference and a
+//! sampler, and for the render pipeline nine texture bindings across two stages at three different
+//! accesses, one of them an array of two and one never referenced.
 //!
-//! - **0 against 1 is the family's positive control.** The same library, the same function, the
-//!   same creation: at 0 the `reflection:` out-parameter stays nil and every stage's site records
-//!   `None`; at 1 it comes back and the sites hold the whole binding tree — three buffers for the
-//!   kernel, one of them an argument buffer whose struct members are a texture reference and a
-//!   sampler, and for the render pipeline nine texture bindings across two stages at three
-//!   different accesses, one of them an array of two and one never referenced. A side that wired
-//!   `reflects` to the wrong bit answers the other way round at both ends of that pair.
-//! - **2 against 0 moves it too**, which is the whole of the claim that `BUFFER_TYPE_INFO` alone
-//!   reflects rather than needing `BINDING_INFO` beside it.
-//! - **3, 5, 6 and 7 are expected to answer exactly as 1 does**, because the claim under test is
-//!   that `BUFFER_TYPE_INFO` adds nothing over `BINDING_INFO` and that the archive bit adds
-//!   nothing when no archive is listed. They are not indistinguishable *by construction*: a side
-//!   whose reflection carried struct and pointer types under one bit and not the other, or that
-//!   refused the combination, reads differently at these values and at no other.
-//! - **4 is expected to answer exactly as 0 does**, and that is indistinguishable from 0 **by
-//!   construction** in this family: no case lists a binary archive, so the bit has nothing to miss.
-//!   What the value still buys is that the creation *succeeds* — a side that refused the bit
-//!   outright, or that reflected under it, is a difference.
-//! - **8, `1 << 31` and `1 << 40` are expected to answer exactly as 0 does, and 9 exactly as 1
-//!   does.** Also indistinguishable by construction, and deliberately: the claim is that Metal
-//!   keeps every bit of the word and acts only on the three it defines, so a side that refused an
-//!   undefined bit, that let one suppress a reflection, or that read `1 << 40` as `1 << 8` by
-//!   truncating the word to 32 bits, differs here. The three are the runtime's own named
-//!   values, one inside the low byte, one at the top of 32 bits and one past them.
-//!
-//! So of twelve compute values the sweep expects **two** distinct answers, and says so rather than
-//! implying twelve independent facts. The value of the ten that repeat an answer is that they are
-//! the ten ways a side could get the option word wrong.
+//! The runtime takes no option word: whether a reflection comes back is its consumer's, and that
+//! field is refused there. The bindings are compared under each word Metal reflects under.
 //!
 //! # The two fixtures, and why each
 //!
