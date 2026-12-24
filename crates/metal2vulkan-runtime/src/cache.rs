@@ -497,7 +497,7 @@ impl Store {
         if len > self.half {
             return false;
         }
-        let Some(young) = self.reserve(len, None) else {
+        let Some((young, counted)) = self.reserve(file, len, None) else {
             return false;
         };
         let new = self.generation(young).join(NEW);
@@ -505,7 +505,7 @@ impl Store {
         if self.place(young, file, write).is_ok() {
             return true;
         }
-        self.give_back(young, len);
+        self.give_back(young, counted);
         false
     }
 
@@ -619,7 +619,7 @@ impl Store {
         };
         match what {
             Left::Move(len) => {
-                self.reserve(len, Some((file, number, len)));
+                self.reserve(&file, len, Some(number));
             }
             Left::Remove => {
                 let _ = fs::remove_file(self.generation(number).join(file));
@@ -715,16 +715,22 @@ impl Store {
         Some(files)
     }
 
-    /// Counts `len` bytes into young; its number. Where they take it past half the cap, the next
-    /// generation becomes young first, and the files lookups left ([`Store::take_left`]) are
-    /// counted and moved into it. `used`, whose bytes `len` are, is moved into young too. The moves
-    /// are made under the state file's lock, after the count, and one that fails is given back.
-    fn reserve(self: &Arc<Self>, len: u64, used: Option<(String, u64, u64)>) -> Option<u64> {
-        let (young, turned) = self.locked(|file| {
-            let (young, left) = self.change(file, |state| {
-                if state.bytes.saturating_add(len) <= self.half {
-                    state.bytes += len;
-                    return Some((state.young, None));
+    /// Counts the `len` bytes of `name` into young; its number and the bytes counted: none where
+    /// young already holds the file at that length, which a second write replaces. Where they take
+    /// it past half the cap, the next generation becomes young first, and the files lookups left
+    /// ([`Store::take_left`]) are counted and moved into it. A file a lookup used, of generation
+    /// `used`, is moved into young too. The moves are made under the state file's lock, after the
+    /// count, and one that fails is given back.
+    fn reserve(self: &Arc<Self>, name: &str, len: u64, used: Option<u64>) -> Option<(u64, u64)> {
+        let (young, counted, turned) = self.locked(|file| {
+            let (young, counted, left) = self.change(file, |state| {
+                let counted = match self.holds_length(state.young, name, len) {
+                    true => 0,
+                    false => len,
+                };
+                if state.bytes.saturating_add(counted) <= self.half {
+                    state.bytes += counted;
+                    return Some((state.young, counted, None));
                 }
                 let next = state.young + 1;
                 make_dir(&self.generation(next)).ok()?;
@@ -734,10 +740,11 @@ impl Store {
                     young: next,
                     bytes: len + left.iter().map(|(_, _, len)| len).sum::<u64>(),
                 };
-                Some((next, Some(left)))
+                Some((next, len, Some(left)))
             })?;
             let turned = left.is_some();
             let mut lost = 0;
+            let used = used.map(|number| (name.to_owned(), number, counted));
             for (name, number, len) in used.into_iter().chain(left.into_iter().flatten()) {
                 let from = self.generation(number).join(&name);
                 if (self.place(young, &name, |to| fs::rename(&from, to))).is_err() {
@@ -750,12 +757,18 @@ impl Store {
                     Some(())
                 });
             }
-            Some((young, turned))
+            Some((young, counted, turned))
         })?;
         if turned {
             self.remove_dead();
         }
-        Some(young)
+        Some((young, counted))
+    }
+
+    /// Whether generation `number` holds `file` at `len` bytes.
+    fn holds_length(&self, number: u64, file: &str, len: u64) -> bool {
+        !self.lacks(number, file)
+            && fs::metadata(self.generation(number).join(file)).is_ok_and(|held| held.len() == len)
     }
 
     /// Takes `len` bytes a failed write counted back out of young, where it is still

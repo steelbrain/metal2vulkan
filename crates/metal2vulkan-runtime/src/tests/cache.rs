@@ -1021,6 +1021,35 @@ fn a_variant_refusal_is_read_back_in_one_lookup_of_its_file() {
     assert_eq!(caches.refused(&[0xdd; 32]), None);
 }
 
+/// A file young holds is counted once: written again at its length, as where two threads lowered
+/// one function at once, and moved up from old after a write brought it into young. One written at
+/// another length is counted again, so the count is never less than what young holds.
+#[test]
+fn a_file_written_twice_is_counted_once() {
+    let scratch = Scratch::new("store-twice");
+    let store = Store::open(scratch.0.clone(), 1000, Counters::new(), Versions::BUILT);
+    for _ in 0..2 {
+        assert!(store.put(&name(0), &[1; 100]));
+        assert_eq!(state(&store).bytes, 100);
+    }
+    for n in 1..6 {
+        assert!(store.put(&name(n), &[1; 100]));
+    }
+    // The sixth file is the second generation's first.
+    let young = State {
+        young: 2,
+        bytes: 100,
+    };
+    assert_eq!(state(&store), young);
+    assert_eq!(store.get(&name(0), whole), Some(vec![1; 100]));
+    assert!(store.put(&name(0), &[1; 100]));
+    assert!(store.tidy(), "the lookup left the file to move");
+    assert_eq!(state(&store).bytes, 200, "a write and a move of one file");
+    assert_eq!(bytes_under(&store.generation(2)), 200);
+    assert!(store.put(&name(0), &[1; 90]));
+    assert_eq!(state(&store).bytes, 290, "another length");
+}
+
 #[test]
 fn stores_on_one_directory_share_its_files_and_its_count() {
     let scratch = Scratch::new("store-share");
