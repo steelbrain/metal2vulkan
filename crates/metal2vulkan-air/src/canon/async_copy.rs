@@ -135,9 +135,7 @@ pub(super) fn expand(
     ep: &EntryPoint,
     m: &mut Meter,
 ) -> Result<Body, Error> {
-    if !matches!(ep.stage, Stage::Kernel { .. })
-        || !inline::declares(parts, |op| matches!(op, AirIntrinsic::AsyncCopy(_)), m)?
-    {
+    if !matches!(ep.stage, Stage::Kernel { .. }) {
         return Ok(body);
     }
     // One function for each lowering and callee type.

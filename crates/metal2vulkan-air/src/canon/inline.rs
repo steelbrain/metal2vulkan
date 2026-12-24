@@ -32,10 +32,12 @@
 use crate::budget::Meter;
 use crate::error::{DiagName, Location};
 use crate::error::{Error, Feature, Limit, Unsupported};
-use crate::intrinsics::AirIntrinsic;
+use crate::intrinsics::{AirIntrinsic, TexOp};
 use crate::ir::{Arena, BlockId, Body, Callee, Const, ConstTable, Constant, FuncId};
 use crate::ir::{Call, ModuleParts, Value};
-use crate::ir::{Function, Idx, Inst, InstId, InstKind, Symbols, Type, TypeId, TypeTable};
+use crate::ir::{Function, Idx, Inst, InstId, InstKind, Section, Symbols};
+use crate::ir::{Type, TypeId, TypeTable};
+use crate::tensor_ops::MatMul2dFn;
 
 use super::out::Blocks;
 use super::rewrite::{filled, hold, invariant, scoped};
@@ -80,24 +82,51 @@ pub(super) fn inline(
     })
 }
 
-/// Whether `parts` declares an intrinsic that `expands` names. Every call of one names its
-/// declaration, so where there is none an expansion need not read the entry's instructions.
-pub(super) fn declares(
-    parts: &ModuleParts,
-    expands: impl Fn(AirIntrinsic) -> bool,
-    m: &mut Meter,
-) -> Result<bool, Error> {
-    for f in parts.funcs.values() {
-        m.tick(1)?;
-        if f.body.is_some() {
-            continue;
+/// Which families of calls, each expanded by a pass of its own, a module declares a function of.
+/// Every call of one names its declaration, so where there is none the pass need not read the
+/// entry's instructions. No expansion makes a call of another's family.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Families {
+    /// `matmul2d` ABI functions and tensor intrinsics ([`super::matmul2d`]).
+    pub matmul2d: bool,
+    /// Simdgroup asynchronous copies ([`super::async_copy`]).
+    pub async_copy: bool,
+    /// Block reads ([`super::block_read`]).
+    pub block_read: bool,
+    /// OpenCL C's vector data loads and stores ([`super::vector_data`]).
+    pub vector_data: bool,
+    /// Operations of 1D textures OpenCL widens ([`super::opencl_1d`]).
+    pub opencl_1d: bool,
+}
+
+impl Families {
+    /// The families `parts` declares a function of.
+    pub fn of(parts: &ModuleParts, m: &mut Meter) -> Result<Families, Error> {
+        let mut out = Families::default();
+        for f in parts.funcs.values() {
+            m.tick(1)?;
+            let Some(name) = parts.symbols.get(f.name).filter(|_| f.body.is_none()) else {
+                continue;
+            };
+            let section = match f.section {
+                Some(Section::Other(s)) => parts.symbols.get(s),
+                _ => None,
+            };
+            out.matmul2d |= MatMul2dFn::of_declaration(name, section).is_some();
+            let op = std::str::from_utf8(name).ok().and_then(AirIntrinsic::parse);
+            match op {
+                Some(AirIntrinsic::Tensor(_)) => out.matmul2d = true,
+                Some(AirIntrinsic::AsyncCopy(_)) => out.async_copy = true,
+                Some(AirIntrinsic::VectorData(_)) => out.vector_data = true,
+                Some(AirIntrinsic::Texture(t)) => {
+                    out.block_read |= t.op == TexOp::BlockRead;
+                    out.opencl_1d |= super::opencl_1d::widened(t).is_some();
+                }
+                _ => {}
+            }
         }
-        let name = parts.symbols.get(f.name).map(std::str::from_utf8);
-        if name.is_some_and(|n| n.ok().and_then(AirIntrinsic::parse).is_some_and(&expands)) {
-            return Ok(true);
-        }
+        Ok(out)
     }
-    Ok(false)
 }
 
 /// The name, type, return type and parameter types of the function `decl` declares.

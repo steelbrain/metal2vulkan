@@ -97,34 +97,6 @@ enum Site {
     Tensor(Tensor),
 }
 
-/// Whether `parts` declares a function a [`site`] can call: a body-less `matmul2d` ABI function
-/// or a tensor intrinsic. Every site calls one, so a module that declares neither has none, and
-/// [`expand`] is not run for it and [`refuse_left`] need not read its instructions: the check
-/// costs one step per function, not one per instruction.
-pub(super) fn declares_sites(parts: &ModuleParts, m: &mut Meter) -> Result<bool, Error> {
-    for f in parts.funcs.values() {
-        m.tick(1)?;
-        if f.body.is_some() {
-            continue;
-        }
-        let Some(name) = parts.symbols.get(f.name) else {
-            continue;
-        };
-        let section = match f.section {
-            Some(Section::Other(s)) => parts.symbols.get(s),
-            _ => None,
-        };
-        let tensor = std::str::from_utf8(name)
-            .ok()
-            .and_then(AirIntrinsic::parse)
-            .is_some_and(|op| matches!(op, AirIntrinsic::Tensor(_)));
-        if tensor || MatMul2dFn::of_declaration(name, section).is_some() {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 /// The site `kind` calls, with the call.
 fn site<'b>(parts: &ModuleParts, kind: &'b InstKind) -> Option<(Site, &'b Call)> {
     let InstKind::Call(call) = kind else {
@@ -333,7 +305,7 @@ fn classify(
 /// Lower every `matmul2d` and tensor call of the inlined and solved entry `body` it models (module
 /// doc), and inline the result. Returns the body and, when a lowering reads them, the lane
 /// parameters added to the entry `ep.func`. Run where `parts` declares a function a call can name
-/// ([`declares_sites`]).
+/// ([`inline::Families::matmul2d`]).
 pub(super) fn expand(
     body: Body,
     parts: &mut ModuleParts,
@@ -417,7 +389,8 @@ fn add_lanes(parts: &mut ModuleParts, func: FuncId, m: &mut Meter) -> Result<Lan
 /// Refuse the first `matmul2d` or tensor call left in the solved entry `body` (one [`expand`]
 /// did not model) that is refused for itself, naming why, at the call. A call left only because
 /// the `run` it feeds is refused is passed over for that `run`; a call whose arguments only became
-/// constants after [`expand`] is refused as such.
+/// constants after [`expand`] is refused as such. Not run where the module declares nothing a [`site`]
+/// can call.
 pub(super) fn refuse_left(
     body: &Body,
     parts: &ModuleParts,
@@ -425,9 +398,6 @@ pub(super) fn refuse_left(
     name: &DiagName,
     m: &mut Meter,
 ) -> Result<(), Error> {
-    if !declares_sites(parts, m)? {
-        return Ok(());
-    }
     let kernel = matches!(stage, Stage::Kernel { .. });
     let mut copies = None;
     let mut first = None;

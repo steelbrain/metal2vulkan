@@ -591,8 +591,9 @@ pub fn specialize_dynamic(
     // `matmul2d` and tensor objects: each call modeled gets a body of its own, inlined, once SCCP
     // has made the arguments that decide it literals, and before SCCP folds the sizes of the
     // storage it allocates.
+    let families = inline::Families::of(&parts, m)?;
     let mut undefined_reads = BTreeSet::new();
-    let (body, lanes) = if matmul2d::declares_sites(&parts, m)? {
+    let (body, lanes) = if families.matmul2d {
         let body = solve(body, &mut parts, (&fcs, &name), &mut undefined_reads, m)?;
         matmul2d::expand(body, &mut parts, ep, m)?
     } else {
@@ -600,14 +601,24 @@ pub fn specialize_dynamic(
     };
     // A kernel's simdgroup asynchronous copies complete when their calls return, shared by the
     // simdgroup's lanes, and each wait is a simdgroup barrier.
-    let body = async_copy::expand(body, &mut parts, ep, m)?;
+    let body = match families.async_copy {
+        true => async_copy::expand(body, &mut parts, ep, m)?,
+        false => body,
+    };
     // Metal 4.1's block reads are the reads of their texels.
-    let body = block_read::expand(body, &mut parts, ep.func, m)?;
+    let body = match families.block_read {
+        true => block_read::expand(body, &mut parts, ep.func, m)?,
+        false => body,
+    };
     // OpenCL C's vector data loads and stores are their element accesses.
-    let body = vector_data::expand(body, &mut parts, ep.func, m)?;
+    let body = match families.vector_data {
+        true => vector_data::expand(body, &mut parts, ep.func, m)?,
+        false => body,
+    };
     // OpenCL mode: a 1D image's operations are the 2D texture's that Apple's OpenCL binds for it,
     // but those of an image a 1D texture is bound for.
-    let body = if req.open_cl_mode && matches!(ep.stage, Stage::Kernel { .. }) {
+    let kernel = matches!(ep.stage, Stage::Kernel { .. });
+    let body = if families.opencl_1d && req.open_cl_mode && kernel {
         opencl_1d::expand(body, &mut parts, ep, m)?
     } else {
         body
@@ -701,7 +712,9 @@ pub fn specialize_dynamic(
     } else {
         body
     };
-    matmul2d::refuse_left(&body, &parts, &ep.stage, &name, m)?;
+    if families.matmul2d {
+        matmul2d::refuse_left(&body, &parts, &ep.stage, &name, m)?;
+    }
     post_check(&body, &parts, &stubs, &name, &control_points(ep), m)?;
     // A branch's short arms that Metal's backend speculates, where a group operation in them
     // answers over the lanes of the branch's block.

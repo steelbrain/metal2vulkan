@@ -5178,6 +5178,30 @@ fn a_tensor_operations_argument_may_be_any_constant_expression() {
     assert!(text.contains("store i16 24"), "{text}");
 }
 
+/// Whether a module declares a function of a family of calls that has a pass of its own is read
+/// once: one more declaration, which nothing calls, costs a specialization one look for all of
+/// them.
+#[test]
+fn a_declaration_is_looked_at_once_for_every_family() {
+    let work = |declared: usize| -> u64 {
+        let mut m = ModuleBuilder::new();
+        let void = m.void();
+        let fty = m.fn_ty(void, &[]);
+        for i in 0..declared {
+            m.declare(&format!("other{i}"), fty);
+        }
+        let mut f = m.define("k", fty);
+        f.ret(None);
+        let k = f.finish();
+        let abi = abi(vec![kernel(k, Vec::new())], Vec::new());
+        let mut meter = meter();
+        specialize(m.finish().unwrap(), &abi, &request(&[]), &mut meter).unwrap();
+        meter.work()
+    };
+    let each = (work(40) - work(8)) / 32;
+    assert_eq!(each, 3, "7 where each family's pass looks for itself");
+}
+
 /// A site of the `matmul2d` lowering calls a `matmul2d` ABI declaration or a tensor intrinsic, so
 /// in a module that declares neither, the expansion and the refusal of what is left read no
 /// instruction: each costs one step per function, however long the entry. A module that declares
@@ -5209,19 +5233,16 @@ fn the_matmul2d_passes_skip_a_module_without_their_declarations() {
             .unwrap();
         let ep = kernel(k, Vec::new());
         let mut meter = meter();
-        let body = if matmul2d::declares_sites(&parts, &mut meter).unwrap() {
+        if inline::Families::of(&parts, &mut meter).unwrap().matmul2d {
             let (body, lanes) = matmul2d::expand(body, &mut parts, &ep, &mut meter).unwrap();
             assert!(lanes.is_none());
-            body
-        } else {
-            body
-        };
-        matmul2d::refuse_left(&body, &parts, &ep.stage, &ep.name, &mut meter).unwrap();
+            matmul2d::refuse_left(&body, &parts, &ep.stage, &ep.name, &mut meter).unwrap();
+        }
         meter.work()
     };
     let functions = 2;
-    assert_eq!(work(10, Some("other")), functions * 2);
-    assert_eq!(work(1000, Some("other")), functions * 2);
+    assert_eq!(work(10, Some("other")), functions);
+    assert_eq!(work(1000, Some("other")), functions);
     for name in [
         "__tensorops_impl_matmul2d_op_cooperative_tensor_init",
         "air.get_extent_private_tensor.i32",

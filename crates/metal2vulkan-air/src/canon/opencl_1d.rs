@@ -37,7 +37,7 @@ use super::rewrite::invariant;
 
 /// The 2D operation that reads 1D operation `t`'s texture as Metal's OpenCL binds it, where `t`
 /// is one [`expand`] rewrites.
-fn widened(t: Texture) -> Option<Texture> {
+pub(super) fn widened(t: Texture) -> Option<Texture> {
     if t.image.dim != ImageDim::D1 {
         return None;
     }
@@ -64,10 +64,6 @@ pub(super) fn expand(
     ep: &EntryPoint,
     m: &mut Meter,
 ) -> Result<Body, Error> {
-    let expands = |op| matches!(op, AirIntrinsic::Texture(t) if widened(t).is_some());
-    if !inline::declares(parts, expands, m)? {
-        return Ok(body);
-    }
     // One function for each operation and declaration.
     let key = |_: &ModuleParts, _: &Body, kind: &InstKind| match kind.air_call()? {
         (decl, AirIntrinsic::Texture(t), _) if widened(t).is_some() => Some((t, decl)),

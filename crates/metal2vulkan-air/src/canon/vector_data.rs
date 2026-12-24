@@ -43,9 +43,6 @@ pub(super) fn expand(
     func: FuncId,
     m: &mut Meter,
 ) -> Result<Body, Error> {
-    if !inline::declares(parts, |op| matches!(op, AirIntrinsic::VectorData(_)), m)? {
-        return Ok(body);
-    }
     // One function for each operation and declaration.
     let key = |_: &ModuleParts, _: &Body, kind: &InstKind| match kind.air_call()? {
         (decl, AirIntrinsic::VectorData(v), _) => Some((v, decl)),

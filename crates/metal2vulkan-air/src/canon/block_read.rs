@@ -118,10 +118,6 @@ pub(super) fn expand(
     func: FuncId,
     m: &mut Meter,
 ) -> Result<Body, Error> {
-    let expands = |op| matches!(op, AirIntrinsic::Texture(t) if t.op == TexOp::BlockRead);
-    if !inline::declares(parts, expands, m)? {
-        return Ok(body);
-    }
     // One function for each lowering and declaration.
     let key = |parts: &ModuleParts, _: &Body, kind: &InstKind| match kind.air_call()? {
         (decl, AirIntrinsic::Texture(t), call) if t.op == TexOp::BlockRead => {
