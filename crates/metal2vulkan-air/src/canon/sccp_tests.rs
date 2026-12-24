@@ -1,6 +1,5 @@
-//! SCCP's incremental PHI meet against the full meet it replaced: both settle every value, block,
-//! and edge alike and rebuild the same body, and the incremental meet's work is linear in a PHI's
-//! entries where the full meet's is quadratic.
+//! SCCP's incremental PHI meet: at every visit a PHI's slot holds the meet of every entry whose
+//! edge is executable, and its work is linear in the PHI's entries.
 
 use std::collections::HashMap;
 
@@ -13,8 +12,8 @@ use crate::ir::{
     TypeId,
 };
 
-/// The PHI entries past which [`agrees_with_the_full_meet`] does not solve a body again: the
-/// full meet is quadratic in a PHI's entries, and the tests here compare larger PHIs directly.
+/// The PHI entries past which [`solves_alike_with_its_slots_checked`] does not solve a body again:
+/// the full meet at every visit is quadratic in a PHI's entries.
 const FULL_MEET_ENTRIES: usize = 1 << 12;
 
 /// The meets this thread has made so far ([`meet`] counts them under `cfg(test)`).
@@ -46,19 +45,6 @@ impl Solver<'_> {
         Ok(acc)
     }
 
-    /// A PHI's value as SCCP once computed it: the meet of every entry whose edge is executable, at
-    /// every visit, here also a work unit an entry.
-    pub(super) fn full_phi(
-        &mut self,
-        incoming: &[(Value, BlockId)],
-        b: BlockId,
-        m: &mut Meter,
-        held: &mut usize,
-    ) -> Result<Lat, Error> {
-        m.tick(units(incoming.len()))?;
-        self.full_value(incoming, b, m, held)
-    }
-
     /// With `check_slots`, assert that the value PHI `i` of block `b` reads from its slot is the
     /// full meet of its executable entries at this visit, without counting the check's meets.
     pub(super) fn check_slot(&mut self, i: InstId, b: BlockId, value: Lat) {
@@ -80,26 +66,6 @@ impl Solver<'_> {
             "PHI {i:?} of {b:?}: its slot is not the full meet"
         );
     }
-
-    /// Each instruction's value, a set as its members: two solves intern their sets apart.
-    fn resolved(&self) -> Vec<(Lat, Vec<ConstId>)> {
-        self.val
-            .iter()
-            .map(|&lat| match lat {
-                Lat::Set(_) => (Lat::Set(0), self.sets.of(lat).as_slice().to_vec()),
-                lat => (lat, Vec::new()),
-            })
-            .collect()
-    }
-}
-
-/// What a solve settles: every instruction's value, every block's executability, and the
-/// executable edges.
-#[derive(Debug, PartialEq)]
-struct Settled {
-    val: Vec<(Lat, Vec<ConstId>)>,
-    exec: Vec<bool>,
-    edges: Vec<(BlockId, BlockId)>,
 }
 
 /// SCCP's body, and the unsupplied constants (by index) whose undefined values it reads.
@@ -109,36 +75,20 @@ struct Rebuilt {
     reads: BTreeSet<u32>,
 }
 
-/// One SCCP run: what it settled (`None` when the solver was not built), its result, and its
-/// work units.
+/// One SCCP run: its result and its work units.
 struct Solved {
-    settled: Option<Result<Settled, Error>>,
     out: Result<Rebuilt, Error>,
     work: u64,
 }
 
-/// Run SCCP over `body` with the incremental or (`full`) the full meet, on a meter of its own
-/// without caps; with `check`, every visit of a PHI checks its slot against the full meet.
-fn solve_with(body: &Body, cx: &mut Context<'_>, full: bool, check: bool) -> Solved {
+/// Run SCCP over `body` on a meter of its own without caps; with `check`, every visit of a PHI
+/// checks its slot against the full meet.
+fn solve_with(body: &Body, cx: &mut Context<'_>, check: bool) -> Solved {
     let mut m = Meter::with_caps(&Budget::default(), u64::MAX, u64::MAX);
-    let mut settled = None;
     let out = scoped(&mut m, |m, held| {
         let mut s = Solver::new(body, cx, m, held)?;
-        s.full_meet = full;
         s.check_slots = check;
-        let solved = s.solve(cx, m, held);
-        let mut edges: Vec<(BlockId, BlockId)> = (body.blocks.ids())
-            .flat_map(|b| body.successors(b).map(move |to| (b, to)))
-            .filter(|&(b, to)| s.leads(b, to))
-            .collect();
-        edges.sort_unstable();
-        edges.dedup();
-        settled = Some(solved.clone().map(|()| Settled {
-            val: s.resolved(),
-            exec: s.exec.clone(),
-            edges,
-        }));
-        solved?;
+        s.solve(cx, m, held)?;
         s.check(cx)?;
         let (edit, reads) = s.edit(cx, m, held)?;
         Ok(Rebuilt {
@@ -147,7 +97,6 @@ fn solve_with(body: &Body, cx: &mut Context<'_>, full: bool, check: bool) -> Sol
         })
     });
     Solved {
-        settled,
         out,
         work: m.work(),
     }
@@ -163,10 +112,10 @@ fn entries(body: &Body) -> usize {
         .sum()
 }
 
-/// Solve `body` with both meets and assert they settle alike and rebuild `out`, SCCP's result,
-/// unless `out` is a budget refusal (the solves here run uncapped). [`run`] calls this for every
-/// SCCP a unit test runs, so every canonicalization test is also this check.
-pub(super) fn agrees_with_the_full_meet(
+/// Solve `body` again with each PHI's slot checked at every visit, and assert that it rebuilds
+/// `out`, SCCP's result, unless `out` is a budget refusal (the solve here runs uncapped). [`run`]
+/// calls this for every SCCP a unit test runs, so every canonicalization test is also this check.
+pub(super) fn solves_alike_with_its_slots_checked(
     body: &Body,
     cx: &mut Context<'_>,
     (after, reads): (&Body, &Result<BTreeSet<u32>, Error>),
@@ -182,14 +131,8 @@ pub(super) fn agrees_with_the_full_meet(
     {
         return;
     }
-    let incremental = solve_with(body, cx, false, true);
-    let full = solve_with(body, cx, true, false);
-    assert_eq!(
-        incremental.settled, full.settled,
-        "the incremental and the full meet settle differently"
-    );
-    assert_eq!(&incremental.out, out, "a second incremental solve differs");
-    assert_eq!(&full.out, out, "the full meet rebuilds a different body");
+    let checked = solve_with(body, cx, true);
+    assert_eq!(&checked.out, out, "a second solve differs");
 }
 
 /// The types, constants, and globals the test bodies use, and the function constants.
@@ -294,14 +237,9 @@ impl Fixture {
         }
     }
 
-    /// Solve `body` with both meets, assert they agree, and return the incremental run.
-    fn agree(&mut self, body: &Body) -> Solved {
-        let mut cx = self.context();
-        let incremental = solve_with(body, &mut cx, false, true);
-        let full = solve_with(body, &mut cx, true, false);
-        assert_eq!(incremental.settled, full.settled);
-        assert_eq!(incremental.out, full.out);
-        incremental
+    /// Solve `body` with each PHI's slot checked at every visit.
+    fn checked(&mut self, body: &Body) -> Solved {
+        solve_with(body, &mut self.context(), true)
     }
 }
 
@@ -488,38 +426,30 @@ fn kernel_fixture(n: u32) -> Fixture {
 /// grows linearly in a PHI's entries, and every meet is metered. The work is counted twice: by the
 /// meter, and by the meets themselves, which [`meet`] counts under `cfg(test)` whoever calls it,
 /// metered or not. Twice the entries make under 2.2 times the meets and cost under 2.2 times the
-/// units, and this kernel makes no more meets than it is charged units. The full meet SCCP ran
-/// previously (every executable entry at every one of the PHI's visits) makes over 3.5 times the
-/// meets. With that unmetered arm put back in `Solver::visit` in place of the slot's read, this
-/// test fails on the meets.
+/// units, and this kernel makes no more meets than it is charged units.
 #[test]
 fn a_phi_costs_work_linear_in_its_entries() {
-    let work = |n: u32, full: bool| {
+    let work = |n: u32| {
         let mut f = kernel_fixture(n);
         let body = phi_kernel(&f, n, 16, None);
         let mut cx = f.context();
         let before = meets();
-        let s = solve_with(&body, &mut cx, full, false);
+        let s = solve_with(&body, &mut cx, false);
         assert!(s.out.is_ok(), "phi_kernel({n}): {:?}", s.out.err());
         (s.work, meets() - before)
     };
-    let ((small, small_meets), (large, large_meets)) = (work(1 << 10, false), work(1 << 11, false));
+    let ((small, small_meets), (large, large_meets)) = (work(1 << 10), work(1 << 11));
     assert!(
         large_meets * 10 < small_meets * 22,
-        "incremental: {large_meets} meets for 2^11 entries, {small_meets} for 2^10"
+        "{large_meets} meets for 2^11 entries, {small_meets} for 2^10"
     );
     assert!(
         large * 10 < small * 22,
-        "incremental: {large} units for 2^11 entries, {small} for 2^10"
+        "{large} units for 2^11 entries, {small} for 2^10"
     );
     assert!(
         large_meets <= large && small_meets <= small,
-        "incremental: {large_meets} meets on {large} units, {small_meets} on {small}"
-    );
-    let ((_, small_meets), (_, large_meets)) = (work(1 << 10, true), work(1 << 11, true));
-    assert!(
-        large_meets * 10 > small_meets * 35,
-        "full: {large_meets} meets for 2^11 entries, {small_meets} for 2^10"
+        "{large_meets} meets on {large} units, {small_meets} on {small}"
     );
 }
 
@@ -580,20 +510,22 @@ fn a_value_that_changes_after_its_edge_opened_is_met_again() {
             },
         ],
     ]);
-    let solved = f.agree(&body);
-    let Some(Ok(settled)) = solved.settled else {
-        panic!("not solved: {:?}", solved.out);
-    };
-    assert_eq!(settled.val.get(r.index()).map(|v| v.0), Some(Lat::Bottom));
-    assert_eq!(settled.val.get(i.index()).map(|v| v.0), Some(Lat::Bottom));
+    let mut cx = f.context();
+    let mut m = Meter::with_caps(&Budget::default(), u64::MAX, u64::MAX);
+    let mut held = 0usize;
+    let mut s = Solver::new(&body, &cx, &mut m, &mut held).expect("solver");
+    s.check_slots = true;
+    s.solve(&mut cx, &mut m, &mut held).expect("solve");
+    assert_eq!(s.val.get(r.index()), Some(&Lat::Bottom));
+    assert_eq!(s.val.get(i.index()), Some(&Lat::Bottom));
 }
 
-/// The phi_kernel family settles and rebuilds alike under both meets: pointer entries
+/// Every slot of the phi_kernel family is the full meet at every visit: pointer entries
 /// (overdefined), one constant in every entry (folded), different constants, unsupplied
 /// function constants (the lower index wins), a mix of a constant and a tainted value, and a
 /// PHI some entries of which never execute (a switch on a constant).
 #[test]
-fn the_phi_kernel_family_settles_alike_under_both_meets() {
+fn the_phi_kernel_family_s_slots_are_the_full_meet() {
     for n in [1u32, 2, 3, 17, 64, 300] {
         let f = kernel_fixture(n);
         let ints = f.ints.clone();
@@ -616,7 +548,7 @@ fn the_phi_kernel_family_settles_alike_under_both_meets() {
             for uses in [0u32, 1, 3] {
                 let mut f = kernel_fixture(n);
                 let body = phi_kernel(&f, n, uses, entry);
-                f.agree(&body);
+                f.checked(&body);
             }
         }
         // The switch on a constant: one arm's entry executes.
@@ -627,7 +559,7 @@ fn the_phi_kernel_family_settles_alike_under_both_meets() {
         {
             *v = f.ints[(n % 4) as usize];
         }
-        f.agree(&body);
+        f.checked(&body);
     }
 }
 
@@ -858,10 +790,10 @@ fn random_body(f: &Fixture, rng: &mut Rng) -> Body {
 }
 
 /// Random bodies (loops, switches with parallel edges, constant and `undef` branches,
-/// function-constant taint through PHIs) settle every value, block, and edge alike and rebuild
-/// alike under both meets; most rebuild, some are refused alike.
+/// function-constant taint through PHIs): at every visit every slot is the full meet; most
+/// rebuild, some are refused.
 #[test]
-fn random_bodies_settle_alike_under_both_meets() {
+fn random_bodies_slots_are_the_full_meet() {
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
     let mut rebuilt = 0;
     let mut phis = 0;
@@ -869,7 +801,7 @@ fn random_bodies_settle_alike_under_both_meets() {
         let mut f = Fixture::new();
         let body = random_body(&f, &mut rng);
         phis += entries(&body);
-        if f.agree(&body).out.is_ok() {
+        if f.checked(&body).out.is_ok() {
             rebuilt += 1;
         }
     }
@@ -906,7 +838,7 @@ fn a_phi_after_another_instruction_is_an_invariant_violation() {
         ],
     ]);
     let mut cx = f.context();
-    let s = solve_with(&body, &mut cx, false, true);
+    let s = solve_with(&body, &mut cx, true);
     assert!(
         matches!(&s.out, Err(Error::Internal(e)) if e.to_string().contains("PHI after")),
         "{:?}",

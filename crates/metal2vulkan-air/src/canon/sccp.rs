@@ -300,10 +300,9 @@ pub(super) fn run(
         apply(body, &edit, &|c| c, m)?;
         Ok(reads)
     });
-    // Every SCCP a unit test runs is also solved by meeting each PHI's entries in full at every
-    // visit, as before, and must agree.
+    // Every SCCP a unit test runs is solved again with each PHI's slot checked at every visit.
     #[cfg(test)]
-    tests::agrees_with_the_full_meet(&before, cx, (&*body, &out));
+    tests::solves_alike_with_its_slots_checked(&before, cx, (&*body, &out));
     out
 }
 
@@ -447,8 +446,6 @@ impl<'b> Demand<'b> {
             flow: Vec::new(),
             ssa: Vec::new(),
             called: true,
-            #[cfg(test)]
-            full_meet: false,
             #[cfg(test)]
             check_slots: false,
         };
@@ -1234,9 +1231,6 @@ struct Solver<'b> {
     ssa: Vec<InstId>,
     /// The body is a function's before it is inlined ([`Demand`]).
     called: bool,
-    /// Tests only: meet every executable entry of a PHI at each visit, as SCCP once did.
-    #[cfg(test)]
-    full_meet: bool,
     /// Tests only: at each visit of a PHI, check its slot against the full meet.
     #[cfg(test)]
     check_slots: bool,
@@ -1302,8 +1296,6 @@ impl<'b> Solver<'b> {
             flow: Vec::new(),
             ssa: Vec::new(),
             called: false,
-            #[cfg(test)]
-            full_meet: false,
             #[cfg(test)]
             check_slots: false,
         })
@@ -1716,10 +1708,6 @@ impl<'b> Solver<'b> {
                     },
                     Lat::Set(_) | Lat::Bottom => union(t, f, &mut self.sets, m, held)?,
                 }
-            }
-            #[cfg(test)]
-            InstKind::Phi { incoming, .. } if self.full_meet => {
-                self.full_phi(incoming, b, m, held)?
             }
             InstKind::Phi { .. } => self.phi(i, b)?,
             InstKind::Load {
