@@ -577,7 +577,9 @@ pub enum Refusal {
         class: PrimitiveTopologyClass,
     },
     /// A buffer argument index past Metal's 31 entries (`setBuffer`, `setBytes`,
-    /// `setBufferOffset`, `setThreadgroupMemoryLength`).
+    /// `setBufferOffset`, `setThreadgroupMemoryLength`). A compute encoder's buffers, bytes and
+    /// offsets take 1,027, the slots a kernel of OpenCL mode has
+    /// (`ComputePipelineDescriptor::open_cl_mode_enabled`).
     ///
     /// Basis: metal-documented (the buffer argument table has 31 entries per stage).
     BufferIndex {
@@ -4024,7 +4026,7 @@ impl fmt::Display for Refusal {
                  topology class does not take"
             ),
             Refusal::BufferIndex { index } => {
-                write!(f, "buffer index {index} is past the 31 entries")
+                write!(f, "buffer index {index} is past the table's entries")
             }
             Refusal::NoBufferAtIndex { index } => write!(f, "no buffer is bound at index {index}"),
             Refusal::TextureArgumentIndex { index } => {

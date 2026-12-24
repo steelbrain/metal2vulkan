@@ -3378,8 +3378,8 @@ entry:
                 Refusal::NoPipeline
             );
             assert_eq!(
-                refused(encoder.set_buffer(Some(&buffer), 0, 31)),
-                Refusal::BufferIndex { index: 31 }
+                refused(encoder.set_buffer(Some(&buffer), 0, 1027)),
+                Refusal::BufferIndex { index: 1027 }
             );
             assert_eq!(
                 refused(encoder.set_buffer_offset(4, 3)),

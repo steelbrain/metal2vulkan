@@ -153,6 +153,30 @@ impl DeclaredResources {
         }
     }
 
+    /// These, and each buffer of `bound`, which a dispatch reaches through a buffer slot past
+    /// Metal's table (`crate::past`), with its access, as [`add`](Self::add) and
+    /// [`add_older`](Self::add_older) declare one.
+    pub(crate) fn with_bound<'a>(
+        &self,
+        bound: impl Iterator<Item = (&'a Lent<Buffer>, Access)>,
+    ) -> DeclaredResources {
+        let mut all = DeclaredResources::again(self.each.clone(), self);
+        all.apart.left = None;
+        for (buffer, access) in bound {
+            let place = BufferObject::object(&**buffer).placement().cloned();
+            all.apart.placed |= place.is_some();
+            all.writes |= access.writes();
+            all.host_write |= access.writes() && buffer.is_shared();
+            all.managed |= buffer.held().1.is_some();
+            let ids = [buffer.id(), buffer.tracked_id()];
+            all.join((ids, access, None, Some(buffer.clone()), place));
+            for &older in buffer.older() {
+                all.join(([OVER, older], access, None, None, None));
+            }
+        }
+        all
+    }
+
     /// Those a command may write through: every one where one of them writes, else none, so a
     /// caller that keeps the writes alone looks through none that only reads.
     pub(crate) fn written(&self) -> &[Declared] {

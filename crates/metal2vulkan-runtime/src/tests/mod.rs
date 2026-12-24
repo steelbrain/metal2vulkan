@@ -184,6 +184,8 @@ mod no_attachment;
 mod null_descriptor;
 mod one_path;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
+mod opencl_arguments;
+#[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod opencl_barriers;
 #[cfg(any(m2v_gpu, m2v_cpu_icd))]
 mod opencl_data;
@@ -213,6 +215,7 @@ mod pass_barriers;
 mod pass_counts;
 mod pass_cut;
 mod pass_join;
+mod past;
 mod patch;
 mod payload_flags;
 mod pipeline_creations;

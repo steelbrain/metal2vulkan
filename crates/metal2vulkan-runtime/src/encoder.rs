@@ -22,6 +22,7 @@ use crate::kept::{Handle, Lent, Loan, Uncounted};
 use crate::kernel_map::{Aliases, Chroma, Kinds, MadeFor};
 use crate::memory::BlockId;
 use crate::over::{self, Reached, Span, Through};
+use crate::past::{Past, Slots, KERNEL_BUFFER_SLOTS};
 use crate::pipeline::{
     address_word, Compiled, ComputePipelineState, Field, FieldValue, Form, Interface, Kernel, Need,
     Place, VariantRefusal, WordsRun, PUSH_STAGES, SQUARE,
@@ -292,6 +293,8 @@ pub struct ComputeCommandEncoder {
     pipeline: Option<Lent<ComputePipelineState>>,
     /// The argument tables (`crate::tables`), of which the kernel's is the first.
     tables: Loan<[Tables; TABLES]>,
+    /// What is bound at buffer indices past the table, which a kernel of OpenCL mode alone reads.
+    past: Past,
     /// The images the encoder's dispatches moved so, which its end moves home.
     away: Away,
     /// Threadgroup memory lengths by index, as set.
@@ -320,9 +323,8 @@ pub struct ComputeCommandEncoder {
     over: bool,
     /// What a dispatch of the pipeline state reaches of the bound resources.
     facts: DispatchFacts,
-    /// The stage-in region set ([`ComputeCommandEncoder::set_stage_in_region`]), as the bytes of
-    /// its push field: the origin and the size, each a `uvec4` with a zero `w`.
-    stage_in_region: Option<[u8; 32]>,
+    /// The stage-in region set ([`ComputeCommandEncoder::set_stage_in_region`]).
+    stage_in_region: Option<Region>,
 }
 
 /// What a dispatch of the encoder's pipeline state reaches of its bound resources and
@@ -636,6 +638,7 @@ impl CommandBuffer {
             serial: dispatch_type == DispatchType::Serial,
             pipeline: None,
             tables,
+            past: Past::default(),
             away: Away::default(),
             threadgroup_lengths: Vec::new(),
             imageblock: [1, 1],
@@ -692,11 +695,13 @@ impl ComputeCommandEncoder {
     }
 
     /// `setBuffer:offset:atIndex:` (`setBuffers:offsets:withRange:` is a loop of it). `None`
-    /// unbinds the slot. The command buffer keeps the buffer, and so its block, until it retires.
+    /// unbinds the slot. An index of 31 or more, past Metal's table, is a slot only a kernel of
+    /// OpenCL mode reads (`ComputePipelineDescriptor::open_cl_mode_enabled`), whose reflection
+    /// names it. The command buffer keeps the buffer, and so its block, until it retires.
     /// The slot's stride is 0, as
     /// [`set_buffer_with_attribute_stride`](Self::set_buffer_with_attribute_stride) says.
     ///
-    /// Err: [`Refusal::BufferIndex`] for an index of 31 or more; [`Refusal::OtherDevice`] for
+    /// Err: [`Refusal::BufferIndex`] for an index of 1,027 or more; [`Refusal::OtherDevice`] for
     /// another device's buffer.
     pub fn set_buffer(
         &mut self,
@@ -742,7 +747,10 @@ impl ComputeCommandEncoder {
         stride: u64,
         index: u32,
     ) -> Result<(), Error> {
-        let slot = self.slot(index)?;
+        if index >= BUFFER_SLOTS {
+            return self.bind_buffer_past(buffer, offset, stride, index);
+        }
+        let slot = index as usize;
         let bound = match buffer {
             Some(buffer) => {
                 if matches!(&self.table().buffers[slot], Bound::Buffer { buffer: held, .. }
@@ -771,6 +779,43 @@ impl ComputeCommandEncoder {
             None => Bound::Empty,
         };
         self.tables[0].set_buffer(slot, bound);
+        self.changed();
+        Ok(())
+    }
+
+    /// [`bind_buffer`](Self::bind_buffer) at a slot past Metal's table, which a kernel of OpenCL
+    /// mode takes. The next dispatch finds its facts and writes its parameters again.
+    #[cold]
+    #[inline(never)]
+    fn bind_buffer_past(
+        &mut self,
+        buffer: Option<&Buffer>,
+        offset: u64,
+        stride: u64,
+        index: u32,
+    ) -> Result<(), Error> {
+        past_table(index)?;
+        let bound = match buffer {
+            Some(buffer) => {
+                let building = self.building();
+                if !buffer.is_of(building.device.core()) {
+                    return Err(Error::Refused(Refusal::OtherDevice));
+                }
+                // SAFETY: the encoder's slot holds the borrow, and it ends before its command
+                // buffer commits.
+                let lent = unsafe { building.lend_buffer(buffer) };
+                if buffer.used() {
+                    self.over = true;
+                }
+                Bound::Buffer {
+                    buffer: lent,
+                    offset,
+                    stride,
+                }
+            }
+            None => Bound::Empty,
+        };
+        self.past.set(index, bound);
         self.changed();
         Ok(())
     }
@@ -965,13 +1010,7 @@ impl ComputeCommandEncoder {
     /// element. A dispatch of a kernel that reads the region on an encoder that set none is
     /// [`Gap::NoStageInRegion`].
     pub fn set_stage_in_region(&mut self, region: Region) {
-        let mut bytes = [0; 32];
-        let words =
-            (region.origin.into_iter().chain([0])).chain(region.size.into_iter().chain([0]));
-        for (word, at) in words.zip(bytes.as_chunks_mut::<4>().0) {
-            *at = word.to_le_bytes();
-        }
-        self.stage_in_region = Some(bytes);
+        self.stage_in_region = Some(region);
     }
 
     /// `setStageInRegionWithIndirectBuffer:indirectBufferOffset:`: a stage-in region the GPU
@@ -991,7 +1030,7 @@ impl ComputeCommandEncoder {
     /// `setBufferOffset:atIndex:`. The slot's stride is 0, as
     /// [`set_buffer_with_attribute_stride`](Self::set_buffer_with_attribute_stride) says.
     ///
-    /// Err: [`Refusal::BufferIndex`] for an index of 31 or more; [`Refusal::NoBufferAtIndex`]
+    /// Err: [`Refusal::BufferIndex`] for an index of 1,027 or more; [`Refusal::NoBufferAtIndex`]
     /// where no buffer is bound there.
     pub fn set_buffer_offset(&mut self, offset: u64, index: u32) -> Result<(), Error> {
         self.offset_buffer(offset, 0, index)
@@ -1015,11 +1054,33 @@ impl ComputeCommandEncoder {
     /// Moves the buffer bound at slot `index` to `offset`, with `stride`
     /// ([`set_buffer_offset_with_attribute_stride`](Self::set_buffer_offset_with_attribute_stride)).
     fn offset_buffer(&mut self, offset: u64, stride: u64, index: u32) -> Result<(), Error> {
-        let slot = self.slot(index)?;
-        match self.move_buffer(slot, offset, stride) {
+        if index >= BUFFER_SLOTS {
+            return self.offset_buffer_past(offset, stride, index);
+        }
+        match self.move_buffer(index as usize, offset, stride) {
             true => Ok(()),
             false => Err(Error::Refused(Refusal::NoBufferAtIndex { index })),
         }
+    }
+
+    /// [`offset_buffer`](Self::offset_buffer) at a slot past Metal's table.
+    #[cold]
+    #[inline(never)]
+    fn offset_buffer_past(&mut self, offset: u64, stride: u64, index: u32) -> Result<(), Error> {
+        past_table(index)?;
+        let mut moved = self.past.get(index).cloned().unwrap_or_default();
+        let Bound::Buffer {
+            offset: bound,
+            stride: kept,
+            ..
+        } = &mut moved
+        else {
+            return Err(Error::Refused(Refusal::NoBufferAtIndex { index }));
+        };
+        (*bound, *kept) = (offset, stride);
+        self.past.set(index, moved);
+        self.changed();
+        Ok(())
     }
 
     /// `setBytes:length:atIndex:`: the bytes are copied into the parameter ring now, as Metal
@@ -1031,7 +1092,7 @@ impl ComputeCommandEncoder {
     /// [`Metrics::ring_block_allocations`](crate::Metrics::ring_block_allocations)) and freed by
     /// the block-maker thread once the command buffer retired.
     ///
-    /// Err: [`Refusal::BufferIndex`] for an index of 31 or more; [`Refusal::BufferTooLong`] for
+    /// Err: [`Refusal::BufferIndex`] for an index of 1,027 or more; [`Refusal::BufferTooLong`] for
     /// data longer than a buffer ([`MAX_BUFFER_LENGTH`](crate::MAX_BUFFER_LENGTH));
     /// [`Limit::BlockLen`] for data longer than the device's longest block;
     /// [`Limit::MemoryAllocations`] where the ring's next block, or the data's own, would take the
@@ -1057,7 +1118,10 @@ impl ComputeCommandEncoder {
     /// Copies `bytes` and binds the copy with `stride` at slot `index`
     /// ([`set_bytes_with_attribute_stride`](Self::set_bytes_with_attribute_stride)).
     fn bind_bytes(&mut self, bytes: &[u8], stride: u64, index: u32) -> Result<(), Error> {
-        let slot = self.slot(index)?;
+        if index >= BUFFER_SLOTS {
+            return self.bind_bytes_past(bytes, stride, index);
+        }
+        let slot = index as usize;
         let length = bytes_length(bytes)?;
         // At the ring's alignment, which a storage buffer of set 0 over the copy starts at
         // (`crate::bound`), or at the constant copies', which a uniform buffer of set 0 starts
@@ -1077,6 +1141,18 @@ impl ComputeCommandEncoder {
         }
         self.tables[0].set_buffer(slot, Bound::Bytes(placed, length, stride));
         self.facts.filled = false;
+        Ok(())
+    }
+
+    /// [`bind_bytes`](Self::bind_bytes) at a slot past Metal's table.
+    #[cold]
+    #[inline(never)]
+    fn bind_bytes_past(&mut self, bytes: &[u8], stride: u64, index: u32) -> Result<(), Error> {
+        past_table(index)?;
+        let length = bytes_length(bytes)?;
+        let placed = self.building().write_ring_constant(bytes)?;
+        self.past.set(index, Bound::Bytes(placed, length, stride));
+        self.changed();
         Ok(())
     }
 
@@ -1322,7 +1398,10 @@ impl ComputeCommandEncoder {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) fn tables_for_test(&self) -> (usize, usize) {
         let tables: &[Tables; TABLES] = &self.tables;
-        (self.table().bound(), std::ptr::from_ref(tables) as usize)
+        (
+            self.table().bound() + self.past.slots().map_or(0, Slots::len),
+            std::ptr::from_ref(tables) as usize,
+        )
     }
 
     /// `endEncoding`: an encoder that wrote anything owes one barrier, which the next command or
@@ -1342,6 +1421,9 @@ impl ComputeCommandEncoder {
             let back: Vec<_> = self.away.back().collect();
             let _ = building.move_images(&back);
             self.tables[0].clear();
+            if !self.past.is_empty() {
+                self.past.clear();
+            }
             // SAFETY: an encoder ends once, `building` taken above, and uses neither after it.
             let (tables, parameters) =
                 unsafe { (self.tables.give_back(), self.parameters.give_back()) };
@@ -1398,7 +1480,9 @@ impl ComputeCommandEncoder {
         // module that runs answers for itself below, where it is another; a buffer bound at a
         // multiple of 4 below its argument's alignment is the variant's below. Where buffers moved
         // to another offset alone, the facts may hold as they are.
-        if !self.facts.aligned && !self.facts.take_moved(table, interface, self.core.bases) {
+        if !self.facts.aligned
+            && !(self.past.is_empty() && self.facts.take_moved(table, interface, self.core.bases))
+        {
             if let Some(facts) = facts_without_textures(&self.core, table, state)? {
                 self.facts = facts;
             }
@@ -1770,8 +1854,13 @@ impl ComputeCommandEncoder {
             // write of either, once for the facts: the bindings are the same until they change,
             // which finds the facts again (`crate::coherence`, `crate::capture`).
             let building = recording(&mut self.building);
-            let mut managed = self.declared.managed;
-            let mut host = interface.writes_unbound || self.declared.host_write;
+            let mut declared = &self.declared;
+            if let Some(past) = self.past.reached() {
+                past.declare(interface, declared, building)?;
+                declared = &past.declared;
+            }
+            let mut managed = declared.managed;
+            let mut host = interface.writes_unbound || declared.host_write;
             for &(slot, access) in &interface.buffers {
                 if let Some(buffer) = table.buffer(slot) {
                     managed |= buffer.held().1.is_some();
@@ -1810,9 +1899,15 @@ impl ComputeCommandEncoder {
                 recording(&mut self.building).again.views &= kept;
             }
         }
+        // A dispatch that reaches a buffer past the table reads the declarations with it
+        // (`crate::past`), as one whose kernel reaches them all.
+        let (past, declared) = match self.past.reached() {
+            Some(past) => (Some(&past.slots), &mut past.declared),
+            None => (None, &mut self.declared),
+        };
         let accesses = Accesses {
             table,
-            declared: &self.declared.each,
+            declared: &declared.each,
             rows: self.facts.rows,
             indirect: match grid {
                 Grid::Indirect(buffer, _) => Some((
@@ -1839,7 +1934,7 @@ impl ComputeCommandEncoder {
             // (`crate::alias`).
             if building.aliased() {
                 building.move_images(&self.away.met())?;
-                let apart = &mut self.declared.apart;
+                let apart = &mut declared.apart;
                 building.places_past(apart, accesses.declared, |declared| {
                     accesses.places(interface, declared)
                 })?;
@@ -1850,7 +1945,7 @@ impl ComputeCommandEncoder {
             // taken back where the kernel reaches memory outside its resources.
             let unbound = interface.reads_unbound || interface.writes_unbound;
             let ahead = building.overs_ahead();
-            let bound = table.copied != 0 || self.declared.copied;
+            let bound = table.copied != 0 || declared.copied;
             let looks = building.copies_over() && (bound || ahead);
             #[cfg(debug_assertions)]
             assert!(
@@ -1882,17 +1977,17 @@ impl ComputeCommandEncoder {
                 // texture's image owes its copy back (`crate::over::ManagedOvers`). So does a
                 // resource declared, as the kernel reaches those past its slots.
                 let through = through(table, self.facts.rows, interface);
-                let past = [
-                    interface.reads_unbound,
-                    interface.writes_unbound,
+                let beyond = [
+                    interface.reads_unbound || past.is_some(),
+                    interface.writes_unbound || past.is_some(),
                     interface.unbound_storage,
                 ];
-                let declared = declared_through(&self.declared.each, past);
+                let declared = declared_through(accesses.declared, beyond);
                 let backs = building.managed_before(through.chain(declared));
                 building.managed_backs(backs)?;
             }
             // The images it samples out of their home layout move first (`crate::away`).
-            if table.samples_away != 0 || self.declared.samples_away {
+            if table.samples_away != 0 || declared.samples_away {
                 let sampled = accesses
                     .overs(interface, false, false)
                     .filter(|(_, access)| access.reads());
@@ -1953,6 +2048,7 @@ impl ComputeCommandEncoder {
                     self.parameters.fill(
                         (interface, self.facts.filled),
                         (table, self.facts.nil, align, self.facts.rows),
+                        past,
                         ids,
                         regions,
                     );
@@ -2001,7 +2097,7 @@ impl ComputeCommandEncoder {
                 let regions = (&region, self.stage_in_region.as_ref(), 0);
                 let facts = (table, self.facts.nil, align, self.facts.rows);
                 self.parameters
-                    .fill((interface, self.facts.filled), facts, ids, regions);
+                    .fill((interface, self.facts.filled), facts, past, ids, regions);
                 self.facts.filled = true;
                 let (reached, at) = buffer.device_range();
                 recording(&mut self.building).record_dispatch(
@@ -2431,6 +2527,15 @@ pub(crate) fn pieces(groups: [u32; 3], limit: [u32; 3]) -> Result<u64, Error> {
     Ok(pieces)
 }
 
+/// [`Refusal::BufferIndex`] where buffer index `index` is past every slot a kernel takes
+/// ([`KERNEL_BUFFER_SLOTS`]).
+fn past_table(index: u32) -> Result<(), Error> {
+    match index < KERNEL_BUFFER_SLOTS {
+        true => Ok(()),
+        false => Err(Error::Refused(Refusal::BufferIndex { index })),
+    }
+}
+
 /// The first threadgroup of the piece after the one at `base` of a grid of `groups` split into
 /// pieces of at most `limit`, along x, then y, then z; None after the last.
 #[inline]
@@ -2453,7 +2558,7 @@ pub(crate) fn next_piece(
 impl Parameters {
     /// Fills the push window and the ring block of one launch of `kernel` with `table`, the
     /// encoder's argument table, whose regions are `region`, the `DispatchRegion` push field's
-    /// bytes, and `stage_in`, the `StageInRegion` field's where the encoder set a region (a
+    /// bytes, and `stage_in`, the `StageInRegion` field's region where the encoder set one (a
     /// kernel that reads it has one: the dispatch checked first), and whose state gave its
     /// numbered samplers `sampler_ids`. Only a kernel that reads the stage-in region copies it.
     /// The block's address is written by [`Building::record_dispatch`] once the block is in the
@@ -2472,8 +2577,9 @@ impl Parameters {
         &mut self,
         (interface, filled): (&Interface, bool),
         facts: (&Tables, (u64, u64), Bases, u128),
+        past: Option<&Slots>,
         sampler_ids: &[u32],
-        regions: (&[u8; 32], Option<&[u8; 32]>, u64),
+        regions: (&[u8; 32], Option<&Region>, u64),
     ) {
         if filled {
             self.write(
@@ -2484,7 +2590,7 @@ impl Parameters {
                 regions,
             );
             #[cfg(debug_assertions)]
-            self.check_kept(interface, facts, sampler_ids, regions);
+            self.check_kept(interface, facts, past, sampler_ids, regions);
             return;
         }
         let (table, _, align, _) = facts;
@@ -2520,6 +2626,19 @@ impl Parameters {
             sampler_ids,
             regions,
         );
+        if let Some(past) = past {
+            past.fill(
+                interface,
+                |length| align.copy_bound(length),
+                |place, word| {
+                    let (bytes, at) = match *place {
+                        Place::Push(at) => (&mut self.push, at as usize),
+                        Place::Block(at) => (&mut self.block, at as usize),
+                    };
+                    bytes[at..at + 8].copy_from_slice(&word);
+                },
+            );
+        }
     }
 
     /// Writes the fields of the buffer slots `moved` (bit `i` slot `i`) over those the last dispatch
@@ -2532,7 +2651,9 @@ impl Parameters {
         facts: (&Tables, (u64, u64), Bases, u128),
         moved: u32,
     ) -> bool {
-        let has = |slot: u32| moved >> slot & 1 == 1;
+        // A slot past the table has no bit, and may answer another's: nothing is bound at one where
+        // buffers moved alone, so its field takes what it holds.
+        let has = |slot: u32| moved.wrapping_shr(slot) & 1 == 1;
         for field in &interface.fields {
             if let FieldValue::BufferAddress { slot, .. }
             | FieldValue::BindOffset { slot, .. }
@@ -2564,13 +2685,14 @@ impl Parameters {
         &self,
         interface: &Interface,
         facts: (&Tables, (u64, u64), Bases, u128),
+        past: Option<&Slots>,
         sampler_ids: &[u32],
-        regions: (&[u8; 32], Option<&[u8; 32]>, u64),
+        regions: (&[u8; 32], Option<&Region>, u64),
     ) {
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         let wrote = WROTE_SLOTS.get();
         let mut whole = Parameters::default();
-        whole.fill((interface, false), facts, sampler_ids, regions);
+        whole.fill((interface, false), facts, past, sampler_ids, regions);
         #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
         WROTE_SLOTS.set(wrote);
         if interface.block_len > 0 {
@@ -2590,7 +2712,7 @@ impl Parameters {
         interface: &Interface,
         (table, (nil, zero), align, rows): (&Tables, (u64, u64), Bases, u128),
         sampler_ids: &[u32],
-        (region, stage_in, arena): (&[u8; 32], Option<&[u8; 32]>, u64),
+        (region, stage_in, arena): (&[u8; 32], Option<&Region>, u64),
     ) {
         for field in fields {
             #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
@@ -2670,7 +2792,9 @@ impl Parameters {
                 }
                 FieldValue::StageInRegion => {
                     if let Some(stage_in) = stage_in {
-                        bytes[at..at + 32].copy_from_slice(stage_in);
+                        let [[x, y, z], [w, h, d]] = [stage_in.origin, stage_in.size];
+                        let words = [x, y, z, 0, w, h, d, 0].map(u32::to_le_bytes);
+                        bytes[at..at + 32].copy_from_slice(words.as_flattened());
                     }
                 }
                 FieldValue::StageInStride(slot) => {
@@ -2783,7 +2907,7 @@ thread_local! {
 #[cfg(all(test, debug_assertions, any(m2v_gpu, m2v_cpu_icd)))]
 fn wrote_slot(of: usize, slot: u32) {
     let mut slots = WROTE_SLOTS.get();
-    slots[of] |= 1 << slot;
+    slots[of] |= 1u32.checked_shl(slot).unwrap_or(0);
     WROTE_SLOTS.set(slots);
 }
 
@@ -2980,7 +3104,7 @@ fn storage_constants(table: &Tables, interface: &Interface, bases: Bases) -> u32
 /// ([`storage_constants`]).
 fn moved_off_place(table: &Tables, interface: &Interface, bases: Bases, moved: u32) -> bool {
     let off = |slot: u32, mask: u64| {
-        moved >> slot & 1 == 1
+        moved.wrapping_shr(slot) & 1 == 1
             && matches!(table.buffers.get(slot as usize), Some(Bound::Buffer { buffer, offset, .. })
                 if buffer.gpu_address().wrapping_add(*offset) & mask != 0)
     };

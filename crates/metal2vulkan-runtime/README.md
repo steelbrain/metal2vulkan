@@ -5633,6 +5633,14 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
   loop of it) binds a table's words at a buffer index, through the buffer path: the dispatch
   pushes their address, and the command buffer keeps them until it retires. `None` unbinds the
   slot, which then reads the nil buffer's zeros, a null table.
+- `set_buffer`, `set_bytes` and `set_buffer_offset` take the 31 indices of Metal's table and, past
+  them, those of a kernel of OpenCL mode (`open_cl_mode_enabled`), whose arguments sit 3 past their
+  own index however many there are: 1,027 indices in all (`Refusal::BufferIndex` past them). A
+  binding past index 30 is kept in a list beside the table and dropped with it; the next dispatch
+  finds its hazards, its keeping and its parameters again, as after any change of the table. Such a
+  slot is reached at its address, on a device that binds kernel buffers too. An indirect command
+  buffer of dispatches is refused at its making, so none holds such a slot. Test:
+  `tests::opencl_arguments`.
 - `set_stage_in_region` (`setStageInRegion:`) sets the region a kernel's `[[grid_origin]]` and
   `[[grid_size]]` read, pushed at each later dispatch. A dispatch of a kernel that reads it on an
   encoder that set none is `Gap::NoStageInRegion`: what Metal's kernel reads then is not

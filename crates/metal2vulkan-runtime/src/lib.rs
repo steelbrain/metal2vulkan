@@ -66,6 +66,7 @@ mod over;
 mod own;
 mod own_buffer;
 mod pass;
+mod past;
 mod pipeline;
 mod pixel_format_info;
 mod places;

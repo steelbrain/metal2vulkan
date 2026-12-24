@@ -2431,7 +2431,8 @@ fn kernel_views(sets: &[DescriptorSetLayout]) -> Option<Vec<(u32, bool)>> {
                     stage: Stage::Kernel,
                     class: SlotClass::Buffer,
                     index,
-                }) if place as usize == at
+                }) if index < BUFFER_SLOTS
+                    && place as usize == at
                     && place < KERNEL_BUFFER_BINDINGS
                     && binding.count == 1 =>
                 {
@@ -2881,18 +2882,19 @@ impl ComputePipelineState {
 
     /// No Metal counterpart: bitmasks `(used, writable)` of buffer slots (`0..31`) that dispatches
     /// with this pipeline may read or write. Returns `u32::MAX` for the corresponding mask when the
-    /// kernel reads or writes through an unbound address (`reads_unbound`, `writes_unbound`).
+    /// kernel reads or writes through an unbound address (`reads_unbound`, `writes_unbound`). Bit 31
+    /// stands for every slot past Metal's table together, which a kernel of OpenCL mode of 29 or
+    /// more buffer arguments has: set where the kernel reaches one of them
+    /// ([`buffer_accesses`](Self::buffer_accesses) names each).
     pub fn buffer_masks(&self) -> (u32, u32) {
         let interface = &self.inner.compiled.whole.interface;
         let mut used = 0u32;
         let mut writable = 0u32;
         for &(slot, access) in &interface.buffers {
-            if slot < BUFFER_SLOTS {
-                let bit = 1 << slot;
-                used |= bit;
-                if access.writes() {
-                    writable |= bit;
-                }
+            let bit = 1 << slot.min(BUFFER_SLOTS);
+            used |= bit;
+            if access.writes() {
+                writable |= bit;
             }
         }
         if interface.writes_unbound {
@@ -2952,13 +2954,16 @@ impl ComputePipelineState {
     }
 
     /// No Metal counterpart: the buffer slots whose address the kernel may keep past a dispatch, a
-    /// bit a slot (`0..31`): it turns a pointer into the buffer into an integer, stores one as a
-    /// value into device or threadgroup memory, encodes one into an indirect command, or hands one
-    /// to an operation that may keep it. A clear bit is proven for every dispatch of the state:
-    /// the kernel only reads and writes through the slot's pointer, compares it, or holds it in its
-    /// own private memory. So a consumer that moves a buffer to another address (a restore whose
-    /// driver gives an import no address back) knows which of its bound buffers no dispatch left
-    /// an address of behind. A slot the kernel does not use is clear.
+    /// bit a slot, by the index the slot is bound at (in OpenCL mode an argument's own plus 3): it
+    /// turns a pointer into the buffer into an integer, stores one as a value into device or
+    /// threadgroup memory, encodes one into an indirect command, or hands one to an operation that
+    /// may keep it. A clear bit is proven for every dispatch of the state: the kernel only reads
+    /// and writes through the slot's pointer, compares it, or holds it in its own private memory.
+    /// Slots of index 32 or more, which only a kernel of OpenCL mode has, have no bit of their own:
+    /// one of them may be kept only where every bit is set, so any other answer proves that none
+    /// is. So a consumer that moves a buffer to another address (a restore whose driver gives an
+    /// import no address back) knows which of its bound buffers no dispatch left an address of
+    /// behind. A slot the kernel does not use is clear.
     ///
     /// It answers for the buffers bound at the slots alone: a buffer an argument buffer, a heap or
     /// an address reaches is in no slot ([`writes_unbound`](Self::writes_unbound) says whether one
