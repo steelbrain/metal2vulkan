@@ -1639,29 +1639,12 @@ impl crate::Device {
         let mut compiled = compiled?;
         compiled.origin = Origin::mesh(descriptor, began);
         let compiled = Arc::new(compiled);
-        let numbered = number_samplers(
-            core,
-            compiled.numbered.clone(),
-            &compiled.constexprs,
-            sampler_ids,
-            constexpr_unstated,
-        )?;
-        Ok(RenderPipelineState {
-            inner: Arc::new(RenderInner {
-                compiled,
-                tag: AtomicU64::new(0),
-                numbered,
-                descriptor: None,
-                mesh_linked: Some(Box::new([
-                    linked(descriptor.object.as_ref()),
-                    linked(Some(&descriptor.mesh)),
-                    linked(descriptor.fragment.as_ref()),
-                ])),
-                folded: Default::default(),
-                taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
-                extended: Made::default(),
-            }),
-        })
+        let linked = Box::new([
+            linked(descriptor.object.as_ref()),
+            linked(Some(&descriptor.mesh)),
+            linked(descriptor.fragment.as_ref()),
+        ]);
+        state_of(core, compiled, (None, Some(linked)), sampler_ids)
     }
 }
 
@@ -1778,6 +1761,21 @@ fn render_pipeline_state(
             made?
         }
     };
+    let made_of = (Some(descriptor.clone()), None);
+    state_of(core, compiled, made_of, sampler_ids)
+}
+
+/// A state of `compiled` made of a render pipeline's descriptor or of a mesh pipeline's linked
+/// functions, its samplers numbered as `sampler_ids` answers.
+fn state_of(
+    core: &Arc<Core>,
+    compiled: Arc<RenderCompiled>,
+    (descriptor, mesh_linked): (
+        Option<RenderPipelineDescriptor>,
+        Option<Box<[LinkedFunctions; 3]>>,
+    ),
+    sampler_ids: impl FnOnce(&[NumberedSampler]) -> Result<Vec<u32>, Error>,
+) -> Result<RenderPipelineState, Error> {
     let numbered = number_samplers(
         core,
         compiled.numbered.clone(),
@@ -1790,8 +1788,8 @@ fn render_pipeline_state(
             compiled,
             tag: AtomicU64::new(0),
             numbered,
-            descriptor: Some(descriptor.clone()),
-            mesh_linked: None,
+            descriptor,
+            mesh_linked,
             folded: Default::default(),
             taken: Mutex::new(LastUsed::new(MEMO_ENTRIES)),
             extended: Made::default(),
