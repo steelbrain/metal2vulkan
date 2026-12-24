@@ -13,12 +13,12 @@
 //!   host has not signalled, and what a long one's tell in its scheduled handler and while the GPU
 //!   still runs it.
 //!
-//! Each probe fills a few bytes, the long command buffer 4 GiB in 64 fills of one buffer; a command buffer the host holds back is released before the probe
+//! Each probe fills a few bytes, the long command buffers 1 GiB and 4 GiB in 16 and 64 fills of one buffer; a command buffer the host holds back is released before the probe
 //! returns, and every wait of the probe's own has a bound.
 
 use crate::case::{Abort, Answer, Case, Input, MetalSource, Side};
 use crate::event_orders::HELD_FOR;
-use crate::queue_orders::{BOUND, FAR_VALUES, FILL, RUNNING_BYTES, RUNNING_FILLS};
+use crate::queue_orders::{BOUND, FAR_VALUES, FILL, FILLS_AHEAD, RUNNING_BYTES, RUNNING_FILLS};
 use crate::transcript::{Node, Observed, Sites};
 
 /// The cases' names.
@@ -76,8 +76,13 @@ impl Case for QueueOrders {
             Input::bytes("wait-bound-millis", &millis(BOUND)),
             Input::bytes("held-for-millis", &millis(HELD_FOR)),
         ];
-        if self.name == HELD_TIMES {
-            let running = RUNNING_BYTES * u64::from(RUNNING_FILLS);
+        let fills = match self.name {
+            HELD_TIMES => RUNNING_FILLS,
+            WAITS_DURING_A_HANDLER => FILLS_AHEAD,
+            _ => 0,
+        };
+        if fills > 0 {
+            let running = RUNNING_BYTES * u64::from(fills);
             inputs.push(Input::bytes("running-bytes", &running.to_le_bytes()));
         }
         Ok(inputs)

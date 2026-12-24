@@ -66,7 +66,7 @@ use crate::pipeline_option_reflection::UnderOptions;
 use crate::pipeline_options::{OptionOutcome, FRAGMENT_STAGE, KERNEL_STAGE, VERTEX_STAGE};
 use crate::queue_orders::{
     DuringAHandler, EnqueueOrder, FarEventValues, HeldTimes, Told, BOUND, FAR_VALUES, FILL, FILLS,
-    RUNNING_BYTES, RUNNING_FILLS, RUNNING_TRIES,
+    FILLS_AHEAD, RUNNING_BYTES, RUNNING_FILLS, RUNNING_TRIES,
 };
 use crate::queue_slots::QueueSlots;
 use crate::render::{
@@ -2832,7 +2832,13 @@ impl Side for MetalSide {
                 .device
                 .newSharedEvent()
                 .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))?;
+            let gate = self
+                .device
+                .newSharedEvent()
+                .ok_or_else(|| Failure::named("NewSharedEvent", "returned nil"))?;
+            let long = self.probe_buffer(RUNNING_BYTES, MTLResourceOptions::StorageModePrivate)?;
             let earlier = command_buffer_of(&queue)?;
+            earlier.encodeWaitForEvent_value(ProtocolObject::from_ref(&*gate), 1);
             fill_range(&earlier, &scratch, 0..FILL, 1)?;
             let later = command_buffer_of(&queue)?;
             fill_range(&later, &scratch, 0..FILL, 2)?;
@@ -2853,6 +2859,7 @@ impl Side for MetalSide {
             unsafe { later.addCompletedHandler(block2::RcBlock::as_ptr(&held)) };
             earlier.commit();
             later.commit();
+            gate.setSignaledValue(1);
             let inside_the_handler =
                 (entering.recv_timeout(COMPLETION)).map_or(Status::NeverSettled, Status::read);
             let (answered, answer) = mpsc::channel();
@@ -2864,11 +2871,15 @@ impl Side for MetalSide {
             });
             let earlier_wait = answer.recv_timeout(BOUND).is_ok();
             let signalling = command_buffer_of(&other)?;
+            for _ in 0..FILLS_AHEAD {
+                fill_range(&signalling, &long, 0..RUNNING_BYTES, 1)?;
+            }
             signalling.encodeSignalEvent_value(ProtocolObject::from_ref(&*event), 1);
             signalling.commit();
             let event_wait = event.waitUntilSignaledValue_timeoutMS(1, BOUND.as_millis() as u64);
             let _ = release.send(());
             waited(&later);
+            waited(&signalling);
             Ok(DuringAHandler {
                 earlier_wait,
                 event_wait,

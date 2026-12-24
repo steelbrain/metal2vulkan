@@ -61,13 +61,14 @@ impl EnqueueOrder {
 }
 
 /// What answered within [`BOUND`] while the completed handler of a queue's second command buffer
-/// ran, held inside itself until every answer was read.
+/// ran, held inside itself until every answer was read. The first waits for a shared event the host
+/// raises once both are committed, so the two complete one right behind the other.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DuringAHandler {
     /// `waitUntilCompleted` of the queue's first command buffer.
     pub earlier_wait: bool,
     /// `waitUntilSignaledValue:timeoutMS:` of a value that a command buffer committed meanwhile, of
-    /// another queue, signals.
+    /// another queue, signals behind [`FILLS_AHEAD`] long fills.
     pub event_wait: bool,
     /// The second command buffer's status, read inside its handler.
     pub inside_the_handler: Status,
@@ -127,9 +128,13 @@ impl FarEventValues {
     }
 }
 
-/// The bytes of the Private buffer [`HeldTimes`]' running command buffer fills, [`RUNNING_FILLS`]
-/// times over: 64 MiB.
+/// The bytes of the Private buffer the long work of [`HeldTimes`] and [`DuringAHandler`] fills, over
+/// and over: 64 MiB.
 pub const RUNNING_BYTES: u64 = 64 << 20;
+
+/// How many fills of [`RUNNING_BYTES`] go ahead of the signal [`DuringAHandler`] waits for, so the
+/// wait begins before the signal lands: 1 GiB written.
+pub const FILLS_AHEAD: u32 = 16;
 
 /// How many fills of [`RUNNING_BYTES`] keep the GPU at work while the times are read: fills alone,
 /// no loop on the GPU, 4 GiB written.

@@ -6,7 +6,7 @@ use crate::case::Answer;
 use crate::event_orders::{Status, COMPLETION, HELD_FOR};
 use crate::queue_orders::{
     DuringAHandler, EnqueueOrder, FarEventValues, HeldTimes, Told, BOUND, FAR_VALUES, FILL, FILLS,
-    RUNNING_BYTES, RUNNING_FILLS, RUNNING_TRIES,
+    FILLS_AHEAD, RUNNING_BYTES, RUNNING_FILLS, RUNNING_TRIES,
 };
 use metal2vulkan_runtime as rt;
 use std::sync::mpsc;
@@ -56,7 +56,10 @@ impl RtSide<'_> {
         let (queue, other) = (self.own_queue()?, self.own_queue()?);
         let scratch = self.scratch(rt::MemoryClass::Private, FILL)?;
         let event = self.on.device.new_shared_event().map_err(of_rt)?;
+        let gate = self.on.device.new_shared_event().map_err(of_rt)?;
+        let long = self.scratch(rt::MemoryClass::Private, RUNNING_BYTES)?;
         let earlier = queue.command_buffer().map_err(of_rt)?;
+        (earlier.encode_wait_for_event(gate.as_event(), 1)).map_err(of_rt)?;
         fill(&earlier, &scratch, 0..FILL, 1)?;
         let later = queue.command_buffer().map_err(of_rt)?;
         fill(&later, &scratch, 0..FILL, 2)?;
@@ -67,12 +70,17 @@ impl RtSide<'_> {
             let _ = released.recv_timeout(COMPLETION);
         }))
         .map_err(of_rt)?;
+        let raise = Raise(&gate);
         earlier.commit().map_err(of_rt)?;
         later.commit().map_err(of_rt)?;
+        drop(raise);
         let inside_the_handler =
             (entering.recv_timeout(COMPLETION)).unwrap_or(Status::NeverSettled);
         let earlier_wait = waited_for(&earlier, BOUND).is_some();
         let signalling = other.command_buffer().map_err(of_rt)?;
+        for _ in 0..FILLS_AHEAD {
+            fill(&signalling, &long, 0..RUNNING_BYTES, 1)?;
+        }
         (signalling.encode_signal_event(event.as_event(), 1)).map_err(of_rt)?;
         signalling.commit().map_err(of_rt)?;
         let event_wait = (event.wait_until_signaled_value(1, BOUND)).map_err(of_rt)?;
