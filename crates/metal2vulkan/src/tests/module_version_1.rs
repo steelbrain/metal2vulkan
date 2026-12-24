@@ -37,7 +37,7 @@ use crate::tests::public_fixtures_engine::refusal;
 const BLOCKINFO_BLOCK: u32 = 0;
 const BLOCKINFO_SETBID: u32 = 1;
 const MODULE_BLOCK: u32 = 8;
-const FUNCTION_BLOCK: u32 = 12;
+pub(super) const FUNCTION_BLOCK: u32 = 12;
 const IDENTIFICATION_BLOCK: u32 = 13;
 const VALUE_SYMTAB_BLOCK: u32 = 14;
 const STRTAB_BLOCK: u32 = 23;
@@ -146,7 +146,7 @@ fn char6(b: u8) -> Option<u64> {
 }
 
 /// An LSB-first bitstream writer.
-struct BitWriter {
+pub(super) struct BitWriter {
     bytes: Vec<u8>,
     bit: u64,
     width: u32,
@@ -159,7 +159,7 @@ struct BitWriter {
 }
 
 impl BitWriter {
-    fn new() -> BitWriter {
+    pub(super) fn new() -> BitWriter {
         let mut w = BitWriter {
             bytes: Vec::new(),
             bit: 0,
@@ -206,7 +206,7 @@ impl BitWriter {
         self.bit / 32
     }
 
-    fn enter(&mut self, id: u32) {
+    pub(super) fn enter(&mut self, id: u32) {
         self.fixed(1, self.width);
         self.vbr(u64::from(id), 8);
         self.vbr(u64::from(WIDTH), 4);
@@ -223,7 +223,7 @@ impl BitWriter {
         self.width = WIDTH;
     }
 
-    fn end(&mut self) {
+    pub(super) fn end(&mut self) {
         self.fixed(0, self.width);
         self.align32();
         let (width, at, _) = self.open.pop().expect("an open block");
@@ -232,7 +232,7 @@ impl BitWriter {
         self.width = width;
     }
 
-    fn record(&mut self, code: u32, ops: &[u64]) {
+    pub(super) fn record(&mut self, code: u32, ops: &[u64]) {
         self.fixed(3, self.width);
         self.vbr(u64::from(code), 6);
         self.vbr(ops.len() as u64, 6);
@@ -360,7 +360,7 @@ impl BitWriter {
         self.abbreviated(id, code, &[value], None);
     }
 
-    fn finish(self) -> Vec<u8> {
+    pub(super) fn finish(self) -> Vec<u8> {
         assert!(self.open.is_empty());
         assert!(self.bit.is_multiple_of(32));
         self.bytes
@@ -368,14 +368,14 @@ impl BitWriter {
 }
 
 /// One entry read, its record's operands copied out of the reader.
-enum Item<'a> {
+pub(super) enum Item<'a> {
     Block(u32),
     End,
     Record(u32, Vec<u64>, Option<&'a [u8]>),
     Stream,
 }
 
-fn next<'a>(r: &mut Reader<'a>, m: &mut Meter) -> Item<'a> {
+pub(super) fn next<'a>(r: &mut Reader<'a>, m: &mut Meter) -> Item<'a> {
     match r.advance(m).expect("a well-formed stream") {
         Entry::SubBlock { id } => Item::Block(id),
         Entry::EndBlock { .. } => Item::End,
@@ -384,7 +384,7 @@ fn next<'a>(r: &mut Reader<'a>, m: &mut Meter) -> Item<'a> {
     }
 }
 
-fn write_record(w: &mut BitWriter, code: u32, ops: &[u64], blob: Option<&[u8]>) {
+pub(super) fn write_record(w: &mut BitWriter, code: u32, ops: &[u64], blob: Option<&[u8]>) {
     match blob {
         Some(blob) => w.blob_record(code, ops, blob),
         None => w.record(code, ops),
@@ -482,7 +482,7 @@ fn symbol_table(w: &mut BitWriter, values: &Values, blocks: &[u64]) {
 
 /// What a re-emission wrote in LLVM's version-1 forms, beyond the names.
 #[derive(Default, Clone, Copy)]
-struct Shape {
+pub(super) struct Shape {
     /// `FUNCTION` records cut to version 1's 15 fields.
     functions_cut: usize,
     /// `FUNCTION` records kept longer, a later field not 0.
@@ -667,7 +667,7 @@ fn rewrite(v2: &[u8], vst: u64, producer: Option<&[u8]>) -> (Vec<u8>, u64, Shape
 /// `v2` in module version 1 (`producer` in place of its own when given), and its version-1
 /// forms: written twice, the second time with `VSTOFFSET` naming the word the first found the
 /// symbol table at (its fixed width moves nothing).
-fn to_version_1(v2: &[u8], producer: Option<&[u8]>) -> (Vec<u8>, Shape) {
+pub(super) fn to_version_1(v2: &[u8], producer: Option<&[u8]>) -> (Vec<u8>, Shape) {
     let (_, table, _) = rewrite(v2, 0, producer);
     let (bytes, again, shape) = rewrite(v2, table, producer);
     assert_eq!(table, again);
@@ -700,7 +700,7 @@ fn version_and_strtab(bytes: &[u8]) -> (u64, bool) {
 
 /// `.ll` files directly in `dir`: the opaque-pointer ones (`llvm-as`) and the typed-pointer
 /// `.air.ll` ones (`xcrun metal-as`).
-fn ll_files(dir: &Path) -> Vec<PathBuf> {
+pub(super) fn ll_files(dir: &Path) -> Vec<PathBuf> {
     let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
         .unwrap_or_else(|e| panic!("read {}: {e}", dir.display()))
         .map(|entry| entry.unwrap().path())
@@ -710,7 +710,7 @@ fn ll_files(dir: &Path) -> Vec<PathBuf> {
     paths
 }
 
-fn is_typed(path: &Path) -> bool {
+pub(super) fn is_typed(path: &Path) -> bool {
     path.to_string_lossy().ends_with(".air.ll")
 }
 
@@ -724,11 +724,11 @@ fn assemble(path: &Path) -> Result<Vec<u8>, AssembleError> {
 
 /// A refusal without its input location, which differs between the two spellings; anything but a
 /// typed refusal is a translator bug.
-fn typed(e: &Error, what: &Path) -> String {
+pub(super) fn typed(e: &Error, what: &Path) -> String {
     refusal(e).unwrap_or_else(|| panic!("{what:?}: translator bug: {e}"))
 }
 
-fn decode(bytes: &[u8]) -> Result<crate::air::Decoded, Error> {
+pub(super) fn decode(bytes: &[u8]) -> Result<crate::air::Decoded, Error> {
     crate::air::decode(bytes, &mut Meter::new(&Budget::default())).map_err(Error::from)
 }
 
@@ -797,7 +797,7 @@ fn every_public_fixture_decodes_alike_in_module_version_1() {
 }
 
 /// The profile [`engine_fixtures_translate_alike_in_module_version_1`] compiles for.
-const PROFILE: &str = "runtime-floor";
+pub(super) const PROFILE: &str = "runtime-floor";
 
 /// Every entry point of every opaque-pointer engine fixture, compiled from its module-version-1
 /// re-emission with an empty producer (as Apple's compiler writes it), translates to the SPIR-V

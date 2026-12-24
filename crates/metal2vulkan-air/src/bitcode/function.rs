@@ -33,14 +33,17 @@
 //! bit is malformed. A call's calling convention is checked (C or fast) and not stored: the
 //! callee's is.
 //!
-//! The typed-pointer spellings without an explicit type (pre-3.7 writers) of `load`, `call` and
-//! `getelementptr inbounds` (`INBOUNDS_GEP_OLD`) take the type from their pointer operand, as
-//! LLVM's reader does: every value carries LLVM's type id (`types::TypeIds`), its arguments'
+//! The typed-pointer spellings without an explicit type (pre-3.7 writers) of `load`, `load atomic`,
+//! `call` and `getelementptr` (`GEP_OLD`, `INBOUNDS_GEP_OLD`), and the value's type of `STORE_OLD`,
+//! `STOREATOMIC_OLD`, `ATOMICRMW_OLD` and `CMPXCHG_OLD`, take the type from their pointer operand,
+//! as LLVM's reader does: every value carries LLVM's type id (`types::TypeIds`), its arguments'
 //! from the function type, a constant's from its `SETTYPE`, a global's or function's a pointer
 //! to the object it addresses, an instruction's as the reader's `ResTypeID` gives it
 //! (`llvm/lib/Bitcode/Reader/BitcodeReader.cpp` at `llvmorg-23.1.2`), and the record's type is
-//! that id's contained type. The same spellings of `alloca` and `load atomic`, and the older
-//! `STORE_OLD` and `GEP_OLD` (a GEP that is not inbounds), stay refused.
+//! that id's contained type. An `alloca` without the explicit-type bit names the pointer type it
+//! yields, whose pointee it allocates. A `CMPXCHG_OLD` that does not state whether it is weak
+//! (pre-3.5 writers) yields the loaded value alone, where the IR's yields it with the success bit,
+//! and stays refused.
 //!
 //! # Calls
 //!
@@ -726,6 +729,24 @@ impl FnDecoder {
         Ok((self.forward(id, ty, m)?, ty, tid))
     }
 
+    /// A relative operand whose type is the pointee of the pointer operand of type `ptr`, with its
+    /// type and type id (`popValue` of `getContainedTypeID(PtrTypeID)`).
+    fn pointee(
+        &mut self,
+        s: &Stream<'_>,
+        cx: &FnCx<'_>,
+        r: &mut Ops<'_>,
+        ptr: (TypeId, u32),
+        m: &mut Meter,
+    ) -> Result<(Value, TypeId, u32), Error> {
+        let tid = pointee_id(s, cx, r.code, ptr)?;
+        let ty = cx
+            .type_ids
+            .ty(cx.bc_types, tid)
+            .ok_or_else(|| s.err(BitcodeError::BadType))?;
+        Ok((self.typed(s, cx, r, ty, m)?, ty, tid))
+    }
+
     /// A defined value by absolute id (switch cases, alloca sizes).
     fn absolute(&self, s: &Stream<'_>, cx: &FnCx<'_>, id: u64, ty: TypeId) -> Result<Value, Error> {
         u32::try_from(id)
@@ -1118,17 +1139,23 @@ impl FnDecoder {
                 let opty = bc_ty(s, cx, r.next(s)?)?;
                 let count = self.absolute(s, cx, r.next(s)?, opty)?;
                 let rec = r.next(s)?;
-                if rec & (ALLOCA_INALLOCA | ALLOCA_SWIFTERROR) != 0
-                    || rec & ALLOCA_EXPLICIT_TYPE == 0
-                {
+                if rec & (ALLOCA_INALLOCA | ALLOCA_SWIFTERROR) != 0 {
                     return Err(s.unsupported(Feature::Instruction { code }));
                 }
+                // Without the explicit-type bit (pre-3.7 writers) the record names the pointer
+                // type the `alloca` yields, which must be a typed one, as LLVM 3.7's reader
+                // requires.
+                let ty_id = if rec & ALLOCA_EXPLICIT_TYPE != 0 {
+                    table_id(s, cx, ty_raw)?
+                } else {
+                    (cx.bc_types.pointee(ty_raw)).ok_or_else(|| s.err(BitcodeError::BadType))?
+                };
                 let upper = rec >> ALLOCA_ALIGN_UPPER_SHIFT;
                 if upper & !ALLOCA_ALIGN_UPPER != 0 {
                     return Err(bad());
                 }
                 let align = align((rec & ALLOCA_ALIGN_LOWER) | (upper << 5)).ok_or_else(bad)?;
-                let ty = bc_ty(s, cx, ty_raw)?;
+                let ty = bc_ty(s, cx, u64::from(ty_id))?;
                 let raw_space = match r.opt() {
                     Some(sp) => u32::try_from(sp).map_err(|_| bad())?,
                     None => cx.alloca_space,
@@ -1136,7 +1163,6 @@ impl FnDecoder {
                 let space = AddrSpace::from_raw(raw_space).map_err(|u| s.unsupported(u.feature))?;
                 let ptr = self.intern(cx, Type::Ptr { space }, m)?;
                 // `getVirtualTypeID(AI->getType(), TyID)`.
-                let ty_id = u32::try_from(ty_raw).map_err(|_| bad())?;
                 let tid = cx.type_ids.id(cx.bc_types, ptr, &[ty_id], m)?;
                 let kind = InstKind::alloca(ty, count, align);
                 self.push(s, cx, code, (ptr, tid), kind, m)
@@ -1146,17 +1172,11 @@ impl FnDecoder {
                 let fixed = if code == FUNC_LOAD { 2 } else { 4 };
                 let tid = if r.left() == fixed + 1 {
                     table_id(s, cx, r.next(s)?)?
-                } else if r.left() == fixed && code == FUNC_LOAD {
+                } else if r.left() == fixed {
                     // The typed-pointer spelling without an explicit type (pre-3.7 writers): the
                     // pointer operand's contained type, as LLVM's reader takes it
-                    // (`BitcodeReader.cpp:6418-6436` at `llvmorg-23.1.2`).
-                    if !matches!(cx.types.get(ptr_ty), Some(Type::Ptr { .. })) {
-                        return Err(bad());
-                    }
-                    Self::contained(cx, ptr_tid, 0)
-                } else if r.left() == fixed {
-                    // The same spelling of `load atomic`, which this file's writers never use.
-                    return Err(s.unsupported(Feature::Instruction { code }));
+                    // (`BitcodeReader.cpp:6418-6436` and `6456-6475` at `llvmorg-23.1.2`).
+                    pointee_id(s, cx, code, (ptr_ty, ptr_tid))?
                 } else {
                     return Err(bad());
                 };
@@ -1181,16 +1201,20 @@ impl FnDecoder {
                 };
                 self.push(s, cx, code, (ty, tid), kind, m)
             }
-            FUNC_STORE | FUNC_STOREATOMIC => {
-                let (ptr, _) = self.pair(s, cx, &mut r, m)?;
-                let (val, _) = self.pair(s, cx, &mut r, m)?;
-                let fixed = if code == FUNC_STORE { 2 } else { 4 };
-                if r.left() != fixed {
+            FUNC_STORE | FUNC_STORE_OLD | FUNC_STOREATOMIC | FUNC_STOREATOMIC_OLD => {
+                let (ptr, ptr_ty, ptr_tid) = self.pair_id(s, cx, &mut r, m)?;
+                let val = if matches!(code, FUNC_STORE_OLD | FUNC_STOREATOMIC_OLD) {
+                    self.pointee(s, cx, &mut r, (ptr_ty, ptr_tid), m)?.0
+                } else {
+                    self.pair(s, cx, &mut r, m)?.0
+                };
+                let is_atomic = matches!(code, FUNC_STOREATOMIC | FUNC_STOREATOMIC_OLD);
+                if r.left() != if is_atomic { 4 } else { 2 } {
                     return Err(bad());
                 }
                 let align = align(r.next(s)?).ok_or_else(bad)?;
                 let volatile = flag(s, code, r.next(s)?)?;
-                let atomic = if code == FUNC_STOREATOMIC {
+                let atomic = if is_atomic {
                     Some(self.atomic(s, cx, code, &mut r)?)
                 } else {
                     None
@@ -1209,9 +1233,13 @@ impl FnDecoder {
                 r.end(s)?;
                 self.push(s, cx, code, (void, NO_TYPE_ID), InstKind::Fence(a), m)
             }
-            FUNC_ATOMICRMW => {
-                let (ptr, _) = self.pair(s, cx, &mut r, m)?;
-                let (val, ty, tid) = self.pair_id(s, cx, &mut r, m)?;
+            FUNC_ATOMICRMW | FUNC_ATOMICRMW_OLD => {
+                let (ptr, ptr_ty, ptr_tid) = self.pair_id(s, cx, &mut r, m)?;
+                let (val, ty, tid) = if code == FUNC_ATOMICRMW_OLD {
+                    self.pointee(s, cx, &mut r, (ptr_ty, ptr_tid), m)?
+                } else {
+                    self.pair_id(s, cx, &mut r, m)?
+                };
                 if !(4..=5).contains(&r.left()) {
                     return Err(bad());
                 }
@@ -1233,12 +1261,23 @@ impl FnDecoder {
                 };
                 self.push(s, cx, code, (ty, tid), kind, m)
             }
-            FUNC_CMPXCHG => {
-                let (ptr, _) = self.pair(s, cx, &mut r, m)?;
-                let (cmp, ty, cmp_tid) = self.pair_id(s, cx, &mut r, m)?;
+            FUNC_CMPXCHG | FUNC_CMPXCHG_OLD => {
+                let (ptr, ptr_ty, ptr_tid) = self.pair_id(s, cx, &mut r, m)?;
+                let (cmp, ty, cmp_tid) = if code == FUNC_CMPXCHG_OLD {
+                    self.pointee(s, cx, &mut r, (ptr_ty, ptr_tid), m)?
+                } else {
+                    self.pair_id(s, cx, &mut r, m)?
+                };
                 let new = self.typed(s, cx, &mut r, ty, m)?;
-                if !(3..=6).contains(&r.left()) {
-                    return Err(bad());
+                // `CMPXCHG_OLD: [ptrty, ptr, cmp, new, vol, success, scope, failure, weak]`: LLVM's
+                // reader takes the loaded value alone from one without the last two, or `weak`
+                // (`BitcodeReader.cpp:6578-6645` at `llvmorg-23.1.2`).
+                match (code, r.left()) {
+                    (FUNC_CMPXCHG, 3..=6) | (_, 5) => {}
+                    (FUNC_CMPXCHG_OLD, 3..=4) => {
+                        return Err(s.unsupported(Feature::Instruction { code }))
+                    }
+                    _ => return Err(bad()),
                 }
                 let volatile = flag(s, code, r.next(s)?)?;
                 let success = self.atomic(s, cx, code, &mut r)?;
@@ -1280,11 +1319,11 @@ impl FnDecoder {
                     .id(cx.bc_types, res, &[cmp_tid, NO_TYPE_ID], m)?;
                 self.push(s, cx, code, (res, tid), kind, m)
             }
-            FUNC_GEP | FUNC_INBOUNDS_GEP_OLD => {
+            FUNC_GEP | FUNC_GEP_OLD | FUNC_INBOUNDS_GEP_OLD => {
                 // `GEP: [flags, ty, base, indices...]`, and the typed-pointer spelling without
-                // the flags and the type (pre-3.7 writers): `INBOUNDS_GEP_OLD: [base,
-                // indices...]`, inbounds, its source element type the base pointer's contained
-                // type (`BitcodeReader.cpp:5383-5450` at `llvmorg-23.1.2`).
+                // the flags and the type (pre-3.7 writers): `GEP_OLD` and `INBOUNDS_GEP_OLD: [base,
+                // indices...]`, its source element type the base pointer's contained type
+                // (`BitcodeReader.cpp:5383-5450` at `llvmorg-23.1.2`).
                 let explicit = if code == FUNC_GEP {
                     let flags = r.next(s)?;
                     // inbounds (bit 0); nusw and nuw (bits 1, 2) are dropped.
@@ -1299,7 +1338,10 @@ impl FnDecoder {
                 let (flags, src_tid) = match explicit {
                     Some(e) => e,
                     // A vector of pointers (a vector GEP) is refused below.
-                    None => (1, Self::contained(cx, base_tid, 0)),
+                    None => (
+                        u64::from(code == FUNC_INBOUNDS_GEP_OLD),
+                        Self::contained(cx, base_tid, 0),
+                    ),
                 };
                 let mut idx = Vec::new();
                 m.reserve(&mut idx, r.left())?;
@@ -1862,6 +1904,20 @@ pub(crate) fn operand_type(
 fn table_id(s: &Stream<'_>, cx: &FnCx<'_>, idx: u64) -> Result<u32, Error> {
     bc_ty(s, cx, idx)?;
     u32::try_from(idx).map_err(|_| s.err(BitcodeError::BadType))
+}
+
+/// The type id of the pointee of an operand of type `ty` and type id `tid`, which must be a
+/// pointer: none ([`NO_TYPE_ID`]) where the pointer is opaque.
+fn pointee_id(
+    s: &Stream<'_>,
+    cx: &FnCx<'_>,
+    code: u32,
+    (ty, tid): (TypeId, u32),
+) -> Result<u32, Error> {
+    match cx.types.get(ty) {
+        Some(Type::Ptr { .. }) => Ok(cx.type_ids.contained(cx.bc_types, tid, 0)),
+        _ => Err(s.malformed(B, code)),
+    }
 }
 
 /// The erased IR type of bitcode type `idx`.

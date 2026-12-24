@@ -29,6 +29,7 @@ use crate::pipeline::{
 };
 use crate::spirv::interp::{run, Buffer, Config, Resources};
 use crate::spirv::testing::committed_profiles;
+use crate::tests::old_typed_records::old_spelling;
 
 const CALLER: &str = "linked_visible_caller";
 /// The caller module's second kernel, sampling through the linked `linked_sample`.
@@ -496,6 +497,66 @@ fn a_linked_module_that_does_not_decode_is_refused_only_at_its_calls() {
     };
     assert_eq!(compile(SAMPLING), Ok(()));
     assert!(matches!(compile(CALLER), Err(Error::InvalidInput(_))));
+}
+
+/// A linked function of a module whose `alloca` is in the spelling of writers before LLVM 3.7
+/// links as its modern spelling does. Where the kernel calls no function of the module, the module
+/// changes no word of the kernel's from what one that does not decode leaves; but the state numbers
+/// the constexpr samplers of each linked function a table can hold, called or not, which only a
+/// module that decodes states.
+#[test]
+fn a_linked_module_with_an_old_alloca_links_as_its_modern_spelling() {
+    let (caller, functions) = fixtures();
+    let product = "  %2 = mul i32 %0, 3\n";
+    let modern = edited(FUNCTIONS, |text| {
+        assert_eq!(
+            text.matches(product).count(),
+            1,
+            "the fixture's linked_scale changed"
+        );
+        text.replace(
+            product,
+            "  %s = alloca i32, align 4\n  store i32 %0, ptr %s, align 4\n  \
+             %l = load i32, ptr %s, align 4\n  %2 = mul i32 %l, 3\n",
+        )
+    });
+    let old = old_spelling(&modern);
+    let none = FunctionConstantValues::defaults();
+    let p = profile("moltenvk-m3").expect("profile");
+    // The words and the numbered samplers of `entry`, with `scale` and `sample` the modules of
+    // `linked_scale` and `linked_sample`.
+    let compile = |entry, scale: &[u8], sample: &[u8]| {
+        let linked = [
+            LinkedSource::new("linked_scale", scale, &none),
+            LinkedSource::new("linked_blend", &functions, &none),
+            LinkedSource::new("linked_offset", &caller, &none),
+            LinkedSource::new("linked_sample", sample, &none),
+        ];
+        let a = compile_bitcode_linked(
+            &caller,
+            EntryRef::Name(entry),
+            (&none, &linked),
+            &p,
+            &LowerInputs::new(),
+            &mut meter(),
+            SPIRV_WORDS,
+        )
+        .unwrap_or_else(|e| panic!("{entry}: {e}"));
+        let (_, words) = link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{entry}: L3: {e}"));
+        (words, a.interface.numbered_samplers.clone())
+    };
+    let undecodable = [0; 16];
+    assert!(compile(CALLER, &old, &old) == compile(CALLER, &modern, &modern));
+    // `linked_scale`, which has no sampler, uncalled.
+    assert!(
+        compile(SAMPLING, &old, &functions) == compile(SAMPLING, &undecodable, &functions),
+        "an uncalled linked function without a sampler changed the kernel"
+    );
+    // `linked_sample`, which has one, uncalled.
+    let (words, numbered) = compile(CALLER, &functions, &old);
+    let (without, unnumbered) = compile(CALLER, &functions, &undecodable);
+    assert!(words == without);
+    assert_eq!((numbered.len(), unnumbered.len()), (1, 0));
 }
 
 /// Of two globals a linked function reads and its module only declares, the refusal names the one

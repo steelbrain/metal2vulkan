@@ -893,21 +893,21 @@ fn body_of_named<'t>(t: &'t ModuleTables, name: &[u8]) -> &'t crate::ir::Body {
 
 const TYPED_STRTAB: &[u8] = b"kair.fast_fabs.f32";
 
-/// A typed-pointer module. Types: 0 `i32`, 1 `float`, 2 `void`, 3 `float addrspace(1)*`, 4 `%S =
-/// { i32, float addrspace(1)* }`, 5 `%S addrspace(1)*`, 6 `[4 x float]`, 7 `[4 x
-/// float] addrspace(1)*`, 8 `void (%S addrspace(1)*, [4 x float] addrspace(1)*, i32)`, 9 `float
-/// (float)`, 10 `float (float)*`, 11 `ptr addrspace(1)`, 12 `i32 addrspace(1)*`. Functions: `@k`
-/// (value 0, defined, its record naming type 8) and `@air.fast_fabs.f32` (value 1, declared, its
-/// record naming the pointer type 10, the oldest spelling). Module constants: value 2 `i32 0`,
-/// value 3 `i32 1`. The body of `@k(%s, %a, %i)` (values 4 to 6, then the local `i32 3`) is
-/// `records`.
+/// A typed-pointer module. Types: 0 `i32`, 1 `float`, 2 `void`, 3 `float addrspace(1)*`, 4 `%S = {
+/// i32, float addrspace(1)* }`, 5 `%S addrspace(1)*`, 6 `[4 x float]`, 7 `[4 x float]
+/// addrspace(1)*`, 8 `void (%S addrspace(1)*, [4 x float] addrspace(1)*, i32)`, 9 `float (float)`,
+/// 10 `float (float)*`, 11 `ptr addrspace(1)`, 12 `i32 addrspace(1)*`, 13 `float*`, 14 `[4 x
+/// float]*`. Functions: `@k` (value 0, defined, its record naming type 8) and `@air.fast_fabs.f32`
+/// (value 1, declared, its record naming the pointer type 10, the oldest spelling). Module
+/// constants: value 2 `i32 0`, value 3 `i32 1`. The body of `@k(%s, %a, %i)` (values 4 to 6, then
+/// the local `i32 3`) is `records`.
 fn typed_module(records: &[(u64, Vec<u64>)]) -> Vec<u8> {
     stream(2, 0, TYPED_STRTAB, |w| {
         block(
             w,
             codes::TYPE_BLOCK,
             &[
-                (1, vec![13]),
+                (1, vec![15]),
                 (7, vec![32]),
                 (3, vec![]),
                 (2, vec![]),
@@ -921,6 +921,8 @@ fn typed_module(records: &[(u64, Vec<u64>)]) -> Vec<u8> {
                 (8, vec![9, 0]),
                 (25, vec![1]),
                 (8, vec![0, 1]),
+                (8, vec![1, 0]),
+                (8, vec![6, 0]),
             ],
         );
         w.unabbrev(8, &[0, 1, 8, 0, 0, 0, 0, 0, 0]);
@@ -934,8 +936,9 @@ fn typed_module(records: &[(u64, Vec<u64>)]) -> Vec<u8> {
     })
 }
 
-/// The body of [`typed_module`]'s `@k`, with every `load`, `call` and inbounds `getelementptr`
-/// stating its type (`explicit`) or, as writers before LLVM 3.7 spell them, not:
+/// The body of [`typed_module`]'s `@k`, with every `load`, `call`, `getelementptr`, `alloca`,
+/// `store`, `atomicrmw` and `cmpxchg` in the spelling that states its type (`explicit`) or in that
+/// of writers before LLVM 3.7:
 ///
 /// ```text
 /// %8  = getelementptr inbounds %S, %S addrspace(1)* %s, i32 0, i32 1
@@ -949,16 +952,39 @@ fn typed_module(records: &[(u64, Vec<u64>)]) -> Vec<u8> {
 /// store float %12, float addrspace(1)* %9, align 4
 /// store float %13, float addrspace(1)* %10, align 4
 /// store i32 %15, i32 addrspace(1)* %14, align 4
+/// %16 = alloca float, i32 1, align 4
+/// %17 = alloca [4 x float], i32 1, align 16
+/// store float %12, float* %16, align 4
+/// %18 = getelementptr [4 x float], [4 x float]* %17, i32 0, i32 %i
+/// %19 = load atomic float, float* %18 monotonic, align 4
+/// store atomic float %19, float* %16 monotonic, align 4
+/// %20 = atomicrmw add i32 addrspace(1)* %14, i32 %15 monotonic
+/// %21 = cmpxchg weak i32 addrspace(1)* %14, i32 %15, i32 %20 acq_rel acquire
 /// ret void
 /// ```
 fn typed_records(explicit: bool) -> Vec<(u64, Vec<u64>)> {
-    let gep = |next: u64, ty: u64, ops: &[u64]| -> (u64, Vec<u64>) {
+    let gep = |next: u64, inbounds: bool, ty: u64, ops: &[u64]| -> (u64, Vec<u64>) {
         let ops: Vec<u64> = ops.iter().map(|&id| rel(next, id)).collect();
-        if explicit {
-            (43, [vec![1, ty], ops].concat())
-        } else {
-            (30, ops)
+        match (explicit, inbounds) {
+            (true, _) => (43, [vec![u64::from(inbounds), ty], ops].concat()),
+            (false, true) => (30, ops),
+            (false, false) => (4, ops),
         }
+    };
+    // Of `ty`, whose pointer type is `ptr`: the count is the constant `i32 1`, by absolute id.
+    let alloca = |ty: u64, ptr: u64, align: u64| -> (u64, Vec<u64>) {
+        if explicit {
+            (19, vec![ty, 0, 3, (1 << 6) | align])
+        } else {
+            (19, vec![ptr, 0, 3, align])
+        }
+    };
+    // The same operands under either code, where no operand is a forward reference.
+    let code = |modern: u64, old: u64| if explicit { modern } else { old };
+    let atomic_load = if explicit {
+        vec![rel(19, 18), 1, 3, 0, 2, 1]
+    } else {
+        vec![rel(19, 18), 3, 0, 2, 1]
     };
     let load = |next: u64, ptr: u64, ty: u64| -> (u64, Vec<u64>) {
         if explicit {
@@ -974,25 +1000,38 @@ fn typed_records(explicit: bool) -> Vec<(u64, Vec<u64>)> {
     };
     vec![
         (1, vec![1]),
-        gep(8, 4, &[4, 2, 3]),
+        gep(8, true, 4, &[4, 2, 3]),
         load(9, 8, 3),
-        gep(10, 6, &[5, 2, 6]),
+        gep(10, true, 6, &[5, 2, 6]),
         load(11, 10, 1),
         call,
         load(13, 9, 1),
         (3, vec![rel(14, 9), 12, 11]),
         load(15, 14, 0),
-        (44, vec![rel(16, 9), rel(16, 12), 3, 0]),
-        (44, vec![rel(16, 10), rel(16, 13), 3, 0]),
-        (44, vec![rel(16, 14), rel(16, 15), 3, 0]),
+        (code(44, 24), vec![rel(16, 9), rel(16, 12), 3, 0]),
+        (code(44, 24), vec![rel(16, 10), rel(16, 13), 3, 0]),
+        (code(44, 24), vec![rel(16, 14), rel(16, 15), 3, 0]),
+        alloca(1, 13, 3),
+        alloca(6, 14, 5),
+        (code(44, 24), vec![rel(18, 16), rel(18, 12), 3, 0]),
+        gep(18, false, 6, &[17, 2, 6]),
+        (41, atomic_load),
+        (code(45, 42), vec![rel(20, 16), rel(20, 19), 3, 0, 2, 1]),
+        (code(59, 38), vec![rel(20, 14), rel(20, 15), 1, 0, 2, 1]),
+        (
+            code(46, 37),
+            vec![rel(21, 14), rel(21, 15), rel(21, 20), 0, 5, 1, 3, 1],
+        ),
         (10, vec![]),
     ]
 }
 
-/// A typed-pointer `load`, `call` or inbounds `getelementptr` that states no type reads as the
-/// one that states its pointer operand's contained type, as LLVM's reader reads it: through a
-/// struct field and an array element, a loaded pointer, a cast, an argument, and a function
-/// whose record names a pointer to its type.
+/// A typed-pointer `load`, `load atomic`, `call`, `getelementptr`, `store`, `store atomic`,
+/// `atomicrmw` or `cmpxchg` that states no type reads as the one that states its pointer operand's
+/// contained type, as LLVM's reader reads it: through a struct field and an array element, a loaded
+/// pointer, a cast, an argument, an `alloca`, and a function whose record names a pointer to its
+/// type. An `alloca` whose record names the pointer type it yields reads as the one that names its
+/// pointee.
 #[test]
 fn typed_pointer_records_without_their_types_read_as_with_them() {
     let explicit = decode(&typed_module(&typed_records(true))).unwrap();
@@ -1042,9 +1081,77 @@ fn typed_pointer_records_without_their_types_read_as_with_them() {
     malformed(legacy(1, (30, vec![rel(8, 6), rel(8, 2)])), 30);
     // An opaque pointer contains no type: the load has none (LLVM: "Missing load type").
     bad_type(legacy(7, (3, vec![rel(14, 9), 11, 11])));
-    // The same spellings of `load atomic` and of a GEP that is not inbounds stay refused.
-    unsupported(legacy(4, (41, vec![rel(11, 10), 3, 0, 4, 1])), 41);
-    unsupported(legacy(1, (4, vec![rel(8, 4), rel(8, 2), rel(8, 3)])), 4);
+    // Each other old record as its modern one, alone in the modern module, so that every spelling
+    // has a case of its own.
+    let modern = |i: usize, record: (u64, Vec<u64>)| {
+        let mut r = typed_records(true);
+        r[i] = record;
+        decode(&typed_module(&r))
+    };
+    let old = typed_records(false);
+    for (i, code) in [
+        (4, 20),
+        (9, 24),
+        (12, 19),
+        (13, 19),
+        (15, 4),
+        (16, 41),
+        (17, 42),
+        (18, 38),
+        (19, 37),
+    ] {
+        assert_eq!(old[i].0, code, "record {i}");
+        assert_eq!(modern(i, old[i].clone()).unwrap(), explicit, "code {code}");
+    }
+    // A forward reference states its type before the pointer's pointee is read (`%18`, a `float*`),
+    // and one to the value states none in the old spelling (`%19`, a `float`).
+    for (new, old) in [
+        (
+            vec![rel(18, 18), 13, rel(18, 12), 3, 0],
+            vec![rel(18, 18), 13, rel(18, 12), 3, 0],
+        ),
+        (
+            vec![rel(18, 16), rel(18, 19), 1, 3, 0],
+            vec![rel(18, 16), rel(18, 19), 3, 0],
+        ),
+    ] {
+        assert_eq!(
+            modern(14, (24, old)).unwrap(),
+            modern(14, (44, new)).unwrap()
+        );
+    }
+
+    // An old `alloca` of a type that is not a typed pointer, and one with `inalloca` or
+    // `swifterror`.
+    bad_type(legacy(12, (19, vec![1, 0, 3, 3])));
+    bad_type(legacy(12, (19, vec![11, 0, 3, 3])));
+    unsupported(legacy(12, (19, vec![13, 0, 3, (1 << 5) | 3])), 19);
+    unsupported(legacy(12, (19, vec![13, 0, 3, (1 << 7) | 3])), 19);
+    // The others through a value that is not a pointer, a `load atomic` and a `store` through an
+    // opaque pointer, and a stored value that is not the pointee's type.
+    let i = |next: u64| rel(next, 6);
+    malformed(legacy(14, (24, vec![i(18), rel(18, 12), 3, 0])), 24);
+    malformed(legacy(15, (4, vec![i(18), rel(18, 2)])), 4);
+    malformed(legacy(16, (41, vec![i(19), 3, 0, 2, 1])), 41);
+    malformed(legacy(17, (42, vec![i(20), rel(20, 19), 3, 0, 2, 1])), 42);
+    malformed(legacy(18, (38, vec![i(20), i(20), 1, 0, 2, 1])), 38);
+    malformed(
+        legacy(19, (37, vec![i(21), i(21), i(21), 0, 5, 1, 3, 1])),
+        37,
+    );
+    bad_type(legacy(16, (41, vec![rel(19, 20), 11, 3, 0, 2, 1])));
+    bad_type(legacy(14, (24, vec![rel(18, 18), 11, rel(18, 12), 3, 0])));
+    let e = legacy(14, (24, vec![rel(18, 16), i(18), 3, 0])).unwrap_err();
+    assert_eq!(bitcode_kind(&e), Some(&BitcodeError::BadValueRef), "{e}");
+    // A `cmpxchg` of writers before LLVM 3.5, which yields the loaded value alone, and one longer
+    // than any.
+    let cmpxchg = |rest: &[u64]| {
+        let ops = [&[rel(21, 14), rel(21, 15), rel(21, 20)], rest].concat();
+        legacy(19, (37, ops))
+    };
+    unsupported(cmpxchg(&[0, 5, 1]), 37);
+    unsupported(cmpxchg(&[0, 5, 1, 3]), 37);
+    malformed(cmpxchg(&[0, 5, 1, 3, 1, 3]), 37);
 }
 
 /// [`prefix`]'s module with its metadata spelled as writers before LLVM 4.0 spell it: type 6
