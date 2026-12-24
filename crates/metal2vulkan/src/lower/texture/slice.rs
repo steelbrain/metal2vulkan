@@ -283,6 +283,7 @@ pub(super) fn select(
         },
         bytes,
         path,
+        on_word: false,
     };
     let guard = slot::write_guard(cx, false);
     let class = super::storage_class(cx, image)?;

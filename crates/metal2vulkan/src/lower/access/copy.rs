@@ -341,6 +341,7 @@ fn unit_leaf(n: u32) -> Leaf {
             },
             bytes: 16,
             path: Path::Vec4,
+            on_word: false,
         };
     }
     Leaf {
@@ -353,6 +354,7 @@ fn unit_leaf(n: u32) -> Leaf {
         },
         bytes: n,
         path: if n >= 4 { Path::Aligned } else { Path::OneWord },
+        on_word: false,
     }
 }
 

@@ -220,6 +220,33 @@ fn device_accesses_claim_at_most_the_proven_alignment() {
     }
 }
 
+/// An offset proven a multiple of 4 is taken as it is: on every committed profile under the
+/// identity domains, neither fixture kernel rounds one down, though `vwp_words`'s `float4`s lie at
+/// multiples of 4 that are none of 16.
+#[test]
+fn an_offset_proven_a_multiple_of_4_is_not_rounded() {
+    let bc = bitcode();
+    for (stem, p) in &identity_profiles() {
+        for name in [WORDS, VEC16] {
+            let a = compile(&bc, name, p).unwrap_or_else(|e| panic!("{name} on {stem}: {e}"));
+            let mut masks = Vec::new();
+            let mut rounded = 0;
+            for (op, i) in super::engine_identity_contain::insts(&a.module.words) {
+                match op {
+                    _ if op == crate::spv::Op::Constant as u32 && i.last() == Some(&!3) => {
+                        masks.push(i[2]);
+                    }
+                    _ if op == crate::spv::Op::BitwiseAnd as u32 => {
+                        rounded += usize::from(masks.contains(&i[3]) || masks.contains(&i[4]));
+                    }
+                    _ => {}
+                }
+            }
+            assert_eq!(rounded, 0, "{name} on {stem}: offsets rounded to a word");
+        }
+    }
+}
+
 /// On the CPU interpreter, with `vwp_words`'s buffers bound at each word phase and `vwp_vec16`'s
 /// at multiples of 16, every buffer above 4 GiB, both kernels leave Metal's words in all four
 /// buffers, and no access traps on its `Aligned` operand.

@@ -516,6 +516,7 @@ pub(super) fn pointer_leaf(
         } else {
             Path::Bytes
         },
+        on_word: false,
     })
 }
 
@@ -819,6 +820,7 @@ pub(super) fn memory_endpoint(
         },
         bytes: 1,
         path: Path::OneWord,
+        on_word: false,
     };
     WideAccess::of(cx, v, leaf).map(Some)
 }

@@ -114,7 +114,7 @@ const SHAPES: &[Shape] = &[
         },
         value: Some(("<4 x float>", "fadd")),
         accesses: 1,
-        bound: 19,
+        bound: 18,
     },
     Shape {
         name: "float4 store at a uint offset",
@@ -126,7 +126,7 @@ const SHAPES: &[Shape] = &[
         },
         value: None,
         accesses: 1,
-        bound: 19,
+        bound: 18,
     },
     Shape {
         name: "float4 load at a float4 offset",

@@ -32,7 +32,7 @@
 //! **Whole words.** A leaf of whole words is one access of up to 16 bytes at the device address of
 //! its first word (`memory::leaf`'s whole words; [`PsbMem`]'s `whole_place`), not one per word:
 //! from the word below the access, that word; from a slot's own address, the slot's address plus
-//! the offset, which a leaf proven a multiple of 8 or 16 takes as it is, with that `Aligned`
+//! the offset, which a leaf proven a multiple of 4, 8 or 16 takes as it is, with that `Aligned`
 //! operand up to the alignment the address is held to (4 for a slot bound at a multiple of 4
 //! below its argument's alignment, `LoweringInputs::word_bound_buffers`), and any other rounds
 //! down to a multiple of 4. A quad of four word stores (`access::quad`) is one `uvec4` store at
@@ -386,13 +386,14 @@ impl PsbMem {
     /// The `PhysicalStorageBuffer` place of a `pointee` (at most 16 bytes) at byte `at` past the
     /// word holding byte `off` of the memory, to load from where `load`, and the `Aligned` operand
     /// of an access through it: `align` up to the alignment the address is held to where the
-    /// memory's base is its Metal address and `off` is proven a multiple of `align`, else 4.
+    /// memory's base is its Metal address and `off` is proven a multiple of `align` (at least 4),
+    /// else 4.
     ///
     /// A memory based at the word below one access ([`Reach::Rounded`], [`Reach::Below`]) holds
     /// that access's byte offset in the word, below 4: its first word is the base. A slot's own
     /// address ([`Reach::Direct`]) is held to its argument's alignment, or to 4 where the dispatch
     /// binds it at a multiple of 4 below that (`LoweringInputs::word_bound_buffers`), so a proven
-    /// multiple of 8 or 16 lies at the address plus that offset, aligned as both are; any other
+    /// multiple of 4, 8 or 16 lies at the address plus that offset, aligned as both are; any other
     /// offset is rounded down to a multiple of 4, as the word path reads it.
     fn whole_place(
         &self,
@@ -414,7 +415,7 @@ impl PsbMem {
             }
             Reach::Direct(held, base) => {
                 let (off, align) = match align {
-                    8 | 16 => (off, align.min(held)),
+                    4 | 8 | 16 => (off, align.min(held)),
                     _ => {
                         let mask = fb.u32_value(!3)?;
                         (u32_op(fb, BinOp::BitwiseAnd, off, mask)?, 4)

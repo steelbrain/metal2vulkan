@@ -258,6 +258,7 @@ fn select_emask(
         form: Form { lanes: 1, ..form },
         bytes,
         path,
+        on_word: false,
     };
     let end = copy::endpoint(cx, ptr, !load, m)?;
     copy::note_displaced(cx, &end, &leaf, (true, !load))?;

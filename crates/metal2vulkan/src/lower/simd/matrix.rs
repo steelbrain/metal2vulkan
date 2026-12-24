@@ -504,6 +504,7 @@ fn select_block(
         } else {
             Path::OneWord
         },
+        on_word: false,
     };
     let end = copy::endpoint(cx, ptr, stored.is_some(), meter)?;
     // Each lane reaches cells of its own.

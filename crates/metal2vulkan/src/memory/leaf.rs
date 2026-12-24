@@ -259,6 +259,10 @@ pub struct Leaf {
     /// Bytes in memory (the store size).
     pub bytes: u32,
     pub path: Path,
+    /// The offset is proven a multiple of 4 (`MemoryPlan::proven_align`), where [`Path::Aligned`]
+    /// may stand on the access's stated alignment alone: a device address takes such an offset as
+    /// it is and rounds any other down to the word Metal reads.
+    pub on_word: bool,
 }
 
 impl Leaf {
@@ -302,6 +306,7 @@ impl Leaf {
                         Path::Vec4 | Path::Vec2 => Path::Aligned,
                         p => p,
                     },
+                    on_word: self.on_word,
                 };
                 (leaf, c * lane as usize)
             })
@@ -410,7 +415,12 @@ pub fn leaf_of(
     } else {
         Path::Bytes
     };
-    Ok(Leaf { form, bytes, path })
+    Ok(Leaf {
+        form,
+        bytes,
+        path,
+        on_word: proven >= 4,
+    })
 }
 
 /// The units a word memory also loads and stores directly: narrow 1- and 2-byte units, 8-byte
@@ -592,7 +602,7 @@ pub trait WordMem {
     /// bytes, its scalars at most 4 bytes wide) at byte `at` (a multiple of 16) past the word
     /// that holds byte `off`, the first word of a leaf at offset `off` (a multiple of 4 by its
     /// alignment: an offset that is not one reads the word below it, the module doc's placement).
-    /// The leaf's offset is proven a multiple of `align` (4, 8 or 16). Called only where
+    /// The leaf's offset is proven a multiple of `align` (1, 4, 8 or 16). Called only where
     /// [`WordMem::whole`].
     fn read_whole(
         &mut self,
@@ -1254,13 +1264,14 @@ fn funnel_up(fb: &mut FunctionBuilder<'_>, prev: Value, cur: Value, sh: Value) -
     or(fb, x, y)
 }
 
-/// The `Aligned` operand of a whole leaf's access: the multiple of 16 or 8 its offset is proven to
-/// be ([`Path::Vec4`], [`Path::Vec2`]), else 4.
+/// What a whole leaf's offset is proven a multiple of: 16 or 8 ([`Path::Vec4`], [`Path::Vec2`]), 4
+/// ([`Leaf::on_word`]) or nothing (1).
 fn whole_align(leaf: &Leaf) -> u32 {
     match leaf.path {
         Path::Vec4 => 16,
         Path::Vec2 => 8,
-        _ => 4,
+        _ if leaf.on_word => 4,
+        _ => 1,
     }
 }
 

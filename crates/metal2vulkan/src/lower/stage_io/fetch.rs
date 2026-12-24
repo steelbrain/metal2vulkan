@@ -209,6 +209,7 @@ impl Encoding {
             form: self.raw(),
             bytes: self.bytes(),
             path: Path::Bytes,
+            on_word: false,
         }
     }
 }
@@ -341,6 +342,7 @@ impl IndexRead {
             },
             bytes: self.bytes,
             path: Path::Bytes,
+            on_word: false,
         }
     }
 }

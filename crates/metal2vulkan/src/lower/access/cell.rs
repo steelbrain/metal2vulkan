@@ -260,6 +260,7 @@ pub(super) fn leaf(enc: Encoding, align: Option<Align>) -> Leaf {
         } else {
             Path::Bytes
         },
+        on_word: false,
     }
 }
 
