@@ -987,6 +987,169 @@ fn pipeline_reflection_matches_metal() {
     assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
 }
 
+/// A kernel's pipeline reflection is whole where an argument or an argument buffer's member is one
+/// AIR says little of: a state an indirect command sets, a buffer of `void`, an array of structs
+/// that hold their resources through another struct. The lines are Metal's, as the conformance
+/// cases `function-bindings-state-members`, `-void-buffers` and `-nested-members` record them on an
+/// Apple M3 Max; those stop three types deep, so what `leaves` holds is `leaf`'s here.
+#[test]
+fn a_member_air_says_little_of_leaves_the_reflection_whole() {
+    /// An argument buffer's binding: its access, size and struct, which its pointer repeats.
+    fn arguments(access: u32, size: u32, members: &[String]) -> String {
+        let of = format!("{{{}}}", members.join(","));
+        format!(
+            "  name=args type=0 access={access} index=0 used=true argument=true bufferAlignment=8 \
+             bufferDataSize={size} bufferDataType=1 bufferStructType={of} \
+             bufferPointerType=*<elementType=1 access={access} alignment=8 dataSize={size} \
+             argumentBuffer=true struct={of}>"
+        )
+    }
+    fn member(name: &str, offset: u32, data_type: u32, index: u32, rest: &str) -> String {
+        format!("(name={name} offset={offset} dataType={data_type} argumentIndex={index}{rest})")
+    }
+    fn array(element: u32, stride: u32, ids: u32, rest: &str) -> String {
+        format!(
+            " array=[elementType={element} length=2 stride={stride} argumentIndexStride={ids}{rest}]"
+        )
+    }
+    fn pointer(element: u32, access: u32, align: u32, size: u32, rest: &str) -> String {
+        format!(
+            "*<elementType={element} access={access} alignment={align} dataSize={size} \
+             argumentBuffer=false{rest}>"
+        )
+    }
+    /// A plain buffer's binding, its pointee's alignment, size and data type in `of`.
+    fn buffer(name: &str, index: u32, access: u32, of: [u32; 3], more: [&str; 2]) -> String {
+        let [align, size, data_type] = of;
+        let [structure, pointer] = more;
+        format!(
+            "  name={name} type=0 access={access} index={index} used=true argument=true \
+             bufferAlignment={align} bufferDataSize={size} bufferDataType={data_type} \
+             bufferStructType={structure} bufferPointerType={pointer}"
+        )
+    }
+    let field = |q: &str| format!(" pointer={q}");
+    let image = " texref=<dataType=3 type=2 access=0 depth=false>";
+    let void = pointer(0, 1, 0, 0, "");
+    let constant_void = pointer(0, 0, 4, 0, "");
+    let word = pointer(33, 1, 4, 4, "");
+    let state = arguments(
+        1,
+        56,
+        &[
+            member("commands", 0, 80, 0, ""),
+            member("kernel_state", 8, 79, 1, ""),
+            member("drawing_state", 16, 78, 2, ""),
+            member("depth_state", 24, 139, 3, ""),
+            member("depth_states", 32, 2, 4, &array(139, 0, 1, "")),
+            member("last", 48, 58, 6, image),
+        ],
+    );
+    let elems = member("__elems", 0, 2, 0, &array(60, 0, 1, &field(&void)));
+    let voids = arguments(
+        0,
+        32,
+        &[
+            member("writes", 0, 60, 0, &field(&void)),
+            member("reads", 8, 60, 1, &field(&constant_void)),
+            member("pair", 16, 1, 2, &format!(" struct={{{elems}}}")),
+        ],
+    )
+    .replace(" index=0 ", " index=2 ");
+    let leaf = format!(
+        " struct={{{},{}}}",
+        member("image", 0, 58, 0, image),
+        member("words", 8, 60, 1, &field(&word))
+    );
+    let mixed = format!(
+        " struct={{{},{}}}",
+        member("image", 0, 58, 0, image),
+        member("scale", 8, 3, 1, "")
+    );
+    let one = |m: String| format!(" struct={{{m}}}");
+    let atomic = "{(name=__s offset=0 dataType=33 argumentIndex=0)}";
+    let counter = pointer(1, 1, 4, 4, &format!(" struct={atomic}"));
+    let leaves = member("leaves", 0, 2, 0, &array(1, 0, 2, &leaf));
+    let nested = arguments(
+        0,
+        168,
+        &[
+            member(
+                "resources",
+                0,
+                2,
+                0,
+                &array(1, 0, 2, &one(member("leaf", 0, 1, 0, &leaf))),
+            ),
+            member(
+                "with_constant",
+                32,
+                2,
+                4,
+                &array(1, 16, 2, &one(member("mixed", 0, 1, 0, &mixed))),
+            ),
+            member(
+                "arrays",
+                64,
+                2,
+                8,
+                &array(
+                    1,
+                    0,
+                    5,
+                    &format!(" struct={{{leaves},{}}}", member("s", 32, 59, 4, "")),
+                ),
+            ),
+            member("bytes", 144, 60, 20, &field(&pointer(49, 0, 4, 1, ""))),
+            member("halves", 152, 60, 21, &field(&pointer(16, 0, 4, 2, ""))),
+            member("counters", 160, 60, 22, &field(&counter)),
+        ],
+    );
+    let scratch = "  name=scratch type=1 access=1 index=0 used=true argument=true \
+                   threadgroupMemoryAlignment=0 threadgroupMemoryDataSize=0";
+    let mut mismatches = Vec::new();
+    for (stem, want) in [
+        (
+            "state_members",
+            vec![
+                "compute count=2".to_owned(),
+                state,
+                buffer("out", 1, 1, [4, 4, 33], ["nil", &word]),
+            ],
+        ),
+        (
+            "void_buffers",
+            vec![
+                "compute count=3".to_owned(),
+                buffer("writes", 0, 1, [0, 0, 0], ["nil", &void]),
+                buffer("reads", 1, 0, [4, 0, 0], ["nil", &constant_void]),
+                voids,
+            ],
+        ),
+        (
+            "nested_members",
+            vec![
+                "compute count=3".to_owned(),
+                nested,
+                buffer("counter", 1, 1, [4, 4, 1], [atomic, &counter]),
+                scratch.to_owned(),
+            ],
+        ),
+    ] {
+        let lib = Library::from_air(&fixture(stem)).unwrap_or_else(|e| panic!("{stem}: {e:?}"));
+        let f = lib
+            .function(&format!("reflection_{stem}"))
+            .unwrap_or_else(|e| panic!("{stem}: {e:?}"));
+        let descriptor =
+            ComputePipelineDescriptor::new(StageSource::Function(FunctionDescriptor::new(f)));
+        let got = descriptor
+            .reflection(&Budget::standard())
+            .unwrap_or_else(|e| panic!("{stem}: {e:?}"));
+        mismatches.extend(diff(stem, &compute_lines(&got), &want));
+    }
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+}
+
 /// The probe's lines of `case`'s pipeline reflection, or why the crate refuses it.
 fn case_lines(case: &Case, budget: &Budget) -> Result<Vec<String>, Error> {
     match case {

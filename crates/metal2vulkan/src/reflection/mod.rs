@@ -42,18 +42,19 @@
 //!   `base + 2` and `base * 2`, on both chips).
 //! - **Types.** A buffer's data type is `Struct` when its pointee is a struct (an atomic pointee is
 //!   a struct with one member `__s`), else the pointee's scalar, vector or matrix type; a packed
-//!   vector reports its unpacked type. Every buffer states itself as a pointer. A texture array
+//!   vector reports its unpacked type; `void` is data type `None` of size 0 and alignment 0 (4 in
+//!   `constant`). Every buffer states itself as a pointer. A texture array
 //!   argument (`array<texture2d<T>, N>`) has array length `N`; a `texture2d_array` has array
 //!   length 1.
 //! - **Argument buffers.** A member's argument index is its `[[id]]` (implicit ids count up in
 //!   declaration order), relative to the struct that holds it; an array member's argument index
 //!   stride is the number of ids one element takes. An array's stride is its element size, except
 //!   that a pipeline's answer gives an array of textures, samplers or pointers, or of structs
-//!   whose members are all such resources, stride 0; a struct array with a constant member keeps
-//!   its element size, and a pipeline's struct array whose struct holds no constant but a struct
-//!   is refused, its stride unmeasured. A render or compute pipeline state member is
-//!   `RenderPipeline` or `ComputePipeline` data, and a visible function table member
-//!   `VisibleFunctionTable` data, an array of them strided as resources. An intersection
+//!   that hold such resources alone, stride 0; an array of structs that hold a constant, of their
+//!   own or in a struct they hold, keeps its element size. A render or compute pipeline state
+//!   member is `RenderPipeline` or `ComputePipeline` data, a depth/stencil state member
+//!   `DepthStencilState` data, and a visible function table member `VisibleFunctionTable` data,
+//!   an array of them strided as resources. An intersection
 //!   function table or an acceleration structure member is ray tracing, refused.
 //! - **Descriptor buffers.** A pipeline's vertex descriptor (a compute pipeline's stage input
 //!   descriptor) adds, before the function's bindings, one read-only buffer binding per buffer

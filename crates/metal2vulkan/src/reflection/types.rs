@@ -48,6 +48,19 @@ pub(super) fn data_type(name: &str) -> Option<DataType> {
     DataType::from_name(&format!("MTLDataType{family}{shape}"))
 }
 
+/// The pointee AIR names for a pointer to no type (`device void *`), beside which it states no size
+/// and no alignment.
+pub(super) const NO_POINTEE: &str = "void";
+
+/// The `MTLDataType` of the type a pointer that is no struct's points at: `None` for `void`, as
+/// Metal answers (the conformance case `function-bindings-void-buffers`), else [`data_type`]'s.
+pub(super) fn pointee_type(name: &str) -> Option<DataType> {
+    match name {
+        NO_POINTEE => Some(DataType::None),
+        name => data_type(name),
+    }
+}
+
 /// A texture argument's or member's type: its texture type, component type, and whether it is a
 /// depth texture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
