@@ -12,6 +12,7 @@
 //! | `texture-uses-host-pages` | a texture over a no-copy buffer's pages, made after the pages were written: the making leaves the bytes, a kernel reads them, and a draw into the texture changes its texels alone, the bytes between its rows kept |
 //! | `texture-uses-managed-handle` | a texture over a managed buffer that a fragment function samples through an argument buffer, declared with `useResource:usage:`, after each of two copies into the buffer, each a command buffer of its own, waited for |
 //! | `texture-uses-managed-in-turn` | two textures over one range of a managed buffer: a copy or a kernel writes the buffer whole, a copy or a loaded pass's draw then a part of one texture, and the other texture, a draw that samples the first and a copy of the buffer read what both wrote: in one command buffer, with the part in a second one, and with the reads in a second one |
+//! | `texture-uses-wide-samples` | a stencil and a depth texture of four samples a texel, copied in from a no-copy buffer and out into another, their rows 8 KiB long and 12 KiB apart: every sample of every row arrives, and the bytes between the rows stay |
 //! | `texture-uses-cube-array` | a cube array's second cube and a cube view of it, sampled on each face |
 //!
 //! Every channel a case writes is exact in its format, so nothing here rounds. The functions are
@@ -34,8 +35,8 @@ use crate::degradation::Degradation;
 use crate::host_pages::HostBufferSpec;
 use crate::recording::ShaderRef;
 use crate::render::{
-    Dispatch, PassColor, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, StepResource,
-    TargetSpec,
+    Dispatch, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
+    StepResource, TargetSpec,
 };
 use crate::texture::{Over, TextureRequest, Upload};
 use crate::texture_views::{ViewCall, ViewRequest};
@@ -138,6 +139,7 @@ enum Row {
     HostPages,
     ManagedHandle,
     ManagedInTurn,
+    WideSamples,
     CubeArray,
 }
 
@@ -155,6 +157,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
         Row::HostPages,
         Row::ManagedHandle,
         Row::ManagedInTurn,
+        Row::WideSamples,
         Row::CubeArray,
     ]
     .into_iter()
@@ -391,6 +394,42 @@ fn in_turn_bytes() -> [Vec<u8>; 2] {
     [bytes, part]
 }
 
+/// The formats of [`Row::WideSamples`]' textures, by name: each with the bytes of a sample. The copy
+/// into a 32-bit float depth is one the runtime refuses (its README, Known gaps of blits), so the
+/// depth is 16-bit.
+const WIDE: [(&str, PixelFormat, u32); 2] = [
+    ("stencil", PixelFormat::Stencil8, 1),
+    ("depth", PixelFormat::Depth16Unorm, 2),
+];
+
+/// The rows of those textures, the bytes of one and the bytes between two rows' starts.
+const WIDE_ROWS: u32 = 3;
+const WIDE_ROW: u32 = 8 * 1024;
+const WIDE_PITCH: u32 = 12 * 1024;
+
+/// The no-copy buffers those textures are copied from and into: the first row lies past the first
+/// 4 KiB, and the last row's pitch ends inside the last page.
+const WIDE_PAGES: HostBufferSpec = HostBufferSpec::writable(48 * 1024, 0xc3);
+const WIDE_AT: u64 = 4096;
+
+/// The texture of [`WIDE_ROWS`] rows of [`WIDE_ROW`] bytes, `sample` bytes a sample.
+fn wide_samples(format: PixelFormat, sample: u32) -> TargetSpec {
+    let columns = WIDE_ROW / (sample * SAMPLES);
+    TargetSpec::read(format, [columns, WIDE_ROWS]).multisampled(SAMPLES)
+}
+
+/// The bytes copied into the first of the two buffers, of samples of `sample` bytes: a depth's codes
+/// are each 3 past the one before.
+fn wide_bytes(sample: u32) -> Vec<u8> {
+    let length = WIDE_PITCH * WIDE_ROWS;
+    match sample {
+        1 => counting(length as usize),
+        _ => (0..length / 2)
+            .flat_map(|at| (3 * at as u16).to_le_bytes())
+            .collect(),
+    }
+}
+
 /// The cube array of [`CUBE_COUNT`] cubes, with nothing loaded.
 fn cube_array() -> TextureRequest<'static> {
     let mut request = TextureRequest::read_2d(PixelFormat::RGBA16Float.as_raw(), FACE, FACE);
@@ -507,7 +546,7 @@ impl TextureUses {
         let kernels = (KERNELS, vec![KERNEL]);
         match self.0 {
             Row::Swizzled => vec![(TARGETS, vec![RECT, SAMPLE]), kernels],
-            Row::MemorylessViews => Vec::new(),
+            Row::MemorylessViews | Row::WideSamples => Vec::new(),
             Row::MemorylessDraw => vec![(TARGETS, vec![RECT, READ])],
             Row::MemorylessDispatch => vec![kernels],
             Row::CopyBetweenDraws => vec![targets(&[])],
@@ -842,6 +881,53 @@ impl TextureUses {
         Ok(())
     }
 
+    fn wide_samples(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
+        for (name, format, sample) in WIDE {
+            let spec = wide_samples(format, sample);
+            let texture = made(sites, &format!("{name}-texture"), side.target(&spec))?;
+            let bytes = wide_bytes(sample);
+            let from = made(sites, &format!("{name}-bytes"), side.buffer(&bytes))?;
+            let pages = made(
+                sites,
+                &format!("{name}-pages"),
+                side.host_buffer(&WIDE_PAGES),
+            )?;
+            let into = side.host_buffer(&WIDE_PAGES);
+            let into = made(sites, &format!("{name}-pages-into"), into)?;
+            let size = [WIDE_ROW / (sample * SAMPLES), WIDE_ROWS];
+            let work = [
+                RenderWork::CopyBuffer {
+                    from,
+                    from_offset: 0,
+                    into: pages,
+                    into_offset: WIDE_AT,
+                    length: bytes.len() as u64,
+                },
+                RenderWork::WriteTexture {
+                    from: pages,
+                    offset: WIDE_AT,
+                    row_pitch: WIDE_PITCH,
+                    size,
+                    texture,
+                },
+                RenderWork::ReadTexture {
+                    texture,
+                    into,
+                    offset: WIDE_AT,
+                    row_pitch: WIDE_PITCH,
+                    size,
+                    plane: Plane::Whole,
+                    at: ReadAt::new(0, 0),
+                },
+            ];
+            let outcome = made(sites, &format!("{name}-render"), side.render(&work))?;
+            program(sites, &format!("{name}-program"), &outcome, &work);
+            let range = (into, WIDE_AT, bytes.len());
+            bytes_site(side, sites, &format!("{name}-out"), range, Element::U8)?;
+        }
+        Ok(())
+    }
+
     fn cube_array(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let cubes = library(side, sites, CUBES)?;
         let pipeline = made(sites, "pipeline", side.compute_pipeline(cubes, CUBES))?;
@@ -888,6 +974,7 @@ impl Case for TextureUses {
             Row::HostPages => "texture-uses-host-pages",
             Row::ManagedHandle => "texture-uses-managed-handle",
             Row::ManagedInTurn => "texture-uses-managed-in-turn",
+            Row::WideSamples => "texture-uses-wide-samples",
             Row::CubeArray => "texture-uses-cube-array",
         }
     }
@@ -905,6 +992,10 @@ impl Case for TextureUses {
                 .map(|kind| crate::replay::notice_allowance(kind.code()))
                 .collect(),
             Row::Swizzled => swizzle_allowances(),
+            // The copy into a 16-bit depth is a draw of its codes.
+            Row::WideSamples => vec![crate::replay::notice_allowance(
+                Degradation::RoundedSampleDepthCopy.code(),
+            )],
             Row::CubeArray => vec![crate::replay::notice_allowance(
                 Degradation::CubeGradientFootprint.code(),
             )],
@@ -991,6 +1082,16 @@ impl Case for TextureUses {
                     drawn_from((solid, false), Handle(2), target),
                 ];
             }
+            Row::WideSamples => {
+                inputs.push(Input::bytes("pages", &WIDE_PAGES.words()));
+                for (name, format, sample) in WIDE {
+                    let words = wide_samples(format, sample).words();
+                    inputs.push(Input::bytes(format!("{name}-texture"), &words));
+                    inputs.push(Input::bytes(format!("{name}-bytes"), &wide_bytes(sample)));
+                }
+                let layout = [WIDE_AT as u32, WIDE_PITCH].map(u32::to_le_bytes).concat();
+                inputs.push(Input::bytes("layout", &layout));
+            }
             Row::CubeArray => {
                 inputs.push(Input::bytes("cube-array", &cube_array().words()));
                 inputs.push(Input::bytes("cube", &SECOND_CUBE.words()));
@@ -1016,6 +1117,7 @@ impl Case for TextureUses {
             Row::HostPages => self.host_pages(side, sites),
             Row::ManagedHandle => self.managed_handle(side, sites),
             Row::ManagedInTurn => self.managed_in_turn(side, sites),
+            Row::WideSamples => self.wide_samples(side, sites),
             Row::CubeArray => self.cube_array(side, sites),
         }
     }

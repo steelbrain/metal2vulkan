@@ -72,7 +72,7 @@ const FORMATS: [(PixelFormat, usize); 2] =
     [(PixelFormat::R10UnormX6, 1), (PixelFormat::RG10UnormX12, 2)];
 
 /// The accesses a thread writes, in order, four floats each.
-const ACCESSES: [&str; 10] = [
+pub(super) const ACCESSES: [&str; 10] = [
     "read",
     "sample",
     "sample-level",
@@ -213,14 +213,14 @@ impl PaddedPlaneHandles {
 
 /// What the accesses announce: the taps' sum is the device's arithmetic, and a runtime sampler may
 /// state pixel coordinates or an opaque-black border.
-const NOTICES: [Degradation; 3] = [
+pub(super) const NOTICES: [Degradation; 3] = [
     Degradation::BicubicFilterArithmetic,
     Degradation::PixelSamplerScaling,
     Degradation::SwizzledOpaqueBlackBorder,
 ];
 
 /// [`NOTICES`], and that a sampler a function finds in an argument buffer may state them too.
-const HANDLE_NOTICES: [Degradation; 4] = [
+pub(super) const HANDLE_NOTICES: [Degradation; 4] = [
     NOTICES[0],
     NOTICES[1],
     NOTICES[2],
@@ -228,7 +228,7 @@ const HANDLE_NOTICES: [Degradation; 4] = [
 ];
 
 /// `kinds` declared at the notices site alone: every value still compares exactly.
-fn declared(kinds: &[Degradation]) -> Vec<Allowance> {
+pub(super) fn declared(kinds: &[Degradation]) -> Vec<Allowance> {
     (kinds.iter())
         .map(|kind| crate::replay::notice_allowance(kind.code()))
         .collect()
@@ -358,7 +358,7 @@ impl Case for PaddedPlaneHandles {
 }
 
 /// The owned fixture and the draws' functions.
-const FIXTURE: &str = "pph_accesses";
+pub(super) const FIXTURE: &str = "pph_accesses";
 const VERTEX: &str = "pph_vertex";
 const FRAGMENT: &str = "pph_fragment";
 
