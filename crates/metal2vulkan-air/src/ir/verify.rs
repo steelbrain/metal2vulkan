@@ -232,7 +232,8 @@ impl BodyGraphs {
 
 /// Typing context for one function body: where an error is reported and how operands type.
 struct FnCtx<'a> {
-    name: DiagName,
+    /// The function's symbol.
+    name: &'a [u8],
     params: &'a [TypeId],
     ret: TypeId,
     body: &'a Body,
@@ -242,10 +243,15 @@ struct FnCtx<'a> {
     inst: Option<InstId>,
 }
 
+/// A symbol as an error names it.
+fn diag(name: &[u8]) -> DiagName {
+    DiagName::new(String::from_utf8_lossy(name))
+}
+
 impl FnCtx<'_> {
     fn at(&self) -> Location {
         Location::function(
-            self.name.clone(),
+            diag(self.name),
             self.block.map(|b| b.raw()),
             self.inst.map(|i| i.raw()),
         )
@@ -275,12 +281,6 @@ impl<'a> Verifier<'a> {
 
     fn is_i1(&self, id: TypeId) -> bool {
         matches!(self.ty(id), Some(Type::Int(1)))
-    }
-
-    fn diag(&self, sym: Sym) -> DiagName {
-        DiagName::new(String::from_utf8_lossy(
-            self.p.symbols.get(sym).unwrap_or(b"?"),
-        ))
     }
 
     fn space(&self, raw: u32) -> Option<AddrSpace> {
@@ -409,17 +409,17 @@ impl<'a> Verifier<'a> {
             Const::Float(bits) => ty.float_bits().is_some_and(|w| fits(*bits, w)),
             Const::Null | Const::Undef | Const::Poison => ty.is_sized(),
             Const::Aggregate(elems) => {
-                let tys: Option<Vec<TypeId>> = elems.iter().map(|&e| child_ty(e)).collect();
-                let Some(tys) = tys else {
-                    return false;
-                };
+                let each = |of: TypeId| elems.iter().all(|&e| child_ty(e) == Some(of));
                 match ty {
-                    Type::Struct { fields, .. } => **fields == *tys,
+                    Type::Struct { fields, .. } => {
+                        let mut pairs = fields.iter().zip(elems);
+                        fields.len() == elems.len() && pairs.all(|(&f, &e)| child_ty(e) == Some(f))
+                    }
                     Type::Array { elem, len } => {
-                        u64::try_from(tys.len()) == Ok(*len) && tys.iter().all(|t| t == elem)
+                        u64::try_from(elems.len()) == Ok(*len) && each(*elem)
                     }
                     Type::Vector { elem, len } => {
-                        u32::try_from(tys.len()) == Ok(*len) && tys.iter().all(|t| t == elem)
+                        u32::try_from(elems.len()) == Ok(*len) && each(*elem)
                     }
                     _ => false,
                 }
@@ -461,14 +461,11 @@ impl<'a> Verifier<'a> {
                 let Some(base_ty) = child_ty(base) else {
                     return false;
                 };
-                let idx: Option<Vec<(TypeId, Option<u64>)>> = indices
-                    .iter()
-                    .map(|&i| {
-                        let k = self.p.consts.get(i)?;
-                        Some((k.ty, const_int(&k.value)))
-                    })
-                    .collect();
-                idx.is_some_and(|idx| self.gep_ok(*src_ty, base_ty, &idx, c.ty))
+                let index = |&i: &ConstId| {
+                    let k = self.p.consts.get(i)?;
+                    Some((k.ty, const_int(&k.value)))
+                };
+                self.gep_ok(*src_ty, base_ty, indices.iter().map(index), c.ty)
             }
         }
     }
@@ -479,8 +476,8 @@ impl<'a> Verifier<'a> {
         keep: bool,
         meter: &mut Meter,
     ) -> Result<Option<BodyGraphs>, Error> {
-        let name = self.diag(f.name);
-        let fn_err = |k| verify_error(k, Location::function(name.clone(), None, None));
+        let name = self.p.symbols.get(f.name).unwrap_or(b"?");
+        let fn_err = |k| verify_error(k, Location::function(diag(name), None, None));
         let Some((ret, params, _)) = fn_sig(self.types(), f.ty) else {
             return Err(fn_err(VerifyError::MalformedFunction));
         };
@@ -887,20 +884,17 @@ impl<'a> Verifier<'a> {
                 ..
             } => {
                 let base = vt(*base)?;
-                let idx: Result<Vec<(TypeId, Option<u64>)>, Error> = indices
-                    .iter()
-                    .map(|&i| {
-                        let ty = vt(i)?;
-                        let value = match i {
-                            Value::Const(c) => {
-                                self.p.consts.get(c).and_then(|k| const_int(&k.value))
-                            }
-                            Value::Arg(_) | Value::Inst(_) => None,
-                        };
-                        Ok((ty, value))
-                    })
-                    .collect();
-                operand(self.gep_ok(*src_ty, base, &idx?, res))
+                for &i in indices {
+                    vt(i)?;
+                }
+                let index = |&i: &Value| {
+                    let value = match i {
+                        Value::Const(c) => self.p.consts.get(c).and_then(|k| const_int(&k.value)),
+                        Value::Arg(_) | Value::Inst(_) => None,
+                    };
+                    Some((vt(i).ok()?, value))
+                };
+                operand(self.gep_ok(*src_ty, base, indices.iter().map(index), res))
             }
             InstKind::AtomicRmw {
                 op,
@@ -1039,8 +1033,6 @@ impl<'a> Verifier<'a> {
                 if incoming.iter().any(|&(_, b)| !cx.body.blocks.contains(b)) {
                     return Err(cx.err(VerifyError::BadBlockRef));
                 }
-                let mut blocks: Vec<BlockId> = incoming.iter().map(|&(_, b)| b).collect();
-                blocks.sort_unstable();
                 let mut entries: Vec<(BlockId, Value)> =
                     incoming.iter().map(|&(v, b)| (b, v)).collect();
                 entries.sort_unstable();
@@ -1050,7 +1042,7 @@ impl<'a> Verifier<'a> {
                 });
                 // `Cfg` lists predecessors by ascending source block, once per parallel edge.
                 let preds = cx.block.map(|b| cfg.predecessors(b));
-                if !preds.is_some_and(|p| p.eq(blocks.iter().copied())) || !consistent {
+                if !preds.is_some_and(|p| p.eq(entries.iter().map(|&(b, _)| b))) || !consistent {
                     return Err(cx.err(VerifyError::PhiPredecessors));
                 }
                 Ok(())
@@ -1170,12 +1162,13 @@ impl<'a> Verifier<'a> {
     }
 
     /// A scalar `getelementptr`: the base is a pointer, every index an integer, struct indices
-    /// constant `i32`s in range, and the result a pointer in the base's space.
+    /// constant `i32`s in range, and the result a pointer in the base's space. Each index is its
+    /// type and its constant value; none of them may be missing.
     fn gep_ok(
         &self,
         src_ty: TypeId,
         base: TypeId,
-        indices: &[(TypeId, Option<u64>)],
+        mut indices: impl Iterator<Item = Option<(TypeId, Option<u64>)>>,
         res: TypeId,
     ) -> bool {
         let types = self.types();
@@ -1185,14 +1178,16 @@ impl<'a> Verifier<'a> {
         if !types.is_sized(src_ty) || self.ty(res) != Some(&Type::Ptr { space: *space }) {
             return false;
         }
-        let Some((first, rest)) = indices.split_first() else {
-            return true;
-        };
-        if !self.is_int_scalar(first.0) {
-            return false;
+        match indices.next() {
+            None => return true,
+            Some(Some((first, _))) if self.is_int_scalar(first) => {}
+            Some(_) => return false,
         }
         let mut cur = src_ty;
-        for &(ity, value) in rest {
+        for index in indices {
+            let Some((ity, value)) = index else {
+                return false;
+            };
             cur = match self.ty(cur) {
                 Some(Type::Struct { fields, .. }) => {
                     let field = match (self.ty(ity), value) {

@@ -25,16 +25,18 @@
 //! holds what only the translator refuses.
 
 use std::fmt;
+use std::sync::Arc;
 
 /// A symbol or metadata name kept for diagnostics only.
-// Boxed twice, so a name takes one word in the errors and locations that carry it.
+// Boxed within, so a name takes one word in the errors and locations that carry it; shared, since a
+// reader makes the location of an error it may meet before it meets one.
 #[derive(Clone, PartialEq, Eq, Hash)]
-pub struct DiagName(Box<Box<str>>);
+pub struct DiagName(Arc<Box<str>>);
 
 impl DiagName {
     /// Wrap a name for diagnostics.
     pub fn new(name: impl Into<Box<str>>) -> DiagName {
-        DiagName(Box::new(name.into()))
+        DiagName(Arc::new(name.into()))
     }
 }
 
