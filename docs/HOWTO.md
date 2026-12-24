@@ -21,8 +21,9 @@ export METAL2VULKAN_LLVM_AS=/path/to/llvm-as
 export METAL2VULKAN_SPIRV_VAL=/path/to/spirv-val
 ```
 
-The runtime opens the Vulkan loader when it makes a device (or takes the consumer's
-`vkGetInstanceProcAddr` when it adopts one). Nothing links against Vulkan at build time.
+The runtime opens the Vulkan loader when it makes an instance: the system's (`Instance::new`), or
+the loader and drivers the consumer names (`Instance::with_drivers`). Nothing links against Vulkan
+at build time.
 
 ## 2. Compile
 
@@ -54,10 +55,8 @@ pins it exactly; the translator's input errors are that crate's types.
 The translator keeps no cache; it gives you keys and encodings to keep one
 ([API.md section 7](API.md#7-caching)):
 
-- A key is a SHA-256 of the inputs, `cache::SEMANTICS_VERSION` and the device's profile
-  fingerprint, known before compiling.
-- A decode checks the format and semantics versions, the key, the profile fingerprint and a
-  checksum. Every `ArtifactError` is a cache miss: compile again and replace the entry.
+- [API.md](API.md#7-caching) has the keys, and what a decode checks. Every `ArtifactError` is a
+  cache miss: compile again and replace the entry.
 - The versions move independently: the crate's (the API), `SEMANTICS_VERSION` (the output; a bump
   misses every cached artifact), `ARTIFACT_FORMAT_VERSION` (the encoding) and `RUNTIME_VERSION`
   (what the runtime does with an unchanged artifact).

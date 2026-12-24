@@ -69,9 +69,7 @@
 //! - **Compiled stages.** A stage the compile layer already compiled (`StageSource::Compiled`)
 //!   answers what its compile kept of the entry it compiled, the same as its function's stage.
 //!
-//! Not answered: tensor bindings and reference types (no tensor support), an object or mesh
-//! function's payload (mesh functions do not decode), and `MTLFunctionReflection.userAnnotation`
-//! (its AIR form is unmeasured).
+//! Not answered: tensor bindings and reference types (no tensor support).
 
 mod derive;
 mod function;

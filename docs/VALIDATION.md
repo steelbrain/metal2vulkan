@@ -349,10 +349,11 @@ RUSTFLAGS='--cfg m2v_gpu' cargo nextest run -p metal2vulkan-runtime --all-featur
 
 ## The matrix
 
-The matrix checks one commit on every lab GPU and on lavapipe at once. The lab's round runs it at
-each commit that lands on `development`: it collects each leg's records and judges them with
-`scripts/matrix/results.py`, read from the tree at that commit, against the same leg's records at
-an earlier commit (below). The tree holds the reading and the rules; the round is the lab's.
+The matrix checks one commit on every lab GPU and on lavapipe at once. The lab's full round runs
+it, about once a day, on the newest commit of `development`: it collects each leg's records and
+judges them with `scripts/matrix/results.py`, read from the tree at that commit, against the same
+leg's records at an earlier commit (below). The tree holds the reading and the rules; the round is
+the lab's.
 
 A leg is one GPU, named by its PCI `vendor:device`, or `lavapipe`, or `core`. Each of a leg's
 suites is a job of the round, and the GPUs' jobs run at once, one at a time on each node.
@@ -472,17 +473,9 @@ What the matrix does not judge yet:
   once two plays of one commit there are shown to give the same ones. A play whose stream holds no
   `m2v.check` and that lists no frame records none;
 - a frame or burst row's instructions where `instructions.tsv` stores no count for the card: the
-  file stores none today, and a row whose counts at one commit spread past 1% on a card is named
-  here with its spread and gets none. Measured at 1c94527342, the spread of `own_per_run` between
-  the harness's two processes (`harness`, `harness-again`; the larger over the smaller, less one):
-  - Radeon 780M `1002:15bf`: `frame` 3.30%, `frame_5cb` 1.36%;
-  - Radeon 780M `1002:1900`: `frame` 6.93%, `burst_2000x5` 1.57%, `burst_160_shared` 1.40%;
-  - Radeon RX 7900 XTX `1002:744c`: `frame_5cb` 2.10%;
-  - GeForce RTX 2080 `10de:1e87`: `burst_160` 1.13%;
-  - GeForce RTX 3090 `10de:2204`: `burst_160_shared` 3.00%, `burst_160` 2.98%;
-  - GeForce RTX 5080 Laptop GPU `10de:2c19`: `burst_160` 3.56%, `burst_160_shared` 3.07%;
-  - Iris Xe Graphics (Raptor Lake-P) `8086:a7a0`: `frame` 5.54%;
-  - Radeon RX 550 `1002:699f`: none;
+  file stores none today. A row whose counts at one commit spread past 1% on a card gets none. In
+  each of six rounds that ran the harness twice a card, `burst_2000x5` lay within 0.69% on all
+  eight cards; every other frame and burst row passed 1% on some card;
 - the time of a harness row that a card records and nothing judges (`RECORD_ONLY_TIMES`): its
   time (the steady) and its GPU p50 on that card take no part in the cross-GPU outlier judge, the
   leg shows its GPU p10, p50, p90 and steady (`record_only_lines`), and the row's counts and gauges
@@ -494,8 +487,7 @@ What the matrix does not judge yet:
   `sampling_deep_512x512x16`, whose steady time in one process sits at one of two levels, about
   50 to 67 us or about 78 to 98 us, at every commit: 24 processes alternated between two commits
   put each commit's per-process p50 at the higher level in 6 of 12. The four leave the list once
-  a round on a newer driver shows one level in 3 processes. They joined it by the planner's
-  ruling, under the shrink-only rule below;
+  a round on a newer driver shows one level in 3 processes;
 - the return row's time (`harness-new/returns_to_fixed/took`): how soon an idle device is back at
   no Private memory, held by the row's check to a minute, the minute being the check's guard
   against a device that never comes back, no bound on how soon;
@@ -503,9 +495,9 @@ What the matrix does not judge yet:
   matrix item names with its reason;
 - lavapipe and the Windows host's and the Mac's legs, which run no harness suite.
 
-Each card and row named above with its spread is a hole in the matrix, so that list only shrinks:
-a pair leaves it once the cause of its spread is read and fixed, or once its count is made stable,
-and no pair joins it without the planner's ruling.
+Each card and row whose time nothing judges (`RECORD_ONLY_TIMES`) is a hole in the matrix, so that
+list only shrinks: a pair leaves it once the cause of its spread is read and fixed, and no pair
+joins it without a ruling.
 
 Every cache has a test that fills it past its capacity and records its gauge.
 

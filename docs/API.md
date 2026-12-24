@@ -1383,14 +1383,10 @@ Where Metal's rules differ from Vulkan's, the pipeline gives Metal's answer:
   refused, `Unsupported{Barycentrics}` needing the feature.
 - A vertex function stores `Layer` or `ViewportIndex` as it writes the index, on a device with
   `shaderOutputLayer` or `shaderOutputViewportIndex`; on a device without the output it is
-  refused needing it, as `Unsupported(LayeredRendering)`. Metal
-  requires the same value at every vertex of a primitive ("If values differ, the behavior and
-  value passed to the fragment function are undefined.", the Metal Shading Language
-  specification), and Vulkan the same of `Layer` and `ViewportIndex`
-  (VUID-VkPipelineShaderStageCreateInfo-stage-02596 and -02597); where a program breaks that, the
-  layer or viewport is the device's choice (section 10). An index the function declares and never
-  writes (`undef` in every value it returns), which Metal gives no value, is stored as 0, the same
-  at every vertex. The stored `Layer` is 0 at or past the pass's
+  refused needing it, as `Unsupported(LayeredRendering)`. Values that differ between the vertices
+  of a primitive are section 10's. An index the function declares and never writes (`undef` in
+  every value it returns), which Metal gives no value, is stored as 0, the same at every vertex.
+  The stored `Layer` is 0 at or past the pass's
   length, which each draw pushes, so in a pass of one layer every index renders slice 0, as
   Metal's does. A device without `multiViewport` draws through one viewport, so there the vertex
   function stores no viewport index at all; a draw that selects among more than one viewport
@@ -3475,7 +3471,8 @@ named states the rule in full.
 - **A vertex function's `[[render_target_array_index]]` and `[[viewport_array_index]]` are stored
   as the function writes them.** Metal requires the same value at every vertex of a primitive;
   where a program breaks that, the layer or viewport is the device's choice. Metal leaves such a
-  primitive undefined (the Metal Shading Language specification), and Vulkan asks the same value
+  primitive undefined ("If values differ, the behavior and value passed to the fragment function
+  are undefined.", the Metal Shading Language specification), and Vulkan asks the same value
   of `Layer` and `ViewportIndex` at every vertex of a primitive
   (VUID-VkPipelineShaderStageCreateInfo-stage-02596 and -02597).
 - **A point near the viewport's edge or the clip volume is clipped or culled by the device's own
@@ -4103,11 +4100,9 @@ named states the rule in full.
   (`metal2vulkan-runtime`'s `CommandBuffer::status`, `add_scheduled_handler` and
   `wait_until_scheduled`). Apple defines `MTLCommandBufferStatusScheduled` as "All dependencies have
   been resolved and the command buffer has been scheduled for execution", and promises no time
-  between the two. Every queue's command buffers go to the device's one `VkQueue`, which takes one
-  `vkQueueSubmit2` call at a time, all made by the device's one submit thread, and the runtime
-  schedules each command buffer there once that thread is free: its earlier calls have returned,
-  whichever queue they were for, and so have the scheduled handlers it runs (the runtime's README,
-  Queues, command buffers and events). So a command buffer whose wait an earlier submission's
+  between the two. The device's one submit thread schedules every queue's command buffers, each
+  once its earlier driver calls and scheduled handlers have returned (the runtime's README, Queues,
+  command buffers and events). So a command buffer whose wait an earlier submission's
   signal meets stays `Committed`, its scheduled handlers not run, for as long as that submission's
   driver call lasts, where an Apple M3 Max had scheduled it while the signalling command buffer
   still ran. A command buffer that waits for nothing, the signalling one among them, stays

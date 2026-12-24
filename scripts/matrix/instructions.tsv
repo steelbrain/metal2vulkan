@@ -5,8 +5,7 @@
 # release harness, as the matrix's harness items run it; a debug build's counts are no count here.
 # One count per card and row, the card a column of its PCI vendor:device (results.card_of), stored
 # for a row whose counts at one commit lie within 1% of each other on every card
-# (results.INSTRUCTIONS_BAND); a row they spread wider is named with its spread in
-# docs/VALIDATION.md and not gated. A count only ratchets down: a landing that lowers it by more
-# than 1% stores the lower one, at a named pin on the planner's word, and nothing raises it without
-# a ruling. A row or card with no count here is named and not gated.
+# (results.INSTRUCTIONS_BAND); a row they spread wider is not gated. A count only ratchets down: a
+# landing that lowers it by more than 1% stores the lower one, at a named pin, and nothing raises
+# it without a ruling. A row or card with no count here is named and not gated.
 row
