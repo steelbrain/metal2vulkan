@@ -16,7 +16,7 @@
 //! No run makes a pipeline of a kernel that declares constants and was made by
 //! `newFunctionWithName:`, where Metal ends the process.
 //!
-//! Every kernel runs at most eight threads, one loops, four times,, and no table is called past its
+//! Every kernel runs at most eight threads, its loops four steps, and no table is called past its
 //! entries.
 
 use crate::case::{call, Abort, Case, Input, MetalSource, Side};
