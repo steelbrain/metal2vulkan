@@ -798,6 +798,11 @@ pub fn specialize_dynamic(
         globals: &parts.globals,
         consts: &parts.consts,
         fcs: &fcs,
+        // The kernel's own indices, before OpenCL mode moves them past its hidden buffers.
+        buffers: match hidden {
+            Some(_) => u64::from(opencl::MAX_ARGUMENTS),
+            None => interface::BUFFERS,
+        },
     };
     let (mut ep, structs, absent) = values.entry(abi, ep)?;
     // The lane parameters `matmul2d`'s lowering added.
@@ -1241,6 +1246,7 @@ pub fn static_values(
         globals: &parts.globals,
         consts: &parts.consts,
         fcs: &fcs,
+        buffers: interface::BUFFERS,
     };
     Ok(globals
         .iter()

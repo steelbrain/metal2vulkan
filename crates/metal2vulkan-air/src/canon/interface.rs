@@ -45,10 +45,12 @@
 //! `index .. index + count`; an acceleration structure or function table binds at a buffer index),
 //! 31 threadgroup memory entries, 128 texture entries, and 16 sampler entries. A binding past its
 //! table is one no Metal compiler emits, so it is invalid input (`AbiError::SlotPastTable`) rather
-//! than a shape the lowering has to bound. Two present parameters whose slots overlap in one table
-//! are an invalid request (`RequestError::OverlappingArgument`, naming the later one): MSL refuses
-//! such a pair outright, so only function constants that set a slot make one, and Metal then
-//! refuses the specialization when it makes the function.
+//! than a shape the lowering has to bound. Apple's OpenCL compiler emits one: a kernel of a pipeline
+//! of OpenCL mode takes its buffer arguments at any index below 1,024
+//! (`canon::opencl::MAX_ARGUMENTS`). Two present parameters whose slots overlap in one table are an
+//! invalid request (`RequestError::OverlappingArgument`, naming the later one): MSL refuses such a
+//! pair outright, so only function constants that set a slot make one, and Metal then refuses the
+//! specialization when it makes the function.
 
 use crate::abi::{AbiInt, AirAbi, EntryPoint, OutputRole, ParamRole, PatchInput, Predicate};
 use crate::abi::{MemberKind, OutputBinding, ParamBinding, Slot, StructInfo};
@@ -79,6 +81,9 @@ pub(super) struct Values<'a> {
     pub consts: &'a ConstTable,
     /// Function constants and the globals derived from them.
     pub fcs: &'a HashMap<GlobalId, FcState>,
+    /// The entries of the buffer table: [`Table::Buffer`]'s, or a kernel's of OpenCL mode
+    /// (`canon::opencl::MAX_ARGUMENTS`).
+    pub buffers: u64,
 }
 
 /// A global the ABI reads as an integer does not hold one.
@@ -238,7 +243,7 @@ impl Values<'_> {
             let arg = p.param;
             self.role(&mut p.role)
                 .map_err(|e| located(e, &ep.name, Some(arg)))?;
-            if past_table(&p.role) {
+            if past_table(&p.role, self.buffers) {
                 return Err(InputError::new(
                     InputErrorKind::Abi(AbiError::SlotPastTable),
                     Location::metadata(
@@ -307,6 +312,9 @@ fn duplicate_color(outputs: &[OutputBinding]) -> Result<(), Error> {
     Ok(())
 }
 
+/// The entries of the buffer table of a function of no OpenCL mode.
+pub(super) const BUFFERS: u64 = 31;
+
 /// One of Metal's argument tables per function.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Table {
@@ -320,7 +328,8 @@ impl Table {
     /// Its entries, every GPU family's maximum in Metal's feature set tables.
     fn entries(self) -> u64 {
         match self {
-            Table::Buffer | Table::Threadgroup => 31,
+            Table::Buffer => BUFFERS,
+            Table::Threadgroup => 31,
             Table::Texture => 128,
             Table::Sampler => 16,
         }
@@ -347,15 +356,19 @@ fn table_slots(r: &ParamRole) -> Option<(Table, Slot)> {
 }
 
 /// Whether the resolved argument-table slots of entry parameter role `r` run past Metal's table
-/// for its kind ([`table_slots`]). No Metal compiler emits such a binding, so it is malformed AIR
-/// (`AbiError::SlotPastTable`).
-fn past_table(r: &ParamRole) -> bool {
+/// for its kind ([`table_slots`]), the buffer table of `buffers` entries. No compiler of Apple's
+/// emits such a binding, so it is malformed AIR (`AbiError::SlotPastTable`).
+fn past_table(r: &ParamRole, buffers: u64) -> bool {
     let Some((table, location)) = table_slots(r) else {
         return false;
     };
     match (location.index, location.count) {
         (AbiInt::Const(index), AbiInt::Const(count)) => {
-            u64::from(index) + u64::from(count) > table.entries()
+            let entries = match table {
+                Table::Buffer => buffers,
+                Table::Threadgroup | Table::Texture | Table::Sampler => table.entries(),
+            };
+            u64::from(index) + u64::from(count) > entries
         }
         _ => false,
     }

@@ -180,6 +180,11 @@ pub fn function_key(
     // `Debug` form is a total encoding of it, as the profile fingerprint's is of the profile.
     h.bytes(format!("{:?}", canonical_inputs(inputs)).as_bytes());
     // Each part only where it is present: its tag's length prefix keeps the encoding unambiguous.
+    // The form of a kernel of OpenCL mode has a version of its own: 2, where every slot past
+    // Metal's buffer table is reached at its address.
+    if inputs.open_cl_mode {
+        h.bytes(b"open-cl-mode").u64(2);
+    }
     if !linked.is_empty() {
         h.bytes(b"linked-functions").u64(linked.len() as u64);
         for l in linked {

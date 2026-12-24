@@ -1,0 +1,190 @@
+//! An OpenCL kernel of any number of buffer-indexed arguments, in the shape Apple's OpenCL
+//! compiler writes it (`__entry_many` loads each value from its constant pointer and calls the
+//! kernel, an internal function), and what it computes. The translator's, the front end's and the
+//! runtime's tests run it.
+//!
+//! For thread `i` of [`THREADS`], with `x` the word argument `k` holds for it (a pointer's word
+//! `i`, or the value): each pointer `k` takes `2 x + k` at word `THREADS + i`, and argument 0, a
+//! pointer, the sum of every `(k + 1) x` at word `2 * THREADS + i`.
+
+/// The threads of the kernel's dispatch.
+pub const THREADS: u32 = 4;
+
+/// The words a pointer argument's buffer holds.
+pub const WORDS: usize = 3 * THREADS as usize;
+
+/// One argument.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Argument {
+    /// `__global uint *`.
+    Pointer,
+    /// `uint`, by value.
+    Value,
+}
+
+/// `pointers` pointers, then `values` values.
+pub fn arguments(pointers: usize, values: usize) -> Vec<Argument> {
+    let mut all = vec![Argument::Pointer; pointers];
+    all.resize(pointers + values, Argument::Value);
+    all
+}
+
+/// The kernel's module, LLVM text; its entry is `__entry_many`. The first of `arguments` is a
+/// pointer.
+///
+/// [`typed_module`] is the same module in the text Metal's own assembler reads.
+pub fn module(arguments: &[Argument]) -> String {
+    use Argument::{Pointer, Value};
+    assert_eq!(arguments.first(), Some(&Pointer));
+    let list = |of: &dyn Fn(usize, Argument) -> String| {
+        let each: Vec<String> = (arguments.iter().enumerate())
+            .map(|(k, &a)| of(k, a))
+            .collect();
+        each.join(", ")
+    };
+    let entry = list(&|k, a| match a {
+        Pointer => format!("ptr addrspace(1) %a{k}"),
+        Value => format!("ptr addrspace(2) %a{k}"),
+    });
+    let inner = list(&|k, a| match a {
+        Pointer => format!("ptr addrspace(1) %a{k}"),
+        Value => format!("i32 %a{k}"),
+    });
+    let passed = list(&|k, a| match a {
+        Pointer => format!("ptr addrspace(1) %a{k}"),
+        Value => format!("i32 %v{k}"),
+    });
+    let mut out = format!(
+        "target datalayout = \"e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32\"\n\
+target triple = \"air64_v29-apple-macosx27.0.0\"\n\
+define void @__entry_many({entry}) #0 {{\nentry:\n"
+    );
+    for (k, _) in (arguments.iter().enumerate()).filter(|(_, &a)| a == Value) {
+        out += &format!("  %v{k} = load i32, ptr addrspace(2) %a{k}, align 4\n");
+    }
+    out += &format!(
+        "  tail call fastcc void @many({passed})\n  ret void\n}}\n\
+define internal fastcc void @many({inner}) #0 {{\nentry:\n\
+  %id = tail call i32 @air.get_global_id.i32(i32 0) #1\n\
+  %i = zext i32 %id to i64\n\
+  %o = add i64 %i, {THREADS}\n\
+  %p = add i64 %i, {}\n",
+        2 * THREADS
+    );
+    let mut sum = String::from("0");
+    for (k, &a) in arguments.iter().enumerate() {
+        let x = match a {
+            Pointer => {
+                out += &format!(
+                    "  %r{k} = getelementptr inbounds i32, ptr addrspace(1) %a{k}, i64 %i\n  \
+%x{k} = load i32, ptr addrspace(1) %r{k}, align 4\n  \
+%d{k} = shl i32 %x{k}, 1\n  \
+%e{k} = add i32 %d{k}, {k}\n  \
+%w{k} = getelementptr inbounds i32, ptr addrspace(1) %a{k}, i64 %o\n  \
+store i32 %e{k}, ptr addrspace(1) %w{k}, align 4\n"
+                );
+                format!("%x{k}")
+            }
+            Value => format!("%a{k}"),
+        };
+        out += &format!(
+            "  %m{k} = mul i32 {x}, {}\n  %s{k} = add i32 {sum}, %m{k}\n",
+            k + 1
+        );
+        sum = format!("%s{k}");
+    }
+    let o = 5 + arguments.len();
+    out += &format!(
+        "  %q = getelementptr inbounds i32, ptr addrspace(1) %a0, i64 %p\n  \
+store i32 {sum}, ptr addrspace(1) %q, align 4\n  ret void\n}}\n\
+declare i32 @air.get_global_id.i32(i32) #1\n\
+attributes #0 = {{ nounwind }}\n\
+attributes #1 = {{ nounwind readnone willreturn }}\n\
+!air.kernel = !{{!0}}\n!air.version = !{{!1}}\n!air.language_version = !{{!2}}\n\
+!air.compile_options = !{{!{o}, !{}, !{}}}\n\
+!0 = !{{ptr @__entry_many, !3, !4}}\n\
+!1 = !{{i32 2, i32 9, i32 0}}\n\
+!2 = !{{!\"Metal\", i32 1, i32 1, i32 0}}\n\
+!3 = !{{}}\n\
+!4 = !{{{}}}\n",
+        o + 1,
+        o + 2,
+        list(&|k, _| format!("!{}", 5 + k)),
+    );
+    // Metal makes no pipeline of OpenCL mode of a module without its compile options.
+    for (at, option) in ["denorms", "fast_math", "framebuffer_fetch"]
+        .iter()
+        .enumerate()
+    {
+        out += &format!("!{} = !{{!\"air.compile.{option}_disable\"}}\n", o + at);
+    }
+    for (k, &a) in arguments.iter().enumerate() {
+        let role = match a {
+            Pointer => format!(
+                "!\"air.buffer\", !\"air.location_index\", i32 {k}, i32 1, !\"air.read_write\", !\"air.address_space\", i32 1"
+            ),
+            Value => format!("!\"air.constant\", !\"air.location_index\", i32 {k}, i32 1"),
+        };
+        out += &format!(
+            "!{} = !{{i32 {k}, {role}, !\"air.arg_type_size\", i32 4, !\"air.arg_type_align_size\", i32 4, !\"air.arg_type_name\", !\"uint\", !\"air.arg_name\", !\"a{k}\"}}\n",
+            5 + k
+        );
+    }
+    out
+}
+
+/// [`module`] with typed pointers, as Metal's assembler (`xcrun metal-as`) reads it.
+pub fn typed_module(arguments: &[Argument]) -> String {
+    let parameters: Vec<&str> = (arguments.iter())
+        .map(|a| match a {
+            Argument::Pointer => "i32 addrspace(1)*",
+            Argument::Value => "i32 addrspace(2)*",
+        })
+        .collect();
+    module(arguments)
+        .replace("ptr addrspace(1)", "i32 addrspace(1)*")
+        .replace("ptr addrspace(2)", "i32 addrspace(2)*")
+        .replace(
+            "!{ptr @__entry_many",
+            &format!("!{{void ({})* @__entry_many", parameters.join(", ")),
+        )
+}
+
+/// The word argument `k` holds for thread `thread`, a value every thread's.
+pub fn held(arguments: &[Argument], k: usize, thread: u32) -> u32 {
+    let own = match arguments[k] {
+        Argument::Pointer => thread,
+        Argument::Value => 0,
+    };
+    1000 * (k as u32 + 1) + own
+}
+
+/// What pointer argument `k`'s buffer holds before the dispatch, or a value's one word.
+pub fn before(arguments: &[Argument], k: usize) -> Vec<u32> {
+    match arguments[k] {
+        Argument::Value => vec![held(arguments, k, 0)],
+        Argument::Pointer => (0..WORDS as u32)
+            .map(|word| match word < THREADS {
+                true => held(arguments, k, word),
+                false => 0xEEEE_EEEE,
+            })
+            .collect(),
+    }
+}
+
+/// What pointer argument `k`'s buffer holds after the dispatch, where argument `n` held
+/// `held(n, thread)`.
+pub fn after(arguments: &[Argument], k: usize, held: impl Fn(usize, u32) -> u32) -> Vec<u32> {
+    let mut words = vec![0xEEEE_EEEE; WORDS];
+    for i in 0..THREADS {
+        let at = i as usize;
+        words[at] = held(k, i);
+        words[at + THREADS as usize] = held(k, i).wrapping_mul(2).wrapping_add(k as u32);
+        if k == 0 {
+            words[at + 2 * THREADS as usize] = (0..arguments.len()).fold(0u32, |sum, n| {
+                sum.wrapping_add(held(n, i).wrapping_mul(n as u32 + 1))
+            });
+        }
+    }
+    words
+}

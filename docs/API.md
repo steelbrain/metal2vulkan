@@ -993,7 +993,13 @@ through buffer arguments it reads at any index.
     index 0, four `uint`s the dispatcher fills with the dispatch's global offset in each of its
     dimensions and its dimension count, `__printf_buffer` at 1 and
     `__image_order_data_type_table` at 2. Each argument the kernel binds at a buffer index sits 3
-    past its own; threadgroup memory (`__local`), textures and samplers keep theirs. The
+    past its own; threadgroup memory (`__local`), textures and samplers keep theirs. That holds
+    past Metal's 31 buffer indices: the kernel takes up to 1,024 such arguments (pointers and
+    arguments passed by value; as many `uint`s as Apple's OpenCL passes, whose
+    `CL_DEVICE_MAX_PARAMETER_SIZE` is 4,096 bytes), so indices up to 1,026, and one of more is
+    `AbiError::SlotPastTable`, as any index past 30 is of a function outside the mode. A slot past
+    30 is always reached at its address (`PushField::SlotGuestBase`), never through a binding of
+    set 0, and its accesses are held to the alignment they need. The
     reflection lists the kernel's arguments at those indices, then the three buffers (read-only
     `uint` 4 bytes, read-write `char` 1 byte, read-only `uint` 4 bytes), each used, as the M3 Max
     answers. OpenCL C's work-item functions read the dispatch: `get_global_id(d)` is the thread's
@@ -4336,6 +4342,14 @@ named states the rule in full.
   for `get_local_size`, `get_global_size` and `get_num_groups`, as OpenCL C defines them. The M3
   Max (macOS 27.0.1) leaves unwritten the store of `get_global_id(3) + get_local_size(4) +
   get_global_size(5)`, where the runtime stores 2.
+- **An OpenCL kernel of many arguments reflects each at an index of its own** in a pipeline of
+  OpenCL mode, however many there are. Metal's pipeline packs a kernel of 26 or more
+  buffer-indexed arguments (pointers and arguments passed by value) into one argument buffer of
+  every pointer and one structure of every value, and its reflection shows those
+  (`crates/metal2vulkan-conformance/probes/opencl_arguments.m` states the whole rule, measured on
+  an M3 Max, macOS 27.0.1). No program can tell but by the reflection: a dispatcher binds what the
+  reflection it reads names, and the kernel reads and writes the same arguments
+  (the conformance cases `opencl-arguments-*`).
 - **A kernel's write through a texture view whose swizzle permutes its format's channels is
   stored as written** (`metal2vulkan-runtime`'s `Texture::new_texture_view_with_swizzle`), where
   an Apple M3 Max (macOS 27.0.1) stores it through the swizzle (a write of `(0x33, 0x66, 0xb3,

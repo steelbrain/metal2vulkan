@@ -12,7 +12,8 @@
 //! ([`vector_word_phases`]), the dispatches and answer of the threadgroup-memory fixture the
 //! runtime's device test and the conformance suite both hold ([`threadgroup_start`]), the `half`
 //! simdgroup sums and products and Metal's answers to them, which the product's interpreter tests
-//! and the runtime's device test both run ([`half_simd_reductions`]), and the
+//! and the runtime's device test both run ([`half_simd_reductions`]), an OpenCL kernel of any
+//! number of arguments and what it computes ([`opencl_arguments`]), and the
 //! counter of a thread's user-space instructions the matrix's
 //! instructions-per-draw records are measured with ([`instructions`]).
 //!
@@ -40,6 +41,7 @@ pub mod linked_signatures;
 pub mod litmus;
 pub mod loop_kernels;
 pub mod metallib;
+pub mod opencl_arguments;
 pub mod scratch;
 pub mod spirv;
 pub mod stitched;

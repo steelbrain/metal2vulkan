@@ -44,7 +44,8 @@ pub enum Axis {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum SlotClass {
-    /// `[[buffer(n)]]`, n < 31.
+    /// `[[buffer(n)]]`, n < 31; a kernel of OpenCL mode
+    /// (`ComputePipelineDescriptor::open_cl_mode_enabled`) takes n < 1027.
     Buffer,
     /// `[[texture(n)]]`, n < 128.
     Texture,

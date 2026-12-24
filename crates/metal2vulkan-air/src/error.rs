@@ -523,7 +523,8 @@ pub enum AbiError {
     /// entries (a buffer or argument buffer, a buffer table's elements, or an acceleration
     /// structure or function table, which bind at a buffer index), 31 threadgroup memory
     /// entries, 128 texture entries, or 16 sampler entries per function, every GPU family's
-    /// maximum in Metal's feature set tables. No Metal compiler emits such a binding.
+    /// maximum in Metal's feature set tables. No Metal compiler emits such a binding. A kernel of
+    /// a pipeline of OpenCL mode takes 1,024 buffer entries (`canon::opencl::MAX_ARGUMENTS`).
     SlotPastTable,
     /// An entry's root carries a trailing attribute its stage does not read: one no stage models,
     /// or one another stage models (`early_fragment_tests` on a kernel). Named by the key the root

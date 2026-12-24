@@ -1143,3 +1143,97 @@ fn an_opencl_mode_simdgroup_barrier_keeps_metals_flags() {
         assert_eq!(storage, [0x100], "OpenCL mode {open_cl_mode}");
     }
 }
+
+/// The pipeline of OpenCL mode of the kernel of `pointers` pointers and `values` values
+/// (`metal2vulkan_devtools::opencl_arguments`).
+fn many(pointers: usize, values: usize) -> ComputePipelineDescriptor {
+    use metal2vulkan_devtools::opencl_arguments::{arguments, module};
+    let f = function(&module(&arguments(pointers, values)), "__entry_many");
+    descriptor(StageSource::Function(f), true)
+}
+
+/// A kernel of OpenCL mode takes its buffer arguments at plain indices however many there are, as
+/// its AIR states them: 3 past each argument's own, past Metal's 31 included. It compiles for
+/// every kind of device, one that binds a kernel's buffers and one that addresses them, and
+/// reaches every slot past the table at its address: set 0 binds slots of the table alone. The
+/// limit is 1,024 arguments, and one more is `AbiError::SlotPastTable`, which a plain pipeline
+/// answers past 31.
+#[test]
+fn an_opencl_mode_kernel_takes_arguments_past_metals_buffer_table() {
+    use crate::air::error::{AbiError, InputErrorKind};
+    use crate::pipeline::sym::{PushField, SlotClass};
+    use crate::pipeline::BindingSource;
+    let b = Budget::standard();
+    let mut forms = [0; 2];
+    for stem in [
+        "moltenvk-m3",
+        "lavapipe",
+        "amd-780m-radv",
+        "nvidia-rtx50-linux",
+        "intel-irisxe-anv",
+    ] {
+        let dev = device(stem);
+        let binds = dev.profile().binds_kernel_buffers();
+        forms[usize::from(binds)] += 1;
+        for (pointers, values) in [
+            (28, 0),
+            (29, 0),
+            (31, 0),
+            (32, 0),
+            (36, 0),
+            (2, 34),
+            (200, 56),
+        ] {
+            let what = format!("{stem}: {pointers} pointers, {values} values");
+            let d = many(pointers, values);
+            let own = rows(&d)
+                .iter()
+                .filter(|(name, ..)| name.starts_with('a'))
+                .map(|(_, _, index, ..)| *index)
+                .collect::<Vec<_>>();
+            let want: Vec<u32> = (3..3 + (pointers + values) as u32).collect();
+            assert_eq!(own, want, "{what}: reflected indices");
+            let made = (dev.compile_compute_pipeline(&d, &b))
+                .unwrap_or_else(|error| panic!("{what}: {error}"));
+            let slots = &made.interface.slots;
+            for index in want {
+                assert!(
+                    slots
+                        .keys()
+                        .any(|s| s.class == SlotClass::Buffer && s.index == index),
+                    "{what}: slot {index} is no slot of the interface"
+                );
+            }
+            let bound: Vec<u32> = (made.layout.sets.iter())
+                .filter(|set| set.set == 0)
+                .flat_map(|set| &set.bindings)
+                .filter_map(|binding| match binding.source {
+                    BindingSource::Buffer(slot) => Some(slot.index),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(!bound.is_empty(), binds, "{what}: {bound:?}");
+            assert!(bound.iter().all(|&slot| slot < 31), "{what}: {bound:?}");
+            let addressed = |index: u32| {
+                (made.interface.push.iter().flat_map(|p| &p.fields))
+                    .any(|f| matches!(f.field, PushField::SlotGuestBase(s) if s.index == index))
+            };
+            for index in 31..3 + (pointers + values) as u32 {
+                assert!(addressed(index), "{what}: slot {index} has no address");
+            }
+        }
+    }
+    println!("devices that address and that bind a kernel's buffers: {forms:?}");
+    assert!(forms[0] > 0 && forms[1] > 0, "{forms:?}");
+    let dev = device("moltenvk-m3");
+    let compiled = |d: &ComputePipelineDescriptor| dev.compile_compute_pipeline(d, &b).map(|_| ());
+    let past = |d: &ComputePipelineDescriptor| match compiled(d) {
+        Err(Error::InvalidInput(e)) => e.kind == InputErrorKind::Abi(AbiError::SlotPastTable),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(compiled(&many(1, 1023)), Ok(()));
+    assert!(past(&many(1, 1024)));
+    let mut plain = many(32, 0);
+    plain.open_cl_mode_enabled = false;
+    assert!(past(&plain));
+}

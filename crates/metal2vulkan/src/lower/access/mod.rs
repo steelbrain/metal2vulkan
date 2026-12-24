@@ -1132,6 +1132,10 @@ pub(crate) fn constant_offset(cx: &SelectCx<'_>, ptr: Value) -> Option<i64> {
     cx.memory.offset(ptr).and_then(|o| o.exact())
 }
 
+/// The slots of Metal's buffer argument table, which set 0 binds
+/// (`DeviceProfile::binds_kernel_buffers`).
+const BUFFER_TABLE_SLOTS: u32 = 31;
+
 /// [`finish_slots`]'s placement, in its charged working tables.
 fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotChoice>>, Error> {
     let p = cx.profile;
@@ -1152,6 +1156,13 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
     // (`DeviceProfile::binds_kernel_buffers`); a slot a wide pointer, a typed atomic or the
     // stage-in fetch reaches keeps its device address, as every slot of another stage does.
     let bound = stage == Stage::Kernel && p.binds_kernel_buffers();
+    // The slots whose addresses the dispatch may bind at a multiple of 4 below their argument's
+    // alignment. A slot past Metal's buffer table, which a kernel of OpenCL mode takes
+    // (`air::canon::opencl`), is one always: set 0 binds the table's slots alone, and no consumer's
+    // mask of slots names it.
+    let word_bound = |cx: &SelectCx<'_>, s: &SlotRef| {
+        s.index >= BUFFER_TABLE_SLOTS || cx.inputs.word_bound_buffers.contains(s)
+    };
     let shared_slot = |s: SlotRef| {
         memory
             .slots
@@ -1186,7 +1197,7 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
         // (`LoweringInputs::word_bound_buffers`): a view's `uvec4` and `uvec2` units take the bind
         // offset to be a multiple of that alignment (`memory::leaf`). A slot a wide pointer may
         // reach, or a typed atomic, which needs a typed pointer, keeps its device address.
-        let binds = bound && !shared && !cx.inputs.word_bound_buffers.contains(&plan.slot);
+        let binds = bound && !shared && !word_bound(cx, &plan.slot);
         let l = if binds
             && !cx.families.access.dynamic.slots.contains(&i)
             && !cx.families.access.typed_slots.contains(&i)
@@ -1274,7 +1285,7 @@ fn place_slots(cx: &mut SelectCx<'_>, m: &mut Meter) -> Result<Vec<Option<SlotCh
                     let reach = cx.families.access.reach.get(&i).copied().unwrap_or(4);
                     // A slot bound at a multiple of 4 below its argument's alignment is held to
                     // what its accesses need: 4 for words, 8 where a 64-bit atomic may reach it.
-                    let align = match cx.inputs.word_bound_buffers.contains(&plan.slot) {
+                    let align = match word_bound(cx, &plan.slot) {
                         true if cx.families.access.wide_atomics64 => align.min(8),
                         true => align.min(reach.max(4)),
                         false => align,

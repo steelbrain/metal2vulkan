@@ -17,6 +17,12 @@
 //!   constant). The pipeline's reflection lists them after the kernel's arguments, each used.
 //! - **Indices.** Each argument bound at a buffer index sits 3 past the index its node states;
 //!   threadgroup memory (`__local`), textures and samplers keep theirs.
+//! - **Many arguments.** The AIR states a plain index for every argument however many there are,
+//!   and a slot past Metal's table of 31 is a slot here like any other, up to 1,024 arguments
+//!   (`MAX_ARGUMENTS`). Metal's own pipeline packs a kernel of 26 or more buffer-indexed arguments
+//!   into one or two buffers (the conformance crate's probe `opencl_arguments` states the rule),
+//!   which only its reflection and what the dispatcher then binds show: the kernel reads the same
+//!   arguments.
 //! - **Work-item functions.** `get_global_id(d)` is the thread's position in the grid plus the
 //!   offset in `d`, `get_global_offset(d)` the offset, `get_work_dim()` the count, and
 //!   `get_local_id`, `get_group_id`, `get_local_size`, `get_global_size` and `get_num_groups` the
@@ -86,6 +92,11 @@ use super::rewrite::{self, append_params, invariant, Becomes};
 /// How far past the index its node states a buffer-indexed argument sits: past the three hidden
 /// buffers.
 const HIDDEN_BUFFERS: u32 = 3;
+
+/// The most buffer-indexed arguments a kernel of OpenCL mode takes, so its last slot is
+/// `MAX_ARGUMENTS + 2`: as many 4-byte values as Apple's OpenCL passes a kernel
+/// (`CL_DEVICE_MAX_PARAMETER_SIZE`, 4096 bytes on an M3 Max under macOS 27.0.1).
+pub(super) const MAX_ARGUMENTS: u32 = 1024;
 
 /// The hidden buffers, in index order: their names, element types, sizes, accesses and address
 /// spaces, as the M3 Max's reflection states them.
