@@ -161,12 +161,13 @@ fn facts_of(
                 }
             }
         }
-        // Construct nesting, parents first.
+        // Construct nesting, parents first. A predicated dispatch runs its arms one after another,
+        // never as switches of switches.
         let mut depth = vec![0u32; n];
         for (id, st) in tree.stmts().rev() {
             meter.tick(1)?;
             let d = depth.get(id.index()).copied().unwrap_or(0);
-            let inner = d.saturating_add(u32::from(super::is_construct(st)));
+            let inner = d.saturating_add(super::constructs(st).min(1));
             if u64::from(inner) > CONSTRUCT_NESTING / 2 {
                 return Err(Error::LimitExceeded(Limit::ConstructNesting));
             }

@@ -293,7 +293,7 @@ impl StructTree {
 
     /// An upper bound on the SPIR-V blocks the lowering produces for this tree:
     /// the entry block, plus per construct its merge and one first block per arm (`If` 3,
-    /// `GuardPending` 2, `Switch`/`Dispatch` 1 + arms), plus 4 per `Loop` (header, first body
+    /// `GuardPending` 2, `Switch` 1 + arms, `Dispatch` its arms and 2 per switch), plus 4 per `Loop` (header, first body
     /// block, continue, merge). Every statement of the arena counts.
     pub fn lowered_blocks(&self) -> u64 {
         self.stmts.iter().fold(1u64, |blocks, stmt| {
@@ -301,7 +301,9 @@ impl StructTree {
                 Stmt::If { .. } => 3,
                 Stmt::GuardPending(_) => 2,
                 Stmt::Switch { cases, .. } => 2 + cases.len() as u64,
-                Stmt::Dispatch { arms, .. } => 1 + arms.len() as u64,
+                Stmt::Dispatch { arms, .. } => {
+                    arms.len() as u64 + 2 * dispatch_switches(arms.len()).1
+                }
                 Stmt::Loop { .. } => 4,
                 _ => 0,
             })
@@ -312,6 +314,25 @@ impl StructTree {
     pub fn ledger_bytes(&self) -> usize {
         self.ledger_bytes
     }
+}
+
+/// The most ways one switch of a [`Stmt::Dispatch`] chooses among. A dispatch's arms mostly leave
+/// through the same loop, and a driver that lowers a switch to a chain of tests nests each arm in
+/// the one before it (Mesa's `nir_opt_loop`), while llvmpipe follows no condition nested more than
+/// 80 deep: it drops the rest without an error. A dispatch over the hundreds of exits a loop may
+/// have is therefore switches of switches, which nest by this many a level.
+pub(super) const DISPATCH_WAYS: usize = 16;
+
+/// The switches a dispatch over `arms` is emitted as: how deep they nest, and an upper bound on
+/// how many they are.
+pub(super) fn dispatch_switches(arms: usize) -> (u32, u64) {
+    let (mut deep, mut many, mut runs) = (0, 0, arms);
+    while runs > 1 {
+        runs = runs.div_ceil(DISPATCH_WAYS);
+        deep += 1;
+        many += runs as u64;
+    }
+    (deep, many)
 }
 
 /// The structurizer's result.

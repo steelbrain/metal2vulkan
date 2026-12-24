@@ -9,7 +9,7 @@
 //! | `Code(b)` | [`CodeEmitter::block`] (the block's instructions, demotion loads/stores included) |
 //! | `If(c, a, b)` | `if_` on [`CodeEmitter::cond`]; an empty `b` is the header's edge to the merge, both empty drop the `If` |
 //! | `Switch` | `switch_` on [`CodeEmitter::selector`], one arm per target, the default arm last |
-//! | `Dispatch(sel, arms)` | `switch_` on the loaded selector: case `i` is `arms[i]`, the last arm is the default (a single arm is inlined) |
+//! | `Dispatch(sel, arms)` | `switch_` on the loaded selector: case `i` is `arms[i]`, the last arm is the default (a single arm is inlined); past [`DISPATCH_WAYS`] arms, a switch over runs of them, each its own switch |
 //! | `Loop(body)` | `loop_`, whose `exit_sel` is the selector of the `Dispatch` that follows the loop |
 //! | `Break` / `Continue` | `break_` / `continue_` of the innermost loop |
 //! | `SetSel` / `SetPending` | a store of the constant |
@@ -43,7 +43,7 @@ use crate::spirv::ids::{DemoteTy, TypeId, Value, VarId};
 use crate::spirv::ir::{BinOp, MemAccess, Unrolling};
 
 use super::cfg::SelVar;
-use super::tree::{Stmt, StmtId, StructTree, Structured};
+use super::tree::{dispatch_switches, Stmt, StmtId, StructTree, Structured, DISPATCH_WAYS};
 
 /// What P8 needs from lowering. `lower::Emitter` implements it from the `Plan`; the value
 /// environment is the emitter's own.
@@ -211,12 +211,13 @@ fn lookup(index: &[(ValueId, VarId)], v: ValueId) -> Option<VarId> {
         .map(|(_, var)| *var)
 }
 
-/// Whether `s` opens a builder construct when emitted (a nesting level of the recursion).
-fn is_construct(s: &Stmt) -> bool {
+/// The builder constructs `s` nests its children in when emitted (nesting levels of the
+/// recursion).
+fn constructs(s: &Stmt) -> u32 {
     match s {
-        Stmt::If { .. } | Stmt::Switch { .. } | Stmt::Loop { .. } | Stmt::GuardPending(_) => true,
-        Stmt::Dispatch { arms, .. } => arms.len() > 1,
-        _ => false,
+        Stmt::If { .. } | Stmt::Switch { .. } | Stmt::Loop { .. } | Stmt::GuardPending(_) => 1,
+        Stmt::Dispatch { arms, .. } => dispatch_switches(arms.len()).0,
+        _ => 0,
     }
 }
 
@@ -263,7 +264,7 @@ fn check_tree(s: &Structured, meter: &mut Meter) -> Result<(), Error> {
                 _ => {}
             }
             let d = depth.get(id.index()).copied().unwrap_or(0);
-            let inner = d.saturating_add(u32::from(is_construct(st)));
+            let inner = d.saturating_add(constructs(st));
             if u64::from(inner) > CONSTRUCT_NESTING {
                 return Err(Error::LimitExceeded(Limit::ConstructNesting));
             }
@@ -520,12 +521,17 @@ fn is_empty<E>(cx: &Cx<'_, E>, id: StmtId) -> BResult<bool> {
 fn arm<'a, 'e, E: CodeEmitter>(id: StmtId, lc: Option<&'a LoopCtx>) -> ArmFn<'a, Cx<'e, E>> {
     Box::new(move |fb, cx| {
         list(cx, fb, id, lc)?;
-        Ok(if fb.current_block().is_some() {
-            ArmEnd::FallThrough(Vec::new())
-        } else {
-            ArmEnd::Exits
-        })
+        Ok(ended(fb))
     })
+}
+
+/// How an arm without values ended: it falls through where a block is still open.
+fn ended(fb: &FunctionBuilder<'_>) -> ArmEnd {
+    if fb.current_block().is_some() {
+        ArmEnd::FallThrough(Vec::new())
+    } else {
+        ArmEnd::Exits
+    }
 }
 
 /// Emit statement `id` (a sequence walked with an explicit stack) into the open block. `lc` is the
@@ -694,21 +700,51 @@ fn emit_dispatch<E: CodeEmitter>(
     let Stmt::Dispatch { sel, arms } = st else {
         return Err(BuildError::Control(ControlRule::NoCurrentBlock));
     };
-    let Some((default, cases)) = arms.split_last() else {
-        return Err(BuildError::Control(ControlRule::CaseLiterals));
-    };
     let ptr = cx.sel_ptr(fb, *sel)?;
     let s = fb.load(ptr, MemAccess::default())?;
-    let cases = cases
-        .iter()
-        .enumerate()
-        .map(|(i, a)| {
-            let lit =
-                u32::try_from(i).map_err(|_| BuildError::Control(ControlRule::CaseLiterals))?;
-            Ok((vec![lit], arm(*a, lc)))
-        })
-        .collect::<BResult<Vec<_>>>()?;
-    fb.switch_(cx, s, cases, arm(*default, lc))?;
+    choose(cx, fb, (s, 0), arms, lc)
+}
+
+/// Run the arm of `arms` that `sel - first` numbers, the last one for any other value: a switch
+/// of at most [`DISPATCH_WAYS`] ways, over equal runs of the arms where there are more, each
+/// run a switch of its own.
+fn choose<E: CodeEmitter>(
+    cx: &mut Cx<'_, E>,
+    fb: &mut FunctionBuilder<'_>,
+    (sel, first): (Value, usize),
+    arms: &[StmtId],
+    lc: Option<&LoopCtx>,
+) -> BResult<()> {
+    let literal =
+        |n: usize| u32::try_from(n).map_err(|_| BuildError::Control(ControlRule::CaseLiterals));
+    let (mut run, mut bits) = (1usize, 0u32);
+    while arms.len().div_ceil(run) > DISPATCH_WAYS {
+        run *= DISPATCH_WAYS;
+        bits += DISPATCH_WAYS.ilog2();
+    }
+    let key = if bits == 0 {
+        sel
+    } else {
+        let bits = cx.konst(fb, bits)?;
+        fb.binary(BinOp::ShiftRightLogical, sel, bits)?
+    };
+    // `first` is a multiple of `run`: a run starts at a multiple of its own length, which `run`
+    // divides.
+    let mut cases = Vec::with_capacity(arms.len().div_ceil(run));
+    for (n, arms) in arms.chunks(run).enumerate() {
+        let body: ArmFn<'_, Cx<'_, E>> = match arms {
+            [only] => arm(*only, lc),
+            _ => Box::new(move |fb, cx| {
+                choose(cx, fb, (sel, first + n * run), arms, lc)?;
+                Ok(ended(fb))
+            }),
+        };
+        cases.push((vec![literal(first / run + n)?], body));
+    }
+    let Some((_, default)) = cases.pop() else {
+        return Err(BuildError::Control(ControlRule::CaseLiterals));
+    };
+    fb.switch_(cx, key, cases, default)?;
     Ok(())
 }
 

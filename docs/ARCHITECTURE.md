@@ -146,7 +146,7 @@ The structurizer reads the CFG through a view: blocks are opaque units and termi
 3. Find the loop nest.
 4. Demote every block-crossing value and phi to a `Function` variable.
 5. Canonicalize loops: back edges become `continue`, exits a `break` through one exit dispatch per
-   loop.
+   loop, written as switches of at most 16 ways.
 6. Place every acyclic region on the dominator tree, innermost loop first.
 7. Let tail jumps fall out and route the rest through one pending variable.
 8. Emit the tree through the builder, each block lowered by the plan's strategies.
