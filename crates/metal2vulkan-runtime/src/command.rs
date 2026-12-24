@@ -1769,11 +1769,16 @@ impl CommandBuffer {
     }
 
     /// `kernelStartTime`, in nanoseconds of [`host_time`](crate::host_time) where Metal gives
-    /// seconds: the host time at the commit, and once it is scheduled, the kernel end time of its
-    /// queue's command buffer before it where that is later, since Metal begins scheduling a
-    /// queue's command buffer once the one before it is scheduled; 0 before the commit.
+    /// seconds: the host time at the commit, or the kernel end time of its queue's command buffer
+    /// before it where that is later, since Metal begins scheduling a queue's command buffer once
+    /// the one before it is scheduled. 0 until [`kernel_end_time`](Self::kernel_end_time) is set:
+    /// Metal shows neither before both, one that waits for an event included.
     pub fn kernel_start_time(&self) -> u64 {
-        self.state().times.kernel_start
+        let times = &self.state().times;
+        match times.kernel_end {
+            0 => 0,
+            _ => times.kernel_start,
+        }
     }
 
     /// `kernelEndTime`, in nanoseconds of [`host_time`](crate::host_time) where Metal gives
@@ -4218,12 +4223,12 @@ impl CbInner {
             .extend_from_slice(waits);
     }
 
-    /// Its kernel start ([`CommandBuffer::kernel_start_time`]): the host time at its commit, raised
-    /// as it is scheduled to the time its queue's command buffer before it was, before any of its
-    /// work goes to the GPU; and its kernel end ([`CommandBuffer::kernel_end_time`]), before its
-    /// last segment goes. So its GPU times are placed no earlier than each allows
-    /// (`complete::Retiree::earliest_start`). Final before the completion thread learns of its
-    /// submission.
+    /// Its kernel start ([`CommandBuffer::kernel_start_time`]), here before its kernel end is set
+    /// too: the host time at its commit, raised as it is scheduled to the time its queue's command
+    /// buffer before it was, before any of its work goes to the GPU; and its kernel end
+    /// ([`CommandBuffer::kernel_end_time`]), before its last segment goes. So its GPU times are
+    /// placed no earlier than each allows (`complete::Retiree::earliest_start`). Final before the
+    /// completion thread learns of its submission.
     pub(crate) fn kernel_times(&self) -> (u64, u64) {
         let times = &lock(&self.state).times;
         (times.kernel_start, times.kernel_end)

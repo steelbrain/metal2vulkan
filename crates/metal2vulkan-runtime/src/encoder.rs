@@ -1025,10 +1025,11 @@ impl ComputeCommandEncoder {
     /// `setBytes:length:atIndex:`: the bytes are copied into the parameter ring now, as Metal
     /// copies them, and the slot's address is the copy's. The slot's stride is 0, as
     /// [`set_buffer_with_attribute_stride`](Self::set_buffer_with_attribute_stride) says. Metal
-    /// documents the call for data under 4 KB and takes any length: data longer than one ring
-    /// chunk (64 KiB) takes a block of the ring's memory type of its own, allocated in the call
-    /// (counted in [`Metrics::ring_block_allocations`](crate::Metrics::ring_block_allocations))
-    /// and freed by the block-maker thread once the command buffer retired.
+    /// documents the call for data under 4 KB, and an Apple M3 Max ends the process from 32 KiB on;
+    /// here any length a buffer can have is taken: data longer than one ring chunk (64 KiB) takes
+    /// a block of the ring's memory type of its own, allocated in the call (counted in
+    /// [`Metrics::ring_block_allocations`](crate::Metrics::ring_block_allocations)) and freed by
+    /// the block-maker thread once the command buffer retired.
     ///
     /// Err: [`Refusal::BufferIndex`] for an index of 31 or more; [`Refusal::BufferTooLong`] for
     /// data longer than a buffer ([`MAX_BUFFER_LENGTH`](crate::MAX_BUFFER_LENGTH));

@@ -28,7 +28,7 @@
 //! [`Metrics::ring_block_allocations`](crate::Metrics::ring_block_allocations), and takes that
 //! meet it then wait for it. The runtime never reads the ring back.
 //!
-//! A write longer than a chunk (`set_bytes` data past 64 KiB, which Metal takes at any length)
+//! A write longer than a chunk (`set_bytes` data past 64 KiB, longer than an Apple M3 Max takes)
 //! takes no chunk: it takes a block of the ring type of its own, as long as the write, its
 //! alignment and its zeroed tail need, made on the writing thread and counted at the same site,
 //! which its command buffer keeps until it retires and then gives back to the block-maker thread

@@ -1221,7 +1221,8 @@ pub(crate) mod on_device {
 
     /// A command buffer that signals E, waits for F and works on: the host sees E and the work
     /// before it while the rest is held, and sets F, and then the rest runs. Another queue goes
-    /// on meanwhile; the same queue waits behind it.
+    /// on meanwhile; the same queue waits behind it. Neither of the two held shows a kernel time
+    /// before it is scheduled.
     #[test]
     fn every_device_holds_a_command_buffer_from_its_waiting_segment_on() {
         each_device(|name, _, device| {
@@ -1263,6 +1264,10 @@ pub(crate) mod on_device {
             assert_eq!(word(&c), 3, "{name}: another queue goes on");
             assert_eq!(held.status(), CommandBufferStatus::Committed, "{name}");
             assert_eq!(behind.status(), CommandBufferStatus::Committed, "{name}");
+            for held in [&held, &behind] {
+                let times = (held.kernel_start_time(), held.kernel_end_time());
+                assert_eq!(times, (0, 0), "{name}: its kernel times while held");
+            }
             assert_eq!((word(&b), word(&d)), (0, 0), "{name}: held");
             assert!(
                 submitted.lines().is_empty(),

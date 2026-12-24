@@ -745,8 +745,8 @@ entry:
         }
     }
 
-    /// `set_bytes` data longer than one parameter ring chunk, 80,000 bytes, which Metal takes as it
-    /// takes any length: a dispatch reads every word of the copy, those past the chunk's 64 KiB
+    /// `set_bytes` data longer than one parameter ring chunk, 80,000 bytes, more than an
+    /// Apple M3 Max takes: a dispatch reads every word of the copy, those past the chunk's 64 KiB
     /// among them, and a second copy of 4 bytes set after it on the same encoder lies in the ring
     /// as before; and the block the long copy took goes back once its command buffer retired: with
     /// the block-maker thread's frees held it counts in `Gauges::unfreed_bytes`, at least the
