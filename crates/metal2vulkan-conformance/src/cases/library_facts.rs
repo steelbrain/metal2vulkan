@@ -68,12 +68,12 @@
 //! ordinal, so a difference reads `MTLLibraryTypeDynamic` against `MTLLibraryTypeExecutable`
 //! rather than 1 against 0.
 
-use crate::case::{Abort, Case, Failure, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{Abort, Case, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::function_facts::ConstantValue;
 use crate::library_facts::FunctionDescriptorSpec;
 use crate::recording::ShaderRef;
-use crate::transcript::{Digest, Node, Observed, Sites};
+use crate::transcript::{Node, Observed, Sites};
 use metal2vulkan::metal::FunctionOptions;
 
 /// The site the library's make sits at.
@@ -250,16 +250,7 @@ impl Case for LibraryFactsCase {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.loaded();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{}{extension}", self.fixture),
-                    entry: self.entry.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[self.entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -275,27 +266,16 @@ impl Case for LibraryFactsCase {
                 out
             }
         };
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("entry", self.entry.as_bytes()),
             Input::bytes("reads", &read),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let stop = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let loaded = self.loaded().loaded().map_err(|why| stop(LIBRARY, why))?;
-        let library = crate::case::made(sites, LIBRARY, side.library(&loaded.source()))?;
+        let library = self.loaded().library(side, sites, LIBRARY)?;
         let answer = match &self.reads {
             Reads::Library => side.library_facts(library).map(|facts| facts.node(FACTS)),
             Reads::Descriptor(descriptor) => side

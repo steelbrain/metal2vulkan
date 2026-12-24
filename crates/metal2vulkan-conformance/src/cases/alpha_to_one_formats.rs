@@ -40,7 +40,7 @@ use crate::values::StoreAction;
 use metal2vulkan::metal::{BlendFactor as F, PixelFormat};
 
 use super::extended_range_targets::{
-    blend_notices, fixture, fixture_inputs, not_read, padding_layout, program, shader_refs, shape,
+    blend_notices, fixture, fixture_inputs, padding_layout, program, shader_refs, shape,
     texel_layout, Format, FILLS, FILL_FLOAT, FORMATS, PLANES, READ_FLOAT, VERTEX,
 };
 
@@ -224,10 +224,7 @@ impl Case for AlphaToOne {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let fills = fixture(FILLS, VERTEX)
-            .loaded()
-            .map_err(|why| not_read("library/fills", why))?;
-        let library = made(sites, "library/fills", side.library(&fills.source()))?;
+        let library = fixture(FILLS, VERTEX).library(side, sites, "library/fills")?;
         let values = made(sites, "buffer/values", side.buffer(&self.values()))?;
         let extent = made(
             sites,
@@ -237,10 +234,7 @@ impl Case for AlphaToOne {
         let reader = match self.format.copies {
             true => None,
             false => {
-                let planes = fixture(PLANES, READ_FLOAT)
-                    .loaded()
-                    .map_err(|why| not_read("library/planes", why))?;
-                let held = made(sites, "library/planes", side.library(&planes.source()))?;
+                let held = fixture(PLANES, READ_FLOAT).library(side, sites, "library/planes")?;
                 let read = side.compute_pipeline(held, READ_FLOAT);
                 Some(made(sites, "pipeline/read", read)?)
             }

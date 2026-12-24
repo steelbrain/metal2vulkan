@@ -22,7 +22,7 @@ use crate::render::{
 use crate::transcript::{Element, Node, Observed, Sites, Value};
 use metal2vulkan::metal::PixelFormat;
 
-use super::extended_range_targets::{fixture, fixture_inputs, not_read, program, shader_refs};
+use super::extended_range_targets::{fixture, fixture_inputs, program, shader_refs};
 use super::integer_storage_writes::{format, value_bytes, Format, FIXTURE, NARROW, WIDTH};
 
 /// A `short4`'s targets.
@@ -97,10 +97,7 @@ impl Case for IntegerColorOutputs {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = fixture(self.fixture, self.vertex)
-            .loaded()
-            .map_err(|why| not_read("library", why))?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture(self.fixture, self.vertex).library(side, sites, "library")?;
         let values = match &self.values {
             Some(values) => Some(made(sites, "buffer/0", side.buffer(values))?),
             None => None,

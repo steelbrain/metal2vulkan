@@ -104,7 +104,7 @@ use metal2vulkan::metal::{
 };
 
 use super::extended_range_targets::{
-    fixture, fixture_inputs, not_read, program, shader_refs, shape, FILLS, FILL_FLOAT, VERTEX,
+    fixture, fixture_inputs, program, shader_refs, shape, FILLS, FILL_FLOAT, VERTEX,
 };
 
 // ---- The two subjects --------------------------------------------------------------------------
@@ -869,10 +869,7 @@ impl Case for BlendInteraction {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = fixture(FILLS, VERTEX)
-            .loaded()
-            .map_err(|why| not_read("library", why))?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture(FILLS, VERTEX).library(side, sites, "library")?;
         let sources = made(sites, "buffer/source", side.buffer(&self.source_bytes()))?;
         let extent = made(sites, "buffer/shape", side.buffer(&shape(self.side(), 1)))?;
         let destination = self.destination_bytes();

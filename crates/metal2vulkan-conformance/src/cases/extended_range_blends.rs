@@ -69,7 +69,7 @@ use crate::transcript::{Node, Observed, Sites, Value};
 use metal2vulkan::metal::{BlendFactor, BlendOperation, ColorWriteMask};
 
 use super::extended_range_targets::{
-    blend_notices, codes_and_padding, fixture, fixture_inputs, half_bytes, not_read, padding_apart,
+    blend_notices, codes_and_padding, fixture, fixture_inputs, half_bytes, padding_apart,
     padding_layout, program, read_layout, shader_refs, shape, texel_layout, Format, FILLS,
     FILL_HALF, FORMATS, HEIGHT, PLANES, READ_FLOAT, VERTEX, WIDTH,
 };
@@ -431,10 +431,7 @@ impl Case for ExtendedRangeBlend {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let (plane, alpha) = destination(&self.format);
-        let fills = fixture(FILLS, VERTEX)
-            .loaded()
-            .map_err(|why| not_read("library/fills", why))?;
-        let library = made(sites, "library/fills", side.library(&fills.source()))?;
+        let library = fixture(FILLS, VERTEX).library(side, sites, "library/fills")?;
         let colors = self.colors();
         let pipeline = made(
             sites,
@@ -450,10 +447,7 @@ impl Case for ExtendedRangeBlend {
         // would otherwise be rewritten by the kernel's own conversion.
         let mut planes_library = None;
         if !alpha.is_empty() {
-            let planes = fixture(PLANES, WRITE_FLOAT)
-                .loaded()
-                .map_err(|why| not_read("library/planes", why))?;
-            let held = made(sites, "library/planes", side.library(&planes.source()))?;
+            let held = fixture(PLANES, WRITE_FLOAT).library(side, sites, "library/planes")?;
             planes_library = Some(held);
             let write = made(
                 sites,
@@ -700,10 +694,7 @@ impl Case for RawMaskedDraw {
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let format = bgr10();
         let (plane, _) = destination(&format);
-        let fills = fixture(FILLS, VERTEX)
-            .loaded()
-            .map_err(|why| not_read("library/fills", why))?;
-        let library = made(sites, "library/fills", side.library(&fills.source()))?;
+        let library = fixture(FILLS, VERTEX).library(side, sites, "library/fills")?;
         let colors = self.colors();
         let pipeline = made(
             sites,

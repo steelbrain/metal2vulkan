@@ -38,13 +38,11 @@
 //! Nothing here can fault a GPU: one compute pass a dispatch, at most four threads, no loop and no
 //! sampling.
 
-use crate::case::{call, made, Abort, Bindings, Case, Failure, Handle, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, made, Abort, Bindings, Case, Handle, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::texture::{TextureRequest, Upload};
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, TextureSwizzle, TextureSwizzleChannels, TextureUsage};
 
 /// The fixture every kernel lives in.
@@ -371,25 +369,15 @@ impl SwizzledStorage {
             true => Element::U8,
             false => Element::U32,
         };
-        ByteLayout {
-            region: Region::Texture {
-                level: 0,
-                slice: 0,
-                aspect: Aspect::Color,
-                sample: 0,
-                origin: [0, 0, 0],
-                size: [SIDE, SIDE, 1],
-            },
+        // The channels cover every byte of a row, so there is no gap.
+        ByteLayout::image(
+            Aspect::Color,
+            [SIDE, SIDE],
             element,
-            row_offset: 0,
-            row_elements: SIDE * self.format.channels() as u32,
-            row_pitch: pitch,
-            rows: SIDE,
-            image_pitch: pitch * SIDE,
-            images: 1,
-            // The channels cover every byte of a row, so there is no gap.
-            gaps: Gaps::Ignored,
-        }
+            SIDE * self.format.channels() as u32,
+            pitch,
+            Gaps::Ignored,
+        )
     }
 
     /// Make the parent, and the view where the case views one, answering the texture the kernels
@@ -441,32 +429,19 @@ impl Case for SwizzledStorage {
                 name: FIXTURE,
                 entry: kernel,
             };
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: kernel.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(fixture.shaders(&[kernel])?);
         }
         Ok(shaders)
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Fixture::new(FIXTURE);
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             // The texels every sub-run starts from, and the blank the output buffer holds.
             Input::bytes("texture:level", &self.format.level()),
             Input::bytes("buffer:0", &[BLANK; 16]),
-        ];
+        ]);
         // Every texture the sweep makes whole, parent and view, so a descriptor that moves is a
         // change to the case's inputs.
         let level = self.format.level();
@@ -499,11 +474,7 @@ impl Case for SwizzledStorage {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let mut pipelines = Vec::new();
         for kernel in self.kernels() {
             pipelines.push((

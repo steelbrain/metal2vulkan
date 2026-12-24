@@ -47,12 +47,12 @@
 
 use crate::allowance::Allowance;
 use crate::case::{
-    call, made, Abort, Bindings, Case, Failure, Handle, Input, MetalSource, SamplerSpec, Side,
-    TextureRole, TextureSpec,
+    call, made, Abort, Bindings, Case, Handle, Input, MetalSource, SamplerSpec, Side, TextureRole,
+    TextureSpec,
 };
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, SamplerAddressMode, SamplerMinMagFilter};
 
 /// The fixture the case runs, whose entry point is its own name.
@@ -297,33 +297,18 @@ impl Case for NearestPositions {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{}{extension}", FIXTURE.name),
-                entry: FIXTURE.entry.to_owned(),
-                source_sha256: crate::sha256_hex(FIXTURE.text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        FIXTURE.shaders(&[FIXTURE.entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(FIXTURE.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(FIXTURE.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = FIXTURE.inputs()?;
+        inputs.extend([
             Input::bytes("buffer:0", &coords()),
             Input::bytes("buffer:1", &vec![FILL; output_bytes()]),
             Input::bytes("texture:float", &float_texels()),
             Input::bytes("texture:uint", &small_texels()),
             Input::bytes("texture:int", &small_texels()),
-        ];
+        ]);
         for row in ROWS {
             inputs.push(Input::bytes(
                 format!("sampler:{}", row.name),
@@ -334,11 +319,7 @@ impl Case for NearestPositions {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = FIXTURE.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = FIXTURE.library(side, sites, "library")?;
         let pipeline = made(
             sites,
             "pipeline",

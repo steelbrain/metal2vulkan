@@ -19,13 +19,13 @@
 use super::srgb_storage_writes::{
     request, stored_layout, values, width_bytes, FORMATS, HEIGHT, WIDTH,
 };
-use crate::case::{call, made, Abort, Case, Failure, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, made, Abort, Case, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, TargetSpec,
 };
-use crate::transcript::{Digest, Node, Observed, Sites, Value};
+use crate::transcript::{Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, PrimitiveType};
 
 /// The fixture the functions live in.
@@ -64,31 +64,18 @@ impl Case for SrgbStorageFragmentWrites {
         let fixture = Fixture::new(FIXTURE);
         let mut shaders = Vec::new();
         for fragment in FRAGMENTS {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: format!("{COVER}+{fragment}"),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(fixture.shaders(&[&format!("{COVER}+{fragment}")])?);
         }
         Ok(shaders)
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Fixture::new(FIXTURE);
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("buffer:1", &width_bytes()),
             Input::bytes("attachment", &attachment().words()),
-        ];
+        ]);
         for fragment in FRAGMENTS {
             let pipeline = RenderPipelineSpec::new(COVER, fragment, &COLORS);
             inputs.push(Input::bytes(
@@ -107,11 +94,7 @@ impl Case for SrgbStorageFragmentWrites {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let shape = made(sites, "buffer/width", side.buffer(&width_bytes()))?;
         for fragment in FRAGMENTS {
             let pipeline = made(

@@ -69,7 +69,7 @@
 //! samples of the format refuses the target and the suite counts the case
 //! [`LacksFeature`](crate::verdict::Verdict::LacksFeature).
 
-use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
+use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, Side};
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::render::{
@@ -283,24 +283,14 @@ fn samples_layout() -> ByteLayout {
 /// The layout a resolve texture's read is compared under: one `half` a channel.
 fn resolve_layout() -> ByteLayout {
     let row_pitch = TEXEL * SIDE;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::F16,
-        row_offset: 0,
-        row_elements: SIDE * 4,
+    ByteLayout::image(
+        Aspect::Color,
+        [SIDE, SIDE],
+        Element::F16,
+        SIDE * 4,
         row_pitch,
-        rows: SIDE,
-        image_pitch: RESOLVE_BYTES,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+        Gaps::Compared,
+    )
 }
 
 /// The shader references both texts of both fixtures give.
@@ -311,23 +301,9 @@ fn shader_refs() -> Result<Vec<ShaderRef>, String> {
         (READS, READ_SAMPLES.to_owned()),
     ] {
         let held = Fixture::new(fixture);
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            refs.push(ShaderRef {
-                fixture: format!("{fixture}{extension}"),
-                entry: entry.clone(),
-                source_sha256: crate::sha256_hex(held.text(extension)?.as_bytes()),
-            });
-        }
+        refs.extend(held.shaders(&[&entry])?);
     }
     Ok(refs)
-}
-
-/// A fixture that would not load, as the abort at `at`.
-fn not_read(at: &str, why: String) -> Abort {
-    Abort {
-        at: at.to_owned(),
-        failure: Failure::named("FixtureNotRead", why),
-    }
 }
 
 /// The module's two cases.
@@ -404,14 +380,8 @@ impl Case for ResolveThenLoad {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let draws = Fixture::new(DRAWS)
-            .loaded()
-            .map_err(|why| not_read("library:draws", why))?;
-        let reads = Fixture::new(READS)
-            .loaded()
-            .map_err(|why| not_read("library:reads", why))?;
-        let draw_library = made(sites, "library:draws", side.library(&draws.source()))?;
-        let read_library = made(sites, "library:reads", side.library(&reads.source()))?;
+        let draw_library = Fixture::new(DRAWS).library(side, sites, "library:draws")?;
+        let read_library = Fixture::new(READS).library(side, sites, "library:reads")?;
         let states = colors();
         let pipeline = made(
             sites,

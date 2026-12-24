@@ -8,16 +8,14 @@
 //!
 //! Nothing here can fault a GPU: one draw of one triangle, one 8 by 8 target, no loop.
 
-use crate::case::{call, drawn_or_refused, made, Abort, Case, Failure, Input, MetalSource, Side};
+use crate::case::{call, drawn_or_refused, made, Abort, Case, Input, MetalSource, Side};
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     StageFunction, TargetSpec,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, PrimitiveType};
 
 const FIXTURE: Fixture = Fixture {
@@ -82,24 +80,14 @@ fn pipeline_spec() -> RenderPipelineSpec<'static> {
 /// The layout of the target's texels, a row of the layout a row of pixels and its element 4x + c
 /// channel c of pixel x.
 fn layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: SIDE * 4,
-        row_pitch: SIDE * TEXEL,
-        rows: SIDE,
-        image_pitch: SIDE * SIDE * TEXEL,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::image(
+        Aspect::Color,
+        [SIDE, SIDE],
+        Element::F32,
+        SIDE * 4,
+        SIDE * TEXEL,
+        Gaps::Compared,
+    )
 }
 
 /// The case.
@@ -120,17 +108,7 @@ impl Case for HalfDerivatives {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let mut shaders = Vec::new();
-        for entry in [VERTEX, FIXTURE.entry] {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{}{extension}", FIXTURE.name),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(FIXTURE.text(extension)?.as_bytes()),
-                });
-            }
-        }
-        Ok(shaders)
+        FIXTURE.shaders(&[VERTEX, FIXTURE.entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -151,11 +129,7 @@ impl Case for HalfDerivatives {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = FIXTURE.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = FIXTURE.library(side, sites, "library")?;
         let target = made(sites, "target", side.target(&target_spec()))?;
         let table = made(sites, "buffer/0", side.buffer(&table_bytes()))?;
         let read_back = made(sites, "buffer/read-back", side.zeroed_buffer(BYTES))?;

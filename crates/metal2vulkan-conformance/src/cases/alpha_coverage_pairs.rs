@@ -119,15 +119,13 @@
 use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{Abort, Case, Failure, Input, MetalSource, Side};
 use crate::degradation::Degradation;
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     Blend, ColorState, PassColor, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     TargetSpec,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
 use metal2vulkan::metal::{BlendFactor, BlendOperation, ColorWriteMask, PixelFormat};
 
 /// The owned fixture written for this family: a fullscreen triangle, a fragment whose colour comes
@@ -455,24 +453,14 @@ impl AlphaCoverageCase {
     /// The layout the one texel is read under: one element a channel.
     fn texel_layout(&self) -> ByteLayout {
         let row_pitch = self.texel_bytes();
-        ByteLayout {
-            region: Region::Texture {
-                level: 0,
-                slice: 0,
-                aspect: Aspect::Color,
-                sample: 0,
-                origin: [0, 0, 0],
-                size: [1, 1, 1],
-            },
-            element: Element::U8,
-            row_offset: 0,
-            row_elements: row_pitch,
+        ByteLayout::image(
+            Aspect::Color,
+            [1, 1],
+            Element::U8,
             row_pitch,
-            rows: 1,
-            image_pitch: row_pitch,
-            images: 1,
-            gaps: Gaps::Compared,
-        }
+            row_pitch,
+            Gaps::Compared,
+        )
     }
 
     /// The layout the report buffer's two words are read under: the runs, then the coverage.
@@ -530,34 +518,18 @@ impl Case for AlphaCoverageCase {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.fixture();
         let fragment = self.fragment();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{}{extension}", fixture.name),
-                    entry: format!("{VERTEX}+{fragment}"),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[&format!("{VERTEX}+{fragment}")])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = self.fixture();
         let colors = self.color_state();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("render-pipeline", &self.pipeline_spec(&colors).words()),
             Input::bytes("target", &self.target_spec().words()),
             Input::bytes("buffer:0", &self.color_bytes()),
-        ];
+        ]);
         if self.row.report != Report::NoAlpha {
             // The width the fragment indexes its report by, and the report's own zeroed words.
             inputs.push(Input::bytes("buffer:1", &1u32.to_le_bytes()));
@@ -574,11 +546,7 @@ impl Case for AlphaCoverageCase {
             at: at.to_owned(),
             failure,
         };
-        let loaded = self.fixture().loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = crate::case::made(sites, "library", side.library(&loaded.source()))?;
+        let library = self.fixture().library(side, sites, "library")?;
         let colors = self.color_state();
         let state = crate::case::made(
             sites,
@@ -700,7 +668,7 @@ mod tests {
     //! than listing answers, so a row that agrees for the wrong reason fails.
 
     use super::*;
-    use crate::recording::Recording;
+    use crate::recording::only_outcome;
     use crate::transcript::Transcript;
 
     /// How many samples `alpha` covers at `samples` at the pixel `(0, 0)`, by the measured rule:
@@ -745,18 +713,6 @@ mod tests {
             "a red code of {red} is no resolve of 0..={samples} covered samples"
         );
         best
-    }
-
-    /// The one outcome of `name`'s recorded Metal answer.
-    fn only_outcome(name: &str) -> Transcript {
-        let recording: Recording = crate::recording::read(name)
-            .unwrap_or_else(|why| panic!("{name}: no recording ({why})"));
-        let answer = recording
-            .answers
-            .first()
-            .unwrap_or_else(|| panic!("{name}: no answer"));
-        assert_eq!(answer.outcomes.len(), 1, "{name}: more than one outcome");
-        answer.outcomes[0].transcript.clone()
     }
 
     /// The bytes the site at `path` holds.

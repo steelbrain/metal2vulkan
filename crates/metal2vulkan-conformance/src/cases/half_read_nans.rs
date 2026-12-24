@@ -42,9 +42,9 @@ use crate::case::{
     call, made, Abort, Bindings, Case, Failure, Handle, Input, MetalSource, SamplerSpec, Side,
     TextureRole, TextureSpec,
 };
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::PixelFormat;
 
 /// The fixture both kernels live in.
@@ -230,22 +230,8 @@ fn blank_output() -> Vec<u8> {
 /// The layout a read-back is compared under: one row a texel, four words a row, so the element a
 /// diff names is the texel and the lane inside it.
 fn layout() -> ByteLayout {
-    let length = (TEXELS * 16) as u32;
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: u64::from(length),
-        },
-        element: Element::U32,
-        row_offset: 0,
-        row_elements: 4,
-        row_pitch: 16,
-        rows: TEXELS as u32,
-        image_pitch: length,
-        images: 1,
-        // Each row is four words and the rows abut, so there is no byte outside an element.
-        gaps: Gaps::Ignored,
-    }
+    // Each row is four words and the rows abut, so there is no byte outside an element.
+    ByteLayout::rows(TEXELS as u32, Element::U32, 4, 16, Gaps::Ignored)
 }
 
 impl Case for HalfReadNans {
@@ -276,30 +262,15 @@ impl Case for HalfReadNans {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         for (_, entry) in ACCESSES {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(
-                        Self::fixture(entry).text(extension)?.as_bytes(),
-                    ),
-                });
-            }
+            shaders.extend(Self::fixture(entry).shaders(&[entry])?);
         }
         Ok(shaders)
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Self::fixture(READ);
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             // The format is the question the case asks, so a case re-pointed at another one is
             // unrecorded rather than compared against the first's words.
             Input::bytes("format", &self.format.as_raw().to_le_bytes()),
@@ -308,18 +279,12 @@ impl Case for HalfReadNans {
             // The sampler the nearest-sample access reads through: a different filter or address
             // mode is a different question.
             Input::bytes("sampler", &SamplerSpec::new().words()),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let stop = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let loaded = Self::fixture(READ)
-            .loaded()
-            .map_err(|why| stop("library", why))?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Self::fixture(READ).library(side, sites, "library")?;
         let texture = made(
             sites,
             "texture",

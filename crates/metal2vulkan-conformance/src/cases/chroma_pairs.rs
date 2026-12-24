@@ -66,9 +66,9 @@ use crate::case::{
     TextureSpec,
 };
 use crate::degradation::Degradation;
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Sites, Value};
 use crate::work::{Plane, Rect, Resource, Step, TextureSpec as WorkTexture, Work};
 use metal2vulkan::metal::{PixelFormat, SamplerAddressMode, SamplerMinMagFilter};
 
@@ -798,21 +798,8 @@ const TEXELS: usize = (SIDE * SIDE) as usize;
 /// The layout `lanes` `float4`s are compared under: one row a lane of four channels, so a diff
 /// names the position and the channel.
 fn texel_layout(lanes: usize) -> ByteLayout {
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: (lanes * 16) as u64,
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: 4,
-        row_pitch: 16,
-        rows: lanes as u32,
-        image_pitch: (lanes * 16) as u32,
-        images: 1,
-        // A texel's four lanes fill its row, so there is nothing between them.
-        gaps: Gaps::Ignored,
-    }
+    // A texel's four lanes fill its row, so there is nothing between them.
+    ByteLayout::rows(lanes as u32, Element::F32, 4, 16, Gaps::Ignored)
 }
 
 /// The entries `access` runs, one a line, as the case's `entry` input: the read's and the nearest
@@ -866,34 +853,21 @@ impl Case for ChromaTexels {
         let fixture = self.fixture();
         let mut shaders = Vec::new();
         for (entry, _) in self.access.entries() {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{READ_FIXTURE}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(fixture.shaders(&[entry])?);
         }
         Ok(shaders)
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = self.fixture();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("entry", entry_names(self.access).as_bytes()),
             Input::bytes("format", &self.format.as_raw().to_le_bytes()),
             Input::bytes("texture:bytes", &self.access.texture_bytes()),
             Input::bytes("positions", &self.access.positions()),
             Input::bytes("buffer:blank", &[BLANK]),
-        ];
+        ]);
         if let Some(sampler) = self.access.sampler() {
             inputs.push(Input::bytes("sampler", &sampler.words()));
         }
@@ -902,11 +876,7 @@ impl Case for ChromaTexels {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let fixture = self.fixture();
-        let source = fixture.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&source.source()))?;
+        let library = fixture.library(side, sites, "library")?;
         let entries = self.access.entries();
         // An access of one entry makes its calls in the order its recording was taken in: the
         // pipeline before the texture, the output before the sampler.

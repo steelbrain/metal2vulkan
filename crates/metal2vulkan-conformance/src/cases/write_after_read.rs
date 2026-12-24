@@ -272,15 +272,7 @@ impl Case for WriteAfterRead {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = Fixture::new(FIXTURE);
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: [WHOLE, self.reader, SOLID].join("+"),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        fixture.shaders(&[&[WHOLE, self.reader, SOLID].join("+")])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {

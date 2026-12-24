@@ -9,12 +9,12 @@
 //! difference hides and where one word moving is a readable failure. None reads a texture or an
 //! input buffer, each binds one buffer, and none can fault a GPU.
 
-use crate::case::{call, made, Abort, Bindings, Case, Failure, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, made, Abort, Bindings, Case, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::replay::NOTICES_SITE;
 use crate::transcript::{
-    ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Transcript, Value,
+    ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Transcript, Value,
 };
 
 /// The threads in one threadgroup.
@@ -223,16 +223,7 @@ impl Case for PassBytes {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{}{extension}", self.fixture.name),
-                    entry: self.fixture.entry.to_owned(),
-                    source_sha256: crate::sha256_hex(self.fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        self.fixture.shaders(&[self.fixture.entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -241,32 +232,21 @@ impl Case for PassBytes {
         for axis in groups.iter().chain(&threads) {
             words.extend(axis.to_le_bytes());
         }
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(self.fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(self.fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = self.fixture.inputs()?;
+        inputs.extend([
             Input::bytes("dispatch", &words),
             // The output buffer starts zeroed on both sides, so the bytes the pass did not write
             // are part of the answer rather than whatever was there.
             Input::bytes("buffer:0", &vec![0u8; self.output_bytes() as usize]),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let stop = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let loaded = self.fixture.loaded().map_err(|why| stop("library", why))?;
         let (groups, threads) = self.dispatch();
         let length = self.output_bytes() as usize;
 
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = self.fixture.library(side, sites, "library")?;
         let pipeline = made(
             sites,
             "pipeline",

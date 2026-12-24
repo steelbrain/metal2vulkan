@@ -848,15 +848,7 @@ impl Case for PassStartRead {
             .chain(FUNCTIONS)
             .collect::<Vec<_>>()
             .join("+");
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: entry.clone(),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        fixture.shaders(&[&entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {

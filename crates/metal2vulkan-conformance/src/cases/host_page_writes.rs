@@ -118,9 +118,7 @@
 //! dispatch of 64 threads, no loop, two command buffers over 16 KiB of memory committed and waited
 //! for. The shapes that do fault are measured in the probe and are deliberately absent.
 
-use crate::case::{
-    call, drawn_or_refused, made, Abort, Case, Failure, Handle, Input, MetalSource, Side,
-};
+use crate::case::{call, drawn_or_refused, made, Abort, Case, Handle, Input, MetalSource, Side};
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::host_pages::{HostBufferSpec, PAGE_MULTIPLE};
 use crate::recording::ShaderRef;
@@ -440,16 +438,7 @@ impl Case for HostPageWrite {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = Fixture::new(self.row.shape.fixture());
         let entry = self.row.shape.entry();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{}{extension}", fixture.name),
-                    entry: entry.clone(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[&entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -497,13 +486,7 @@ impl Case for HostPageWrite {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let memory = made(sites, "host-buffer", side.host_buffer(&self.row.memory()))?;
-        let loaded = Fixture::new(self.row.shape.fixture())
-            .loaded()
-            .map_err(|why| Abort {
-                at: "library".to_owned(),
-                failure: Failure::named("FixtureNotRead", why),
-            })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(self.row.shape.fixture()).library(side, sites, "library")?;
 
         // The destinations the GPU copies the memory into. Ordinary device memory, pre-filled with
         // a third byte, so a copy that moved nothing reads as itself.

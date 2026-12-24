@@ -32,14 +32,13 @@
 
 use crate::allowance::Allowance;
 use crate::case::{
-    call, made, Abort, Bindings, Case, Failure, Handle, Input, MetalSource, Side, TextureRole,
-    TextureSpec,
+    call, made, Abort, Bindings, Case, Handle, Input, MetalSource, Side, TextureRole, TextureSpec,
 };
 use crate::degradation::Degradation;
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::replay::notice_allowance;
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::PixelFormat;
 
 /// The case.
@@ -216,21 +215,7 @@ fn rows() -> Vec<(&'static str, [usize; SLOTS])> {
 
 /// The layout a row's output is read under: a lane's ten `float4`s a row.
 fn layout() -> ByteLayout {
-    let length = lanes() * LANE;
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: u64::from(length),
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: LANE / 4,
-        row_pitch: LANE,
-        rows: lanes(),
-        image_pitch: length,
-        images: 1,
-        gaps: Gaps::Ignored,
-    }
+    ByteLayout::rows(lanes(), Element::F32, LANE / 4, LANE, Gaps::Ignored)
 }
 
 impl Case for BicubicTexelClasses {
@@ -251,32 +236,17 @@ impl Case for BicubicTexelClasses {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: FIXTURE.to_owned(),
-                source_sha256: crate::sha256_hex(Fixture::new(FIXTURE).text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        Fixture::new(FIXTURE).shaders(&[FIXTURE])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Fixture::new(FIXTURE);
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("buffer:coords", &coord_bytes()),
             Input::bytes("buffer:out", &blank()),
             Input::bytes("dispatch", &[lanes(), GROUP].map(u32::to_le_bytes).concat()),
-        ];
+        ]);
         for class in &CLASSES {
             inputs.push(Input::bytes(
                 format!("texture:{}", class.name),
@@ -291,11 +261,7 @@ impl Case for BicubicTexelClasses {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let pipeline = made(sites, "pipeline", side.compute_pipeline(library, FIXTURE))?;
         let mut textures: Vec<Handle> = Vec::new();
         for class in &CLASSES {

@@ -448,6 +448,19 @@ pub fn read(case: &str) -> Result<Recording, String> {
     serde_json::from_str(&text).map_err(|error| format!("{}: {error}", path.display()))
 }
 
+/// The transcript of `case`'s recording, for a test that reads what Metal answered: the recording
+/// is there and every run of it answered alike.
+#[cfg(test)]
+pub(crate) fn only_outcome(case: &str) -> Transcript {
+    let recording = read(case).unwrap_or_else(|why| panic!("{case}: no recording ({why})"));
+    let answer = recording
+        .answers
+        .first()
+        .unwrap_or_else(|| panic!("{case}: no answer"));
+    assert_eq!(answer.outcomes.len(), 1, "{case}: more than one outcome");
+    answer.outcomes[0].transcript.clone()
+}
+
 /// Write `recording` to the file [`recording_path`] names, pretty-printed so a diff of a
 /// re-recording reads.
 ///

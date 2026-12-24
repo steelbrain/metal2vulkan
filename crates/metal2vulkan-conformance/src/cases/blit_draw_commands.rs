@@ -39,7 +39,7 @@ use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     TargetSpec,
 };
-use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites};
 use metal2vulkan::metal::{IndirectCommandType, PixelFormat, PrimitiveType};
 
 /// The owned fixture the draws take: `tob_rect`, a rectangle from a buffer's two clip-space
@@ -287,24 +287,14 @@ fn unencoded() -> Vec<EncodedCommand> {
 /// The layout a leg's texels are read under: one element a channel, so a diff names the pixel and
 /// the channel.
 fn layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::U8,
-        row_offset: 0,
-        row_elements: ROW,
-        row_pitch: ROW,
-        rows: SIDE,
-        image_pitch: ROW * SIDE,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::image(
+        Aspect::Color,
+        [SIDE, SIDE],
+        Element::U8,
+        ROW,
+        ROW,
+        Gaps::Compared,
+    )
 }
 
 /// A buffer of `commands`, its encoding's answers a site of `name`.

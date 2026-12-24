@@ -20,11 +20,11 @@
 //! device, and every byte compares exactly. Nothing here can fault a GPU: one pass of two
 //! dispatches of 64 threads, each access inside its buffer, no loop.
 
-use crate::case::{made, Abort, Case, Failure, Input, MetalSource, Side};
+use crate::case::{made, Abort, Case, Input, MetalSource, Side};
 use crate::compute_pass::{ComputePass, ComputeStep, Dispatching};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Region, Sites};
 use metal2vulkan_devtools::vector_word_phases::{
     inputs, vec16_offsets, FIXTURE, OFFSETS, THREADS, VEC16, VEC16_AT_WORDS, WORDS,
 };
@@ -141,29 +141,14 @@ impl Case for VectorWordPhases {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         for entry in [WORDS, VEC16] {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture(entry).text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(fixture(entry).shaders(&[entry])?);
         }
         Ok(shaders)
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let f = fixture(WORDS);
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(f.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(f.text(METAL_TEXT)?.as_bytes()),
-            },
-        ];
+        let mut inputs = f.inputs()?;
         for (name, bytes) in BUFFERS.iter().zip(Self::bytes()) {
             inputs.push(Input::bytes(format!("buffer:{name}"), &bytes));
         }
@@ -183,11 +168,7 @@ impl Case for VectorWordPhases {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = fixture(WORDS).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture(WORDS).library(side, sites, "library")?;
         let words = made(
             sites,
             "pipeline/words",

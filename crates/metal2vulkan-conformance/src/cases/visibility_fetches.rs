@@ -20,7 +20,7 @@
 //! loop in either fixture.
 
 use crate::allowance::{Allowance, Justification, Loosening};
-use crate::case::{made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
+use crate::case::{made, Abort, Case, Handle, Input, MetalSource, Side};
 use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
@@ -161,15 +161,7 @@ impl Case for VisibilityFetches {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         for (name, entry) in [(VERTEX_FIXTURE, VERTEX), (FETCH_FIXTURE, FRAGMENT)] {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{name}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(
-                        fixture(name, entry).text(extension)?.as_bytes(),
-                    ),
-                });
-            }
+            shaders.extend(fixture(name, entry).shaders(&[entry])?);
         }
         Ok(shaders)
     }
@@ -205,22 +197,10 @@ impl Case for VisibilityFetches {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let not_read = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let vertex_source = fixture(VERTEX_FIXTURE, VERTEX)
-            .loaded()
-            .map_err(|why| not_read("library/vertex", why))?;
-        let vertex_library = made(
-            sites,
-            "library/vertex",
-            side.library(&vertex_source.source()),
-        )?;
-        let fetch_source = fixture(FETCH_FIXTURE, FRAGMENT)
-            .loaded()
-            .map_err(|why| not_read("library/fetch", why))?;
-        let fetch_library = made(sites, "library/fetch", side.library(&fetch_source.source()))?;
+        let vertex_library =
+            fixture(VERTEX_FIXTURE, VERTEX).library(side, sites, "library/vertex")?;
+        let fetch_library =
+            fixture(FETCH_FIXTURE, FRAGMENT).library(side, sites, "library/fetch")?;
         let colors = self.colors();
         let pipeline = made(
             sites,

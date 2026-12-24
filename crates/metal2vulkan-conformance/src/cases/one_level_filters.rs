@@ -50,13 +50,11 @@
 //! texture, no loop.
 
 use crate::allowance::Allowance;
-use crate::case::{
-    call, made, Abort, Bindings, Case, Failure, Input, MetalSource, SamplerSpec, Side,
-};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, made, Abort, Bindings, Case, Input, MetalSource, SamplerSpec, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::texture::{TextureRequest, Upload};
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, SamplerMinMagFilter, SamplerMipFilter};
 
 /// The texture's width and height.
@@ -248,15 +246,7 @@ impl Case for OneLevelFilters {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.fixture();
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{}{extension}", fixture.name),
-                entry: fixture.entry.to_owned(),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        fixture.shaders(&[fixture.entry])
     }
 
     fn allowances(&self) -> Vec<Allowance> {
@@ -269,20 +259,13 @@ impl Case for OneLevelFilters {
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = self.fixture();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("entry", fixture.entry.as_bytes()),
             Input::bytes("buffer:params", &params()),
             Input::bytes("buffer:out", &vec![FILL; self.output_bytes()]),
             Input::bytes("texture:level-0", &texture_bytes()),
-        ];
+        ]);
         for (name, spec) in rows() {
             inputs.push(Input::bytes(format!("sampler:{name}"), &spec.words()));
         }
@@ -291,11 +274,7 @@ impl Case for OneLevelFilters {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let fixture = self.fixture();
-        let loaded = fixture.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture.library(side, sites, "library")?;
         let pipeline = made(
             sites,
             "pipeline",

@@ -38,7 +38,7 @@ use crate::render::{
 use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
 use metal2vulkan::metal::PixelFormat;
 
-use super::extended_range_targets::{fixture, fixture_inputs, not_read, program, shader_refs};
+use super::extended_range_targets::{fixture, fixture_inputs, program, shader_refs};
 
 /// The case's name: its recording's file name and its row in the report.
 const NAME: &str = "resolve-into-read-only-over-buffer";
@@ -154,24 +154,14 @@ fn buffer_layout() -> ByteLayout {
 
 /// The layout the blit's read is compared under: packed rows.
 fn texels_layout(width: u32) -> ByteLayout {
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [width, ROWS, 1],
-        },
-        element: Element::F16,
-        row_offset: 0,
-        row_elements: width * 4,
-        row_pitch: width * TEXEL,
-        rows: ROWS,
-        image_pitch: width * TEXEL * ROWS,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::image(
+        Aspect::Color,
+        [width, ROWS],
+        Element::F16,
+        width * 4,
+        width * TEXEL,
+        Gaps::Compared,
+    )
 }
 
 /// The module's one case.
@@ -217,10 +207,7 @@ impl Case for ResolveReadOnly {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = fixture(DRAWS, VERTEX)
-            .loaded()
-            .map_err(|why| not_read("library", why))?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture(DRAWS, VERTEX).library(side, sites, "library")?;
         let colors = colors();
         let pipeline = made(
             sites,

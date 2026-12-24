@@ -57,13 +57,13 @@
 //! `3 · (THREADS − 1) + 1`, and the input buffer holds `SOURCE_WORDS`, which is more
 //! (`the_input_holds_every_word_the_kernel_reads`).
 
-use crate::case::{made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
+use crate::case::{made, Abort, Case, Handle, Input, MetalSource, Side};
 use crate::compute_pass::{ComputePass, ComputeStep, Dispatching};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::heap_query::{HeapBufferSpec, HeapSpec};
 use crate::recording::ShaderRef;
 use crate::texture_query::Storage;
-use crate::transcript::{ByteLayout, Digest, Element, Node, Observed, Sites};
+use crate::transcript::{ByteLayout, Element, Node, Observed, Sites};
 
 /// The fixture whose `a4_index_word` is `out[t] = in[3t + 1]`: an elementwise read of a plain
 /// buffer and a write of the heap-placed one, with **no simdgroup operation**.
@@ -174,30 +174,14 @@ impl Case for ComputeHeapResidency {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = Self::fixture();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: ENTRY.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[ENTRY])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Self::fixture();
         let steps = pass(Handle(0), Handle(0), Handle(0), Handle(0));
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("buffer:in", &source()),
             Input::bytes("heap", &heap_spec().words()),
             // The placed buffer's own length and offset, so a recording stops being the answer to
@@ -216,16 +200,13 @@ impl Case for ComputeHeapResidency {
                 }
                 .words(),
             ),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let fixture = Self::fixture();
-        let loaded = fixture.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture.library(side, sites, "library")?;
         let pipeline = made(sites, "pipeline", side.compute_pipeline(library, ENTRY))?;
         let mut plain = Vec::new();
         for (at, bytes) in Self::buffers().into_iter().enumerate() {

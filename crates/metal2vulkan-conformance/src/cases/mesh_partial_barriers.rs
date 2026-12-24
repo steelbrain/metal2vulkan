@@ -21,9 +21,9 @@
 use crate::case::{
     Abort, Case, Failure, Handle, Input, MeshFunctions, MeshStep, MetalSource, Side,
 };
-use crate::fixture::{Fixture, Loaded, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::{Fixture, Loaded};
 use crate::recording::ShaderRef;
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 
 /// The owned fixture every case of the family runs.
 const FIXTURE: &str = "mesh_partial_barrier";
@@ -182,20 +182,7 @@ fn buffer_words(draw: Draw) -> usize {
 /// The layout the buffer is read under: its words, one row.
 fn buffer_layout(words: usize) -> ByteLayout {
     let words = u32::try_from(words).unwrap_or(u32::MAX);
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: u64::from(words) * 4,
-        },
-        element: Element::U32,
-        row_offset: 0,
-        row_elements: words,
-        row_pitch: words * 4,
-        rows: 1,
-        image_pitch: words * 4,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::rows(1, Element::U32, words, words * 4, Gaps::Compared)
 }
 
 impl MeshPartialBarriers {
@@ -344,16 +331,7 @@ impl Case for MeshPartialBarriers {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.fixture();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: self.object.unwrap_or(self.mesh).to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[self.object.unwrap_or(self.mesh)])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -372,15 +350,8 @@ impl Case for MeshPartialBarriers {
         functions.push(b',');
         functions.extend(FRAGMENT.as_bytes());
         let control: Vec<u8> = CONTROL.iter().flat_map(|w| w.to_le_bytes()).collect();
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("functions", &functions),
             Input::bytes("control", &control),
             Input::bytes(
@@ -389,7 +360,8 @@ impl Case for MeshPartialBarriers {
                     .as_bytes(),
             ),
             Input::bytes("rows", &rows),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {

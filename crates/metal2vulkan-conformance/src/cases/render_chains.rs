@@ -87,9 +87,7 @@
 //! no loop in any function either pass runs.
 
 use crate::allowance::Allowance;
-use crate::case::{
-    call, made, Abort, Case, Failure, Handle, Input, MetalSource, SamplerSpec, Side,
-};
+use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, SamplerSpec, Side};
 use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
@@ -97,9 +95,7 @@ use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     TargetSpec,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, PrimitiveType, SamplerMinMagFilter};
 
 /// The format both targets of every row carry. Its codes survive a store unchanged, so every texel
@@ -312,24 +308,14 @@ const RECT_DRAW: RenderStep = RenderStep::Draw {
 /// texels and one element a channel, so a diff names the pixel and the channel.
 fn layout(side: u32) -> ByteLayout {
     let row_pitch = TEXEL * side;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [side, side, 1],
-        },
-        element: Element::U8,
-        row_offset: 0,
-        row_elements: row_pitch,
+    ByteLayout::image(
+        Aspect::Color,
+        [side, side],
+        Element::U8,
         row_pitch,
-        rows: side,
-        image_pitch: row_pitch * side,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+        row_pitch,
+        Gaps::Compared,
+    )
 }
 
 impl Subject {
@@ -432,13 +418,7 @@ impl Case for RenderChain {
                     self.subject.sample.vertex, self.subject.sample.fragment
                 ),
             };
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{name}{extension}"),
-                    entry: entry.clone(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(fixture.shaders(&[&entry])?);
         }
         Ok(shaders)
     }
@@ -487,15 +467,7 @@ impl Case for RenderChain {
         let subject = &self.subject;
         let mut libraries: Vec<(&'static str, Handle)> = Vec::new();
         for name in subject.fixtures() {
-            let loaded = Fixture::new(name).loaded().map_err(|why| Abort {
-                at: format!("library:{name}"),
-                failure: Failure::named("FixtureNotRead", why),
-            })?;
-            let library = made(
-                sites,
-                &format!("library:{name}"),
-                side.library(&loaded.source()),
-            )?;
+            let library = Fixture::new(name).library(side, sites, &format!("library:{name}"))?;
             libraries.push((name, library));
         }
         let library_of = |named: &'static str| -> Handle {
@@ -656,19 +628,9 @@ fn cleared(code: u8) -> [f64; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::recording::only_outcome;
     use crate::transcript::Transcript;
     use std::collections::BTreeSet;
-
-    /// The one outcome of `name`'s recorded Metal answer, or `None` where nothing has recorded it.
-    ///
-    /// A row of this family is settled -- two passes, a fixed geometry, no race -- so its runs fold
-    /// into one outcome and a recording with more than one is itself a finding.
-    fn only_outcome(name: &str) -> Option<Transcript> {
-        let recording = crate::recording::read(name).ok()?;
-        let answer = recording.answers.first()?;
-        assert_eq!(answer.outcomes.len(), 1, "{name}: more than one outcome");
-        Some(answer.outcomes[0].transcript.clone())
-    }
 
     /// The bytes the site at `path` of `transcript` holds.
     fn bytes(transcript: &Transcript, path: &str) -> Vec<u8> {
@@ -813,10 +775,7 @@ mod tests {
     fn metal_drew_the_bands_and_then_the_half_overdraw() {
         let mut checked = 0usize;
         for subject in SUBJECTS {
-            let Some(recorded) = only_outcome(subject.name) else {
-                println!("{}: no recording in the tree yet", subject.name);
-                continue;
-            };
+            let recorded = only_outcome(subject.name);
             let drawn = bytes(&recorded, "drawn/texels");
             let side = subject.source_side;
             assert_eq!(drawn.len(), subject.source_bytes() as usize);
@@ -872,10 +831,7 @@ mod tests {
     fn the_exact_rows_sample_reproduces_what_the_first_pass_drew() {
         let subject = SUBJECTS[0];
         assert_eq!(subject.source_side, subject.target_side);
-        let Some(recorded) = only_outcome(subject.name) else {
-            println!("{}: no recording in the tree yet", subject.name);
-            return;
-        };
+        let recorded = only_outcome(subject.name);
         assert_eq!(
             bytes(&recorded, "sampled/texels"),
             bytes(&recorded, "drawn/texels"),
@@ -907,10 +863,7 @@ mod tests {
         let subject = SUBJECTS[1];
         assert_eq!(subject.filter, SamplerMinMagFilter::Nearest);
         assert_eq!(subject.target_side, 2 * subject.source_side);
-        let Some(recorded) = only_outcome(subject.name) else {
-            println!("{}: no recording in the tree yet", subject.name);
-            return;
-        };
+        let recorded = only_outcome(subject.name);
         let (drawn, sampled) = (
             bytes(&recorded, "drawn/texels"),
             bytes(&recorded, "sampled/texels"),
@@ -946,11 +899,7 @@ mod tests {
         assert_eq!(linear.filter, SamplerMinMagFilter::Linear);
         assert_eq!(linear.source_side, nearest.source_side);
         assert_eq!(linear.target_side, nearest.target_side);
-        let (Some(near), Some(lin)) = (only_outcome(nearest.name), only_outcome(linear.name))
-        else {
-            println!("{}: no recording in the tree yet", linear.name);
-            return;
-        };
+        let (near, lin) = (only_outcome(nearest.name), only_outcome(linear.name));
         let drawn = bytes(&lin, "drawn/texels");
         let sampled = bytes(&lin, "sampled/texels");
         assert_eq!(

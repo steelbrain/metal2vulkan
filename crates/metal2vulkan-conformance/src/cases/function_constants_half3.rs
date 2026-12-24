@@ -13,11 +13,11 @@
 //! recorded value. Nothing here can fault a GPU: one dispatch of 12 threads, each writing its own
 //! 16 bytes of a 192-byte buffer.
 
-use crate::case::{call, made, Abort, Bindings, Case, Failure, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, made, Abort, Bindings, Case, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::function_facts::{ConstantAt, ConstantValue};
 use crate::recording::ShaderRef;
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites};
 use metal2vulkan::metal::DataType;
 
 /// The case.
@@ -62,21 +62,7 @@ fn blank() -> Vec<u8> {
 }
 
 fn layout() -> ByteLayout {
-    let length = THREADS * STRIDE;
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: u64::from(length),
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: STRIDE / 4,
-        row_pitch: STRIDE,
-        rows: THREADS,
-        image_pitch: length,
-        images: 1,
-        gaps: Gaps::Ignored,
-    }
+    ByteLayout::rows(THREADS, Element::F32, STRIDE / 4, STRIDE, Gaps::Ignored)
 }
 
 impl Case for FunctionConstantsHalf3 {
@@ -89,31 +75,16 @@ impl Case for FunctionConstantsHalf3 {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: FIXTURE.to_owned(),
-                source_sha256: crate::sha256_hex(Fixture::new(FIXTURE).text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        Fixture::new(FIXTURE).shaders(&[FIXTURE])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Fixture::new(FIXTURE);
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("buffer:out", &blank()),
             Input::bytes("dispatch", &THREADS.to_le_bytes()),
-        ];
+        ]);
         for (at, value) in constants().iter().enumerate() {
             inputs.push(Input::bytes(format!("constant:{at}"), &value.words()));
         }
@@ -121,11 +92,7 @@ impl Case for FunctionConstantsHalf3 {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let pipeline = made(
             sites,
             "pipeline",

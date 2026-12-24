@@ -158,17 +158,15 @@
 
 use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{
-    call, made, Abort, Bindings, Case, Failure, Handle, Input, MetalSource, SamplerSpec, Side,
-    TextureRole, TextureSpec,
+    call, made, Abort, Bindings, Case, Handle, Input, MetalSource, SamplerSpec, Side, TextureRole,
+    TextureSpec,
 };
 use crate::degradation::Degradation;
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::replay::notice_allowance;
 use crate::texture::{TextureRequest, Upload};
-use crate::transcript::{
-    ByteLayout, Digest, Element, FloatWidth, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{ByteLayout, Element, FloatWidth, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{
     CompareFunction, PixelFormat, SamplerAddressMode, SamplerBorderColor, SamplerMinMagFilter,
     SamplerMipFilter, SamplerReductionMode, TextureType, TextureUsage,
@@ -539,39 +537,25 @@ fn corners() -> Vec<[f32; 2]> {
 /// `float4`s — the constexpr control and the runtime sampler's answer — so a diff names the lane
 /// and the column.
 fn slot_layout(lanes: u32) -> ByteLayout {
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: u64::from(lanes * SLOT_LANE),
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: SLOT_RESULTS * 4,
-        row_pitch: SLOT_LANE,
-        rows: lanes,
-        image_pitch: lanes * SLOT_LANE,
-        images: 1,
-        gaps: Gaps::Ignored,
-    }
+    ByteLayout::rows(
+        lanes,
+        Element::F32,
+        SLOT_RESULTS * 4,
+        SLOT_LANE,
+        Gaps::Ignored,
+    )
 }
 
 /// The layout the compare family's output buffer is read under: one row a lane, whose elements are
 /// the five comparisons' first channels and the zeros the fixture writes beside them.
 fn compare_layout(lanes: u32) -> ByteLayout {
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: u64::from(lanes * COMPARE_LANE),
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: COMPARE_RESULTS * 4,
-        row_pitch: COMPARE_LANE,
-        rows: lanes,
-        image_pitch: lanes * COMPARE_LANE,
-        images: 1,
-        gaps: Gaps::Ignored,
-    }
+    ByteLayout::rows(
+        lanes,
+        Element::F32,
+        COMPARE_RESULTS * 4,
+        COMPARE_LANE,
+        Gaps::Ignored,
+    )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -867,15 +851,7 @@ impl Case for SamplerFiltering {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.fixture();
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{}{extension}", fixture.name),
-                entry: fixture.entry.to_owned(),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        fixture.shaders(&[fixture.entry])
     }
 
     fn allowances(&self) -> Vec<Allowance> {
@@ -923,19 +899,12 @@ impl Case for SamplerFiltering {
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = self.fixture();
         let (_, coords) = self.lanes();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("entry", fixture.entry.as_bytes()),
             Input::bytes("buffer:coords", &coords),
             Input::bytes("buffer:out", &vec![FILL; self.output_bytes()]),
-        ];
+        ]);
         inputs.extend(self.texture_inputs());
         for (name, spec) in self.rows() {
             inputs.push(Input::bytes(format!("sampler:{name}"), &spec.words()));
@@ -945,11 +914,7 @@ impl Case for SamplerFiltering {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let fixture = self.fixture();
-        let loaded = fixture.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture.library(side, sites, "library")?;
         let pipeline = made(
             sites,
             "pipeline",

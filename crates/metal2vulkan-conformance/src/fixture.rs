@@ -23,7 +23,9 @@
 //! it. The rule is the path's and not a case's: nothing here chooses a directory by what a fixture
 //! holds, and a copied fixture would be a second set of bytes to keep in step with the first.
 
-use crate::case::ShaderSource;
+use crate::case::{made, Abort, Failure, Handle, Input, ShaderSource, Side};
+use crate::recording::ShaderRef;
+use crate::transcript::Sites;
 use metal2vulkan_devtools::{engine_dir, fixtures_dir, try_llvm_assemble, AssembleError};
 use std::path::PathBuf;
 
@@ -71,6 +73,51 @@ impl Fixture {
             AssembleError::Missing(why) => format!("no llvm-as: {why}"),
             AssembleError::Rejected(why) => format!("llvm-as rejected {}: {why}", self.name),
         })
+    }
+
+    /// The fixture's two texts as a recording names them, for each of `entries` in turn: a case
+    /// whose shaders these are is fingerprinted by them.
+    pub fn shaders(&self, entries: &[&str]) -> Result<Vec<ShaderRef>, String> {
+        let mut texts = Vec::with_capacity(2);
+        for extension in [RUNTIME_TEXT, METAL_TEXT] {
+            texts.push((
+                format!("{}{extension}", self.name),
+                crate::sha256_hex(self.text(extension)?.as_bytes()),
+            ));
+        }
+        Ok(entries
+            .iter()
+            .flat_map(|entry| {
+                texts.iter().map(|(fixture, digest)| ShaderRef {
+                    fixture: fixture.clone(),
+                    entry: (*entry).to_owned(),
+                    source_sha256: digest.clone(),
+                })
+            })
+            .collect())
+    }
+
+    /// What a case fingerprints of the fixture: its two texts, as the inputs `air` and `air-typed`.
+    pub fn inputs(&self) -> Result<Vec<Input>, String> {
+        Ok(vec![
+            Input::bytes("air", self.text(RUNTIME_TEXT)?.as_bytes()),
+            Input::bytes("air-typed", self.text(METAL_TEXT)?.as_bytes()),
+        ])
+    }
+
+    /// The fixture's library on `side`, emitted at `at`. A fixture that cannot be read stops the
+    /// run there.
+    pub fn library(
+        &self,
+        side: &mut dyn Side,
+        sites: &mut Sites,
+        at: &str,
+    ) -> Result<Handle, Abort> {
+        let loaded = self.loaded().map_err(|why| Abort {
+            at: at.to_owned(),
+            failure: Failure::named("FixtureNotRead", why),
+        })?;
+        made(sites, at, side.library(&loaded.source()))
     }
 
     /// Both forms of the fixture, held so a [`ShaderSource`] can borrow them.

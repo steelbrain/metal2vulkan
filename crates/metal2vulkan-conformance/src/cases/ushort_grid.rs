@@ -11,7 +11,7 @@
 //! Nothing here can fault a GPU: two compute passes, a buffer each, no texture, no loop, and each
 //! thread that writes finds its row by a `uint` position.
 
-use crate::case::{call, made, Abort, Bindings, Case, Failure, Input, MetalSource, Side};
+use crate::case::{call, made, Abort, Bindings, Case, Input, MetalSource, Side};
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
@@ -106,13 +106,7 @@ impl Case for UshortGrid {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         for Pass { fixture, .. } in &PASSES {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{}{extension}", fixture.name),
-                    entry: fixture.entry.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(fixture.shaders(&[fixture.entry])?);
         }
         Ok(shaders)
     }
@@ -140,11 +134,7 @@ impl Case for UshortGrid {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = PASSES[0].fixture.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = PASSES[0].fixture.library(side, sites, "library")?;
         for pass in &PASSES {
             let entry = pass.fixture.entry;
             let at = |what: &str| format!("{entry}/{what}");

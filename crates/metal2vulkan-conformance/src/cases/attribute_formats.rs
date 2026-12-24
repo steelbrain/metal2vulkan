@@ -105,12 +105,12 @@
 use crate::attribute_coding as coding;
 use crate::attribute_coding::{shape, FILLER, ROWS, SLOT};
 use crate::case::{
-    call, made, probe, Abort, Bindings, Case, Failure, Input, MetalSource, Side, StageInAttribute,
+    call, made, probe, Abort, Bindings, Case, Input, MetalSource, Side, StageInAttribute,
     StageInLayout, StageInRegion, StageInput,
 };
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
 use metal2vulkan::metal::{AttributeFormat, StepFunction};
 
 /// The fixture the entry point lives in.
@@ -516,33 +516,18 @@ impl Case for AttributeFormats {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: ENTRY.to_owned(),
-                source_sha256: crate::sha256_hex(Self::fixture().text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        Self::fixture().shaders(&[ENTRY])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Self::fixture();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             // The records are the whole input table, and the output buffer every row starts from,
             // so the words no thread wrote are part of the answer rather than whatever was there.
             Input::bytes("records", &records()),
             Input::bytes("output", &vec![FILLER; OUTPUT_BYTES]),
-        ];
+        ]);
         for row in rows() {
             inputs.push(Input::bytes(
                 format!("row:{}", row.name()),
@@ -553,11 +538,7 @@ impl Case for AttributeFormats {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Self::fixture().loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Self::fixture().library(side, sites, "library")?;
         let source = made(sites, "buffer/records", side.buffer(&records()))?;
 
         for row in rows() {
@@ -705,16 +686,7 @@ impl Case for ClassCrossings {
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = AttributeFormats::fixture();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
-        ];
+        let mut inputs = fixture.inputs()?;
         for (declared, format) in Self::rows() {
             let held = Self::stage_input(declared, format);
             let mut bytes = Vec::new();
@@ -729,11 +701,7 @@ impl Case for ClassCrossings {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = AttributeFormats::fixture().loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = AttributeFormats::fixture().library(side, sites, "library")?;
         for (declared, format) in Self::rows() {
             probe(
                 sites,

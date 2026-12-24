@@ -24,11 +24,11 @@ use crate::case::{
     call, made, Abort, ArgumentSlot, Bindings, Case, Failure, Input, MetalSource, SamplerSpec, Side,
 };
 use crate::degradation::Degradation;
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::replay::notice_allowance;
 use crate::texture::{TextureRequest, Upload};
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, SamplerAddressMode, SamplerMinMagFilter};
 
 /// The fixture whose kernels sample bound textures through the sampler at `[[buffer(2)]]`.
@@ -127,20 +127,13 @@ fn states() -> Vec<(&'static str, SamplerSpec, bool)> {
 
 /// The layout a row's output is read under: a row of the layout a row of positions.
 fn layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: OUTPUT as u64,
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: 4 * POSITIONS,
-        row_pitch: 16 * POSITIONS,
-        rows: POSITIONS,
-        image_pitch: OUTPUT as u32,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::rows(
+        POSITIONS,
+        Element::F32,
+        4 * POSITIONS,
+        16 * POSITIONS,
+        Gaps::Compared,
+    )
 }
 
 impl Case for SlotArgumentSamplers {
@@ -159,13 +152,7 @@ impl Case for SlotArgumentSamplers {
                 name: FIXTURE,
                 entry,
             };
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(fixture.shaders(&[entry])?);
         }
         Ok(shaders)
     }
@@ -184,21 +171,14 @@ impl Case for SlotArgumentSamplers {
             name: FIXTURE,
             entry: KERNELS[0].0,
         };
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("coordinates:normalized", &coordinates(true)),
             Input::bytes("coordinates:pixel", &coordinates(false)),
             Input::bytes("buffer:out", &vec![FILL; OUTPUT]),
             Input::bytes("texture:0", &texture_bytes(0)),
             Input::bytes("texture:1", &texture_bytes(1)),
-        ];
+        ]);
         for (name, spec, _) in states() {
             inputs.push(Input::bytes(format!("sampler:{name}"), &spec.words()));
         }

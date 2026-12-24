@@ -27,13 +27,12 @@
 //! loop, and every coordinate outside a texture is the sampler's to address.
 
 use crate::case::{
-    call, made, Abort, ArgumentSlot, Bindings, Case, Failure, Handle, Input, MetalSource,
-    SamplerSpec, Side,
+    call, made, Abort, ArgumentSlot, Bindings, Case, Handle, Input, MetalSource, SamplerSpec, Side,
 };
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::texture::{TextureRequest, Upload};
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites};
 use metal2vulkan::metal::{
     PixelFormat, SamplerAddressMode, SamplerBorderColor, SamplerMinMagFilter, SamplerMipFilter,
     TextureSwizzle, TextureSwizzleChannels, TextureType, TextureUsage,
@@ -660,21 +659,13 @@ impl ReadThrough {
     /// The layout a read-back compares under: one row a thread.
     fn layout(&self, out: Out) -> ByteLayout {
         let (element, elements) = out.element();
-        let length = self.threads() * out.bytes();
-        ByteLayout {
-            region: Region::Buffer {
-                offset: 0,
-                length: u64::from(length),
-            },
+        ByteLayout::rows(
+            self.threads(),
             element,
-            row_offset: 0,
-            row_elements: elements,
-            row_pitch: out.bytes(),
-            rows: self.threads(),
-            image_pitch: length,
-            images: 1,
-            gaps: Gaps::Ignored,
-        }
+            elements,
+            out.bytes(),
+            Gaps::Ignored,
+        )
     }
 
     /// The distinct kernels the case runs, in the order it first runs each.
@@ -775,33 +766,18 @@ impl Case for ReadThrough {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         for entry in self.entries() {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(
-                        Self::fixture(entry).text(extension)?.as_bytes(),
-                    ),
-                });
-            }
+            shaders.extend(Self::fixture(entry).shaders(&[entry])?);
         }
         Ok(shaders)
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Self::fixture(FIXTURE);
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("buffer:positions", &self.positions()),
             Input::bytes("buffer:blank", &[BLANK]),
-        ];
+        ]);
         let levels = self.levels();
         let uploads = self.uploads(&levels);
         match self.kind {
@@ -843,14 +819,7 @@ impl Case for ReadThrough {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let stop = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let loaded = Self::fixture(FIXTURE)
-            .loaded()
-            .map_err(|why| stop("library", why))?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Self::fixture(FIXTURE).library(side, sites, "library")?;
         let positions = made(sites, "buffer/positions", side.buffer(&self.positions()))?;
         let levels = self.levels();
         let uploads = self.uploads(&levels);
@@ -917,6 +886,7 @@ impl Case for ReadThrough {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture::RUNTIME_TEXT;
     use std::collections::BTreeSet;
 
     /// The cases name distinct rows, and each case's reads distinct sites.

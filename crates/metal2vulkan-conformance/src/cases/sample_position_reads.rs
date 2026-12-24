@@ -13,14 +13,14 @@
 //! 0). The M3 Max renders no 8 samples, so no row asks for them.
 
 use crate::allowance::Allowance;
-use crate::case::{made, Abort, Case, Failure, Input, MetalSource, Side};
+use crate::case::{made, Abort, Case, Input, MetalSource, Side};
 use crate::degradation::Degradation;
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, TargetSpec,
 };
-use crate::transcript::{ByteLayout, Digest, Element, Observed, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Observed, Sites, Value};
 use crate::values::SamplePosition;
 use metal2vulkan::metal::PixelFormat;
 
@@ -159,16 +159,7 @@ impl Case for Reads {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = Fixture::new(FIXTURE);
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: format!("{VERTEX}+{FRAGMENT}"),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[&format!("{VERTEX}+{FRAGMENT}")])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -181,22 +172,15 @@ impl Case for Reads {
             count: zero,
             written: zero,
         };
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes(
                 "render-pipeline",
                 &pipeline_spec(self.shape, &states).words(),
             ),
             Input::bytes("target", &target_spec(self.shape).words()),
             Input::bytes("count", &self.shape.samples.to_le_bytes()),
-        ];
+        ]);
         for (n, positions) in self.shape.passes.iter().enumerate() {
             inputs.push(Input::bytes(
                 format!("pass-{n}"),
@@ -208,11 +192,7 @@ impl Case for Reads {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let shape = self.shape;
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let states = colors();
         let pipeline = made(
             sites,

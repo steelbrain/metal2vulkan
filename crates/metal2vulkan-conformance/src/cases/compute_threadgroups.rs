@@ -45,12 +45,12 @@
 //! Nothing here can fault a GPU: one compute pass a row, one shared buffer, no texture, no loop,
 //! and every threadgroup inside Metal's own 1024 threads.
 
-use crate::case::{answered, call, made, Abort, Bindings, Case, Failure, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{answered, call, made, Abort, Bindings, Case, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::replay::NOTICES_SITE;
 use crate::transcript::{
-    ByteLayout, Digest, Element, Gaps, Negative, Observed, Region, Sites, Transcript, Value,
+    ByteLayout, Element, Gaps, Negative, Observed, Region, Sites, Transcript, Value,
 };
 
 /// The fixture both cases run.
@@ -152,29 +152,12 @@ fn fixture() -> Fixture {
 
 /// The shaders both cases commit.
 fn shaders_of() -> Result<Vec<ShaderRef>, String> {
-    let mut shaders = Vec::new();
-    for extension in [RUNTIME_TEXT, METAL_TEXT] {
-        shaders.push(ShaderRef {
-            fixture: format!("{FIXTURE}{extension}"),
-            entry: FIXTURE.to_owned(),
-            source_sha256: crate::sha256_hex(fixture().text(extension)?.as_bytes()),
-        });
-    }
-    Ok(shaders)
+    fixture().shaders(&[FIXTURE])
 }
 
 /// The fixture's two texts as inputs.
 fn fixture_inputs() -> Result<Vec<Input>, String> {
-    Ok(vec![
-        Input {
-            name: "air".to_owned(),
-            digest: Digest::sha256(fixture().text(RUNTIME_TEXT)?.as_bytes()),
-        },
-        Input {
-            name: "air-typed".to_owned(),
-            digest: Digest::sha256(fixture().text(METAL_TEXT)?.as_bytes()),
-        },
-    ])
+    fixture().inputs()
 }
 
 /// The case at Metal's own threadgroup sizes.
@@ -211,11 +194,7 @@ impl Case for SimdScratch {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = fixture().loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture().library(side, sites, "library")?;
         let pipeline = made(sites, "pipeline", side.compute_pipeline(library, FIXTURE))?;
         call(
             sites,
@@ -340,11 +319,7 @@ impl Case for PastMetalsLimit {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = fixture().loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture().library(side, sites, "library")?;
         let pipeline = made(sites, "pipeline", side.compute_pipeline(library, FIXTURE))?;
         let before = Self::before();
         let output = made(sites, "buffer", side.buffer(&before))?;
@@ -395,6 +370,7 @@ fn output_site(row: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::case::Failure;
     use std::collections::BTreeSet;
 
     /// The model of what the kernel writes: for threadgroup `g` of `size`

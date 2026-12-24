@@ -24,11 +24,9 @@
 //! loop and no sampling.
 
 use crate::case::{call, made, Abort, Bindings, Case, Failure, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::PixelFormat;
 
 /// The fixture the kernel lives in.
@@ -172,25 +170,15 @@ impl HalfWriteNans {
     /// word that moved and prints it as the bits Metal stored rather than as a float.
     fn layout(&self) -> ByteLayout {
         let pitch = N * self.texel_bytes();
-        ByteLayout {
-            region: Region::Texture {
-                level: 0,
-                slice: 0,
-                aspect: Aspect::Color,
-                sample: 0,
-                origin: [0, 0, 0],
-                size: [N, 1, 1],
-            },
-            element: self.shape.word,
-            row_offset: 0,
-            row_elements: N * self.shape.words,
-            row_pitch: pitch,
-            rows: 1,
-            image_pitch: pitch,
-            images: 1,
-            // The row is the whole level and the words cover every byte of it, so there is no gap.
-            gaps: Gaps::Ignored,
-        }
+        // The row is the whole level and the words cover every byte of it, so there is no gap.
+        ByteLayout::image(
+            Aspect::Color,
+            [N, 1],
+            self.shape.word,
+            N * self.shape.words,
+            pitch,
+            Gaps::Ignored,
+        )
     }
 }
 
@@ -204,28 +192,13 @@ impl Case for HalfWriteNans {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: WRITE.to_owned(),
-                source_sha256: crate::sha256_hex(Self::fixture().text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        Self::fixture().shaders(&[WRITE])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Self::fixture();
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             // The format is the question the case asks, so a case re-pointed at another one is
             // `Unrecorded` rather than compared against the first's words.
             Input::bytes("format", &self.format.as_raw().to_le_bytes()),
@@ -233,7 +206,8 @@ impl Case for HalfWriteNans {
             Input::bytes("buffer:1", &width()),
             // What the texture holds before the dispatch.
             Input::bytes("texture:blank", &vec![FILL; self.level_bytes()]),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {

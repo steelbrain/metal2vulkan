@@ -48,7 +48,7 @@
 use super::indirect_commands::{fixture_inputs, shaders_of};
 use super::tessellation_sweeps::{tessellation_notices, Domain};
 use crate::allowance::Allowance;
-use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
+use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, Side};
 use crate::degradation::Degradation;
 use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
@@ -57,7 +57,7 @@ use crate::render::{
     StageFunction, TargetSpec, TessellationState, VertexAttribute, VertexBufferLayout,
     VertexLayout, VertexStride,
 };
-use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{
     CullMode, PixelFormat, TessellationFactorStepFunction, TessellationPartitionMode, VertexFormat,
     VertexStepFunction, Winding,
@@ -239,24 +239,14 @@ fn passes(pipeline: Handle, bound: Bound) -> [(&'static str, Vec<RenderStep>); 2
 /// The layout a pass's target is read under: a row of the layout per row of texels, a byte per
 /// channel, so a diff names the texel and the channel.
 fn layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::U8,
-        row_offset: 0,
-        row_elements: SIDE * 4,
-        row_pitch: ROW_PITCH,
-        rows: SIDE,
-        image_pitch: TARGET_BYTES,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::image(
+        Aspect::Color,
+        [SIDE, SIDE],
+        Element::U8,
+        SIDE * 4,
+        ROW_PITCH,
+        Gaps::Compared,
+    )
 }
 
 /// The case.
@@ -316,11 +306,7 @@ impl Case for RenderedPatches {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let pipeline = made(
             sites,
             "pipeline",

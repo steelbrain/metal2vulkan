@@ -82,9 +82,9 @@
 use crate::case::{
     call, made, Abort, Bindings, Case, Failure, Input, MetalSource, Side, TextureRole, TextureSpec,
 };
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::PixelFormat;
 
 /// The fixture the kernel lives in, and its entry point.
@@ -317,22 +317,8 @@ fn column(output: &[u8], offset: usize, element: Element, width: u32) -> Vec<u8>
 /// the texel and the channel inside it.
 fn layout(element: Element, width: u32) -> ByteLayout {
     let pitch = element.size() * width;
-    let length = pitch * TEXELS as u32;
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: u64::from(length),
-        },
-        element,
-        row_offset: 0,
-        row_elements: width,
-        row_pitch: pitch,
-        rows: TEXELS as u32,
-        image_pitch: length,
-        images: 1,
-        // A row is its elements and the rows abut, so there is no byte outside one.
-        gaps: Gaps::Ignored,
-    }
+    // A row is its elements and the rows abut, so there is no byte outside one.
+    ByteLayout::rows(TEXELS as u32, element, width, pitch, Gaps::Ignored)
 }
 
 impl Case for HalfTexelNans {
@@ -345,33 +331,19 @@ impl Case for HalfTexelNans {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: FIXTURE.to_owned(),
-                source_sha256: crate::sha256_hex(Self::fixture().text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        Self::fixture().shaders(&[FIXTURE])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Self::fixture();
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             // The format is the question the case asks.
             Input::bytes("format", &self.format.as_raw().to_le_bytes()),
             Input::bytes("texture:texels", &self.texels()),
             Input::bytes("buffer:blank", &blank_output()),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {

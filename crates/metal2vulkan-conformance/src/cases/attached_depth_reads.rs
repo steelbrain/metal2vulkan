@@ -15,17 +15,15 @@
 //! differently ([`crate::cases::pass_start_reads`]). Each row records the colour target, which
 //! holds what the draws read, and both aspects of the attachment after the pass.
 
-use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, PassDepth, PassStencil, Plane, ReadAt, RenderPass, RenderPipelineSpec,
     RenderStep, RenderWork, ScissorBox, TargetSpec,
 };
 use crate::texture_views::{ParentShape, ViewCall, ViewRequest};
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use crate::values::LoadAction;
 use metal2vulkan::metal::state::{DepthStencilDescriptor, StencilDescriptor};
 use metal2vulkan::metal::{CompareFunction, PixelFormat, PrimitiveType, StencilOperation};
@@ -352,23 +350,15 @@ struct Read {
 }
 
 fn reads() -> [Read; 3] {
-    let layout = |aspect, element, texel: u32, each: u32| ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
+    let layout = |aspect, element, texel: u32, each: u32| {
+        ByteLayout::image(
             aspect,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element,
-        row_offset: 0,
-        row_elements: SIDE * each,
-        row_pitch: SIDE * texel,
-        rows: SIDE,
-        image_pitch: SIDE * SIDE * texel,
-        images: 1,
-        gaps: Gaps::Compared,
+            [SIDE, SIDE],
+            element,
+            SIDE * each,
+            SIDE * texel,
+            Gaps::Compared,
+        )
     };
     [
         Read {
@@ -420,34 +410,18 @@ impl Case for AttachedRead {
         let entry: Vec<&str> = (self.0.draws.iter())
             .flat_map(|draw| [draw.vertex, draw.fragment])
             .collect();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: entry.join("+"),
-                    source_sha256: crate::sha256_hex(held.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        held.shaders(&[&entry.join("+")])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let held = Fixture::new(FIXTURE);
         let states = colors();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(held.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(held.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = held.inputs()?;
+        inputs.extend([
             Input::bytes("target:color", &color_target().words()),
             Input::bytes("target:combined", &combined_target().words()),
             Input::bytes("draws", format!("{:?}", self.0.draws).as_bytes()),
-        ];
+        ]);
         for functions in PIPELINES {
             inputs.push(Input::bytes(
                 format!("render-pipeline:{}+{}", functions.0, functions.1),
@@ -462,11 +436,7 @@ impl Case for AttachedRead {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let color_states = colors();
         let mut pipelines = Vec::new();
         for functions in PIPELINES {

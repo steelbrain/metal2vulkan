@@ -96,7 +96,7 @@ use crate::indirect_commands::RenderCommandStep;
 use crate::recording::ShaderRef;
 use crate::render::VertexStride;
 use crate::render::{TessellationState, VertexAttribute, VertexBufferLayout, VertexLayout};
-use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites};
 use metal2vulkan::metal::{
     IndexType, IndirectCommandType, PixelFormat, PrimitiveType, TessellationControlPointIndexType,
     VertexFormat, VertexStepFunction,
@@ -651,24 +651,14 @@ impl GpuRange {
 /// diff names the row (the command) and the word.
 fn target_layout() -> ByteLayout {
     let row_pitch = SIZE[0] * TARGET_TEXEL;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIZE[0], SIZE[1], 1],
-        },
-        element: Element::U32,
-        row_offset: 0,
-        row_elements: row_pitch / 4,
+    ByteLayout::image(
+        Aspect::Color,
+        [SIZE[0], SIZE[1]],
+        Element::U32,
+        row_pitch / 4,
         row_pitch,
-        rows: SIZE[1],
-        image_pitch: row_pitch * SIZE[1],
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+        Gaps::Compared,
+    )
 }
 
 /// The library of `fixture`, made on the side.

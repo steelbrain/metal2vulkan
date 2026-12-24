@@ -56,17 +56,15 @@
 //! target, and no loop in the fixture.
 
 use crate::allowance::{Allowance, Justification, Loosening};
-use crate::case::{call, drawn_or_refused, made, Abort, Case, Failure, Input, MetalSource, Side};
+use crate::case::{call, drawn_or_refused, made, Abort, Case, Input, MetalSource, Side};
 use crate::degradation::Degradation;
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::{Fixture, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     StageFunction, TargetSpec,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, PrimitiveType};
 
 /// The fixture every function of the case lives in.
@@ -186,24 +184,14 @@ fn data_bytes() -> Vec<u8> {
 /// The layout of a square of `side` texels at the target's origin, a row of the layout a row of
 /// pixels and its element 4x + c channel c of pixel x.
 fn layout(side: u32) -> ByteLayout {
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [side, side, 1],
-        },
-        element: Element::F16,
-        row_offset: 0,
-        row_elements: side * 4,
-        row_pitch: side * TEXEL,
-        rows: side,
-        image_pitch: side * side * TEXEL,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::image(
+        Aspect::Color,
+        [side, side],
+        Element::F16,
+        side * 4,
+        side * TEXEL,
+        Gaps::Compared,
+    )
 }
 
 /// The covered pixels of a one-quad pass: the quad at (2, 2) but its helper, quad lane
@@ -299,30 +287,15 @@ impl Case for QuadHelpers {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         for entry in Self::entries() {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(
-                        Self::fixture(entry).text(extension)?.as_bytes(),
-                    ),
-                });
-            }
+            shaders.extend(Self::fixture(entry).shaders(&[entry])?);
         }
         Ok(shaders)
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Self::fixture(QUAD[0]);
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("target", &target_spec().words()),
             Input::bytes(
                 "pipelines",
@@ -346,15 +319,12 @@ impl Case for QuadHelpers {
             ),
             Input::bytes("buffer:0", &data_bytes()),
             Input::bytes("clear", &CLEAR.to_le_bytes()),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Self::fixture(QUAD[0]).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Self::fixture(QUAD[0]).library(side, sites, "library")?;
         // One target for every pass: each pass clears it, and the pieces of one command buffer
         // run in the order the case lists them, so a row sees only its own draw.
         let target = made(sites, "target", side.target(&target_spec()))?;

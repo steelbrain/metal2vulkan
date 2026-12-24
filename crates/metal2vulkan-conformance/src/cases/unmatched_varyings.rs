@@ -32,15 +32,13 @@ use crate::case::{
     call, drawn_or_refused, made, pipeline_or_refused, refused_leg, Abort, Case, Failure, Handle,
     Input, MetalSource, Side,
 };
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     StageFunction, TargetSpec,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::PixelFormat;
 
 /// The fixture every function of the case lives in.
@@ -95,24 +93,14 @@ fn pipeline_spec(fragment: &str) -> RenderPipelineSpec<'_> {
 /// The layout a row's target is read under: one row of the layout per row of texels, one element
 /// per channel, so a diff names the pixel and the channel.
 fn layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [WIDTH, HEIGHT, 1],
-        },
-        element: Element::U32,
-        row_offset: 0,
-        row_elements: WIDTH * 4,
-        row_pitch: ROW_PITCH,
-        rows: HEIGHT,
-        image_pitch: HEIGHT * ROW_PITCH,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::image(
+        Aspect::Color,
+        [WIDTH, HEIGHT],
+        Element::U32,
+        WIDTH * 4,
+        ROW_PITCH,
+        Gaps::Compared,
+    )
 }
 
 /// The case.
@@ -146,30 +134,15 @@ impl Case for UnmatchedVaryings {
         let mut shaders = Vec::new();
         let entries = std::iter::once(VERTEX).chain(SHAPES.iter().map(|(_, entry)| *entry));
         for entry in entries {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(
-                        Self::fixture(VERTEX).text(extension)?.as_bytes(),
-                    ),
-                });
-            }
+            shaders.extend(Self::fixture(VERTEX).shaders(&[entry])?);
         }
         Ok(shaders)
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Self::fixture(VERTEX);
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("target", &target_spec().words()),
             Input::bytes(
                 "pipelines",
@@ -180,15 +153,12 @@ impl Case for UnmatchedVaryings {
             ),
             // The clear value is part of the answer: a texel the draw did not write holds it.
             Input::bytes("clear", &CLEAR.to_le_bytes()),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Self::fixture(VERTEX).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Self::fixture(VERTEX).library(side, sites, "library")?;
         // One target for every row: each pass clears it, and the pieces of one command buffer run
         // in the order the case lists them, so a row reads only its own draw.
         let target = made(sites, "target", side.target(&target_spec()))?;
@@ -262,6 +232,7 @@ impl Case for UnmatchedVaryings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixture::RUNTIME_TEXT;
 
     /// Every row's fragment function is an entry of the fixture's text, under its own name, and no
     /// two rows share one.

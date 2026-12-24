@@ -92,7 +92,7 @@
 //! target and the suite counts the resolve case [`LacksFeature`](crate::verdict::Verdict::LacksFeature)
 //! rather than leaving it uncompared.
 
-use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
+use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, Side};
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::render::{
@@ -1102,15 +1102,8 @@ impl Case for LayeredTargets {
         // One library per fixture the case's draws come from.
         let mut libraries: Vec<(&'static str, Handle)> = Vec::new();
         for fixture in self.fixtures() {
-            let loaded = Fixture::new(fixture).loaded().map_err(|why| Abort {
-                at: format!("library:{fixture}"),
-                failure: Failure::named("FixtureNotRead", why),
-            })?;
-            let handle = made(
-                sites,
-                &format!("library:{fixture}"),
-                side.library(&loaded.source()),
-            )?;
+            let handle =
+                Fixture::new(fixture).library(side, sites, &format!("library:{fixture}"))?;
             libraries.push((fixture, handle));
         }
         let library_of = |fixture: &str| -> Handle {

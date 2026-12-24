@@ -19,11 +19,11 @@
 //! One compute pass of [`THREADS`] threads, no loop, and every coordinate outside the texture is
 //! the sampler's to address: nothing here can fault a GPU.
 
-use crate::case::{call, made, Abort, Bindings, Case, Failure, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, made, Abort, Bindings, Case, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::texture::{TextureRequest, Upload};
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites};
 use metal2vulkan::metal::PixelFormat;
 
 /// The fixture the kernel lives in, and the kernel.
@@ -116,21 +116,7 @@ fn positions() -> Vec<u8> {
 
 /// The layout the stored words compare under: one row a thread.
 fn stored_layout() -> ByteLayout {
-    let length = THREADS * STORED;
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: u64::from(length),
-        },
-        element: Element::U32,
-        row_offset: 0,
-        row_elements: STORED / 4,
-        row_pitch: STORED,
-        rows: THREADS,
-        image_pitch: length,
-        images: 1,
-        gaps: Gaps::Ignored,
-    }
+    ByteLayout::rows(THREADS, Element::U32, STORED / 4, STORED, Gaps::Ignored)
 }
 
 /// The case.
@@ -150,40 +136,22 @@ impl Case for SparseReadThrough {
             name: FIXTURE,
             entry: FIXTURE,
         };
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: FIXTURE.to_owned(),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        fixture.shaders(&[FIXTURE])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Fixture::new(FIXTURE);
         let levels = levels();
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("texture", &request(&uploads(&levels)).words()),
             Input::bytes("positions", &positions()),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let pipeline = made(sites, "pipeline", side.compute_pipeline(library, FIXTURE))?;
         let levels = levels();
         let uploads = uploads(&levels);

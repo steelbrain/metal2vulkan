@@ -31,12 +31,10 @@
 use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{call, made, Abort, Bindings, Case, Failure, Input, MetalSource, Side};
 use crate::degradation::Degradation;
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::texture::{TextureRequest, Upload};
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::PixelFormat;
 
 /// The fixture whose kernel reads a texture's texels as floats.
@@ -256,24 +254,14 @@ impl CompressedDecode {
     /// `float` channels a texel, so a diff names the texel and the channel rather than an offset.
     fn layout() -> ByteLayout {
         let pitch = SIDE * 4 * 4;
-        ByteLayout {
-            region: Region::Texture {
-                level: 0,
-                slice: 0,
-                aspect: Aspect::Color,
-                sample: 0,
-                origin: [0, 0, 0],
-                size: [SIDE, SIDE, 1],
-            },
-            element: Element::F32,
-            row_offset: 0,
-            row_elements: SIDE * 4,
-            row_pitch: pitch,
-            rows: SIDE,
-            image_pitch: pitch * SIDE,
-            images: 1,
-            gaps: Gaps::Ignored,
-        }
+        ByteLayout::image(
+            Aspect::Color,
+            [SIDE, SIDE],
+            Element::F32,
+            SIDE * 4,
+            pitch,
+            Gaps::Ignored,
+        )
     }
 }
 
@@ -308,30 +296,12 @@ impl Case for CompressedDecode {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = Self::fixture();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: ENTRY.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[ENTRY])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Self::fixture();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
-        ];
+        let mut inputs = fixture.inputs()?;
         // Each round's whole texture request: the descriptor and the blocks it is loaded with, so
         // a round whose format, extent, pitch or blocks move is `Unrecorded` rather than compared
         // against Metal's answer over other bytes.

@@ -54,13 +54,13 @@
 //! [`Side::dispatch_threads`]: crate::case::Side::dispatch_threads
 
 use crate::allowance::Allowance;
-use crate::case::{made, Abort, Case, Failure, Input, MetalSource, Side, TextureRole, TextureSpec};
+use crate::case::{made, Abort, Case, Input, MetalSource, Side, TextureRole, TextureSpec};
 use crate::compute_pass::{
     ComputePass, ComputeStep, Dispatching, PassResource, SCOPE_BUFFERS, USAGE_READ, USAGE_WRITE,
 };
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
-use crate::transcript::{ByteLayout, Digest, Element, Node, Observed, Sites};
+use crate::transcript::{ByteLayout, Element, Node, Observed, Sites};
 use metal2vulkan::metal::{PixelFormat, SamplerMinMagFilter};
 
 /// The byte every output buffer is made holding, so the bytes no dispatch wrote are a value the
@@ -317,29 +317,12 @@ impl Case for ComputeEncoderCommands {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.row.fixture;
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{}{extension}", fixture.name),
-                entry: fixture.entry.to_owned(),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        fixture.shaders(&[fixture.entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = self.row.fixture;
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
-        ];
+        let mut inputs = fixture.inputs()?;
         for (at, bytes) in self.row.resources.buffers().into_iter().enumerate() {
             inputs.push(Input::bytes(format!("buffer:{at}"), &bytes));
         }
@@ -370,11 +353,7 @@ impl Case for ComputeEncoderCommands {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let row = self.row;
-        let loaded = row.fixture.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = row.fixture.library(side, sites, "library")?;
         let pipeline = made(
             sites,
             "pipeline",

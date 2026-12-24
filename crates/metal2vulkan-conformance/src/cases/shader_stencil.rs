@@ -80,9 +80,7 @@ use crate::render::{
     PassDepth, PassStencil, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     StageFunction, TargetSpec,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Sites, Value};
 use crate::values::{LoadAction, VisibilityResultMode};
 use metal2vulkan::metal::state::{DepthStencilDescriptor, StencilDescriptor};
 use metal2vulkan::metal::{CompareFunction, PixelFormat, PrimitiveType, StencilOperation};
@@ -193,24 +191,14 @@ fn plain_pipeline() -> RenderPipelineSpec<'static> {
 
 /// The layout the target is read under: one row of one-byte elements, so a diff names the pixel.
 fn layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Stencil,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [WIDTH, 1, 1],
-        },
-        element: Element::U8,
-        row_offset: 0,
-        row_elements: WIDTH,
-        row_pitch: WIDTH,
-        rows: 1,
-        image_pitch: WIDTH,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::image(
+        Aspect::Stencil,
+        [WIDTH, 1],
+        Element::U8,
+        WIDTH,
+        WIDTH,
+        Gaps::Compared,
+    )
 }
 
 /// How a row's stencil attachment starts.
@@ -277,15 +265,7 @@ impl Case for ShaderStencil {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         for (name, entry) in [(VERTEX_FIXTURE, VERTEX), (STENCIL_FIXTURE, FRAGMENT)] {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{name}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(
-                        fixture(name, entry).text(extension)?.as_bytes(),
-                    ),
-                });
-            }
+            shaders.extend(fixture(name, entry).shaders(&[entry])?);
         }
         Ok(shaders)
     }
@@ -328,26 +308,10 @@ impl Case for ShaderStencil {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let not_read = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let vertex_source = fixture(VERTEX_FIXTURE, VERTEX)
-            .loaded()
-            .map_err(|why| not_read("library/vertex", why))?;
-        let vertex_library = made(
-            sites,
-            "library/vertex",
-            side.library(&vertex_source.source()),
-        )?;
-        let stencil_source = fixture(STENCIL_FIXTURE, FRAGMENT)
-            .loaded()
-            .map_err(|why| not_read("library/stencil", why))?;
-        let stencil_library = made(
-            sites,
-            "library/stencil",
-            side.library(&stencil_source.source()),
-        )?;
+        let vertex_library =
+            fixture(VERTEX_FIXTURE, VERTEX).library(side, sites, "library/vertex")?;
+        let stencil_library =
+            fixture(STENCIL_FIXTURE, FRAGMENT).library(side, sites, "library/stencil")?;
 
         let target = made(sites, "target", side.target(&target_spec()))?;
         let output = made(
@@ -587,24 +551,14 @@ impl Attachment {
 /// The layout the counted row's stencil is read under: eight rows of eight one-byte elements, so
 /// a diff names the pixel.
 fn counted_layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Stencil,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::U8,
-        row_offset: 0,
-        row_elements: SIDE,
-        row_pitch: SIDE,
-        rows: SIDE,
-        image_pitch: SIDE * SIDE,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::image(
+        Aspect::Stencil,
+        [SIDE, SIDE],
+        Element::U8,
+        SIDE,
+        SIDE,
+        Gaps::Compared,
+    )
 }
 
 /// A depth/stencil state of the counted row.
@@ -932,15 +886,7 @@ impl Case for StencilOutputCounted {
             (POSITIONS_FIXTURE, POSITIONS_VERTEX),
             (STENCIL_FIXTURE, FRAGMENT),
         ] {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{name}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(
-                        fixture(name, entry).text(extension)?.as_bytes(),
-                    ),
-                });
-            }
+            shaders.extend(fixture(name, entry).shaders(&[entry])?);
         }
         Ok(shaders)
     }
@@ -996,26 +942,10 @@ impl Case for StencilOutputCounted {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let not_read = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let vertex_source = fixture(POSITIONS_FIXTURE, POSITIONS_VERTEX)
-            .loaded()
-            .map_err(|why| not_read("library/vertex", why))?;
-        let vertex_library = made(
-            sites,
-            "library/vertex",
-            side.library(&vertex_source.source()),
-        )?;
-        let stencil_source = fixture(STENCIL_FIXTURE, FRAGMENT)
-            .loaded()
-            .map_err(|why| not_read("library/stencil", why))?;
-        let stencil_library = made(
-            sites,
-            "library/stencil",
-            side.library(&stencil_source.source()),
-        )?;
+        let vertex_library =
+            fixture(POSITIONS_FIXTURE, POSITIONS_VERTEX).library(side, sites, "library/vertex")?;
+        let stencil_library =
+            fixture(STENCIL_FIXTURE, FRAGMENT).library(side, sites, "library/stencil")?;
         let mut pipelines = [Handle(0); 3];
         for (at, (through, attachment)) in COUNTED_PIPELINES.into_iter().enumerate() {
             pipelines[at] = made(

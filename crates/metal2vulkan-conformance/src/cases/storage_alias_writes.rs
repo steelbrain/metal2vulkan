@@ -41,9 +41,7 @@ use crate::render::{
     ColorState, PassColor, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, TargetSpec,
 };
 use crate::texture::TextureRequest;
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, PrimitiveType, TextureUsage};
 
 /// The fixture the kernels live in.
@@ -223,25 +221,15 @@ fn request(format: PixelFormat) -> TextureRequest<'static> {
 /// The layout the stored bytes are read under: one row a texel row of `bytes` a texel.
 fn stored_layout(bytes: u32) -> ByteLayout {
     let pitch = WIDTH * bytes;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [WIDTH, HEIGHT, 1],
-        },
-        element: Element::U8,
-        row_offset: 0,
-        row_elements: pitch,
-        row_pitch: pitch,
-        rows: HEIGHT,
-        image_pitch: pitch * HEIGHT,
-        images: 1,
-        // A texel's bytes cover every byte of a row, so there is no gap.
-        gaps: Gaps::Ignored,
-    }
+    // A texel's bytes cover every byte of a row, so there is no gap.
+    ByteLayout::image(
+        Aspect::Color,
+        [WIDTH, HEIGHT],
+        Element::U8,
+        pitch,
+        pitch,
+        Gaps::Ignored,
+    )
 }
 
 /// The attachment: [`WIDTH`] by [`HEIGHT`], so a fragment is a texel of the written texture.
@@ -291,13 +279,7 @@ impl Case for StorageAliasWrites {
             .chain(FRAGMENTS.iter().map(|&f| (DRAW_FIXTURE, f)));
         for (name, entry) in functions {
             let fixture = Fixture { name, entry };
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{name}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(fixture.shaders(&[entry])?);
         }
         Ok(shaders)
     }

@@ -55,7 +55,7 @@ use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::replay::notice_allowance;
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{
     PixelFormat, SamplerAddressMode, SamplerBorderColor, SamplerMinMagFilter,
 };
@@ -216,21 +216,8 @@ fn row_pitch(format: PixelFormat) -> u32 {
 /// The layout `samples` results are read under: one row a sample of four lanes, so a diff names
 /// the coordinate and the lane rather than a byte offset.
 fn layout_of(samples: usize) -> ByteLayout {
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: u64::from(STRIDE) * samples as u64,
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: LANES,
-        row_pitch: STRIDE,
-        rows: samples as u32,
-        image_pitch: STRIDE * samples as u32,
-        images: 1,
-        // Each sample's four lanes fill its row, so there is no padding between them.
-        gaps: Gaps::Ignored,
-    }
+    // Each sample's four lanes fill its row, so there is no padding between them.
+    ByteLayout::rows(samples as u32, Element::F32, LANES, STRIDE, Gaps::Ignored)
 }
 
 /// An address mode the cases sweep: its name, the mode, and the constexpr kernel of

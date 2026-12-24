@@ -46,8 +46,8 @@ use crate::transcript::{Element, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{BlendFactor as F, BlendOperation as O, ColorWriteMask, PixelFormat};
 
 use super::extended_range_targets::{
-    fixture, fixture_inputs, float_bytes, half_bytes, not_read, program, shader_refs, shape,
-    texel_layout, Format, FILLS, FILL_FLOAT, FILL_HALF, HEIGHT, VERTEX, WIDTH,
+    fixture, fixture_inputs, float_bytes, half_bytes, program, shader_refs, shape, texel_layout,
+    Format, FILLS, FILL_FLOAT, FILL_HALF, HEIGHT, VERTEX, WIDTH,
 };
 
 /// The owned fixture whose fragment functions return an output and a second one
@@ -329,10 +329,7 @@ impl Case for PaddedBlend {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let (name, vertex, fragment) = self.draw.program();
-        let loaded = fixture(name, vertex)
-            .loaded()
-            .map_err(|why| not_read("library", why))?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture(name, vertex).library(side, sites, "library")?;
         let colors = self.colors();
         let pipeline = made(
             sites,

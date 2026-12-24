@@ -45,11 +45,11 @@ use crate::case::{
     call, made, Abort, Bindings, Case, Failure, Input, MetalSource, SamplerSpec, Side,
 };
 use crate::degradation::Degradation;
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::replay::notice_allowance;
 use crate::texture::{TextureRequest, Upload};
-use crate::transcript::{ByteLayout, Digest, Element, FloatWidth, Node, Observed, Sites, Value};
+use crate::transcript::{ByteLayout, Element, FloatWidth, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{
     CompareFunction, PixelFormat, SamplerAddressMode, SamplerBorderColor, SamplerMinMagFilter,
     TextureSwizzle, TextureSwizzleChannels, TextureUsage,
@@ -288,20 +288,13 @@ fn blank() -> Vec<u8> {
 /// The layout a read-back is read under: one row a lane, its four `float`s.
 fn layout() -> ByteLayout {
     let row = 16u32;
-    ByteLayout {
-        region: crate::transcript::Region::Buffer {
-            offset: 0,
-            length: u64::from(row) * LANES.len() as u64,
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: 4,
-        row_pitch: row,
-        rows: LANES.len() as u32,
-        image_pitch: row * LANES.len() as u32,
-        images: 1,
-        gaps: crate::transcript::Gaps::Ignored,
-    }
+    ByteLayout::rows(
+        LANES.len() as u32,
+        Element::F32,
+        4,
+        row,
+        crate::transcript::Gaps::Ignored,
+    )
 }
 
 /// The parent texture: `Depth32Float`, shader-read, and viewable as another texture, as the
@@ -366,13 +359,7 @@ impl Case for DepthColourReads {
                 name: FIXTURE,
                 entry: kernel,
             };
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: kernel.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(fixture.shaders(&[kernel])?);
         }
         Ok(shaders)
     }
@@ -384,20 +371,13 @@ impl Case for DepthColourReads {
         let parent = texture().loaded(&uploads);
         let mut view = parent;
         view.swizzle = swizzle();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("buffer:coords", &coords()),
             Input::bytes("buffer:blank", &blank()),
             Input::bytes("texture", &parent.words()),
             Input::bytes("texture:swizzled-view", &view.words()),
-        ];
+        ]);
         for sampler in Sampler::ALL {
             inputs.push(Input::bytes(
                 format!("sampler:{}", sampler.name()),
@@ -412,10 +392,7 @@ impl Case for DepthColourReads {
             at: at.to_owned(),
             failure: Failure::named("FixtureNotRead", why),
         };
-        let loaded = Fixture::new(FIXTURE)
-            .loaded()
-            .map_err(|why| stop("library", why))?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let mut pipelines = Vec::with_capacity(KERNELS.len());
         for kernel in KERNELS {
             let at = format!("pipeline/{kernel}");

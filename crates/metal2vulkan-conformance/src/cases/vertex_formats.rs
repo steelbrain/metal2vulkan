@@ -160,13 +160,13 @@ use crate::case::{
     call, drawn_or_refused, made, pipeline_or_refused, refused_leg, Abort, Case, Failure, Handle,
     Input, MetalSource, Side,
 };
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     RenderPass, RenderPipelineSpec, RenderStep, RenderWork, StageFunction, VertexAttribute,
     VertexBufferLayout, VertexLayout, VertexStride,
 };
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PrimitiveType, VertexFormat, VertexStepFunction};
 
 /// The fixture both entry points live in, shared with `integer-vertex-attributes`: its two
@@ -231,20 +231,7 @@ fn records() -> Vec<u8> {
 /// The layout one format's answer is read under: one row of the layout per row of the records, one
 /// element per component, so a diff names the row and the component inside it.
 fn answer_layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: u64::from(ANSWER_BYTES),
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: 4,
-        row_pitch: ROW_BYTES,
-        rows: ROWS as u32,
-        image_pitch: ANSWER_BYTES,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::rows(ROWS as u32, Element::F32, 4, ROW_BYTES, Gaps::Compared)
 }
 
 // ---- The cases ---------------------------------------------------------------------------------
@@ -352,28 +339,13 @@ impl Case for VertexFormats {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: self.sweep.entry().to_owned(),
-                source_sha256: crate::sha256_hex(self.fixture().text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        self.fixture().shaders(&[self.sweep.entry()])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = self.fixture();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             // The records are the whole input table: every code every row fetches, and the filler
             // that says a fetch read past its own components.
             Input::bytes("records", &records()),
@@ -383,7 +355,7 @@ impl Case for VertexFormats {
                 "answers",
                 &vec![FILLER; formats().len() * ANSWER_BYTES as usize],
             ),
-        ];
+        ]);
         // One fingerprint over every pipeline, which are generated from the format list and the
         // sweep: a format added, a slot moved or a step changed moves the whole table.
         let mut pipelines = Vec::new();
@@ -404,11 +376,7 @@ impl Case for VertexFormats {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = self.fixture().loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = self.fixture().library(side, sites, "library")?;
         let records = made(sites, "buffer/records", side.buffer(&records()))?;
         let formats = formats();
         let out = made(

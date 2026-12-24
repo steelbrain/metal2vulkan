@@ -18,7 +18,7 @@
 use super::indirect_commands::{
     first_refused_piece, fixture_inputs, program_node, shaders_of, UNWRITTEN,
 };
-use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
+use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, Side};
 use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
@@ -152,11 +152,7 @@ impl Case for VertexOffsetMisaligned {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let mut pipelines = [Handle(0); FETCHES.len()];
         for (at, pipeline) in pipelines.iter_mut().enumerate() {
             *pipeline = made(

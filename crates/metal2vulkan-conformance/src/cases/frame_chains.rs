@@ -40,16 +40,14 @@
 //! loop in any function.
 
 use crate::allowance::Allowance;
-use crate::case::{
-    call, made, Abort, Case, Failure, Handle, Input, MetalSource, SamplerSpec, Side,
-};
+use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, SamplerSpec, Side};
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, Dispatch, PassColor, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     TargetSpec,
 };
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, PrimitiveType};
 
 /// The format both textures carry: a `float` stored as it is, so the chain's answer is arithmetic.
@@ -160,20 +158,7 @@ fn second_spec() -> TargetSpec {
 /// channel, so a diff names the pixel and the channel.
 fn layout() -> ByteLayout {
     let row_pitch = TEXEL * SIDE;
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: u64::from(PLANE),
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: 4 * SIDE,
-        row_pitch,
-        rows: SIDE,
-        image_pitch: row_pitch * SIDE,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::rows(SIDE, Element::F32, 4 * SIDE, row_pitch, Gaps::Compared)
 }
 
 /// The dispatch's grid and threadgroup, as an input fingerprint covers them.
@@ -225,13 +210,7 @@ impl Case for FrameChain {
             (SCOUT, format!("{SWAP}+{READ}")),
         ] {
             let fixture = Fixture::new(name);
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{name}{extension}"),
-                    entry: entry.clone(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(fixture.shaders(&[&entry])?);
         }
         Ok(shaders)
     }
@@ -267,15 +246,7 @@ impl Case for FrameChain {
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let mut held: Vec<(&'static str, Handle)> = Vec::new();
         for name in [TOB, SCOUT] {
-            let loaded = Fixture::new(name).loaded().map_err(|why| Abort {
-                at: format!("library:{name}"),
-                failure: Failure::named("FixtureNotRead", why),
-            })?;
-            let library = made(
-                sites,
-                &format!("library:{name}"),
-                side.library(&loaded.source()),
-            )?;
+            let library = Fixture::new(name).library(side, sites, &format!("library:{name}"))?;
             held.push((name, library));
         }
         let library = |named: &'static str| -> Handle {

@@ -26,7 +26,7 @@ use crate::recording::ShaderRef;
 use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
 use metal2vulkan::metal::PixelFormat;
 
-use super::extended_range_targets::{fixture, fixture_inputs, not_read, shader_refs};
+use super::extended_range_targets::{fixture, fixture_inputs, shader_refs};
 
 /// The fixture of the family's functions.
 pub(super) const FIXTURE: &str = "integer_channel_writes";
@@ -212,10 +212,7 @@ impl Case for IntegerStorageWrites {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = fixture(FIXTURE, self.kernels()[0])
-            .loaded()
-            .map_err(|why| not_read("library", why))?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture(FIXTURE, self.kernels()[0]).library(side, sites, "library")?;
         let values = made(sites, "buffer/0", side.buffer(&value_bytes()))?;
         let mut stored = Node::branch("stored", Vec::new());
         for format in &NARROW {

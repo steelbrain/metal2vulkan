@@ -31,7 +31,7 @@
 
 use crate::allowance::Allowance;
 use crate::case::{made, Abort, Case, Failure, Input, MetalSource, Side};
-use crate::transcript::{ByteLayout, Element, Gaps, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Observed, Sites, Value};
 use crate::work::{Plane, Resource, Step, TextureSpec, Work};
 use metal2vulkan::metal::{PixelFormat, TextureUsage};
 
@@ -117,21 +117,16 @@ const READS: [(&str, Texture, Plane); 4] = [
 fn layout(plane: Plane) -> ByteLayout {
     let per = per(plane) as u32;
     let row = W as u32 * per;
-    let length = u64::from(row) * H;
-    ByteLayout {
-        region: Region::Buffer { offset: 0, length },
-        element: match plane {
+    ByteLayout::rows(
+        H as u32,
+        match plane {
             Plane::Stencil => Element::U8,
             _ => Element::U32,
         },
-        row_offset: 0,
-        row_elements: W as u32,
-        row_pitch: row,
-        rows: H as u32,
-        image_pitch: length as u32,
-        images: 1,
-        gaps: Gaps::Ignored,
-    }
+        W as u32,
+        row,
+        Gaps::Ignored,
+    )
 }
 
 /// The case.

@@ -52,9 +52,7 @@
 //! draws, no loop in any function.
 
 use crate::allowance::Allowance;
-use crate::case::{
-    call, made, Abort, Case, Failure, Handle, Input, MetalSource, SamplerSpec, Side,
-};
+use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, SamplerSpec, Side};
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::render::{
@@ -316,13 +314,7 @@ impl Case for ComputeRenderChain {
             (SCOUT, kernel.to_owned()),
         ] {
             let fixture = Fixture::new(name);
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{name}{extension}"),
-                    entry: entry.clone(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(fixture.shaders(&[&entry])?);
         }
         Ok(shaders)
     }
@@ -366,15 +358,7 @@ impl Case for ComputeRenderChain {
         let kernel = subject.functions().1;
         let mut library_of: Vec<(&'static str, Handle)> = Vec::new();
         for name in [TOB, SCOUT] {
-            let loaded = Fixture::new(name).loaded().map_err(|why| Abort {
-                at: format!("library:{name}"),
-                failure: Failure::named("FixtureNotRead", why),
-            })?;
-            let library = made(
-                sites,
-                &format!("library:{name}"),
-                side.library(&loaded.source()),
-            )?;
+            let library = Fixture::new(name).library(side, sites, &format!("library:{name}"))?;
             library_of.push((name, library));
         }
         let library = |named: &'static str| -> Handle {
@@ -581,16 +565,9 @@ fn grid_words() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::recording::only_outcome;
     use crate::transcript::Transcript;
     use std::collections::BTreeSet;
-
-    /// The one outcome of `name`'s recorded Metal answer, or `None` where nothing has recorded it.
-    fn only_outcome(name: &str) -> Option<Transcript> {
-        let recording = crate::recording::read(name).ok()?;
-        let answer = recording.answers.first()?;
-        assert_eq!(answer.outcomes.len(), 1, "{name}: more than one outcome");
-        Some(answer.outcomes[0].transcript.clone())
-    }
 
     /// The bytes the site at `path` of `transcript` holds.
     fn bytes(transcript: &Transcript, path: &str) -> Vec<u8> {
@@ -686,10 +663,7 @@ mod tests {
         }
         let mut checked = 0usize;
         for subject in SUBJECTS {
-            let Some(recorded) = only_outcome(subject.name) else {
-                println!("{}: no recording in the tree yet", subject.name);
-                continue;
-            };
+            let recorded = only_outcome(subject.name);
             let mut found = Vec::new();
             walk(&recorded.root, "case", &mut found);
             assert!(found.is_empty(), "{}: {found:?}", subject.name);
@@ -704,10 +678,7 @@ mod tests {
     fn the_sample_reproduced_what_the_kernel_wrote() {
         let subject = SUBJECTS[0];
         assert_eq!(subject.crossing, Crossing::KernelToFragment);
-        let Some(recorded) = only_outcome(subject.name) else {
-            println!("{}: no recording in the tree yet", subject.name);
-            return;
-        };
+        let recorded = only_outcome(subject.name);
         let written = bytes(&recorded, "handed-over/texels");
         assert_eq!(
             bytes(&recorded, "sampled/values"),
@@ -736,10 +707,7 @@ mod tests {
     fn the_kernel_read_the_render_target_the_pass_stored() {
         let subject = SUBJECTS[1];
         assert_eq!(subject.crossing, Crossing::AttachmentToKernel);
-        let Some(recorded) = only_outcome(subject.name) else {
-            println!("{}: no recording in the tree yet", subject.name);
-            return;
-        };
+        let recorded = only_outcome(subject.name);
         let stored = bytes(&recorded, "handed-over/texels");
         assert_eq!(
             bytes(&recorded, "read-by-the-kernel/values"),
@@ -768,10 +736,7 @@ mod tests {
     fn the_kernel_read_what_the_fragment_stage_wrote() {
         let subject = SUBJECTS[2];
         assert_eq!(subject.crossing, Crossing::FragmentWriteToKernel);
-        let Some(recorded) = only_outcome(subject.name) else {
-            println!("{}: no recording in the tree yet", subject.name);
-            return;
-        };
+        let recorded = only_outcome(subject.name);
         let written = bytes(&recorded, "handed-over/texels");
         assert_eq!(
             bytes(&recorded, "read-by-the-kernel/values"),

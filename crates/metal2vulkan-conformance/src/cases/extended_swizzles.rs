@@ -42,12 +42,12 @@
 //! threads, no loop. A read past the texture's extent is the texel-containment form MSL defines.
 
 use crate::case::{
-    call, made, Abort, Bindings, Case, Failure, Handle, Input, MetalSource, SamplerSpec, Side,
+    call, made, Abort, Bindings, Case, Handle, Input, MetalSource, SamplerSpec, Side,
 };
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::texture::{TextureRequest, Upload};
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
 use metal2vulkan::metal::{
     PixelFormat, SamplerAddressMode, SamplerBorderColor, SamplerMinMagFilter, TextureSwizzle,
     TextureSwizzleChannels,
@@ -404,13 +404,7 @@ impl Case for ExtendedSwizzles {
                 name: FIXTURE,
                 entry,
             };
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(fixture.shaders(&[entry])?);
         }
         Ok(shaders)
     }
@@ -418,19 +412,12 @@ impl Case for ExtendedSwizzles {
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Fixture::new(FIXTURE);
         let format = self.format();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("buffer:1/reads", &read_coords()),
             Input::bytes("buffer:1/positions", &sample_coords()),
             Input::bytes("buffer:0/blank", &vec![BLANK; out_bytes("sn")]),
-        ];
+        ]);
         // Every texture the sweep makes whole, with its texels, so a texture whose format, extent,
         // swizzle or bytes move is a change to the case's inputs.
         let bytes = texels(format.format.as_raw(), format.texel_bytes);
@@ -455,11 +442,7 @@ impl Case for ExtendedSwizzles {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let mut pipelines: Vec<(&str, Handle)> = Vec::new();
         for (_, kernel) in OPS {
             if pipelines.iter().any(|(held, _)| *held == kernel) {

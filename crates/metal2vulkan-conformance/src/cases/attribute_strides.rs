@@ -72,13 +72,12 @@
 //! or trip a watchdog.
 
 use crate::case::{
-    made, Abort, Case, Failure, Input, MetalSource, Side, StageInAttribute, StageInLayout,
-    StageInput,
+    made, Abort, Case, Input, MetalSource, Side, StageInAttribute, StageInLayout, StageInput,
 };
 use crate::compute_pass::{ComputePass, ComputeStep, Dispatching, ATTRIBUTE_STRIDE_STATIC};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
-use crate::transcript::{ByteLayout, Digest, Element, Node, Observed, Sites};
+use crate::transcript::{ByteLayout, Element, Node, Observed, Sites};
 use metal2vulkan::metal::{AttributeFormat, StepFunction};
 
 /// The fixture whose `stage_in_region_word` writes its one `[[stage_in]]` attribute plus `0x100`
@@ -476,30 +475,13 @@ impl Case for AttributeStrides {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = Self::fixture();
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: ENTRY.to_owned(),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        fixture.shaders(&[ENTRY])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Self::fixture();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
-            Input::bytes("stage-input", &stage_input_words()),
-        ];
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([Input::bytes("stage-input", &stage_input_words())]);
         for (at, bytes) in self.buffers().into_iter().enumerate() {
             inputs.push(Input::bytes(format!("buffer:{at}"), &bytes));
         }
@@ -519,11 +501,7 @@ impl Case for AttributeStrides {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let fixture = Self::fixture();
-        let loaded = fixture.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture.library(side, sites, "library")?;
         let pipeline = made(
             sites,
             "pipeline",

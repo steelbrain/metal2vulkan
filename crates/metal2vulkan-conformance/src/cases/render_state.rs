@@ -44,15 +44,13 @@ use crate::case::{
     call, made, Abort, Case, Failure, Handle, Input, MetalSource, SamplerSpec, Side, TextureRole,
     TextureSpec,
 };
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, LodClamp, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep,
     RenderWork, ScissorBox, TargetSpec, ViewportRect,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{
     CullMode, PixelFormat, PrimitiveType, SamplerAddressMode, TriangleFillMode, Winding,
 };
@@ -237,24 +235,14 @@ fn plane(side: u32) -> u32 {
 /// element a channel, and the bytes between the rows compared.
 fn layout(side: u32) -> ByteLayout {
     let row_pitch = TEXEL * side;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [side, side, 1],
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: 4 * side,
+    ByteLayout::image(
+        Aspect::Color,
+        [side, side],
+        Element::F32,
+        4 * side,
         row_pitch,
-        rows: side,
-        image_pitch: row_pitch * side,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+        Gaps::Compared,
+    )
 }
 
 /// The box of the 4 by 4 grid of 4 by 4 cells at column `c`, row `r`: how the facing map lays its
@@ -276,31 +264,13 @@ fn whole_viewport(side: u32) -> ViewportRect {
 /// The shader reference both texts of the one fixture give.
 fn shader_refs() -> Result<Vec<ShaderRef>, String> {
     let fixture = Fixture::new(FIXTURE);
-    [RUNTIME_TEXT, METAL_TEXT]
-        .into_iter()
-        .map(|extension| {
-            Ok(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: ENTRIES.to_owned(),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            })
-        })
-        .collect()
+    fixture.shaders(&[ENTRIES])
 }
 
 /// The two inputs the fixture's own texts are.
 fn fixture_inputs() -> Result<Vec<Input>, String> {
     let fixture = Fixture::new(FIXTURE);
-    Ok(vec![
-        Input {
-            name: "air".to_owned(),
-            digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-        },
-        Input {
-            name: "air-typed".to_owned(),
-            digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-        },
-    ])
+    fixture.inputs()
 }
 
 /// The library of the module's one fixture.
@@ -957,31 +927,12 @@ impl Case for UnreadSlots {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transcript::Transcript;
+    use crate::recording::only_outcome;
     use std::collections::BTreeSet;
-
-    /// The one outcome of `case`'s recorded Metal answer, or `None` where nothing has recorded it.
-    ///
-    /// Every case of this module is one pass of one queue with nothing a device may reorder, so
-    /// the recording's runs are expected to fold into one outcome. The assertion is the module's
-    /// own check on that: a case whose runs came out differently would say so here rather than
-    /// have one of its runs read as the answer.
-    fn only_outcome(case: &str) -> Option<Transcript> {
-        let recording = crate::recording::read(case).ok()?;
-        let answer = recording.answers.first()?;
-        assert_eq!(
-            answer.outcomes.len(),
-            1,
-            "{case}: {} outcomes over {} runs, so a state setter's effect moved between runs",
-            answer.outcomes.len(),
-            answer.runs
-        );
-        Some(answer.outcomes[0].transcript.clone())
-    }
 
     /// The target's recorded texels of `case`.
     fn recorded(case: &str, side: u32) -> Option<Vec<u8>> {
-        let transcript = only_outcome(case)?;
+        let transcript = only_outcome(case);
         let node = transcript
             .root
             .child("drawn")

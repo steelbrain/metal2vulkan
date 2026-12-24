@@ -42,10 +42,10 @@
 //! loop, and every coordinate inside or one texel outside a clamped or repeating texture.
 
 use crate::case::{call, made, Abort, Bindings, Case, Failure, Handle, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::texture::{TextureRequest, Upload};
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, TextureType, TextureUsage};
 
 /// The fixture the kernel lives in, and its entry point.
@@ -190,22 +190,8 @@ fn result(output: &[u8], index: usize) -> Vec<u8> {
 /// The layout a gathered result is compared under: one row a lane, four words a row, so the
 /// element a diff names is the coordinate and the gather tap or the channel inside it.
 fn layout() -> ByteLayout {
-    let length = (lanes() * 16) as u32;
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: u64::from(length),
-        },
-        element: Element::U32,
-        row_offset: 0,
-        row_elements: 4,
-        row_pitch: 16,
-        rows: lanes() as u32,
-        image_pitch: length,
-        images: 1,
-        // A row is its four words and the rows abut, so there is no byte outside an element.
-        gaps: Gaps::Ignored,
-    }
+    // A row is its four words and the rows abut, so there is no byte outside an element.
+    ByteLayout::rows(lanes() as u32, Element::U32, 4, 16, Gaps::Ignored)
 }
 
 /// The one-channel texture at slot 0.
@@ -266,15 +252,7 @@ impl Case for DenormalWordFetches {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: FIXTURE.to_owned(),
-                source_sha256: crate::sha256_hex(Self::fixture().text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        Self::fixture().shaders(&[FIXTURE])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -282,15 +260,8 @@ impl Case for DenormalWordFetches {
         let red = red_bytes();
         let rgba = rgba_bytes();
         let (first, second) = (slice_bytes(0), slice_bytes(1));
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             // Each texture's whole descriptor and its starting bytes, so a texture whose shape or
             // words moved makes the case unrecorded rather than comparing against other texels.
             Input::bytes("texture:red", &red_request(&[upload(&red, 4, 0)]).words()),
@@ -304,7 +275,8 @@ impl Case for DenormalWordFetches {
             ),
             Input::bytes("buffer:coordinates", &coordinate_bytes()),
             Input::bytes("buffer:blank", &blank_output()),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {

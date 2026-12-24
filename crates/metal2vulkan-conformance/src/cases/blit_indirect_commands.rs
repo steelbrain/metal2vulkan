@@ -69,12 +69,12 @@
 //!
 //! [`Side::compute_pipeline_for_commands`]: crate::case::Side::compute_pipeline_for_commands
 
-use crate::case::{made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{made, Abort, Case, Handle, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::indirect_commands::{ComputeCommandStep, EncodedCommand, IcbDescriptor};
 use crate::recording::ShaderRef;
 use crate::render::RenderWork;
-use crate::transcript::{ByteLayout, Digest, Element, Node, Observed, Sites};
+use crate::transcript::{ByteLayout, Element, Node, Observed, Sites};
 use metal2vulkan::metal::IndirectCommandType;
 
 /// The owned fixture whose kernel writes `params[0] * (tid + 1) + params[1]` to `out[tid]`.
@@ -322,16 +322,7 @@ impl Case for BlitIndirectCommands {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let held = Fixture::new(FIXTURE);
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: FIXTURE.to_owned(),
-                    source_sha256: crate::sha256_hex(held.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        held.shaders(&[FIXTURE])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -358,31 +349,21 @@ impl Case for BlitIndirectCommands {
             ranges.extend(count.to_le_bytes());
             ranges.push(b'\n');
         }
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(held.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(held.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = held.inputs()?;
+        inputs.extend([
             Input::bytes("icb-descriptor", &descriptor().words()),
             Input::bytes("commands", &words),
             Input::bytes("call", self.call.case().as_bytes()),
             Input::bytes("ranges", &ranges),
             Input::bytes("buffer:params", &params_bytes()),
             Input::bytes("buffer:out", &output_bytes()),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let fixture = Fixture::new(FIXTURE);
-        let loaded = fixture.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture.library(side, sites, "library")?;
         let pipeline = made(
             sites,
             "pipeline",

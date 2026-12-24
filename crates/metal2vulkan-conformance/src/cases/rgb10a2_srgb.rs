@@ -49,12 +49,10 @@ use crate::case::{
     call, made, Abort, Bindings, Case, Failure, FragmentFill, Handle, Input, MetalSource,
     SamplerSpec, Side, TextureRole, TextureSpec,
 };
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::replay::notice_allowance;
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, SamplerMinMagFilter};
 
 /// The format every case is of.
@@ -335,45 +333,22 @@ impl Lanes {
 /// the code or the sample and the lane.
 fn lanes_layout(lanes: Lanes, rows: u32) -> ByteLayout {
     let stride = lanes.stride();
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: u64::from(stride) * u64::from(rows),
-        },
-        element: lanes.element(),
-        row_offset: 0,
-        row_elements: 4,
-        row_pitch: stride,
-        rows,
-        image_pitch: stride * rows,
-        images: 1,
-        gaps: Gaps::Ignored,
-    }
+    ByteLayout::rows(rows, lanes.element(), 4, stride, Gaps::Ignored)
 }
 
 /// The layout the written texture's words are read under: one row of the texture per row of the
 /// layout, so a diff names the texel by its position.
 fn texture_layout(width: u32, height: u32) -> ByteLayout {
     let pitch = width * WORD_BYTES;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [width, height, 1],
-        },
-        element: Element::U32,
-        row_offset: 0,
-        row_elements: width,
-        row_pitch: pitch,
-        rows: height,
-        image_pitch: pitch * height,
-        images: 1,
-        // The rows are packed at the format's own pitch, so the sites cover every byte.
-        gaps: Gaps::Ignored,
-    }
+    // The rows are packed at the format's own pitch, so the sites cover every byte.
+    ByteLayout::image(
+        Aspect::Color,
+        [width, height],
+        Element::U32,
+        width,
+        pitch,
+        Gaps::Ignored,
+    )
 }
 
 /// Which question a case asks.
@@ -705,16 +680,7 @@ impl Case for Rgb10A2Srgb {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let shader = self.shader();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{}{extension}", shader.name),
-                    entry: shader.entry.to_owned(),
-                    source_sha256: crate::sha256_hex(shader.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        shader.shaders(&[shader.entry])
     }
 
     /// What a store case's pass announced on MoltenVK, measured: the `half` fragment's output
@@ -743,18 +709,11 @@ impl Case for Rgb10A2Srgb {
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let shader = self.shader();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(shader.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(shader.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = shader.inputs()?;
+        inputs.extend([
             Input::bytes("format", &FORMAT.as_raw().to_le_bytes()),
             Input::bytes("buffer:blank", &[BLANK]),
-        ];
+        ]);
         match &self.question {
             Question::Reads => inputs.push(Input::bytes("texture:words", &read_words())),
             Question::Writes => inputs.push(Input::bytes("buffer:values", &write_values())),
@@ -787,11 +746,7 @@ impl Case for Rgb10A2Srgb {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let shader = self.shader();
-        let loaded = shader.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = shader.library(side, sites, "library")?;
         // A store case's pipeline is the render one `fragment_fill` makes of the same library; the
         // three compute questions make theirs here.
         let pipeline = |side: &mut dyn Side, sites: &mut Sites| {

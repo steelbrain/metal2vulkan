@@ -63,11 +63,11 @@
 //! [`crate::pipeline_facts`] states.
 
 use crate::case::{Abort, Case, Failure, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::pipeline_facts::ComputeStateSpec;
 use crate::recording::ShaderRef;
 use crate::render::{ColorState, RenderPipelineSpec};
-use crate::transcript::{Digest, Node, Observed, Sites};
+use crate::transcript::{Node, Observed, Sites};
 use metal2vulkan::metal::PixelFormat;
 
 /// The site the library's make sits at.
@@ -270,16 +270,7 @@ impl Case for PipelineFactsCase {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.loaded();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{}{extension}", self.fixture),
-                    entry: self.entry.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[self.entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -288,15 +279,8 @@ impl Case for PipelineFactsCase {
             Subject::Compute(spec) => spec.words(),
             Subject::Render(spec) => spec.words(),
         };
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             // The descriptor is the whole of the rest of what the case feeds: every fact it reads
             // is a fact about the state this descriptor made.
             Input::bytes("descriptor", &descriptor),
@@ -307,16 +291,12 @@ impl Case for PipelineFactsCase {
                     .flat_map(|axis| axis.to_le_bytes())
                     .collect::<Vec<u8>>(),
             ),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let stop = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let loaded = self.loaded().loaded().map_err(|why| stop(LIBRARY, why))?;
-        let library = crate::case::made(sites, LIBRARY, side.library(&loaded.source()))?;
+        let library = self.loaded().library(side, sites, LIBRARY)?;
         // One `match` for the two kinds, each emitting its own facts under the same site name:
         // what a case means is "the state this descriptor made says this about itself", and the
         // two kinds of state answer different getters, so the two nodes hold different children

@@ -492,13 +492,7 @@ impl Case for LayeredAttachmentReads {
             }
         }
         for entry in entries {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(Self::fixture().text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(Self::fixture().shaders(&[entry])?);
         }
         Ok(shaders)
     }
@@ -545,11 +539,7 @@ impl Case for LayeredAttachmentReads {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Self::fixture().loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Self::fixture().library(side, sites, "library")?;
         for row in self.rows() {
             let site = row.site();
             let through = row.through;

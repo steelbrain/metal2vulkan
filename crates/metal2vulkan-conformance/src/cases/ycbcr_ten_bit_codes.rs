@@ -159,13 +159,7 @@ impl Case for TenBitCodes {
                 name: FIXTURE,
                 entry,
             };
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(fixture.shaders(&[entry])?);
         }
         Ok(shaders)
     }
@@ -204,11 +198,7 @@ impl Case for TenBitCodes {
             name: FIXTURE,
             entry: READ_ENTRY,
         };
-        let source = fixture.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&source.source()))?;
+        let library = fixture.library(side, sites, "library")?;
         let sampler = made(sites, "sampler", side.sampler(&sampler()))?;
         let surface = made(sites, "surface", side.buffer(&surface()))?;
         let texture = made(

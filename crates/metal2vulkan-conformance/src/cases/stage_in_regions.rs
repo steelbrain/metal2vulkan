@@ -21,12 +21,12 @@
 //! every fetch inside its buffer.
 
 use crate::case::{
-    call, made, probe, Abort, Bindings, Case, Failure, Handle, Input, MetalSource, Side,
-    StageInAttribute, StageInLayout, StageInRegion, StageInput,
+    call, made, probe, Abort, Bindings, Case, Handle, Input, MetalSource, Side, StageInAttribute,
+    StageInLayout, StageInRegion, StageInput,
 };
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
 use metal2vulkan::metal::{AttributeFormat, StepFunction};
 
 /// The fixture both entry points live in.
@@ -529,34 +529,19 @@ impl Case for StageInRegions {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         for entry in [WORD, PAIR] {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(
-                        Self::fixture(entry).text(extension)?.as_bytes(),
-                    ),
-                });
-            }
+            shaders.extend(Self::fixture(entry).shaders(&[entry])?);
         }
         Ok(shaders)
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Self::fixture(WORD);
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             // The output buffer every row starts from, so the words no thread wrote are part of
             // the answer rather than whatever was there.
             Input::bytes("buffer:0", &vec![FILL; OUTPUT_BYTES]),
-        ];
+        ]);
         for index in 1..=3 {
             inputs.push(Input::bytes(format!("buffer:{index}"), &source(index)));
         }
@@ -567,14 +552,7 @@ impl Case for StageInRegions {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let stop = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let loaded = Self::fixture(WORD)
-            .loaded()
-            .map_err(|why| stop("library", why))?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Self::fixture(WORD).library(side, sites, "library")?;
         let sources: Vec<Handle> = (1..=3)
             .map(|index| {
                 made(

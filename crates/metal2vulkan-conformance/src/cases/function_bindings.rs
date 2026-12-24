@@ -130,11 +130,11 @@
 //! enumeration is recorded as its Metal enumerator name beside its ordinal, so a difference reads
 //! `MTLDataTypeFloat2` against `MTLDataTypeFloat4` rather than 4 against 6.
 
-use crate::case::{Abort, Case, Failure, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{Abort, Case, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::function_bindings::bindings_node;
 use crate::recording::ShaderRef;
-use crate::transcript::{Digest, Node, Observed, Sites};
+use crate::transcript::{Node, Observed, Sites};
 
 /// The site the reflection's answer sits at.
 const BINDINGS: &str = "bindings";
@@ -287,42 +287,22 @@ impl Case for FunctionBindingsCase {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.loaded();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{}{extension}", self.fixture),
-                    entry: self.entry.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[self.entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = self.loaded();
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             // The entry point is the whole of the rest of what the case feeds: the reflection is a
             // fact about one function of the library.
             Input::bytes("entry", self.entry.as_bytes()),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let stop = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let loaded = self.loaded().loaded().map_err(|why| stop("library", why))?;
-        let library = crate::case::made(sites, "library", side.library(&loaded.source()))?;
+        let library = self.loaded().library(side, sites, "library")?;
         match side.compute_pipeline_bindings(library, self.entry) {
             Ok(bindings) => {
                 sites.push(bindings_node(BINDINGS, &bindings));

@@ -352,11 +352,7 @@ impl Case for VertexFetchReach {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let mut pipelines = Vec::new();
         for (at, spec) in pipelines_named().into_iter().zip(self::pipelines()) {
             pipelines.push(made(sites, at, side.render_pipeline(library, &spec))?);

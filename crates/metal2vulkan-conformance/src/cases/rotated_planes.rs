@@ -63,7 +63,7 @@ use crate::transcript::{Node, Observed, Sites, Value};
 use crate::values::LoadAction;
 use metal2vulkan::metal::PixelFormat;
 
-use super::extended_range_targets::{fixture, fixture_inputs, not_read, program, shader_refs};
+use super::extended_range_targets::{fixture, fixture_inputs, program, shader_refs};
 
 /// The format a rotated frame is, as the consumer's surface is.
 const PF: PixelFormat = PixelFormat::BGRA8Unorm;
@@ -324,10 +324,7 @@ impl Case for RotatedPlane {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let renders = fixture(RENDERS, RECT)
-            .loaded()
-            .map_err(|why| not_read("library/renders", why))?;
-        let library = made(sites, "library/renders", side.library(&renders.source()))?;
+        let library = fixture(RENDERS, RECT).library(side, sites, "library/renders")?;
         let colors = self.colors();
         let pipeline = made(
             sites,

@@ -46,7 +46,7 @@ use crate::render::{
     StepResource, TargetSpec,
 };
 use crate::texture::{TextureRequest, Upload};
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{
     PixelFormat, ResourceUsage, SamplerAddressMode as Edge, SamplerBorderColor as Border,
     SamplerMinMagFilter as Filter, SamplerMipFilter,
@@ -196,20 +196,7 @@ const OUTPUT_BYTES: usize = ACCESS_BYTES * ACCESSES.len();
 
 /// The layout an access's results are read under: a row of results a row of points.
 fn layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: ACCESS_BYTES as u64,
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: ALONG * 4,
-        row_pitch: ALONG * 16,
-        rows: ROWS,
-        image_pitch: ACCESS_BYTES as u32,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::rows(ROWS, Element::F32, ALONG * 4, ALONG * 16, Gaps::Compared)
 }
 
 impl PaddedPlaneHandles {
@@ -265,16 +252,7 @@ impl Case for PaddedPlaneHandles {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.fixture();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{}{extension}", fixture.name),
-                    entry: fixture.entry.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[fixture.entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -303,11 +281,7 @@ impl Case for PaddedPlaneHandles {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let fixture = self.fixture();
-        let source = fixture.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&source.source()))?;
+        let library = fixture.library(side, sites, "library")?;
         let pipeline = made(
             sites,
             "pipeline",
@@ -493,11 +467,7 @@ impl Case for PaddedPlaneDraws {
             name: FIXTURE,
             entry: FRAGMENT,
         };
-        let source = fixture.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&source.source()))?;
+        let library = fixture.library(side, sites, "library")?;
         let colors = Self::colors();
         let pipeline = made(
             sites,
@@ -568,20 +538,7 @@ impl Case for PaddedPlaneDraws {
                 let outcome = made(sites, &site("render"), side.render(&work))?;
                 program(sites, &site("program"), &outcome, &work);
                 let texels = made(sites, &site("read-back"), side.read_buffer(read, 0, length))?;
-                let layout = ByteLayout {
-                    region: Region::Buffer {
-                        offset: 0,
-                        length: length as u64,
-                    },
-                    element: Element::F32,
-                    row_offset: 0,
-                    row_elements: SIDE * 4,
-                    row_pitch: pitch,
-                    rows: SIDE,
-                    image_pitch: length as u32,
-                    images: 1,
-                    gaps: Gaps::Compared,
-                };
+                let layout = ByteLayout::rows(SIDE, Element::F32, SIDE * 4, pitch, Gaps::Compared);
                 sites.push(Node::leaf(site("texels"), Observed::bytes(texels, layout)));
             }
         }

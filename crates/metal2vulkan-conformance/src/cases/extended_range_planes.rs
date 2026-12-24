@@ -24,12 +24,10 @@
 //! Nothing here can fault a GPU: one compute pass a kernel, three textures each, one thread a
 //! texel inside the texture, no loop and no sampling.
 
-use crate::case::{call, made, Abort, Bindings, Case, Failure, Handle, Input, MetalSource, Side};
+use crate::case::{call, made, Abort, Bindings, Case, Handle, Input, MetalSource, Side};
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::PixelFormat;
 
 /// The fixture both kernels live in.
@@ -125,34 +123,24 @@ fn blank_bytes(format: PixelFormat) -> Vec<u8> {
 /// diff names the texel by its position, and the whole level with no padding between the rows.
 fn layout(format: PixelFormat) -> ByteLayout {
     let pitch = SIDE * texel_bytes(format);
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        // A texel of either family is read as its fields: the 10:10:10:2 plane and the alpha view
-        // as one 32-bit word, the joined texture as its four 16-bit fields, so a diff names the
-        // field that moved rather than the whole texel.
-        element: match texel_bytes(format) {
+    // A texel of either family is read as its fields: the 10:10:10:2 plane and the alpha view
+    // as one 32-bit word, the joined texture as its four 16-bit fields, so a diff names the
+    // field that moved rather than the whole texel.
+    // The rows are packed, so there is no padding; the sites cover every byte.
+    ByteLayout::image(
+        Aspect::Color,
+        [SIDE, SIDE],
+        match texel_bytes(format) {
             8 => Element::U16,
             _ => Element::U32,
         },
-        row_offset: 0,
-        row_elements: match texel_bytes(format) {
+        match texel_bytes(format) {
             8 => SIDE * 4,
             _ => SIDE,
         },
-        row_pitch: pitch,
-        rows: SIDE,
-        image_pitch: pitch * SIDE,
-        images: 1,
-        // The rows are packed, so there is no padding; the sites cover every byte.
-        gaps: Gaps::Ignored,
-    }
+        pitch,
+        Gaps::Ignored,
+    )
 }
 
 /// A case: one pairing of plane 0's format with the joined texture's.
@@ -274,15 +262,7 @@ impl Case for ExtendedRangePlanes {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         for entry in [JOIN, SPLIT] {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(
-                        Self::fixture(entry).text(extension)?.as_bytes(),
-                    ),
-                });
-            }
+            shaders.extend(Self::fixture(entry).shaders(&[entry])?);
         }
         Ok(shaders)
     }
@@ -317,14 +297,7 @@ impl Case for ExtendedRangePlanes {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let stop = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let loaded = Self::fixture(JOIN)
-            .loaded()
-            .map_err(|why| stop("library", why))?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Self::fixture(JOIN).library(side, sites, "library")?;
         let join = made(sites, "pipeline/join", side.compute_pipeline(library, JOIN))?;
         let split = made(
             sites,

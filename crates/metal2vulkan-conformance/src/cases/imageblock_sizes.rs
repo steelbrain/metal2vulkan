@@ -16,11 +16,11 @@
 //! (a neighbour's column wraps at the imageblock's width and its row is the thread's own, inside a
 //! threadgroup the imageblock's size) or inside its slot of the output.
 
-use crate::case::{made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
+use crate::case::{made, Abort, Case, Handle, Input, MetalSource, Side};
 use crate::compute_pass::{ComputePass, ComputeStep, Dispatching};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Region, Sites};
 
 /// The case.
 pub struct ImageblockSizes;
@@ -114,29 +114,14 @@ impl Case for ImageblockSizes {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: FIXTURE.to_owned(),
-                source_sha256: crate::sha256_hex(fixture().text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        fixture().shaders(&[FIXTURE])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let f = fixture();
         let steps = steps(Handle(0), Handle(0));
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(f.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(f.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = f.inputs()?;
+        inputs.extend([
             Input::bytes("buffer:out", &output()),
             // The pass, with its sizes and threadgroups: a case re-pointed at other sizes is
             // another question, so its recording cannot stand for this one.
@@ -148,15 +133,12 @@ impl Case for ImageblockSizes {
                 }
                 .words(),
             ),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = fixture().loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture().library(side, sites, "library")?;
         let pipeline = made(sites, "pipeline", side.compute_pipeline(library, FIXTURE))?;
         let bytes = output();
         let out = made(sites, "buffer/out", side.buffer(&bytes))?;

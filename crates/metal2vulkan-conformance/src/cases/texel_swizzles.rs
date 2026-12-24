@@ -37,10 +37,10 @@
 //! not an out-of-bounds access the device may fault on.
 
 use crate::case::{call, made, Abort, Bindings, Case, Failure, Handle, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::texture::TextureRequest;
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, TextureSwizzle, TextureSwizzleChannels, TextureUsage};
 
 /// The texels of each source texture buffer.
@@ -266,21 +266,8 @@ const OUT_BYTES: usize = GRID as usize * 4;
 /// The layout the float sweep's answer is read under: one row a texel, four unsigned words each, so
 /// a diff names the texel and the channel and prints the bits Metal produced rather than a float.
 fn doubled_layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: DOUBLED_BYTES as u64,
-        },
-        element: Element::U32,
-        row_offset: 0,
-        row_elements: 4,
-        row_pitch: 16,
-        rows: GRID,
-        image_pitch: DOUBLED_BYTES as u32,
-        images: 1,
-        // The rows cover every byte of the buffer, so there is no gap between them.
-        gaps: Gaps::Ignored,
-    }
+    // The rows cover every byte of the buffer, so there is no gap between them.
+    ByteLayout::rows(GRID, Element::U32, 4, 16, Gaps::Ignored)
 }
 
 /// The layout the integer sweep's answer is read under: one unsigned word a thread.
@@ -326,30 +313,12 @@ pub fn all() -> Vec<Box<dyn Case>> {
 
 /// The two shader texts of `fixture`, as a case's shader references.
 fn shaders_of(fixture: Fixture) -> Result<Vec<ShaderRef>, String> {
-    [RUNTIME_TEXT, METAL_TEXT]
-        .into_iter()
-        .map(|extension| {
-            Ok(ShaderRef {
-                fixture: format!("{}{extension}", fixture.name),
-                entry: fixture.entry.to_owned(),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            })
-        })
-        .collect()
+    fixture.shaders(&[fixture.entry])
 }
 
 /// The two shader texts of `fixture`, as a case's first two inputs.
 fn shader_inputs(fixture: Fixture) -> Result<Vec<Input>, String> {
-    Ok(vec![
-        Input {
-            name: "air".to_owned(),
-            digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-        },
-        Input {
-            name: "air-typed".to_owned(),
-            digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-        },
-    ])
+    fixture.inputs()
 }
 
 /// The library and the compute pipeline of `fixture`, made on `side`.

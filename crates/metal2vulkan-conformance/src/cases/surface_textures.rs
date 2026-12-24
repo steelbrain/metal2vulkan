@@ -32,7 +32,7 @@ use crate::case::{
     call, made, Abort, Case, Input, MetalSource, Side, SurfacePlane, SurfaceRoute, SurfaceTexture,
 };
 use crate::render::{Plane, ReadAt, RenderWork};
-use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::PixelFormat;
 
 /// The surface's extent in texels: its luma plane's, and a one-plane surface's only plane's.
@@ -194,25 +194,15 @@ impl SurfaceTextures {
     fn layout(&self) -> ByteLayout {
         let [width, height] = self.plane().size;
         let pitch = self.row_pitch();
-        ByteLayout {
-            region: Region::Texture {
-                level: 0,
-                slice: 0,
-                aspect: Aspect::Color,
-                sample: 0,
-                origin: [0, 0, 0],
-                size: [width, height, 1],
-            },
-            element: Element::U8,
-            row_offset: 0,
-            row_elements: pitch,
-            row_pitch: pitch,
-            rows: height,
-            image_pitch: pitch * height,
-            images: 1,
-            // The rows are packed, so the sites cover every byte.
-            gaps: Gaps::Ignored,
-        }
+        // The rows are packed, so the sites cover every byte.
+        ByteLayout::image(
+            Aspect::Color,
+            [width, height],
+            Element::U8,
+            pitch,
+            pitch,
+            Gaps::Ignored,
+        )
     }
 }
 

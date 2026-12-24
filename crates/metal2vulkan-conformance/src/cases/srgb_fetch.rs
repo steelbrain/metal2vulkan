@@ -35,7 +35,7 @@
 //! 64² target, no loop in the fixture, and one blit a row.
 
 use crate::allowance::Allowance;
-use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
+use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, Side};
 use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
@@ -43,9 +43,7 @@ use crate::render::{
     ColorState, PassColor, PassDepth, PassStencil, Plane, ReadAt, RenderPass, RenderPipelineSpec,
     RenderStep, RenderWork, StageFunction, TargetSpec,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Sites, Value};
 use crate::values::StoreAction;
 use metal2vulkan::metal::state::DepthStencilDescriptor;
 use metal2vulkan::metal::{CompareFunction, PixelFormat};
@@ -134,24 +132,14 @@ fn depth_state() -> DepthStencilDescriptor {
 /// byte, so a diff names the texel and which of its memory bytes moved.
 fn layout() -> ByteLayout {
     let pitch = SIDE * TEXEL;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::U8,
-        row_offset: 0,
-        row_elements: pitch,
-        row_pitch: pitch,
-        rows: SIDE,
-        image_pitch: SIDE * pitch,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::image(
+        Aspect::Color,
+        [SIDE, SIDE],
+        Element::U8,
+        pitch,
+        pitch,
+        Gaps::Compared,
+    )
 }
 
 /// One case: one sRGB target format, over all four rows.
@@ -235,15 +223,7 @@ impl Case for SrgbFetch {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         for (name, entry) in [(VERTEX_FIXTURE, VERTEX), (FETCH_FIXTURE, FRAGMENT)] {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{name}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(
-                        fixture(name, entry).text(extension)?.as_bytes(),
-                    ),
-                });
-            }
+            shaders.extend(fixture(name, entry).shaders(&[entry])?);
         }
         Ok(shaders)
     }
@@ -293,22 +273,10 @@ impl Case for SrgbFetch {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let not_read = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let vertex_source = fixture(VERTEX_FIXTURE, VERTEX)
-            .loaded()
-            .map_err(|why| not_read("library/vertex", why))?;
-        let vertex_library = made(
-            sites,
-            "library/vertex",
-            side.library(&vertex_source.source()),
-        )?;
-        let fetch_source = fixture(FETCH_FIXTURE, FRAGMENT)
-            .loaded()
-            .map_err(|why| not_read("library/fetch", why))?;
-        let fetch_library = made(sites, "library/fetch", side.library(&fetch_source.source()))?;
+        let vertex_library =
+            fixture(VERTEX_FIXTURE, VERTEX).library(side, sites, "library/vertex")?;
+        let fetch_library =
+            fixture(FETCH_FIXTURE, FRAGMENT).library(side, sites, "library/fetch")?;
 
         let colors = self.colors();
         let z = made(sites, "buffer/z", side.buffer(&Z.to_le_bytes()))?;

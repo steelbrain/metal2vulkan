@@ -45,7 +45,7 @@ use crate::case::{
     made, Abort, Bindings, Case, Failure, Handle, Input, MetalSource, Side, TextureRole,
     TextureSpec,
 };
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
 use metal2vulkan::metal::PixelFormat;
@@ -417,30 +417,15 @@ impl Case for ExtendedRangeTwoPlanes {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         for entry in ENTRIES {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(
-                        Self::fixture(entry).text(extension)?.as_bytes(),
-                    ),
-                });
-            }
+            shaders.extend(Self::fixture(entry).shaders(&[entry])?);
         }
         Ok(shaders)
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Self::fixture(WRITE_HALF);
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             // The format the case is of: the sRGB twin is a different question.
             Input::bytes("format", &self.format.as_raw().to_le_bytes()),
             Input::bytes("values:half", &halves(TEXELS, |n, c| n + 16384 * c)),
@@ -451,18 +436,12 @@ impl Case for ExtendedRangeTwoPlanes {
             ),
             // What an output buffer holds before a read.
             Input::bytes("buffer:blank", &[BLANK]),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let stop = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let loaded = Self::fixture(WRITE_HALF)
-            .loaded()
-            .map_err(|why| stop("library", why))?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Self::fixture(WRITE_HALF).library(side, sites, "library")?;
         let mut made_pipelines = Vec::new();
         for entry in ENTRIES {
             made_pipelines.push(made(

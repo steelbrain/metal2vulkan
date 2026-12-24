@@ -41,13 +41,13 @@ use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     TargetSpec,
 };
-use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use crate::values::HazardTrackingMode;
 use crate::work::Storage;
 use metal2vulkan::metal::{ColorWriteMask, PixelFormat};
 
 use super::extended_range_targets::{
-    fixture, fixture_inputs, not_read, program, shader_refs, shape, HEIGHT, WIDTH,
+    fixture, fixture_inputs, program, shader_refs, shape, HEIGHT, WIDTH,
 };
 
 /// The case's name: its recording's file name and its row in the report.
@@ -131,25 +131,15 @@ fn colors(writes_target: bool) -> [Option<ColorState>; 2] {
 /// The layout of color 1's texels as the case reads them back: packed rows.
 fn read_layout() -> ByteLayout {
     let pitch = WIDTH * READ_BYTES;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [WIDTH, HEIGHT, 1],
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: WIDTH * 4,
-        row_pitch: pitch,
-        rows: HEIGHT,
-        image_pitch: pitch * HEIGHT,
-        images: 1,
-        // The rows are packed, so the sites cover every byte and there is no gap.
-        gaps: Gaps::Ignored,
-    }
+    // The rows are packed, so the sites cover every byte and there is no gap.
+    ByteLayout::image(
+        Aspect::Color,
+        [WIDTH, HEIGHT],
+        Element::F32,
+        WIDTH * 4,
+        pitch,
+        Gaps::Ignored,
+    )
 }
 
 /// The handles a round names. A side's handle numbers are its own and none reaches a fingerprint,
@@ -264,10 +254,7 @@ impl Case for HeapPlaneTargets {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = fixture(FETCH, VERTEX)
-            .loaded()
-            .map_err(|why| not_read("library", why))?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture(FETCH, VERTEX).library(side, sites, "library")?;
         let mut pipeline = |name: &str, function, writes_target| {
             let colors = colors(writes_target);
             made(

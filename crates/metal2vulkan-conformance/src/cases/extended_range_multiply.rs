@@ -237,10 +237,7 @@ impl Case for XrMultiply {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let fills = fixture(FILLS, VERTEX)
-            .loaded()
-            .map_err(|why| not_read("library/fills", why))?;
-        let library = made(sites, "library/fills", side.library(&fills.source()))?;
+        let library = fixture(FILLS, VERTEX).library(side, sites, "library/fills")?;
         let colors = self.colors();
         let pipeline = made(
             sites,

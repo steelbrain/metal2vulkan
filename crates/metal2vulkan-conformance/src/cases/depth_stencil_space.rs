@@ -114,16 +114,14 @@
 //! 32 by 32 target, no loop in either stage, every scissor rectangle inside the attachments, every
 //! vertex inside the clip volume, and no state Metal's own validation refuses.
 
-use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, PassDepth, PassStencil, Plane, ReadAt, RenderPass, RenderPipelineSpec,
     RenderStep, RenderWork, ScissorBox, StageFunction, TargetSpec,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use crate::values::StoreAction;
 use metal2vulkan::metal::state::{DepthStencilDescriptor, StencilDescriptor};
 use metal2vulkan::metal::{
@@ -227,47 +225,27 @@ fn aspect_target(format: PixelFormat) -> TargetSpec {
 /// The layout the colour target's whole level 0 is read under.
 fn color_layout() -> ByteLayout {
     let row_pitch = TEXEL * SIDE;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: 4 * SIDE,
+    ByteLayout::image(
+        Aspect::Color,
+        [SIDE, SIDE],
+        Element::F32,
+        4 * SIDE,
         row_pitch,
-        rows: SIDE,
-        image_pitch: row_pitch * SIDE,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+        Gaps::Compared,
+    )
 }
 
 /// The layout the stencil target's whole level 0 is read under: one byte an element, so a diff
 /// names the texel whose stencil moved.
 fn stencil_layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Stencil,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::U8,
-        row_offset: 0,
-        row_elements: SIDE,
-        row_pitch: SIDE,
-        rows: SIDE,
-        image_pitch: SIDE * SIDE,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::image(
+        Aspect::Stencil,
+        [SIDE, SIDE],
+        Element::U8,
+        SIDE,
+        SIDE,
+        Gaps::Compared,
+    )
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -555,16 +533,7 @@ impl Program {
     /// The inputs the program is, as a case's fingerprint covers them.
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let held = Fixture::new(FIXTURE);
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(held.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(held.text(METAL_TEXT)?.as_bytes()),
-            },
-        ];
+        let mut inputs = held.inputs()?;
         for pipe in self.pipes() {
             inputs.push(Input::bytes(
                 format!("render-pipeline:{pipe:?}"),
@@ -622,11 +591,7 @@ impl Program {
     /// Run the program and emit what it drew: the colour target's texels where it has one, and the
     /// stencil target's bytes where it has one.
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let mut pipelines = Vec::new();
         for pipe in self.pipes() {
             pipelines.push(made(
@@ -793,16 +758,7 @@ const MASKED: [Option<ColorState>; 1] = [Some(
 /// The shader reference both texts of the fixture give.
 fn shader_refs() -> Result<Vec<ShaderRef>, String> {
     let held = Fixture::new(FIXTURE);
-    [RUNTIME_TEXT, METAL_TEXT]
-        .into_iter()
-        .map(|extension| {
-            Ok(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: ENTRIES.to_owned(),
-                source_sha256: crate::sha256_hex(held.text(extension)?.as_bytes()),
-            })
-        })
-        .collect()
+    held.shaders(&[ENTRIES])
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -2256,7 +2212,7 @@ impl Case for FacesFacing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transcript::Transcript;
+    use crate::recording::only_outcome;
     use std::cmp::Ordering;
     use std::collections::{BTreeMap, BTreeSet};
 
@@ -2750,28 +2706,9 @@ mod tests {
     // --------------------------------------------------------------------------------------------
     // What Metal recorded
 
-    /// The one outcome of `case`'s recorded Metal answer, or `None` where nothing recorded it.
-    ///
-    /// The assertion is the module's own check on determinism: every case here is one pass of one
-    /// queue with nothing a device may reorder, so the eight runs are expected to fold into one
-    /// outcome, and a case whose comparison answered differently between runs says so here rather
-    /// than having one run read as the answer.
-    fn only_outcome(case: &str) -> Option<Transcript> {
-        let recording = crate::recording::read(case).ok()?;
-        let answer = recording.answers.first()?;
-        assert_eq!(
-            answer.outcomes.len(),
-            1,
-            "{case}: {} outcomes over {} runs, so the test's answer moved between runs",
-            answer.outcomes.len(),
-            answer.runs
-        );
-        Some(answer.outcomes[0].transcript.clone())
-    }
-
     /// The bytes of `case`'s `drawn/<what>` site.
     fn recorded(case: &str, what: &str, length: usize) -> Option<Vec<u8>> {
-        let transcript = only_outcome(case)?;
+        let transcript = only_outcome(case);
         let node = transcript
             .root
             .child("drawn")

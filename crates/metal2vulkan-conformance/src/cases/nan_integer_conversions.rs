@@ -386,17 +386,11 @@ impl Case for NanIntegerConversions {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         for program in &PROGRAMS {
-            for entry in [program.kernel, program.vertex, program.fragment] {
-                for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                    shaders.push(ShaderRef {
-                        fixture: format!("{}{extension}", program.fixture),
-                        entry: entry.to_owned(),
-                        source_sha256: crate::sha256_hex(
-                            program.fixture().text(extension)?.as_bytes(),
-                        ),
-                    });
-                }
-            }
+            shaders.extend(program.fixture().shaders(&[
+                program.kernel,
+                program.vertex,
+                program.fragment,
+            ])?);
         }
         Ok(shaders)
     }

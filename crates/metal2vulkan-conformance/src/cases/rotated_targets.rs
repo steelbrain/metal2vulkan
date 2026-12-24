@@ -48,9 +48,7 @@ use crate::render::{
 use crate::transcript::{Node, Observed, Sites, Value};
 use metal2vulkan::metal::{BlendFactor, BlendOperation, ColorWriteMask, PixelFormat};
 
-use super::extended_range_targets::{
-    fixture, fixture_inputs, not_read, program, shader_refs, shape, VERTEX,
-};
+use super::extended_range_targets::{fixture, fixture_inputs, program, shader_refs, shape, VERTEX};
 
 /// The target's extent, the one `extended_range_blends` uses, so a reader comparing the two
 /// families reads one shape. 8,192 texels of each format is 64 KiB of recording a case.
@@ -461,27 +459,17 @@ fn draw_into(
 /// The layout both formats' texels are read under: one row of the layout per row of texels, so a
 /// diff names the texel by its position and prints the bytes it stored.
 fn layout() -> crate::transcript::ByteLayout {
-    use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Region};
+    use crate::transcript::{Aspect, ByteLayout, Element, Gaps};
     let pitch = WIDTH * TEXEL;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [WIDTH, HEIGHT, 1],
-        },
-        element: Element::U8,
-        row_offset: 0,
-        row_elements: pitch,
-        row_pitch: pitch,
-        rows: HEIGHT,
-        image_pitch: pitch * HEIGHT,
-        images: 1,
-        // The rows are packed, so the sites cover every byte and there is no gap.
-        gaps: Gaps::Ignored,
-    }
+    // The rows are packed, so the sites cover every byte and there is no gap.
+    ByteLayout::image(
+        Aspect::Color,
+        [WIDTH, HEIGHT],
+        Element::U8,
+        pitch,
+        pitch,
+        Gaps::Ignored,
+    )
 }
 
 impl Case for RotatedTarget {
@@ -540,10 +528,7 @@ impl Case for RotatedTarget {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let fills = fixture(FILLS, VERTEX)
-            .loaded()
-            .map_err(|why| not_read("library/fills", why))?;
-        let library = made(sites, "library/fills", side.library(&fills.source()))?;
+        let library = fixture(FILLS, VERTEX).library(side, sites, "library/fills")?;
         let values = made(sites, "buffer/values", side.buffer(&float_bytes()))?;
         let extent = made(sites, "buffer/shape", side.buffer(&shape(WIDTH, 1)))?;
         let shared = Shared {

@@ -140,16 +140,14 @@
 //! case off `setScissorRect:` past the render target, the one shape Metal's validation calls a
 //! programming error), every vertex inside the clip volume, and no multisampling.
 
-use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     ScissorBox, TargetSpec, ViewportRect,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use crate::values::{LoadAction, StoreAction};
 use metal2vulkan::metal::{PixelFormat, PrimitiveType};
 
@@ -354,24 +352,14 @@ fn pipeline_spec<'a>(states: &'a [Option<ColorState>]) -> RenderPipelineSpec<'a>
 /// the texel whose value moved.
 fn layout() -> ByteLayout {
     let row_pitch = TEXEL * SIDE;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: SIDE,
+    ByteLayout::image(
+        Aspect::Color,
+        [SIDE, SIDE],
+        Element::F32,
+        SIDE,
         row_pitch,
-        rows: SIDE,
-        image_pitch: row_pitch * SIDE,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+        Gaps::Compared,
+    )
 }
 
 /// The draw one triangle takes.
@@ -434,16 +422,7 @@ fn load_name(load: LoadAction) -> &'static str {
 /// The shader reference both texts of the fixture give.
 fn shader_refs() -> Result<Vec<ShaderRef>, String> {
     let held = Fixture::new(FIXTURE);
-    [RUNTIME_TEXT, METAL_TEXT]
-        .into_iter()
-        .map(|extension| {
-            Ok(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: format!("{VERTEX}+{FRAGMENT}"),
-                source_sha256: crate::sha256_hex(held.text(extension)?.as_bytes()),
-            })
-        })
-        .collect()
+    held.shaders(&[&format!("{VERTEX}+{FRAGMENT}")])
 }
 
 /// Every case of the family.
@@ -474,19 +453,12 @@ impl Case for BoundReach {
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let held = Fixture::new(FIXTURE);
         let states = colors();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(held.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(held.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = held.inputs()?;
+        inputs.extend([
             Input::bytes("render-pipeline", &pipeline_spec(&states).words()),
             Input::bytes("target", &target().words()),
             Input::bytes("depth", &Z.to_le_bytes()),
-        ];
+        ]);
         // The three values a texel can hold, by their own bits, so one of them moving by an `f64`
         // step is a change to the case's inputs rather than a quiet pass against another grid.
         let mut values = Vec::new();
@@ -516,11 +488,7 @@ impl Case for BoundReach {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let states = colors();
         let pipeline = made(
             sites,
@@ -612,7 +580,7 @@ impl Case for BoundReach {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transcript::Transcript;
+    use crate::recording::only_outcome;
     use std::collections::{BTreeMap, BTreeSet};
 
     /// What the texel at `(x, y)` must hold after `cell`'s pass: the drawn value where the cell's
@@ -875,20 +843,6 @@ mod tests {
         assert_eq!(target().samples, 1);
     }
 
-    /// The one outcome of the case's recording, where the tree holds one.
-    fn only_outcome(case: &str) -> Option<Transcript> {
-        let recording = crate::recording::read(case).ok()?;
-        let answer = recording.answers.first()?;
-        assert_eq!(
-            answer.outcomes.len(),
-            1,
-            "{case}: {} outcomes over {} runs, so the case's answer moved between runs",
-            answer.outcomes.len(),
-            answer.runs
-        );
-        Some(answer.outcomes[0].transcript.clone())
-    }
-
     /// **Metal's recorded answer is the reach rule's, at every one of the 16,000 texels of the
     /// grid.**
     ///
@@ -898,10 +852,7 @@ mod tests {
     #[test]
     fn metal_cleared_each_cells_reach_and_kept_the_rest() {
         let case = "pass-bound-clear-reach";
-        let Some(transcript) = only_outcome(case) else {
-            println!("{case}: no recording in the tree yet");
-            return;
-        };
+        let transcript = only_outcome(case);
         for cell in CELLS {
             let site = format!("{}/{}", cell.name, load_name(cell.load));
             let node = transcript

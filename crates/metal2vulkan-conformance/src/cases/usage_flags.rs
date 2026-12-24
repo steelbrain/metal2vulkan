@@ -32,7 +32,7 @@ use crate::render::{
     RenderPipelineSpec, RenderStep, RenderWork, ScissorBox, StepResource,
 };
 use crate::texture::TextureRequest;
-use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Region, Sites};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites};
 use metal2vulkan::metal::{
     PixelFormat, PrimitiveType, ResourceUsage, SamplerMinMagFilter, TextureType, TextureUsage,
 };
@@ -184,20 +184,13 @@ const HANDLE_NOTICES: [Degradation; 4] = [
 
 /// The layout of a texture of `texel` bytes a texel read back whole.
 fn layout(texel: u32) -> ByteLayout {
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: u64::from(texel * SIDE * SIDE),
-        },
-        element: Element::U8,
-        row_offset: 0,
-        row_elements: texel * SIDE,
-        row_pitch: texel * SIDE,
-        rows: SIDE,
-        image_pitch: texel * SIDE * SIDE,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::rows(
+        SIDE,
+        Element::U8,
+        texel * SIDE,
+        texel * SIDE,
+        Gaps::Compared,
+    )
 }
 
 /// The draw of `area` in `color` by the pipeline `solid`.

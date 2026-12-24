@@ -106,9 +106,9 @@ use crate::argument_encoders::{
     changed_node, changed_words, ArgumentDescriptorSpec, ArgumentWrite, ARGUMENT_WORD, BLANK,
 };
 use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
-use crate::transcript::{Digest, Node, Observed, Sites, Value};
+use crate::transcript::{Node, Observed, Sites, Value};
 use metal2vulkan::metal::DataType;
 
 /// The fixture whose kernel takes the argument buffer the nested case opens: the one
@@ -605,32 +605,17 @@ impl Case for CrossingCase {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.fixture();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: ENTRY.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[ENTRY])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = self.fixture();
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("layouts", &self.layout_words()),
             Input::bytes("constant", &CONSTANT),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
@@ -686,15 +671,7 @@ impl Case for CrossingCase {
                 }
             }
             Crossing::Nested => {
-                let stop = |at: &str, why: String| Abort {
-                    at: at.to_owned(),
-                    failure: Failure::named("FixtureNotRead", why),
-                };
-                let loaded = self
-                    .fixture()
-                    .loaded()
-                    .map_err(|why| stop("library", why))?;
-                let library = made(sites, "library", side.library(&loaded.source()))?;
+                let library = self.fixture().library(side, sites, "library")?;
                 let outer = made(
                     sites,
                     "outer/encoder",

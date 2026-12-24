@@ -61,7 +61,7 @@
 //! render rows ran with it off.
 
 use crate::allowance::Allowance;
-use crate::case::{answered, made, Abort, Case, Failure, Input, MetalSource, Side};
+use crate::case::{answered, made, Abort, Case, Input, MetalSource, Side};
 use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
@@ -201,15 +201,7 @@ impl Case for TiledTexture {
         if !self.row.kernel() {
             return Ok(Vec::new());
         }
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{}{extension}", EXAMPLES.name),
-                entry: EXAMPLES.entry.to_owned(),
-                source_sha256: crate::sha256_hex(EXAMPLES.text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        EXAMPLES.shaders(&[EXAMPLES.entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -268,13 +260,7 @@ impl Case for TiledTexture {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let examples = match self.row.kernel() {
-            true => {
-                let loaded = EXAMPLES.loaded().map_err(|why| Abort {
-                    at: "examples".to_owned(),
-                    failure: Failure::named("FixtureNotRead", why),
-                })?;
-                Some(made(sites, "examples", side.library(&loaded.source()))?)
-            }
+            true => Some(EXAMPLES.library(side, sites, "examples")?),
             false => None,
         };
         let seen = made(sites, "sequence", side.tiled_texture(self.row, examples))?;

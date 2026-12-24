@@ -72,15 +72,13 @@
 use crate::allowance::Allowance;
 use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
 use crate::degradation::Degradation;
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     TargetSpec,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{IndexType, PixelFormat, PrimitiveType};
 
 /// The target's format: four `uint`s a texel, which is the `uint4` the fragment function returns,
@@ -454,54 +452,26 @@ pub(super) fn plane(size: [u32; 2]) -> u32 {
 /// a channel, and the bytes between the rows compared.
 pub(super) fn layout(size: [u32; 2]) -> ByteLayout {
     let row_pitch = TEXEL * size[0];
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [size[0], size[1], 1],
-        },
-        element: Element::U32,
-        row_offset: 0,
-        row_elements: 4 * size[0],
+    ByteLayout::image(
+        Aspect::Color,
+        [size[0], size[1]],
+        Element::U32,
+        4 * size[0],
         row_pitch,
-        rows: size[1],
-        image_pitch: row_pitch * size[1],
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+        Gaps::Compared,
+    )
 }
 
 /// The shader reference both texts of the one fixture give.
 pub(super) fn shader_refs() -> Result<Vec<ShaderRef>, String> {
     let fixture = Fixture::new(FIXTURE);
-    [RUNTIME_TEXT, METAL_TEXT]
-        .into_iter()
-        .map(|extension| {
-            Ok(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: ENTRIES.to_owned(),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            })
-        })
-        .collect()
+    fixture.shaders(&[ENTRIES])
 }
 
 /// The two inputs the fixture's own texts are.
 pub(super) fn fixture_inputs() -> Result<Vec<Input>, String> {
     let fixture = Fixture::new(FIXTURE);
-    Ok(vec![
-        Input {
-            name: "air".to_owned(),
-            digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-        },
-        Input {
-            name: "air-typed".to_owned(),
-            digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-        },
-    ])
+    fixture.inputs()
 }
 
 /// The library of the module's one fixture.
@@ -1307,7 +1277,7 @@ impl Case for Empty {
 mod tests {
     use super::*;
     use crate::allowance::{Justification, Loosening};
-    use crate::transcript::Transcript;
+    use crate::recording::only_outcome;
     use std::collections::{BTreeMap, BTreeSet};
 
     // The three readings below are the expectation's half of the draw table: what a form
@@ -1394,23 +1364,9 @@ mod tests {
         base: 0,
     };
 
-    /// The one outcome of `case`'s recorded Metal answer, or `None` where nothing has recorded it.
-    fn only_outcome(case: &str) -> Option<Transcript> {
-        let recording = crate::recording::read(case).ok()?;
-        let answer = recording.answers.first()?;
-        assert_eq!(
-            answer.outcomes.len(),
-            1,
-            "{case}: {} outcomes over {} runs, so a draw's effect moved between runs",
-            answer.outcomes.len(),
-            answer.runs
-        );
-        Some(answer.outcomes[0].transcript.clone())
-    }
-
     /// The target's recorded texels of `case`.
     fn recorded(case: &str, size: [u32; 2]) -> Option<Vec<u8>> {
-        let transcript = only_outcome(case)?;
+        let transcript = only_outcome(case);
         let node = transcript
             .root
             .child("drawn")

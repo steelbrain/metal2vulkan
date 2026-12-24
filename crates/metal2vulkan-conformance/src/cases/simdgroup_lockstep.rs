@@ -17,10 +17,10 @@
 //! no texture, and a loop bounded by a buffer word's count.
 
 use crate::allowance::Allowance;
-use crate::case::{call, made, Abort, Bindings, Case, Failure, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, made, Abort, Bindings, Case, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
-use crate::transcript::{Digest, Negative, Observed, Sites, Value};
+use crate::transcript::{Negative, Observed, Sites, Value};
 
 /// The kernel and the fixture it lives in.
 const FIXTURE: Fixture = Fixture {
@@ -70,38 +70,20 @@ impl Case for Lockstep {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{}{extension}", FIXTURE.name),
-                entry: FIXTURE.entry.to_owned(),
-                source_sha256: crate::sha256_hex(FIXTURE.text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        FIXTURE.shaders(&[FIXTURE.entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(FIXTURE.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(FIXTURE.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = FIXTURE.inputs()?;
+        inputs.extend([
             Input::bytes("buffer:0", &counts()),
             Input::bytes("buffer:1", &vec![FILL; (WORDS * 4) as usize]),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = FIXTURE.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = FIXTURE.library(side, sites, "library")?;
         let pipeline = made(
             sites,
             "pipeline",
@@ -127,8 +109,8 @@ impl Case for Lockstep {
             side.read_buffer(output, 0, made_with.len()),
             |_| Value::Absent,
         )?;
-        // The kernel leaves the second half of the buffer as it was made, which is a fact about what
-        // the dispatch did **not** write and is stated as one.
+        // The kernel leaves the second half of the buffer as it was made, which is a fact about
+        // what the dispatch did **not** write and is stated as one.
         let half = (THREADS * 4) as usize;
         let counts_half = if bytes[half..] == made_with[half..] {
             Observed::value(Value::Nothing(Negative::ChangedNothing))

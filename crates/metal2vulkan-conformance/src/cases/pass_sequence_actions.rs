@@ -109,16 +109,14 @@
 //! area**, every vertex inside the clip volume, every depth inside `[0, 1]`, and no multisampling.
 
 use crate::allowance::Allowance;
-use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
+use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, Side};
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, PassDepth, PassStencil, Plane, ReadAt, RenderPass, RenderPipelineSpec,
     RenderStep, RenderWork, ScissorBox, StageFunction, TargetSpec, ViewportRect,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Sites, Value};
 use crate::values::{LoadAction, StoreAction};
 use metal2vulkan::metal::state::{DepthStencilDescriptor, StencilDescriptor};
 use metal2vulkan::metal::{CompareFunction, PixelFormat, PrimitiveType, StencilOperation};
@@ -265,24 +263,14 @@ fn color_layout() -> ByteLayout {
 /// The layout a plane of `texel` bytes an element is read under.
 fn plane_layout(aspect: Aspect, element: Element, texel: u32) -> ByteLayout {
     let row_pitch = texel * SIDE;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
+    ByteLayout::image(
+        aspect,
+        [SIDE, SIDE],
         element,
-        row_offset: 0,
-        row_elements: SIDE,
+        SIDE,
         row_pitch,
-        rows: SIDE,
-        image_pitch: row_pitch * SIDE,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+        Gaps::Compared,
+    )
 }
 
 /// The colour attachment: a single-sampled render target of **shared** storage, so the host may
@@ -887,19 +875,12 @@ impl Case for SequenceActions {
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(Fixture::new(COLOR_FIXTURE).text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(Fixture::new(COLOR_FIXTURE).text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = Fixture::new(COLOR_FIXTURE).inputs()?;
+        inputs.extend([
             Input::bytes("width", &width_bytes()),
             Input::bytes("a-rect", &A_RECT.words()),
             Input::bytes("b-rect", &B_RECT.words()),
-        ];
+        ]);
         match self.cross {
             Cross::Color => {
                 inputs.push(Input::bytes("host", &host_bytes()));
@@ -1031,11 +1012,7 @@ impl SequenceActions {
     /// The colour case: one command buffer a cell, each of two passes over one host-written
     /// attachment, and one blit a cell.
     fn run_color(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Fixture::new(COLOR_FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(COLOR_FIXTURE).library(side, sites, "library")?;
         let states = colors();
         let pipeline = made(
             sites,
@@ -1121,16 +1098,9 @@ impl SequenceActions {
     /// The aspect case: one command buffer a cell, a priming pass and two passes over a
     /// `Depth32Float` beside a `Stencil8`, and one blit an attachment.
     fn run_aspects(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let triangle = Fixture::new(COLOR_FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let fragment = Fixture::new(ASPECT_FIXTURE).loaded().map_err(|why| Abort {
-            at: "library:aspects".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let vertex_library = made(sites, "library", side.library(&triangle.source()))?;
-        let fragment_library = made(sites, "library:aspects", side.library(&fragment.source()))?;
+        let vertex_library = Fixture::new(COLOR_FIXTURE).library(side, sites, "library")?;
+        let fragment_library =
+            Fixture::new(ASPECT_FIXTURE).library(side, sites, "library:aspects")?;
         let pipeline = made(
             sites,
             "pipeline",
@@ -1277,7 +1247,7 @@ impl SequenceActions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transcript::Transcript;
+    use crate::recording::only_outcome;
     use std::collections::BTreeSet;
 
     /// Whether `rect` holds the texel `(x, y)`.
@@ -1368,27 +1338,9 @@ mod tests {
         }
     }
 
-    /// The one outcome of `case`'s recording, where the tree holds one.
-    ///
-    /// **Eight runs folding into one outcome is part of the claim here**, not a detail: a
-    /// `DontCare` store is the one action Metal's own documentation leaves to the GPU, so a case
-    /// whose answer moved between runs would be the finding and not an answer.
-    fn only_outcome(case: &str) -> Option<Transcript> {
-        let recording = crate::recording::read(case).ok()?;
-        let answer = recording.answers.first()?;
-        assert_eq!(
-            answer.outcomes.len(),
-            1,
-            "{case}: {} outcomes over {} runs, so the case's answer moved between runs",
-            answer.outcomes.len(),
-            answer.runs
-        );
-        Some(answer.outcomes[0].transcript.clone())
-    }
-
     /// The bytes of a `planes/<site>` leaf, or of its `<aspect>` child where it has one.
     fn recorded(case: &str, site: &str, aspect: Option<&str>) -> Option<Vec<u8>> {
-        let transcript = only_outcome(case)?;
+        let transcript = only_outcome(case);
         let node = transcript.root.child("planes").and_then(|node| {
             let held = node.child(site)?;
             match aspect {

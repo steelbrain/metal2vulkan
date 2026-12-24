@@ -42,11 +42,9 @@ use crate::case::{
     call, made, Abort, ArgumentSlot, Bindings, Case, Failure, Handle, Input, MetalSource, Side,
     TextureRole, TextureSpec,
 };
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
 use metal2vulkan::metal::PixelFormat;
 
 /// The fixture the three kernels live in.
@@ -297,28 +295,13 @@ impl Case for HalfStorageWrites {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: self.form.entry().to_owned(),
-                source_sha256: crate::sha256_hex(self.fixture().text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        self.fixture().shaders(&[self.form.entry()])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = self.fixture();
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             // The format and the form are the two questions the case asks, so a case re-pointed at
             // either is unrecorded rather than compared against the first's codes.
             Input::bytes("format", &self.format.as_raw().to_le_bytes()),
@@ -326,7 +309,8 @@ impl Case for HalfStorageWrites {
             Input::bytes("buffer:0", &value_bytes()),
             Input::bytes("buffer:1", &width_bytes()),
             Input::bytes("texture:fill", &vec![FILL; self.level_bytes()]),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {

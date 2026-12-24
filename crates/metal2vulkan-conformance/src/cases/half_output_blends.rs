@@ -102,7 +102,7 @@ use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Regio
 use metal2vulkan::metal::{BlendFactor as F, BlendOperation as O, PixelFormat};
 
 use super::extended_range_targets::{
-    fixture, fixture_inputs, not_read, program, shader_refs, shape, FILLS, FILL_HALF, VERTEX,
+    fixture, fixture_inputs, program, shader_refs, shape, FILLS, FILL_HALF, VERTEX,
 };
 
 /// The target's extent: 256 pixels, one per source value of the sweep.
@@ -449,10 +449,7 @@ impl Case for HalfOutputBlends {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let fills = fixture(FILLS, VERTEX)
-            .loaded()
-            .map_err(|why| not_read("library", why))?;
-        let library = made(sites, "library", side.library(&fills.source()))?;
+        let library = fixture(FILLS, VERTEX).library(side, sites, "library")?;
         let values = made(sites, "buffer/values", side.buffer(&source_bytes()))?;
         let extent = made(sites, "buffer/shape", side.buffer(&shape(WIDTH, 1)))?;
         let destination = self.destination_bytes();

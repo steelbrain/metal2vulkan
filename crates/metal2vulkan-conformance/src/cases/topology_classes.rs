@@ -57,14 +57,12 @@
 use crate::allowance::Allowance;
 use crate::case::{Abort, Answer, Case, Failure, Handle, Input, MetalSource, Side};
 use crate::degradation::Degradation;
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, TargetSpec,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, PrimitiveTopologyClass, PrimitiveType};
 
 /// The owned fixture of the render-state lane: its `rt6_point` writes `[[point_size]]`, its
@@ -178,24 +176,14 @@ const fn color_state() -> [Option<ColorState>; 1] {
 /// row and the channel rather than a byte offset.
 fn target_layout() -> ByteLayout {
     let row_pitch = 4 * SIDE;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::U8,
-        row_offset: 0,
-        row_elements: row_pitch,
+    ByteLayout::image(
+        Aspect::Color,
+        [SIDE, SIDE],
+        Element::U8,
         row_pitch,
-        rows: SIDE,
-        image_pitch: row_pitch * SIDE,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+        row_pitch,
+        Gaps::Compared,
+    )
 }
 
 impl TopologyClassCase {
@@ -246,31 +234,15 @@ impl Case for TopologyClassCase {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.fixture();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{}{extension}", fixture.name),
-                    entry: format!("{}+{FRAGMENT}", self.subject.vertex),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[&format!("{}+{FRAGMENT}", self.subject.vertex)])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = self.fixture();
         let colors = color_state();
         let target = TargetSpec::plain(FORMAT, [SIDE, SIDE]).shared();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("target", &target.words()),
             Input::bytes(
                 "buffer:0",
@@ -279,7 +251,7 @@ impl Case for TopologyClassCase {
                     .flat_map(|z| z.to_le_bytes())
                     .collect::<Vec<_>>(),
             ),
-        ];
+        ]);
         // Every class the case states reaches the key, so a recording taken for one class cannot
         // be read for another.
         for (name, class) in CLASSES {
@@ -293,11 +265,7 @@ impl Case for TopologyClassCase {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let stop = |at: String, failure: Failure| Abort { at, failure };
-        let loaded = self.fixture().loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = crate::case::made(sites, "library", side.library(&loaded.source()))?;
+        let library = self.fixture().library(side, sites, "library")?;
         let colors = color_state();
         let depth: Vec<u8> = DEPTH.iter().flat_map(|z| z.to_le_bytes()).collect();
         let buffer = crate::case::made(sites, "buffer:0", side.buffer(&depth))?;
@@ -385,7 +353,7 @@ mod tests {
 
     use super::*;
     use crate::allowance::Justification;
-    use crate::recording::Recording;
+    use crate::recording::only_outcome;
     use crate::replay::NOTICES_SITE;
     use crate::transcript::Transcript;
 
@@ -400,19 +368,6 @@ mod tests {
     /// is rather than stated twice.
     fn writes_point_size(subject: &Subject) -> bool {
         subject.vertex == POINT_VERTEX
-    }
-
-    /// The one outcome of `name`'s recorded Metal answer; a case of this family is settled, so its
-    /// runs fold into one.
-    fn only_outcome(name: &str) -> Transcript {
-        let recording: Recording = crate::recording::read(name)
-            .unwrap_or_else(|why| panic!("{name}: no recording ({why})"));
-        let answer = recording
-            .answers
-            .first()
-            .unwrap_or_else(|| panic!("{name}: no answer"));
-        assert_eq!(answer.outcomes.len(), 1, "{name}: more than one outcome");
-        answer.outcomes[0].transcript.clone()
     }
 
     /// The node at `path` of `transcript`, or `None` where the transcript holds no such site.

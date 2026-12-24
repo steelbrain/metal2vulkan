@@ -75,11 +75,11 @@
 //! enumeration is recorded as its Metal enumerator name beside its ordinal, so a difference reads
 //! `MTLDataTypeFloat4` against `MTLDataTypeHalf2` rather than 6 against 54.
 
-use crate::case::{Abort, Case, Failure, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{Abort, Case, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::function_facts::ConstantValue;
 use crate::recording::ShaderRef;
-use crate::transcript::{Digest, Node, Observed, Sites};
+use crate::transcript::{Node, Observed, Sites};
 
 /// The site the library's make sits at.
 const LIBRARY: &str = "library";
@@ -257,16 +257,7 @@ impl Case for FunctionFactsCase {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.loaded();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{}{extension}", self.fixture),
-                    entry: self.entry.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[self.entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -275,30 +266,19 @@ impl Case for FunctionFactsCase {
         for value in (self.constants)() {
             constants.extend(value.words());
         }
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             // The entry point and the constant values are the whole of the rest of what the case
             // feeds: every fact it reads is a fact about one function of the library, made with
             // these values and no others.
             Input::bytes("entry", self.entry.as_bytes()),
             Input::bytes("constants", &constants),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let stop = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let loaded = self.loaded().loaded().map_err(|why| stop(LIBRARY, why))?;
-        let library = crate::case::made(sites, LIBRARY, side.library(&loaded.source()))?;
+        let library = self.loaded().library(side, sites, LIBRARY)?;
         match side.function_facts(library, self.entry, &(self.constants)()) {
             Ok(facts) => {
                 sites.push(facts.node(FACTS));

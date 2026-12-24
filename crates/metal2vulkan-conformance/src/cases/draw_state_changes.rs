@@ -37,18 +37,15 @@
 
 use crate::allowance::Allowance;
 use crate::case::{
-    call, made, Abort, Case, Failure, Input, MetalSource, SamplerSpec, Side, TextureRole,
-    TextureSpec,
+    call, made, Abort, Case, Input, MetalSource, SamplerSpec, Side, TextureRole, TextureSpec,
 };
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     TargetSpec, ViewportRect,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{ColorWriteMask, PixelFormat, PrimitiveType};
 
 /// The format the target carries: a `float` stored as it is, so every expectation here is
@@ -202,24 +199,14 @@ fn sampled_spec() -> TextureSpec {
 /// element a channel.
 fn layout() -> ByteLayout {
     let row_pitch = TEXEL * SIDE;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: 4 * SIDE,
+    ByteLayout::image(
+        Aspect::Color,
+        [SIDE, SIDE],
+        Element::F32,
+        4 * SIDE,
         row_pitch,
-        rows: SIDE,
-        image_pitch: row_pitch * SIDE,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+        Gaps::Compared,
+    )
 }
 
 /// The case.
@@ -258,30 +245,12 @@ impl Case for DrawStateChanges {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = Fixture::new(FIXTURE);
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: format!("{RECT}+{SOLID}+{SAMPLE}"),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[&format!("{RECT}+{SOLID}+{SAMPLE}")])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Fixture::new(FIXTURE);
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
-        ];
+        let mut inputs = fixture.inputs()?;
         for which in [UNMASKED, MASKED, SAMPLING] {
             let colors = color_state(which);
             inputs.push(Input::bytes(
@@ -307,11 +276,7 @@ impl Case for DrawStateChanges {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let mut states = Vec::new();
         for which in [UNMASKED, MASKED, SAMPLING] {
             let colors = color_state(which);
@@ -439,7 +404,7 @@ impl Case for DrawStateChanges {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transcript::Transcript;
+    use crate::recording::only_outcome;
     use std::collections::BTreeSet;
 
     /// What the case says texel `(x, y)` of the target holds, from the state each draw was given and
@@ -461,15 +426,6 @@ mod tests {
             // Draw 5, which sampled texel (x, y) of its own texture.
             _ => sampled_texel(x, y),
         }
-    }
-
-    /// The one outcome of the case's recorded Metal answer, or `None` where nothing has recorded
-    /// it. One pass, five draws, no race: the runs fold into one outcome.
-    fn only_outcome() -> Option<Transcript> {
-        let recording = crate::recording::read(DrawStateChanges.name()).ok()?;
-        let answer = recording.answers.first()?;
-        assert_eq!(answer.outcomes.len(), 1, "more than one outcome");
-        Some(answer.outcomes[0].transcript.clone())
     }
 
     /// The `float4` at texel `(x, y)` of the target's bytes.
@@ -559,10 +515,7 @@ mod tests {
     /// adopt.
     #[test]
     fn metal_gave_each_draw_the_state_set_before_it() {
-        let Some(recorded) = only_outcome() else {
-            println!("multi-draw-state-changes: no recording in the tree yet");
-            return;
-        };
+        let recorded = only_outcome(DrawStateChanges.name());
         let drawn = {
             let node = recorded
                 .root

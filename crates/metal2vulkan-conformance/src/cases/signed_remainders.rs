@@ -16,10 +16,10 @@
 //! Nothing here can fault a GPU: one compute pass, two buffers, no texture, no loop, and each
 //! thread reads its own four words.
 
-use crate::case::{call, made, Abort, Bindings, Case, Failure, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, made, Abort, Bindings, Case, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
 
 /// The fixture and its entry point.
 const FIXTURE: Fixture = Fixture {
@@ -165,42 +165,23 @@ impl Case for SignedRemainders {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{}{extension}", FIXTURE.name),
-                    entry: FIXTURE.entry.to_owned(),
-                    source_sha256: crate::sha256_hex(FIXTURE.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        FIXTURE.shaders(&[FIXTURE.entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(FIXTURE.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(FIXTURE.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = FIXTURE.inputs()?;
+        inputs.extend([
             Input::bytes("buffer:0", &Self::input_bytes()),
             // The output buffer starts zeroed on both sides, so a word the kernel did not write
             // is part of the answer rather than whatever was there.
             Input::bytes("buffer:1", &vec![0u8; Self::output_bytes()]),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = FIXTURE.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
         let threads = Self::pairs().len() as u32;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = FIXTURE.library(side, sites, "library")?;
         let pipeline = made(
             sites,
             "pipeline",

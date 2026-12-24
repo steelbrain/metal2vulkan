@@ -145,15 +145,7 @@ impl Case for Xr10SurfacePlanes {
             name: FIXTURE,
             entry,
         };
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: entry.to_owned(),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        fixture.shaders(&[entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -192,11 +184,7 @@ impl Case for Xr10SurfacePlanes {
             name: FIXTURE,
             entry,
         };
-        let source = fixture.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&source.source()))?;
+        let library = fixture.library(side, sites, "library")?;
         let pipeline = made(sites, "pipeline", side.compute_pipeline(library, entry))?;
         let sampler = match &self.sampler() {
             None => None,

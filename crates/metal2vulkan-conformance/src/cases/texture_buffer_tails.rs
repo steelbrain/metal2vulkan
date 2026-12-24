@@ -23,11 +23,11 @@
 //! reads it into a buffer as made, writes texels 880 to 943 by a blit from a buffer, and reads it
 //! back by a blit and by `getBytes:`, with the buffer's bytes.
 
-use crate::case::{call, made, Abort, Bindings, Case, Failure, Handle, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, made, Abort, Bindings, Case, Handle, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::texture::TextureRequest;
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
 use crate::work::{
     Plane, Rect, Resource, Step, Storage as WorkStorage, TextureKind, TextureSpec, Work,
 };
@@ -292,15 +292,7 @@ impl Case for TextureBufferTails {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: FIXTURE.to_owned(),
-                source_sha256: crate::sha256_hex(Self::fixture().text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        Self::fixture().shaders(&[FIXTURE])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -313,29 +305,19 @@ impl Case for TextureBufferTails {
         for t in MADE_READS.iter().chain(&WRITES).chain(&REPLACED_READS) {
             texels.extend(t.to_le_bytes());
         }
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("shape", &shape),
             Input::bytes("buffer-bytes", &pattern(LEN)),
             Input::bytes("texels", &texels),
             Input::bytes("replaced", &written(BYTES, 0)),
             Input::bytes("blit-source", &written(64 * 4, 1)),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Self::fixture().loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Self::fixture().library(side, sites, "library")?;
         let pipeline = made(sites, "pipeline", side.compute_pipeline(library, FIXTURE))?;
         let buffer = made(sites, "buffer", side.buffer(&pattern(LEN)))?;
         let texture = Self::over(side, sites, "texture", (buffer, OFFSET))?;

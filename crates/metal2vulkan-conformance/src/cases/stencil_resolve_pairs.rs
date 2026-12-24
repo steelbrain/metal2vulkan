@@ -115,16 +115,14 @@
 //! count refuses the target and the suite counts the case
 //! [`LacksFeature`](crate::verdict::Verdict::LacksFeature) rather than leaving it uncompared.
 
-use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, PassDepth, PassStencil, Plane, ReadAt, RenderPass, RenderPipelineSpec,
     RenderStep, RenderWork, ScissorBox, TargetSpec,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use crate::values::{MultisampleDepthResolveFilter, MultisampleStencilResolveFilter, StoreAction};
 use metal2vulkan::metal::state::{DepthStencilDescriptor, StencilDescriptor};
 use metal2vulkan::metal::{CompareFunction, PixelFormat, PrimitiveType, StencilOperation};
@@ -348,47 +346,27 @@ fn color_target() -> TargetSpec {
 /// The layout a stencil resolve texture's whole level 0 is read under: one byte an element, so a
 /// diff names the texel whose resolved stencil moved.
 fn stencil_layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Stencil,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::U8,
-        row_offset: 0,
-        row_elements: SIDE,
-        row_pitch: SIDE,
-        rows: SIDE,
-        image_pitch: SIDE * SIDE,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::image(
+        Aspect::Stencil,
+        [SIDE, SIDE],
+        Element::U8,
+        SIDE,
+        SIDE,
+        Gaps::Compared,
+    )
 }
 
 /// The layout a depth resolve texture's whole level 0 is read under: one `float` an element.
 fn depth_layout() -> ByteLayout {
     let row_pitch = DEPTH_TEXEL * SIDE;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Depth,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: SIDE,
+    ByteLayout::image(
+        Aspect::Depth,
+        [SIDE, SIDE],
+        Element::F32,
+        SIDE,
         row_pitch,
-        rows: SIDE,
-        image_pitch: row_pitch * SIDE,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+        Gaps::Compared,
+    )
 }
 
 /// The one colour state a pipeline holds.
@@ -552,16 +530,7 @@ fn store_name(store: StoreAction) -> &'static str {
 /// The shader reference both texts of the fixture give.
 fn shader_refs() -> Result<Vec<ShaderRef>, String> {
     let held = Fixture::new(FIXTURE);
-    [RUNTIME_TEXT, METAL_TEXT]
-        .into_iter()
-        .map(|extension| {
-            Ok(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: format!("{VERTEX}+{FRAGMENT}"),
-                source_sha256: crate::sha256_hex(held.text(extension)?.as_bytes()),
-            })
-        })
-        .collect()
+    held.shaders(&[&format!("{VERTEX}+{FRAGMENT}")])
 }
 
 /// Which of the family's two crosses a case states.
@@ -658,22 +627,15 @@ impl Case for StencilResolves {
         let held = Fixture::new(FIXTURE);
         let states = colors();
         let depth = self.has_depth();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(held.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(held.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = held.inputs()?;
+        inputs.extend([
             Input::bytes("render-pipeline", &pipeline_spec(depth, &states).words()),
             Input::bytes("target:color", &color_target().words()),
             Input::bytes("target:stencil", &stencil_target().words()),
             Input::bytes("target:stencil-resolve", &stencil_resolve_target().words()),
             Input::bytes("clear:stencil", &CLEAR_STENCIL.to_le_bytes()),
             Input::bytes("filter:stencil", &STENCIL_FILTER.raw().to_le_bytes()),
-        ];
+        ]);
         if depth {
             inputs.push(Input::bytes("target:depth", &depth_target().words()));
             inputs.push(Input::bytes(
@@ -708,11 +670,7 @@ impl Case for StencilResolves {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let depth = self.has_depth();
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let states = colors();
         let pipeline = made(
             sites,
@@ -861,7 +819,7 @@ impl Case for StencilResolves {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transcript::Transcript;
+    use crate::recording::only_outcome;
     use std::collections::BTreeSet;
 
     /// Cells a target holds.
@@ -1237,25 +1195,9 @@ mod tests {
         );
     }
 
-    /// The one outcome of `case`'s recording, where the tree holds one. A case whose answer moved
-    /// between runs is the finding, so that is a failure here rather than one run read as the
-    /// answer.
-    fn only_outcome(case: &str) -> Option<Transcript> {
-        let recording = crate::recording::read(case).ok()?;
-        let answer = recording.answers.first()?;
-        assert_eq!(
-            answer.outcomes.len(),
-            1,
-            "{case}: {} outcomes over {} runs, so the case's answer moved between runs",
-            answer.outcomes.len(),
-            answer.runs
-        );
-        Some(answer.outcomes[0].transcript.clone())
-    }
-
     /// The `length` bytes of `case`'s `<branch>/<what>` site.
     fn recorded(case: &str, branch: &str, what: &str, length: usize) -> Option<Vec<u8>> {
-        let transcript = only_outcome(case)?;
+        let transcript = only_outcome(case);
         let node = transcript
             .root
             .child(branch)

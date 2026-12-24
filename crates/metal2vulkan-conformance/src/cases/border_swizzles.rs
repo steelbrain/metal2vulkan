@@ -36,10 +36,10 @@ use crate::allowance::Allowance;
 use crate::case::{
     call, made, Abort, Bindings, Case, Failure, Input, MetalSource, SamplerSpec, Side,
 };
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::texture::{TextureRequest, Upload};
-use crate::transcript::{ByteLayout, Digest, Element, Node, Observed, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{
     PixelFormat, SamplerAddressMode, SamplerBorderColor, SamplerMinMagFilter, TextureSwizzle,
     TextureSwizzleChannels,
@@ -254,20 +254,13 @@ impl BorderSwizzles {
     /// its five reads, so a diff names the lane and the word rather than a byte offset.
     fn layout() -> ByteLayout {
         let row = (PER_LANE * 16) as u32;
-        ByteLayout {
-            region: crate::transcript::Region::Buffer {
-                offset: 0,
-                length: (COORDS.len() * PER_LANE * 16) as u64,
-            },
-            element: Element::U32,
-            row_offset: 0,
-            row_elements: (PER_LANE * 4) as u32,
-            row_pitch: row,
-            rows: COORDS.len() as u32,
-            image_pitch: row * COORDS.len() as u32,
-            images: 1,
-            gaps: crate::transcript::Gaps::Ignored,
-        }
+        ByteLayout::rows(
+            COORDS.len() as u32,
+            Element::U32,
+            (PER_LANE * 4) as u32,
+            row,
+            crate::transcript::Gaps::Ignored,
+        )
     }
 
     /// The coordinates the case feeds at buffer 0.
@@ -315,33 +308,17 @@ impl Case for BorderSwizzles {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = Self::fixture();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: FIXTURE.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[FIXTURE])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Self::fixture();
         let format = self.format();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("buffer:0", &Self::coords()),
             Input::bytes("buffer:1", &Self::blank()),
-        ];
+        ]);
         // Every float texture the sweep makes, by its swizzle, and the two integer textures: the
         // whole descriptor and its texels, so a texture whose format, extent, swizzle or value
         // moves is `Unrecorded` rather than compared against Metal's answer for another texture.

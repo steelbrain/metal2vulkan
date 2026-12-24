@@ -32,16 +32,14 @@
 //! Nothing here can fault a GPU: no rasterization, no attachment, eight points a draw, and every
 //! fetch is inside a record the case bound.
 
-use crate::case::{
-    call, drawn_or_refused, made, Abort, Case, Failure, Handle, Input, MetalSource, Side,
-};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, drawn_or_refused, made, Abort, Case, Handle, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     RenderPass, RenderPipelineSpec, RenderStep, RenderWork, StageFunction, VertexAttribute,
     VertexBufferLayout, VertexLayout,
 };
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PrimitiveType, VertexFormat, VertexStepFunction};
 
 /// The fixture every function of the case lives in.
@@ -161,20 +159,7 @@ fn layouts_of(step: VertexStepFunction) -> [VertexBufferLayout; 1] {
 /// The layout one conversion's answer is read under: one row of the layout per row of the records,
 /// one element per component, so a diff names the row and the component.
 fn answer_layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: u64::from(ANSWER_BYTES),
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: 4,
-        row_pitch: ROW_BYTES,
-        rows: ROWS,
-        image_pitch: ANSWER_BYTES,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::rows(ROWS, Element::F32, 4, ROW_BYTES, Gaps::Compared)
 }
 
 /// The case.
@@ -207,34 +192,19 @@ impl Case for IntAttributes {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         for (entry, _) in CONVERSIONS {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(
-                        Self::fixture(entry).text(extension)?.as_bytes(),
-                    ),
-                });
-            }
+            shaders.extend(Self::fixture(entry).shaders(&[entry])?);
         }
         Ok(shaders)
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Self::fixture(CONVERSIONS[0].0);
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             // The records are the whole input table: every value every row fetches, and the 0xEE
             // that says a fetch read past its components.
             Input::bytes("records", &records()),
-        ];
+        ]);
         // One fingerprint over all 64 pipelines, because they are generated from two constants: a
         // format, a step or an offset that moved moved the whole table.
         let mut pipelines = Vec::new();
@@ -255,13 +225,7 @@ impl Case for IntAttributes {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Self::fixture(CONVERSIONS[0].0)
-            .loaded()
-            .map_err(|why| Abort {
-                at: "library".to_owned(),
-                failure: Failure::named("FixtureNotRead", why),
-            })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Self::fixture(CONVERSIONS[0].0).library(side, sites, "library")?;
         let records = made(sites, "buffer/records", side.buffer(&records()))?;
         let rows = rows();
         let out = made(

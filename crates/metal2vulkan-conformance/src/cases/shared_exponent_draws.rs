@@ -37,17 +37,15 @@
 //! Nothing here can fault a GPU: one triangle a case into one target, no loop.
 
 use crate::allowance::Allowance;
-use crate::case::{call, made, Abort, Case, Failure, Input, MetalSource, Side};
+use crate::case::{call, made, Abort, Case, Input, MetalSource, Side};
 use crate::degradation::Degradation;
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     StageFunction, TargetSpec,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::PixelFormat;
 
 /// The target's side in texels, and the row the fragment functions index by.
@@ -254,25 +252,15 @@ fn target_spec() -> TargetSpec {
 /// The layout the target's words are read under: one row of the layout a row of texels, one
 /// unsigned word a texel, so a diff names the pixel and prints the word.
 fn layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::U32,
-        row_offset: 0,
-        row_elements: SIDE,
-        row_pitch: ROW_PITCH,
-        rows: SIDE,
-        image_pitch: SIDE * ROW_PITCH,
-        images: 1,
-        // One word a texel covers every byte of a row.
-        gaps: Gaps::Ignored,
-    }
+    // One word a texel covers every byte of a row.
+    ByteLayout::image(
+        Aspect::Color,
+        [SIDE, SIDE],
+        Element::U32,
+        SIDE,
+        ROW_PITCH,
+        Gaps::Ignored,
+    )
 }
 
 impl SharedExponentDraw {
@@ -329,41 +317,22 @@ impl Case for SharedExponentDraw {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.fixture();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{}{extension}", fixture.name),
-                    entry: format!("{}+{}", self.vertex, self.fragment),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[&format!("{}+{}", self.vertex, self.fragment)])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = self.fixture();
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("render-pipeline", &self.pipeline_spec().words()),
             Input::bytes("target", &target_spec().words()),
             Input::bytes("buffer:0", &self.buffer_bytes()),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = self.fixture().loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = self.fixture().library(side, sites, "library")?;
         let pipeline = made(
             sites,
             "render-pipeline",
@@ -424,20 +393,8 @@ mod tests {
     //! test: a word that disagrees means Apple's store moved or the rule was never Metal's.
 
     use super::*;
-    use crate::recording::Recording;
-    use crate::transcript::Transcript;
-
-    /// The one outcome of `name`'s recorded Metal answer.
-    fn only_outcome(name: &str) -> Transcript {
-        let recording: Recording = crate::recording::read(name)
-            .unwrap_or_else(|why| panic!("{name}: no recording ({why})"));
-        let answer = recording
-            .answers
-            .first()
-            .unwrap_or_else(|| panic!("{name}: no answer"));
-        assert_eq!(answer.outcomes.len(), 1, "{name}: more than one outcome");
-        answer.outcomes[0].transcript.clone()
-    }
+    use crate::fixture::RUNTIME_TEXT;
+    use crate::recording::only_outcome;
 
     /// The words the case `name` read back.
     fn words(name: &str) -> Vec<u32> {

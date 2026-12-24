@@ -27,7 +27,7 @@ use crate::case::{
 };
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{
     PixelFormat, SamplerAddressMode, SamplerBorderColor, SamplerMinMagFilter,
 };
@@ -153,19 +153,14 @@ fn positions() -> Vec<u8> {
 /// channels, so a diff names the position and the lane.
 fn layout(element: Element) -> ByteLayout {
     let row_pitch = LANES as u32 * 4 * element.size();
-    let length = u64::from(row_pitch) * POSITIONS;
-    ByteLayout {
-        region: Region::Buffer { offset: 0, length },
+    // A position's lanes fill its row, so there is nothing between them.
+    ByteLayout::rows(
+        POSITIONS as u32,
         element,
-        row_offset: 0,
-        row_elements: LANES as u32 * 4,
+        LANES as u32 * 4,
         row_pitch,
-        rows: POSITIONS as u32,
-        image_pitch: length as u32,
-        images: 1,
-        // A position's lanes fill its row, so there is nothing between them.
-        gaps: Gaps::Ignored,
-    }
+        Gaps::Ignored,
+    )
 }
 
 impl YCbCrGathers {
@@ -241,11 +236,7 @@ impl Case for YCbCrGathers {
             name: FIXTURE,
             entry: ENTRIES[0].0,
         };
-        let source = fixture.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&source.source()))?;
+        let library = fixture.library(side, sites, "library")?;
         let mut pipelines = Vec::new();
         for (entry, kind, element) in ENTRIES {
             let at = format!("pipeline/{kind}");

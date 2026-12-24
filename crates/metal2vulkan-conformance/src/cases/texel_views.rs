@@ -29,10 +29,10 @@
 //! results MSL 4.1 defines.
 
 use crate::case::{call, made, Abort, Bindings, Case, Failure, Handle, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::texture::TextureRequest;
-use crate::transcript::{ByteLayout, Digest, Element, Node, Observed, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, TextureSwizzle, TextureSwizzleChannels, TextureUsage};
 
 /// The texels of each texture buffer.
@@ -263,33 +263,17 @@ impl Case for TexelViews {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{}{extension}", FIXTURE.name),
-                    entry: FIXTURE.entry.to_owned(),
-                    source_sha256: crate::sha256_hex(FIXTURE.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        FIXTURE.shaders(&[FIXTURE.entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let source = self.source();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(FIXTURE.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(FIXTURE.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = FIXTURE.inputs()?;
+        inputs.extend([
             Input::bytes("buffer:source", &source.bytes),
             Input::bytes("buffer:out", &[BLANK; OUT_BYTES]),
             Input::bytes("texture:parent", &source.parent(Handle(0)).words()),
-        ];
+        ]);
         let changed = std::iter::once((source.changed.0.to_owned(), source.changed.1));
         for (name, swizzle) in source.unchanged.iter().cloned().chain(changed) {
             let view = source.view(Handle(0), swizzle).words();

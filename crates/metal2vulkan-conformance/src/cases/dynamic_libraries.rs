@@ -78,7 +78,7 @@ use crate::archives::{
 use crate::case::{Abort, Case, Failure, Input, MetalSource, ShaderSource, Side};
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
-use crate::transcript::{Digest, Node, Observed, Sites};
+use crate::transcript::{Node, Observed, Sites};
 use metal2vulkan::metal::PixelFormat;
 
 /// The site a program's observations sit under, and the site its refusal sits at.
@@ -321,7 +321,7 @@ impl Case for DynamicLibraryCase {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = Fixture::new(FIXTURE);
         let mut shaders = Vec::new();
-        for extension in [crate::fixture::RUNTIME_TEXT, METAL_TEXT] {
+        for extension in [RUNTIME_TEXT, METAL_TEXT] {
             let text = fixture.text(extension)?;
             shaders.push(ShaderRef {
                 fixture: format!("{FIXTURE}{extension}"),
@@ -337,20 +337,12 @@ impl Case for DynamicLibraryCase {
         // The fixture's two committed texts, which are what the case states. Never the bitcode
         // `llvm-as` assembles from the `.ll`: that moves with the host's LLVM release, and a
         // fingerprint it was in could only ever match on the host that recorded the case.
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
-            Input::bytes(
-                "program",
-                &crate::archives::program_words(ATTACHMENT, &[ENTRIES], self.steps),
-            ),
-        ])
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([Input::bytes(
+            "program",
+            &crate::archives::program_words(ATTACHMENT, &[ENTRIES], self.steps),
+        )]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {

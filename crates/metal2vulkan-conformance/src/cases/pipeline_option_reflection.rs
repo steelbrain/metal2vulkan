@@ -41,11 +41,11 @@
 //! Every site is a bool, a number, a name or an enumeration. The family declares no tolerance and
 //! announces nothing.
 
-use crate::case::{Abort, Case, Failure, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{Abort, Case, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::pipeline_option_reflection::MASKS;
 use crate::recording::ShaderRef;
-use crate::transcript::{Digest, Node, Observed, Sites};
+use crate::transcript::{Node, Observed, Sites};
 
 /// The site the library's make sits at.
 const LIBRARY: &str = "library";
@@ -103,16 +103,7 @@ impl Case for PipelineOptionCase {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.loaded();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{}{extension}", self.fixture),
-                    entry: self.entry.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[self.entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -124,27 +115,16 @@ impl Case for PipelineOptionCase {
             masks.extend(bits.to_le_bytes());
             masks.extend(name.as_bytes());
         }
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("entry", self.entry.as_bytes()),
             Input::bytes("options", &masks),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let stop = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let loaded = self.loaded().loaded().map_err(|why| stop(LIBRARY, why))?;
-        let library = crate::case::made(sites, LIBRARY, side.library(&loaded.source()))?;
+        let library = self.loaded().library(side, sites, LIBRARY)?;
         // Every mask is asked for, whatever an earlier one answered: the sweep is the measurement,
         // and stopping at the first value a side cannot take would leave the rest unmeasured.
         let mut stopped = None;

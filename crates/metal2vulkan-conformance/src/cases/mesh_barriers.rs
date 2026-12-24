@@ -24,11 +24,9 @@ use crate::case::{
     Abort, Case, Failure, Handle, Input, MeshFunctions, MeshStep, MetalSource, Side, SCOPE_BUFFERS,
     STAGE_FRAGMENT, STAGE_MESH, STAGE_OBJECT, TARGET_TEXEL,
 };
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 
 /// The owned fixture every row runs.
 const FIXTURE: &str = "mesh_barrier";
@@ -391,24 +389,14 @@ const ONE: [u32; 3] = [1, 1, 1];
 /// The layout the attachment's texels are read under: the whole 8x8 of level 0 of slice 0, four
 /// 32-bit words a texel, packed, so a diff names the texel's row and the word inside it.
 fn attachment_layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::U32,
-        row_offset: 0,
-        row_elements: SIDE * TARGET_TEXEL / 4,
-        row_pitch: SIDE * TARGET_TEXEL,
-        rows: SIDE,
-        image_pitch: SIDE * SIDE * TARGET_TEXEL,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::image(
+        Aspect::Color,
+        [SIDE, SIDE],
+        Element::U32,
+        SIDE * TARGET_TEXEL / 4,
+        SIDE * TARGET_TEXEL,
+        Gaps::Compared,
+    )
 }
 
 /// The texels the attachment holds a non-zero word in: the probe's `drawn=`.
@@ -431,16 +419,7 @@ impl Case for MeshBarriers {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.fixture();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: FRAGMENT.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[FRAGMENT])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -453,30 +432,20 @@ impl Case for MeshBarriers {
             );
         }
         let control: Vec<u8> = CONTROL.iter().flat_map(|word| word.to_le_bytes()).collect();
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("buffer:0", &control),
             Input::bytes(
                 "render-targets",
                 format!("1x RGBA32Uint {SIDE}x{SIDE} cleared to zero").as_bytes(),
             ),
             Input::bytes("rows", &rows),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = self.fixture().loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = crate::case::made(sites, "library", side.library(&loaded.source()))?;
+        let library = self.fixture().library(side, sites, "library")?;
         for row in self.rows {
             self.row(side, library, row, sites)?;
         }

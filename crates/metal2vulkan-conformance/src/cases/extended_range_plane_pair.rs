@@ -185,10 +185,7 @@ impl Case for PlanePair {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let pair = fixture(PAIR, VERTEX)
-            .loaded()
-            .map_err(|why| not_read("library/pair", why))?;
-        let library = made(sites, "library/pair", side.library(&pair.source()))?;
+        let library = fixture(PAIR, VERTEX).library(side, sites, "library/pair")?;
         let colors = self.colors();
         let pipeline = made(
             sites,

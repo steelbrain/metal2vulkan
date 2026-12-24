@@ -32,7 +32,7 @@ use crate::case::{call, Abort, Case, Input, MetalSource, Side};
 use crate::measured::{public_fixture, stripes};
 use crate::replay::NOTICES_SITE;
 use crate::transcript::{
-    ByteLayout, Digest, DigestKind, Element, Gaps, Node, Observed, Region, Sites, Transcript, Value,
+    ByteLayout, Digest, DigestKind, Element, Gaps, Node, Observed, Sites, Transcript, Value,
 };
 use crate::work::{Rect, Resource, Step, Storage, TextureKind, TextureSpec, Work};
 
@@ -375,20 +375,7 @@ fn row_work(work: &mut Work, row: &Row) -> Result<(), String> {
 /// The buffer's two rows of bytes, as a site's layout: a difference names the row and the byte in
 /// it, which a flat offset does not.
 fn layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: BYTES as u64,
-        },
-        element: Element::U8,
-        row_offset: 0,
-        row_elements: ROW,
-        row_pitch: ROW,
-        rows: 2,
-        image_pitch: BYTES as u32,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::rows(2, Element::U8, ROW, ROW, Gaps::Compared)
 }
 
 /// Metal's bytes of the row `key`: the probe's first bytes with the runs its fills changed written

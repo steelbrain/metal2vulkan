@@ -23,10 +23,10 @@
 //! loop.
 
 use crate::case::{call, made, Abort, Bindings, Case, Failure, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::texture::TextureRequest;
-use crate::transcript::{ByteLayout, Digest, Element, Node, Observed, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, TextureUsage};
 
 /// The levels each query is asked at: inside a three-level texture's count, past it, and past 255,
@@ -154,31 +154,13 @@ impl Case for LevelSizes {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.which.fixture();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{}{extension}", fixture.name),
-                    entry: fixture.entry.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[fixture.entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = self.which.fixture();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
-            Input::bytes("buffer:1", &self.output().0),
-        ];
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([Input::bytes("buffer:1", &self.output().0)]);
         // Each texture's whole descriptor, so a texture whose extent, level count, type, usage or
         // storage moves is `Unrecorded` rather than compared against Metal's answer for another
         // shape.

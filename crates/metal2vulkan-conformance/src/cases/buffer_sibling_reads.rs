@@ -212,15 +212,7 @@ impl Case for BufferSiblingRead {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = Fixture::new(FIXTURE);
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: format!("{RECT}+{READ}"),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        fixture.shaders(&[&format!("{RECT}+{READ}")])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {

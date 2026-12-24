@@ -26,7 +26,7 @@ use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
 };
-use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, PrimitiveType};
 
 use super::extended_range_targets::{fixture, fixture_inputs, not_read, program, shader_refs};
@@ -64,24 +64,14 @@ fn ends() -> Vec<u8> {
 /// A target's whole level.
 fn layout() -> ByteLayout {
     let pitch = SIDE * TARGET_TEXEL;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::U32,
-        row_offset: 0,
-        row_elements: pitch / 4,
-        row_pitch: pitch,
-        rows: SIDE,
-        image_pitch: pitch * SIDE,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::image(
+        Aspect::Color,
+        [SIDE, SIDE],
+        Element::U32,
+        pitch / 4,
+        pitch,
+        Gaps::Compared,
+    )
 }
 
 /// The case.

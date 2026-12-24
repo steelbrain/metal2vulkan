@@ -60,16 +60,16 @@
 //! there would compare two devices' rounding rather than where the samples are.
 
 use crate::allowance::{Allowance, Justification, Loosening};
-use crate::case::{answered, Abort, Case, Failure, Input, MetalSource, Side};
+use crate::case::{answered, Abort, Case, Input, MetalSource, Side};
 use crate::degradation::Degradation;
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::{ShaderRef, AMD_RADEON_PRO_5300M, APPLE_M4};
 use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     TargetSpec,
 };
 use crate::replay::NOTICES_SITE;
-use crate::transcript::{ByteLayout, Digest, Element, Node, Observed, Sites, Transcript, Value};
+use crate::transcript::{ByteLayout, Element, Node, Observed, Sites, Transcript, Value};
 use crate::values::{SamplePosition, StoreAction, StoreActionOptions};
 use metal2vulkan::metal::PixelFormat;
 
@@ -387,31 +387,15 @@ const SETUP_SITES: [&str; 6] = [
 /// The shaders a shape runs, as committed fixtures.
 fn shaders() -> Result<Vec<ShaderRef>, String> {
     let fixture = Fixture::new(FIXTURE);
-    [RUNTIME_TEXT, METAL_TEXT]
-        .into_iter()
-        .map(|extension| {
-            Ok(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: format!("{VERTEX}+{FRAGMENT}"),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            })
-        })
-        .collect()
+    fixture.shaders(&[&format!("{VERTEX}+{FRAGMENT}")])
 }
 
 /// Everything a shape feeds its run.
 fn inputs(shape: &Shape) -> Result<Vec<Input>, String> {
     let fixture = Fixture::new(FIXTURE);
     let states = colors();
-    Ok(vec![
-        Input {
-            name: "air".to_owned(),
-            digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-        },
-        Input {
-            name: "air-typed".to_owned(),
-            digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-        },
+    let mut inputs = fixture.inputs()?;
+    inputs.extend([
         Input::bytes("render-pipeline", &pipeline_spec(shape, &states).words()),
         Input::bytes("target", &target_spec(shape).words()),
         Input::bytes("resolve", &resolve_spec().words()),
@@ -419,7 +403,8 @@ fn inputs(shape: &Shape) -> Result<Vec<Input>, String> {
         // coordinate by its bits, so a position that moved reads as `Unrecorded`.
         Input::bytes("pass", &pass(shape, Handles::fingerprint()).words()),
         Input::bytes("vertices", &triangle(shape.edge)),
-    ])
+    ]);
+    Ok(inputs)
 }
 
 /// The handles a pass names. [`Handles::fingerprint`] is the set an input fingerprint is taken
@@ -463,11 +448,7 @@ fn pass(shape: &Shape, handles: Handles) -> RenderPass {
 /// Set the shape up on `side`, run its one command buffer, and emit every site but the answer:
 /// the resolved texel's bytes, for the caller to record as it records them.
 fn drive(shape: &Shape, side: &mut dyn Side, sites: &mut Sites) -> Result<Vec<u8>, Abort> {
-    let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-        at: "library".to_owned(),
-        failure: Failure::named("FixtureNotRead", why),
-    })?;
-    let library = crate::case::made(sites, "library", side.library(&loaded.source()))?;
+    let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
     let states = colors();
     let pipeline = crate::case::made(
         sites,
@@ -734,19 +715,7 @@ mod tests {
     //! one of the two chips or about the case, never something to edit away.
 
     use super::*;
-    use crate::recording::Recording;
-
-    /// The one outcome of `name`'s recorded Metal answer.
-    fn only_outcome(name: &str) -> Transcript {
-        let recording: Recording = crate::recording::read(name)
-            .unwrap_or_else(|why| panic!("{name}: no recording ({why})"));
-        let answer = recording
-            .answers
-            .first()
-            .unwrap_or_else(|| panic!("{name}: no answer"));
-        assert_eq!(answer.outcomes.len(), 1, "{name}: more than one outcome");
-        answer.outcomes[0].transcript.clone()
-    }
+    use crate::recording::only_outcome;
 
     /// The site named `path` of `transcript`.
     fn site<'a>(case: &str, transcript: &'a Transcript, path: &str) -> &'a Node {

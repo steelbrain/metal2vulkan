@@ -17,7 +17,7 @@
 //! Nothing here faults a GPU, hangs one or trips a watchdog.
 
 use crate::case::{call, Abort, Case, Input, MetalSource, Side};
-use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use crate::work::{Clear, Plane, Resource, Step, TextureSpec, Work};
 
 /// `MTLPixelFormatDepth32Float_Stencil8`.
@@ -95,18 +95,7 @@ fn work() -> Work {
 fn layout(unit: u32, element: Element) -> ByteLayout {
     let row_elements = (SIDE * SAMPLES) as u32;
     let row_pitch = row_elements * unit;
-    let length = u64::from(row_pitch) * SIDE;
-    ByteLayout {
-        region: Region::Buffer { offset: 0, length },
-        element,
-        row_offset: 0,
-        row_elements,
-        row_pitch,
-        rows: SIDE as u32,
-        image_pitch: length as u32,
-        images: 1,
-        gaps: Gaps::Ignored,
-    }
+    ByteLayout::rows(SIDE as u32, element, row_elements, row_pitch, Gaps::Ignored)
 }
 
 pub fn all() -> Vec<Box<dyn Case>> {

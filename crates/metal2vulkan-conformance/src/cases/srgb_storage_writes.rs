@@ -22,11 +22,11 @@
 //! a GPU.
 
 use super::extended_range_targets::half_bits;
-use crate::case::{call, made, Abort, Bindings, Case, Failure, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, made, Abort, Bindings, Case, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::texture::TextureRequest;
-use crate::transcript::{Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites};
 use metal2vulkan::metal::{PixelFormat, TextureUsage};
 
 /// The fixture both kernels live in.
@@ -115,25 +115,15 @@ pub(crate) fn request(format: PixelFormat) -> TextureRequest<'static> {
 /// The layout the stored bytes are read under: one row a texel row, one code a channel.
 pub(crate) fn stored_layout() -> ByteLayout {
     let pitch = WIDTH * 4;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [WIDTH, HEIGHT, 1],
-        },
-        element: Element::U8,
-        row_offset: 0,
-        row_elements: pitch,
-        row_pitch: pitch,
-        rows: HEIGHT,
-        image_pitch: pitch * HEIGHT,
-        images: 1,
-        // Four codes a texel cover every byte of a row, so there is no gap.
-        gaps: Gaps::Ignored,
-    }
+    // Four codes a texel cover every byte of a row, so there is no gap.
+    ByteLayout::image(
+        Aspect::Color,
+        [WIDTH, HEIGHT],
+        Element::U8,
+        pitch,
+        pitch,
+        Gaps::Ignored,
+    )
 }
 
 /// The case.
@@ -155,30 +145,15 @@ impl Case for SrgbStorageWrites {
                 name: FIXTURE,
                 entry: kernel,
             };
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: kernel.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(fixture.shaders(&[kernel])?);
         }
         Ok(shaders)
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Fixture::new(FIXTURE);
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
-            Input::bytes("buffer:1", &width_bytes()),
-        ];
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([Input::bytes("buffer:1", &width_bytes())]);
         for kernel in KERNELS {
             inputs.push(Input::bytes(format!("{kernel}/buffer:0"), &values(kernel)));
         }
@@ -189,11 +164,7 @@ impl Case for SrgbStorageWrites {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let shape = made(sites, "buffer/width", side.buffer(&width_bytes()))?;
         for kernel in KERNELS {
             let pipeline = made(

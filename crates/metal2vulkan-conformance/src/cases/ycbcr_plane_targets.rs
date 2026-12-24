@@ -669,15 +669,7 @@ impl Case for YCbCrPlaneTarget {
             return Ok(Vec::new());
         }
         let fixture = Fixture::new(FIXTURE);
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: format!("{RECT}+{SOLID}"),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        fixture.shaders(&[&format!("{RECT}+{SOLID}")])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -729,11 +721,7 @@ impl Case for YCbCrPlaneTarget {
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let mut steps = Vec::new();
         if !self.draws.is_empty() {
-            let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-                at: "library".to_owned(),
-                failure: Failure::named("FixtureNotRead", why),
-            })?;
-            let library = made(sites, "library", side.library(&loaded.source()))?;
+            let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
             let colors = self.colors();
             let pipeline = made(
                 sites,

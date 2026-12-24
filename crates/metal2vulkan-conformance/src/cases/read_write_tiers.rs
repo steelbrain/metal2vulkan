@@ -137,15 +137,13 @@
 
 use crate::allowance::Allowance;
 use crate::case::{
-    made, probe, Abort, ArgumentSlot, Bindings, Case, Failure, Handle, Input, MetalSource, Side,
+    made, probe, Abort, ArgumentSlot, Bindings, Case, Handle, Input, MetalSource, Side,
 };
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::texture::{Over, TextureRequest, Upload};
 use crate::texture_query::{HeapTextureQuery as Q, Storage};
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{
     PixelFormat, ReadWriteTextureTier, TextureSwizzleChannels, TextureType, TextureUsage,
 };
@@ -575,15 +573,7 @@ impl Case for ReadWriteRoundTrip {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{SCOUT}{extension}"),
-                entry: self.class.read_write_entry().to_owned(),
-                source_sha256: crate::sha256_hex(self.fixture().text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        self.fixture().shaders(&[self.class.read_write_entry()])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -594,30 +584,20 @@ impl Case for ReadWriteRoundTrip {
             words.extend(row.texel_bytes.to_le_bytes());
             words.extend(row.promise.word().as_bytes());
         }
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("class", self.class.word().as_bytes()),
             Input::bytes("formats", &words),
             Input::bytes(
                 "texture:fill",
                 &fill((SCOUT_SIDE * SCOUT_SIDE * 16) as usize),
             ),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = self.fixture().loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = self.fixture().library(side, sites, "library")?;
         let swizzle = made(
             sites,
             "pipeline/read-write",
@@ -855,24 +835,14 @@ impl HeldReadWrite {
             format!("{at}/stored-bytes"),
             Observed::bytes(
                 stored,
-                ByteLayout {
-                    region: Region::Texture {
-                        level: 0,
-                        slice: 0,
-                        aspect: Aspect::Color,
-                        sample: 0,
-                        origin: [0, 0, 0],
-                        size: [HELD_SIDE, HELD_SIDE, 1],
-                    },
-                    element: Element::U8,
-                    row_offset: 0,
-                    row_elements: pitch,
-                    row_pitch: pitch,
-                    rows: HELD_SIDE,
-                    image_pitch: pitch * HELD_SIDE,
-                    images: 1,
-                    gaps: Gaps::Ignored,
-                },
+                ByteLayout::image(
+                    Aspect::Color,
+                    [HELD_SIDE, HELD_SIDE],
+                    Element::U8,
+                    pitch,
+                    pitch,
+                    Gaps::Ignored,
+                ),
             ),
         ));
         true
@@ -889,15 +859,7 @@ impl Case for HeldReadWrite {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{HELD_FIXTURE}{extension}"),
-                entry: HELD_ENTRY.to_owned(),
-                source_sha256: crate::sha256_hex(self.fixture().text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        self.fixture().shaders(&[HELD_ENTRY])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -908,27 +870,17 @@ impl Case for HeldReadWrite {
             words.extend(row.texel_bytes.to_le_bytes());
             words.extend(row.promise.word().as_bytes());
         }
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("formats", &words),
             Input::bytes("buffer:0", &Self::colors()),
             Input::bytes("texture:fill", &fill((HELD_SIDE * HELD_SIDE * 16) as usize)),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = self.fixture().loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = self.fixture().library(side, sites, "library")?;
         let pipeline = made(
             sites,
             "pipeline",
@@ -1088,17 +1040,8 @@ impl Case for SrgbViews {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let mut shaders = Vec::new();
-        for entry in [Class::Float.read_write_entry(), Class::Float.read_entry()] {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{SCOUT}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(self.fixture().text(extension)?.as_bytes()),
-                });
-            }
-        }
-        Ok(shaders)
+        self.fixture()
+            .shaders(&[Class::Float.read_write_entry(), Class::Float.read_entry()])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -1108,26 +1051,16 @@ impl Case for SrgbViews {
             words.extend(format.as_raw().to_le_bytes());
         }
         words.extend(VIEW_PITCH.to_le_bytes());
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("formats", &words),
             Input::bytes("texture:fill", &Self::bytes()),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = self.fixture().loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = self.fixture().library(side, sites, "library")?;
         let swizzle = made(
             sites,
             "pipeline/read-write",

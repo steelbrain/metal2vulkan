@@ -50,17 +50,15 @@
 //! Nothing here can fault a GPU: one triangle (or 64 small ones) a draw over one 64 by 64 target,
 //! and no loop in the fixtures runs more than eight iterations.
 
-use crate::case::{call, drawn_or_refused, made, Abort, Case, Failure, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, drawn_or_refused, made, Abort, Case, Input, MetalSource, Side};
+use crate::fixture::{Fixture, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     StageFunction, TargetSpec,
 };
 use crate::texture::{TextureRequest, Upload};
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, PrimitiveType};
 
 /// The target's side in pixels.
@@ -339,30 +337,15 @@ impl Case for Reconvergence {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         for entry in self.entries() {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{}{extension}", self.fixture),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(
-                        self.fixture(entry).text(extension)?.as_bytes(),
-                    ),
-                });
-            }
+            shaders.extend(self.fixture(entry).shaders(&[entry])?);
         }
         Ok(shaders)
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = self.fixture(self.draws[0].fragment);
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("target", &target_spec().words()),
             Input::bytes(
                 "pipelines",
@@ -383,7 +366,7 @@ impl Case for Reconvergence {
             ),
             Input::bytes("buffer:0", &data_bytes()),
             Input::bytes("clear", &CLEAR.to_le_bytes()),
-        ];
+        ]);
         if self.picks() {
             inputs.push(Input::bytes("buffer:1", &PICK.to_le_bytes()));
         }
@@ -405,14 +388,9 @@ impl Case for Reconvergence {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = self
+        let library = self
             .fixture(self.draws[0].fragment)
-            .loaded()
-            .map_err(|why| Abort {
-                at: "library".to_owned(),
-                failure: Failure::named("FixtureNotRead", why),
-            })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+            .library(side, sites, "library")?;
         // One target for every draw: each pass clears it, and the pieces of one command buffer
         // run in the order the case lists them, so a row sees only its own draw.
         let target = made(sites, "target", side.target(&target_spec()))?;

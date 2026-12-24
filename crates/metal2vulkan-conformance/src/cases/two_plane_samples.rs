@@ -33,7 +33,7 @@ use crate::case::{
 };
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, SamplerAddressMode, SamplerMinMagFilter};
 
 /// The fixture that fills the texture.
@@ -202,19 +202,8 @@ impl Lanes {
 /// coordinate and the lane rather than a byte offset.
 fn layout(lanes: Lanes) -> ByteLayout {
     let stride = lanes.stride();
-    let length = u64::from(stride) * SAMPLES as u64;
-    ByteLayout {
-        region: Region::Buffer { offset: 0, length },
-        element: lanes.element(),
-        row_offset: 0,
-        row_elements: 4,
-        row_pitch: stride,
-        rows: SAMPLES as u32,
-        image_pitch: stride * SAMPLES as u32,
-        images: 1,
-        // Each sample's four lanes fill its row, so there is no padding between them.
-        gaps: Gaps::Ignored,
-    }
+    // Each sample's four lanes fill its row, so there is no padding between them.
+    ByteLayout::rows(SAMPLES as u32, lanes.element(), 4, stride, Gaps::Ignored)
 }
 
 /// The sixteen case names, in the order [`all`] builds them: each format, each sampler state,

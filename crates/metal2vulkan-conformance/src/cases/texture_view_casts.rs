@@ -33,13 +33,13 @@
 //! names its level and slice in sixteenths and eighths, which a half holds exactly, so each sample
 //! is the colour cleared where the view and the parent share the texel, or it is a difference.
 
-use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{AttachmentPlace, Dispatch, PassColor, RenderPass, RenderWork};
 use crate::texture::TextureRequest;
 use crate::texture_views::{ViewCall, ViewRequest};
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, TextureSwizzleChannels, TextureType, TextureUsage};
 use TextureType::{Cube, Type2D, Type2DArray};
 
@@ -396,32 +396,17 @@ impl Case for TextureViewCast {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = Fixture::new(FIXTURE);
         let entry = [kernel(self.pair.parent), kernel(self.pair.view)].join("+");
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: entry.clone(),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        fixture.shaders(&[&entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Fixture::new(FIXTURE);
         let pair = self.pair;
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("texture:parent", &pair.parent_request().words()),
             Input::bytes("view", &pair.view_request().words()),
-        ];
+        ]);
         for way in Way::BOTH {
             let plan = pair.plan(way);
             let mut clears = Vec::new();
@@ -443,11 +428,7 @@ impl Case for TextureViewCast {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let pair = self.pair;
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let parent_sampler = made(
             sites,
             "pipeline:parent",

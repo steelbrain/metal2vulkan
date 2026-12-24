@@ -320,20 +320,13 @@ fn buffer_layout() -> ByteLayout {
 /// An ordinary texture's texels as a site's layout: its rows, at its own pitch.
 fn ordinary_layout() -> ByteLayout {
     let row = u32::try_from(ROW_BYTES).expect("a row in a u32");
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: SIDE * ROW_BYTES,
-        },
-        element: Element::U8,
-        row_offset: 0,
-        row_elements: row,
-        row_pitch: row,
-        rows: u32::try_from(SIDE).expect("the rows in a u32"),
-        image_pitch: u32::try_from(SIDE * ROW_BYTES).expect("the bytes in a u32"),
-        images: 1,
-        gaps: Gaps::Ignored,
-    }
+    ByteLayout::rows(
+        u32::try_from(SIDE).expect("the rows in a u32"),
+        Element::U8,
+        row,
+        row,
+        Gaps::Ignored,
+    )
 }
 
 /// The rows of the whole-and-part case: an ordinary texture into the buffer's texture and back,

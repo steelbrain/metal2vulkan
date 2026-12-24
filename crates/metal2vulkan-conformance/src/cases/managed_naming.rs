@@ -100,13 +100,7 @@ pub fn all() -> Vec<Box<dyn Case>> {
 fn shaders_of() -> Result<Vec<ShaderRef>, String> {
     let mut shaders = Vec::new();
     for fixture in [EXAMPLES, POINTERS] {
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{}{extension}", fixture.name),
-                entry: fixture.entry.to_owned(),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            });
-        }
+        shaders.extend(fixture.shaders(&[fixture.entry])?);
     }
     Ok(shaders)
 }

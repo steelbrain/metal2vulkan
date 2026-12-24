@@ -39,9 +39,9 @@
 //! dispatch a whole number of threadgroups.
 
 use crate::case::{
-    call, made, Abort, ArgumentSlot, Bindings, Case, Failure, Handle, Input, MetalSource, Side,
+    call, made, Abort, ArgumentSlot, Bindings, Case, Handle, Input, MetalSource, Side,
 };
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::{Fixture, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::texture::TextureRequest;
 use crate::transcript::{ByteLayout, Element, Node, Observed, Sites, Value};
@@ -462,13 +462,7 @@ impl Case for NormStorageWrites {
                 name: FIXTURE,
                 entry: route.kernel(),
             };
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: route.kernel().to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(fixture.shaders(&[route.kernel()])?);
         }
         Ok(shaders)
     }
@@ -501,11 +495,7 @@ impl Case for NormStorageWrites {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let format = self.format();
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let width = made(sites, "buffer/width", side.buffer(&WIDTH.to_le_bytes()))?;
         for route in format.routes() {
             let at = |site: &str| format!("{}/{site}", route.kernel());

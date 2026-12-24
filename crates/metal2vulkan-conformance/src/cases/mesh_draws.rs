@@ -31,11 +31,9 @@ use crate::case::{
     Abort, Case, Failure, Handle, Input, MeshFunctions, MeshStep, MetalSource, PassOutcome, Side,
     TARGET_TEXEL,
 };
-use crate::fixture::{Fixture, Loaded, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::{Fixture, Loaded};
 use crate::recording::ShaderRef;
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 
 /// The owned fixture every case of the family runs.
 const FIXTURE: &str = "mesh_draws";
@@ -521,24 +519,14 @@ impl MeshDraws {
 /// no bytes outside the texels, so comparing the gaps costs nothing and says so.
 fn attachment_layout() -> ByteLayout {
     let words_per_row = SIDE * TARGET_TEXEL / 4;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::U32,
-        row_offset: 0,
-        row_elements: words_per_row,
-        row_pitch: SIDE * TARGET_TEXEL,
-        rows: SIDE,
-        image_pitch: SIDE * SIDE * TARGET_TEXEL,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::image(
+        Aspect::Color,
+        [SIDE, SIDE],
+        Element::U32,
+        words_per_row,
+        SIDE * TARGET_TEXEL,
+        Gaps::Compared,
+    )
 }
 
 /// The texels any attachment wrote a non-zero word into: the probe's `drawn=`, which is what a
@@ -568,16 +556,7 @@ impl Case for MeshDraws {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.fixture();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: self.mesh.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[self.mesh])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -602,22 +581,16 @@ impl Case for MeshDraws {
         functions.extend(self.mesh.as_bytes());
         functions.push(b',');
         functions.extend(FRAGMENT.as_bytes());
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("functions", &functions),
             Input::bytes(
                 "render-targets",
                 format!("{ATTACHMENTS}x RGBA32Uint {SIDE}x{SIDE} cleared to zero").as_bytes(),
             ),
             Input::bytes("rows", &rows),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {

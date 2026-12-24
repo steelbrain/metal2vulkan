@@ -64,13 +64,13 @@
 
 use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{Abort, Case, Failure, Handle, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, PassDepth, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     TargetSpec,
 };
-use crate::transcript::{ByteLayout, Digest, Element, Node, Observed, Sites, Transcript, Value};
+use crate::transcript::{ByteLayout, Element, Node, Observed, Sites, Transcript, Value};
 use crate::values::{StoreAction, VisibilityResultMode, VisibilityResultType};
 use metal2vulkan::metal::state::DepthStencilDescriptor;
 use metal2vulkan::metal::{CompareFunction, PixelFormat, PrimitiveType};
@@ -912,35 +912,19 @@ impl Case for Visibility {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.fixture();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{}{extension}", fixture.name),
-                    entry: format!("{VERTEX}+{FRAGMENT}"),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[&format!("{VERTEX}+{FRAGMENT}")])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = self.fixture();
         let colors = self.color_state();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("render-pipeline", &self.pipeline_spec(&colors).words()),
             Input::bytes("target", &self.target_spec().words()),
             Input::bytes("visibility", &start(self.shape)),
             Input::bytes("acts", &act_words(self.shape)),
-        ];
+        ]);
         // Named only where a shape runs its passes in one command buffer, so every other case keys
         // as it always did.
         if self.shape.joined {
@@ -974,11 +958,7 @@ impl Case for Visibility {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         *self.seen() = Seen::default();
-        let loaded = self.fixture().loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = crate::case::made(sites, "library", side.library(&loaded.source()))?;
+        let library = self.fixture().library(side, sites, "library")?;
         let colors = self.color_state();
         let state = crate::case::made(
             sites,
@@ -1286,7 +1266,7 @@ mod tests {
     //! about one of the two chips, and the test names the case and the word.
 
     use super::*;
-    use crate::recording::Recording;
+    use crate::recording::only_outcome;
     use crate::transcript::Transcript;
 
     /// A word Metal never wrote, as a 64-bit value.
@@ -1333,18 +1313,6 @@ mod tests {
         ("visibility-disabled-reset", &[&[U, U], &[U, U]]),
         ("visibility-disabled-accumulate", &[&[100, 7], &[100, 7]]),
     ];
-
-    /// The one outcome of `name`'s recorded Metal answer.
-    fn only_outcome(name: &str) -> Transcript {
-        let recording: Recording = crate::recording::read(name)
-            .unwrap_or_else(|why| panic!("{name}: no recording ({why})"));
-        let answer = recording
-            .answers
-            .first()
-            .unwrap_or_else(|| panic!("{name}: no answer"));
-        assert_eq!(answer.outcomes.len(), 1, "{name}: more than one outcome");
-        answer.outcomes[0].transcript.clone()
-    }
 
     /// The 64-bit words the site at `path` of `case`'s `transcript` holds.
     fn words(case: &str, transcript: &Transcript, path: &str) -> Vec<u64> {

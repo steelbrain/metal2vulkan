@@ -41,13 +41,7 @@ impl Case for HostWritesBehindAWait {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         for fixture in [DRAWS, READS] {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{}{extension}", fixture.name),
-                    entry: fixture.entry.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(fixture.shaders(&[fixture.entry])?);
         }
         Ok(shaders)
     }

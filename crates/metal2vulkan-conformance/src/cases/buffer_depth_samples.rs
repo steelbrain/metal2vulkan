@@ -302,18 +302,13 @@ impl Row {
     fn samples_layout(&self) -> ByteLayout {
         let texel = self.kernel().1 as u32;
         let row = (self.extent[0] * self.samples) as u32 * texel;
-        let length = u64::from(row) * self.extent[1];
-        ByteLayout {
-            region: Region::Buffer { offset: 0, length },
-            element: element(texel),
-            row_offset: 0,
-            row_elements: (self.extent[0] * self.samples) as u32,
-            row_pitch: row,
-            rows: self.extent[1] as u32,
-            image_pitch: length as u32,
-            images: 1,
-            gaps: Gaps::Ignored,
-        }
+        ByteLayout::rows(
+            self.extent[1] as u32,
+            element(texel),
+            (self.extent[0] * self.samples) as u32,
+            row,
+            Gaps::Ignored,
+        )
     }
 
     /// The copy-back buffer as a site's layout: the region's rows, each row the region's samples,

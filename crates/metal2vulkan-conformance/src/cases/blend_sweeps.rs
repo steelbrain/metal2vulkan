@@ -181,7 +181,7 @@ use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Regio
 use metal2vulkan::metal::{BlendFactor as F, BlendOperation as O, ColorWriteMask, PixelFormat};
 
 use super::extended_range_targets::{
-    fixture, fixture_inputs, not_read, program, shader_refs, shape, FILLS, FILL_FLOAT, VERTEX,
+    fixture, fixture_inputs, program, shader_refs, shape, FILLS, FILL_FLOAT, VERTEX,
 };
 
 /// The owned fixture whose fragment function returns a second output at `[[color(0), index(1)]]`,
@@ -1295,10 +1295,7 @@ impl Case for BlendSweep {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let (name, vertex, fragment) = self.program();
-        let loaded = fixture(name, vertex)
-            .loaded()
-            .map_err(|why| not_read("library", why))?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture(name, vertex).library(side, sites, "library")?;
         let sources = made(sites, "buffer/source", side.buffer(&source_bytes()))?;
         let extent = made(sites, "buffer/shape", side.buffer(&shape(WIDTH, 1)))?;
         let seconds = match self.dual() {

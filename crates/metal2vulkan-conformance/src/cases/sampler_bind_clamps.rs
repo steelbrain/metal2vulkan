@@ -42,9 +42,7 @@ use crate::render::{
     RenderWork, StageFunction, TargetSpec,
 };
 use crate::texture::{TextureRequest, Upload};
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, PrimitiveType, SamplerMipFilter};
 
 /// The kernel: a sample at `(p.x, p.y)` at `level(p.z)` through the runtime sampler at slot 0.
@@ -256,42 +254,25 @@ fn kernel_output() -> Vec<u8> {
 
 /// The layout a kernel row's words are read under: one row a lane's eight levels.
 fn kernel_layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: u64::from(KERNEL_ROW),
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: KERNEL_LEVELS.len() as u32,
-        row_pitch: KERNEL_ROW,
-        rows: 1,
-        image_pitch: KERNEL_ROW,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::rows(
+        1,
+        Element::F32,
+        KERNEL_LEVELS.len() as u32,
+        KERNEL_ROW,
+        Gaps::Compared,
+    )
 }
 
 /// The layout a fragment row's target is read under: a row of the layout a row of texels.
 fn fragment_layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [WIDTH, HEIGHT, 1],
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: WIDTH,
-        row_pitch: ROW_PITCH,
-        rows: HEIGHT,
-        image_pitch: TARGET_BYTES,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::image(
+        Aspect::Color,
+        [WIDTH, HEIGHT],
+        Element::F32,
+        WIDTH,
+        ROW_PITCH,
+        Gaps::Compared,
+    )
 }
 
 /// The kernel case's compute steps for `binds`, the state being `sampler`.
@@ -416,13 +397,7 @@ fn rows_words() -> Vec<u8> {
 fn shader_refs(fixtures: &[Fixture]) -> Result<Vec<ShaderRef>, String> {
     let mut shaders = Vec::new();
     for fixture in fixtures {
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{}{extension}", fixture.name),
-                entry: fixture.entry.to_owned(),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            });
-        }
+        shaders.extend(fixture.shaders(&[fixture.entry])?);
     }
     Ok(shaders)
 }

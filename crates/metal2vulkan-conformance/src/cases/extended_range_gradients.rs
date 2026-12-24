@@ -34,8 +34,7 @@ use crate::values::StoreAction;
 use metal2vulkan::metal::BlendFactor as F;
 
 use super::extended_range_targets::{
-    blend_notices, fixture, fixture_inputs, not_read, program, shader_refs, texel_layout, Format,
-    FORMATS,
+    blend_notices, fixture, fixture_inputs, program, shader_refs, texel_layout, Format, FORMATS,
 };
 
 /// The fixture and its entry points.
@@ -295,14 +294,7 @@ impl Case for GradientDraw {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let gradients = fixture(GRADIENTS, VERTEX)
-            .loaded()
-            .map_err(|why| not_read("library/gradients", why))?;
-        let library = made(
-            sites,
-            "library/gradients",
-            side.library(&gradients.source()),
-        )?;
+        let library = fixture(GRADIENTS, VERTEX).library(side, sites, "library/gradients")?;
         let colors = self.colors();
         let radial = made(
             sites,

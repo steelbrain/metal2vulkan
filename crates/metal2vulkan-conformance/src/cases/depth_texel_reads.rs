@@ -23,9 +23,9 @@ use crate::case::{
     made, Abort, Answer, Bindings, Case, Failure, Handle, Input, MetalSource, SamplerSpec, Side,
     TextureRole, TextureSpec,
 };
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::PixelFormat;
 
 /// The fixture both kernels live in.
@@ -78,21 +78,8 @@ fn blank_output() -> Vec<u8> {
 /// names **is** the code.
 fn layout() -> ByteLayout {
     let length = (CODES * 4) as u32;
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: u64::from(length),
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: CODES as u32,
-        row_pitch: length,
-        rows: 1,
-        image_pitch: length,
-        images: 1,
-        // The row is the whole value, so there is no padding to compare.
-        gaps: Gaps::Ignored,
-    }
+    // The row is the whole value, so there is no padding to compare.
+    ByteLayout::rows(1, Element::F32, CODES as u32, length, Gaps::Ignored)
 }
 
 /// A call every page makes, whose answer the transcript holds no site of its own for.
@@ -217,30 +204,15 @@ impl Case for DepthTexelReads {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         for (_, entry) in ACCESSES {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(
-                        Self::fixture(entry).text(extension)?.as_bytes(),
-                    ),
-                });
-            }
+            shaders.extend(Self::fixture(entry).shaders(&[entry])?);
         }
         Ok(shaders)
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Self::fixture(READ);
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             // Every page's codes, in page order: the whole sweep, so a generator that changed one
             // page makes the case unrecorded rather than comparing against other codes.
             Input::bytes("textures:codes", &all_page_bytes()),
@@ -249,18 +221,12 @@ impl Case for DepthTexelReads {
             // filter is a different question.
             Input::bytes("format", &PixelFormat::Depth16Unorm.as_raw().to_le_bytes()),
             Input::bytes("sampler", &SamplerSpec::new().words()),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let stop = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let loaded = Self::fixture(READ)
-            .loaded()
-            .map_err(|why| stop("library", why))?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Self::fixture(READ).library(side, sites, "library")?;
         let read = made(sites, "pipeline/read", side.compute_pipeline(library, READ))?;
         let sample = made(
             sites,

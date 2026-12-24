@@ -374,11 +374,7 @@ impl Case for PipelineOptionsCase {
         };
         let answer = match self.subject {
             Subject::Compute => {
-                let loaded = self
-                    .compute_fixture()
-                    .loaded()
-                    .map_err(|why| stop(LIBRARY, why))?;
-                let library = crate::case::made(sites, LIBRARY, side.library(&loaded.source()))?;
+                let library = self.compute_fixture().library(side, sites, LIBRARY)?;
                 side.compute_pipeline_under_options(library, KERNEL, self.option.raw)
             }
             Subject::Render => {

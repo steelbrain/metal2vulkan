@@ -77,13 +77,11 @@
 //! difference reads `MTLBindingTypeImageblock` against `MTLBindingTypeThreadgroupMemory` rather
 //! than 17 against 1.
 
-use crate::case::{
-    Abort, Case, Failure, Input, MetalSource, Side, TilePipelineSpec, METAL_TILE_THREADS,
-};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{Abort, Case, Input, MetalSource, Side, TilePipelineSpec, METAL_TILE_THREADS};
+use crate::fixture::Fixture;
 use crate::pipeline_option_reflection::MASKS;
 use crate::recording::ShaderRef;
-use crate::transcript::{Digest, Node, Observed, Sites};
+use crate::transcript::{Node, Observed, Sites};
 use metal2vulkan::metal::PixelFormat;
 
 /// The site the library's creation sits at.
@@ -150,16 +148,7 @@ impl Case for TilePipelineReflectionCase {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.loaded();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{}{extension}", self.fixture),
-                    entry: self.entry.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[self.entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -171,27 +160,16 @@ impl Case for TilePipelineReflectionCase {
             masks.extend(bits.to_le_bytes());
             masks.extend(name.as_bytes());
         }
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("descriptor", &self.spec().words()),
             Input::bytes("options", &masks),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let stop = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let loaded = self.loaded().loaded().map_err(|why| stop(LIBRARY, why))?;
-        let library = crate::case::made(sites, LIBRARY, side.library(&loaded.source()))?;
+        let library = self.loaded().library(side, sites, LIBRARY)?;
         let spec = self.spec();
         // Every mask is asked for, whatever an earlier one answered, for the reason
         // [`crate::cases::pipeline_option_reflection`] states: the sweep is the measurement, and

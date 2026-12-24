@@ -23,16 +23,14 @@
 //! One command buffer: one pass over an 8 by 8 target, one draw of three vertices, no loop in
 //! either stage, the scissor rectangle inside the attachment, every vertex inside the clip volume.
 
-use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, RenderPass, RenderPipelineSpec, RenderStep, RenderWork, ScissorBox,
     TargetSpec,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, PrimitiveType};
 
 /// The owned fixture: the fullscreen triangle and the fragment that writes both colours.
@@ -140,24 +138,14 @@ fn pass(texture: Handle, pipeline: Handle, buffers: [Handle; 3]) -> RenderPass {
 /// The layout colour 0's level 0 is read under: one byte an element.
 fn layout() -> ByteLayout {
     let row_pitch = 4 * SIDE;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::U8,
-        row_offset: 0,
-        row_elements: row_pitch,
+    ByteLayout::image(
+        Aspect::Color,
+        [SIDE, SIDE],
+        Element::U8,
         row_pitch,
-        rows: SIDE,
-        image_pitch: row_pitch * SIDE,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+        row_pitch,
+        Gaps::Compared,
+    )
 }
 
 /// The family's one case.
@@ -174,46 +162,27 @@ impl Case for PassUnattachedColor {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let held = Fixture::new(FIXTURE);
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: format!("{VERTEX}+{FRAGMENT}"),
-                    source_sha256: crate::sha256_hex(held.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        held.shaders(&[&format!("{VERTEX}+{FRAGMENT}")])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let held = Fixture::new(FIXTURE);
         let states = color_states();
         let zero = Handle(0);
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(held.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(held.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = held.inputs()?;
+        inputs.extend([
             Input::bytes("buffer:color0", &color0_bytes()),
             Input::bytes("buffer:color1", &color1_bytes()),
             Input::bytes("buffer:width", &width_bytes()),
             Input::bytes("render-pipeline", &pipeline_spec(&states).words()),
             Input::bytes("target", &target().words()),
             Input::bytes("pass", &pass(zero, zero, [zero; 3]).words()),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let states = color_states();
         let pipeline = made(
             sites,

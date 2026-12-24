@@ -57,7 +57,7 @@
 use crate::allowance::Allowance;
 use crate::case::STAGE_VERTEX;
 use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::indirect_commands::{
     ComputeCommandStep, EncodedCommand, IcbDescriptor, RenderCommandStep,
 };
@@ -66,9 +66,7 @@ use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     ScissorBox, StageFunction, TargetSpec, TessellationState, VertexLayout,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{
     IndirectCommandType, PixelFormat, PrimitiveType, TessellationControlPointIndexType,
     TessellationPartitionMode,
@@ -206,31 +204,13 @@ fn first_refused_piece(
 /// Both committed texts of `fixture`, as a case's shader references.
 fn shaders_of(fixture: &'static str, entry: &str) -> Result<Vec<ShaderRef>, String> {
     let held = Fixture::new(fixture);
-    [RUNTIME_TEXT, METAL_TEXT]
-        .into_iter()
-        .map(|extension| {
-            Ok(ShaderRef {
-                fixture: format!("{fixture}{extension}"),
-                entry: entry.to_owned(),
-                source_sha256: crate::sha256_hex(held.text(extension)?.as_bytes()),
-            })
-        })
-        .collect()
+    held.shaders(&[entry])
 }
 
 /// Both committed texts of `fixture`, as a case's inputs.
 fn fixture_inputs(fixture: &'static str) -> Result<Vec<Input>, String> {
     let held = Fixture::new(fixture);
-    Ok(vec![
-        Input {
-            name: "air".to_owned(),
-            digest: Digest::sha256(held.text(RUNTIME_TEXT)?.as_bytes()),
-        },
-        Input {
-            name: "air-typed".to_owned(),
-            digest: Digest::sha256(held.text(METAL_TEXT)?.as_bytes()),
-        },
-    ])
+    held.inputs()
 }
 
 /// A descriptor's and its commands' own words, as a case's inputs, under `name` so a row that
@@ -519,11 +499,7 @@ impl Case for PatchDraws {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let fixture = Fixture::new(PATCH_FIXTURE);
-        let loaded = fixture.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture.library(side, sites, "library")?;
         let plain = made(
             sites,
             "pipeline:plain",
@@ -858,11 +834,7 @@ impl Case for InheritedState {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let fixture = Fixture::new(RENDER_FIXTURE);
-        let loaded = fixture.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture.library(side, sites, "library")?;
         let pipeline = made(
             sites,
             "pipeline",
@@ -1218,11 +1190,7 @@ impl Case for ResetRanges {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let fixture = Fixture::new(COMPUTE_FIXTURE);
-        let loaded = fixture.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture.library(side, sites, "library")?;
         let pipeline = made(
             sites,
             "pipeline",
@@ -1422,24 +1390,14 @@ fn drawn_commands(pipeline: Handle, rects: Handle, colors: Handle) -> Vec<Encode
 /// channel, so a diff names the pixel and the channel.
 fn drawn_layout() -> ByteLayout {
     let row_pitch = DRAWN_TEXEL * DRAWN_SIDE;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [DRAWN_SIDE, DRAWN_SIDE, 1],
-        },
-        element: Element::U8,
-        row_offset: 0,
-        row_elements: row_pitch,
+    ByteLayout::image(
+        Aspect::Color,
+        [DRAWN_SIDE, DRAWN_SIDE],
+        Element::U8,
         row_pitch,
-        rows: DRAWN_SIDE,
-        image_pitch: row_pitch * DRAWN_SIDE,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+        row_pitch,
+        Gaps::Compared,
+    )
 }
 
 /// Which of the two pass states a leg sets.
@@ -1537,11 +1495,7 @@ impl Case for PassStateCommands {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let fixture = Fixture::new(DRAW_FIXTURE);
-        let loaded = fixture.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture.library(side, sites, "library")?;
         let pipeline = made(
             sites,
             "pipeline",
@@ -1784,11 +1738,7 @@ impl Case for ResidencyUsage {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let fixture = Fixture::new(COMPUTE_FIXTURE);
-        let loaded = fixture.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture.library(side, sites, "library")?;
         let pipeline = made(
             sites,
             "pipeline",
@@ -1953,11 +1903,7 @@ impl Case for BindLimits {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let fixture = Fixture::new(COMPUTE_FIXTURE);
-        let loaded = fixture.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = fixture.library(side, sites, "library")?;
         let pipeline = made(
             sites,
             "pipeline",

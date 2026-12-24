@@ -69,9 +69,7 @@
 //! Every site is a bool, a number, a name or an enumeration. The family declares no tolerance and
 //! announces nothing: no case touches a texture, a sampler or a float.
 
-use crate::case::{
-    Abort, Case, Failure, Input, MeshFunctions, MetalSource, Side, TilePipelineSpec,
-};
+use crate::case::{Abort, Case, Input, MeshFunctions, MetalSource, Side, TilePipelineSpec};
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::pipeline_facts::ComputeStateSpec;
 use crate::pipeline_handlers::{Form, IMAGEBLOCK};
@@ -423,16 +421,7 @@ impl Case for PipelineHandlerCase {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = self.loaded();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{}{extension}", self.fixture),
-                    entry: self.entry.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[self.entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -461,12 +450,7 @@ impl Case for PipelineHandlerCase {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let stop = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let loaded = self.loaded().loaded().map_err(|why| stop(LIBRARY, why))?;
-        let library = crate::case::made(sites, LIBRARY, side.library(&loaded.source()))?;
+        let library = self.loaded().library(side, sites, LIBRARY)?;
         match side.pipeline_both_paths(library, &self.described.form()) {
             Ok(both) => {
                 sites.push(both.node(PIPELINES));

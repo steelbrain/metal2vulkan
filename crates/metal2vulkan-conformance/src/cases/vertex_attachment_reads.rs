@@ -721,15 +721,7 @@ impl Case for VertexAttachmentRead {
         let name = self.row.fixture();
         let fixture = Fixture::new(name);
         let entry = self.row.entries();
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{name}{extension}"),
-                entry: entry.clone(),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        fixture.shaders(&[&entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {

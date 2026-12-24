@@ -43,7 +43,7 @@
 //! target, no loop in either fixture, and six blits.
 
 use crate::allowance::Allowance;
-use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
+use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, Side};
 use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
@@ -51,9 +51,7 @@ use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     StageFunction, TargetSpec,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{ColorWriteMask, PixelFormat};
 
 /// The fixture the vertex function comes from, and the function: Metal's fullscreen triangle at a
@@ -106,24 +104,14 @@ fn initial() -> Vec<u8> {
 /// byte, so a diff names the texel and which of its memory bytes moved.
 fn layout(texel: u32, element: Element) -> ByteLayout {
     let pitch = SIDE * texel;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
+    ByteLayout::image(
+        Aspect::Color,
+        [SIDE, SIDE],
         element,
-        row_offset: 0,
-        row_elements: pitch / element.size(),
-        row_pitch: pitch,
-        rows: SIDE,
-        image_pitch: SIDE * pitch,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+        pitch / element.size(),
+        pitch,
+        Gaps::Compared,
+    )
 }
 
 /// One case: one target format under one colour write mask, of one usage.
@@ -268,15 +256,7 @@ impl Case for FetchOrdered {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         for (name, entry) in [(VERTEX_FIXTURE, VERTEX), (FETCH_FIXTURE, FRAGMENT)] {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{name}{extension}"),
-                    entry: entry.to_owned(),
-                    source_sha256: crate::sha256_hex(
-                        fixture(name, entry).text(extension)?.as_bytes(),
-                    ),
-                });
-            }
+            shaders.extend(fixture(name, entry).shaders(&[entry])?);
         }
         Ok(shaders)
     }
@@ -330,22 +310,10 @@ impl Case for FetchOrdered {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let not_read = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let vertex_source = fixture(VERTEX_FIXTURE, VERTEX)
-            .loaded()
-            .map_err(|why| not_read("library/vertex", why))?;
-        let vertex_library = made(
-            sites,
-            "library/vertex",
-            side.library(&vertex_source.source()),
-        )?;
-        let fetch_source = fixture(FETCH_FIXTURE, FRAGMENT)
-            .loaded()
-            .map_err(|why| not_read("library/fetch", why))?;
-        let fetch_library = made(sites, "library/fetch", side.library(&fetch_source.source()))?;
+        let vertex_library =
+            fixture(VERTEX_FIXTURE, VERTEX).library(side, sites, "library/vertex")?;
+        let fetch_library =
+            fixture(FETCH_FIXTURE, FRAGMENT).library(side, sites, "library/fetch")?;
 
         let colors = self.colors();
         let pipeline = made(

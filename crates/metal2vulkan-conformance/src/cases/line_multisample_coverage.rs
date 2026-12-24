@@ -91,14 +91,14 @@
 //! Three passes, one draw of two vertices a pass, 8 by 8 targets, no loop in the fixture, and every
 //! endpoint inside its target.
 
-use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     TargetSpec,
 };
-use crate::transcript::{ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, PrimitiveType};
 
 /// The case's name.
@@ -253,35 +253,13 @@ fn table(texels: &[u8]) -> Vec<u8> {
 /// diff names the pixel whose count moved.
 fn table_layout() -> ByteLayout {
     let [width, height] = SIZE;
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: u64::from(width * height),
-        },
-        element: Element::U8,
-        row_offset: 0,
-        row_elements: width,
-        row_pitch: width,
-        rows: height,
-        image_pitch: width * height,
-        images: 1,
-        gaps: Gaps::Ignored,
-    }
+    ByteLayout::rows(height, Element::U8, width, width, Gaps::Ignored)
 }
 
 /// The shader reference both texts of the fixture give.
 fn shader_refs() -> Result<Vec<ShaderRef>, String> {
     let fixture = Fixture::new(FIXTURE);
-    [RUNTIME_TEXT, METAL_TEXT]
-        .into_iter()
-        .map(|extension| {
-            Ok(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: format!("{VERTEX}+{FRAGMENT}"),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            })
-        })
-        .collect()
+    fixture.shaders(&[&format!("{VERTEX}+{FRAGMENT}")])
 }
 
 /// A line into a target of four samples, three times: what each pixel's samples hold after the
@@ -304,21 +282,14 @@ impl Case for LineMultisampleCoverage {
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Fixture::new(FIXTURE);
         let states = colors();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("render-pipeline", &pipeline(&states).words()),
             Input::bytes("target", &target_spec().words()),
             Input::bytes("resolve", &resolve_spec().words()),
             Input::bytes("buffer:points", &points()),
             Input::bytes("buffer:color", &color()),
-        ];
+        ]);
         // Each pass's own words, which carry its draw and its resolving store; a handle's number is
         // a side's own, so placeholders stand in.
         let held = Held::fingerprint();
@@ -332,11 +303,7 @@ impl Case for LineMultisampleCoverage {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let states = colors();
         let held = Held {
             pipeline: made(

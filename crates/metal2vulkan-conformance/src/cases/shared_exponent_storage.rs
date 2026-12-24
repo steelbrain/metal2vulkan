@@ -37,13 +37,11 @@
 //! Nothing here can fault a GPU: one compute pass a case, one thread a texel, no loop and no
 //! sampling.
 
-use crate::case::{call, made, Abort, Bindings, Case, Failure, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, made, Abort, Bindings, Case, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::texture::{TextureRequest, Upload};
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, TextureUsage};
 
 /// The fixture every kernel lives in.
@@ -309,49 +307,31 @@ impl SharedExponentStorage {
     /// so a diff names the texel and prints the word Metal packed.
     fn stored_layout(&self) -> ByteLayout {
         let pitch = WIDTH * 4;
-        ByteLayout {
-            region: Region::Texture {
-                level: 0,
-                slice: 0,
-                aspect: Aspect::Color,
-                sample: 0,
-                origin: [0, 0, 0],
-                size: [WIDTH, self.height(), 1],
-            },
-            element: Element::U32,
-            row_offset: 0,
-            row_elements: WIDTH,
-            row_pitch: pitch,
-            rows: self.height(),
-            image_pitch: pitch * self.height(),
-            images: 1,
-            // One word a texel covers every byte of a row, so there is no gap.
-            gaps: Gaps::Ignored,
-        }
+        // One word a texel covers every byte of a row, so there is no gap.
+        ByteLayout::image(
+            Aspect::Color,
+            [WIDTH, self.height()],
+            Element::U32,
+            WIDTH,
+            pitch,
+            Gaps::Ignored,
+        )
     }
 
     /// The layout a read's answer is read under: one row a texel, four channels each, as the bits
     /// of the `float` or the `half` the kernel wrote.
     fn read_layout(&self, kernel: &str) -> ByteLayout {
         let lane = Self::lane_bytes(kernel);
-        let length = self.texels() * lane;
-        ByteLayout {
-            region: Region::Buffer {
-                offset: 0,
-                length: length as u64,
-            },
-            element: match lane {
+        ByteLayout::rows(
+            self.texels() as u32,
+            match lane {
                 8 => Element::U16,
                 _ => Element::U32,
             },
-            row_offset: 0,
-            row_elements: 4,
-            row_pitch: lane as u32,
-            rows: self.texels() as u32,
-            image_pitch: length as u32,
-            images: 1,
-            gaps: Gaps::Ignored,
-        }
+            4,
+            lane as u32,
+            Gaps::Ignored,
+        )
     }
 }
 
@@ -371,13 +351,7 @@ impl Case for SharedExponentStorage {
                 name: FIXTURE,
                 entry: kernel,
             };
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: kernel.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(fixture.shaders(&[kernel])?);
         }
         Ok(shaders)
     }
@@ -391,27 +365,17 @@ impl Case for SharedExponentStorage {
             self.height(),
             &level,
         )];
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("buffer:0", &self.buffer_bytes()),
             Input::bytes("buffer:1", &width_bytes()),
             Input::bytes("texture", &self.request(&uploads).words()),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let shape = made(sites, "buffer/width", side.buffer(&width_bytes()))?;
         let level = self.level_bytes();
         let height = self.height();

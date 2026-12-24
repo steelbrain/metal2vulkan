@@ -23,11 +23,9 @@ use crate::case::{
     call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side, TextureRole, TextureSpec,
 };
 use crate::compute_pass::{ComputePass, ComputeStep, Dispatching};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
 use metal2vulkan::metal::PixelFormat;
 
 /// The case.
@@ -124,28 +122,13 @@ impl Case for ImageblockSlicePastGrid {
     }
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{}{extension}", FIXTURE.name),
-                entry: FIXTURE.entry.to_owned(),
-                source_sha256: crate::sha256_hex(FIXTURE.text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        FIXTURE.shaders(&[FIXTURE.entry])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let steps = steps(Handle(0), Handle(0));
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(FIXTURE.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(FIXTURE.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = FIXTURE.inputs()?;
+        inputs.extend([
             Input::bytes("entry", FIXTURE.entry.as_bytes()),
             Input::bytes("texture:fill", &fill()),
             // The pass, with its grid and threadgroup: a case re-pointed at another grid is
@@ -158,7 +141,8 @@ impl Case for ImageblockSlicePastGrid {
                 }
                 .words(),
             ),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {

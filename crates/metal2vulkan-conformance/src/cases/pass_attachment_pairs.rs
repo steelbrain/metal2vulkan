@@ -82,16 +82,14 @@
 //! refuses the target and the suite counts the case
 //! [`LacksFeature`](crate::verdict::Verdict::LacksFeature) rather than leaving it uncompared.
 
-use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
+use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, Side};
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     ScissorBox, StageFunction, TargetSpec,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use crate::values::{LoadAction, StoreAction};
 use metal2vulkan::metal::{PixelFormat, PrimitiveType};
 
@@ -204,24 +202,14 @@ fn width_bytes() -> Vec<u8> {
 /// channel of the texel that moved.
 fn layout(format: PixelFormat) -> ByteLayout {
     let row_pitch = texel_bytes(format) * SIDE;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: texel_floats(format) * SIDE,
+    ByteLayout::image(
+        Aspect::Color,
+        [SIDE, SIDE],
+        Element::F32,
+        texel_floats(format) * SIDE,
         row_pitch,
-        rows: SIDE,
-        image_pitch: row_pitch * SIDE,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+        Gaps::Compared,
+    )
 }
 
 /// A target of `format` at `samples` samples: of plain render-target usage single-sampled, and a
@@ -696,20 +684,13 @@ impl Case for AttachmentPairs {
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let held = Fixture::new(FIXTURE);
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(held.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(held.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = held.inputs()?;
+        inputs.extend([
             Input::bytes("drawn:color0", &drawn_bytes(0)),
             Input::bytes("drawn:color1", &drawn_bytes(1)),
             Input::bytes("width", &width_bytes()),
             Input::bytes("drawn-rect", &DRAWN.words()),
-        ];
+        ]);
         // Both clear tables, by their own bits, so a clear that moves by one `f64` step is a change
         // to the case's inputs rather than a quiet pass against another grid's answer.
         for (what, table) in [("clear:prior", PRIOR), ("clear:pass", CLEARS)] {
@@ -751,11 +732,7 @@ impl Case for AttachmentPairs {
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
         let samples = self.samples();
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let zeros = made(sites, "buffer:color0", side.buffer(&drawn_bytes(0)))?;
         let ones = made(sites, "buffer:color1", side.buffer(&drawn_bytes(1)))?;
         let width = made(sites, "buffer:width", side.buffer(&width_bytes()))?;
@@ -895,7 +872,7 @@ impl Case for AttachmentPairs {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transcript::Transcript;
+    use crate::recording::only_outcome;
     use std::collections::BTreeSet;
 
     /// What attachment `which` of `cell` must hold at texel `(x, y)`, channel by channel: the
@@ -1247,23 +1224,9 @@ mod tests {
         assert!(!names.iter().any(|name| name.ends_with("Unknown")));
     }
 
-    /// The one outcome of `case`'s recording, where the tree holds one.
-    fn only_outcome(case: &str) -> Option<Transcript> {
-        let recording = crate::recording::read(case).ok()?;
-        let answer = recording.answers.first()?;
-        assert_eq!(
-            answer.outcomes.len(),
-            1,
-            "{case}: {} outcomes over {} runs, so the case's answer moved between runs",
-            answer.outcomes.len(),
-            answer.runs
-        );
-        Some(answer.outcomes[0].transcript.clone())
-    }
-
     /// The bytes of `case`'s `planes/<site>/color<which>` site.
     fn recorded(case: &str, site: &str, which: usize) -> Option<Vec<u8>> {
-        let transcript = only_outcome(case)?;
+        let transcript = only_outcome(case);
         let node = transcript
             .root
             .child("planes")

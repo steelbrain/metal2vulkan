@@ -17,7 +17,7 @@
 //! loop in either fixture, and four blits.
 
 use crate::allowance::Allowance;
-use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
+use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, Side};
 use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::indirect_commands::{EncodedCommand, IcbDescriptor, RenderCommandStep};
@@ -26,9 +26,7 @@ use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     StageFunction, TargetSpec,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{IndirectCommandType, PixelFormat, PrimitiveType};
 
 /// The fixture the vertex function comes from, and the function: Metal's fullscreen triangle at a
@@ -144,24 +142,14 @@ fn fixture((name, entry): (&'static str, &'static str)) -> Fixture {
 /// The layout a target is read under: one element a channel.
 fn layout() -> ByteLayout {
     let pitch = SIDE * TEXEL;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::U16,
-        row_offset: 0,
-        row_elements: pitch / Element::U16.size(),
-        row_pitch: pitch,
-        rows: SIDE,
-        image_pitch: SIDE * pitch,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::image(
+        Aspect::Color,
+        [SIDE, SIDE],
+        Element::U16,
+        pitch / Element::U16.size(),
+        pitch,
+        Gaps::Compared,
+    )
 }
 
 impl Case for FetchCommands {
@@ -184,13 +172,7 @@ impl Case for FetchCommands {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         for of in [VERTEX, FRAGMENT] {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{}{extension}", of.0),
-                    entry: of.1.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture(of).text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(fixture(of).shaders(&[of.1])?);
         }
         Ok(shaders)
     }
@@ -241,11 +223,7 @@ impl Case for FetchCommands {
             .into_iter()
             .enumerate()
         {
-            let source = fixture(of).loaded().map_err(|why| Abort {
-                at: site.to_owned(),
-                failure: Failure::named("FixtureNotRead", why),
-            })?;
-            libraries[at] = Some(made(sites, site, side.library(&source.source()))?);
+            libraries[at] = Some(fixture(of).library(side, sites, site)?);
         }
         let [Some(vertex), Some(fetch)] = libraries else {
             unreachable!("both libraries are made above");

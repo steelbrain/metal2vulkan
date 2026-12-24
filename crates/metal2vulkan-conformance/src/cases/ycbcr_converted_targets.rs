@@ -73,8 +73,8 @@ use metal2vulkan::metal::format::{ycbcr_format, YCbCrMatrix, YCbCrRange};
 use metal2vulkan::metal::{BlendFactor, PixelFormat, PrimitiveType};
 
 use super::extended_range_targets::{
-    fixture, fixture_inputs, half_bits, not_read, program, shader_refs, shape, FILLS, FILL_FLOAT,
-    FILL_HALF, VERTEX,
+    fixture, fixture_inputs, half_bits, program, shader_refs, shape, FILLS, FILL_FLOAT, FILL_HALF,
+    VERTEX,
 };
 
 /// The owned fixture of the rectangle, the solid colour and the read.
@@ -973,24 +973,14 @@ impl YCbCrConvertedTarget {
     /// The read-back's layout: the second pass's target, row by row.
     fn read_back_layout(&self) -> ByteLayout {
         let [width, height] = self.size();
-        ByteLayout {
-            region: Region::Texture {
-                level: 0,
-                slice: 0,
-                aspect: Aspect::Color,
-                sample: 0,
-                origin: [0, 0, 0],
-                size: [width, height, 1],
-            },
-            element: Element::F32,
-            row_offset: 0,
-            row_elements: 4 * width,
-            row_pitch: 16 * width,
-            rows: height,
-            image_pitch: 16 * width * height,
-            images: 1,
-            gaps: Gaps::Compared,
-        }
+        ByteLayout::image(
+            Aspect::Color,
+            [width, height],
+            Element::F32,
+            4 * width,
+            16 * width,
+            Gaps::Compared,
+        )
     }
 
     /// The corners' bytes, as `psb_rect` reads them.
@@ -1097,13 +1087,7 @@ impl Case for YCbCrConvertedTarget {
                 Kind::Blend => SOLID,
                 _ => READ,
             };
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{RECTS}{extension}"),
-                    entry: format!("{RECT}+{entry}"),
-                    source_sha256: crate::sha256_hex(rects.text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(rects.shaders(&[&format!("{RECT}+{entry}")])?);
         }
         Ok(shaders)
     }
@@ -1166,10 +1150,7 @@ impl Case for YCbCrConvertedTarget {
         )?;
         let mut steps = Vec::new();
         if self.kind.fills() {
-            let fills = fixture(FILLS, VERTEX)
-                .loaded()
-                .map_err(|why| not_read("library/fills", why))?;
-            let library = made(sites, "library/fills", side.library(&fills.source()))?;
+            let library = fixture(FILLS, VERTEX).library(side, sites, "library/fills")?;
             let colors = self.fill_colors();
             let pipeline = made(
                 sites,
@@ -1202,17 +1183,7 @@ impl Case for YCbCrConvertedTarget {
             steps.push(RenderStep::triangle());
         }
         let rects = match self.rects() {
-            true => {
-                let loaded = Fixture::new(RECTS).loaded().map_err(|why| Abort {
-                    at: "library/rects".to_owned(),
-                    failure: Failure::named("FixtureNotRead", why),
-                })?;
-                Some(made(
-                    sites,
-                    "library/rects",
-                    side.library(&loaded.source()),
-                )?)
-            }
+            true => Some(Fixture::new(RECTS).library(side, sites, "library/rects")?),
             false => None,
         };
         if let (Kind::Blend, Some(library)) = (self.kind, rects) {

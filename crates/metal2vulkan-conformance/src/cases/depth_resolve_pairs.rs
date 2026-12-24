@@ -104,16 +104,14 @@
 //! the target and the suite counts the case
 //! [`LacksFeature`](crate::verdict::Verdict::LacksFeature) rather than leaving it uncompared.
 
-use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{call, made, Abort, Case, Handle, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, PassDepth, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep,
     RenderWork, ScissorBox, TargetSpec,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use crate::values::{MultisampleDepthResolveFilter, StoreAction};
 use metal2vulkan::metal::state::DepthStencilDescriptor;
 use metal2vulkan::metal::{CompareFunction, PixelFormat, PrimitiveType};
@@ -278,24 +276,14 @@ fn color_target(samples: u32) -> TargetSpec {
 /// names the texel whose resolved depth moved.
 fn depth_layout() -> ByteLayout {
     let row_pitch = DEPTH_TEXEL * SIDE;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Depth,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: SIDE,
+    ByteLayout::image(
+        Aspect::Depth,
+        [SIDE, SIDE],
+        Element::F32,
+        SIDE,
         row_pitch,
-        rows: SIDE,
-        image_pitch: row_pitch * SIDE,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+        Gaps::Compared,
+    )
 }
 
 /// The one colour state the pipeline holds.
@@ -414,16 +402,7 @@ fn pass(
 /// The shader reference both texts of the fixture give.
 fn shader_refs() -> Result<Vec<ShaderRef>, String> {
     let held = Fixture::new(FIXTURE);
-    [RUNTIME_TEXT, METAL_TEXT]
-        .into_iter()
-        .map(|extension| {
-            Ok(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: format!("{VERTEX}+{FRAGMENT}"),
-                source_sha256: crate::sha256_hex(held.text(extension)?.as_bytes()),
-            })
-        })
-        .collect()
+    held.shaders(&[&format!("{VERTEX}+{FRAGMENT}")])
 }
 
 /// Every case of the family, in the order the report lists them.
@@ -486,15 +465,8 @@ impl Case for DepthFilters {
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let held = Fixture::new(FIXTURE);
         let states = colors();
-        let mut inputs = vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(held.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(held.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = held.inputs()?;
+        inputs.extend([
             Input::bytes(
                 "render-pipeline",
                 &pipeline_spec(self.samples, &states).words(),
@@ -503,7 +475,7 @@ impl Case for DepthFilters {
             Input::bytes("target:depth", &depth_target(self.samples).words()),
             Input::bytes("target:resolve", &resolve_target().words()),
             Input::bytes("clear:depth", &CLEAR_DEPTH.to_le_bytes()),
-        ];
+        ]);
         for (filter, store) in Self::cells() {
             inputs.push(Input::bytes(
                 format!("pass:{}", cell_name(filter, store)),
@@ -523,11 +495,7 @@ impl Case for DepthFilters {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let loaded = Fixture::new(FIXTURE).loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, "library")?;
         let states = colors();
         let pipeline = made(
             sites,
@@ -638,7 +606,7 @@ impl Case for DepthFilters {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transcript::Transcript;
+    use crate::recording::only_outcome;
     use std::collections::BTreeSet;
 
     /// Cells a target holds.
@@ -839,25 +807,9 @@ mod tests {
         }
     }
 
-    /// The one outcome of `case`'s recording, where the tree holds one. A case whose answer moved
-    /// between runs is the finding, so that is a failure here rather than one run read as the
-    /// answer.
-    fn only_outcome(case: &str) -> Option<Transcript> {
-        let recording = crate::recording::read(case).ok()?;
-        let answer = recording.answers.first()?;
-        assert_eq!(
-            answer.outcomes.len(),
-            1,
-            "{case}: {} outcomes over {} runs, so the case's answer moved between runs",
-            answer.outcomes.len(),
-            answer.runs
-        );
-        Some(answer.outcomes[0].transcript.clone())
-    }
-
     /// The `length` bytes of `case`'s `resolved/<what>` site.
     fn recorded(case: &str, what: &str, length: usize) -> Option<Vec<u8>> {
-        let transcript = only_outcome(case)?;
+        let transcript = only_outcome(case);
         let node = transcript
             .root
             .child("resolved")

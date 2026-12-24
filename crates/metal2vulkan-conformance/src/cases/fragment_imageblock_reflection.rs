@@ -61,11 +61,11 @@
 //! difference reads `MTLBindingTypeImageblockData` against `MTLBindingTypeImageblock` rather than
 //! 16 against 17.
 
-use crate::case::{Abort, Case, Failure, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{Abort, Case, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::pipeline_option_reflection::MASKS;
 use crate::recording::ShaderRef;
-use crate::transcript::{Digest, Node, Observed, Sites};
+use crate::transcript::{Node, Observed, Sites};
 use metal2vulkan::metal::PixelFormat;
 
 /// The site the library's creation sits at.
@@ -113,16 +113,7 @@ impl Case for FragmentImageblockReflection {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = Self::loaded();
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: FRAGMENT.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[FRAGMENT])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -138,27 +129,16 @@ impl Case for FragmentImageblockReflection {
         let mut descriptor = VERTEX.as_bytes().to_vec();
         descriptor.extend(FRAGMENT.as_bytes());
         descriptor.extend(ATTACHMENT.as_raw().to_le_bytes());
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             Input::bytes("descriptor", &descriptor),
             Input::bytes("options", &masks),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let stop = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let loaded = Self::loaded().loaded().map_err(|why| stop(LIBRARY, why))?;
-        let library = crate::case::made(sites, LIBRARY, side.library(&loaded.source()))?;
+        let library = Self::loaded().library(side, sites, LIBRARY)?;
         // Every mask is asked for, whatever an earlier one answered, for the reason
         // [`crate::cases::pipeline_option_reflection`] states.
         let mut stopped = None;

@@ -61,12 +61,12 @@
 //! `tileFunction` is non-null in `objc2-metal` although a fresh descriptor's is nil, so every shape
 //! sets the tile function before reading and sets it again after the reset.
 
-use crate::case::{Abort, Case, Failure, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::case::{Abort, Case, Input, MetalSource, Side};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render_descriptors::Shape;
 use crate::tile_descriptors::DescriptorSpec;
-use crate::transcript::{Digest, Node, Observed, Sites};
+use crate::transcript::{Node, Observed, Sites};
 
 /// The site the library's make sits at.
 const LIBRARY: &str = "library";
@@ -118,29 +118,13 @@ impl Case for TileDescriptorCase {
 
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let fixture = Fixture::new(FIXTURE);
-        [RUNTIME_TEXT, METAL_TEXT]
-            .into_iter()
-            .map(|extension| {
-                Ok(ShaderRef {
-                    fixture: format!("{FIXTURE}{extension}"),
-                    entry: FIXTURE.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                })
-            })
-            .collect()
+        fixture.shaders(&[FIXTURE])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
         let fixture = Fixture::new(FIXTURE);
-        Ok(vec![
-            Input {
-                name: "air".to_owned(),
-                digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-            },
-            Input {
-                name: "air-typed".to_owned(),
-                digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-            },
+        let mut inputs = fixture.inputs()?;
+        inputs.extend([
             // The spec is the whole of the rest of what the case feeds: the tile function, the
             // shape, and — where the shape states anything — the stated table itself.
             Input::bytes("descriptor", &self.spec.words()),
@@ -156,18 +140,12 @@ impl Case for TileDescriptorCase {
                 .flat_map(|bound| bound.to_le_bytes())
                 .collect::<Vec<u8>>(),
             ),
-        ])
+        ]);
+        Ok(inputs)
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let stop = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let loaded = Fixture::new(FIXTURE)
-            .loaded()
-            .map_err(|why| stop(LIBRARY, why))?;
-        let library = crate::case::made(sites, LIBRARY, side.library(&loaded.source()))?;
+        let library = Fixture::new(FIXTURE).library(side, sites, LIBRARY)?;
         match side.tile_descriptor_facts(library, &self.spec) {
             Ok(facts) => sites.push(facts.node(FACTS)),
             Err(failure) => {

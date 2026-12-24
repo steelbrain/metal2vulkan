@@ -17,7 +17,7 @@
 use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
 use crate::recording::ShaderRef;
 use crate::render::{PassDepth, PassStencil, Plane, ReadAt, RenderPass, RenderWork, TargetSpec};
-use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use crate::values::StoreAction;
 use metal2vulkan::metal::PixelFormat;
 
@@ -88,24 +88,14 @@ fn layout(plane: Plane, unit: u32) -> ByteLayout {
         Plane::Stencil => (Aspect::Stencil, Element::U8),
         _ => (Aspect::Depth, Element::F32),
     };
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
+    ByteLayout::image(
+        aspect,
+        [SIDE, SIDE],
         element,
-        row_offset: 0,
-        row_elements: SIDE,
-        row_pitch: unit * SIDE,
-        rows: SIDE,
-        image_pitch: unit * SIDE * SIDE,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+        SIDE,
+        unit * SIDE,
+        Gaps::Compared,
+    )
 }
 
 /// The case: every cell, in one command buffer.

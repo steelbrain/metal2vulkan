@@ -164,7 +164,7 @@
 use crate::allowance::{Allowance, Justification, Loosening};
 use crate::case::{Abort, Case, Input, MetalSource, Side, TextureRole, TextureSpec};
 use crate::texture_query::{HeapTextureQuery as Q, Storage};
-use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Region, Sites, Value};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, TextureType};
 
 /// The two storage modes every case of the family sweeps.
@@ -453,24 +453,14 @@ fn written(format: PixelFormat) -> Vec<u8> {
 /// element, so the bytes a format's own row does not reach are compared rather than ignored. That
 /// is what makes "how many bytes came back" a compared fact instead of an inference.
 fn layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [SIDE, SIDE, 1],
-        },
-        element: Element::U8,
-        row_offset: 0,
-        row_elements: PITCH,
-        row_pitch: PITCH,
-        rows: SIDE,
-        image_pitch: PITCH * SIDE,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+    ByteLayout::image(
+        Aspect::Color,
+        [SIDE, SIDE],
+        Element::U8,
+        PITCH,
+        PITCH,
+        Gaps::Compared,
+    )
 }
 
 impl FootprintCase {

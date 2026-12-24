@@ -34,15 +34,13 @@
 //! over a 48 by 24 target, no loop in the fixture, and every viewport inside its target.
 
 use crate::case::{call, made, Abort, Case, Failure, Handle, Input, MetalSource, Side};
-use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
+use crate::fixture::Fixture;
 use crate::recording::ShaderRef;
 use crate::render::{
     ColorState, PassColor, Plane, ReadAt, RenderPass, RenderPipelineSpec, RenderStep, RenderWork,
     TargetSpec, ViewportRect,
 };
-use crate::transcript::{
-    Aspect, ByteLayout, Digest, Element, Gaps, Node, Observed, Region, Sites, Value,
-};
+use crate::transcript::{Aspect, ByteLayout, Element, Gaps, Node, Observed, Sites, Value};
 use metal2vulkan::metal::{PixelFormat, PrimitiveType, TriangleFillMode};
 
 /// The name of the fractional viewport's case.
@@ -146,54 +144,26 @@ pub(super) fn plane([width, height]: [u32; 2]) -> u32 {
 /// element a channel.
 fn layout([width, height]: [u32; 2]) -> ByteLayout {
     let row_pitch = TEXEL * width;
-    ByteLayout {
-        region: Region::Texture {
-            level: 0,
-            slice: 0,
-            aspect: Aspect::Color,
-            sample: 0,
-            origin: [0, 0, 0],
-            size: [width, height, 1],
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: 4 * width,
+    ByteLayout::image(
+        Aspect::Color,
+        [width, height],
+        Element::F32,
+        4 * width,
         row_pitch,
-        rows: height,
-        image_pitch: row_pitch * height,
-        images: 1,
-        gaps: Gaps::Compared,
-    }
+        Gaps::Compared,
+    )
 }
 
 /// The shader reference both texts of the one fixture give.
 fn shader_refs() -> Result<Vec<ShaderRef>, String> {
     let fixture = Fixture::new(FIXTURE);
-    [RUNTIME_TEXT, METAL_TEXT]
-        .into_iter()
-        .map(|extension| {
-            Ok(ShaderRef {
-                fixture: format!("{FIXTURE}{extension}"),
-                entry: ENTRIES.to_owned(),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            })
-        })
-        .collect()
+    fixture.shaders(&[ENTRIES])
 }
 
 /// The two inputs the fixture's own texts are.
 fn fixture_inputs() -> Result<Vec<Input>, String> {
     let fixture = Fixture::new(FIXTURE);
-    Ok(vec![
-        Input {
-            name: "air".to_owned(),
-            digest: Digest::sha256(fixture.text(RUNTIME_TEXT)?.as_bytes()),
-        },
-        Input {
-            name: "air-typed".to_owned(),
-            digest: Digest::sha256(fixture.text(METAL_TEXT)?.as_bytes()),
-        },
-    ])
+    fixture.inputs()
 }
 
 /// The library of the module's one fixture.
@@ -623,31 +593,16 @@ impl Case for LinesPastTheViewport {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::transcript::Transcript;
+    use crate::recording::only_outcome;
     use std::collections::BTreeSet;
 
     /// How far `point-viewport-coverage` found Metal keeping a point past the viewport's centre,
     /// in `w` on each axis. The geometry here is drawn on both sides of it.
     const KEPT_BAND: f64 = 1.5;
 
-    /// The one outcome of `case`'s recorded Metal answer, or `None` where nothing has recorded it.
-    /// The runs are expected to fold into one outcome, and this says so where they did not.
-    fn only_outcome(case: &str) -> Option<Transcript> {
-        let recording = crate::recording::read(case).ok()?;
-        let answer = recording.answers.first()?;
-        assert_eq!(
-            answer.outcomes.len(),
-            1,
-            "{case}: {} outcomes over {} runs",
-            answer.outcomes.len(),
-            answer.runs
-        );
-        Some(answer.outcomes[0].transcript.clone())
-    }
-
     /// The target's recorded texels of `case`, as `float4`s in row order.
     fn recorded(case: &str, size: [u32; 2]) -> Option<Vec<[f32; 4]>> {
-        let transcript = only_outcome(case)?;
+        let transcript = only_outcome(case);
         let node = transcript
             .root
             .child("drawn")

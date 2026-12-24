@@ -39,7 +39,7 @@
 //! no index buffer.
 
 use crate::allowance::Allowance;
-use crate::case::{call, drawn_or_refused, made, Abort, Case, Failure, Input, MetalSource, Side};
+use crate::case::{call, drawn_or_refused, made, Abort, Case, Input, MetalSource, Side};
 use crate::degradation::Degradation;
 use crate::fixture::{Fixture, METAL_TEXT, RUNTIME_TEXT};
 use crate::recording::ShaderRef;
@@ -220,13 +220,7 @@ impl Case for WidePoints {
     fn shaders(&self) -> Result<Vec<ShaderRef>, String> {
         let mut shaders = Vec::new();
         for fixture in [POSITIONS, WHITE] {
-            for extension in [RUNTIME_TEXT, METAL_TEXT] {
-                shaders.push(ShaderRef {
-                    fixture: format!("{}{extension}", fixture.name),
-                    entry: fixture.entry.to_owned(),
-                    source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-                });
-            }
+            shaders.extend(fixture.shaders(&[fixture.entry])?);
         }
         Ok(shaders)
     }
@@ -262,26 +256,8 @@ impl Case for WidePoints {
     }
 
     fn run(&self, side: &mut dyn Side, sites: &mut Sites) -> Result<(), Abort> {
-        let stop = |at: &str, why: String| Abort {
-            at: at.to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        };
-        let vertex_source = POSITIONS
-            .loaded()
-            .map_err(|why| stop("library/vertex", why))?;
-        let fragment_source = WHITE
-            .loaded()
-            .map_err(|why| stop("library/fragment", why))?;
-        let vertex_library = made(
-            sites,
-            "library/vertex",
-            side.library(&vertex_source.source()),
-        )?;
-        let fragment_library = made(
-            sites,
-            "library/fragment",
-            side.library(&fragment_source.source()),
-        )?;
+        let vertex_library = POSITIONS.library(side, sites, "library/vertex")?;
+        let fragment_library = WHITE.library(side, sites, "library/fragment")?;
         // The vertex stage comes from the library the call names and the fragment stage names its
         // own, which is the whole reason a stage may name one.
         let pipeline = made(

@@ -203,21 +203,8 @@ fn sampler_spec() -> SamplerSpec {
 /// The layout a band's results are read under: one row a sample of four lanes, so the day the
 /// values can be recorded a diff names the coordinate rather than a byte offset.
 fn layout() -> ByteLayout {
-    ByteLayout {
-        region: Region::Buffer {
-            offset: 0,
-            length: (SAMPLES * 16) as u64,
-        },
-        element: Element::F32,
-        row_offset: 0,
-        row_elements: 4,
-        row_pitch: 16,
-        rows: SAMPLES as u32,
-        image_pitch: (SAMPLES * 16) as u32,
-        images: 1,
-        // A sample's four lanes fill its row, so there is nothing between them.
-        gaps: Gaps::Ignored,
-    }
+    // A sample's four lanes fill its row, so there is nothing between them.
+    ByteLayout::rows(SAMPLES as u32, Element::F32, 4, 16, Gaps::Ignored)
 }
 
 /// The first and last [`ENDS`] samples of `bytes`, in that order: the window the recording holds
@@ -258,15 +245,7 @@ impl Case for MinifyBand {
             name: SAMPLE_FIXTURE,
             entry: SAMPLE_ENTRY,
         };
-        let mut shaders = Vec::new();
-        for extension in [RUNTIME_TEXT, METAL_TEXT] {
-            shaders.push(ShaderRef {
-                fixture: format!("{SAMPLE_FIXTURE}{extension}"),
-                entry: SAMPLE_ENTRY.to_owned(),
-                source_sha256: crate::sha256_hex(fixture.text(extension)?.as_bytes()),
-            });
-        }
-        Ok(shaders)
+        fixture.shaders(&[SAMPLE_ENTRY])
     }
 
     fn inputs(&self) -> Result<Vec<Input>, String> {
@@ -297,11 +276,7 @@ impl Case for MinifyBand {
             name: SAMPLE_FIXTURE,
             entry: SAMPLE_ENTRY,
         };
-        let source = fixture.loaded().map_err(|why| Abort {
-            at: "library".to_owned(),
-            failure: Failure::named("FixtureNotRead", why),
-        })?;
-        let library = made(sites, "library", side.library(&source.source()))?;
+        let library = fixture.library(side, sites, "library")?;
         let pipeline = made(
             sites,
             "pipeline",
