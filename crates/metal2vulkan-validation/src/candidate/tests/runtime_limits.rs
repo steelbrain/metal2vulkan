@@ -103,11 +103,12 @@ fn the_runtime_offers_no_call_for_what_it_is_said_not_to_build() {
 fn the_runtime_refuses_each_shape_it_is_said_not_to_build() {
     crate::candidate::platform::on_runtime_device(crate::gpu::TEST_DEVICE, |device| {
         asked::made(device);
-        for requirement in ToolingRequirement::ALL {
-            if let Some(Held::Asked) = held(requirement) {
-                asked::refused(requirement, device);
-            }
-        }
+        let wrong: Vec<String> = ToolingRequirement::ALL
+            .into_iter()
+            .filter(|&requirement| matches!(held(requirement), Some(Held::Asked)))
+            .filter_map(|requirement| asked::refused(requirement, device).err())
+            .collect();
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     })
     .unwrap();
 }
@@ -158,8 +159,9 @@ mod asked {
         made.err().map(|error| format!("{error:?}"))
     }
 
-    /// Hold `device` to its refusal of `requirement`'s shape, by the words its error names.
-    pub(super) fn refused(requirement: ToolingRequirement, device: &Device) {
+    /// Whether `device` refuses `requirement`'s shape by the words its error names; `Err` with
+    /// what it answers instead.
+    pub(super) fn refused(requirement: ToolingRequirement, device: &Device) -> Result<(), String> {
         use ToolingRequirement as R;
         let (answered, words) = match requirement {
             R::UlongTextureAtomic => (
@@ -175,7 +177,11 @@ mod asked {
                 "TileAttachments",
             ),
             R::KernelAccelerationStructure => (
-                compute(device, "engine/rt_instance_count.ll", "rt_instance_count"),
+                compute(
+                    device,
+                    "kernel_instance_as_intersect.ll",
+                    "instance_as_intersect",
+                ),
                 "RayTracing",
             ),
             R::FragmentImageblock => {
@@ -195,8 +201,11 @@ mod asked {
             other => panic!("{other}: no call asks for it"),
         };
         match answered {
-            Some(error) => assert!(error.contains(words), "{requirement}: {error}"),
-            None => panic!("{requirement}: the runtime builds it: the limit is the candidate's"),
+            Some(error) if error.contains(words) => Ok(()),
+            Some(error) => Err(format!("{requirement}: {error}")),
+            None => Err(format!(
+                "{requirement}: the runtime builds it: the limit is the candidate's"
+            )),
         }
     }
 
