@@ -772,12 +772,8 @@ pub fn phi_incoming(
     }
     let ty = phi_ty(cx, phi);
     if let Some(offset) = arena_constant(cx, src) {
-        match ty {
-            Some(DemoteTy::ArenaOffset) => return fb.u32_value(offset),
-            Some(DemoteTy::FatPtr) => {
-                return side(cx, fb, PtrSide::Blob(LocalPtr::Offset(offset)));
-            }
-            _ => {}
+        if let Some(d @ (DemoteTy::ArenaOffset | DemoteTy::FatPtr)) = &ty {
+            return place(cx, fb, d, offset);
         }
     }
     if null_source(cx, src) || null_load_source(cx, src) {
@@ -797,6 +793,21 @@ pub fn phi_incoming(
         return blob_side(fb, x);
     }
     Ok(x)
+}
+
+/// The pointer at offset `at` of the constant blob, an arena or a typed object, in representation
+/// `d`: that offset, or the fat pointer `(BLOB_ROOT, at)` for a place in the blob.
+pub(crate) fn place(
+    cx: &mut EmitCx<'_>,
+    fb: &mut FunctionBuilder<'_>,
+    d: &DemoteTy,
+    at: u32,
+) -> BResult<SValue> {
+    match d {
+        DemoteTy::ArenaOffset => fb.u32_value(at),
+        DemoteTy::FatPtr => side(cx, fb, PtrSide::Blob(LocalPtr::Offset(at))),
+        _ => Err(cx.fail("a global's address in a representation that holds none")),
+    }
 }
 
 /// The lowered type of phi `phi`.

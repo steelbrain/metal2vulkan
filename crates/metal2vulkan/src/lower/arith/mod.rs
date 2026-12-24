@@ -390,6 +390,9 @@ pub enum ArithStrategy {
     /// undefined aggregate, supplied: the null pointer in the result's representation
     /// ([`aggregate`]).
     Null(DemoteTy),
+    /// An `extractvalue` of a pointer member that a constant's or threadgroup global's address, or
+    /// a place in one, supplied: its offset there ([`aggregate`]).
+    Place(u32),
     /// An `extractvalue` of member `path` of the member-wise phi `of` ([`aggregate::phi_type`]): a
     /// composite extract from the phi's value.
     Member {
@@ -501,6 +504,7 @@ impl FamilyStrategy for ArithStrategy {
             S::Handle(_) => "arith.aggregate.handle",
             S::Forward(_) => "arith.aggregate.forward",
             S::Null(_) => "arith.aggregate.null",
+            S::Place(_) => "arith.aggregate.place",
             S::Member { .. } => "arith.aggregate.member",
         })
     }
@@ -511,7 +515,7 @@ impl FamilyStrategy for ArithStrategy {
         use ArithStrategy as S;
         match self {
             S::IndexExtension | S::PointerAggregate => 0,
-            S::Handle(_) | S::Forward(_) => 4,
+            S::Handle(_) | S::Forward(_) | S::Place(_) => 4,
             S::Member { path, .. } => {
                 6u32.saturating_add(u32::try_from(path.len()).unwrap_or(u32::MAX))
             }
@@ -2570,7 +2574,7 @@ pub fn emit(
         S::IndexExtension => return Ok(()),
         // No SPIR-V value: its extractions resolve through provenance.
         S::PointerAggregate => return Ok(()),
-        S::Handle(k) => fb.u32_value(*k)?,
+        S::Handle(k) | S::Place(k) => fb.u32_value(*k)?,
         S::Forward(v) => cx.operand(fb, *v)?,
         S::Null(d) => aggregate::null_value(cx, fb, d)?,
         S::Member { of, path, bools } => {
@@ -2631,6 +2635,7 @@ fn arity(s: &ArithStrategy) -> Option<usize> {
         | S::Handle(_)
         | S::Forward(_)
         | S::Null(_)
+        | S::Place(_)
         | S::Member { .. } => Some(0),
         S::Chunked { parts, .. } => parts.first().and_then(|(_, p)| arity(p)),
         _ => None,
@@ -2655,6 +2660,7 @@ fn value(
         | S::Handle(_)
         | S::Forward(_)
         | S::Null(_)
+        | S::Place(_)
         | S::Member { .. } => return Err(cx.fail("a strategy with no value of its own")),
         S::Chunked {
             lanes,

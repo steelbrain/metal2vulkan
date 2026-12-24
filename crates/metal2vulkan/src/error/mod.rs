@@ -757,10 +757,10 @@ pub enum ArithCause {
     PointerAggregateLoad,
     /// An aggregate that holds a pointer that an instruction other than a `select` or a load makes
     /// (a `freeze`, a call's result), or a member read out of one; or a member of one the arith
-    /// family has no model for: a pointer constant other than null or undefined (a constant
-    /// global's address), a null pointer of no representation (a threadgroup or private one), a
-    /// member of an aggregate holding no pointer read past that aggregate's own value, or a member
-    /// read whole that insertions supply member by member.
+    /// family has no model for: a pointer constant that is neither null or undefined nor a global's
+    /// address or a place in one, a null pointer of no representation (a threadgroup or private
+    /// one), a member of an aggregate holding no pointer read past that aggregate's own value, or a
+    /// member read whole that insertions supply member by member.
     PointerAggregateOther,
     /// A member read out of a parameter that is an aggregate holding a pointer.
     PointerAggregateParameter,

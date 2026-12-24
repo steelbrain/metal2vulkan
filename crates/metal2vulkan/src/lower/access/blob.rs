@@ -148,7 +148,7 @@ pub fn blob_ptr(cx: &SelectCx<'_>, v: Value) -> Result<LocalPtr, Error> {
 
 /// The blob offset constant pointer `c` names ([`blob_ptr`]); `None` for a constant that names no
 /// place in the blob.
-pub(super) fn constant_offset(cx: &SelectCx<'_>, c: ConstId) -> Option<u32> {
+pub(crate) fn constant_offset(cx: &SelectCx<'_>, c: ConstId) -> Option<u32> {
     // The truncation is the wrap.
     constant_place(cx, c).map(|at| at as u32)
 }

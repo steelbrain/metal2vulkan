@@ -15,9 +15,6 @@
 //! - `k_phi_deep`, `k_phi_count` and `k_phi_leaves`: a member-wise phi nested more than 8 levels
 //!   deep, of more than 256 members, and of more than 256 scalar leaves: `Lowering(Arith)`,
 //!   `AggregateSize`;
-//! - `k_phi_global`: a member-wise phi one of whose incoming aggregates is a constant holding a
-//!   constant global's address as its pointer member, a constant the member has no form for:
-//!   `Lowering(Arith)`, `PointerAggregateOther`;
 //! - `k_accel_handle`: an extraction of an acceleration structure out of an insertion chain, a
 //!   handle of a class other than a texture's or a sampler's: `Lowering(Access)`, `HandleClass`,
 //!   on amd-780m-radv, which answers the ray-query query (moltenvk-m3 refuses the acceleration
@@ -37,8 +34,6 @@ use crate::pipeline::testing::{compile, llvm_assemble_text, profile};
 
 const HEADER: &str = r#"target datalayout = "e-p:64:64:64-i1:8:8-i8:8:8-i16:16:16-i32:32:32-i64:64:64-f32:32:32-f64:64:64-v16:16:16-v24:32:32-v32:32:32-v48:64:64-v64:64:64-v96:128:128-v128:128:128-v192:256:256-v256:256:256-v512:512:512-v1024:1024:1024-n8:16:32"
 target triple = "air64_v28-apple-macosx26.0.0"
-
-@g = internal addrspace(2) constant [4 x float] [float 1.0, float 2.0, float 3.0, float 4.0], align 4
 
 "#;
 
@@ -162,23 +157,6 @@ fn module() -> String {
         &format!("  %b = insertvalue {plain} zeroinitializer, i32 1, {zeros}\n"),
         &zeros,
     );
-    let constant = "{ ptr addrspace(2), i32 }";
-    text += &format!(
-        "define void @k_phi_global({PARAMS}) {{
-entry:
-  %odd = trunc i32 %gid to i1
-  %a0 = insertvalue {constant} poison, ptr addrspace(2) %raw, 0
-  %a = insertvalue {constant} %a0, i32 0, 1
-  br i1 %odd, label %make, label %join
-make:
-  br label %join
-join:
-  %m = phi {constant} [ %a, %entry ], [ {{ ptr addrspace(2) @g, i32 1 }}, %make ]
-  %n = extractvalue {constant} %m, 1
-{STORE}}}
-
-"
-    );
     text += &format!(
         "define void @k_accel_handle(ptr addrspace(1) %out, ptr addrspace(1) %h0, ptr addrspace(1) %h1, i32 %gid) {{
 entry:
@@ -201,7 +179,7 @@ join:
     text
 }
 
-const METADATA: &str = r#"!air.kernel = !{!0, !1, !2, !3, !4, !5, !6, !7, !22, !23}
+const METADATA: &str = r#"!air.kernel = !{!0, !1, !2, !3, !4, !5, !7, !22, !23}
 !air.version = !{!9}
 !air.language_version = !{!10}
 !0 = !{ptr @k_phi_null, !8, !11}
@@ -210,7 +188,6 @@ const METADATA: &str = r#"!air.kernel = !{!0, !1, !2, !3, !4, !5, !6, !7, !22, !
 !3 = !{ptr @k_phi_deep, !8, !11}
 !4 = !{ptr @k_phi_count, !8, !11}
 !5 = !{ptr @k_phi_leaves, !8, !11}
-!6 = !{ptr @k_phi_global, !8, !11}
 !7 = !{ptr @k_accel_handle, !8, !17}
 !22 = !{ptr @k_plain_wide, !8, !11}
 !23 = !{ptr @k_plain_deep, !8, !11}
@@ -285,7 +262,6 @@ fn each_aggregate_refusal_names_its_structure() {
             ("k_phi_deep", m3, arith("AggregateSize")),
             ("k_phi_count", m3, arith("AggregateSize")),
             ("k_phi_leaves", m3, arith("AggregateSize")),
-            ("k_phi_global", m3, arith("PointerAggregateOther")),
             ("k_accel_handle", "amd-780m-radv", access("HandleClass")),
         ],
     );

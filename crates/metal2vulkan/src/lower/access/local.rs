@@ -1093,6 +1093,24 @@ pub(super) fn local_ptr(cx: &SelectCx<'_>, v: Value, home: Home) -> Result<Local
     }
 }
 
+/// Where constant pointer `c`, a constant's or threadgroup global's address or a place in one, points
+/// in its own representation (`DemoteTy::ArenaOffset`): its offset in the one object or the
+/// threadgroup arena that holds it, or in the constant blob. `None` for a constant that names no
+/// such place (a null or undefined pointer, a global of another space).
+pub(crate) fn constant_place(cx: &SelectCx<'_>, c: ConstId) -> Result<Option<u32>, Error> {
+    if addressed_global(cx, c).is_none() {
+        return Ok(None);
+    }
+    let v = Value::Const(c);
+    let Some(home) = home_of(cx, v) else {
+        return Ok(super::blob::constant_offset(cx, c));
+    };
+    match local_ptr(cx, v, home)? {
+        LocalPtr::Offset(at) => Ok(Some(at)),
+        LocalPtr::Value(_) => Err(cx.invariant("a constant pointer with a value")),
+    }
+}
+
 /// The one global whose bytes `home` is: a constant's or a typed threadgroup object's.
 fn home_global(cx: &SelectCx<'_>, home: Home) -> Option<AirGlobalId> {
     match home {
