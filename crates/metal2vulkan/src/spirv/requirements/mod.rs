@@ -432,20 +432,33 @@ impl Deriver<'_> {
     fn narrow(&self, t: TypeId) -> BResult<Narrow> {
         let mut out = Narrow::default();
         let mut seen = BTreeSet::new();
-        let mut stack = vec![t];
-        while let Some(t) = stack.pop() {
-            if !seen.insert(t) {
-                continue;
+        let mut stack = Vec::new();
+        let mut next = Some(t);
+        while let Some(t) = next {
+            // The one type a type holds is read next; only a struct leaves some for later.
+            next = match self.ty(t)? {
+                Type::Int { width: 8, .. } => {
+                    out.w8 = true;
+                    None
+                }
+                Type::Int { width: 16, .. } | Type::Float { width: 16 } => {
+                    out.w16 = true;
+                    None
+                }
+                Type::Vector { elem, .. } => Some(*elem),
+                Type::Matrix { col, .. } => Some(*col),
+                Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => Some(*elem),
+                Type::Struct { members, .. } => match &**members {
+                    [only] => Some(*only),
+                    _ if seen.insert(t) => {
+                        stack.extend(members.iter().copied());
+                        None
+                    }
+                    _ => None,
+                },
+                _ => None,
             }
-            match self.ty(t)? {
-                Type::Int { width: 8, .. } => out.w8 = true,
-                Type::Int { width: 16, .. } | Type::Float { width: 16 } => out.w16 = true,
-                Type::Vector { elem, .. } => stack.push(*elem),
-                Type::Matrix { col, .. } => stack.push(*col),
-                Type::Array { elem, .. } | Type::RuntimeArray { elem, .. } => stack.push(*elem),
-                Type::Struct { members, .. } => stack.extend(members.iter().copied()),
-                _ => {}
-            }
+            .or_else(|| stack.pop());
         }
         Ok(out)
     }

@@ -120,12 +120,14 @@ impl Uniformity {
 /// acyclic; the depth is bounded by the type nesting.
 fn const_divergent(e: &Entry, c: ConstId) -> bool {
     let consts = e.module.consts();
-    let mut stack = vec![c];
-    while let Some(c) = stack.pop() {
+    // Only an aggregate or an expression has members to visit after itself.
+    let (mut next, mut stack) = (Some(c), Vec::new());
+    while let Some(c) = next {
         match consts.get(c).map(|k| &k.value) {
             Some(Const::Undef | Const::Poison) | None => return true,
             Some(v) => stack.extend(v.children().iter().copied()),
         }
+        next = stack.pop();
     }
     false
 }

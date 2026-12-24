@@ -1427,13 +1427,15 @@ fn select_body(
     // read, an `extractvalue` that the memory analysis resolves) or was refused.
     let mut cross: BTreeMap<ValueId, DemoteTy> = BTreeMap::new();
     let index = cx.families.read_index(body.insts.len());
+    // One instruction's reads, each with the block it is read in.
+    let mut uses: Vec<(Value, u32)> = Vec::new();
     for (b, block) in body.blocks.iter() {
         for id in block.inst_ids() {
             m.tick(1)?;
             let Some(inst) = body.insts.get(id) else {
                 continue;
             };
-            let mut uses: Vec<(Value, u32)> = Vec::new();
+            uses.clear();
             match &inst.kind {
                 InstKind::Phi { incoming, .. } => {
                     for (v, from) in incoming.iter() {
@@ -1447,7 +1449,7 @@ fn select_body(
                     .families
                     .reads_indexed(&index, body, id, inst, |r| uses.push((r, b.raw()))),
             }
-            for (v, at) in uses {
+            for &(v, at) in &uses {
                 let Value::Inst(d) = v else { continue };
                 let home = def_block.get(d.raw() as usize).copied().unwrap_or(u32::MAX);
                 if home == at {
