@@ -28,7 +28,6 @@ mod committed_shards_keep_the_store_layout;
 mod compile_worker;
 mod device_worker;
 mod engine_linked_cases;
-mod fast_trig_within_apples_bound;
 mod fixtures_assemble_with_the_pinned_llvm;
 mod generator_scripts;
 mod half_division_cases;

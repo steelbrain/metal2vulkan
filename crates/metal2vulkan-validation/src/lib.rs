@@ -14,15 +14,13 @@ pub mod air;
 #[cfg(not(windows))]
 pub mod air_writer;
 #[cfg(not(windows))]
+pub mod answer_gaps;
+#[cfg(not(windows))]
 pub mod authored_compile;
 #[cfg(not(windows))]
 pub mod bitcode_audit;
 #[cfg(not(windows))]
 pub mod budgets;
-#[cfg(not(windows))]
-pub mod c1;
-#[cfg(not(windows))]
-pub mod c3;
 #[cfg(not(windows))]
 pub mod call_targets;
 #[cfg(not(windows))]
@@ -38,11 +36,11 @@ pub mod companion;
 #[cfg(not(windows))]
 pub mod coverage;
 #[cfg(not(windows))]
-pub mod cutover;
-#[cfg(not(windows))]
 pub mod engine;
 #[cfg(not(windows))]
 pub mod executor_contract;
+#[cfg(not(windows))]
+mod fast_trig;
 pub mod gpu;
 #[cfg(not(windows))]
 pub mod hash;
@@ -75,7 +73,11 @@ pub mod observation_contract;
 #[cfg(not(windows))]
 pub mod oracle_fuel;
 #[cfg(not(windows))]
+pub mod out_of_scope;
+#[cfg(not(windows))]
 pub mod pool;
+#[cfg(not(windows))]
+pub mod reference;
 #[cfg(not(windows))]
 pub mod refusal;
 pub mod replay;
