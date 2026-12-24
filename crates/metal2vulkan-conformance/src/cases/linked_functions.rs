@@ -8,6 +8,7 @@
 //! | [`UNDER_ANOTHER_NAME`] | functions linked under `specializedName`, with a constant's value and without one, and one no reference names |
 //! | [`TABLES_IN_ARGUMENT_BUFFERS`] | visible-function tables whose resource IDs an argument buffer holds: a member, an array, one of two chosen by the thread, a null entry and the null table |
 //! | [`HELD_IN_STRUCTS`] | a function pointer and a table a linked function returns inside a struct, and a null table |
+//! | [`PASSED_ON`] | a table and a function pointer an argument buffer gives, passed as arguments to a function called through another table |
 //! | [`UNSET_CONSTANTS`] | a kernel made with constant values that hold none of its own: the constant is undefined, and the argument it gates is absent; and the same kernels with a value |
 //! | [`OVERLAPPING_SLOTS`] | a constant that puts two textures on one slot, which Metal refuses, and one that does not |
 //!
@@ -31,6 +32,7 @@ pub const OF_OTHER_TYPES: &str = "linked-functions-of-other-types";
 pub const UNDER_ANOTHER_NAME: &str = "linked-functions-under-another-name";
 pub const TABLES_IN_ARGUMENT_BUFFERS: &str = "function-tables-in-argument-buffers";
 pub const HELD_IN_STRUCTS: &str = "functions-returned-in-structs";
+pub const PASSED_ON: &str = "functions-passed-to-functions";
 pub const UNSET_CONSTANTS: &str = "function-constants-left-unset";
 pub const OVERLAPPING_SLOTS: &str = "function-constants-overlapping-slots";
 
@@ -47,7 +49,7 @@ pub struct LinkedFunctions {
 }
 
 /// The family.
-pub fn all() -> [LinkedFunctions; 7] {
+pub fn all() -> [LinkedFunctions; 8] {
     [
         LinkedFunctions {
             name: BY_NAME,
@@ -78,6 +80,12 @@ pub fn all() -> [LinkedFunctions; 7] {
             caller: "struct_call_caller",
             functions: "struct_call_functions",
             runs: held_in_structs,
+        },
+        LinkedFunctions {
+            name: PASSED_ON,
+            caller: "table_arguments",
+            functions: "table_arguments",
+            runs: passed_on,
         },
         LinkedFunctions {
             name: UNSET_CONSTANTS,
@@ -261,6 +269,34 @@ fn held_in_structs() -> Vec<(String, LinkedRun)> {
     .to_vec()
 }
 
+/// The kernels of `table_arguments`: table 0 holds the two functions each calls, and table 1
+/// `argument_add` and `argument_mul`.
+fn passed_on() -> Vec<(String, LinkedRun)> {
+    let run = |(entry, called): (&'static str, [&'static str; 2])| {
+        let [first, second] = called;
+        let linked = ["argument_add", "argument_mul", first, second];
+        let run = LinkedRun {
+            linked: linked.map(Linked::named).to_vec(),
+            tables: vec![vec![Some(2), Some(3)], vec![Some(0), Some(1)]],
+            second: Second::TableIds {
+                at: 0,
+                tables: [Some(0), Some(1)],
+            },
+            ..LinkedRun::new(entry, THREADS)
+        };
+        (entry.to_owned(), run)
+    };
+    [
+        ("table_argument_dispatch", ["through_first", "through_last"]),
+        (
+            "pointer_argument_dispatch",
+            ["through_pointer", "through_pointer_twice"],
+        ),
+    ]
+    .map(run)
+    .to_vec()
+}
+
 /// The word thread `tid` finds in the buffer the constant of `unspecialized_gate` gates.
 fn extra() -> Vec<u32> {
     (0..THREADS).map(|tid| 0x100 + tid).collect()
@@ -426,6 +462,17 @@ mod tests {
                 called + (2 << 12) + ((x * 3) << 16)
             }),
             (HELD_IN_STRUCTS, _) => each(|x| !(x * 7)),
+            (PASSED_ON, "table_argument_dispatch") => each(|x| match x % 2 {
+                0 => x + 3,
+                _ => x * 3 + 0x100,
+            }),
+            (PASSED_ON, _) => each(|x| {
+                let op = |a: u32, b: u32| if (x >> 1) & 1 == 0 { a + b } else { a * b };
+                match x % 2 {
+                    0 => op(x, 5),
+                    _ => op(op(x, 5), 7),
+                }
+            }),
             (UNSET_CONSTANTS, "guarded/unset") => each(|_| 7),
             (UNSET_CONSTANTS, "guarded/set") => each(|_| 5),
             (UNSET_CONSTANTS, "gate/unset") => each(|_| 2),
