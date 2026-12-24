@@ -65,6 +65,7 @@ use crate::error::Error;
 use crate::event::EventInner;
 use crate::fault::{self, Timed};
 use crate::fill;
+use crate::floor::DriverBug;
 use crate::handed::{self, Hand, Handed, Owed};
 use crate::memory::{Block, BlockId, Due, Loose, Pass, Wake, QUIET_NANOS};
 use crate::over::{self, Leans, PrivateOvers};
@@ -275,6 +276,10 @@ pub(crate) struct Work {
     /// ([`call`]), as its first command buffer and its waits' semaphores and stages.
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     pub(crate) waiting_infos: Mutex<WaitingInfos>,
+    /// For the device tests: each submit info that went ([`queue_submit2`]), in order, while a
+    /// test keeps them; None where none does.
+    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+    pub(crate) gone_infos: Mutex<Option<Vec<GoneInfo>>>,
     /// For the device tests: a semaphore and its value that the first segment of the next
     /// submission of a group's command buffers waits for on the GPU ([`Work::hold_next`]).
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -531,6 +536,34 @@ pub(crate) type WaitingInfos = Vec<(
     Option<vk::CommandBuffer>,
     Vec<(vk::Semaphore, vk::PipelineStageFlags2)>,
 )>;
+
+/// For the device tests: a submit info as the driver was given it, its waits and its signals each
+/// as the semaphore, the value and the stages (`Work::gone_infos`).
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+pub(crate) struct GoneInfo {
+    pub(crate) waits: Vec<(vk::Semaphore, u64, vk::PipelineStageFlags2)>,
+    pub(crate) signals: Vec<(vk::Semaphore, u64, vk::PipelineStageFlags2)>,
+}
+
+#[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+impl GoneInfo {
+    fn of(info: &vk::SubmitInfo2<'_>) -> Self {
+        let read = |from: *const vk::SemaphoreSubmitInfo<'_>, count: u32| {
+            (0..count as usize)
+                // SAFETY: the info names `count` of them, which live for the call it goes with.
+                .map(|at| unsafe { &*from.add(at) })
+                .map(|one| (one.semaphore, one.value, one.stage_mask))
+                .collect()
+        };
+        GoneInfo {
+            waits: read(info.p_wait_semaphore_infos, info.wait_semaphore_info_count),
+            signals: read(
+                info.p_signal_semaphore_infos,
+                info.signal_semaphore_info_count,
+            ),
+        }
+    }
+}
 
 /// What an upload keeps until it retires.
 pub(crate) enum Held {
@@ -1050,7 +1083,7 @@ impl Staged {
 }
 
 /// A semaphore's wait or signal at every command, at `value` of a timeline one, 0 for a binary one.
-fn at_all(semaphore: vk::Semaphore, value: u64) -> vk::SemaphoreSubmitInfo<'static> {
+pub(crate) fn at_all(semaphore: vk::Semaphore, value: u64) -> vk::SemaphoreSubmitInfo<'static> {
     vk::SemaphoreSubmitInfo::default()
         .semaphore(semaphore)
         .value(value)
@@ -1063,6 +1096,16 @@ pub(crate) struct Info<'a> {
     pub(crate) waits: &'a [vk::SemaphoreSubmitInfo<'static>],
     pub(crate) commands: Vec<vk::CommandBufferSubmitInfo<'static>>,
     pub(crate) signals: &'a [vk::SemaphoreSubmitInfo<'static>],
+}
+
+impl Info<'_> {
+    /// The `VkSubmitInfo2` it is.
+    pub(crate) fn submit(&self) -> vk::SubmitInfo2<'_> {
+        vk::SubmitInfo2::default()
+            .wait_semaphore_infos(self.waits)
+            .command_buffer_infos(&self.commands)
+            .signal_semaphore_infos(self.signals)
+    }
 }
 
 /// The submit infos of a submission's segments, in order: a segment that waits on nothing joins
@@ -1197,6 +1240,8 @@ impl Work {
             acquired: Mutex::new(Vec::new()),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             waiting_infos: Mutex::new(Vec::new()),
+            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+            gone_infos: Mutex::new(None),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
             held_back: Mutex::new(None),
             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
@@ -4751,21 +4796,12 @@ pub(crate) fn short_of_memory(result: vk::Result) -> bool {
 /// and whether it met a free, for a loss's timing (`LossTiming::call_nanos`), from the reads
 /// already made for the counts. One that went answers whether it met a free.
 fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<bool, (vk::Result, Timed)> {
-    let merged = infos(part);
-    let infos: Vec<vk::SubmitInfo2<'_>> = merged
-        .iter()
-        .map(|info| {
-            vk::SubmitInfo2::default()
-                .wait_semaphore_infos(info.waits)
-                .command_buffer_infos(&info.commands)
-                .signal_semaphore_infos(info.signals)
-        })
-        .collect();
+    let infos = infos(part);
     core.counters.count(Metric::Submissions);
     core.counters
         .count_by(Metric::SubmitInfos, infos.len() as u64);
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
-    for info in merged.iter().filter(|info| !info.waits.is_empty()) {
+    for info in infos.iter().filter(|info| !info.waits.is_empty()) {
         let waits = (info.waits.iter())
             .map(|wait| (wait.semaphore, wait.stage_mask))
             .collect();
@@ -4800,7 +4836,7 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<bool, (vk::Re
     }
     result
         .map(|()| {
-            (core.settle).submitted(core, makings, || last_work(core, &merged));
+            (core.settle).submitted(core, makings, || last_work(core, &infos));
             for (cb, waits) in part
                 .iter()
                 .filter_map(|staged| staged.binary_waits.as_ref())
@@ -4815,9 +4851,10 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<bool, (vk::Re
         })
 }
 
-/// `vkQueueSubmit2` with no fence. For the device tests, the call fails as out of device memory,
-/// before the driver is called, once the calls to pass have gone (`Stands::fail_submits`,
-/// `Stands::pass_submits`).
+/// `vkQueueSubmit2` of `infos` with no fence, the one call of it the runtime makes: each info waits
+/// for the one before it where a driver-bug row says so ([`crate::turns`]). For the device tests,
+/// the call fails as out of device memory, before the driver is called, once the calls to pass have
+/// gone (`Stands::fail_submits`, `Stands::pass_submits`).
 ///
 /// # Safety
 ///
@@ -4825,7 +4862,7 @@ fn call(core: &Core, queue: &vk::Queue, part: &[Staged]) -> Result<bool, (vk::Re
 pub(crate) unsafe fn queue_submit2(
     core: &Core,
     queue: vk::Queue,
-    infos: &[vk::SubmitInfo2<'_>],
+    infos: &[Info<'_>],
 ) -> Result<(), vk::Result> {
     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
     {
@@ -4847,8 +4884,19 @@ pub(crate) unsafe fn queue_submit2(
             });
         }
     }
-    // SAFETY: the caller's.
-    unsafe { core.device.queue_submit2(queue, infos, vk::Fence::null()) }
+    let go = |infos: &[vk::SubmitInfo2<'_>]| {
+        // SAFETY: the caller's; the turns' semaphore, where an info names it, is the device's.
+        let went = unsafe { core.device.queue_submit2(queue, infos, vk::Fence::null()) };
+        #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+        if let (Ok(()), Some(gone)) = (went, lock(&core.work.gone_infos).as_mut()) {
+            gone.extend(infos.iter().map(GoneInfo::of));
+        }
+        went
+    };
+    if core.has_bug(DriverBug::WrongPages) {
+        return core.turns.submit(core, infos, go);
+    }
+    go(&infos.iter().map(Info::submit).collect::<Vec<_>>())
 }
 
 /// The progress value that completes after a command buffer of `infos`: the last one signalled,

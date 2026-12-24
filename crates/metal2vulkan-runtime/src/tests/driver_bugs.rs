@@ -24,8 +24,13 @@ const fn nvidia(major: u32, minor: u32, patch: u32) -> u32 {
 }
 
 /// The `driverVersion` of Intel's driver for Windows 101.2140, where the multisample stencil copy
-/// row starts: the build's first number above 14 bits of its second.
+/// row starts and the wrong pages row was measured: the build's first number above 14 bits of its
+/// second.
 const INTEL_101_2140: u32 = (101 << 14) | 2140;
+
+/// The first version of the branch of Intel's driver for Windows the 6th to 10th generation chips
+/// have, and the first number no version of it has: the wrong pages row's range.
+const INTEL_LEGACY: std::ops::Range<u32> = (101 << 14) | 2111..(101 << 14) | 3000;
 
 /// The first reported version of the input attachment reads row, 0x80320040.
 const QUALCOMM_512_800_64: u32 = (512 << 22) | (800 << 12) | 64;
@@ -40,7 +45,8 @@ const MESA_KOSMICKRISP: vk::DriverId = vk::DriverId::from_raw(28);
 /// The rows a driver of ID `driver` holds at `version`: the pipeline-library row on AMD's
 /// open-source (AMDVLK) and proprietary drivers, the linear plane pitch row on RADV and the
 /// capture-replay rows on NVIDIA's proprietary driver and Intel's for Windows, each at every
-/// version; the multisample stencil copy row on Intel's for Windows from [`INTEL_101_2140`] on; the
+/// version; the multisample stencil copy row on Intel's for Windows from [`INTEL_101_2140`] on, and the
+/// wrong pages row in [`INTEL_LEGACY`] alone; the
 /// raster-order writes row on Qualcomm's and the indirect patch instances row on KosmicKrisp, each
 /// at every version, and the input attachment reads row on Qualcomm's from
 /// [`QUALCOMM_512_800_64`] and the drawless resolve row from [`QUALCOMM_512_842_3`]; and the
@@ -48,11 +54,17 @@ const MESA_KOSMICKRISP: vk::DriverId = vk::DriverId::from_raw(28);
 fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
     match driver {
         vk::DriverId::NVIDIA_PROPRIETARY => &[DriverBug::CaptureReplay],
-        vk::DriverId::INTEL_PROPRIETARY_WINDOWS if version < INTEL_101_2140 => {
-            &[DriverBug::CaptureReplay]
-        }
         vk::DriverId::INTEL_PROPRIETARY_WINDOWS => {
-            &[DriverBug::CaptureReplay, DriverBug::MultisampleStencilCopy]
+            match (version >= INTEL_101_2140, INTEL_LEGACY.contains(&version)) {
+                (false, false) => &[DriverBug::CaptureReplay],
+                (false, true) => &[DriverBug::CaptureReplay, DriverBug::WrongPages],
+                (true, true) => &[
+                    DriverBug::CaptureReplay,
+                    DriverBug::MultisampleStencilCopy,
+                    DriverBug::WrongPages,
+                ],
+                (true, false) => &[DriverBug::CaptureReplay, DriverBug::MultisampleStencilCopy],
+            }
         }
         vk::DriverId::AMD_OPEN_SOURCE | vk::DriverId::AMD_PROPRIETARY => {
             &[DriverBug::PipelineLibraries]
@@ -87,6 +99,9 @@ fn rows_of(driver: vk::DriverId, version: u32) -> &'static [DriverBug] {
 /// drives the same cards under Linux. The multisample stencil copy row applies to Intel's driver for
 /// Windows at 101.2140, where part of a stencil was copied, and at every version past it, its range
 /// being open at the end, at none below it, which are not measured, and to no other driver ID. The
+/// wrong pages row applies to that driver at 101.2140, where a shader read another page's bytes, from
+/// 101.2111 on and not at 101.3000 or past it, 101.3222, 101.6987 and 101.7076 of the newer chips
+/// among them. The
 /// raster-order writes row applies to Qualcomm's driver at 512.842.3, where a read missed a draw's
 /// writes, and at every version below and past it, and not to Turnip's ID, which drives the same
 /// GPUs. The drawless resolve row starts at 512.842.3 and stays open.
@@ -115,6 +130,13 @@ fn each_row_applies_to_its_own_driver_alone() {
         INTEL_101_2140 - 1,
         INTEL_101_2140,
         INTEL_101_2140 + 1,
+        INTEL_LEGACY.start - 1,
+        INTEL_LEGACY.start,
+        INTEL_LEGACY.end - 1,
+        INTEL_LEGACY.end,
+        (101 << 14) | 3222,
+        (101 << 14) | 6987,
+        (101 << 14) | 7076,
         QUALCOMM_512_800_64 - 1,
         QUALCOMM_512_800_64,
         QUALCOMM_512_800_64 + 1,

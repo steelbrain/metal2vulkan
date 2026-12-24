@@ -92,6 +92,7 @@ mod tests;
 mod texture;
 mod tiled;
 mod times;
+mod turns;
 mod unordered;
 mod unsubmitted;
 mod visibility;

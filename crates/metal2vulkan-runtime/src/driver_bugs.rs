@@ -11,8 +11,8 @@ use ash::vk;
 use crate::floor::DriverBug;
 
 /// One row of [`ROWS`]: `bug` on the drivers of `driver` from version `first` (Vulkan's
-/// `driverVersion`, in the driver's own encoding) up to and not at `fixed`, or every later version
-/// where no fixed driver exists.
+/// `driverVersion`, in the driver's own encoding) up to and not at `fixed`, the fixed version or the
+/// first of another driver branch, or every later version where neither exists.
 struct Row {
     bug: DriverBug,
     driver: vk::DriverId,
@@ -161,6 +161,34 @@ const ROWS: &[Row] = rows! {
         driver: vk::DriverId::INTEL_PROPRIETARY_WINDOWS,
         versions: 0x0019_485c..,
         repro: "crates/metal2vulkan-devtools/examples/multisample_stencil_copy_repro.rs",
+    },
+    // Intel's driver for Windows on the 6th to 10th generation chips: now and then a submission, from
+    // some point to its end, reads another 4 KiB page's bytes for a page, and the next one is right.
+    // Measured on one UHD Graphics 630 at 101.2140, by a program of the repro's reads, eight threads
+    // on one queue with four dispatches a submission: 52 turns read a wrong page in 4,805 million
+    // pages of 4.69 million submissions. With each submission waiting on a timeline semaphore for the
+    // one before it, none did in 3,623 million pages of 3.54 million submissions, so there its rate is
+    // at most a tenth, a page and a submission (95 %). That is what the runtime does where the row
+    // applies (`crate::turns`). It is no proof of a cure, and the cause is not known: it may be the
+    // chip, the driver's page tables or Windows' remapping of the device's memory. The chained runs
+    // were also a lighter load, a quarter of the pages a second, and one submission at a time by
+    // fences met a wrong page once in 785 million, so what the order itself does is not known. The
+    // device was lost there too, seven times, once in a program whose shaders only read; that the
+    // wrong pages are its cause is not shown.
+    // The range is the driver branch those chips have, not a fixed version: Intel's download pages
+    // give them 31.0.101.2145, the 11th to 14th generation 32.0.101.7076 to 7095, and offer Arc
+    // nothing older than 32.0.101.6987. The lower bound comes from news pages, not from Intel: on the
+    // split of July 2022 they name 101.2111 as the first of the branch and 101.3222 beside it for the
+    // newer chips. Vulkan's `driverVersion` holds the last two numbers alone. So the row starts at
+    // 101.2111 (0x19483f) and ends below 101.3000 (0x194bb8), as no version named for a newer chip
+    // is lower. Of the branch 101.2140 alone is measured, not 101.2146, the newest, and no fixed
+    // version is known.
+    DriverBug {
+        bug: DriverBug::WrongPages,
+        driver: vk::DriverId::INTEL_PROPRIETARY_WINDOWS,
+        versions: 0x0019_483f..0x0019_4bb8,
+        repro: "crates/metal2vulkan-devtools/examples/wrong_pages_repro/main.rs",
+        dies: "each_row_applies_to_its_own_driver_alone",
     },
     // Qualcomm's driver: an input attachment read by a pipeline with
     // `VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT` misses

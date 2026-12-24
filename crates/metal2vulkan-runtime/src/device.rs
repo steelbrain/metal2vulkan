@@ -372,6 +372,8 @@ pub(crate) struct Core {
     pub(crate) imports: Imports,
     /// What the imports of host memory wait for before their pages go back to the consumer.
     pub(crate) settle: crate::settle::Settle,
+    /// The turns the queue's submissions take on the GPU, under a driver-bug row.
+    pub(crate) turns: crate::turns::Turns,
     /// What the device exports ([`Device::new_exported_block`]).
     pub(crate) exports: Exports,
     /// The blocks the consumer holds handles of, by number ([`Block`]): each claim goes once its
@@ -1070,6 +1072,7 @@ impl Device {
             submit_calls,
             imports,
             settle: crate::settle::Settle::default(),
+            turns: crate::turns::Turns::default(),
             exports,
             claims: Mutex::new(HashMap::new()),
             places: Places::new(),
@@ -2570,6 +2573,7 @@ impl Drop for Core {
         #[cfg(unix)]
         self.imports.destroy(&self.device);
         self.settle.destroy(&self.device);
+        self.turns.destroy(&self.device);
         self.stamps.destroy(&self.device, &self.counters);
         self.occlusion.destroy(&self.device, &self.counters);
         self.buffer_sets.destroy(&self.device, &self.counters);

@@ -9305,6 +9305,7 @@ variant	metal2vulkan-runtime::floor::DriverBug::LinearPlanePitch	LinearPlanePitc
 variant	metal2vulkan-runtime::floor::DriverBug::MultisampleStencilCopy	MultisampleStencilCopy
 variant	metal2vulkan-runtime::floor::DriverBug::PipelineLibraries	PipelineLibraries
 variant	metal2vulkan-runtime::floor::DriverBug::RasterOrderWrites	RasterOrderWrites
+variant	metal2vulkan-runtime::floor::DriverBug::WrongPages	WrongPages
 variant	metal2vulkan-runtime::floor::IndirectCommandForm::Draws	Draws { most: u32, tessellation_stages: bool }
 variant	metal2vulkan-runtime::floor::IndirectCommandForm::Generated	Generated(IndirectCommandLimits)
 variant	metal2vulkan-runtime::floor::Missing::Extension	Extension(&'static CStr)

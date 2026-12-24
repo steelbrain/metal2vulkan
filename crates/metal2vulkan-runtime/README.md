@@ -5128,6 +5128,29 @@ while the driver's exit handler waited on a lock, with every runtime thread alre
 
 ### Known gaps
 
+- On a UHD Graphics 630 under Intel's driver for Windows, 101.2140, a submission now and then reads
+  another 4 KiB page's bytes for a page, from some point to its end: a shader gets them, and a copy
+  leaves them in its target. So by the driver-bug row `floor::DriverBug::WrongPages` each submit info
+  the runtime gives that driver waits, on the GPU, for the one before it, over all its queues, on a
+  timeline semaphore of the runtime's (`turns`).
+  - What it does was measured by a plain Vulkan program whose eight threads share one queue and only
+    read. Without the wait 52 turns read a wrong page in 4,805 million pages (4.69 million
+    submissions), with it none in 3,623 million (3.54 million), which puts its rate at a tenth or less
+    (95 %). It is no proof of a cure. The runs with the wait were a lighter load too, and one
+    submission at a time by fences met one wrong page in 785 million. The cause is not known: the
+    chip, the driver's page tables or Windows' remapping of the device's memory.
+  - Its price is the GPU's pause between two submissions: that program, which does little else than
+    submit, read 2.0 million pages a second with the wait and 8.0 million without. A program's frames
+    are not measured.
+  - The row covers the driver branch of the 6th to 10th generation chips, 101.2111 to below 101.3000.
+    Of it 101.2140 is measured, on one machine; no other version or chip is, and no fixed version is
+    known. Intel's newer chips have drivers of higher numbers, which take no row.
+  - It does not reach what the consumer submits to the device's queue itself, its presents among it
+    (`Device::with_present_queue`), nor the GPU work of other programs on the machine; whether a wrong
+    page comes beside those is not measured.
+  - The device was lost there seven times in programs with several submissions waiting, once in one
+    whose shaders only read. That the wrong pages are its cause is not shown, and neither is that the
+    wait prevents it.
 - A lost device whose driver answers every wait with success can have the command buffers of a
   submission alone in flight end `Completed` though their work never ran: those that have no
   timestamps (`Metrics::untimed_command_buffers`), and all of them where that driver also answers

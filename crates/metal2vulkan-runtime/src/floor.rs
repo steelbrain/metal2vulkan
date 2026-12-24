@@ -1495,6 +1495,12 @@ pub enum DriverBug {
     /// pass through such a copy, and so is a blit's copy between two such textures
     /// ([`Gap::TextureCopy`](crate::Gap::TextureCopy)).
     MultisampleStencilCopy,
+    /// Intel's driver for Windows (`VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS`), from 101.2111 to below
+    /// 101.3000, the branch of the 6th to 10th generation chips: now and then a submission reads
+    /// another 4 KiB page's bytes for a page. Measured on one UHD Graphics 630 at 101.2140; the cause
+    /// is not known, nor a fixed version. There each submission the runtime makes waits, on the GPU,
+    /// for the one before it, with which no wrong page was met in 3,623 million, at a lighter load.
+    WrongPages,
     /// Qualcomm's driver (`VK_DRIVER_ID_QUALCOMM_PROPRIETARY`), every version: a draw whose pipeline
     /// orders its input attachment reads in primitive order
     /// (`VK_PIPELINE_COLOR_BLEND_STATE_CREATE_RASTERIZATION_ORDER_ATTACHMENT_ACCESS_BIT_EXT`) can

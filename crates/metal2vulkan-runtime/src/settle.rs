@@ -39,7 +39,7 @@ use crate::command::DeviceLoss;
 use crate::counters::Metric;
 use crate::device::{lock, Core};
 use crate::error::Error;
-use crate::submit::short_of_memory;
+use crate::submit::{at_all, queue_submit2, short_of_memory, Info};
 
 /// The submissions of the runtime's own that a wait with no deadline, the teardown's, makes where
 /// each fails for want of memory, a millisecond apart.
@@ -246,18 +246,14 @@ impl Settle {
         let (timeline, value) = (own.timeline, own.last + 1);
         // Never empty: a completed `vkQueueSubmit2` with no command buffer settles nothing on the
         // driver the module names.
-        let commands = [vk::CommandBufferSubmitInfo::default().command_buffer(own.command)];
-        let signals = [vk::SemaphoreSubmitInfo::default()
-            .semaphore(timeline)
-            .value(value)
-            .stage_mask(vk::PipelineStageFlags2::ALL_COMMANDS)];
-        let info = vk::SubmitInfo2::default()
-            .command_buffer_infos(&commands)
-            .signal_semaphore_infos(&signals);
+        let info = Info {
+            waits: &[],
+            commands: vec![vk::CommandBufferSubmitInfo::default().command_buffer(own.command)],
+            signals: &[at_all(timeline, value)],
+        };
         // SAFETY: the queue is held; the command buffer is executable and made for simultaneous
         // use; the value is above every value the timeline was given, all under this lock.
-        unsafe { crate::submit::queue_submit2(core, queue, &[info]) }
-            .map_err(Error::vulkan("vkQueueSubmit2"))?;
+        unsafe { queue_submit2(core, queue, &[info]) }.map_err(Error::vulkan("vkQueueSubmit2"))?;
         core.counters.count(cause);
         own.last = value;
         steps.pending.push_back((makings, Step::Own(value)));

@@ -337,7 +337,9 @@ run the pattern for 3 s, which holds the pattern and the comparison. An ignored 
 on eight threads, until its first wrong page or for 210 s. On a UHD Graphics 630 with Intel's
 Windows driver 31.0.101.2140 the soak met a wrong page after 31.7 s, and a plain Vulkan program of
 that pattern met one 38 times in 1,295 s. Both print the device, the driver's version, the memory
-types, the allocations and the pages copied, where they pass too:
+types, the allocations and the pages copied, where they pass too. On that driver the
+row `floor::DriverBug::WrongPages` makes each submission wait for the one before it on the GPU, and
+the soak is the check of the runtime under it:
 
 ```sh
 RUSTFLAGS='--cfg m2v_gpu' cargo nextest run -p metal2vulkan-runtime --all-features \
