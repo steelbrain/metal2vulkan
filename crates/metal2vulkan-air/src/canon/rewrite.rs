@@ -57,6 +57,18 @@ impl BodyEdit {
         })
     }
 
+    /// Whether block `b` survives.
+    fn keeps(&self, b: BlockId) -> bool {
+        self.keep.get(b.index()).copied().unwrap_or(false)
+    }
+
+    /// Whether an edge may go: the edges are the old ones where no block goes and no terminator or
+    /// PHI changes.
+    fn changes_edges(&self) -> bool {
+        let edges = |kind: &InstKind| kind.is_terminator() || matches!(kind, InstKind::Phi { .. });
+        self.keep.contains(&false) || self.rewrite.values().any(edges)
+    }
+
     /// Delete `i`, replacing its uses by `v`.
     pub fn replace(&mut self, i: InstId, v: Value) {
         if let Some(slot) = self.replace.get_mut(i.index()) {
@@ -223,31 +235,37 @@ pub(super) fn apply(
 }
 
 /// The body [`apply`] makes of `body`, which stays: another holds it, or the pass reads it again.
+/// Only what the edit keeps is copied.
 pub(super) fn rebuilt(
     body: &Body,
     edit: &BodyEdit,
     cmap: &dyn Fn(ConstId) -> ConstId,
     m: &mut Meter,
 ) -> Result<Body, Error> {
-    let mut out = Body::with_capacity(body.insts.len(), body.blocks.len(), m)?;
-    for (b, block) in body.blocks.iter() {
-        let kept = edit.keep.get(b.index()).copied().unwrap_or(false);
-        out.blocks.push(*block, m)?;
-        for (i, inst) in body.block_insts(b) {
-            m.tick(1)?;
-            // One that goes leaves its slot alone: its operands are not copied.
-            let goes = !(kept || edit.moved.contains_key(&i))
-                || edit.delete.get(i.index()).copied().unwrap_or(true)
-                || edit.replace.get(i.index()).is_none_or(Option::is_some);
-            let kind = match goes {
-                true => InstKind::Unreachable,
-                false => inst.kind.clone(),
-            };
-            out.push_inst(Inst { ty: inst.ty, kind }, m)?;
+    scoped(m, |m, held| {
+        let places = Places::of(body, edit, m, held)?;
+        let mut out = Body::with_capacity(places.kept, places.runs.len(), m)?;
+        for (b, block) in body.blocks.iter().filter(|&(b, _)| edit.keeps(b)) {
+            let start = out.next_inst()?;
+            for i in placed(body, block, b, edit).filter(|&i| places.stays(i)) {
+                m.tick(1)?;
+                let inst = (body.insts.get(i)).ok_or_else(|| invariant("instruction ids"))?;
+                let mut inst = Inst {
+                    ty: inst.ty,
+                    kind: edit.rewrite.get(&i).unwrap_or(&inst.kind).clone(),
+                };
+                places.rename(i, &mut inst, cmap)?;
+                out.push_inst(inst, m)?;
+            }
+            out.push_block(start, block.name, m)?;
         }
-    }
-    apply(&mut out, edit, cmap, m)?;
-    Ok(out)
+        if edit.changes_edges() {
+            let before = out.footprint();
+            fix_phis(&mut out, m, held)?;
+            m.release(before.saturating_sub(out.footprint()));
+        }
+        Ok(out)
+    })
 }
 
 /// A copy of `body`, charged to the ledger before it is made: its arenas hold exactly its
@@ -265,62 +283,90 @@ pub(super) fn copied(body: &Body, m: &mut Meter) -> Result<Body, Error> {
     Ok(body.clone())
 }
 
-fn apply_in(
-    body: &mut Body,
-    edit: &BodyEdit,
-    cmap: &dyn Fn(ConstId) -> ConstId,
-    m: &mut Meter,
-    held: &mut usize,
-) -> Result<(), Error> {
-    if edit.replace.len() != body.insts.len()
-        || edit.delete.len() != body.insts.len()
-        || edit.keep.len() != body.blocks.len()
-    {
-        return Err(invariant("body edit does not match its body"));
-    }
-    let before = body.footprint();
-    // New block and instruction ids, dense in the old layout order.
-    let mut new_block: Vec<Option<BlockId>> = filled(m, held, body.blocks.len(), None)?;
-    let mut new_inst: Vec<Option<InstId>> = filled(m, held, body.insts.len(), None)?;
-    m.hold::<(InstId, InstId)>(held, body.blocks.len())?;
-    let mut runs: Vec<(InstId, InstId)> = Vec::with_capacity(body.blocks.len());
-    let mut ni = 0u32;
-    for (b, block) in body.blocks.iter() {
-        m.tick(1)?;
-        if !edit.keep.get(b.index()).copied().unwrap_or(false) {
-            continue;
+/// Where an edit puts what it keeps of a body: the new ids, dense in the old layout order.
+struct Places<'e> {
+    edit: &'e BodyEdit,
+    blocks: Vec<Option<BlockId>>,
+    insts: Vec<Option<InstId>>,
+    /// Each kept block's instructions, by their new ids.
+    runs: Vec<(InstId, InstId)>,
+    /// How many instructions stay.
+    kept: usize,
+}
+
+impl<'e> Places<'e> {
+    fn of(
+        body: &Body,
+        edit: &'e BodyEdit,
+        m: &mut Meter,
+        held: &mut usize,
+    ) -> Result<Places<'e>, Error> {
+        if edit.replace.len() != body.insts.len()
+            || edit.delete.len() != body.insts.len()
+            || edit.keep.len() != body.blocks.len()
+        {
+            return Err(invariant("body edit does not match its body"));
         }
-        if let Some(slot) = new_block.get_mut(b.index()) {
-            *slot = BlockId::from_index(runs.len());
-        }
-        let start = InstId::new(ni);
-        for i in placed(body, block, b, edit) {
-            let deleted = edit.delete.get(i.index()).copied().unwrap_or(true);
-            if !deleted && edit.replace.get(i.index()).is_some_and(Option::is_none) {
-                if let Some(slot) = new_inst.get_mut(i.index()) {
-                    *slot = Some(InstId::new(ni));
-                    ni += 1;
+        let mut blocks: Vec<Option<BlockId>> = filled(m, held, body.blocks.len(), None)?;
+        let mut insts: Vec<Option<InstId>> = filled(m, held, body.insts.len(), None)?;
+        m.hold::<(InstId, InstId)>(held, body.blocks.len())?;
+        let mut runs: Vec<(InstId, InstId)> = Vec::with_capacity(body.blocks.len());
+        let mut ni = 0u32;
+        for (b, block) in body.blocks.iter() {
+            m.tick(1)?;
+            if !edit.keeps(b) {
+                continue;
+            }
+            if let Some(slot) = blocks.get_mut(b.index()) {
+                *slot = BlockId::from_index(runs.len());
+            }
+            let start = InstId::new(ni);
+            for i in placed(body, block, b, edit) {
+                let deleted = edit.delete.get(i.index()).copied().unwrap_or(true);
+                if !deleted && edit.replace.get(i.index()).is_some_and(Option::is_none) {
+                    if let Some(slot) = insts.get_mut(i.index()) {
+                        *slot = Some(InstId::new(ni));
+                        ni += 1;
+                    }
                 }
             }
+            runs.push((start, InstId::new(ni)));
         }
-        runs.push((start, InstId::new(ni)));
-    }
-    if new_block.first().copied().flatten() != Some(BlockId::new(0)) {
-        return Err(invariant("a body edit dropped the entry block"));
+        if blocks.first().copied().flatten() != Some(BlockId::new(0)) {
+            return Err(invariant("a body edit dropped the entry block"));
+        }
+        Ok(Places {
+            edit,
+            blocks,
+            insts,
+            runs,
+            kept: ni as usize,
+        })
     }
 
-    let limit = body.insts.len();
-    let map_value = |v: Value| -> Result<Value, Error> {
+    fn stays(&self, i: InstId) -> bool {
+        self.inst(i).is_some()
+    }
+
+    fn inst(&self, i: InstId) -> Option<InstId> {
+        self.insts.get(i.index()).copied().flatten()
+    }
+
+    fn block(&self, b: BlockId) -> Option<BlockId> {
+        self.blocks.get(b.index()).copied().flatten()
+    }
+
+    /// What names `v` in the new body.
+    fn value(&self, v: Value, cmap: &dyn Fn(ConstId) -> ConstId) -> Result<Value, Error> {
         let mut v = v;
-        for _ in 0..=limit {
+        for _ in 0..=self.insts.len() {
             match v {
-                Value::Inst(i) => match edit.replace.get(i.index()).copied().flatten() {
+                Value::Inst(i) => match self.edit.replace.get(i.index()).copied().flatten() {
                     Some(next) => v = next,
                     None => {
-                        let id =
-                            new_inst.get(i.index()).copied().flatten().ok_or_else(|| {
-                                invariant("a use of a deleted instruction survives")
-                            })?;
+                        let id = self
+                            .inst(i)
+                            .ok_or_else(|| invariant("a use of a deleted instruction survives"))?;
                         return Ok(Value::Inst(id));
                     }
                 },
@@ -329,39 +375,55 @@ fn apply_in(
             }
         }
         Err(invariant("instruction replacements form a cycle"))
-    };
-    let map_block = |b: BlockId| -> Option<BlockId> { new_block.get(b.index()).copied().flatten() };
-    let stays = |i: InstId| new_inst.get(i.index()).copied().flatten();
+    }
 
+    /// Make `inst`, what old instruction `i` is now, one of the new body.
+    fn rename(
+        &self,
+        i: InstId,
+        inst: &mut Inst,
+        cmap: &dyn Fn(ConstId) -> ConstId,
+    ) -> Result<(), Error> {
+        if let Some(&ty) = self.edit.retype.get(&i) {
+            inst.ty = ty;
+        }
+        // Blocks first: a PHI entry from a dropped block goes with its block, and its value
+        // (which may be defined only in that block) is never mapped.
+        map_targets(&mut inst.kind, &|b| self.block(b))?;
+        inst.kind.try_map_values(|v| self.value(v, cmap))
+    }
+}
+
+fn apply_in(
+    body: &mut Body,
+    edit: &BodyEdit,
+    cmap: &dyn Fn(ConstId) -> ConstId,
+    m: &mut Meter,
+    held: &mut usize,
+) -> Result<(), Error> {
+    let before = body.footprint();
+    let places = Places::of(body, edit, m, held)?;
     for (i, inst) in (0..).map(InstId::new).zip(body.insts.values_mut()) {
         m.tick(1)?;
-        if stays(i).is_none() {
+        if !places.stays(i) {
             continue;
         }
         if let Some(kind) = edit.rewrite.get(&i) {
             inst.kind = kind.clone();
         }
-        if let Some(&ty) = edit.retype.get(&i) {
-            inst.ty = ty;
-        }
-        // Blocks first: a PHI entry from a dropped block goes with its block, and its value
-        // (which may be defined only in that block) is never mapped.
-        map_targets(&mut inst.kind, &map_block)?;
-        inst.kind.try_map_values(&map_value)?;
+        places.rename(i, inst, cmap)?;
     }
-    body.insts.retain(|i| stays(i).is_some());
+    body.insts.retain(|i| places.stays(i));
     if !edit.moved.is_empty() {
         m.hold::<usize>(held, body.insts.len())?;
-        let mut to: Vec<usize> = new_inst.iter().flatten().map(|i| i.index()).collect();
+        let mut to: Vec<usize> = places.insts.iter().flatten().map(|i| i.index()).collect();
         put(&mut body.insts, &mut to);
     }
-    body.blocks.retain(|b| map_block(b).is_some());
-    for (block, (start, end)) in body.blocks.values_mut().zip(runs) {
+    body.blocks.retain(|b| places.block(b).is_some());
+    for (block, &(start, end)) in body.blocks.values_mut().zip(&places.runs) {
         (block.start, block.end) = (start, end);
     }
-    // The edges are the old ones where no block goes and no terminator changes.
-    let edges = |kind: &InstKind| kind.is_terminator() || matches!(kind, InstKind::Phi { .. });
-    if edit.keep.contains(&false) || edit.rewrite.values().any(edges) {
+    if edit.changes_edges() {
         fix_phis(body, m, held)?;
     }
     let after = body.footprint();

@@ -873,7 +873,7 @@ fn an_inlined_body_is_charged_exactly_its_footprint() {
             && b.blocks.capacity_bytes() == b.blocks.len() * std::mem::size_of::<crate::ir::Block>()
     };
     assert!(exact(&body));
-    // A rewrite keeps the arenas, and the ledger what they hold.
+    // A rebuilt body's arenas hold exactly what the rewrite keeps, and the ledger what they hold.
     let store = body
         .insts
         .iter()
@@ -886,7 +886,7 @@ fn an_inlined_body_is_charged_exactly_its_footprint() {
     })
     .unwrap();
     assert_eq!(rebuilt.insts.len() + 1, body.insts.len());
-    assert_eq!(rebuilt.insts.capacity_bytes(), body.insts.capacity_bytes());
+    assert!(exact(&rebuilt));
     assert_eq!(
         ledger.ledger(),
         (body.footprint() + rebuilt.footprint()) as u64
