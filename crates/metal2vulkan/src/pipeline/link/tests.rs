@@ -764,24 +764,40 @@ fn a_mesh_pipelines_fragment_reads_its_primitive_outputs_per_primitive() {
         stage_io(vec![], vec![varying("weight", f4, None)]),
     );
     needs(link(&[&v, &f], &render(), &p));
-    // An input the mesh function does not write, or writes with another type, names how it
-    // differs: the key, then the numeric class, the width and the count.
+    // An input the mesh function does not write is Metal's link error. One it writes with another
+    // type, which Metal links, is the gap, naming how it differs: the numeric class, the width and
+    // the count. One of fewer components links.
     let mut h4 = f4;
     h4.source_bits = 16;
     let f2 = io_ty(IoNumeric::Float, 2);
-    for (name, ty, primitive, cause) in [
-        ("other", f4, &[][..], VaryingCause::KeyUnwritten),
-        ("id", f4, &["id"][..], VaryingCause::NumericClass),
-        ("weight", h4, &["weight"][..], VaryingCause::BitWidth),
-        ("weight", f2, &["weight"][..], VaryingCause::ComponentCount),
+    let narrower = fragment(vec![varying("weight", f2, flat)], &["weight"]);
+    assert!(link(&[&m, &narrower], &mesh, &p).is_ok());
+    for (name, ty, primitive, needs, cause) in [
+        (
+            "other",
+            f4,
+            &[][..],
+            Needs::NotRepresentable,
+            VaryingCause::KeyUnwritten,
+        ),
+        (
+            "id",
+            f4,
+            &["id"][..],
+            Needs::NotImplemented,
+            VaryingCause::NumericClass,
+        ),
+        (
+            "weight",
+            h4,
+            &["weight"][..],
+            Needs::NotImplemented,
+            VaryingCause::BitWidth,
+        ),
     ] {
         let input = varying(name, ty, flat);
         let r = link(&[&m, &fragment(vec![input], primitive)], &mesh, &p);
-        assert_eq!(
-            r.err(),
-            Some(unmatched(Needs::NotRepresentable, cause)),
-            "{name}: {cause:?}"
-        );
+        assert_eq!(r.err(), Some(unmatched(needs, cause)), "{name}: {cause:?}");
     }
 }
 
@@ -791,8 +807,9 @@ fn a_mesh_pipelines_fragment_reads_its_primitive_outputs_per_primitive() {
 /// function that does, Metal makes the pipeline: a narrower input reads the output's first lanes,
 /// so it takes the output's location and component, which Vulkan matches under `maintenance4`
 /// (one form, the floor's; a description without it is the gap), and a wider one, whose lanes
-/// past the output's Metal leaves undefined, is this translator's gap, as is any mismatch behind a
-/// mesh function, whose flag is not measured. The flag on the fragment function alone, another
+/// past the output's Metal leaves undefined, is this translator's gap. Behind a mesh function Metal
+/// links whatever the flag says: the narrower input links the same way, and a wider one is the gap.
+/// The flag on the fragment function alone, another
 /// numeric class, or a key the producer does not write stays Metal's link error.
 #[test]
 fn behind_the_agx_flag_a_narrower_input_takes_its_output_s_location() {
@@ -864,12 +881,13 @@ fn behind_the_agx_flag_a_narrower_input_takes_its_output_s_location() {
             link(&[&plain, &fs_flagged], &render(), &p).err(),
             Some(link_error.clone())
         );
-        // A mesh function's flag is not measured: either way the gap.
-        let mesh = producer(Stage::Mesh, vec![varying("v", written, None)], true);
-        assert_eq!(
-            link(&[&mesh, &fs], &LinkInputs::Mesh(Box::default()), &p).err(),
-            Some(gap.clone())
-        );
+        // Behind a mesh function the narrower input links with the flag and without it.
+        for flagged in [false, true] {
+            let mesh = producer(Stage::Mesh, vec![varying("v", written, None)], flagged);
+            let refused = link(&[&mesh, &fs], &LinkInputs::Mesh(Box::default()), &p).err();
+            let wider = read.components > written.components;
+            assert_eq!(refused, wider.then(|| gap.clone()), "flagged {flagged}");
+        }
     }
     // Behind the flag: another numeric class, another width, or a key the vertex function does
     // not write, each named.
@@ -934,8 +952,9 @@ fn metals_link_errors_are_metals_and_the_flagged_count_is_ours() {
 
 /// Vertex-to-fragment `halfN -> floatN` (`1..=4` lanes) widens under every interpolation mode and
 /// packs under tight limits, and `bfloat -> bfloat` still links. Reverse `float -> half`,
-/// `bfloat -> float`, `bfloat` vs `half`, integer/bool width mismatches, lane-count mismatches,
-/// numeric-class mismatches, and mesh `half -> float` stay refused with their `VaryingCause`.
+/// `bfloat -> float`, `bfloat` vs `half`, integer/bool width mismatches, lane-count mismatches
+/// and numeric-class mismatches stay refused with their `VaryingCause`. Behind a mesh function
+/// `half -> float` widens too, and the reverse is the translator's gap.
 #[test]
 fn half_to_float_varyings_link_across_vertex_to_fragment_stages() {
     use IoNumeric::{Float, Uint};
@@ -1061,15 +1080,16 @@ fn half_to_float_varyings_link_across_vertex_to_fragment_stages() {
         }
     }
 
-    // Mesh-to-fragment `half -> float` and `float -> half` stay refused (`BitWidth`).
-    for (out_ty, in_ty) in [(h2, f2), (f2, h2)] {
+    // Mesh-to-fragment `half -> float` widens, and `float -> half`, which Metal links, is the gap.
+    let gap = unmatched(Needs::NotImplemented, BitWidth);
+    for (out_ty, in_ty, want) in [(h2, f2, None), (f2, h2, Some(gap))] {
         let ms = with_io(
             Stage::Mesh,
             stage_io(vec![], vec![varying("v", out_ty, None)]),
         );
         let fs = mk_fs(varying("v", in_ty, SMOOTH));
         let err = link(&[&ms, &fs], &LinkInputs::Mesh(Box::default()), &p).err();
-        assert_eq!(err, Some(unmatched(Needs::NotRepresentable, BitWidth)));
+        assert_eq!(err, want);
     }
 }
 

@@ -21,6 +21,7 @@ use crate::error::{Capability, Error, Feature, Needs};
 use crate::library::{FunctionArtifact, FunctionConstantValues};
 use crate::pipeline::compile::{compile_bitcode, EntryRef};
 use crate::pipeline::lower_inputs::LoweringInputs;
+use crate::pipeline::stage_io::StageBuiltin;
 use crate::pipeline::testing::{
     description, engine_dir, engine_fixture, llvm_assemble, meter, spirv_insts,
 };
@@ -961,6 +962,40 @@ fn index_stores(words: &[u32]) -> Result<usize, String> {
         }
     }
     Ok(stores)
+}
+
+/// A point mesh whose vertex sizes are computed has one clip distance past its own, which drops a
+/// point of a size not greater than 0 (`mesh_point_sizes`); one whose sizes are the constant 3
+/// (`mesh_outputs_points`), and a line mesh, have their own only.
+#[test]
+fn a_computed_size_of_a_mesh_point_takes_a_clip_distance() {
+    use crate::pipeline::testing::link_and_validate;
+    let (sizes, outputs) = (
+        engine_fixture("mesh_point_sizes"),
+        engine_fixture("mesh_outputs"),
+    );
+    let mut checked = 0;
+    for (stem, p) in threadgroup_profiles().expect("committed profiles") {
+        if !lists_mesh_shader(&stem) {
+            continue;
+        }
+        for (bc, entry, own) in [
+            (&sizes, "mesh_point_sizes", Some(1)),
+            (&outputs, "mesh_outputs_points", Some(2)),
+            (&outputs, "mesh_outputs_lines", None),
+        ] {
+            let what = format!("{stem} {entry}");
+            let a = compile(bc, entry, &p).unwrap_or_else(|e| panic!("{what}: {e}"));
+            link_and_validate(&a, &p).unwrap_or_else(|e| panic!("{what}: L3: {e}"));
+            let distances = a.interface.io.builtins.iter().find_map(|b| match b {
+                StageBuiltin::ClipDistance { count } => Some(*count),
+                _ => None,
+            });
+            assert_eq!(distances, own, "{what}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 0, "no committed profile compiled them");
 }
 
 /// Memory ordered at `thread_scope_simdgroup` in an object function: Metal's simdgroup is 32
