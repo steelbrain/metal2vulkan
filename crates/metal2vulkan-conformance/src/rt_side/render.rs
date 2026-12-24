@@ -218,9 +218,11 @@ impl RtSide<'_> {
             let named = stage.library.unwrap_or(library);
             let function = (self.held_library(named)?.function(stage.entry))
                 .map_err(|error| self.on.translation_failure(&error))?;
-            Ok(rt::StageSource::Function(rt::FunctionDescriptor::new(
-                function,
-            )))
+            let mut function = rt::FunctionDescriptor::new(function);
+            if let Some(constants) = stage.constants {
+                function.constants = crate::function_facts::constant_values(constants);
+            }
+            Ok(rt::StageSource::Function(function))
         };
         let mut descriptor = rt::RenderPipelineDescriptor::new(stage(&spec.vertex)?);
         descriptor.fragment = spec.fragment.as_ref().map(stage).transpose()?;

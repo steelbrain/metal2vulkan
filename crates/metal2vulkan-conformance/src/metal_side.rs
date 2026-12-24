@@ -9339,8 +9339,19 @@ impl MetalSide {
         let function = |stage: &StageFunction<'_>| {
             let named = stage.library.unwrap_or(library);
             let held = self.held_library(named)?;
-            held.newFunctionWithName(&NSString::from_str(stage.entry))
-                .ok_or_else(|| Failure::named("NoSuchFunction", stage.entry.to_owned()))
+            let entry = NSString::from_str(stage.entry);
+            match stage.constants {
+                Some(constants) => held
+                    .newFunctionWithName_constantValues_error(&entry, &constant_values(constants))
+                    .map_err(|error| {
+                        Failure::named(
+                            "NewFunctionWithConstantValues",
+                            error.localizedDescription().to_string(),
+                        )
+                    }),
+                None => (held.newFunctionWithName(&entry))
+                    .ok_or_else(|| Failure::named("NoSuchFunction", stage.entry.to_owned())),
+            }
         };
         let descriptor = MTLRenderPipelineDescriptor::new();
         descriptor.setVertexFunction(Some(&*function(vertex)?));

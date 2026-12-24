@@ -59,6 +59,7 @@
 
 use crate::case::Failure;
 use crate::case::Handle;
+use crate::function_facts::ConstantValue;
 use crate::steps::{calls, steps};
 use crate::values::{
     LoadAction, MultisampleDepthResolveFilter, MultisampleStencilResolveFilter, SamplePosition,
@@ -735,6 +736,10 @@ pub struct StageFunction<'a> {
     /// [`crate::case::Side::render_pipeline`] names.
     pub library: Option<Handle>,
     pub entry: &'a str,
+    /// The values the function is made with
+    /// (`newFunctionWithName:constantValues:error:`), which may be none; `None` for a function
+    /// made by its name alone.
+    pub constants: Option<&'a [ConstantValue]>,
 }
 
 impl<'a> StageFunction<'a> {
@@ -744,7 +749,15 @@ impl<'a> StageFunction<'a> {
         Self {
             library: None,
             entry,
+            constants: None,
         }
+    }
+
+    /// The function made with `constants`.
+    #[must_use]
+    pub const fn specialized(mut self, constants: &'a [ConstantValue]) -> Self {
+        self.constants = Some(constants);
+        self
     }
 
     /// A function of `library`, whichever library the call names.
@@ -753,16 +766,23 @@ impl<'a> StageFunction<'a> {
         Self {
             library: Some(library),
             entry,
+            constants: None,
         }
     }
 
-    /// The words a case's input fingerprint covers: the entry, and the library only where the
-    /// stage names one of its own, so a pipeline of one library fingerprints as it always has.
+    /// The words a case's input fingerprint covers: the entry, the library only where the stage
+    /// names one of its own, and the function constants only where it is made with some, so a
+    /// pipeline of one library and no constant fingerprints as it always has.
     fn words(&self) -> Vec<u8> {
         let mut bytes = self.entry.as_bytes().to_vec();
         bytes.push(0);
         if let Some(library) = self.library {
             bytes.extend(library.0.to_le_bytes());
+        }
+        if let Some(constants) = self.constants {
+            bytes.extend(b"constants");
+            bytes.extend((constants.len() as u32).to_le_bytes());
+            bytes.extend(constants.iter().flat_map(ConstantValue::words));
         }
         bytes
     }
