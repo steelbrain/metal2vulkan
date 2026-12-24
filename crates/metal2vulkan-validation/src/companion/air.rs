@@ -2,7 +2,7 @@
 //! generated stages), and the module metadata Metal's `metal-opt` verification and the product's
 //! ABI decoder both require.
 //!
-//! The module mirrors what the Metal compiler emits for the oracle's former MSL companions: the
+//! The module mirrors what the Metal compiler emits for the same functions written in MSL: the
 //! same data layout and triple, `air.convert` for the vertex id, `fptrunc`/`fpext` for half
 //! lanes, a packed struct of outputs, and the compile options the Metal compiler sets by default;
 //! object and mesh functions as the compiler emits the owned `mesh_draws` fixture's, their

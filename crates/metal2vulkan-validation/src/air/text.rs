@@ -135,75 +135,6 @@ pub(crate) fn matching_delim(s: &str, open: usize, left: char, right: char) -> O
     None
 }
 
-pub(crate) fn parse_float_literal(s: &str) -> Result<f64, String> {
-    let looks_float = s.contains('.') || s.contains('e') || s.contains('E');
-    if !looks_float {
-        return Err(format!("native emitter: not a decimal float literal `{s}`"));
-    }
-    s.parse()
-        .map_err(|e| format!("native emitter: expected float `{s}`: {e}"))
-}
-
-pub(crate) fn parse_float32_hex_literal(s: &str) -> Option<u32> {
-    let hex = s.strip_prefix("f0x")?;
-    if hex.len() != 8 {
-        return None;
-    }
-    u32::from_str_radix(hex, 16).ok()
-}
-
-pub(crate) fn parse_half_literal(s: &str) -> Option<u16> {
-    let hex = s.strip_prefix("0xH")?;
-    u16::from_str_radix(hex, 16).ok()
-}
-
-pub(crate) fn parse_bfloat_literal(s: &str) -> Option<u16> {
-    let hex = s.strip_prefix("0xR")?;
-    u16::from_str_radix(hex, 16).ok()
-}
-
-pub(crate) fn parse_hex_literal(s: &str) -> Option<u64> {
-    let hex = s.strip_prefix("0x")?;
-    u64::from_str_radix(hex, 16).ok()
-}
-
-pub(crate) fn parse_i64_literal(s: &str) -> Result<i64, String> {
-    if !s.starts_with('-') {
-        return Err(format!("native emitter: not a signed integer `{s}`"));
-    }
-    s.parse()
-        .map_err(|e| format!("native emitter: expected signed integer `{s}`: {e}"))
-}
-
-pub(crate) fn parse_u64_literal(s: &str) -> Result<u64, String> {
-    if let Some(hex) = s.strip_prefix("0x") {
-        u64::from_str_radix(hex, 16)
-            .map_err(|e| format!("native emitter: expected hex integer `{s}`: {e}"))
-    } else {
-        s.parse()
-            .map_err(|e| format!("native emitter: expected integer `{s}`: {e}"))
-    }
-}
-
-/// Parse LLVM IR special float literals: `+qnan`, `-qnan`, `qnan`, `snan`, `-snan`,
-/// `+inf`, `-inf`, `inf`, `nan`. Returns the IEEE 754 f32 bit pattern.
-pub(crate) fn parse_float_special_literal(s: &str) -> Option<u32> {
-    let s = s.trim();
-    // Strip leading + if present
-    let s = s.strip_prefix('+').unwrap_or(s);
-    match s {
-        "qnan" => Some(0x7FC0_0000),  // quiet NaN (positive)
-        "-qnan" => Some(0xFFC0_0000), // quiet NaN (negative)
-        "snan" => Some(0x7F80_0001),  // signaling NaN
-        "-snan" => Some(0xFF80_0001), // signaling NaN (negative)
-        "inf" => Some(0x7F80_0000),   // positive infinity
-        "-inf" => Some(0xFF80_0000),  // negative infinity
-        "nan" => Some(0x7FC0_0000),   // generic NaN
-        "-nan" => Some(0xFFC0_0000),  // generic NaN (negative)
-        _ => None,
-    }
-}
-
 /// The section AIR places a translation unit's static initializer in.
 pub(crate) const AIR_STATIC_INIT_SECTION: &str = "air.static_init";
 
@@ -258,6 +189,46 @@ fn attribute_tail(line: &str) -> Option<&str> {
                 depth = depth.checked_sub(1)?;
                 if depth == 0 {
                     return Some(&line[offset + 1..]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The name at the start of `text` (after its sigil), quoted or not, and the text after it.
+pub(crate) fn value_name(text: &str) -> Option<(&str, &str)> {
+    if let Some(quoted) = text.strip_prefix('"') {
+        let end = quoted.find('"')?;
+        return Some((&quoted[..end], &quoted[end + 1..]));
+    }
+    let end = text
+        .find(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '$' | '-')))
+        .unwrap_or(text.len());
+    Some((&text[..end], &text[end..]))
+}
+
+/// The global name at the start of `text` (without its `@` and quotes) and the text after it.
+pub(crate) fn global_name(text: &str) -> Option<(&str, &str)> {
+    value_name(text.strip_prefix('@')?)
+}
+
+/// The text inside the parenthesized list that `text` starts with, and the text after it. A
+/// parenthesis inside a quoted name or string is the name's (the text escapes no `"` inside one).
+pub(crate) fn parenthesized(text: &str) -> Option<(&str, &str)> {
+    let inner = text.strip_prefix('(')?;
+    let mut depth = 1usize;
+    let mut quoted = false;
+    for (index, ch) in inner.char_indices() {
+        match ch {
+            '"' => quoted = !quoted,
+            _ if quoted => {}
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((&inner[..index], &inner[index + 1..]));
                 }
             }
             _ => {}

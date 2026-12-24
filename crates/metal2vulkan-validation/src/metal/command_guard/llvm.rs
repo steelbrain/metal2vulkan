@@ -1,11 +1,8 @@
-//! The old engine's LLVM text front end, as far as the command guard parses with it: function
-//! headers, declarations, direct calls and the typed values and types they carry. Copied with the
-//! guard so that it accepts and refuses exactly what it did.
+//! What the command guard reads of `metal-opt`'s LLVM text: function headers, declarations, the
+//! callee of a direct call, and the types they carry.
 
 use crate::air::text::{
-    matching_paren, parse_bfloat_literal, parse_float32_hex_literal, parse_float_literal,
-    parse_float_special_literal, parse_half_literal, parse_hex_literal, parse_i64_literal,
-    parse_u64_literal, split_top_level, split_top_level_whitespace, strip_comment,
+    matching_paren, split_top_level, split_top_level_whitespace, strip_comment,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -22,80 +19,6 @@ pub(super) enum LlType {
     Named(String),
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct TypedValue {
-    pub(super) ty: LlType,
-    pub(super) value: LlValue,
-}
-
-impl TypedValue {}
-
-#[derive(Clone, Debug)]
-pub(super) enum LlValue {
-    Local(String),
-    Global(String),
-    Bool(bool),
-    Int(u64),
-    SignedInt(i64),
-    Hex(u64),
-    Float(f64),
-    Float32Bits(u32),
-    HalfBits(u16),
-    BFloatBits(u16),
-    Vector(Vec<TypedValue>),
-    Array(Vec<TypedValue>),
-    Struct(Vec<TypedValue>),
-    Splat(Box<TypedValue>),
-    Gep(Box<LlGep>),
-    IntToPtr {
-        source: Box<TypedValue>,
-        destination: LlType,
-    },
-    Zero,
-    Undef,
-}
-
-impl PartialEq for LlValue {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Local(a), Self::Local(b)) | (Self::Global(a), Self::Global(b)) => a == b,
-            (Self::Bool(a), Self::Bool(b)) => a == b,
-            (Self::Int(a), Self::Int(b)) | (Self::Hex(a), Self::Hex(b)) => a == b,
-            (Self::SignedInt(a), Self::SignedInt(b)) => a == b,
-            (Self::Float(a), Self::Float(b)) => a.to_bits() == b.to_bits(),
-            (Self::Float32Bits(a), Self::Float32Bits(b)) => a == b,
-            (Self::HalfBits(a), Self::HalfBits(b)) | (Self::BFloatBits(a), Self::BFloatBits(b)) => {
-                a == b
-            }
-            (Self::Vector(a), Self::Vector(b))
-            | (Self::Array(a), Self::Array(b))
-            | (Self::Struct(a), Self::Struct(b)) => a == b,
-            (Self::Splat(a), Self::Splat(b)) => a == b,
-            (Self::Gep(a), Self::Gep(b)) => a == b,
-            (
-                Self::IntToPtr {
-                    source: a_source,
-                    destination: a_destination,
-                },
-                Self::IntToPtr {
-                    source: b_source,
-                    destination: b_destination,
-                },
-            ) => a_source == b_source && a_destination == b_destination,
-            (Self::Zero, Self::Zero) | (Self::Undef, Self::Undef) => true,
-            _ => false,
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct LlGep {
-    pub(super) inbounds: bool,
-    pub(super) source_ty: LlType,
-    pub(super) base: TypedValue,
-    pub(super) indices: Vec<TypedValue>,
-}
-
 #[derive(Clone, Debug)]
 pub(super) struct LlFunction {
     pub(super) name: String,
@@ -109,39 +32,13 @@ pub(super) struct LlDeclaration {
     pub(super) params: Vec<LlType>,
 }
 
-/// A direct call: its callee. Its return type and arguments are parsed, so a call the old engine
-/// refused is refused here too, and not kept.
-#[derive(Clone, Debug)]
-pub(super) struct LlCall {
-    pub(super) callee: String,
-}
-
-#[cfg(test)]
-pub(super) fn parse_function(
-    lines: &[&str],
-    start: usize,
-) -> Result<(LlFunction, std::ops::Range<usize>, usize), String> {
-    let head = strip_comment(lines[start]).trim();
-    let function = parse_function_header(head)?;
-    let name = function.name.clone();
-    let mut i = start + 1;
-    while i < lines.len() {
-        let line = strip_comment(lines[i]).trim();
-        if line == "}" {
-            return Ok((function, start + 1..i, i + 1));
-        }
-        i += 1;
-    }
-    Err(format!("native emitter: unterminated function {name}"))
-}
-
 pub(super) fn parse_function_header(head: &str) -> Result<LlFunction, String> {
     let at = head
         .find('@')
-        .ok_or_else(|| format!("native emitter: define without function name: {head}"))?;
+        .ok_or_else(|| format!("command guard: define without function name: {head}"))?;
     let (name, open) = parse_global_symbol_with_params(head, at, "define")?;
     let close = matching_paren(head, open)
-        .ok_or_else(|| format!("native emitter: unmatched params in define: {head}"))?;
+        .ok_or_else(|| format!("command guard: unmatched params in define: {head}"))?;
     parse_return_type(&head["define".len()..at])?;
     let params = parse_params(&head[open + 1..close])?;
     Ok(LlFunction { name, params })
@@ -151,10 +48,10 @@ pub(super) fn parse_declaration(line: &str) -> Result<LlDeclaration, String> {
     let head = strip_comment(line).trim();
     let at = head
         .find('@')
-        .ok_or_else(|| format!("native emitter: declare without function name: {head}"))?;
+        .ok_or_else(|| format!("command guard: declare without function name: {head}"))?;
     let (name, open) = parse_global_symbol_with_params(head, at, "declare")?;
     let close = matching_paren(head, open)
-        .ok_or_else(|| format!("native emitter: unmatched params in declare: {head}"))?;
+        .ok_or_else(|| format!("command guard: unmatched params in declare: {head}"))?;
     let ret = parse_return_type(&head["declare".len()..at])?;
     let params = parse_decl_params(&head[open + 1..close])?;
     Ok(LlDeclaration { name, ret, params })
@@ -171,13 +68,13 @@ pub(super) fn parse_global_symbol_with_params(
         let open = s[end..]
             .find('(')
             .map(|p| p + end)
-            .ok_or_else(|| format!("native emitter: {context} without params: {s}"))?;
+            .ok_or_else(|| format!("command guard: {context} without params: {s}"))?;
         return Ok((name, open));
     }
     let open = s[at..]
         .find('(')
         .map(|p| p + at)
-        .ok_or_else(|| format!("native emitter: {context} without params: {s}"))?;
+        .ok_or_else(|| format!("command guard: {context} without params: {s}"))?;
     Ok((s[after_at..open].trim_end().to_string(), open))
 }
 
@@ -188,7 +85,7 @@ pub(super) fn parse_quoted_global_symbol(s: &str, quote: usize) -> Result<(Strin
         let ch = s[pos..]
             .chars()
             .next()
-            .ok_or_else(|| format!("native emitter: malformed quoted symbol: {s}"))?;
+            .ok_or_else(|| format!("command guard: malformed quoted symbol: {s}"))?;
         pos += ch.len_utf8();
         match ch {
             '"' => return Ok((out, pos)),
@@ -208,7 +105,7 @@ pub(super) fn parse_quoted_global_symbol(s: &str, quote: usize) -> Result<(Strin
                     }
                 }
                 let escaped = s[pos..].chars().next().ok_or_else(|| {
-                    format!("native emitter: unterminated quoted symbol escape: {s}")
+                    format!("command guard: unterminated quoted symbol escape: {s}")
                 })?;
                 pos += escaped.len_utf8();
                 out.push(escaped);
@@ -216,7 +113,7 @@ pub(super) fn parse_quoted_global_symbol(s: &str, quote: usize) -> Result<(Strin
             _ => out.push(ch),
         }
     }
-    Err(format!("native emitter: unterminated quoted symbol: {s}"))
+    Err(format!("command guard: unterminated quoted symbol: {s}"))
 }
 
 pub(super) fn parse_decl_params(s: &str) -> Result<Vec<LlType>, String> {
@@ -238,13 +135,13 @@ pub(super) fn parse_return_type(prefix: &str) -> Result<LlType, String> {
         }
     }
     Err(format!(
-        "native emitter: could not parse function return type from `{}`",
+        "command guard: could not parse function return type from `{}`",
         prefix.trim()
     ))
 }
 
-/// A definition's parameters, named. A `byval(T)` attribute's type is parsed, so a parameter the old
-/// engine refused is refused here too, and not kept.
+/// A definition's parameters, named. A `byval(T)` attribute's type is parsed, so a malformed one is
+/// refused, and not kept.
 pub(super) fn parse_params(s: &str) -> Result<Vec<(String, LlType)>, String> {
     let mut out = Vec::new();
     if s.trim().is_empty() {
@@ -254,17 +151,17 @@ pub(super) fn parse_params(s: &str) -> Result<Vec<(String, LlType)>, String> {
         let raw = raw.trim();
         let pct = raw
             .rfind('%')
-            .ok_or_else(|| format!("native emitter: parameter has no SSA name: {raw}"))?;
+            .ok_or_else(|| format!("command guard: parameter has no SSA name: {raw}"))?;
         let name = raw[pct..]
             .split_whitespace()
             .next()
-            .ok_or_else(|| format!("native emitter: malformed parameter name: {raw}"))?
+            .ok_or_else(|| format!("command guard: malformed parameter name: {raw}"))?
             .to_string();
         let (ty, _) = parse_type_prefix(raw[..pct].trim())?;
         if let Some(byval) = raw.find("byval(") {
             let open = byval + "byval".len();
             let close = matching_paren(raw, open)
-                .ok_or_else(|| format!("native emitter: unmatched byval type: {raw}"))?;
+                .ok_or_else(|| format!("command guard: unmatched byval type: {raw}"))?;
             parse_type(raw[open + 1..close].trim())?;
         }
         out.push((name, ty));
@@ -281,275 +178,18 @@ pub(super) fn parse_type_prefix(s: &str) -> Result<(LlType, String), String> {
         }
     }
     Err(format!(
-        "native emitter: could not parse type prefix from `{s}`"
+        "command guard: could not parse type prefix from `{s}`"
     ))
 }
 
-pub(super) fn parse_typed_value(s: &str) -> Result<TypedValue, String> {
-    let s = s.trim();
-    let toks = split_top_level_whitespace(s);
-    let mut last_value_err = None;
-    for value_start in (1..toks.len()).rev() {
-        let value_text = toks[value_start..].join(" ");
-        let value = match parse_value(value_text.trim()) {
-            Ok(value) => value,
-            Err(err) => {
-                last_value_err = Some(err);
-                continue;
-            }
-        };
-        for ty_start in 0..value_start {
-            for ty_end in ((ty_start + 1)..=value_start).rev() {
-                let ty_text = toks[ty_start..ty_end].join(" ");
-                if let Ok(ty) = parse_type(&ty_text) {
-                    return Ok(TypedValue { ty, value });
-                }
-            }
-        }
-    }
-    if let Some(err) = last_value_err {
-        return Err(format!(
-            "native emitter: malformed typed value `{s}` ({err})"
-        ));
-    }
-    Err(format!("native emitter: malformed typed value `{s}`"))
-}
-
-pub(super) fn parse_value(s: &str) -> Result<LlValue, String> {
-    let s = s.trim();
-    if s == "undef" || s == "poison" {
-        Ok(LlValue::Undef)
-    } else if s == "zeroinitializer" || s == "null" {
-        Ok(LlValue::Zero)
-    } else if s == "true" {
-        Ok(LlValue::Bool(true))
-    } else if s == "false" {
-        Ok(LlValue::Bool(false))
-    } else if s.starts_with('<') && s.ends_with('>') {
-        let inner = s[1..s.len() - 1].trim();
-        if inner.starts_with('{') && inner.ends_with('}') {
-            let fields = split_top_level(&inner[1..inner.len() - 1], ',')
-                .into_iter()
-                .map(parse_typed_value)
-                .collect::<Result<Vec<_>, _>>()?;
-            return Ok(LlValue::Struct(fields));
-        }
-        let lanes = split_top_level(inner, ',')
-            .into_iter()
-            .map(parse_typed_value)
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(LlValue::Vector(lanes))
-    } else if s.starts_with('[') && s.ends_with(']') {
-        let elems = split_top_level(&s[1..s.len() - 1], ',')
-            .into_iter()
-            .map(parse_typed_value)
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(LlValue::Array(elems))
-    } else if s.starts_with('{') && s.ends_with('}') {
-        let fields = split_top_level(&s[1..s.len() - 1], ',')
-            .into_iter()
-            .map(parse_typed_value)
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(LlValue::Struct(fields))
-    } else if s.starts_with("c\"") && s.ends_with('"') {
-        parse_byte_string_literal(s).map(|bytes| {
-            LlValue::Array(
-                bytes
-                    .into_iter()
-                    .map(|byte| TypedValue {
-                        ty: LlType::Int(8),
-                        value: LlValue::Int(byte as u64),
-                    })
-                    .collect(),
-            )
-        })
-    } else if let Some(inner) = s.strip_prefix("splat (").and_then(|s| s.strip_suffix(')')) {
-        Ok(LlValue::Splat(Box::new(parse_typed_value(inner)?)))
-    } else if let Some(rest) = s.strip_prefix("getelementptr ") {
-        Ok(LlValue::Gep(Box::new(parse_gep(rest)?)))
-    } else if let Some(inner) = s
-        .strip_prefix("inttoptr (")
-        .and_then(|value| value.strip_suffix(')'))
-    {
-        let (source, destination) = inner.rsplit_once(" to ").ok_or_else(|| {
-            format!("native emitter: malformed inttoptr constant expression `{s}`")
-        })?;
-        Ok(LlValue::IntToPtr {
-            source: Box::new(parse_typed_value(source)?),
-            destination: parse_type(destination.trim())?,
-        })
-    } else if s.starts_with('%') {
-        Ok(LlValue::Local(s.to_string()))
-    } else if s.starts_with('@') {
-        Ok(LlValue::Global(s.to_string()))
-    } else if let Some(bits) = parse_half_literal(s) {
-        Ok(LlValue::HalfBits(bits))
-    } else if let Some(bits) = parse_bfloat_literal(s) {
-        Ok(LlValue::BFloatBits(bits))
-    } else if let Some(bits) = parse_float32_hex_literal(s) {
-        Ok(LlValue::Float32Bits(bits))
-    } else if let Some(bits) = parse_hex_literal(s) {
-        Ok(LlValue::Hex(bits))
-    } else if let Ok(v) = parse_i64_literal(s) {
-        Ok(LlValue::SignedInt(v))
-    } else if let Ok(v) = parse_u64_literal(s) {
-        Ok(LlValue::Int(v))
-    } else if let Some(bits) = parse_float_special_literal(s) {
-        // LLVM emits NaN/Inf as `+qnan`, `-qnan`, `+inf`, `-inf`, `qnan`, `snan`, etc.
-        // Map to the exact IEEE 754 f32 bit pattern.
-        Ok(LlValue::Float32Bits(bits))
-    } else if let Ok(v) = parse_float_literal(s) {
-        Ok(LlValue::Float(v))
-    } else {
-        Err(format!("native emitter: unsupported value `{s}`"))
-    }
-}
-
-fn parse_byte_string_literal(s: &str) -> Result<Vec<u8>, String> {
-    let body = s
-        .strip_prefix("c\"")
-        .and_then(|s| s.strip_suffix('"'))
-        .ok_or_else(|| format!("native emitter: malformed byte string `{s}`"))?;
-    let bytes = body.as_bytes();
-    let mut out = Vec::new();
-    let mut i = 0usize;
-    while i < bytes.len() {
-        if bytes[i] != b'\\' {
-            out.push(bytes[i]);
-            i += 1;
-            continue;
-        }
-        if i + 1 >= bytes.len() {
-            return Err(format!("native emitter: trailing byte string escape `{s}`"));
-        }
-        if i + 2 < bytes.len() {
-            if let (Some(hi), Some(lo)) = (hex_nibble(bytes[i + 1]), hex_nibble(bytes[i + 2])) {
-                out.push((hi << 4) | lo);
-                i += 3;
-                continue;
-            }
-        }
-        let escaped = match bytes[i + 1] {
-            b'\\' => b'\\',
-            b'"' => b'"',
-            b'n' => b'\n',
-            b'r' => b'\r',
-            b't' => b'\t',
-            other => {
-                return Err(format!(
-                    "native emitter: unsupported byte string escape `\\{}` in `{s}`",
-                    other as char
-                ));
-            }
-        };
-        out.push(escaped);
-        i += 2;
-    }
-    Ok(out)
-}
-
-fn hex_nibble(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
-}
-
-/// Diagnostic for a call with no `@name` callee. An AIR call through a `%reg` value is an INDIRECT
-/// call — in Metal these are typically Metal **visible function table** dispatches (`%reg` traces to
-/// `air.get_function_pointer_visible_function_table(table, index)`): a runtime-bound function pointer
-/// with no clean Logical-SPIR-V equivalent (R1). Name the function-pointer register explicitly and
-/// classify it as an indirect call (the frontier bucketer keys on "indirect call"/"function pointer"),
-/// rather than the generic "call without callee" which reads like a parse failure.
-fn indirect_call_diagnostic(s: &str) -> String {
-    // The callee register is the last whitespace-separated token before the argument list `(`.
-    let fp = s
-        .find('(')
-        .map(|open| {
-            s[..open]
-                .split_whitespace()
-                .last()
-                .unwrap_or("")
-                .to_string()
-        })
-        .filter(|t| t.starts_with('%'))
-        .unwrap_or_default();
-    if fp.is_empty() {
-        format!("native emitter: call without callee: {s}")
-    } else {
-        format!(
-            "native emitter: unsupported indirect call through function pointer {fp} \
-             (Metal visible function table); not expressible in Logical SPIR-V: {s}"
-        )
-    }
-}
-
-pub(super) fn parse_call(s: &str) -> Result<LlCall, String> {
-    let at = match s.find('@') {
-        Some(at) => at,
-        None => return Err(indirect_call_diagnostic(s)),
-    };
-    let (callee, open) = parse_global_symbol_with_params(s, at, "call")?;
-    let close = matching_paren(s, open)
-        .ok_or_else(|| format!("native emitter: unmatched call parens: {s}"))?;
-    parse_return_type(&s[..at])?;
-    let args_text = &s[open + 1..close];
-    if !args_text.trim().is_empty() {
-        for arg_text in split_top_level(args_text, ',') {
-            parse_typed_value(arg_text)?;
-        }
-    }
-    Ok(LlCall { callee })
-}
-
-pub(super) fn parse_gep(s: &str) -> Result<LlGep, String> {
-    let inbounds = split_top_level_whitespace(s).contains(&"inbounds");
-    let s = strip_wrapping_parens(strip_native_gep_flags(s));
-    let parts = split_top_level(s, ',');
-    if parts.len() < 3 {
-        return Err(format!("native emitter: malformed getelementptr: {s}"));
-    }
-    let source_ty = parse_type(parts[0])?;
-    let base = parse_typed_value(parts[1])?;
-    let indices = parts[2..]
-        .iter()
-        .map(|idx| parse_typed_value(idx))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(LlGep {
-        inbounds,
-        source_ty,
-        base,
-        indices,
-    })
-}
-
-fn strip_wrapping_parens(s: &str) -> &str {
-    let s = s.trim();
-    if s.starts_with('(') && matching_paren(s, 0) == Some(s.len() - 1) {
-        return s[1..s.len() - 1].trim();
-    }
-    s
-}
-
-pub(super) fn strip_native_gep_flags(mut s: &str) -> &str {
-    s = s.trim();
-    loop {
-        let mut matched = false;
-        for flag in ["inbounds", "nuw", "nusw"] {
-            if let Some(rest) = s.strip_prefix(flag) {
-                if rest.is_empty() || rest.starts_with(char::is_whitespace) {
-                    s = rest.trim_start();
-                    matched = true;
-                    break;
-                }
-            }
-        }
-        if !matched {
-            return s;
-        }
-    }
+/// The callee of the direct call `s`, `<ret> @callee(<arguments>)`, `None` for a call through a
+/// value.
+fn parse_call(s: &str) -> Option<String> {
+    let at = s.find('@')?;
+    let (callee, open) = parse_global_symbol_with_params(s, at, "call").ok()?;
+    matching_paren(s, open)?;
+    parse_return_type(&s[..at]).ok()?;
+    Some(callee)
 }
 
 pub(super) fn parse_type(s: &str) -> Result<LlType, String> {
@@ -557,9 +197,7 @@ pub(super) fn parse_type(s: &str) -> Result<LlType, String> {
     if s == "void" {
         return Ok(LlType::Void);
     }
-    // `metadata` is the operand type of debug/scope marker intrinsics (which `is_ignored_call_line`
-    // drops structurally by operand type). Map it to a placeholder so an ignored intrinsic's
-    // declaration parses rather than hard-erroring; it is never lowered.
+    // The operand type of the debug and scope intrinsics, of which the guard reads no value.
     if s == "metadata" {
         return Ok(LlType::Void);
     }
@@ -576,7 +214,7 @@ pub(super) fn parse_type(s: &str) -> Result<LlType, String> {
         if bits.chars().all(|c| c.is_ascii_digit()) {
             return Ok(LlType::Int(
                 bits.parse()
-                    .map_err(|e| format!("native emitter: bad int type {s}: {e}"))?,
+                    .map_err(|e| format!("command guard: bad int type {s}: {e}"))?,
             ));
         }
     }
@@ -607,9 +245,9 @@ pub(super) fn parse_type(s: &str) -> Result<LlType, String> {
     if let Some(rest) = s.strip_prefix("ptr addrspace(") {
         let n = rest
             .strip_suffix(')')
-            .ok_or_else(|| format!("native emitter: malformed pointer type `{s}`"))?;
+            .ok_or_else(|| format!("command guard: malformed pointer type `{s}`"))?;
         return Ok(LlType::Ptr(n.parse().map_err(|e| {
-            format!("native emitter: bad addrspace in `{s}`: {e}")
+            format!("command guard: bad addrspace in `{s}`: {e}")
         })?));
     }
     if s.starts_with('<') && s.ends_with('>') {
@@ -638,7 +276,7 @@ pub(super) fn parse_type(s: &str) -> Result<LlType, String> {
         parse_type(pointee)?;
         return Ok(LlType::Ptr(space));
     }
-    Err(format!("native emitter: unsupported type `{s}`"))
+    Err(format!("command guard: unsupported type `{s}`"))
 }
 
 /// Split a typed pointer's ` addrspace(N)` suffix off its pointee, defaulting to address space 0.
@@ -649,7 +287,7 @@ fn split_trailing_addrspace(s: &str) -> Result<(&str, u32), String> {
     let digits = &s[open + " addrspace(".len()..s.len() - 1];
     let space = digits
         .parse()
-        .map_err(|e| format!("native emitter: bad addrspace in `{s}*`: {e}"))?;
+        .map_err(|e| format!("command guard: bad addrspace in `{s}*`: {e}"))?;
     Ok((&s[..open], space))
 }
 
@@ -689,7 +327,7 @@ pub(super) fn split_vector_type(s: &str) -> Result<(u32, &str), String> {
                     return Ok((
                         before
                             .parse()
-                            .map_err(|e| format!("native emitter: bad vector lane count: {e}"))?,
+                            .map_err(|e| format!("command guard: bad vector lane count: {e}"))?,
                         after,
                     ));
                 }
@@ -697,39 +335,33 @@ pub(super) fn split_vector_type(s: &str) -> Result<(u32, &str), String> {
             _ => {}
         }
     }
-    Err(format!("native emitter: malformed vector type `<{s}>`"))
+    Err(format!("command guard: malformed vector type `<{s}>`"))
 }
 
-#[cfg(test)]
-mod indirect_call_tests {
-    use super::*;
+/// The right-hand side of a `%r = <rhs>` instruction (trimmed), or the whole line if it has no `=`.
+pub(super) fn rhs_of(line: &str) -> &str {
+    line.split_once('=')
+        .map(|(_, rhs)| rhs.trim())
+        .unwrap_or(line)
+}
 
-    // An AIR call through a `%reg` callee (no `@name`) is an indirect call (Metal visible function
-    // table). The diagnostic names the function-pointer register and uses the words the frontier
-    // bucketer keys on ("indirect call" / "function pointer"), not the generic "call without callee".
-    #[test]
-    fn indirect_call_through_register_is_named() {
-        let s = "fast <4 x float> %86(ptr addrspace(2) %0, ptr %91)";
-        let msg = indirect_call_diagnostic(s);
-        assert!(msg.contains("indirect call"), "{msg}");
-        assert!(msg.contains("function pointer %86"), "{msg}");
-        assert!(!msg.contains("call without callee"), "{msg}");
-    }
-
-    // A genuinely malformed call with no register callee still gets the generic message.
-    #[test]
-    fn malformed_call_without_register_falls_back_to_generic() {
-        let s = "void ()";
-        let msg = indirect_call_diagnostic(s);
-        assert!(msg.contains("call without callee"), "{msg}");
-    }
+/// The callee of a direct `call` line (`tail`, `musttail` and `notail` ones too), `None` for any
+/// other line and for an indirect call.
+pub(super) fn resolve_call(line: &str) -> Option<String> {
+    let rhs = rhs_of(line);
+    let opcode = rhs.split_whitespace().next()?;
+    let after_opcode = rhs[opcode.len()..].trim_start();
+    let after_call = match opcode {
+        "call" => after_opcode,
+        "tail" | "musttail" | "notail" => after_opcode.strip_prefix("call ")?.trim_start(),
+        _ => return None,
+    };
+    parse_call(after_call)
 }
 
 #[cfg(test)]
 mod parse_tests {
-    //! Type/value parser edge cases + a deterministic no-panic fuzz (refactor T8). `parse.rs` had
-    //! two tests before this; the S7 emitter decomposition re-parses at emit time, so these pin the
-    //! shapes it depends on. Pure-static (no external tools), part of the T2 inner-loop gate.
+    //! The type parser's edge cases, and that no mutation of a type panics it.
     use super::*;
 
     #[test]
@@ -795,19 +427,17 @@ mod parse_tests {
 
     #[test]
     fn parse_quoted_function_and_call_names() {
-        let lines = [
-            r#"define void @"re::df::pack"(ptr addrspace(1) %out) {"#,
-            "  ret void",
-            "}",
-        ];
-        let (function, _, _) = parse_function(&lines, 0).expect("parse function");
+        let header = r#"define void @"re::df::pack"(ptr addrspace(1) %out) {"#;
+        let function = parse_function_header(header).expect("parse function");
         assert_eq!(function.name, "re::df::pack");
         let declaration = parse_declaration(r#"declare void @"helper::quoted"(ptr addrspace(1))"#)
             .expect("parse declaration");
         assert_eq!(declaration.name, "helper::quoted");
-        let call =
-            parse_call(r#"void @"helper::quoted"(ptr addrspace(1) %out)"#).expect("parse call");
-        assert_eq!(call.callee, "helper::quoted");
+        let call = |line| resolve_call(line);
+        let quoted = call(r#"  call void @"helper::quoted"(ptr addrspace(1) %out)"#);
+        assert_eq!(quoted.as_deref(), Some("helper::quoted"));
+        assert_eq!(call("  %r = fast <4 x float> %86(ptr %0)"), None);
+        assert_eq!(call("  %r = call <4 x float> %86(ptr %0)"), None);
     }
 
     #[test]
@@ -874,57 +504,14 @@ mod parse_tests {
     }
 
     #[test]
-    fn parse_typed_value_backtracks_over_multiword_types() {
-        // `parse_typed_value` scans splits of "type value"; a multi-token type must be recovered.
-        // LlValue has no PartialEq (a production choice); match structurally instead of deriving it.
-        let tv = parse_typed_value("i32 7").unwrap();
-        assert_eq!(tv.ty, LlType::Int(32));
-        assert!(matches!(tv.value, LlValue::Int(7)));
-
-        let tv = parse_typed_value("<4 x float> zeroinitializer").unwrap();
-        assert_eq!(tv.ty, LlType::Vector(Box::new(LlType::Float), 4));
-        assert!(matches!(tv.value, LlValue::Zero));
-
-        let tv = parse_typed_value("ptr addrspace(1) %0").unwrap();
-        assert_eq!(tv.ty, LlType::Ptr(1));
-        assert!(matches!(tv.value, LlValue::Local(ref s) if s == "%0"));
-
-        let tv = parse_typed_value(
-            "ptr addrspace(3) nonnull captures(none) inttoptr (i64 1024 to ptr addrspace(3))",
-        )
-        .unwrap();
-        assert_eq!(tv.ty, LlType::Ptr(3));
-        assert!(matches!(
-            tv.value,
-            LlValue::IntToPtr {
-                source,
-                destination: LlType::Ptr(3),
-            } if matches!(source.value, LlValue::Int(1024))
-        ));
-
-        assert!(parse_typed_value("i32").is_err()); // no value token
-        assert!(parse_typed_value("").is_err());
-    }
-
-    #[test]
-    fn parse_typed_float32_bit_literal_preserves_bits() {
-        let tv = parse_typed_value("float f0x358637BD").unwrap();
-        assert_eq!(tv.ty, LlType::Float);
-        assert!(matches!(tv.value, LlValue::Float32Bits(0x3586_37bd)));
-    }
-
-    // Deterministic, dependency-free fuzz: mutate valid seeds and assert the parsers return a
-    // Result (never panic). A panic here is a parser bug rather than an input classification.
-    #[test]
-    fn parsers_never_panic_on_ascii_mutations() {
+    fn a_mutated_type_never_panics() {
         let seeds = [
-            "i32 7",
-            "<4 x float> %0",
-            "ptr addrspace(1) %v",
-            "{ float, i32 } zeroinitializer",
-            "[3 x i16] undef",
-            "half 0xH3C00",
-            "<2 x <4 x i8>> %x",
+            "<4 x float>",
+            "ptr addrspace(1)",
+            "{ float, i32 }",
+            "[3 x i16]",
+            "<2 x <4 x i8>>",
+            r#"%"a.b" addrspace(2)*"#,
         ];
         // a small fixed alphabet of structurally-interesting bytes
         let alphabet = b"<>[]{}(),% x0123456789ifloat\"";
@@ -937,47 +524,21 @@ mod parse_tests {
                     m[pos] = b;
                     if let Ok(s) = std::str::from_utf8(&m) {
                         let _ = parse_type(s);
-                        let _ = parse_typed_value(s);
                     }
                     // deletion
                     let mut d = bytes.to_vec();
                     d.remove(pos);
                     if let Ok(s) = std::str::from_utf8(&d) {
                         let _ = parse_type(s);
-                        let _ = parse_typed_value(s);
                     }
                     // insertion
                     let mut ins = bytes.to_vec();
                     ins.insert(pos, b);
                     if let Ok(s) = std::str::from_utf8(&ins) {
                         let _ = parse_type(s);
-                        let _ = parse_typed_value(s);
                     }
                 }
             }
         }
     }
-}
-
-/// The right-hand side of a `%r = <rhs>` instruction (trimmed), or the whole line if it has no `=`.
-pub(super) fn rhs_of(line: &str) -> &str {
-    line.split_once('=')
-        .map(|(_, rhs)| rhs.trim())
-        .unwrap_or(line)
-}
-
-/// The parsed `LlCall` for a direct `call`/`[must|no]tail call` line — mirrors the `resolve_call_operands`
-/// opcode dispatch (drop the `call` keyword, then hand the `<ret> @callee(args)` remainder to
-/// `parse_call`). `None` for a non-call line or an indirect call (`parse_call` rejects the missing
-/// `@callee`); byte-identical to the emitter's own `parse_call` by construction.
-pub(super) fn resolve_call(line: &str) -> Option<LlCall> {
-    let rhs = rhs_of(line);
-    let opcode = rhs.split_whitespace().next()?;
-    let after_opcode = rhs[opcode.len()..].trim_start();
-    let after_call = match opcode {
-        "call" => after_opcode,
-        "tail" | "musttail" | "notail" => after_opcode.strip_prefix("call ")?.trim_start(),
-        _ => return None,
-    };
-    parse_call(after_call).ok()
 }

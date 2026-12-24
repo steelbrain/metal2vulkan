@@ -197,15 +197,10 @@ impl CommandEncoderOperation {
         }
     }
 
-    /// Emit the same policy checks for opaque record storage and typed native policy words.
-    pub(super) fn emit_policy_checks(self, body: &mut String, typed: bool) -> Option<()> {
+    /// Emit the operation's policy checks over the table's words.
+    pub(super) fn emit_policy_checks(self, body: &mut String) -> Option<()> {
         use std::fmt::Write;
-        let pointer = if typed {
-            "i32 addrspace(1)*"
-        } else {
-            "ptr addrspace(1)"
-        };
-        writeln!(body, "  %capacity = load i32, {pointer} %records, align 4\n  %command_valid = icmp ult i32 %command, %capacity").unwrap();
+        writeln!(body, "  %capacity = load i32, {WORDS} %records, align 4\n  %command_valid = icmp ult i32 %command, %capacity").unwrap();
         let Policy {
             required,
             forbidden,
@@ -214,16 +209,16 @@ impl CommandEncoderOperation {
             dynamic_stride,
             length,
         } = self.policy()?;
-        header_field(body, "policy_ptr", 2, typed);
-        writeln!(body, "  %policy = load i32, {pointer} %policy_ptr, align 4\n  %policy_bits = and i32 %policy, {}\n  %policy_valid = icmp eq i32 %policy_bits, {required}\n  %valid0 = and i1 %command_valid, %policy_valid", required | forbidden).unwrap();
+        header_field(body, "policy_ptr", 2);
+        writeln!(body, "  %policy = load i32, {WORDS} %policy_ptr, align 4\n  %policy_bits = and i32 %policy, {}\n  %policy_valid = icmp eq i32 %policy_bits, {required}\n  %valid0 = and i1 %command_valid, %policy_valid", required | forbidden).unwrap();
         let mut valid = "%valid0";
         if any != 0 {
             writeln!(body, "  %held_kinds = and i32 %policy, {any}\n  %kind_held = icmp ne i32 %held_kinds, 0\n  %valid_kind = and i1 {valid}, %kind_held").unwrap();
             valid = "%valid_kind";
         }
         if let Some(byte) = binding {
-            header_field(body, "counts_ptr", 3, typed);
-            writeln!(body, "  %counts = load i32, {pointer} %counts_ptr, align 4\n  %shifted_count = lshr i32 %counts, {}\n  %binding_count = and i32 %shifted_count, 255\n  %binding_valid = icmp ult i32 %binding, %binding_count", u32::from(byte) * 8).unwrap();
+            header_field(body, "counts_ptr", 3);
+            writeln!(body, "  %counts = load i32, {WORDS} %counts_ptr, align 4\n  %shifted_count = lshr i32 %counts, {}\n  %binding_count = and i32 %shifted_count, 255\n  %binding_valid = icmp ult i32 %binding, %binding_count", u32::from(byte) * 8).unwrap();
             body.push_str("  %valid1 = and i1 %valid0, %binding_valid\n");
             valid = "%valid1";
         }
@@ -236,7 +231,7 @@ impl CommandEncoderOperation {
             valid = "%valid3";
         }
         if self == Self::Copy {
-            emit_copy_checks(body, typed, valid);
+            emit_copy_checks(body, valid);
             valid = "%valid4";
         }
         writeln!(
@@ -244,27 +239,25 @@ impl CommandEncoderOperation {
             "  br i1 {valid}, label %write, label %invalid\ninvalid:"
         )
         .unwrap();
-        header_field(body, "fault", 1, typed);
-        writeln!(body, "  call void @air.atomic.global.store.i32({pointer} %fault, i32 1, i32 0, i32 2, i1 true)\n  ret void\nwrite:").unwrap();
+        header_field(body, "fault", 1);
+        writeln!(body, "  call void @air.atomic.global.store.i32({WORDS} %fault, i32 1, i32 0, i32 2, i1 true)\n  ret void\nwrite:").unwrap();
         Some(())
     }
 }
 
-fn header_field(body: &mut String, name: &str, word: usize, typed: bool) {
-    header_field_of(body, "records", name, word, typed)
+/// A pointer to the policy table's words.
+const WORDS: &str = "i32 addrspace(1)*";
+
+fn header_field(body: &mut String, name: &str, word: usize) {
+    header_field_of(body, "records", name, word)
 }
 
 /// [`header_field`] of the header at `%{records}`.
-fn header_field_of(body: &mut String, records: &str, name: &str, word: usize, typed: bool) {
+fn header_field_of(body: &mut String, records: &str, name: &str, word: usize) {
     use std::fmt::Write;
-    let (element, pointer, offset) = if typed {
-        ("i32", "i32 addrspace(1)*", word)
-    } else {
-        ("i8", "ptr addrspace(1)", word * 4)
-    };
     writeln!(
         body,
-        "  %{name} = getelementptr {element}, {pointer} %{records}, i64 {offset}"
+        "  %{name} = getelementptr i32, {WORDS} %{records}, i64 {word}"
     )
     .unwrap();
 }
@@ -278,23 +271,18 @@ fn header_field_of(body: &mut String, records: &str, name: &str, word: usize, ty
 /// any other descriptors depends on its private record layout, and its copy onto an inheriting
 /// buffer's command 0 runs that command with zero grid sizes (M3 Max and M4), so the guard faults
 /// them.
-fn emit_copy_checks(body: &mut String, typed: bool, valid: &str) {
+fn emit_copy_checks(body: &mut String, valid: &str) {
     use std::fmt::Write;
-    let pointer = if typed {
-        "i32 addrspace(1)*"
-    } else {
-        "ptr addrspace(1)"
-    };
     let inherits = INHERIT_PIPELINE | INHERIT_BUFFERS;
-    writeln!(body, "  %source_capacity = load i32, {pointer} %source_records, align 4\n  %source_present = icmp ult i32 %source_command, %source_capacity").unwrap();
-    header_field_of(body, "source_records", "source_policy_ptr", 2, typed);
-    header_field_of(body, "source_records", "source_counts_ptr", 3, typed);
-    header_field(body, "copy_counts_ptr", 3, typed);
+    writeln!(body, "  %source_capacity = load i32, {WORDS} %source_records, align 4\n  %source_present = icmp ult i32 %source_command, %source_capacity").unwrap();
+    header_field_of(body, "source_records", "source_policy_ptr", 2);
+    header_field_of(body, "source_records", "source_counts_ptr", 3);
+    header_field(body, "copy_counts_ptr", 3);
     writeln!(
         body,
-        "  %source_policy = load i32, {pointer} %source_policy_ptr, align 4
-  %source_counts = load i32, {pointer} %source_counts_ptr, align 4
-  %copy_counts = load i32, {pointer} %copy_counts_ptr, align 4
+        "  %source_policy = load i32, {WORDS} %source_policy_ptr, align 4
+  %source_counts = load i32, {WORDS} %source_counts_ptr, align 4
+  %copy_counts = load i32, {WORDS} %copy_counts_ptr, align 4
   %same_policy = icmp eq i32 %source_policy, %policy
   %same_counts = icmp eq i32 %source_counts, %copy_counts
   %equal = and i1 %same_policy, %same_counts

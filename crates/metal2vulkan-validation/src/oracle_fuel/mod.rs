@@ -251,13 +251,7 @@ pub fn instrument(
     config: &FuelConfig,
 ) -> Result<Instrumented, FuelError> {
     let mut meter = Meter::new(&Budget::standard());
-    let plan = plan::plan(
-        &module,
-        entry,
-        config.barrier_fuel,
-        config.loops,
-        &mut meter,
-    )?;
+    let plan = plan::plan(&module, entry, config.barrier_fuel, &mut meter)?;
     emit::emit(module, pointees, enums, &plan, config, &mut meter)
 }
 

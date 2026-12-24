@@ -1,7 +1,6 @@
 //! The Metal oracle's native command-buffer guard: the source rewrite that hands every native
 //! command setter the policy table it must check before it encodes ([`native_guarded_source`]), and
-//! the table itself ([`NativeCommandPolicies`]), with the LLVM text front end it parses with
-//! (`llvm`), pruned to what the guard reaches.
+//! the table itself ([`NativeCommandPolicies`]), with the reader of its text (`llvm`).
 
 use crate::air::calls::CommandEncoderOperation;
 use crate::air::text::{matching_paren, split_top_level, strip_comment};
@@ -9,12 +8,12 @@ use llvm::{
     parse_declaration, parse_function_header, parse_global_symbol_with_params,
     parse_quoted_global_symbol, resolve_call, LlType,
 };
+use metal2vulkan_air::ir::DataLayout;
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 mod encoding;
-mod layout;
 mod llvm;
 mod policy;
 pub use policy::{CommandPolicyError, NativeCommandPolicies, NativeCommandPolicy};
@@ -61,15 +60,15 @@ pub fn native_guarded_source(
             if declarations.insert(declaration.name, line).is_some() {
                 return Err("native module repeats an ABI declaration".into());
             }
-        } else if let Some(call) = resolve_call(line) {
+        } else if let Some(callee) = resolve_call(line) {
             let caller = current
                 .as_ref()
                 .ok_or("native call is outside a function")?;
             callers
-                .entry(call.callee.clone())
+                .entry(callee.clone())
                 .or_default()
                 .insert(caller.clone());
-            if CommandEncoderOperation::from_symbol(&call.callee).is_some() {
+            if CommandEncoderOperation::from_symbol(&callee).is_some() {
                 needed.insert(caller.clone());
             }
         }
@@ -90,10 +89,10 @@ pub fn native_guarded_source(
     if policy_buffer_index >= 31 {
         return Err("native policy buffer index exceeds the Metal buffer namespace".into());
     }
-    let data_layout = layout::AirDataLayout::from_ir(source)?.unwrap_or_default();
-    if data_layout.pointer_storage_size_align(1) != (8, 8)
-        || layout::raw_size_align(&LlType::Int(32), &|ty| Ok(ty.clone()), Some(&data_layout))?
-            != (4, 4)
+    let layout = data_layout(source)?;
+    let (pointer, word) = (layout.pointer(1), layout.ints.get(&32));
+    if (pointer.size_bits, pointer.abi_bits) != (64, 64)
+        || word.is_none_or(|word| word.abi_bits != 32)
     {
         return Err(
             "native policy table requires eight-byte device pointers and four-byte words".into(),
@@ -284,8 +283,8 @@ pub fn native_guarded_source(
         } else if line == "}" {
             current = None;
         }
-        if let Some(call) = resolve_call(line) {
-            if needed.contains(&call.callee) || helpers.contains_key(&call.callee) {
+        if let Some(callee) = resolve_call(line) {
+            if needed.contains(&callee) || helpers.contains_key(&callee) {
                 if !current.as_ref().is_some_and(|name| needed.contains(name)) {
                     return Err("native policy call has no producer parameter".into());
                 }
@@ -301,7 +300,7 @@ pub fn native_guarded_source(
                 {
                     return Err("native producer or setter escaped through a call argument".into());
                 }
-                if let Some((name, guard)) = helpers.get(&call.callee) {
+                if let Some((name, guard)) = helpers.get(&callee) {
                     let prefix = line[..at].trim();
                     if !matches!(prefix, "call void" | "tail call void" | "notail call void")
                         || globals.len() != 1
@@ -330,7 +329,9 @@ pub fn native_guarded_source(
                             value += 1;
                         }
                         let value = words[value..].join(" ");
-                        llvm::parse_value(&value)?;
+                        if !states_value(&value) {
+                            return Err(format!("native setter operand `{value}` is no value"));
+                        }
                         operands.push(format!("{spelling} {value}"));
                     }
                     if line[close + 1..].split_whitespace().any(|word| {
@@ -392,6 +393,25 @@ pub fn native_guarded_source(
     Ok(Cow::Owned(output))
 }
 
+/// Whether an operand's text after its type and hints is a value, and not an attribute the guard
+/// does not know: a local, a number, a bracketed constant, or a constant or constant expression by
+/// its keyword. The Metal assembler checks the value itself.
+fn states_value(operand: &str) -> bool {
+    let word = operand.split_whitespace().next().unwrap_or_default();
+    word.starts_with(|c: char| c.is_ascii_digit() || "%-<[{".contains(c))
+        || matches!(
+            word,
+            "true"
+                | "false"
+                | "null"
+                | "undef"
+                | "poison"
+                | "zeroinitializer"
+                | "inttoptr"
+                | "getelementptr"
+        )
+}
+
 /// Check references before parsing unrelated native types or constructing call-graph state.
 fn native_setter_uses(source: &str) -> Result<bool, String> {
     let mut used = false;
@@ -405,8 +425,8 @@ fn native_setter_uses(source: &str) -> Result<bool, String> {
             .filter(|name| CommandEncoderOperation::from_symbol(name).is_some())
             .collect::<BTreeSet<_>>();
         if !setters.is_empty() {
-            let call = resolve_call(line).ok_or("native setter escaped a direct call")?;
-            if setters.len() != 1 || !setters.contains(&call.callee) {
+            let callee = resolve_call(line).ok_or("native setter escaped a direct call")?;
+            if setters.len() != 1 || !setters.contains(&callee) {
                 return Err("native setter escaped a direct call".into());
             }
             used = true;
@@ -578,6 +598,17 @@ struct NativeCommandGuard {
     parameters: Vec<String>,
 }
 
+/// The module's `target datalayout`, LLVM's defaults where it names none.
+fn data_layout(source: &str) -> Result<DataLayout, String> {
+    let named =
+        (source.lines()).find_map(|line| line.trim_start().strip_prefix("target datalayout"));
+    let Some(named) = named else {
+        return Ok(DataLayout::default());
+    };
+    let text = (named.split('"').nth(1)).ok_or("invalid target datalayout: no quoted text")?;
+    DataLayout::parse(text).map_err(|error| format!("invalid target datalayout: {error}"))
+}
+
 /// Build a typed native helper with the descriptor checks its operation requires.
 /// The module planner owns fresh global names and exact wrapper type spelling.
 fn native_command_guard(
@@ -663,7 +694,7 @@ fn native_command_guard(
         writeln!(source, "  %source_key = ptrtoint {native_pointer_type} %source to i64\n  %source_records = call i32 addrspace(1)* @{lookup_name}(i32 addrspace(1)* %table, i64 %source_key)\n  %source_found = icmp ne i32 addrspace(1)* %source_records, null\n  br i1 %source_found, label %copy_check, label %missing\ncopy_check:").unwrap();
     }
     operation
-        .emit_policy_checks(&mut source, true)
+        .emit_policy_checks(&mut source)
         .ok_or("native guard cannot represent this operation")?;
     writeln!(
         source,
